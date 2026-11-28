@@ -415,7 +415,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
         <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
       </nav>
       <div class="panel" id="continuity-panel">
@@ -440,7 +439,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
         <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
       </nav>
       <div class="panel">
@@ -471,7 +469,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
         <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
       </nav>
       <div class="panel">
@@ -517,37 +514,11 @@
       </div>
     </section>
 
-    <section id="view-prescribe-selection" class="view">
-      <nav class="subnav" aria-label="Prescribe sections">
-        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
-        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
-        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
-      </nav>
-      <div class="panel">
-        <div class="panel-head"><h2>Exercise selection</h2>
-          <span class="muted">preview; applies only when ticked above</span></div>
-        <p class="section-help"><span>Ranks variants for a slot; applying one is explicit and the load is re-solved.</span> <a class="doc-link" href="#docs?doc=docs/SELECTION-COMPARABILITY.md">Selection comparability</a></p>
-        <p class="muted">Ranks the configured variants for each slot using readiness, recent
-          stress, rotation and preference. Tick <strong>Apply selection</strong> above to let the
-          chosen candidates replace the slot exercise; the load is then re-solved from the
-          selected lift's own history. Selection is deterministic.</p>
-        <div class="form-row">
-          <label><input type="checkbox" id="selection-include-different"> show different lifts (C)</label>
-          <button class="ghost" id="selection-run">Check selection</button>
-        </div>
-        <div id="selection-result"></div>
-        <div id="selection-fatigue" class="selection-fatigue"></div>
-      </div>
-    </section>
-
     <section id="view-prescribe-validation" class="view">
       <nav class="subnav" aria-label="Prescribe sections">
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
         <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
       </nav>
       <div class="panel">
@@ -1407,11 +1378,10 @@
               <option value="60">60 min</option>
             </select>
           </label>
-          <label><input type="checkbox" id="settings-default-class-c"> Show different lifts (C) by default</label>
           <button class="ghost" type="button" id="settings-defaults-save">Save defaults</button>
           <span class="muted" id="settings-defaults-msg"></span>
         </div>
-        <p class="muted">These only pre-fill the Prescribe page; they do not change the engine.</p>
+        <p class="muted">These only pre-fill the prescription form; they do not change the engine.</p>
       </div>
 
       <div class="panel" id="settings-volume-panel">

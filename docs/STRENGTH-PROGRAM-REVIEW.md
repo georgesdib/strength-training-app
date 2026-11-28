@@ -167,7 +167,7 @@ must be a separate variation with its own prescription, not this slot.
 
 The load is always re-solved from the selected lift's own history; the old load/citation is not
 transferred. The implementation is in `config/selection-comparability.v1.yaml`,
-`prescribe/selection.py`, `prescribe/engine.py`, the CLI and the Prescribe panel. Evidence and
+`prescribe/selection.py`, `prescribe/engine.py`, the CLI and the Workflow preview. Evidence and
 the class boundary are in [SELECTION-COMPARABILITY.md](SELECTION-COMPARABILITY.md)
 (`DEC-SELECT-03`, Q21).
 

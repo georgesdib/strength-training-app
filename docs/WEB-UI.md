@@ -78,21 +78,17 @@ The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the 
   `config/readiness-presets.v1.yaml` with validation before saving; the **Volume valve** sets the
   poor-readiness accessory set reduction; the volume ledger and MRV cap are on Prescribe. A
   current workout is refused until readiness is ready.
-- **Prescribe** — five analysis sub-pages (Continuity, Volume, Fatigue & load, Selection, Validation) behind one nav destination; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
+- **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav destination; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
   rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, readiness as a bounded heuristic, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence
   limits. A `recent stress` column, a `readiness` column, the **strength fatigue diagnostic**
   panel (predictive form rejected; per-lift + overall state is descriptive context with 95% intervals,
   R²/status; no load effect), the **weekly volume** panel (hard sets by pattern against MEV/MAV/MRV landmarks; the MRV cap trims accessory sets; a separate heavy-spinal-set count at RIR ≤ 1 is context only; week/date controls), the **continuity calibration** panel (per-band returns/fixed/applied and the
-  `allow_relax_fixed` setting, with an as-of date), the **strength fatigue diagnostic** date control and the **retrospective validation** maximum-dates control (integer 1–100, default 12, server-validated; invalid values are rejected rather than clamped), and the **exercise selection** panel (preview rankings with A/B/C
-  comparison classes and a display-only own-history e1RM ratio; optional LLM chooser). Under
-  the rankings it shows the **fatigue-informed suggestion** (Part C): at most one accessory
-  variant, only when the exposure signal is high and the candidate is rated strictly lower on
-  an in-scope demand dimension, covers the current lift's primary muscles and compares A/B;
-  it is suggest-only and abstains with a reason otherwise (`DEC-SELECT-12`). The session is chosen by the rolling emphasis rule;
-  **Minimum session** is an explicit volume-only fallback (30/45/60 minutes); it never changes load/RIR, preserves main lifts by default, and has a separate deeper tier for main-lift floors. **Apply selection** reruns the per-slot ranking: A candidates replace the slot exercises
-automatically, **Confirm near-comparable** is required for B, and C is never applied (it is
-hidden unless **show different lifts** is ticked). Each applied substitution cites
+  `allow_relax_fixed` setting, with an as-of date), the **strength fatigue diagnostic** date control and the **retrospective validation** maximum-dates control (integer 1–100, default 12, server-validated; invalid values are rejected rather than clamped). The session is chosen by the rolling emphasis rule;
+  **Minimum session** is an explicit volume-only fallback (30/45/60 minutes); it never changes load/RIR, preserves main lifts by default, and has a separate deeper tier for main-lift floors. **Apply selection** in the Workflow prescription form reruns the per-slot ranking: A candidates
+replace the slot exercises automatically and **Confirm near-comparable** is required for B; C is
+never applied. The standalone ranking panel was removed; the CLI `select` command and
+`GET /api/selection` remain the dry-run view. Each applied substitution cites
 `MOD-SELECT-001` and the load is re-solved from the selected lift's own history; the session
 type does not change, and nothing is persisted until Start workout. The latest preview is also
 cached in this browser for seven days so a reload or navigation away can restore it. The restore

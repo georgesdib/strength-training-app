@@ -36,7 +36,6 @@ const VIEW_LOADERS = {
   "prescribe-fatigue": () => {
     loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();
   },
-  "prescribe-selection": () => {},
   "prescribe-validation": () => {},
   workout: () => {
     loadReadiness($("#readiness-date").value);
@@ -1746,66 +1745,6 @@ async function loadReview(session) {
     $("#review-result").innerHTML = `<div class="panel warnbox">${esc(error.message)}</div>`;
   }
 }
-/* --- exercise selection -------------------------------------------------- */
-async function loadSelection() {
-  const date = $("#prescribe-date").value;
-  const sessionType = $("#prescribe-session-type").value;
-  if (!date) { $("#selection-result").innerHTML = "<p class='empty'>Choose a date first.</p>"; return; }
-  const different = $("#selection-include-different").checked ? "1" : "0";
-  $("#selection-result").innerHTML = "<p class='empty'>Scoring variants…</p>";
-  try {
-    const data = await api(`/api/selection?date=${encodeURIComponent(date)}&session_type=${encodeURIComponent(sessionType)}&include_different=${different}`);
-    const rows = (data.slots || []).map((slot) => {
-      const candidates = slot.candidates.map((c) =>
-        `<li>${esc(c.exercise_id)} — ${c.score}
-          <span class="badge">${esc(c.comparison_class)}</span>
-          <span class="muted">${esc(c.reasons.join("; "))} · ${esc(c.comparison_reason)}</span>
-          ${c.tax ? `<div class="muted">tax: axial ${c.tax.axial} · systemic ${c.tax.systemic} · skill ${c.tax.skill} · ROM ${c.tax.rom}</div>` : ""}
-          ${c.history_context ? `<div class="muted">own-history: ${esc(c.history_context.status)}
-            (ratio ${fmt(c.history_context.ratio, 2)}, n=${c.history_context.n}); context only</div>` : ""}</li>`).join("");
-      const policy = slot.comparison_class === "A" ? "auto-eligible"
-        : slot.requires_confirmation ? "confirmation required" : "current";
-      const trigger = slot.trigger && slot.trigger !== "none"
-        ? `<div class="warnbox">trigger: ${esc(slot.trigger)}${slot.safety_blocked ? " · safety-blocked" : ""}${slot.tax_reason ? " · " + esc(slot.tax_reason) : ""}</div>` : "";
-      return `<tr><td><strong>${esc(slot.slot_id)}</strong></td>
-        <td>${esc(slot.current)} → <strong>${esc(slot.suggested)}</strong>
-        <div class="muted">${esc(slot.reason)} [${esc(slot.source)}] · ${esc(policy)}</div>${trigger}</td>
-        <td><ul class="plain">${candidates}</ul></td></tr>`;
-    }).join("");
-    $("#selection-result").innerHTML = rows
-      ? `<table><thead><tr><th>Slot</th><th>current → suggested</th><th>candidates</th></tr></thead>
-         <tbody>${rows}</tbody></table>`
-      : "<p class='empty'>No multi-variant slots on this day. Add more candidates in <code>config/variants.v1.yaml</code> and the taxonomy — see docs/EXERCISE-VARIANTS.md.</p>";
-    loadFatigueSuggestion(date, sessionType);
-  } catch (error) {
-    $("#selection-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-}
-
-async function loadFatigueSuggestion(date, sessionType) {
-  const target = $("#selection-fatigue");
-  if (!target) return;
-  try {
-    const data = await api(`/api/substitution?date=${encodeURIComponent(date)}&session_type=${encodeURIComponent(sessionType)}`);
-    const suggestion = (data.suggestions || [])[0];
-    if (!suggestion) {
-      target.innerHTML = `<p class="muted">No fatigue-informed substitution (${esc(data.signal)}): ${esc((data.abstentions || []).join("; ") || "no reason recorded")}.</p>`;
-      return;
-    }
-    target.innerHTML = `<div class="panel-head"><h3>Fatigue-informed suggestion</h3>
-        <span class="muted">suggest-only; no prescription change</span></div>
-      <p>${esc(suggestion.reason)}</p>
-      <p class="muted">${esc(suggestion.current)} → <strong>${esc(suggestion.candidate)}</strong>
-        · <code>${esc(suggestion.dimension)}</code>: ${esc(suggestion.current_level)} →
-        ${esc(suggestion.candidate_level)} · class ${esc(suggestion.comparison_class)}${suggestion.requires_confirmation ? " (needs confirmation)" : ""}.
-        Applying stays the existing explicit action; the load is rebuilt from the candidate's own history.</p>`;
-  } catch (error) {
-    target.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-}
-
-$("#selection-run").addEventListener("click", loadSelection);
-
 $("#validation-run").addEventListener("click", async () => {
   $("#validation-result").innerHTML = "<p class='empty'>Running walk-forward check…</p>";
   try {
@@ -4338,7 +4277,6 @@ $("#logs-refresh").addEventListener("click", loadLogs);
 
 /* --- settings ----------------------------------------------------------- */
 const SETTINGS_TARGET_KEY = "strength-coach.minimumTarget";
-const SETTINGS_CLASS_C_KEY = "strength-coach.showClassC";
 const SETTINGS_THEME_KEY = "strength-coach.theme";
 
 function storedThemeMode() {
@@ -4379,7 +4317,6 @@ function storedUiDefaults() {
   const target = localStorage.getItem(SETTINGS_TARGET_KEY) || "45";
   return {
     target: ["30", "45", "60"].includes(target) ? target : "45",
-    classC: localStorage.getItem(SETTINGS_CLASS_C_KEY) === "1",
   };
 }
 
@@ -4387,12 +4324,8 @@ function applyStoredUiDefaults() {
   const defaults = storedUiDefaults();
   const target = $("#prescribe-target");
   if (target) target.value = defaults.target;
-  const classC = $("#selection-include-different");
-  if (classC) classC.checked = defaults.classC;
   const settingsTarget = $("#settings-default-target");
   if (settingsTarget) settingsTarget.value = defaults.target;
-  const settingsClassC = $("#settings-default-class-c");
-  if (settingsClassC) settingsClassC.checked = defaults.classC;
 }
 
 async function loadTemplateStatus() {

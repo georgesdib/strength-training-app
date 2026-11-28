@@ -1501,7 +1501,6 @@ $("#settings-theme").addEventListener("change", () => {
 $("#settings-defaults-save").addEventListener("click", () => {
   const target = $("#settings-default-target").value;
   localStorage.setItem(SETTINGS_TARGET_KEY, target);
-  localStorage.setItem(SETTINGS_CLASS_C_KEY, $("#settings-default-class-c").checked ? "1" : "0");
   applyStoredUiDefaults();
   $("#settings-defaults-msg").textContent = "Saved in this browser.";
   notify("Prescribe defaults saved in this browser.");

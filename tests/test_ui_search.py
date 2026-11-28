@@ -264,11 +264,13 @@ def test_prescribe_is_split_into_wired_subsections():
     text = INDEX_HTML.read_text(encoding="utf-8")
     views = re.findall(r'<section id="view-(prescribe[a-z-]*)"', text)
     assert views == [
-        "prescribe", "prescribe-volume", "prescribe-fatigue",
-        "prescribe-selection", "prescribe-validation",
+        "prescribe", "prescribe-volume", "prescribe-fatigue", "prescribe-validation",
     ]
     # The former overview panel was redundant with Workflow; it is gone, not moved.
     assert "Prescription analysis" not in text
+    # The display-only selection preview was removed; applying selection lives in Workflow.
+    assert "view-prescribe-selection" not in text
+    assert "<h2>Exercise selection</h2>" not in text
     for view in views:
         section = text.split(f'<section id="view-{view}"', 1)[1].split("</section>", 1)[0]
         assert 'class="subnav"' in section, view
@@ -281,7 +283,7 @@ def test_prescribe_is_split_into_wired_subsections():
     for heading in (
         "Continuity calibration", "Weekly volume", "Volume budget", "Exposure ratio",
         "Performance residual", "Shadow review", "Strength fatigue diagnostic",
-        "Exercise selection", "Regime change", "Retrospective validation",
+        "Regime change", "Retrospective validation",
     ):
         assert joined.count(f"<h2>{heading}</h2>") == 1, heading
 
@@ -290,7 +292,7 @@ def test_prescribe_is_split_into_wired_subsections():
     assert '"prescribe-volume": () => { loadVolume(); loadVolumeBudget(); }' in script
     assert '"prescribe-fatigue": () => {' in script
     assert "loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();" in script
-    assert '"prescribe-selection": () => {}' in script
+    assert '"prescribe-selection": () => {}' not in script
     assert '"prescribe-validation": () => {}' in script
     # The parent nav button stays current while a sub-page is open.
     assert 'name.startsWith("prescribe-")' in script

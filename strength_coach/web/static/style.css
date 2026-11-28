@@ -188,7 +188,7 @@ details summary { cursor: pointer; color: var(--muted); }
 }
 
 /* Panels with wide generated tables scroll inside the card instead of pushing the page. */
-#recent, #continuity-model, #volume-ledger, #fatigue-model, #selection-result,
+#recent, #continuity-model, #volume-ledger, #fatigue-model,
 #prescribe-result, #outcomes-result, #prospective-result, #form-trend-result,
 #readiness-feedback-result {
   min-width: 0;
@@ -197,13 +197,12 @@ details summary { cursor: pointer; color: var(--muted); }
   scrollbar-gutter: stable;
 }
 #recent table, #continuity-model table, #volume-ledger table,
-#fatigue-model table, #selection-result table, #prescribe-result table,
+#fatigue-model table, #prescribe-result table,
 #outcomes-result table, #prospective-result table, #form-trend-result table,
 #readiness-feedback-result table {
   min-width: 620px;
 }
-#selection-result table, #prescribe-result table, #outcomes-result table, #readiness-feedback-result table { min-width: 760px; }
-#selection-result td { overflow-wrap: anywhere; }
+#prescribe-result table, #outcomes-result table, #readiness-feedback-result table { min-width: 760px; }
 
 /* Outcomes form trend: five compact columns; only the numeric cells stay on one line. */
 .form-trend-table td:nth-child(2), .form-trend-table td:nth-child(3),
@@ -213,7 +212,7 @@ details summary { cursor: pointer; color: var(--muted); }
 .form-trend-table .form-trend-down { color: var(--warn); }
 
 @media (max-width: 760px) {
-  #recent, #continuity-model, #volume-ledger, #fatigue-model, #selection-result,
+  #recent, #continuity-model, #volume-ledger, #fatigue-model,
   #prescribe-result, #outcomes-result, #prospective-result, #form-trend-result,
   #readiness-feedback-result {
     margin-right: -6px;

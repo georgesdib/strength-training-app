@@ -249,8 +249,8 @@ Implemented 2026-10-20:
 - `prescribe/engine.py` applies only A automatically; B requires `selection_confirmed`; C is
   never applied by the selector;
 - CLI `select` shows the class and `--include-different`; `run --selection-confirm` confirms B;
-- the web Prescribe form has a near-comparable confirmation and a “show different lifts”
-  checkbox; the selection panel shows class badges;
+- the web Workflow prescription form has an Apply selection checkbox and near-comparable
+  confirmation; the standalone ranking preview panel was removed (CLI `select` remains);
 - tests cover default filtering, B confirmation, C blocking and selected-lift load resolution.
 
 **Closed 2026-10-25:** the exact A/B boundary, pair metadata and parent-ratio question are

@@ -111,7 +111,8 @@ def test_the_page_and_overview_are_served(server):
     assert 'id="settings-resolver-preview-form"' in page
     assert 'id="form-trend-result"' in page
     assert 'id="form-followup"' in page
-    assert "selection-include-different" in page
+    assert "selection-include-different" not in page
+    assert 'id="view-prescribe-selection"' not in page
     assert "validation-run" in page
     assert "view-workout" in page
     assert "sidebar" in page and "menu-toggle" in page
@@ -142,7 +143,7 @@ def test_the_page_and_overview_are_served(server):
     assert "Cardio" in page and "Measures" in page
     assert "cardio-weeks" in page
     assert "fatigue-model" in page
-    assert "selection-result" in page
+    assert "selection-result" not in page
     assert 'id="programme-apply-selection"' in page
     assert 'id="programme-selection-llm"' not in page
     assert 'id="programme-selection-confirm"' in page
