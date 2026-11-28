@@ -411,11 +411,13 @@
     </section>
 
     <section id="view-prescribe" class="view">
-      <div class="panel">
-        <div class="panel-head"><h2>Prescription analysis</h2><span class="muted">preview lives in Workflow</span></div>
-        <p class="section-help"><span>Readiness, preview, start and end are now one guided workflow.</span> <a class="doc-link" href="#docs?doc=docs/UI-MAP.md">UI documentation map</a></p>
-        <p class="muted">The prescription form and Start button are in the <a href="#workout" data-view-link="workout">Workout workflow</a>. This page keeps continuity, volume, regime, fatigue and validation analysis.</p>
-      </div>
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel" id="continuity-panel">
         <div class="panel-head"><h2>Continuity calibration</h2>
           <span class="muted" id="continuity-status">loading…</span></div>
@@ -431,6 +433,16 @@
         </div>
         <div id="continuity-model"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-volume" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Weekly volume</h2>
           <span class="muted">advisory hard-set ledger</span></div>
@@ -452,6 +464,16 @@
           the effective target, not the session cap. This panel changes no prescription.</p>
         <div id="volume-budget"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-fatigue" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exposure ratio</h2>
           <span class="muted" id="exposure-signal">loading…</span></div>
@@ -477,18 +499,6 @@
         <div id="shadow-report"></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
-        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/REGIME-CHANGE.md">Regime change</a></p>
-        <p class="muted">Checks whether a main lift's working volume fell sharply while a
-          same-category substitute rose. This is a prompt to ask what changed, not proof of
-          avoidance and not a prescription change.</p>
-        <div class="form-row">
-          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
-          <span class="muted" id="regime-msg"></span>
-        </div>
-        <div id="regime-result"><p class="empty">No regime check run.</p></div>
-      </div>
-      <div class="panel">
         <div class="panel-head"><h2>Strength fatigue diagnostic</h2>
           <span class="badge bad">rejected as predictor</span></div>
         <p class="section-help"><span>Rejected as a predictor; the table is descriptive state only and no load reads it.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">Fatigue-fitness evidence</a></p>
@@ -505,6 +515,16 @@
         </div>
         <div id="fatigue-model"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-selection" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exercise selection</h2>
           <span class="muted">preview; applies only when ticked above</span></div>
@@ -519,6 +539,28 @@
         </div>
         <div id="selection-result"></div>
         <div id="selection-fatigue" class="selection-fatigue"></div>
+      </div>
+    </section>
+
+    <section id="view-prescribe-validation" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-selection" data-view-link="prescribe-selection">Selection</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
+      <div class="panel">
+        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
+        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/REGIME-CHANGE.md">Regime change</a></p>
+        <p class="muted">Checks whether a main lift's working volume fell sharply while a
+          same-category substitute rose. This is a prompt to ask what changed, not proof of
+          avoidance and not a prescription change.</p>
+        <div class="form-row">
+          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
+          <span class="muted" id="regime-msg"></span>
+        </div>
+        <div id="regime-result"><p class="empty">No regime check run.</p></div>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Retrospective validation</h2>
@@ -1573,8 +1615,9 @@
     </section>
 
     <section id="view-docs" class="view">
+      <nav class="subnav" id="docs-subnav" aria-label="Docs sections"></nav>
       <div class="docs-layout">
-        <aside class="panel docs-list"><div class="panel-head"><h2>Docs</h2></div>
+        <aside class="panel docs-list"><div class="panel-head"><h2 id="docs-category-title">Docs</h2></div>
         <p class="section-help"><span>Browses the local design record; each panel links to its detailed notes.</span> <a class="doc-link" href="#docs?doc=docs/UI-MAP.md">UI documentation map</a></p>
           <div id="docs-list"></div></aside>
         <article class="panel doc" id="doc-body"><p class="muted">Choose a document.</p></article>

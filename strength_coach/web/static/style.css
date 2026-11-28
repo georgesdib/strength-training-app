@@ -102,6 +102,7 @@ pre { background: var(--code-bg); padding: 13px; border-radius: 10px; overflow: 
 .docs-list { position: sticky; top: 86px; max-height: calc(100vh - 110px); overflow: auto; }
 .docs-list a { display: block; padding: 7px 8px; border-radius: 8px; text-decoration: none; color: var(--ink); font-size: 14px; }
 .docs-list a:hover { background: var(--soft); }
+.docs-list a.active { background: var(--accent); color: var(--on-accent); }
 .doc { min-height: 300px; }
 .doc h1 { font-size: 28px; } .doc h2 { margin-top: 24px; } .doc h3 { margin-top: 18px; }
 .doc table { margin: 10px 0; } .doc blockquote { border-left: 3px solid var(--line); margin: 10px 0; padding-left: 12px; color: var(--muted); }

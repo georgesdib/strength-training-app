@@ -78,7 +78,7 @@ The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the 
   `config/readiness-presets.v1.yaml` with validation before saving; the **Volume valve** sets the
   poor-readiness accessory set reduction; the volume ledger and MRV cap are on Prescribe. A
   current workout is refused until readiness is ready.
-- **Prescribe** — analysis for continuity, volume, regime, fatigue, selection and validation; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
+- **Prescribe** — five analysis sub-pages (Continuity, Volume, Fatigue & load, Selection, Validation) behind one nav destination; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
   rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, readiness as a bounded heuristic, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence
   limits. A `recent stress` column, a `readiness` column, the **strength fatigue diagnostic**
@@ -224,7 +224,7 @@ ratio inherits its precision limits.
   The key is masked and lives in git-ignored `config/llm.local.toml`.
 - **Logs** — manually refreshed recent tail, capped at 500 records in process memory and cleared
   when the server restarts; this is not a durable audit history or system-health monitor.
-- **Docs** — local Markdown rendered without external assets.
+- **Docs** — category sub-pages (Overview, Architecture, Methodology, Readiness and health, Features and evidence, Plans, Registers and evidence, Decisions, Archive) with the category links at the top; each page lists that category's documents beside the local Markdown renderer, which uses no external assets.
 
 The in-browser **Terminal** was removed on 2026-10-28 (`DEC-WEB-02`): it was a state-changing surface with no authentication. Actions the UI does not expose (bulk `review --pending`, `state --import`) stay CLI-only and are listed in [`UI-CLI-PARITY.md`](UI-CLI-PARITY.md).
 

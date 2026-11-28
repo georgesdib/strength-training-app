@@ -31,19 +31,23 @@ const VIEW_LOADERS = {
   exercises: () => loadExerciseCatalog(),
   cardio: () => loadRecordedActivity(cardioWeeks()),
   measures: () => loadMeasurements(),
-  prescribe: () => {
-    loadFatigue(); loadContinuity(); loadVolume(); loadVolumeBudget(); loadExposure();
-    loadResidual(); loadShadowReview(); restoreProgramme(); syncPrescribeTopSet();
-    restoreCachedPrescription();
+  prescribe: () => loadContinuity(),
+  "prescribe-volume": () => { loadVolume(); loadVolumeBudget(); },
+  "prescribe-fatigue": () => {
+    loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();
   },
+  "prescribe-selection": () => {},
+  "prescribe-validation": () => {},
   workout: () => {
     loadReadiness($("#readiness-date").value);
     loadDropWindow();
     loadThrottlePatterns();
     updateWorkflowStep();
     restoreCachedPrescription();
+    syncPrescribeTopSet();
   },
-  docs: (options) => loadDocs(options.doc, options.anchor),
+  docs: (options) => loadDocs(options.doc, options.anchor, options.category),
+  programme: () => restoreProgramme(),
   logs: () => loadLogs(),
   state: () => {
     loadState();
@@ -80,8 +84,11 @@ const VIEW_LOADERS = {
 };
 
 function setView(name, options = {}) {
+  // Prescribe is one nav destination with several analysis sub-pages; keep the
+  // parent button current while the sub-navigation row names the exact page.
+  const navName = name.startsWith("prescribe-") ? "prescribe" : name;
   document.querySelectorAll("#nav button").forEach((b) => {
-    const active = b.dataset.view === name;
+    const active = b.dataset.view === navName;
     b.classList.toggle("active", active);
     if (active) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
@@ -90,7 +97,7 @@ function setView(name, options = {}) {
     v.classList.toggle("active", v.id === "view-" + name);
   });
   const activeButton = [...document.querySelectorAll("#nav button")]
-    .find((button) => button.dataset.view === name);
+    .find((button) => button.dataset.view === navName);
   const activeGroup = activeButton?.closest(".nav-group");
   document.querySelectorAll("#nav .nav-group").forEach((group) => {
     group.open = group === activeGroup;
@@ -139,7 +146,8 @@ document.querySelectorAll("[data-view-link]").forEach((link) => {
 // Docs links are hash routes; handle them directly so a stale hash or a listener-order
 // problem cannot leave the docs view on its default page.
 document.addEventListener("click", (event) => {
-  const anchor = event.target?.closest?.('a[href^="#docs?doc="]');
+  const anchor = event.target?.closest?.(
+    'a[href^="#docs?doc="], a[href^="#docs?category="]');
   if (!anchor) return;
   event.preventDefault();
   const href = anchor.getAttribute("href") || "";
@@ -147,6 +155,7 @@ document.addEventListener("click", (event) => {
   setView("docs", {
     doc: params.get("doc"),
     anchor: params.get("anchor"),
+    category: params.get("category"),
     fromHash: true,
   });
   history.replaceState(null, "", href);
@@ -224,7 +233,12 @@ function routeFromHash() {
   const raw = location.hash.replace("#", "") || "dashboard";
   const [name, query] = raw.split("?");
   const params = new URLSearchParams(query || "");
-  return {name, doc: params.get("doc"), anchor: params.get("anchor")};
+  return {
+    name,
+    doc: params.get("doc"),
+    anchor: params.get("anchor"),
+    category: params.get("category"),
+  };
 }
 
 function applyHashRoute() {
@@ -3315,35 +3329,52 @@ async function loadLogs() {
   }
 }
 
-async function loadDocs(requested, anchor) {
+async function loadDocs(requested, anchor, requestedCategory) {
   try {
     const docs = await api("/api/docs");
-    $("#docs-list").dataset.loaded = "1";
     const groups = [];
+    const byKey = new Map();
     docs.forEach((doc) => {
       const key = doc.category || "other";
-      let group = groups[groups.length - 1];
-      if (!group || group.key !== key) {
+      let group = byKey.get(key);
+      if (!group) {
         group = { key, label: doc.category_label || key, items: [] };
+        byKey.set(key, group);
         groups.push(group);
       }
       group.items.push(doc);
     });
-    $("#docs-list").innerHTML = groups.map((group) =>
-      `<p class="muted docs-group-label"><strong>${esc(group.label)}</strong></p>` +
-      group.items.map((doc) => `<a href="#docs?doc=${encodeURIComponent(doc.name)}">
-        ${esc(doc.title)}</a>`).join("")
+    if (!groups.length) return;
+    const requestedDoc = requested
+      ? docs.find((doc) => doc.name === requested) : null;
+    // A document deep link selects its own category; a category link opens that
+    // category page; a plain Docs visit opens the first category.
+    const group = (requestedDoc && byKey.get(requestedDoc.category)) ||
+      byKey.get(requestedCategory) || groups[0];
+    const target = requestedDoc ? requestedDoc.name
+      : (requested ? null : group.items[0]?.name);
+    $("#docs-subnav").innerHTML = groups.map((item) =>
+      `<a href="#docs?category=${encodeURIComponent(item.key)}"
+        data-docs-category="${esc(item.key)}"
+        class="${item.key === group.key ? "active" : ""}"
+        ${item.key === group.key ? 'aria-current="page"' : ""}>${esc(item.label)}</a>`
     ).join("");
-    if (!requested && $("#doc-body").dataset.loaded) return;
-    const target = requested || docs[0]?.name;
-    if (!target) return;
-    if (!docs.some((doc) => doc.name === target)) {
-      $("#doc-body").innerHTML = `<p class="warnbox">Unknown document: ${esc(target)}</p>`;
+    $("#docs-category-title").textContent = group.label;
+    $("#docs-list").innerHTML = group.items.map((doc) =>
+      `<a href="#docs?doc=${encodeURIComponent(doc.name)}"
+        class="${doc.name === target ? "active" : ""}"
+        ${doc.name === target ? 'aria-current="page"' : ""}>${esc(doc.title)}</a>`
+    ).join("");
+    if (requested && !requestedDoc) {
+      $("#doc-body").innerHTML =
+        `<p class="warnbox">Unknown document: ${esc(requested)}</p>`;
       return;
     }
-    await loadDoc(target, anchor);
+    if (target) await loadDoc(target, anchor);
   } catch (error) {
+    $("#docs-subnav").innerHTML = "";
     $("#docs-list").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+    $("#doc-body").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 }
 
