@@ -56,7 +56,15 @@
       <details class="nav-group">
         <summary>Programme Intelligence</summary>
         <div class="nav-group-items">
-          <button data-view="prescribe">Prescribe</button>
+          <details class="nav-subgroup">
+            <summary>Prescribe</summary>
+            <div class="nav-subgroup-items">
+              <button data-view="prescribe">Continuity</button>
+              <button data-view="prescribe-volume">Volume</button>
+              <button data-view="prescribe-fatigue">Fatigue &amp; load</button>
+              <button data-view="prescribe-validation">Validation</button>
+            </div>
+          </details>
           <button data-view="programme">Programme</button>
           <button data-view="review">Review</button>
           <button data-view="narrate">Narrate</button>
@@ -91,7 +99,12 @@
           </details>
           <button data-view="import">Import</button>
           <button data-view="logs">Logs</button>
-          <button data-view="docs">Docs</button>
+          <details class="nav-subgroup" id="docs-nav-group">
+            <summary>Docs</summary>
+            <div class="nav-subgroup-items" id="docs-nav-items">
+              <button data-view="docs">Docs</button>
+            </div>
+          </details>
         </div>
       </details>
     </nav>

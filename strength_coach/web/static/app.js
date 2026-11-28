@@ -83,11 +83,14 @@ const VIEW_LOADERS = {
 };
 
 function setView(name, options = {}) {
-  // Prescribe is one nav destination with several analysis sub-pages; keep the
-  // parent button current while the sub-navigation row names the exact page.
-  const navName = name.startsWith("prescribe-") ? "prescribe" : name;
+  // Docs categories are sibling nav buttons but stay inside view-docs; the
+  // active category comes from the route, then loadDocs syncs it again after
+  // the manifest response names the document's category.
+  const docsCategory = name === "docs" ? options.category : null;
   document.querySelectorAll("#nav button").forEach((b) => {
-    const active = b.dataset.view === navName;
+    const active = b.dataset.docsCategory
+      ? docsCategory != null && b.dataset.docsCategory === docsCategory
+      : b.dataset.view === name;
     b.classList.toggle("active", active);
     if (active) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
@@ -96,7 +99,12 @@ function setView(name, options = {}) {
     v.classList.toggle("active", v.id === "view-" + name);
   });
   const activeButton = [...document.querySelectorAll("#nav button")]
-    .find((button) => button.dataset.view === navName);
+    .find((button) => {
+      if (button.dataset.docsCategory) {
+        return docsCategory != null && button.dataset.docsCategory === docsCategory;
+      }
+      return button.dataset.view === name;
+    }) || (name === "docs" ? document.querySelector("#docs-nav-group button") : null);
   const activeGroup = activeButton?.closest(".nav-group");
   document.querySelectorAll("#nav .nav-group").forEach((group) => {
     group.open = group === activeGroup;
@@ -3268,21 +3276,67 @@ async function loadLogs() {
   }
 }
 
+function docsGroups(docs) {
+  const groups = [];
+  const byKey = new Map();
+  docs.forEach((doc) => {
+    const key = doc.category || "other";
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, label: doc.category_label || key, items: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.items.push(doc);
+  });
+  return { groups, byKey };
+}
+
+function renderDocsNav(groups, activeKey) {
+  const host = $("#docs-nav-items");
+  if (!host || !groups.length) return;
+  // Boot loads the manifest for the sidebar before any docs page opens; keep the
+  // category the page already selected instead of clearing it.
+  const previous = host.querySelector("button.active")?.dataset.docsCategory || "";
+  const active = activeKey || previous;
+  host.innerHTML = groups.map((group) =>
+    `<button type="button" data-view="docs" data-docs-category="${esc(group.key)}">${esc(group.label)}</button>`
+  ).join("");
+  host.querySelectorAll("button").forEach((button) => {
+    const category = button.dataset.docsCategory;
+    const isActive = category === active;
+    button.classList.toggle("active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+    button.addEventListener("click", () => {
+      setView("docs", { category, fromHash: true });
+      history.replaceState(null, "", "#docs?category=" + encodeURIComponent(category));
+      setSidebar(false);
+    });
+  });
+  if (active) {
+    const subgroup = $("#docs-nav-group");
+    if (!subgroup) return;
+    subgroup.open = true;
+    const summary = subgroup.querySelector(":scope > summary");
+    if (summary) summary.setAttribute("aria-current", "location");
+  }
+}
+
+async function loadDocsNav() {
+  try {
+    const docs = await api("/api/docs");
+    const { groups } = docsGroups(docs);
+    renderDocsNav(groups, null);
+  } catch (error) {
+    // The static Docs button remains usable; the page reports the error itself.
+  }
+}
+
 async function loadDocs(requested, anchor, requestedCategory) {
   try {
     const docs = await api("/api/docs");
-    const groups = [];
-    const byKey = new Map();
-    docs.forEach((doc) => {
-      const key = doc.category || "other";
-      let group = byKey.get(key);
-      if (!group) {
-        group = { key, label: doc.category_label || key, items: [] };
-        byKey.set(key, group);
-        groups.push(group);
-      }
-      group.items.push(doc);
-    });
+    const { groups, byKey } = docsGroups(docs);
     if (!groups.length) return;
     const requestedDoc = requested
       ? docs.find((doc) => doc.name === requested) : null;
@@ -3292,6 +3346,7 @@ async function loadDocs(requested, anchor, requestedCategory) {
       byKey.get(requestedCategory) || groups[0];
     const target = requestedDoc ? requestedDoc.name
       : (requested ? null : group.items[0]?.name);
+    renderDocsNav(groups, group.key);
     $("#docs-subnav").innerHTML = groups.map((item) =>
       `<a href="#docs?category=${encodeURIComponent(item.key)}"
         data-docs-category="${esc(item.key)}"
@@ -4394,6 +4449,7 @@ document.addEventListener("DOMContentLoaded", () => {
   fillSessionSelect();
   loadExercises();
   loadOverview();
+  loadDocsNav();
   applyHashRoute();
 });
 

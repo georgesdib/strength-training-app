@@ -294,18 +294,36 @@ def test_prescribe_is_split_into_wired_subsections():
     assert "loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();" in script
     assert '"prescribe-selection": () => {}' not in script
     assert '"prescribe-validation": () => {}' in script
-    # The parent nav button stays current while a sub-page is open.
-    assert 'name.startsWith("prescribe-")' in script
+    # The left menu carries the same four sub-pages as the top sub-navigation.
+    nav = re.search(r"<summary>Prescribe</summary>(.*?)</details>", text, re.S)
+    assert nav is not None
+    assert re.findall(r'data-view="([a-z-]+)"', nav.group(1)) == views
 
 
-def test_administration_nests_athlete_and_settings():
+def test_docs_is_a_sidebar_submenu():
+    text = INDEX_HTML.read_text(encoding="utf-8")
+    assert 'id="docs-nav-group"' in text
+    assert 'id="docs-nav-items"' in text
+    assert "<summary>Docs</summary>" in text
+    # The fallback button keeps Docs reachable if the manifest request fails.
+    assert 'data-view="docs"' in text
+    script = (ROOT / "strength_coach/web/static/app.js").read_text(encoding="utf-8")
+    assert "function renderDocsNav(groups, activeKey)" in script
+    assert "async function loadDocsNav()" in script
+    assert "loadDocsNav();" in script
+    assert 'data-docs-category="' in script
+    assert 'setView("docs", { category, fromHash: true })' in script
+
+
+def test_administration_nests_athlete_settings_and_docs():
     text = INDEX_HTML.read_text(encoding="utf-8")
     admin = re.search(r"<summary>Administration</summary>(.*?)</nav>", text, re.S)
     assert admin is not None
     body = admin.group(1)
-    assert body.count('class="nav-subgroup"') == 2
+    assert body.count('class="nav-subgroup"') == 3
     assert "<summary>Athlete</summary>" in body
     assert "<summary>Settings</summary>" in body
+    assert "<summary>Docs</summary>" in body
     for view in ("import", "logs", "docs"):
         assert f'data-view="{view}"' in body
 

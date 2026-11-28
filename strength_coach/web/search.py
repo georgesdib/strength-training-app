@@ -406,6 +406,16 @@ ACTION_TARGETS = (
         "target": "settings-resolver-preview",
         "body": "rate suggestions can-do, will-not-do or feels-bad before starting a workout",
     },
+    {
+        "title": "Volume headroom",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-details",
+        "body": (
+            "optional per-pattern training-volume headroom from the configured budget; "
+            "context only, not a strength-preservation claim"
+        ),
+    },
 )
 
 

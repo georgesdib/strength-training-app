@@ -23,5 +23,4 @@ Recorded trends
 Strength test
 Time in zone
 VBT target comparison
-Volume headroom
 What the assessment says

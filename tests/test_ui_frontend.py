@@ -324,10 +324,13 @@ def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     assert "data-docs-category" in app
     assert "#docs?category=" in app
     assert "requestedCategory" in app
+    assert "renderDocsNav" in app
+    assert "loadDocsNav" in app
     index = INDEX.read_text(encoding="utf-8")
     assert 'id="docs-subnav"' in index
     assert 'id="docs-list"' in index
     assert 'id="docs-category-title"' in index
+    assert 'id="docs-nav-items"' in index
 
 
 def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
