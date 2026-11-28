@@ -95,8 +95,8 @@ def athlete_profile(
     with read_snapshot(conn):
         today = (clock.today() if clock is not None else dt.date.today()).isoformat()
         execution = execution_context(conn, config, clock=clock)
-        profile = queries.athlete_profile(conn)
-        rows = queries.athlete_constraints(conn)
+        profile = queries.athlete_profile(conn, as_of=today)
+        rows = queries.athlete_constraints(conn, as_of=today)
         constraints, excluded_injuries = _constraints(rows)
 
         missing: list[str] = []

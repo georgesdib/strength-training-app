@@ -118,9 +118,16 @@ def test_two_flaring_sessions_trigger_a_reactive_deload():
             conn, start="2024-01-04", weeks=1, per_week=3, start_session_type="squat",
         )
 
-    assert entries[0].deload_reason is not None
-    assert entries[0].prescription.fallback_level == "fatigue_reduced"
-    assert "reactive deload" in " ".join(entries[0].prescription.warnings)
+    # An active flare is a fact about the athlete, not a first-day intervention: every
+    # projected date carries the reactive deload until the evidence says it cleared.
+    assert all(entry.deload_reason is not None for entry in entries)
+    assert all(entry.deload_applied for entry in entries)
+    assert all(
+        entry.prescription.fallback_level == "fatigue_reduced" for entry in entries
+    )
+    assert all(
+        "reactive deload" in " ".join(entry.prescription.warnings) for entry in entries
+    )
 
 
 @pytest.mark.slow

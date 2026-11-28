@@ -26,13 +26,13 @@ def _family(session_type: str) -> str | None:
 
 
 def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
-            target_per_week: int | None = None) -> dict:
+            target_per_week: int | None = None, as_of: str | None = None) -> dict:
     days = training_day.group(
         conn, start=start.isoformat(), end=end.isoformat(), with_exercises=False
     )
     completed = len(days)
     if target_per_week is None:
-        profile = queries.athlete_profile(conn) or {}
+        profile = queries.athlete_profile(conn, as_of=as_of or end.isoformat()) or {}
         target_per_week = profile.get("sessions_per_week_target")
     target = int(target_per_week) * weeks if target_per_week is not None else None
     types = Counter(str(day["session_type"]) for day in days)

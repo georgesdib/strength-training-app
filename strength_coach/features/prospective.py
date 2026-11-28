@@ -234,7 +234,7 @@ def report(conn, *, weeks: int = 8, on_date: str | None = None) -> dict:
     baseline_sets = _sets(conn, baseline_start, baseline_end)
     current_sets = _sets(conn, current_start, end)
     entities = exercises.taxonomy().entities
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=end.isoformat()) or {}
     target = profile.get("sessions_per_week_target")
     attendance = attendance_feature.summary(
         conn, start=current_start, end=end, weeks=weeks, target_per_week=target,

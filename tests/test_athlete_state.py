@@ -289,6 +289,12 @@ def test_a_replacement_retires_the_rule_it_supersedes():
 
 
 def test_a_retired_constraint_stops_applying_and_keeps_its_history():
+    """A retirement ends the rule only from the day it was recorded (DEC-STATE-04).
+
+    The tombstone is an act with no declared onset, so the append day is the one date that
+    can bound it. It must not rewrite the days before it: the 2024 prescription still saw the
+    hard exclusion that was in force then.
+    """
     with store_with() as store:
         conn = store.connection
         add_profile(conn)
@@ -300,9 +306,95 @@ def test_a_retired_constraint_stops_applying_and_keeps_its_history():
 
         tombstone = repositories.retire_athlete_constraint(conn, first, evidence="settled")
         assert tombstone != first
-        assert queries.athlete_constraints(conn) == []
-        assert build_prescription(conn, for_date="2024-02-01").executable
+        recorded_on = str(
+            conn.execute(
+                "SELECT created_at FROM athlete_constraint WHERE constraint_id = ?",
+                (tombstone,),
+            ).fetchone()[0]
+        )[:10]
+        assert recorded_on
+        # On and after the retirement day the chain is ended...
+        assert queries.athlete_constraints(conn, as_of=recorded_on) == []
+        # ...but the years before it still see the rule the retirement ended.
+        assert [
+            row["constraint_id"]
+            for row in queries.athlete_constraints(conn, as_of="2024-02-01")
+        ] == [first]
+        assert not build_prescription(conn, for_date="2024-02-01").executable
         assert len(queries.athlete_constraint_history(conn)) == 2
+
+
+def test_a_replacement_ends_its_predecessor_only_from_its_effective_date():
+    """The audit-trail bug: a June replacement must not clear a May hard exclusion."""
+    with db.Store(":memory:") as store:
+        conn = store.connection
+        first = repositories.append_athlete_constraint(
+            conn, kind="injury", region="low_back", severity="hard_exclude",
+            forbidden_exercises=["trap_bar_deadlift"], since="2026-01-01",
+        )
+        second = repositories.append_athlete_constraint(
+            conn, kind="injury", region="low_back", severity="monitor",
+            forbidden_exercises=["trap_bar_deadlift"], since="2026-06-01",
+            supersedes=first,
+        )
+        may = queries.athlete_constraints(conn, as_of="2026-05-31")
+        assert [(row["constraint_id"], row["severity"]) for row in may] == [
+            (first, "hard_exclude"),
+        ]
+        assert [
+            row["constraint_id"]
+            for row in queries.athlete_constraints(conn, as_of="2026-06-01")
+        ] == [second]
+        # The replacement has not reached the later date yet: the predecessor is still the
+        # rule in force, so it is not silently absent from the chain.
+        assert [
+            row["constraint_id"]
+            for row in queries.athlete_constraints(conn, as_of="2026-05-31")
+        ] != [second]
+
+
+def test_a_supersession_chain_resolves_each_era():
+    """Walking the whole chain matters, not only the leaf: each row owns its own era."""
+    with db.Store(":memory:") as store:
+        conn = store.connection
+        first = repositories.append_athlete_constraint(
+            conn, kind="injury", region="knee", severity="monitor", since="2026-01-01",
+        )
+        second = repositories.append_athlete_constraint(
+            conn, kind="injury", region="knee", severity="hard_exclude", since="2026-03-01",
+            supersedes=first,
+        )
+        third = repositories.append_athlete_constraint(
+            conn, kind="injury", region="knee", severity="caution", since="2026-06-01",
+            supersedes=second,
+        )
+
+        def at(day):
+            return [row["constraint_id"] for row in queries.athlete_constraints(
+                conn, as_of=day
+            )]
+
+        assert at("2026-02-01") == [first]
+        assert at("2026-04-01") == [second]
+        assert at("2026-07-01") == [third]
+
+
+def test_a_replacement_does_not_rewrite_a_historical_prescription():
+    """The engine and the audit trail must agree: May still sees the hard exclusion."""
+    with store_with() as store:
+        conn = store.connection
+        add_profile(conn)
+        first = repositories.append_athlete_constraint(
+            conn, kind="injury", region="low_back", severity="hard_exclude",
+            forbidden_exercises=["trap_bar_deadlift"], since="2026-01-01",
+        )
+        repositories.append_athlete_constraint(
+            conn, kind="injury", region="low_back", severity="monitor",
+            forbidden_exercises=["trap_bar_deadlift"], since="2026-06-01",
+            supersedes=first,
+        )
+        assert not build_prescription(conn, for_date="2026-05-01").executable
+        assert build_prescription(conn, for_date="2026-06-02").executable
 
 
 def test_a_chain_cannot_fork_and_a_tombstone_cannot_be_retired_again():

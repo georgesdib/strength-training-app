@@ -395,6 +395,30 @@ def test_start_accepts_acknowledged_partial_readiness(server):
     assert data["workout"]["readiness"] == {"sleep": 2.0}
 
 
+def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
+    """The web start must re-evaluate constraints, not trust the plan's frozen issues.
+
+    The plan was generated before the hard exclusion was recorded, so its issue list has no
+    veto. The shared server-side start is the authoritative check on both routes.
+    """
+    today = date.today().isoformat()
+    plan = post(server, "/api/prescribe", {
+        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
+    })
+    planned = sorted({item["exercise_id"] for item in plan["items"]})
+    post(server, "/api/state/constraint", {
+        "kind": "injury", "region": "low_back", "severity": "hard_exclude",
+        "forbidden_exercises": planned,
+    })
+    code, body = post_status(server, "/api/workout/start", {
+        "date": today, "plan": plan, "readiness": {"sleep": 2},
+        "readiness_ack": True,
+    })
+    assert code == 400, body
+    assert "recorded constraint" in body.lower()
+    assert json.loads(get(server, "/api/workout/active")[1])["workout"] is None
+
+
 def test_legacy_readiness_field_is_not_an_input(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, "/api/readiness", {

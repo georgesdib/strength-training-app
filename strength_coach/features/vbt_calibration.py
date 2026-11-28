@@ -22,11 +22,21 @@ import pandas as pd
 from strength_coach.domain import rir as rir_mod
 from strength_coach.utils import exercises, stats
 
-METHOD_VERSION = "2.0.0"
+METHOD_VERSION = "2.1.0"
 
 # The fit accepts RIR 0-4 (DEC-RIR-06). The *target* band stays the per-lift 2-3 band; the
 # wider fit band exists because load and RIR move together and the regression carries RIR.
+# The flat median fallback, however, is computed from the target band only: a median that
+# mixes maximal and easier sets describes another effort, not the band the target is labelled
+# with. A group with no set in the target band keeps the wide-band median but says so
+# (`median_rir_matched = False`), rather than presenting it as an equal target.
 FIT_RIR_BAND: tuple[int, int] = (0, 4)
+
+# A fitted line is still issued below this explained-variance threshold; the label is what
+# changes. The residual band already widens with the misfit, and refusing a line would silently
+# drop a target the lift has data for. 0.5 is a descriptive floor ("the line explains less
+# than half the variance"), not a policy cutoff.
+MIN_FIT_R2 = 0.5
 
 
 @dataclass(frozen=True)
@@ -93,6 +103,13 @@ class CalibrationTarget:
     velocity_rep_coef: float | None = None
     reps_min: int | None = None
     reps_max: int | None = None
+    # Explained variance of a fitted line/pooled model, and its honest label (`ok`/`weak`).
+    # None for a flat median target, which is not a fit.
+    velocity_r2: float | None = None
+    fit_quality: str | None = None
+    # False when no set actually sat in the target RIR band, so the flat median came from the
+    # wider fit band and is not a same-effort target. Always True for a median drawn in-band.
+    median_rir_matched: bool = True
 
     @property
     def is_available(self) -> bool:
@@ -266,7 +283,15 @@ def _target_from_group(
     params: CalibrationParams,
     vbt_family: str | None = None,
 ) -> CalibrationTarget | None:
-    velocities = group["velocity_mps"].to_numpy(dtype="float64")
+    band = rir_mod.target_for(exercise_id)
+    # The target is labelled with `band`; its flat fallback must describe that effort. The
+    # regression may use the wider fit band, but a median of maximal and easier sets is not a
+    # 2-3 RIR target. When the group has no set in the band there is nothing better to draw
+    # from, so the wide median is kept and marked as unmatched rather than silently passing.
+    in_band = group[group["rir"].map(lambda value: rir_mod.within_window(value, *band))]
+    matched = not in_band.empty
+    sample = in_band if matched else group
+    velocities = sample["velocity_mps"].to_numpy(dtype="float64")
     if velocities.size == 0:
         return None
     median = stats.median(velocities)
@@ -277,11 +302,17 @@ def _target_from_group(
     if not np.isfinite(median):
         return None
     line = _line_fit(group, params)
+    r2 = None
+    quality = None
+    if line is not None:
+        if np.isfinite(line["r2"]):
+            r2 = round(float(line["r2"]), 4)
+        quality = "ok" if r2 is not None and r2 >= MIN_FIT_R2 else "weak"
     return CalibrationTarget(
         exercise_id=exercise_id,
         scope=scope,
         rep_count=reps,
-        rir_band=rir_mod.target_for(exercise_id),
+        rir_band=band,
         velocity_median=round(float(median), 4),
         velocity_low=round(float(low), 4),
         velocity_high=round(float(high), 4),
@@ -301,6 +332,9 @@ def _target_from_group(
         load_min=round(float(line["load_min"]), 2) if line else None,
         load_max=round(float(line["load_max"]), 2) if line else None,
         fit_method="line" if line else "median",
+        velocity_r2=r2,
+        fit_quality=quality,
+        median_rir_matched=matched,
     )
 
 
@@ -486,6 +520,11 @@ def _pooled_target(
     if not np.isfinite(value) or value <= 0:
         return None
     half = 2.0 * pooled["residual_mad"] if pooled["residual_mad"] > 0 else max(0.02, value * 0.05)
+    r2 = pooled.get("r2")
+    r2 = round(float(r2), 4) if r2 is not None and np.isfinite(r2) else None
+    # A pooled model reaches the target band through its RIR coefficient. Without one (every
+    # fitted set shared the same RIR) the value is not band-adjusted, so it is labelled that way.
+    adjusted = pooled.get("rir_coef") is not None
     return CalibrationTarget(
         exercise_id=exercise_id,
         scope="lift",
@@ -511,6 +550,9 @@ def _pooled_target(
         velocity_rep_coef=round(float(pooled["rep_coef"]), 6),
         reps_min=int(pooled["reps_min"]),
         reps_max=int(pooled["reps_max"]),
+        velocity_r2=r2,
+        fit_quality=("ok" if r2 is not None and r2 >= MIN_FIT_R2 else "weak"),
+        median_rir_matched=adjusted,
     )
 
 

@@ -43,12 +43,26 @@ target(lift, reps, rir_band, load) = slope·load + rep_coef·reps + rir_coef·ri
 ```
 
 The per-rep line is primary where the rep count has enough load variation; the pooled model
-covers a rep count with no line; the median band is the flat fallback. In every case
-`low/high` comes from the fit's residual spread (the median fallback uses
+covers a rep count with no line; the median band is the flat fallback. The regression fits the
+wider RIR 0–4 band, but the **flat median is drawn from the target RIR band** (normally 2–3):
+a median that mixed maximal and easier sets would describe another effort while being labelled
+as a 2–3 target. When no set in the group sits in the target band the wide-band median is kept
+but marked `median_rir_matched: false` (issued basis `median_off_band`) rather than passed off
+as an equal target.
+
+In every case `low/high` comes from the fit's residual spread (the median fallback uses
 `median ∓ k·MAD`, with `k = 2.0` and a **relative floor** so a zero-dispersion sample cannot
 collapse the band onto the median; see `utils.stats.robust_band`). Storing the band instead of
 a point is what makes the check "did velocity fall outside the expected range" honest at small
 *n*.
+
+A fitted line or pooled model also carries its explained variance (`velocity_r2`) and a
+descriptive `fit_quality`: `ok` at `R² ≥ 0.5`, `weak` below it. Both travel on the issued
+target and are frozen into the prescription's plan JSON (the append-only `vbt_calibration` row
+keeps the coefficients and residual it already had). The label changes nothing about which
+target is issued — the residual band already widens with a poor fit, and refusing the line would
+drop a target the lift has data for — but a reader is no longer asked to treat a weak fit as
+equally trustworthy.
 
 Why not a single "target velocity" per lift: velocity at 3 reps and at 6 reps are different
 quantities, and a target that ignores rep count will systematically flag one of them.
@@ -112,7 +126,9 @@ Every computation creates a new `vbt_calibration` row:
 `velocity_rep_coef`, `reps_min`, `reps_max`, `n_sets`, `n_sessions`, `window_start`,
 `window_end`, `method_version`, `params_hash`, `computed_at`, `supersedes_id`.
 
-Nothing is updated in place. Recalibrating after new data produces a new row. The
+Nothing is updated in place. Recalibrating after new data produces a new row. Method version
+`2.1.0` changed the flat median to the target-RIR-band sample and added the fit-quality label,
+so pre-2.1.0 rows stay valid but are not interchangeable with new ones. The
 deterministic `calibration_id` covers the exercise, scope, rep count, RIR band, median,
 band, sample size, method version, family, parameter values and issue date, so a lift target
 and a family target with coincidentally equal numbers are different rows. A past

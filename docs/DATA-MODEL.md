@@ -461,14 +461,24 @@ The table stays append-only; a rule that changed or an injury that resolved is a
 
 - A replacement is a new row naming `supersedes_constraint_id`. A retirement is a tombstone:
   `retired = 1` plus the same pointer, because a resolved injury has no successor to name.
-- A row is *current* when it is not retired and no other row supersedes it. Every pre-0088 row
-  satisfies that, so nothing changed meaning on migration.
+- A row is *current on a day* when that day falls inside its declared interval and its
+  successor had not yet taken effect. Every pre-0088 row is an unsuperseded leaf, so nothing
+  changed meaning on migration.
 - The chain is linear by construction: a partial unique index on `supersedes_constraint_id`
   refuses a second successor, and the repository refuses to supersede a retired row.
-- Read-time resolution uses the athlete's dates (`since`, `settled_on`) and never the write
-  timestamp. A constraint recorded today that says `since: 2026-11-28` leaves an earlier date
-  alone; one with no `since` is read as always in force, because an unstated onset is missing
-  information rather than permission.
+- Read-time resolution uses the athlete's dates (`since`, `settled_on`). A row applies from its
+  `since` and stops at the earlier of its `settled_on` and the day its successor takes effect.
+  A replacement takes effect on its own `since`; when it declares none it is read as always in
+  force, which ends its predecessor everywhere. A constraint recorded today that says
+  `since: 2026-11-28` therefore leaves an earlier date alone, and one with no `since` is read as
+  always in force, because an unstated onset is missing information rather than permission.
+- A retirement is an act, not a condition: its tombstone copies the parent's declared dates, so
+  the day the tombstone was recorded is the day the rule ends. That is the one place where the
+  write date is the answer, and it is used only to bound the predecessor, never to state an
+  onset.
+- A historical evaluation therefore sees the rule that governed that day: a hard exclusion
+  replaced in June still vetoes a May prescription, and a retirement today leaves every earlier
+  day alone.
 
 ### 11.3 `exercise_suitability` — living per-exercise rating
 

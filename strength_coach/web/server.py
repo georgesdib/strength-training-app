@@ -4655,7 +4655,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drop_confirmation_window(self, conn, day: str) -> dict:
         """The single server-side answer for whether the Prescribe checkbox applies."""
-        profile = dict(queries.athlete_profile(conn) or {})
+        profile = dict(queries.athlete_profile(conn, as_of=day) or {})
         cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)
         active = volume_budget_mod.drop_mode_active(profile, cfg)
         window = volume_budget_mod.drop_competition_window(
@@ -4689,7 +4689,7 @@ class Handler(BaseHTTPRequestHandler):
             key: value for key, value in state["overrides"].items()
             if key.startswith("volume.")
         }
-        athlete = dict(queries.athlete_profile(conn) or {})
+        athlete = dict(queries.athlete_profile(conn, as_of=day) or {})
         overlay = paths.config_dir("volume.v1.yaml").with_name("volume.local.yaml")
         budget_overrides = settings_profile.budget_overrides(conn, day)
         if budget_overrides or policy_overrides:
@@ -5268,7 +5268,7 @@ class Handler(BaseHTTPRequestHandler):
     # --- data -------------------------------------------------------------
     def _overview(self, conn) -> dict:
         today = datetime.date.today().isoformat()
-        profile = queries.athlete_profile(conn)
+        profile = queries.athlete_profile(conn, as_of=today)
         context = RuleContext.from_store(conn, end=today)
         readiness = queries.readiness_day(conn, today)
         signal = injury_signal.compute(

@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
 import pandas as pd
 
@@ -378,8 +379,28 @@ def athlete_profile(conn, *, as_of: str | None = None) -> dict | None:
     return dict(row) if row is not None else None
 
 
+# A row with no declared onset is read as having always applied ("missing is not pass").
+# A supersession chain compares these day strings, so the sentinel must sort before any real
+# date: a successor without a `since` therefore ends its predecessor everywhere.
+_ALWAYS_IN_FORCE = "0000-01-01"
+
+
+def _constraint_start(row: Mapping[str, Any]) -> str:
+    """The day a row's rule takes effect.
+
+    A retirement is an act, not a condition: its tombstone copies the parent's declared
+    dates, so the only record of *when* the athlete ended the rule is the day the tombstone
+    was appended. Every other row uses its own declared `since`.
+    """
+    if row.get("retired"):
+        created = row.get("created_at")
+        return str(created)[:10] if created else _ALWAYS_IN_FORCE
+    since = row.get("since")
+    return _ALWAYS_IN_FORCE if since is None else str(since)
+
+
 def athlete_constraints(conn, *, as_of: str | None = None) -> list[dict]:
-    """The constraints in force, one row per supersession chain.
+    """The constraints in force on `as_of`, one per supersession chain.
 
     `as_of` is the day being judged, and a row applies when the athlete's own dates say so:
     `since` is not later than that day, and `settled_on` is not earlier. Those are declared
@@ -391,6 +412,14 @@ def athlete_constraints(conn, *, as_of: str | None = None) -> list[dict]:
     in force wherever it is read, which is the conservative reading of an unstated onset
     (missing is not pass).
 
+    Supersession is resolved as of the same day. A replacement ends its predecessor from the
+    replacement's own `since`; with no declared onset it is read as always in force, which
+    ends the predecessor everywhere, exactly as an original row with no onset applies
+    everywhere. A tombstone contributes no rule and has no onset of its own, so it ends its
+    predecessor from the day the retirement was recorded. A historical evaluation therefore
+    sees the rule that actually governed that day: a hard exclusion replaced in June still
+    vetoes a May prescription, and a retirement today leaves every earlier day alone.
+
     Without `as_of` the answer is "in force today".
     """
     day = str(as_of or dt.date.today().isoformat())
@@ -400,20 +429,34 @@ def athlete_constraints(conn, *, as_of: str | None = None) -> list[dict]:
             "SELECT * FROM athlete_constraint ORDER BY constraint_id"
         )
     ]
-    superseded = {
-        row["supersedes_constraint_id"]
+    # The chain is linear (migration 0088's unique index), so each parent has at most one
+    # successor. Map parent -> the row that ends it.
+    successor = {
+        int(row["supersedes_constraint_id"]): row
         for row in rows
         if row.get("supersedes_constraint_id") is not None
     }
+
+    def end_of(row: Mapping[str, Any]) -> str | None:
+        """The first day the row no longer applies; None when nothing ends it."""
+        ends: list[str] = []
+        settled = row.get("settled_on")
+        if settled is not None:
+            ends.append(str(settled))
+        child = successor.get(int(row["constraint_id"]))
+        if child is not None:
+            ends.append(_constraint_start(child))
+        return min(ends) if ends else None
+
     current: list[dict] = []
     for row in rows:
-        if row.get("retired") or row["constraint_id"] in superseded:
+        if row.get("retired"):
             continue
-        since = row.get("since")
-        if since is not None and str(since) > day:
+        start = _constraint_start(row)
+        end = end_of(row)
+        if start > day:
             continue
-        settled = row.get("settled_on")
-        if settled is not None and str(settled) <= day:
+        if end is not None and day >= end:
             continue
         current.append(row)
     return current

@@ -94,6 +94,82 @@ def line_days():
     return rows
 
 
+def _mixed_rir_days():
+    """One load, enough sets, with fast RIR-0 sets and slower in-band RIR-3 sets."""
+    rows = []
+    for day in ("2024-01-01", "2024-01-08", "2024-01-15"):
+        for rir, velocity in (("0", 0.60), ("3", 0.40)):
+            rows.extend({
+                "Date": day, "Exercise": "Competition Bench Press",
+                "Weight_Used": "100", "Reps_Done": "3", "RIR": rir,
+                "Avg_velocity": f"{velocity:.6f}",
+            } for _ in range(3))
+    return rows
+
+
+def test_the_median_fallback_describes_the_target_rir_band():
+    """A flat target must describe the effort it is labelled with.
+
+    RIR 0 and RIR 3 sets at the same load have different velocities. A median over the whole
+    fit band (0-4) would sit between them and present a mixed effort as a RIR 2-3 target.
+    """
+    target = calibrate(_mixed_rir_days()).lookup("bench_press", 3)
+    assert target is not None
+    assert target.fit_method == "median"      # one load, so no line to fit
+    assert target.rir_band == (2, 3)
+    assert target.median_rir_matched is True
+    assert target.velocity_median == pytest.approx(0.40)
+    assert target.velocity_low < target.velocity_median < target.velocity_high
+
+
+def test_a_median_without_band_data_is_labelled_off_band():
+    """When nothing was performed in the target band, the number must not pass as equal."""
+    rows = [
+        {
+            "Date": day, "Exercise": "Competition Bench Press",
+            "Weight_Used": "100", "Reps_Done": "3", "RIR": "0",
+            "Avg_velocity": "0.600000",
+        }
+        for day in ("2024-01-01", "2024-01-08", "2024-01-15")
+        for _ in range(6)
+    ]
+    target = calibrate(rows).lookup("bench_press", 3)
+    assert target is not None
+    assert target.fit_method == "median"
+    assert target.median_rir_matched is False
+    assert target.velocity_median == pytest.approx(0.60)
+
+    from types import SimpleNamespace
+
+    from strength_coach.prescribe.engine import _target_values
+
+    value, _low, _high, basis = _target_values(
+        target, SimpleNamespace(load_kg=100.0, rir_target=2)
+    )
+    assert basis == "median_off_band"
+    assert value == pytest.approx(0.60)
+
+
+def test_a_poor_line_fit_is_labelled_weak_not_silently_trusted():
+    """R² is recorded and a weak line says so; the fit is still issued, not hidden."""
+    rows = []
+    for day_index, day in enumerate(("2024-01-01", "2024-01-08", "2024-01-15")):
+        for load_index, load in enumerate((80, 95, 110, 125)):
+            fitted = 1.05 - 0.0045 * load
+            noise = 0.40 if (load_index + day_index) % 2 == 0 else -0.40
+            rows.append({
+                "Date": day, "Exercise": "Competition Bench Press",
+                "Weight_Used": str(load), "Reps_Done": "3", "RIR": "2",
+                "Avg_velocity": f"{fitted + noise:.6f}",
+            })
+    target = calibrate(rows).lookup("bench_press", 3)
+
+    assert target is not None
+    assert target.fit_method == "line"
+    assert target.velocity_r2 is not None and target.velocity_r2 < vbt.MIN_FIT_R2
+    assert target.fit_quality == "weak"
+
+
 def test_a_load_velocity_line_is_fitted_when_load_varies():
     target = calibrate(line_days()).lookup("bench_press", 3)
     assert target is not None

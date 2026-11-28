@@ -190,7 +190,7 @@ def build_prescription(
         minimum_session = True
         minimum_accessories_only = True
         if minimum_target_minutes is None:
-            profile = queries.athlete_profile(conn) or {}
+            profile = queries.athlete_profile(conn, as_of=for_date) or {}
             configured = profile.get("max_session_minutes")
             if configured is not None:
                 minimum_target_minutes = max(1, int(configured))
@@ -494,7 +494,7 @@ def build_prescription(
             post_flare_primary_rir,
             primary_item.rir_target,
         )
-        profile = queries.athlete_profile(conn) or {}
+        profile = queries.athlete_profile(conn, as_of=for_date) or {}
         # The resolver policy is only needed when the structure is actually requested.
         # Off keeps the fixed path independent of resolver configuration and avoids loading
         # a policy during synthetic-template engine tests.
@@ -575,7 +575,7 @@ def build_prescription(
     warnings.extend(under_warnings)
     # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
     # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=for_date) or {}
     items, exposure_warnings, exposure_note = _apply_exposure_trim(
         context, tuple(items), for_date, conn=conn,
         enabled=bool(profile.get("exposure_trim_enabled")),
@@ -785,7 +785,7 @@ def build_prescription(
     # The session time is a target, not a silent set cut or a hard ceiling. The configured
     # default comes from thresholds; an athlete value may raise or lower it without changing
     # sets, loads or exercise selection.
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=for_date) or {}
     configured = profile.get("max_session_minutes")
     default_minutes = max(1, int(round(thresholds.session_time_cap_s / 60)))
     planned_minutes = (
@@ -1671,7 +1671,12 @@ def _target_values(target, item) -> tuple[float, float | None, float | None, str
     line would be an extrapolation, so the historical median band is used instead and the
     provenance says `median`.
     """
-    fallback = (target.velocity_median, target.velocity_low, target.velocity_high, "median")
+    # Say when the flat median came from outside the target RIR band: it is then a number for
+    # a different effort, not an equally trustworthy 2-3 target.
+    fallback_basis = (
+        "median" if getattr(target, "median_rir_matched", True) else "median_off_band"
+    )
+    fallback = (target.velocity_median, target.velocity_low, target.velocity_high, fallback_basis)
     method = str(target.fit_method or "median")
     if method not in ("line", "pooled"):
         return fallback
@@ -1775,6 +1780,9 @@ def _rep_targets(conn, result, item, primary, for_date: str, ids: list[str]):
             reps_max=target.reps_max,
             load_min=target.load_min,
             load_max=target.load_max,
+            velocity_r2=target.velocity_r2,
+            fit_quality=target.fit_quality,
+            median_rir_matched=target.median_rir_matched,
         ).as_dict())
     return tuple(entries)
 
@@ -1871,6 +1879,9 @@ def _attach_vbt_targets(
                     reps_max=target.reps_max,
                     load_min=target.load_min,
                     load_max=target.load_max,
+                    velocity_r2=target.velocity_r2,
+                    fit_quality=target.fit_quality,
+                    median_rir_matched=target.median_rir_matched,
                     per_rep=per_rep,
                 ),
             )

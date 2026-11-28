@@ -96,22 +96,22 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
     current_type = start_type
     projected_items: dict[str, list[dict]] = {}
     projected_dates: dict[str, set[str]] = {}
-    for index, date in enumerate(dates):
+    for date in dates:
         week_start, _week_end = volume_budget_mod.week_bounds(date.isoformat())
         prior_items = projected_items.get(week_start, [])
         prior_sessions = len(projected_dates.get(week_start, set()))
         # Resolve per date: a profile version effective mid-forecast changes later entries.
         resolved = settings_profile.feature_settings(conn, date.isoformat())
-        # Reactive triggers are automatic and are evaluated once against current state.
+        # Reactive triggers are re-evaluated for every projected date against the same
+        # historical evidence: an active flare is a fact about the athlete, not a one-day
+        # intervention, so it must not silently clear on the second projected session. The
+        # date-specific settings come from the profile version in force on that date.
         # A scheduled deload is only a suggestion in the forecast; it is never applied here.
         reactive = None
         scheduled = None
         if apply_deload:
-            reactive = (
-                deload_feature.reactive_decision(
-                    conn, date.isoformat(), history=history, config=resolved.deload,
-                )
-                if index == 0 else None
+            reactive = deload_feature.reactive_decision(
+                conn, date.isoformat(), history=history, config=resolved.deload,
             )
             scheduled = deload_feature.scheduled_decision(
                 conn, date.isoformat(), config=resolved.deload,
@@ -175,7 +175,7 @@ def header(
     from strength_coach.rules.context import trained_week_index
     from strength_coach.store import queries
 
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     anchor_raw = profile.get("block_start_date")
     resolved = settings_profile.feature_settings(conn, on_date)
 

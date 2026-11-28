@@ -294,6 +294,17 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
     components = _core_values(data, registry)
     overrides = queries.readiness_overrides(conn, on_date)
     present = {c.field for c in components}
+    # min_core_fields counts only the metrics the registry declares as counting core fields:
+    # a metric with counts_as_core = false may still contribute to the score, but it cannot
+    # satisfy the minimum required-field gate. The registry parser validates min_core_fields
+    # against the same set, so the gate and the validation cannot disagree.
+    core_by_key = {metric.key: metric for metric in registry.core if metric.enabled}
+    counting_fields = {
+        component.field
+        for component in components
+        if core_by_key.get(component.field) is not None
+        and core_by_key[component.field].counts_as_core
+    }
     # A day without a numeric score still honours an explicit override (READINESS-SCORE §2.2a):
     # the athlete's dated statement is not a fabrication, and the status says no score formed.
     override_scores, override_factors = _override_categories(overrides)
@@ -308,11 +319,11 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         required[0] if len(required) == 1
         else ", ".join(required[:-1]) + " or " + required[-1]
     )
-    if len(components) < registry.min_core_fields or not (set(required) & present):
+    if len(counting_fields) < registry.min_core_fields or not (set(required) & present):
         return ReadinessAssessment(
             on_date, "insufficient", None, tuple(components),
             _partial_basis(
-                f"{len(components)} core field(s); need {registry.min_core_fields} "
+                f"{len(counting_fields)} core field(s); need {registry.min_core_fields} "
                 f"and {required_text}",
                 overrides,
             ),

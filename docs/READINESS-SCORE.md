@@ -86,10 +86,13 @@ global = sum(weight_i * normalised_i) / sum(weight_i)   over present, eligible f
 
 Defaults live in the **readiness registry**, not in code: weight 1 for the five subjective
 fields; weight 0.5 for HRV and RHR when a baseline exists; a 28-day / 7-reading baseline; no
-score with fewer than **three** core fields (report "insufficient", not a number) and sleep or
-energy must be one of them. Missing fields are excluded, never zero. If a wearable score is
-present, the final score is `(1 - w) * subjective/device score + w * wearable/100`, with `w`
-the registry blend (0.10 by default).
+score with fewer than **three** *counting* core fields (report "insufficient", not a number)
+and sleep or energy must be one of them. A core metric with `counts_as_core: false` may still
+contribute to the score, but it does not satisfy the minimum-field gate; the registry validation
+and the score use the same set, so a metric excluded from the count cannot quietly fill it.
+Missing fields are excluded, never zero. If a wearable score is present, the final score is
+`(1 - w) * subjective/device score + w * wearable/100`, with `w` the registry blend (0.10 by
+default).
 
 **The registry is the single source.** For a date it is the latest `readiness_registry` version
 with `effective_from <= date`; the seed reproduces the pre-registry score exactly. Inputs,

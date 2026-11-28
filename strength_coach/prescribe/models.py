@@ -157,6 +157,13 @@ class VbtTarget:
     reps_max: int | None = None
     load_min: float | None = None
     load_max: float | None = None
+    # Explained variance of the fitted line/pooled model and its descriptive label
+    # (`ok`/`weak`); None for a flat median target, which is not a fit. `median_rir_matched`
+    # is false when the flat median was drawn outside the target RIR band, so a reader can see
+    # the number describes a different effort rather than treating it as an equal target.
+    velocity_r2: float | None = None
+    fit_quality: str | None = None
+    median_rir_matched: bool = True
     # The same target frozen for every other rep count the prescription allows, when the
     # calibration measured that rep count separately. A 3-5 prescription would otherwise
     # carry only the rep-3 target, and a 5-rep set would have nothing to be compared with
@@ -188,6 +195,9 @@ class VbtTarget:
             "reps_max": self.reps_max,
             "load_min": self.load_min,
             "load_max": self.load_max,
+            "velocity_r2": self.velocity_r2,
+            "fit_quality": self.fit_quality,
+            "median_rir_matched": self.median_rir_matched,
             "per_rep": [dict(entry) for entry in self.per_rep],
         }
 

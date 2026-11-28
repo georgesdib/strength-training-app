@@ -1214,7 +1214,7 @@ def plan_drop(
 ) -> dict[str, Any]:
     """Choose the 9c branch: technique at the high band, else a volume_fill session."""
     cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     if not drop_mode_active(profile, cfg):
         return {"applied": False, "status": "disabled"}
 
@@ -1388,7 +1388,7 @@ def report(
     actual_today_rows = list(session_items)
     cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
     start, end = week_bounds(on_date)
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     target_frequency = int(profile.get("sessions_per_week_target") or 3)
     profile_max = profile.get("max_session_minutes")
     time_cap = (
@@ -1574,7 +1574,7 @@ def headroom(conn, on_date: str) -> dict[str, Any]:
     """
     budget = report(conn, on_date)
     per_pattern = budget.get("per_pattern") or {}
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     target = int(profile.get("sessions_per_week_target") or 0)
     sessions_remaining = (
         max(0, target - completed_sessions(conn, on_date=on_date)) if target else None
@@ -1668,7 +1668,7 @@ def apply(
 ) -> tuple[tuple, tuple[str, ...], dict[str, Any]]:
     """Apply the per-group budget to a session's items. No-op unless the profile enables it."""
     cfg = config or BudgetConfig.load(conn=conn, on_date=for_date)
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=for_date) or {}
     if "volume_budget_enabled" in profile:
         enabled = bool(profile.get("volume_budget_enabled"))
     else:

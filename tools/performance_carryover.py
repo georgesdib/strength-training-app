@@ -145,7 +145,12 @@ def load_sets(conn: sqlite3.Connection) -> pd.DataFrame:
 
 
 def load_stored_targets(conn: sqlite3.Connection) -> pd.DataFrame:
-    """App workouts with the velocity target the prescription actually carried."""
+    """App workouts with the velocity target the prescription actually carried.
+
+    The slot index alone is not an identity: a substitution keeps the planned index while
+    running another exercise, so the join also requires the performed exercise to be the one
+    the plan item names. An addition (no index) and a substituted exercise are both excluded.
+    """
     rows = conn.execute(
         """
         SELECT ws.set_id AS set_id, ws.set_id AS raw_id,
@@ -160,6 +165,10 @@ def load_stored_targets(conn: sqlite3.Connection) -> pd.DataFrame:
         JOIN prescription_item pi
           ON pi.prescription_id = w.prescription_id
          AND pi.order_index = ws.prescription_item_index
+         -- A substitution keeps the planned item index but runs a different exercise.
+         -- The target belongs to the exercise that was prescribed, so the identity is part
+         -- of the join; relying on the write path leaving the index unset is not enough.
+         AND pi.exercise_id = ws.exercise_id
         WHERE w.status = 'completed'
           AND ws.velocity IS NOT NULL AND ws.velocity > 0
           AND pi.velocity_target IS NOT NULL

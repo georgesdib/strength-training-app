@@ -166,7 +166,7 @@ def _scheduled_occurrence(
     """
     if not config.enabled or not config.scheduled_enabled:
         return None
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=as_of) or {}
     anchor_raw = profile.get("block_start_date")
     if not anchor_raw:
         return None
@@ -623,7 +623,7 @@ def decision(
 
 
 def _block_week(conn, as_of: str) -> int | None:
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=as_of) or {}
     anchor_raw = profile.get("block_start_date")
     if not anchor_raw:
         return None
