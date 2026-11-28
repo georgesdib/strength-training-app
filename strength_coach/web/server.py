@@ -2957,7 +2957,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": assessment.status,
                     "score": assessment.score,
                     "basis": assessment.basis,
-                    "overrides": assessment.overrides,
+                    "override": assessment.override,
                     "context_flags": list(assessment.context_flags),
                 },
                 "warnings": list(plan.get("warnings") or []),
@@ -6328,7 +6328,9 @@ class Handler(BaseHTTPRequestHandler):
         data.pop("grip_strength_kg", None)
         registry = readiness_registry.load(conn, day)
         data["registry_version"] = None if registry is None else registry.registry_id
-        data["score"] = readiness_score.compute(conn, day).as_dict()
+        assessment = readiness_score.compute(conn, day)
+        data["score"] = assessment.as_dict()
+        data["override"] = dict(assessment.override) if assessment.override else None
         data["context_flags"] = queries.readiness_context(conn, day)
         data["presets"] = readiness_feature.presets()
         cfg = settings_profile.feature_settings(conn, day).readiness
@@ -6471,14 +6473,32 @@ class Handler(BaseHTTPRequestHandler):
         return self._readiness(conn, day)
 
     def _set_readiness_override(self, conn, body: dict) -> dict:
+        if "scope" in body:
+            raise FieldError(
+                "the readiness override is global; scope is not accepted",
+                {"scope": "not accepted"},
+            )
         day = str(body.get("date") or datetime.date.today().isoformat())
-        scope = str(body.get("scope") or "global")
+        try:
+            datetime.date.fromisoformat(day)
+        except ValueError as exc:
+            raise FieldError(
+                "date must be YYYY-MM-DD", {"date": "must be YYYY-MM-DD"}
+            ) from exc
         value = body.get("value")
-        reason = str(body.get("reason") or "").strip()
         if value is None:
-            raise ValueError("value is required")
+            raise FieldError("value is required", {"value": "required"})
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "value must be a number from 0 to 1", {"value": "must be a number"}
+            ) from exc
+        reason = str(body.get("reason") or "").strip()
+        if not reason:
+            raise FieldError("reason is required", {"reason": "required"})
         repositories.append_readiness_override(
-            conn, effective_on=day, scope=scope, value=float(value), reason=reason,
+            conn, effective_on=day, value=number, reason=reason,
         )
         return self._readiness(conn, day)
 

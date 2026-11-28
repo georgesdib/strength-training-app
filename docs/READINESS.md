@@ -113,9 +113,9 @@ the sole authority.
 The implemented score reads the five core subjective fields (sleep, energy, mood, stress,
 soreness) and needs at least three of them plus sleep or energy. HRV and RHR enter only with
 a 28-day baseline (at least 7 readings) at half weight; an optional wearable score is a 10%
-blend. It produces a global score and per-category scores; overrides are 0.00–1.00. An explicit
-override still applies when no numeric score can be formed (the status stays `insufficient`),
-and a `category:` scope that names no category is rejected rather than silently ignored. The old
+blend. It produces one global score and one optional daily override at 0.00–1.00. An explicit
+override still applies when no numeric score can be formed (the status stays `insufficient`).
+The old
 `MOD-FAT-001` configured-field rule remains as a **floor**:
 
 ```yaml
@@ -178,7 +178,7 @@ a preference of convenience: record it in `docs/DECISIONS.md` when you do.
 
 ## 7. What is deliberately not done
 
-- The global/category score is implemented in [`READINESS-SCORE.md`](READINESS-SCORE.md);
+- The global score is implemented in [`READINESS-SCORE.md`](READINESS-SCORE.md);
   the imported composite path was removed. The old sleep/energy trigger remains a floor.
 - Grip strength stays a capacity trend, not a daily score input.
 - The wearable score is not used to override constraints or the injury ceiling.
@@ -187,8 +187,8 @@ a preference of convenience: record it in `docs/DECISIONS.md` when you do.
 
 ## Reference map
 
-- [READINESS-SCORE.md](READINESS-SCORE.md) — the implemented global, category and per-lift
-  score, overrides, gate and limits.
+- [READINESS-SCORE.md](READINESS-SCORE.md) — the implemented global and per-lift score, the
+  override, gate and limits.
 - [LIFT-READINESS.md](LIFT-READINESS.md) — per-lift components, evidence and the downward-only
   rule.
 - [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md) — weight evidence and the closed

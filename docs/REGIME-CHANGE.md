@@ -14,7 +14,7 @@ The signature is:
 
 ```text
 a main lift's working volume falls sharply
-while a same-category substitute rises
+while a same-pattern substitute rises
 ```
 
 Example:
@@ -45,13 +45,14 @@ For each **main lift**:
 
 1. it must have at least **4 working sets** in the baseline window;
 2. current volume must be **≤25%** of baseline;
-3. find same-category exercises with a rise of at least **2 sets**, and at least 2 current
-   sets.
+3. find same-pattern-family exercises with a rise of at least **2 sets**, and at least 2
+   current sets. A `_unilateral`, `_ballistic` or `_bw` variant shares its base pattern's
+   family (split squat counts for SSB squat); no separate category table is kept.
 
 The output keeps both:
 
 - collapses **with** a rising substitute;
-- collapses **without** one, labelled `no same-category substitute`.
+- collapses **without** one, labelled `no same-pattern substitute`.
 
 The 4-set, 25% and 2-set thresholds are descriptive heuristics, not evidence-based limits.
 
@@ -71,10 +72,10 @@ UI: **Prescribe → Regime change → Check 8-week regime**.
 Output:
 
 - main lift;
-- category;
+- pattern;
 - baseline/current sets and per-week rates;
 - drop percentage;
-- rising same-category substitutes;
+- rising same-pattern substitutes;
 - coverage and a review-question note.
 
 ## 5. What it does not do
@@ -85,7 +86,7 @@ costs only a review question.
 - no automatic prescription change;
 - no diagnosis or injury verdict;
 - no inference that avoidance was inappropriate;
-- no cross-category comparison;
+- no cross-pattern comparison;
 - no variant splicing;
 - no conclusion from sparse data.
 

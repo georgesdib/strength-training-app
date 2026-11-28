@@ -293,10 +293,9 @@ def test_weekly_review_via_mcp_matches_the_service(tmp_path):
 
 
 class _FakeAssessment:
-    def __init__(self, score, category_scores):
+    def __init__(self, score):
         self._payload = {
             "score": score,
-            "category_scores": category_scores,
             "status": "ready",
             "basis": "test",
         }
@@ -308,10 +307,7 @@ class _FakeAssessment:
 def _direction_with(conn, monkeypatch, scores):
     from strength_coach.features import readiness_score
 
-    mapping = {
-        day: _FakeAssessment(score, {"a": mirror, "b": mirror})
-        for day, (score, mirror) in scores.items()
-    }
+    mapping = {day: _FakeAssessment(score) for day, (score, _mirror) in scores.items()}
     monkeypatch.setattr(
         readiness_score, "compute", lambda _conn, day: mapping[day]
     )
@@ -321,7 +317,7 @@ def _direction_with(conn, monkeypatch, scores):
 
 
 def test_readiness_direction_uses_the_canonical_score(conn, monkeypatch):
-    # The category mean rises (0.4 -> 0.7) while the canonical score falls (0.8 -> 0.6).
+    # The canonical score falls (0.8 -> 0.6); direction comes from it, not a second metric.
     fact = _direction_with(conn, monkeypatch, {
         "2026-11-02": (0.80, 0.4),
         "2026-11-04": (0.75, 0.5),

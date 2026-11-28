@@ -229,16 +229,17 @@ written into `readiness_day` or `readiness_entry`. No raw HealthKit time series 
 |---|---|
 | override_id PK | opaque id |
 | effective_on | the day the override applies to |
-| scope | `global` or `category:<name>` |
+| scope | `global` only since migration 0089 |
 | value | 0.00–1.00, same scale as the computed score |
 | reason | required |
 | source | user |
 | created_at | when entered |
 
-The latest row per (date, scope) wins. A category override wins over global, which wins over
-the computed score; the winning value goes through the load-factor table, but never bypasses a
-constraint or injury ceiling. The legacy `squat_readiness`/`bench_readiness`/`deadlift_readiness`
-columns are calibration labels, not manual inputs.
+The latest row for a date wins; it replaces the computed score, and the value goes through the
+load-factor table but never bypasses a constraint or injury ceiling. Migration 0089 narrowed
+`scope` to `global` and deleted the non-global rows (none existed), so there is no per-pattern
+override. The legacy `squat_readiness`/`bench_readiness`/`deadlift_readiness` columns are
+calibration labels, not manual inputs.
 
 The full derivation — sentinels, merge, storage, and what actually moves a load — is
 [`docs/READINESS.md`](READINESS.md). Which fields drive MOD-FAT-001, the threshold and the merge

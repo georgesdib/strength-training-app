@@ -5,7 +5,6 @@
 
 Add constraint
 All e1RM overrides
-Categories
 Configured relative strength
 Dose by session
 External dose

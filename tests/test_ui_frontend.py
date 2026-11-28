@@ -304,9 +304,12 @@ def test_readiness_override_lives_with_the_daily_score() -> None:
     workflow = page.split('id="workflow-readiness"', 1)[1].split('id="workflow-preview"', 1)[0]
     assert 'id="readiness-date"' in workflow
     assert 'id="readiness-score"' in workflow
-    assert 'id="override-form"' in workflow
-    assert 'id="override-date-label"' in workflow
-    assert 'id="override-scope"' in workflow
+    # One override form, inside the computed-readiness panel, with no scope picker.
+    panel = workflow.split('id="readiness-score"', 1)[1]
+    assert 'id="override-form"' in panel
+    assert 'id="override-date-label"' in panel
+    assert "override-scope" not in workflow
+    assert "category:" not in workflow
 
     # The settings page keeps policy, not the daily score override.
     settings = page.split('id="view-readiness"', 1)[1].split('id="view-cardio"', 1)[0]
@@ -315,6 +318,8 @@ def test_readiness_override_lives_with_the_daily_score() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "syncOverrideDateLabel" in app
     assert 'date: $("#readiness-date").value' in app
+    assert "category_scores" not in app
+    assert "readiness_override" in app or "api(\"/api/readiness/override\"" in app
 
 
 def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:

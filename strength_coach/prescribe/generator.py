@@ -1114,13 +1114,7 @@ def _readiness_component(
     score, _factor, _rir, ceiling = readiness_score.effective(
         assessment, conn, exercise_id, entity, signal=injury
     )
-    category = readiness_score.category_for(exercise_id, entity)
-    base = (
-        assessment.score
-        if category is None
-        else assessment.category_scores.get(category, assessment.score)
-    )
-    if base is None and not assessment.overrides:
+    if assessment.score is None and assessment.override is None:
         value = READINESS_MISSING
         if ceiling is not None:
             value = min(value, float(ceiling))

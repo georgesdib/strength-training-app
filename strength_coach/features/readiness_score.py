@@ -1,4 +1,4 @@
-"""Global and per-category readiness scores, with manual overrides.
+"""Global readiness score, with a manual override.
 
 This is the shadow-first implementation of docs/READINESS-SCORE.md:
 
@@ -8,7 +8,7 @@ This is the shadow-first implementation of docs/READINESS-SCORE.md:
 * legacy squat/bench/deadlift readiness are labels, never inputs;
 * grip is capacity, never a daily score input;
 * a score needs at least three core fields and sleep or energy;
-* category overrides win over global overrides, which win over the computed score;
+* one manual override per day wins over the computed score;
 * an explicit override is still used when no numeric score can be formed, while the status
   stays insufficient/unknown;
 * the injury signal is a ceiling, not an average.
@@ -33,12 +33,6 @@ CORE_FIELDS = readiness_utils.CORE_SCORE_FIELDS
 MIN_CORE_FIELDS = 3
 FACTOR_BANDS = ((0.80, 1.00, 0), (0.60, 0.95, 1), (0.40, 0.90, 1), (0.00, 0.85, 2))
 
-# Movement/muscle categories. The category is the training unit; the region is evidence.
-# The vocabulary lives in utils because the store validates override scopes with it and may
-# not import features (layering); re-exported here so the score keeps one public name.
-CATEGORY_PATTERNS: Mapping[str, tuple[str, ...]] = readiness_utils.CATEGORY_PATTERNS
-PATTERN_TO_CATEGORY = readiness_utils.PATTERN_TO_CATEGORY
-
 
 @dataclass(frozen=True)
 class Component:
@@ -55,9 +49,7 @@ class ReadinessAssessment:
     score: float | None
     components: tuple[Component, ...]
     basis: str
-    overrides: Mapping[str, dict]
-    category_scores: Mapping[str, float]
-    category_factors: Mapping[str, tuple[float, int]]
+    override: Mapping[str, dict] | None
     context_flags: tuple[str, ...] = ()
     device_suppressed: bool = False
 
@@ -72,10 +64,6 @@ class ReadinessAssessment:
                  "weight": c.weight}
                 for c in self.components
             ],
-            "overrides": {k: dict(v) for k, v in self.overrides.items()},
-            "category_scores": dict(self.category_scores),
-            "category_factors": {k: {"factor": v[0], "rir_bump": v[1]}
-                                 for k, v in self.category_factors.items()},
             "context_flags": list(self.context_flags),
             "device_suppressed": self.device_suppressed,
         }
@@ -88,17 +76,6 @@ def factor_for(score: float | None) -> tuple[float, int]:
         if score >= low:
             return factor, rir
     return 0.85, 2
-
-
-def category_for(exercise_id: str, entity: Mapping[str, Any] | None = None) -> str | None:
-    props = entity or {}
-    pattern = props.get("pattern")
-    if pattern:
-        pattern = str(pattern)
-        if pattern.startswith("pattern:"):
-            pattern = pattern.split(":", 1)[1]
-        return PATTERN_TO_CATEGORY.get(pattern)
-    return None
 
 
 def _core_values(
@@ -219,33 +196,11 @@ def _basis(components: tuple[Component, ...], notes: list[str],
     return "; ".join(parts)
 
 
-def _partial_basis(reason: str, overrides: Mapping[str, dict]) -> str:
+def _partial_basis(reason: str, override: Mapping[str, dict] | None) -> str:
     """Say that an override is the only readiness statement when no score can be formed."""
-    if not overrides:
+    if not override:
         return reason
     return f"{reason}; manual readiness override (no numeric score)"
-
-
-def _override_categories(
-    overrides: Mapping[str, dict],
-) -> tuple[dict[str, float], dict[str, tuple[float, int]]]:
-    """Category values for a day that cannot form a numeric score.
-
-    Only an explicit override can produce a value here, so the assessment status stays
-    `insufficient` or `unknown`: the override is a dated athlete statement, not a computed
-    score. Category wins over global, exactly as it does when a score exists.
-    """
-    scores: dict[str, float] = {}
-    factors: dict[str, tuple[float, int]] = {}
-    global_override = overrides.get("global")
-    for category in CATEGORY_PATTERNS:
-        row = overrides.get(f"category:{category}") or global_override
-        if row is None:
-            continue
-        value = float(row["value"])
-        scores[category] = value
-        factors[category] = factor_for(value)
-    return scores, factors
 
 
 class ReadinessRequired(ValueError):
@@ -292,7 +247,7 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
     data = queries.readiness_day(conn, on_date)
     context_flags = tuple(queries.readiness_context(conn, on_date))
     components = _core_values(data, registry)
-    overrides = queries.readiness_overrides(conn, on_date)
+    override = queries.readiness_override(conn, on_date)
     present = {c.field for c in components}
     # min_core_fields counts only the metrics the registry declares as counting core fields:
     # a metric with counts_as_core = false may still contribute to the score, but it cannot
@@ -307,12 +262,10 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
     }
     # A day without a numeric score still honours an explicit override (READINESS-SCORE §2.2a):
     # the athlete's dated statement is not a fabrication, and the status says no score formed.
-    override_scores, override_factors = _override_categories(overrides)
     if data is None:
         return ReadinessAssessment(
-            on_date, "unknown", None, (), _partial_basis("no readiness entry", overrides),
-            overrides, override_scores, override_factors,
-            context_flags=context_flags,
+            on_date, "unknown", None, (), _partial_basis("no readiness entry", override),
+            override, context_flags=context_flags,
         )
     required = list(registry.require_any_of)
     required_text = (
@@ -325,9 +278,9 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
             _partial_basis(
                 f"{len(counting_fields)} core field(s); need {registry.min_core_fields} "
                 f"and {required_text}",
-                overrides,
+                override,
             ),
-            overrides, override_scores, override_factors, context_flags=context_flags,
+            override, context_flags=context_flags,
         )
 
     device_components, device_notes = _device_components(
@@ -347,19 +300,8 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
                  + wearable.normalised * registry.wearable_weight)
     score = _clamp(score)
 
-    global_override = overrides.get("global")
-    if global_override is not None:
-        score = float(global_override["value"])
-
-    categories: dict[str, float] = {}
-    factors: dict[str, tuple[float, int]] = {}
-    for category in CATEGORY_PATTERNS:
-        value = score
-        override = overrides.get(f"category:{category}")
-        if override is not None:
-            value = float(override["value"])
-        categories[category] = value
-        factors[category] = factor_for(value)
+    if override is not None:
+        score = float(override["value"])
 
     return ReadinessAssessment(
         on_date=on_date,
@@ -367,9 +309,7 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         score=score,
         components=tuple(components),
         basis=_basis(components, device_notes, registry),
-        overrides=overrides,
-        category_scores=categories,
-        category_factors=factors,
+        override=override,
         context_flags=context_flags,
         device_suppressed=suppressed,
     )
@@ -423,16 +363,9 @@ def effective(assessment: ReadinessAssessment, conn, exercise_id: str,
               *, signal: injury_signal.InjurySignal | None = None,
               config: injury_signal.InjuryConfig | None = None):
     """Return (score, factor, rir_bump, ceiling) for one exercise."""
-    category = category_for(exercise_id, entity)
-    base = assessment.score if category is None else assessment.category_scores.get(
-        category, assessment.score
-    )
-    if base is None:
-        # No computed score today: only an explicit global override can supply a base, so an
-        # unclassified exercise is not left without the athlete's own statement.
-        global_override = assessment.overrides.get("global")
-        if global_override is not None:
-            base = float(global_override["value"])
+    base = assessment.score
+    if base is None and assessment.override is not None:
+        base = float(assessment.override["value"])
     ceiling = injury_ceiling(conn, assessment.on_date, exercise_id, entity,
                              signal=signal, config=config)
     score = min(base if base is not None else 1.0, ceiling)

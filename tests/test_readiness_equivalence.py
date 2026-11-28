@@ -90,22 +90,14 @@ def _scenarios() -> list[tuple[str, object]]:
     def global_override(c):
         _core(c)
         repositories.append_readiness_override(
-            c, effective_on="2026-01-10", scope="global", value=0.42, reason="test",
+            c, effective_on="2026-01-10", value=0.42, reason="test",
         )
 
     scenario("override_global", global_override)
 
-    def category_override(c):
-        _core(c)
-        repositories.append_readiness_override(
-            c, effective_on="2026-01-10", scope="category:hinge", value=0.61, reason="test",
-        )
-
-    scenario("override_category", category_override)
-
     def override_without_score(c):
         repositories.append_readiness_override(
-            c, effective_on="2026-01-10", scope="global", value=0.3, reason="test",
+            c, effective_on="2026-01-10", value=0.3, reason="test",
         )
 
     scenario("override_without_score", override_without_score)
@@ -132,11 +124,6 @@ def _assessments() -> list[dict]:
         try:
             build(conn)
             assessment = readiness_score.compute(conn, date, **kwargs).as_dict()
-            # Override rows carry a generated id and a receipt timestamp; they are not part of
-            # score behaviour and differ between identical runs.
-            for row in assessment["overrides"].values():
-                row.pop("override_id", None)
-                row.pop("created_at", None)
             results.append({"name": name, "assessment": assessment})
         finally:
             conn.close()

@@ -41,7 +41,7 @@ never be re-added: it makes the next edit look intentional when it is only a dum
 | property | why it matters |
 |---|---|
 | `log_names` | exact names resolved at import; add every spelling |
-| `pattern` | readiness category, selection family, injury links |
+| `pattern` | selection family, injury links, regime-change grouping |
 | `day_roles` | derived read-only from the session templates: the canonical session types (`squat`, `hinge`, `bench_squat`, `bench_hinge`) where the lift is programmed; not stored in taxonomy or overrides, and not used by scheduling (`DEC-SESSION-01`) |
 | `primary_compound` | applies `PRG-RIR-001` |
 | `bodyweight_type` | `load 0` is a real bodyweight load |

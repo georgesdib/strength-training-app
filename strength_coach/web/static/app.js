@@ -1748,7 +1748,7 @@ function renderPrescription(p, options = {}) {
     ${cachedBox}
     <div class="panel-head"><h2>${esc(p.for_date)} · ${esc(p.session_label || sessionLabel(p.session_type || "unknown"))}</h2>
       <span class="badge ${p.executable ? "" : "bad"}">${p.executable ? "executable" : "needs input"}</span></div>
-    ${timeLine}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
+    ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
     <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>readiness</th><th>e1RM n</th><th>refs</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="mobile-cards prescription-cards">${cards}</div>
@@ -2354,7 +2354,6 @@ $("#override-form").addEventListener("submit", async (event) => {
       method: "POST",
       body: JSON.stringify({
         date: $("#readiness-date").value,
-        scope: $("#override-scope").value,
         value: Number($("#override-value").value),
         reason: $("#override-reason").value,
       }),
@@ -2397,6 +2396,7 @@ $("#readiness-form").addEventListener("submit", async (event) => {
 function renderReadiness(data) {
   if (!data || data.known === false || Object.keys(data).length === 0) {
     setWorkflowReadiness(null);
+    renderReadinessScore(null, null);
     $("#readiness-result").innerHTML = "<p class='empty'>No readiness for this date.</p>";
     return;
   }
@@ -2406,7 +2406,7 @@ function renderReadiness(data) {
     <td><span class="badge">${esc(data.sources?.[field] || "import")}</span></td></tr>`).join("");
   $("#readiness-result").innerHTML = `<div class="warnbox"><strong>Merged readiness</strong>
     <table><thead><tr><th>Field</th><th>value</th><th>source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  renderReadinessScore(data.score);
+  renderReadinessScore(data.score, data.override);
 }
 
 /* --- import ------------------------------------------------------------- */
@@ -2454,24 +2454,33 @@ $("#import-form").addEventListener("submit", async (event) => {
   }
 });
 
-function renderReadinessScore(score) {
-  if (!score) { $("#readiness-score").innerHTML = ""; return; }
+function renderReadinessScore(score, override) {
+  const badge = $("#readiness-score-badge");
+  const valueBox = $("#readiness-score-value");
+  const body = $("#readiness-score-body");
+  if (!valueBox || !body) return;
+  if (!score) {
+    if (badge) { badge.textContent = ""; badge.className = "badge"; }
+    valueBox.innerHTML = "";
+    body.innerHTML = "";
+    return;
+  }
+  if (badge) {
+    badge.textContent = score.status;
+    badge.className = "badge " + (score.status === "ready" ? "" : "warn");
+  }
+  valueBox.innerHTML = `<p class="readiness-value"><strong>${score.score == null ? "—" : fmt(score.score, 2)}</strong>
+    <span class="muted">${esc(score.basis || "")}</span></p>`;
   const components = (score.components || []).map((c) => `
     <tr><td>${esc(c.field)}</td><td>${fmt(c.value)}</td><td>${fmt(c.normalised, 2)}</td></tr>`).join("");
-  const categories = Object.entries(score.category_scores || {}).map(([name, value]) => `
-    <tr><td>${esc(name)}</td><td>${fmt(value, 2)}</td></tr>`).join("");
-  const overrides = Object.entries(score.overrides || {}).map(([scope, row]) => `
-    <tr><td>${esc(scope)}</td><td>${fmt(row.value, 2)}</td><td>${esc(row.reason)}</td></tr>`).join("");
-  $("#readiness-score").innerHTML = `<div class="panel">
-    <div class="panel-head"><h2>Computed readiness</h2>
-      <span class="badge ${score.status === "ready" ? "" : "warn"}">${esc(score.status)}</span></div>
-    <p><strong>${score.score == null ? "—" : fmt(score.score, 2)}</strong> <span class="muted">${esc(score.basis || "")}</span></p>
+  const overrideLine = override
+    ? `<p class="warnbox">Overridden to <strong>${fmt(override.value, 2)}</strong> · ${esc(override.reason || "")}
+       ${override.created_at ? " · " + esc(String(override.created_at).slice(0, 10)) : ""}</p>`
+    : "";
+  body.innerHTML = `${overrideLine}
     <p class="muted">Bounded readiness heuristic; the no-readiness counterfactual is not validated.</p>
     ${(score.context_flags || []).length ? `<p class="muted">Context: ${(score.context_flags || []).map((f) => esc(f.replaceAll("_", " "))).join(", ")}${score.device_suppressed ? " · HRV/RHR suppressed" : ""}</p>` : ""}
-    ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}
-    ${categories ? `<h3>Categories</h3><table><thead><tr><th>Category</th><th>score</th></tr></thead><tbody>${categories}</tbody></table>` : ""}
-    ${overrides ? `<h3>Overrides</h3><table><thead><tr><th>Scope</th><th>value</th><th>reason</th></tr></thead><tbody>${overrides}</tbody></table>` : ""}
-  </div>`;
+    ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}`;
 }
 
 /* --- state -------------------------------------------------------------- */
@@ -3679,22 +3688,22 @@ async function loadRegime() {
     const rows = (data.findings || []).map((finding) => {
       const subs = (finding.substitutes || []).map((sub) =>
         `<div>${esc(sub.exercise_id)}: ${sub.baseline_sets} → ${sub.current_sets} sets
-         (+${sub.increase})</div>`).join("") || "<span class='muted'>no same-category substitute</span>";
+         (+${sub.increase})</div>`).join("") || "<span class='muted'>no same-pattern substitute</span>";
       return `<tr><td><strong>${esc(finding.main_lift)}</strong>
-        <div class="muted">${esc(finding.category || "—")} · ${esc(finding.kind)}</div></td>
+        <div class="muted">${esc(finding.pattern || "—")} · ${esc(finding.kind)}</div></td>
         <td>${finding.baseline_sets} → ${finding.current_sets}<div class="muted">sets</div></td>
         <td>${finding.drop_pct}%</td><td>${subs}</td></tr>`;
     }).join("");
     if (rows) {
       $("#regime-result").innerHTML = `<table><thead><tr><th>Main lift</th><th>Volume</th>
-        <th>drop</th><th>Same-category rise</th></tr></thead><tbody>${rows}</tbody></table>
+        <th>drop</th><th>Same-pattern rise</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="muted">${esc(data.note)}</p>`;
     } else {
       const coverage = data.coverage || {};
       $("#regime-result").innerHTML = `<p><strong>No regime change detected.</strong></p>
         <p class="muted">Checked ${coverage.main_lifts_checked ?? 0} main lift(s) with at least
         four baseline sets. No main lift fell to 25% or less of its prior volume while a
-        same-category substitute rose by two or more sets in this window.</p>
+        same-pattern substitute rose by two or more sets in this window.</p>
         <p class="muted">${esc(data.note)}</p>`;
     }
     $("#regime-msg").textContent = "Checked " + data.coverage.main_lifts_checked + " main lift(s).";

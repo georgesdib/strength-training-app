@@ -89,8 +89,8 @@ def _readiness_section(conn, start: str, end: str) -> tuple[Section, dict]:
     scores = []
     for point in observed:
         payload = readiness_score.compute(conn, point["date"]).as_dict()
-        # The canonical composite is the owner's answer. Averaging category scores here would
-        # re-derive the metric and diverge whenever category overrides make them uneven.
+        # The canonical composite is the owner's answer. Re-deriving the direction from any
+        # other metric would diverge from the score the prescription actually used.
         score = payload.get("score")
         if score is not None:
             scores.append({"date": point["date"], "score": float(score)})
@@ -220,7 +220,7 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
     detail = [
         {
             "main_lift": row.get("main_lift"),
-            "category": row.get("category"),
+            "pattern": row.get("pattern"),
             "kind": row.get("kind"),
             "drop_pct": row.get("drop_pct"),
             "baseline_sets": row.get("baseline_sets"),

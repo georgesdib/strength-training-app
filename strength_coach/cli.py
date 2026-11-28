@@ -390,8 +390,6 @@ def main(argv: list[str] | None = None) -> int:
     readiness.add_argument("--wearable-score", dest="wearable_score", type=float,
                            default=None, help="third-party readiness score, 0-100")
     readiness.add_argument("--note", default=None)
-    readiness.add_argument("--scope", default="global",
-                           help="override scope: global or category:<name>")
     readiness.add_argument("--value", type=float, default=None,
                            help="override value 0.00-1.00 (same scale as the score)")
     readiness.add_argument("--reason", default=None,
@@ -1392,13 +1390,13 @@ def _cmd_readiness(args) -> int:
                 return 2
             try:
                 repositories.append_readiness_override(
-                    conn, effective_on=args.date, scope=args.scope,
+                    conn, effective_on=args.date,
                     value=args.value, reason=args.reason,
                 )
             except ValueError as exc:
                 print(f"readiness override: {exc}")
                 return 2
-            print(f"readiness override {args.scope} = {args.value:.2f} on {args.date}")
+            print(f"readiness override = {args.value:.2f} on {args.date}")
             _print_readiness_score(readiness_score.compute(conn, args.date))
             return 0
 
@@ -1434,12 +1432,11 @@ def _print_readiness_score(assessment) -> None:
         print(f"  global {assessment.score:.2f} — {assessment.basis}")
     for component in assessment.components:
         print(f"  {component.field:<12} {component.value:g} -> {component.normalised:.2f}")
-    for scope, row in sorted(assessment.overrides.items()):
-        print(f"  override {scope:<18} {row['value']:.2f} ({row['reason']})")
-    if assessment.category_scores:
-        print("  categories " + ", ".join(
-            f"{name}={value:.2f}" for name, value in assessment.category_scores.items()
-        ))
+    if assessment.override is not None:
+        print(
+            f"  override {assessment.override['value']:.2f} "
+            f"({assessment.override['reason']})"
+        )
 
 
 def _cmd_programme(args) -> int:

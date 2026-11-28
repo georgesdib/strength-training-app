@@ -13,7 +13,7 @@ from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import readiness_registry, readiness_score
 from strength_coach.prescribe import build_prescription, loads
-from strength_coach.store import db, hrv_recovery, importer, queries, repositories
+from strength_coach.store import db, hrv_recovery, importer, repositories
 
 TODAY = dt.date.today().isoformat()
 ROWS = [
@@ -101,7 +101,7 @@ def test_partial_fields_cannot_form_a_score():
 def test_global_override_wins_and_changes_the_load():
     with store_with() as store:
         repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="global", value=0.50,
+            store.connection, effective_on=TODAY, value=0.50,
             reason="felt worse than the form suggested",
         )
         assessment = readiness_score.compute(store.connection, TODAY)
@@ -113,51 +113,12 @@ def test_global_override_wins_and_changes_the_load():
     assert any(ref.startswith("readiness_override:") for ref in refs)
 
 
-def test_category_override_only_affects_that_category():
-    with store_with() as store:
-        repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="category:squat", value=0.50,
-            reason="squat positioning felt off",
-        )
-        prescription = build_prescription(store.connection, for_date=TODAY, session_type="squat")
-
-    squat = item(prescription, "ssb_squat")
-    bench = item(prescription, "bench_press")
-    assert squat.load_kg < 105.5
-    assert bench.load_kg == 84.5
-
-
-def test_category_override_applies_when_no_score_can_be_formed():
-    """READINESS-SCORE §2.2a: a partial day keeps the athlete's explicit category override."""
-    with store_with() as store:
-        store.connection.execute("DELETE FROM readiness_day")
-        readiness_feature.record_manual(store.connection, TODAY, {"sleep": 4, "energy": 4})
-        repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="category:squat", value=0.50,
-            reason="squat positioning felt off",
-        )
-        assessment = readiness_score.compute(store.connection, TODAY)
-        prescription = build_prescription(store.connection, for_date=TODAY, session_type="squat")
-
-    # No numeric score is invented: the override is the only readiness statement.
-    assert assessment.status == "insufficient"
-    assert assessment.score is None
-    assert assessment.category_scores["squat"] == 0.50
-    squat = item(prescription, "ssb_squat")
-    assert squat.load_kg < 105.5
-    assert "MOD-FAT-001" in squat.rationale_refs
-    assert any(ref.startswith("readiness_override:") for ref in squat.rationale_refs)
-    assert not any(ref.startswith("readiness_score:") for ref in squat.rationale_refs)
-    # The override is scoped to its category; the bench keeps its normal load.
-    assert item(prescription, "bench_press").load_kg == 84.5
-
-
 def test_global_override_applies_when_no_score_can_be_formed():
     with store_with() as store:
         store.connection.execute("DELETE FROM readiness_day")
         readiness_feature.record_manual(store.connection, TODAY, {"sleep": 4, "energy": 4})
         repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="global", value=0.50,
+            store.connection, effective_on=TODAY, value=0.50,
             reason="felt worse than the partial form says",
         )
         assessment = readiness_score.compute(store.connection, TODAY)
@@ -165,7 +126,7 @@ def test_global_override_applies_when_no_score_can_be_formed():
 
     assert assessment.status == "insufficient"
     assert assessment.score is None
-    assert assessment.category_scores["hinge"] == 0.50
+    assert assessment.override is not None and assessment.override["value"] == 0.50
     assert item(prescription, "ssb_squat").load_kg < 105.5
     assert item(prescription, "bench_press").load_kg < 84.5
 
@@ -174,7 +135,7 @@ def test_override_applies_on_a_day_with_no_readiness_entry():
     with store_with() as store:
         store.connection.execute("DELETE FROM readiness_day")
         repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="global", value=0.50,
+            store.connection, effective_on=TODAY, value=0.50,
             reason="no form today",
         )
         assessment = readiness_score.compute(store.connection, TODAY)
@@ -194,37 +155,9 @@ def test_a_partial_day_without_an_override_changes_nothing():
         prescription = build_prescription(store.connection, for_date=TODAY, session_type="squat")
 
     assert assessment.status == "insufficient"
-    assert assessment.category_scores == {}
+    assert assessment.override is None
     assert item(prescription, "ssb_squat").load_kg == 105.5
     assert prescription.fallback_level == "full"
-
-
-def test_an_unknown_category_scope_is_rejected():
-    with store_with() as store:
-        with pytest.raises(ValueError, match="unknown readiness category"):
-            repositories.append_readiness_override(
-                store.connection, effective_on=TODAY, scope="category:sqaut", value=0.50,
-                reason="typo",
-            )
-        assert queries.readiness_overrides(store.connection, TODAY) == {}
-
-
-def test_cli_rejects_an_unknown_category_scope(tmp_path, capsys):
-    path = tmp_path / "coach.db"
-    store = db.Store(path)
-    training = make_training(ROWS)
-    readiness = make_readiness([{"Date": TODAY}])
-    importer.import_export(
-        store.connection, training, readiness,
-        training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
-    )
-    store.close()
-
-    code = cli.main(["--db", str(path), "readiness", "override", "--date", TODAY,
-                     "--scope", "category:sqaut", "--value", "0.5", "--reason", "typo"])
-    assert code == 2
-    assert "unknown readiness category" in capsys.readouterr().out
 
 
 def test_injury_ceiling_caps_a_high_score():
@@ -406,7 +339,7 @@ def test_optional_wearable_score_is_low_weight_and_a_global_override_still_wins(
     with store_with(readiness_rows=low_rows) as store:
         zero = readiness_score.compute(store.connection, TODAY)
         repositories.append_readiness_override(
-            store.connection, effective_on=TODAY, scope="global", value=0.50,
+            store.connection, effective_on=TODAY, value=0.50,
             reason="manual override",
         )
         overridden = readiness_score.compute(store.connection, TODAY)

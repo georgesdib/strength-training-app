@@ -359,12 +359,26 @@ def test_readiness_score_and_override(server):
     })
     assert data["score"]["status"] == "ready"
     assert data["score"]["score"] == 0.8
+    assert data["override"] is None
+    assert "overrides" not in data["score"]
+    assert "category_scores" not in data["score"]
 
     overridden = post(server, "/api/readiness/override", {
-        "date": "2024-01-01", "scope": "global", "value": 0.5,
+        "date": "2024-01-01", "value": 0.5,
         "reason": "felt worse than the form",
     })
     assert overridden["score"]["score"] == 0.5
+    assert overridden["override"]["value"] == 0.5
+    assert overridden["override"]["reason"] == "felt worse than the form"
+
+
+def test_an_override_scope_is_rejected(server):
+    with pytest.raises(urllib.error.HTTPError) as excinfo:
+        post(server, "/api/readiness/override", {
+            "date": "2024-01-01", "scope": "category:squat", "value": 0.5,
+            "reason": "the scope was removed with the category model",
+        })
+    assert excinfo.value.code == 400
 
 
 def test_prescribe_requires_readiness_for_today(server):

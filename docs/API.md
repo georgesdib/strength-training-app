@@ -47,7 +47,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/rep-velocity/analysis?weeks=&date=` | stratified cross-session descriptive report |
 | `POST /api/workout/<id>/abandon` | abandon the active workout |
 | `GET /api/review/<session>` | read-only historical rubric sheet: stored `rubric_score` rows and `rubric_mark` marks; nothing is re-scored | session detail |
-| `GET /api/readiness/<date>` | merged readiness; `registry_version` names the effective readiness registry |
+| `GET /api/readiness/<date>` | merged readiness; `registry_version` names the effective readiness registry and `override` is the day's single manual correction (or `null`) |
 | `GET /api/readiness/schema?date=` | effective readiness registry: version, metrics with label/scale/direction, min fields, require-any-of and wearable weight; the contract forms render from |
 | `GET /api/readiness/registry/history` | append-only registry versions, newest first |
 | `POST /api/readiness/registry` | `{payload, note?}` -> validate and append a version effective today; never updates history |
@@ -55,7 +55,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/readiness/registry/preview` | `{payload, date?}` -> validate a draft and list its changes against the effective version |
 | `GET /api/readiness/history?from=&to=&fields=` | inclusive observed readiness/bodyweight series with per-field sources; requires date bounds, merges manual-over-import per field, no fill |
 | `POST /api/readiness` | `{date, values, note}` -> merged readiness + score |
-| `POST /api/readiness/override` | `{date, scope, value, reason}` -> merged readiness + score |
+| `POST /api/readiness/override` | `{date, value, reason}` -> merged readiness + score; one global override per day, a `scope` field is rejected |
 | `GET /api/readiness/calibrate` | calibration report text (no auto-apply) |
 | `GET /api/logs?limit=N` | recent in-memory application/HTTP log records (max 500; cleared on restart) |
 | `GET /api/state` | profile, current constraints, `ended_constraints` (replaced or retired chains, kept visible and never deleted), suitability, e1RM overrides, the combined `e1rm_override_ledger` (overrides and dated withdrawals with status), symptoms, attributed symptoms, injury signal |

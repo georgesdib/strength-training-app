@@ -708,7 +708,7 @@ the plan §8.2 from their owners and adds no calculation beyond presentation lab
 | sessions | `history.list_sessions` |
 | progression | `strength_trend.observations` + `summarize` over 84 days for main lifts, ordered by recency then evidence; at most eight, with omissions counted |
 | volume | `volume.compute` over the configured rolling window, with declared-break weeks excluded and reported in coverage |
-| readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a category average or an invented threshold) |
+| readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a second metric's average or an invented threshold) |
 | programme | `deload.decision`, `regime_change.detect`, `breaks.active_on`; the top two regime findings keep lift, drop and substitutes, and the deload label is the policy state on the Sunday |
 | observations | `observations.analyse(..., persist=False)`, at most two |
 
@@ -729,7 +729,7 @@ may name raw readiness fields, while the MCP dispatch keeps its separate gate. V
 **Tests.** `tests/test_intelligence_weekly.py`: golden fixture
 (`tests/fixtures/intelligence/weekly_review.ok.json`), Monday/Sunday boundary, default week, empty
 week, imported-only quality flags, observation opt-out, read-only counts, MCP/service parity, the
-canonical-score direction (category mean diverging from the composite, no magnitude threshold), and
+canonical-score direction (no magnitude threshold), and
 the live route (200, 401, 400, capability advertisement).
 
 **iOS (2026-11-15).** `StrengthCore/Intelligence/IntelligenceEnvelope.swift` decodes the envelope

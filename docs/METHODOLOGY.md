@@ -23,7 +23,7 @@ validated options. The system must still produce a safe prescription with no LLM
 ```text
 athlete state / constraints / injury context
         ↓
-readiness (date-scoped; global or category; per-lift downward only)
+readiness (date-scoped; global plus one override; per-lift downward only)
         ↓
 session type (squat, hinge, bench_squat, bench_hinge)
         ↓

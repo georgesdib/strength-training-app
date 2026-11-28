@@ -106,10 +106,6 @@ without conditioning on provenance penalises the athlete for following the presc
   design choices, not findings; the cut-points and injury caps are approved for the plan.
 - **ASSUMPTION-15** — three core subjective fields are the minimum for a numeric score; a
   design choice, not a finding.
-- **ASSUMPTION-16** — the injury attention tiers are descriptive, not probabilistic, and do not
-  predict a new injury.
-- **ASSUMPTION-17** — the attention indicator is grouped by movement/muscle category; regions
-  remain the evidence unit, and the category list/links are config.
 - **ASSUMPTION-18** — the old per-lift readiness values are a black-box reference, not ground
   truth; calibration measures mimicry, not validity.
 - **ASSUMPTION-19** — overrides are bounded by constraints and injury ceilings; "override wins"

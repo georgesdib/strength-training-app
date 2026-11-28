@@ -393,13 +393,13 @@ def build_prescription(
         # false and would hide the only readiness statement for the day (DEC-READINESS-17).
         tail = (
             "manual override applied; no numeric score"
-            if assessment.overrides else "fatigue modifier not applied"
+            if assessment.override else "fatigue modifier not applied"
         )
         warnings.append(f"readiness unknown for {for_date}; {tail}")
     elif assessment.status == "insufficient":
         tail = (
             "manual override applied; no numeric score"
-            if assessment.overrides else "score not applied"
+            if assessment.override else "score not applied"
         )
         warnings.append(
             f"readiness insufficient for {for_date}: {assessment.basis}; {tail}"
@@ -1410,8 +1410,6 @@ def _apply_readiness_score(
     factors: dict[str, float] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        category = readiness_score.category_for(item.exercise_id, entity)
-        scope = f"category:{category}" if category else None
         factor = 1.0
         rir_bump = 0
         score = None
@@ -1429,9 +1427,9 @@ def _apply_readiness_score(
                 if factor < previous:
                     lift_reduced.append(item.exercise_id)
                 scored = True
-        elif scope in assessment.overrides or "global" in assessment.overrides:
-            # Only the covered categories take the override. The prepared tuple is still
-            # capped by the injury ceiling, so an override can never lift a flaring region.
+        elif assessment.override is not None:
+            # The day's override takes effect. The prepared tuple is still capped by the
+            # injury ceiling, so an override can never lift a flaring region.
             score, factor, rir_bump, ceiling = prepared[item.exercise_id]
             if factor < 1.0:
                 override_used = True
@@ -1459,8 +1457,7 @@ def _apply_readiness_score(
             refs += (f"readiness_score:{score:.3f}",)
         if ceiling < 1.0:
             capped = True
-        override = assessment.overrides.get(scope) if scope else None
-        override = override or assessment.overrides.get("global")
+        override = assessment.override
         if override is not None:
             refs += (f"readiness_override:{override['override_id']}",)
         new_rir = (

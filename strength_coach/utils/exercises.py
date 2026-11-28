@@ -33,6 +33,14 @@ from strength_coach.utils import paths, yaml_files
 RESOLUTION_ORDER = ("alias_override", "entity_log_name", "classification_pattern")
 
 
+def pattern_of(entity: Mapping[str, Any] | None) -> str | None:
+    """The entity's movement pattern, without a legacy ``pattern:`` prefix."""
+    pattern = (entity or {}).get("pattern")
+    if not pattern:
+        return None
+    text = str(pattern)
+    return text.split(":", 1)[1] if text.startswith("pattern:") else text
+
 @dataclass(frozen=True)
 class ResolvedExercise:
     """One raw name resolved to a canonical identity plus its properties."""

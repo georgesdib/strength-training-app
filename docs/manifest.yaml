@@ -370,8 +370,8 @@ documents:
   nav: true
 - id: readiness-score
   path: docs/READINESS-SCORE.md
-  title: READINESS SCORE — global, category and calibration
-  description: implemented global, category and per-lift readiness scoring; evidence, phases, overrides and limits
+  title: READINESS SCORE — global and calibration
+  description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
   category: readiness
   status: canonical
   audience: public

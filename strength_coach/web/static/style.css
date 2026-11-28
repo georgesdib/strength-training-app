@@ -95,6 +95,13 @@ pre { background: var(--code-bg); padding: 13px; border-radius: 10px; overflow: 
 .state-grid .panel { margin: 0; min-width: 0; }
 .state-wide { grid-column: 1 / -1; }
 .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* Computed readiness: the day's one override sits beside the computed value. */
+.readiness-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
+  justify-content: space-between; }
+.readiness-head #readiness-score-value { flex: 1 1 220px; }
+.readiness-value { margin: 0; font-size: 18px; }
+.override-form { margin: 0; flex: 1 1 320px; justify-content: flex-end; }
 .e1rm-table { min-width: 900px; }
 .injury-table { min-width: 660px; }
 .signal-summary { max-width: 90ch; }

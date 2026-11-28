@@ -926,20 +926,18 @@ def readiness_dates(conn, start: str, end: str) -> list[str]:
     ]
 
 
-def readiness_overrides(conn, on_date: str) -> dict[str, dict]:
-    """Latest readiness override per scope for a date; scopes are global/category:*."""
-    rows = conn.execute(
+def readiness_override(conn, on_date: str) -> dict | None:
+    """The readiness override in force for a date (the latest row), or None."""
+    row = conn.execute(
         """
         SELECT * FROM readiness_override
          WHERE effective_on = ?
-         ORDER BY created_at, rowid
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 1
         """,
         (str(on_date),),
-    ).fetchall()
-    latest: dict[str, dict] = {}
-    for row in rows:
-        latest[str(row["scope"])] = dict(row)
-    return latest
+    ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def sessions(conn, *, start: str | None = None, end: str | None = None,
