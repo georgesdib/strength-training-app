@@ -69,7 +69,7 @@ The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the 
 - **Review** — read-only historical session sheet: the stored engine scores only. The rubric is
   retired (`DEC-EVAL-09`): there is no marks column, no mark form, no calibration button and no
   report. Sessions completed after the retirement show no items.
-- **Workflow** — guided readiness → preview → start → active workout → post-workout comparison; owns the daily readiness form, the computed global/category score and the **Override the score** panel beside it. The panel names the date it writes (the readiness date above it), offers global or per-pattern scopes, and states that a category override wins over global and that both expire with the date. The prescription preview is also here.
+- **Workflow** — guided readiness → preview → start → active workout → post-workout comparison; owns the daily readiness form, the computed global/category score and the **Override the score** panel beside it. The panel names the date it writes (the readiness date above it), offers global or per-pattern scopes, and states that a category override wins over global and that both expire with the date. The prescription preview is also here; when a stored constraint refuses part of the plan, the preview lists the `CONSTRAINT_VETO:` items and start is refused until the constraint is replaced or retired.
 - **Readiness** — the versioned **Readiness inputs** registry editor (per-metric enabled/weight/
   baseline, minimum core fields, wearable blend, preview and history) plus **Add a new input**,
   which creates the catalogue definition and registry version together, and the shadow baseline
@@ -195,7 +195,9 @@ ratio inherits its precision limits.
   Athlete page and `e1rm set` use, so the next prescription cites it.
 - **Athlete** — append-only editing of profile (including the **Exposure trim** switch, off by
   default; `DEC-EXPOSURE-02`; a profile edit that does not mention it preserves its value),
-  constraints, suitability, e1RM overrides and their append-only ledger (each row's status;
+  constraints (a **Retire** action appends a tombstone instead of deleting the row, a replacement
+  names the row it supersedes, and replaced/retired chains stay listed as ended, `DEC-STATE-04`),
+  suitability, e1RM overrides and their append-only ledger (each row's status;
   a **Withdraw** action appends a dated tombstone rather than deleting the override),
   strength tests, block start and symptoms; the symptom form supports an optional
   athlete-attributed session, performed lift, onset and confidence, with a session picker
