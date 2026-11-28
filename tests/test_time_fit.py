@@ -81,6 +81,7 @@ def test_unexecutable_items_are_refused():
     assert result["applied"] is False
 
 
+@pytest.mark.real_session_target
 def test_a_null_profile_target_fails():
     with db.Store(":memory:") as store:
         store.connection.execute(
@@ -92,6 +93,7 @@ def test_a_null_profile_target_fails():
             time_fit.required_target(store.connection, "2030-01-01")
 
 
+@pytest.mark.real_session_target
 def test_build_refuses_a_null_profile_target():
     from strength_coach.prescribe import build_prescription
 

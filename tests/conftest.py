@@ -35,15 +35,6 @@ def fast_test_migrations():
     template = sqlite3.connect(":memory:")
     template.row_factory = sqlite3.Row
     original(template)
-    # Every test database starts with a baseline athlete profile. The engine now requires
-    # max_session_minutes, and most tests are about a different behaviour. Tests that need an
-    # empty profile pass an explicit migrations directory and get the real migrator without this
-    # row.
-    template.execute(
-        "INSERT INTO athlete_profile "
-        "(effective_from, sessions_per_week_target, max_session_minutes) "
-        "VALUES ('2000-01-01', 3, 120)"
-    )
     snapshot = template.serialize()
     versions = [migration.version for migration in db.discover_migrations()]
     template.close()
@@ -74,7 +65,8 @@ def default_profile_session_target(monkeypatch):
     """Keep unrelated tests independent of the now-required session-time target.
 
     A test that appends a profile without specifying max_session_minutes still gets the
-    required value. The dedicated missing-target tests bypass this wrapper.
+    required value. The dedicated missing-target tests use the real function via the
+    real_session_target marker.
     """
     from strength_coach.store import repositories
 
@@ -86,6 +78,24 @@ def default_profile_session_target(monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(repositories, "append_athlete_profile", with_default)
+
+
+@pytest.fixture(autouse=True)
+def default_session_target(monkeypatch, request):
+    """Give tests without a profile a target; the real guard has explicit tests."""
+    if request.node.get_closest_marker("real_session_target"):
+        return
+    from strength_coach.prescribe import time_fit
+
+    real = time_fit.required_target
+
+    def with_default(conn, for_date):
+        try:
+            return real(conn, for_date)
+        except time_fit.SessionTargetRequired:
+            return 120
+
+    monkeypatch.setattr(time_fit, "required_target", with_default)
 
 
 @pytest.fixture(scope="session")

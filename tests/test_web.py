@@ -450,11 +450,13 @@ def test_readiness_calibration_endpoint(server):
 def test_the_exposure_trim_flag_survives_an_unrelated_profile_save(server):
     state = post(server, "/api/state/profile", {
         "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
         "exposure_trim_enabled": True,
     })
     assert state["profile"]["exposure_trim_enabled"] == 1
     state = post(server, "/api/state/profile", {
         "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
     })
     assert state["profile"]["exposure_trim_enabled"] == 1
 
@@ -533,7 +535,10 @@ def test_validation_errors_name_the_field(server):
 
 
 def test_block_start_names_the_date_field(server):
-    post(server, "/api/state/profile", {"sessions_per_week_target": 3})
+    post(server, "/api/state/profile", {
+        "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
+    })
     code, body = post_status(server, "/api/state/block", {"date": "not-a-date"})
     assert code == 400
     assert "date" in json.loads(body).get("fields", {})
@@ -1545,6 +1550,7 @@ def test_programme_accepts_a_start_session_type(server):
 def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
         "block_start_date": "2024-01-01",
     })
     suggested = post(server, "/api/prescribe", {
@@ -1604,6 +1610,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
 def test_dismissed_scheduled_deload_is_not_suggested_again_for_its_block(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
         "block_start_date": "2024-01-01",
     })
     suggested = post(server, "/api/prescribe", {

@@ -44,6 +44,14 @@ def store_with(rows, readiness_rows=None):
             training_sha256=importer.sha256_frame(training),
             readiness_sha256=importer.sha256_frame(readiness),
         )
+        from strength_coach.store import repositories
+
+        repositories.append_athlete_profile(
+            store.connection,
+            effective_from="2000-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=120,
+        )
         yield store
     finally:
         store.close()
