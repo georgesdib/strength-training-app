@@ -66,7 +66,7 @@ document:
     - version: "1.23.0"
       change: "RIR 0 stops being a violation: the allowed window becomes 0-4 so RIR 0 can be logged, enter VBT calibration and carry a declared 3RM/5RM test. It remains discouraged, is still surfaced as suspect, and is never a prescription target (DEC-RIR-06). Max singles stay forbidden."
     - version: "1.24.0"
-      change: "MOD-FAT-001 no longer names a per-category readiness override: the readiness category concept was removed, leaving one global override per day (DEC-READINESS-22). The modifier's trigger, load factor, RIR bump and 20% combined cap are unchanged."
+      change: "MOD-FAT-001 no longer names a per-category readiness override: the readiness category concept was removed, leaving one global override per day (DEC-READINESS-23). The modifier's trigger, load factor, RIR bump and 20% combined cap are unchanged."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.

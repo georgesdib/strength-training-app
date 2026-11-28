@@ -7,7 +7,7 @@ settings and the shadow baseline report. Learned weight adoption was evaluated a
 on 2026-10-20; see [`READINESS-WEIGHT-EVIDENCE.md`](READINESS-WEIGHT-EVIDENCE.md).
 
 The per-movement-category score and its `category:<name>` override scope were removed on
-2026-11-28 (`DEC-READINESS-22`): every category was a copy of the global score, and only a
+2026-11-28 (`DEC-READINESS-23`): every category was a copy of the global score, and only a
 manual override could ever differ. What remains is one global score and one optional override
 per day.
 
@@ -218,7 +218,7 @@ lift_readiness = min(global_readiness_or_override,
   inputs** (section 2.8). They are not read here.
 - The day's one override (§2.9) replaces the global score before this ceiling. A per-pattern
   override, and the category vocabulary behind it, were removed on 2026-11-28
-  (`DEC-READINESS-22`).
+  (`DEC-READINESS-23`).
 - `injury_ceiling` comes from the injury signal for the region linked to that exercise; direct
   loading uses the table below, indirect loading adds one step less severe.
 
@@ -334,7 +334,7 @@ A per-category "attention" indicator was proposed here — a display-only high/m
 built from linked-region status, recent load and days since the category was trained. It was
 never implemented: no code, config, endpoint or UI ever existed for it, and its grouping
 depended on the readiness category vocabulary. Both were removed on 2026-11-28
-(`DEC-READINESS-22`).
+(`DEC-READINESS-23`).
 
 Injury handling is region-scoped: the exposure map (`config/injuries.v1.yaml`), the injury
 signal and the load ceiling in §2.2. The athlete's optional symptom attribution points at a
@@ -537,7 +537,7 @@ Amended 2026-10-26 (`DEC-READINESS-17`):
 - an override is used even when no numeric score can be formed: the status stays
   `insufficient`/`unknown`, it supplies only the load factor, and the injury ceiling caps it.
 
-Amended 2026-11-28 (`DEC-READINESS-22`):
+Amended 2026-11-28 (`DEC-READINESS-23`):
 
 - the per-category score map and the `category:<name>` override scope were removed; every
   category was a copy of the global score and only a manual override could differ, and no
@@ -580,7 +580,7 @@ Closed 2026-11-25:
 1. **Soreness direction** — kept as stored: 1–5 with higher = less sore, consistent with the other
    readiness inputs; no UI label inversion.
 2. **Category list and exercise-to-category mapping** — retired 2026-11-28 with the category
-   model (`DEC-READINESS-22`). The score is global; per-lift readiness is computed from the
+   model (`DEC-READINESS-23`). The score is global; per-lift readiness is computed from the
    lift's own history.
 3. **Calibration regularisation/feature weighting** — closed as not applicable: learned weights
    are not adopted (`DEC-READINESS-10`), fixed transparent weights remain and no fit is planned.

@@ -27,7 +27,7 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:a56cff6cc9caf903 -->
+<!-- source:sha256:4e660b0947352c3e -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|
