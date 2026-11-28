@@ -250,7 +250,8 @@ Implemented 2026-10-20:
   never applied by the selector;
 - CLI `select` shows the class and `--include-different`; `run --selection-confirm` confirms B;
 - the web Workflow prescription form has an Apply selection checkbox and near-comparable
-  confirmation; the standalone ranking preview panel was removed (CLI `select` remains);
+  confirmation on the fixed-template path; it is disabled while resolver mode owns selection,
+  and the standalone ranking preview panel was removed (CLI `select` remains);
 - tests cover default filtering, B confirmation, C blocking and selected-lift load resolution.
 
 **Closed 2026-10-25:** the exact A/B boundary, pair metadata and parent-ratio question are

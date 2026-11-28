@@ -1246,12 +1246,45 @@ $("#prescribe-selection-confirm").addEventListener("change", () => {
   if (prescribeBusy) prescribeQueued = true;
 });
 
+let applySelectionNoteDefault = null;
+
+function syncPrescribeSelectionControl(profile) {
+  const apply = $("#prescribe-apply-selection");
+  const confirm = $("#prescribe-selection-confirm");
+  const confirmWrap = $("#prescribe-selection-confirm-wrap");
+  const note = $("#prescribe-apply-selection-note");
+  if (!apply || !note) return;
+  if (applySelectionNoteDefault === null) {
+    applySelectionNoteDefault = note.innerHTML;
+  }
+  // The resolver assigns every slot itself; the engine rejects the fixed-template
+  // selection flags. Disable the control rather than letting the request fail.
+  const resolverOn = Boolean((profile.resolved || {})["resolver.enabled"]);
+  apply.disabled = resolverOn;
+  if (resolverOn) {
+    apply.checked = false;
+    if (confirm) {
+      confirm.checked = false;
+      confirm.disabled = true;
+    }
+    if (confirmWrap) confirmWrap.hidden = true;
+    note.textContent =
+      "Resolver owns exercise selection; Apply selection is unavailable while resolver mode is enabled.";
+    note.className = "muted";
+  } else {
+    if (confirm) confirm.disabled = false;
+    note.innerHTML = applySelectionNoteDefault;
+    note.className = "muted";
+  }
+}
+
 async function syncPrescribeTopSet() {
   const select = $("#prescribe-top-set");
   const note = $("#prescribe-top-set-note");
   if (!select || !note) return;
   try {
     const profile = await api("/api/settings/profile");
+    syncPrescribeSelectionControl(profile);
     const mode = (profile.resolved || {})["resolver.top_set.mode"] || "off";
     const labels = { off: "straight sets", preferred: "preferred", required: "required" };
     select.disabled = false;

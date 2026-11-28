@@ -333,6 +333,19 @@ def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     assert 'id="docs-nav-items"' in index
 
 
+def test_workflow_apply_selection_is_disabled_when_resolver_owns_it() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "syncPrescribeSelectionControl" in app
+    assert 'resolver.enabled' in app
+    assert "syncPrescribeSelectionControl(profile);" in app
+    assert "apply.disabled = resolverOn" in app
+    assert "confirm.disabled = true" in app
+    assert "Resolver owns exercise selection" in app
+    index = INDEX.read_text(encoding="utf-8")
+    assert 'id="prescribe-apply-selection-note"' in index
+    assert 'id="prescribe-selection-confirm-wrap"' in index
+
+
 def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
     page = INDEX.read_text(encoding="utf-8")
     assert "session best e1RM" in page

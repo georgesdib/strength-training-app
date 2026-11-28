@@ -87,8 +87,10 @@ The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the 
   `allow_relax_fixed` setting, with an as-of date), the **strength fatigue diagnostic** date control and the **retrospective validation** maximum-dates control (integer 1–100, default 12, server-validated; invalid values are rejected rather than clamped). The session is chosen by the rolling emphasis rule;
   **Minimum session** is an explicit volume-only fallback (30/45/60 minutes); it never changes load/RIR, preserves main lifts by default, and has a separate deeper tier for main-lift floors. **Apply selection** in the Workflow prescription form reruns the per-slot ranking: A candidates
 replace the slot exercises automatically and **Confirm near-comparable** is required for B; C is
-never applied. The standalone ranking panel was removed; the CLI `select` command and
-`GET /api/selection` remain the dry-run view. Each applied substitution cites
+never applied. It is a fixed-template control: while resolver mode is enabled the resolver owns
+every slot, so the checkbox is disabled and the note reads **Resolver owns exercise selection**.
+The standalone ranking panel was removed; the CLI `select` command and `GET /api/selection`
+remain the dry-run view. Each applied substitution cites
 `MOD-SELECT-001` and the load is re-solved from the selected lift's own history; the session
 type does not change, and nothing is persisted until Start workout. The latest preview is also
 cached in this browser for seven days so a reload or navigation away can restore it. The restore
