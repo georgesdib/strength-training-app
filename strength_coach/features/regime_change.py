@@ -18,22 +18,6 @@ COLLAPSE_RATIO = 0.25      # a quarter or less of the prior volume
 MIN_BASELINE_SETS = 4      # ignore sparse lifts; one set is not a regime
 MIN_SUBSTITUTE_RISE = 2    # require a real increase, not a one-set fluctuation
 
-# A unilateral, ballistic or bodyweight variant is a substitute for its base pattern
-# (split squat for SSB squat, single-leg RDL for a hinge). The suffixes are a property of the
-# taxonomy's pattern slug, not a separate classification: no mapping table is kept here.
-_VARIANT_SUFFIXES = ("_unilateral", "_ballistic", "_bw")
-
-
-def pattern_family(pattern: str | None) -> str | None:
-    """The base pattern, so a variant counts as a same-family substitute."""
-    if not pattern:
-        return None
-    for suffix in _VARIANT_SUFFIXES:
-        if pattern.endswith(suffix):
-            return pattern[: -len(suffix)]
-    return pattern
-
-
 def _window(on_date: str | None, weeks: int) -> tuple[dt.date, dt.date, dt.date, dt.date]:
     if weeks not in (8, 12):
         raise ValueError("weeks must be 8 or 12")
@@ -96,13 +80,13 @@ def detect(conn, *, on_date: str | None = None, weeks: int = DEFAULT_WEEKS) -> d
             continue
 
         pattern = exercises.pattern_of(entity)
-        family = pattern_family(pattern)
+        family = exercises.pattern_family(pattern)
         substitutes = []
         if family is not None:
             for other_id, other_entity in entities.items():
                 if other_id == exercise_id:
                     continue
-                if pattern_family(exercises.pattern_of(other_entity)) != family:
+                if exercises.pattern_family(exercises.pattern_of(other_entity)) != family:
                     continue
                 other_base = int(baseline_counts.get(other_id, 0))
                 other_current = int(current_counts.get(other_id, 0))

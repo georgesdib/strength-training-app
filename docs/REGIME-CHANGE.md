@@ -96,6 +96,7 @@ compared with unilateral squat work; a bench can be compared with another horizo
 ## 6. Files
 
 - `features/regime_change.py`
+- `utils/exercises.py` (`pattern_family`)
 - `cli.py` (`regime`)
 - `web/server.py` (`/api/regime`)
 - `web/static` Prescribe panel

@@ -71,6 +71,9 @@ def _load_sets(conn) -> list[dict]:
         out.append({
             "date": str(row["occurred_on"])[:10],
             "pattern": pattern,
+            # Same family normalisation as regime change: a unilateral, ballistic or bodyweight
+            # variant trains the base pattern, so its sets belong in that load history.
+            "family": exercises.pattern_family(pattern),
             "sets": 1,
             "tonnage": load * reps if load > 0 else 0.0,
             "load": load,
@@ -82,7 +85,8 @@ def _features(day: str, pattern: str, readiness: dict, sets: Iterable[dict]) -> 
     d = _date(day)
     window7 = (d - dt.timedelta(days=7)).isoformat()
     window28 = (d - dt.timedelta(days=28)).isoformat()
-    relevant = [s for s in sets if s["pattern"] == pattern and s["date"] < day]
+    family = exercises.pattern_family(pattern)
+    relevant = [s for s in sets if s["family"] == family and s["date"] < day]
     sets7 = [s for s in relevant if s["date"] >= window7]
     sets28 = [s for s in relevant if s["date"] >= window28]
     last = relevant[-1] if relevant else None

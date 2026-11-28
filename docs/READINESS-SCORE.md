@@ -426,6 +426,10 @@ session** (no leakage from the session being predicted):
 - last session's RIR and mean velocity for that lift, when present;
 - missingness indicators, so "no data" is not silently zero.
 
+Pattern features use the shared `exercises.pattern_family` normalisation: a `_unilateral`,
+`_ballistic` or `_bw` variant (split squat, single-leg RDL, bodyweight press) contributes to its
+base pattern's load history, while a different base pattern is never mixed in.
+
 Keep the feature set small and pre-specified; 306 labelled days will overfit quickly. Use a
 date split and ridge/linear regression, not a black box. Report the global-only baseline next to
 the load-feature model, and per-label MAE/rank correlation.
