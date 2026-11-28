@@ -35,6 +35,15 @@ def fast_test_migrations():
     template = sqlite3.connect(":memory:")
     template.row_factory = sqlite3.Row
     original(template)
+    # Every test database starts with a baseline athlete profile. The engine now requires
+    # max_session_minutes, and most tests are about a different behaviour. Tests that need an
+    # empty profile pass an explicit migrations directory and get the real migrator without this
+    # row.
+    template.execute(
+        "INSERT INTO athlete_profile "
+        "(effective_from, sessions_per_week_target, max_session_minutes) "
+        "VALUES ('2000-01-01', 3, 120)"
+    )
     snapshot = template.serialize()
     versions = [migration.version for migration in db.discover_migrations()]
     template.close()
@@ -58,6 +67,25 @@ def fast_test_migrations():
     finally:
         db.migrate = original
         source.close()
+
+
+@pytest.fixture(autouse=True)
+def default_profile_session_target(monkeypatch):
+    """Keep unrelated tests independent of the now-required session-time target.
+
+    A test that appends a profile without specifying max_session_minutes still gets the
+    required value. The dedicated missing-target tests bypass this wrapper.
+    """
+    from strength_coach.store import repositories
+
+    original = repositories.append_athlete_profile
+
+    def with_default(*args, **kwargs):
+        if kwargs.get("max_session_minutes") is None:
+            kwargs["max_session_minutes"] = 120
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(repositories, "append_athlete_profile", with_default)
 
 
 @pytest.fixture(scope="session")

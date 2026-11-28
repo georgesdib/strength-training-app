@@ -46,6 +46,7 @@ from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import technique_throttle as technique_throttle_mod
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -136,6 +137,9 @@ def build_prescription(
     `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
     the evaluator and forecast) and `True` requires the resolver.
     """
+    # The maximum is a required athlete decision, not a fallback. Every build path fails
+    # before doing work when the effective profile version has no positive value.
+    required_minutes = time_fit_mod.required_target(conn, for_date)
     resolver_enabled = False
     if use_resolver is not False:
         resolver_enabled = resolver_settings.ResolverSettings.load(conn, for_date).enabled
@@ -190,15 +194,7 @@ def build_prescription(
         minimum_session = True
         minimum_accessories_only = True
         if minimum_target_minutes is None:
-            profile = queries.athlete_profile(conn, as_of=for_date) or {}
-            configured = profile.get("max_session_minutes")
-            if configured is not None:
-                minimum_target_minutes = max(1, int(configured))
-            else:
-                threshold_cfg = thresholds or config_mod.Thresholds.load()
-                minimum_target_minutes = max(
-                    1, int(round(threshold_cfg.session_time_cap_s / 60)),
-                )
+            minimum_target_minutes = required_minutes
     if resolver_enabled:
         from strength_coach.prescribe import resolver
         from strength_coach.prescribe.evaluator import EvaluationInputs
@@ -709,6 +705,55 @@ def build_prescription(
         if deload_note is not None:
             fallback_level = deload_level
 
+    planned_minutes = required_minutes
+    time_cap_s = planned_minutes * 60
+    if constraint_report.vetoes:
+        time_fit_note = {
+            "target_minutes": planned_minutes,
+            "target_source": "athlete_profile.max_session_minutes",
+            "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "applied": False,
+            "status": "unavailable",
+            "reason": "a hard constraint vetoes an item in this session",
+            "removed_sets": 0,
+            "trimmed_accessory_sets": 0,
+            "trimmed_essential_sets": 0,
+            "removed_exercises": [],
+            "main_lifts_preserved": True,
+            "main_lift_sets_reduced": False,
+        }
+        if time_fit_note["before_minutes"] > planned_minutes:
+            warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
+    else:
+        fit = time_fit_mod.apply(tuple(items), target_minutes=planned_minutes)
+        items = list(fit["items"])
+        time_fit_note = {key: value for key, value in fit.items() if key != "items"}
+        time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
+        if fit["status"] == "applied":
+            removed = []
+            if fit["trimmed_accessory_sets"]:
+                removed.append(f"{fit['trimmed_accessory_sets']} accessory set(s)")
+            if fit["trimmed_essential_sets"]:
+                removed.append(f"{fit['trimmed_essential_sets']} main-lift set(s)")
+            if fit["removed_exercises"]:
+                removed.append(
+                    "removed " + ", ".join(fit["removed_exercises"])
+                )
+            warning = (
+                f"MOD-TIME-001: {fit['reason']}; "
+                + ("removed " + " and ".join(removed) + "; " if removed else "")
+                + "load and RIR unchanged"
+            )
+            warnings.append(warning)
+        elif fit["status"] == "partial":
+            warnings.append(
+                f"MOD-TIME-001: {fit['reason']}; main lifts preserved, every set left is "
+                "at its floor; load and RIR unchanged"
+            )
+        elif fit["status"] == "unavailable":
+            warnings.append(f"MOD-TIME-001 not applied: {fit['reason']}")
+
     items, top_resize_warnings = _resize_top_set_groups(
         tuple(items), protect=resolver_cfg.top_set_protect_top_set
     )
@@ -782,28 +827,15 @@ def build_prescription(
         stress, tuple(item.exercise_id for item in items)
     ))
 
-    # The session time is a target, not a silent set cut or a hard ceiling. The configured
-    # default comes from thresholds; an athlete value may raise or lower it without changing
-    # sets, loads or exercise selection.
-    profile = queries.athlete_profile(conn, as_of=for_date) or {}
-    configured = profile.get("max_session_minutes")
-    default_minutes = max(1, int(round(thresholds.session_time_cap_s / 60)))
-    planned_minutes = (
-        max(1, int(configured)) if configured is not None else default_minutes
-    )
-    time_cap_s = planned_minutes * 60
+    # The target is required from the profile. MOD-TIME-001 has already fitted the items;
+    # a partial fit is the only case that can still be over target.
     estimated_minutes = minimum_session_mod.estimate_minutes(tuple(items))
-    if estimated_minutes > planned_minutes:
-        warnings.append(
-            f"session time: estimated {estimated_minutes:g} min exceeds the planned "
-            f"{planned_minutes} min target; use the minimum-session option or shorten it"
-        )
     session_time = {
         "planned_minutes": planned_minutes,
-        "default_minutes": default_minutes,
         "estimated_minutes": estimated_minutes,
         "over_planned": estimated_minutes > planned_minutes,
-        "configured_max_minutes": configured,
+        "configured_max_minutes": required_minutes,
+        "time_fit_status": time_fit_note["status"],
     }
 
     spine_rule = document.rule("PRG-SPINE-001")
@@ -885,6 +917,7 @@ def build_prescription(
             "drop": drop_plan.get("note") if drop_applied else None,
             "drop_confirmed": bool(drop_confirmed),
             "minimum_session": minimum_note,
+            "time_fit": time_fit_note,
             "top_set": top_set_note,
             "technique_throttle": technique_note,
             "load_stack": load_stack,

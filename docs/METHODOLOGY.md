@@ -37,6 +37,8 @@ readiness / continuity / deload / volume / MRV modifiers
         ↓
 optional user-selected minimum session (MOD-MIN-001)
         ↓
+automatic time fit to required Max session minutes (MOD-TIME-001)
+        ↓
 warm-up ramp
         ↓
 validation: constraints, RIR window, spinal cap, executability
@@ -87,6 +89,12 @@ and preserves load/RIR. Its default tier removes non-essential accessory work; t
 deeper tier reduces main-lift sets to a floor of two. See
 [`MINIMUM-SESSION.md`](MINIMUM-SESSION.md).
 
+**Max session minutes is required.** Every time-dependent build fails when the profile version
+in force has no positive value; the two 90-minute fallbacks are removed. The automatic
+MOD-TIME-001 pass trims non-essential accessory work first, then essential/main-lift sets to a
+floor of two. It never removes a main lift, never changes load/RIR/rest, and marks the plan
+partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
+
 ## 6. What this app will never do
 
 - diagnose, treat or clear an injury;
@@ -132,6 +140,7 @@ deeper tier reduces main-lift sets to a floor of two. See
 |---|---|---|
 | 1.0.0 | 2026-10-23 | First canonical summary after outcomes, readiness, feedback, minimum session and parity work |
 | 1.1.0 | 2026-11-03 | Deterministic optional resolver: generated-session snapshot provenance, top-set role handling, fixed forecast boundary and default-off rollout controls |
+| 1.2.0 | 2026-11-28 | Required Max session minutes, no fallbacks, and automatic MOD-TIME-001 fitting (accessories first, then main-lift sets to floor 2; partial if unreachable) |
 
 ## Related
 

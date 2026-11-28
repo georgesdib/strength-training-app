@@ -22,6 +22,7 @@ from typing import Any
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises, paths, yaml_files
 
@@ -158,7 +159,6 @@ class BudgetConfig:
     session_cap_pattern: Mapping[str, int] = field(default_factory=lambda: dict(DEFAULT_CAPS))
     tolerance: float = 0.10
     warmup_estimate_minutes: float = 5.0
-    session_time_cap_minutes: float = 90.0
     source_path: Path = Path()
 
     def total_target(self) -> float:
@@ -200,7 +200,6 @@ class BudgetConfig:
             "top_up_max_sets_per_item": self.top_up_max_sets_per_item,
             "set_seconds": self.set_seconds,
             "warmup_estimate_minutes": self.warmup_estimate_minutes,
-            "session_time_cap_minutes": self.session_time_cap_minutes,
             "compensation": {
                 "enabled": self.compensation_enabled,
                 "apply": self.compensation_apply,
@@ -392,9 +391,8 @@ class BudgetConfig:
         if not 0.0 <= tolerance <= 1.0:
             raise ValueError("volume budget tolerance must be between 0 and 1")
         warmup = float(body.get("warmup_estimate_minutes", 5.0))
-        time_cap = float(body.get("session_time_cap_minutes", 90.0))
-        if warmup < 0 or time_cap <= 0:
-            raise ValueError("volume budget time settings must be positive")
+        if warmup < 0:
+            raise ValueError("volume budget warm-up estimate must be non-negative")
         return cls(
             enabled=bool(body.get("enabled", False)),
             set_accounting=str((body.get("ledger") or {}).get("set_accounting", "hard")),
@@ -427,7 +425,6 @@ class BudgetConfig:
             session_cap_pattern=per_pattern,
             tolerance=tolerance,
             warmup_estimate_minutes=warmup,
-            session_time_cap_minutes=time_cap,
             source_path=source,
         )
 
@@ -1390,11 +1387,7 @@ def report(
     start, end = week_bounds(on_date)
     profile = queries.athlete_profile(conn, as_of=on_date) or {}
     target_frequency = int(profile.get("sessions_per_week_target") or 3)
-    profile_max = profile.get("max_session_minutes")
-    time_cap = (
-        float(profile_max) if profile_max is not None
-        else float(cfg.session_time_cap_minutes)
-    )
+    time_cap = float(time_fit_mod.required_target(conn, on_date))
 
     projected_rows = list(projected_items)
     today_sessions = queries.sessions(conn, start=str(on_date), end=str(on_date))
@@ -1544,7 +1537,7 @@ def report(
             "top_up_max_sets_per_item": cfg.top_up_max_sets_per_item,
             "set_seconds": cfg.set_seconds,
             "warmup_estimate_minutes": cfg.warmup_estimate_minutes,
-            "session_time_cap_minutes": cfg.session_time_cap_minutes,
+            "session_time_target_minutes": time_cap,
             "main_lift_floor": cfg.main_lift_floor,
             "session_cap_total": cfg.session_cap_total,
             "session_cap_per_pattern": dict(cfg.session_cap_pattern),
@@ -1716,11 +1709,7 @@ def apply(
     persistent = {
         key: diag.get("persistent") for key, diag in data["per_pattern"].items()
     }
-    profile_max = profile.get("max_session_minutes")
-    time_cap = (
-        float(profile_max) if profile_max is not None
-        else float(cfg.session_time_cap_minutes)
-    )
+    time_cap = float(time_fit_mod.required_target(conn, for_date))
     result = allocate_items(
         rows,
         effective=data["effective_targets"],

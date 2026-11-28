@@ -239,6 +239,14 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: session-time
+  path: docs/SESSION-TIME.md
+  title: SESSION TIME — required maximum and MOD-TIME-001
+  description: 'required Max session minutes, automatic accessory-first and main-lift-floor fit, partial state, failure and no fallback'
+  category: methodology
+  status: canonical
+  audience: public
+  nav: true
 - id: spinal-cost
   path: docs/SPINAL-COST.md
   title: SPINAL COST — what the ordinal actually rests on

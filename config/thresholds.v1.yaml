@@ -73,12 +73,6 @@ modifiers:
   back_flare_erector_added_kg: 0
   back_flare_main_rir: 3
 
-prescription:
-  # Default session-time target. The athlete profile may raise or lower it; this is a planning
-  # target, not a hard ceiling. Recorded because the prescription row stores a time target even
-  # when it cannot be measured (no timestamps in the export).
-  session_time_cap_s: 5400
-
 continuity:
   # Detraining evidence: two weeks of cessation already reduces fast/eccentric strength, and
   # eight weeks reduces strength further (REFERENCES §6). These cut-points are adapted, not

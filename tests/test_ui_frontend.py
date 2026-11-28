@@ -333,6 +333,18 @@ def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     assert 'id="docs-nav-items"' in index
 
 
+def test_workflow_requires_and_displays_the_session_time():
+    page = INDEX.read_text(encoding="utf-8")
+    assert 'id="workflow-session-target-blocker"' in page
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "syncSessionTargetBlocker" in app
+    assert "workflow-session-target-blocker" in app
+    assert "Max session minutes" in app
+    assert 'type="number" min="1" required' in app
+    assert "Time fit (MOD-TIME-001)" in app
+    assert "notes?.time_fit" in app
+
+
 def test_workflow_apply_selection_is_disabled_when_resolver_owns_it() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "syncPrescribeSelectionControl" in app

@@ -26,6 +26,7 @@ from strength_coach.features import deload as deload_feature
 from strength_coach.prescribe import build_prescription, catalogue
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import schedule as schedule_mod
+from strength_coach.prescribe.time_fit import SessionTargetRequired
 from strength_coach.store import db, ios_workflow
 
 LOGGER = logging.getLogger(__name__)
@@ -257,6 +258,8 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
 
 def _build_failure(exc: Exception) -> tuple[str, str]:
     """Map a build failure to an owner-safe code and message (no paths or tracebacks)."""
+    if isinstance(exc, SessionTargetRequired):
+        return "max_session_minutes_required", str(exc)[:200]
     if isinstance(exc, PlanNotExecutable):
         return "constraint_veto", (
             "a recorded constraint forbids this session: " + str(exc)

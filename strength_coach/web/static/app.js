@@ -44,6 +44,7 @@ const VIEW_LOADERS = {
     updateWorkflowStep();
     restoreCachedPrescription();
     syncPrescribeTopSet();
+    syncSessionTargetBlocker();
   },
   docs: (options) => loadDocs(options.doc, options.anchor, options.category),
   programme: () => restoreProgramme(),
@@ -1246,6 +1247,21 @@ $("#prescribe-selection-confirm").addEventListener("change", () => {
   if (prescribeBusy) prescribeQueued = true;
 });
 
+async function syncSessionTargetBlocker() {
+  const blocker = $("#workflow-session-target-blocker");
+  const button = $("#prescribe-form button[type='submit']");
+  if (!blocker || !button) return;
+  try {
+    const data = await api("/api/overview");
+    const value = data?.profile?.max_session_minutes;
+    const missing = value == null || Number(value) <= 0;
+    blocker.hidden = !missing;
+    button.disabled = missing;
+  } catch (error) {
+    // The server remains authoritative; do not hide Build on a transient read.
+  }
+}
+
 let applySelectionNoteDefault = null;
 
 function syncPrescribeSelectionControl(profile) {
@@ -1553,8 +1569,28 @@ function renderPrescription(p, options = {}) {
     ? cachedPrescriptionNotice(p, options.savedAt) : "";
   const sessionTime = p.notes?.session_time || {};
   const timeLine = sessionTime.estimated_minutes == null ? "" :
-    `<p class="muted"><strong>Estimated session time:</strong> ~${fmt(sessionTime.estimated_minutes)} min
-      <span class="muted">(planning estimate; excludes transitions and idle time)</span></p>`;
+    '<p class="muted"><strong>Estimated session time:</strong> ~' +
+    fmt(sessionTime.estimated_minutes) + ' min <span class="muted">(target ' +
+    fmt(sessionTime.planned_minutes) + ' min; planning estimate; excludes transitions and ' +
+    'idle time)</span></p>';
+  const timeFit = p.notes?.time_fit || {};
+  let timeFitBox = "";
+  if (timeFit.status === "applied" || timeFit.status === "partial") {
+    const parts = [];
+    if (timeFit.trimmed_accessory_sets) {
+      parts.push(timeFit.trimmed_accessory_sets + " accessory set(s)");
+    }
+    if (timeFit.trimmed_essential_sets) {
+      parts.push(timeFit.trimmed_essential_sets + " main-lift set(s)");
+    }
+    if ((timeFit.removed_exercises || []).length) {
+      parts.push("removed " + timeFit.removed_exercises.map(esc).join(", "));
+    }
+    timeFitBox = '<p class="' + (timeFit.status === "partial" ? "warnbox" : "muted") +
+      '"><strong>Time fit (MOD-TIME-001)</strong> — ' + esc(timeFit.reason) +
+      (parts.length ? '; ' + esc(parts.join("; ")) : "") +
+      '. Load and RIR unchanged.</p>';
+  }
   const stress = p.notes?.recent_stress || {};
   const liftReady = p.notes?.per_lift_readiness || {};
   const rows = p.items.map((item) => {
@@ -2886,7 +2922,10 @@ function renderStateForms(data) {
       <form id="profile-form" class="grid-fields">
         ${profileField("competition_date", "Competition date", p.competition_date, "date")}
         ${profileField("sessions_per_week_target", "Sessions/week", p.sessions_per_week_target, "number")}
-        ${profileField("max_session_minutes", "Session minutes", p.max_session_minutes, "number")}
+        <label>Max session minutes
+          <input data-profile="max_session_minutes" type="number" min="1" required
+            value="${esc(p.max_session_minutes ?? "")}">
+        </label>
         ${profileField("block_start_date", "Block start", p.block_start_date, "date")}
         <label>Volume budget
           <select data-profile="volume_budget_enabled">
@@ -2909,6 +2948,10 @@ function renderStateForms(data) {
         </label>
         <button class="primary" type="submit">Save profile version</button>
       </form>
+      <p class="muted"><strong>Max session minutes is required.</strong> Every build is fitted to it:
+        non-essential accessory work is trimmed first, then main-lift sets down to a floor of 2.
+        Main lifts are never removed; if the floor is reached first, the prescription is marked partial.
+        <a class="doc-link" href="#docs?doc=docs/SESSION-TIME.md">Session-time rules</a></p>
       <p class="muted">Budget <strong>on</strong> with <strong>preserve</strong> trims and tops up
         accessories only. <strong>reduce</strong> also trims filled-group main lifts;
         <strong>drop</strong> also removes/relabels the main lift. The main-lift policy is ignored
@@ -3100,6 +3143,7 @@ function renderStateForms(data) {
       notify(message);
       loadState();
       loadOverview();
+      syncSessionTargetBlocker();
     } catch (error) {
       // Errors surface on the sub-page being edited, not always on the overview.
       applyFieldErrors(error, target ? $(target) : stateResultBox(), mapping);

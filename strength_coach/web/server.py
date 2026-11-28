@@ -126,6 +126,7 @@ from strength_coach.prescribe import persistence as prescription_persistence
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import summary as programme_summary
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.evaluator import EvaluationInputs
@@ -4311,6 +4312,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(409, str(exc))
         except UnknownSessionError as exc:
             self._error(404, str(exc))
+        except time_fit_mod.SessionTargetRequired as exc:
+            self._error(400, str(exc), {"max_session_minutes": "required"})
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -4602,6 +4605,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(exc.status, exc.message, code=exc.code)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except time_fit_mod.SessionTargetRequired as exc:
+            self._error(400, str(exc), {"max_session_minutes": "required"})
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -6838,13 +6843,28 @@ class Handler(BaseHTTPRequestHandler):
             )
         except ValueError as exc:
             raise FieldError(str(exc), {"main_lift_policy": str(exc)}) from exc
+        raw_max_minutes = body.get(
+            "max_session_minutes", current.get("max_session_minutes")
+        )
+        try:
+            max_session_minutes = _int_or_none(raw_max_minutes)
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "max session minutes must be a positive integer",
+                {"max_session_minutes": "must be a positive integer"},
+            ) from exc
+        if max_session_minutes is None or max_session_minutes <= 0:
+            raise FieldError(
+                "max session minutes is required",
+                {"max_session_minutes": "set a positive number of minutes"},
+            )
         block_start = body.get("block_start_date", current.get("block_start_date"))
         repositories.append_athlete_profile(
             conn,
             effective_from=str(body.get("effective_from") or datetime.date.today().isoformat()),
             competition_date=body.get("competition_date") or None,
             sessions_per_week_target=_int_or_none(body.get("sessions_per_week_target")),
-            max_session_minutes=_int_or_none(body.get("max_session_minutes")),
+            max_session_minutes=max_session_minutes,
             block_start_date=block_start or None,
             volume_budget_enabled=_truth(
                 body.get("volume_budget_enabled", current.get("volume_budget_enabled", 0))

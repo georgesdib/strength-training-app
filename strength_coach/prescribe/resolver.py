@@ -23,6 +23,7 @@ from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import beam as beam_mod
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import generator, minimum_session, resolver_policy, role_quality
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -356,6 +357,7 @@ def _build_resolved(
     beam_config: beam_mod.BeamConfig | None = None,
 ) -> ResolvedPrescription:
     """Run the generator/beam/evaluator path and return the already-built final prescription."""
+    time_fit_mod.required_target(conn, for_date)
     settings = settings or ResolverSettings.load(conn, for_date)
     # The beam width stays fixed; only how many finalists get a full evaluation is a setting.
     # Its value is frozen into generated_session.beam_config on every prescription.

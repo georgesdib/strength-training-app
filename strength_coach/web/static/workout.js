@@ -46,7 +46,9 @@ function openWorkoutStart() {
   $("#workout-start-panel").hidden = false;
   var startTime = plan.notes && plan.notes.session_time;
   var startEstimate = startTime && startTime.estimated_minutes != null
-    ? " · estimated ~" + fmt(startTime.estimated_minutes) + " min" : "";
+    ? " · estimated ~" + fmt(startTime.estimated_minutes) + " min" +
+      (startTime.planned_minutes != null
+        ? " · target " + fmt(startTime.planned_minutes) + " min" : "") : "";
   $("#workout-start-summary").textContent =
     plan.for_date + " · " + (plan.session_type || "unknown") + startEstimate;
   $("#workout-readiness-required").innerHTML =
@@ -484,7 +486,9 @@ function renderWorkout(w) {
   var plan = w.plan || {};
   var sessionTime = plan.notes && plan.notes.session_time;
   var timeEstimate = sessionTime && sessionTime.estimated_minutes != null
-    ? " · estimated ~" + fmt(sessionTime.estimated_minutes) + " min" : "";
+    ? " · estimated ~" + fmt(sessionTime.estimated_minutes) + " min" +
+      (sessionTime.planned_minutes != null
+        ? " · target " + fmt(sessionTime.planned_minutes) + " min" : "") : "";
   $("#workout-meta").innerHTML = "Started " + esc(w.started_at) + " · status <strong>" +
     esc(w.status) + "</strong>" + timeEstimate;
   var volumeBox = document.getElementById("workout-volume");
@@ -778,6 +782,17 @@ function renderWorkoutEnded(w) {
         ? " (" + esc(minimum.duration_source) + ")" : "") +
       ". The estimate ignores transitions and idle time; the measured value is the clock.</p>"
     : "";
+  var timeFit = w.plan && w.plan.notes && w.plan.notes.time_fit;
+  var timeFitLine = timeFit && (timeFit.status === "applied" || timeFit.status === "partial")
+    ? "<p class='muted'>Time fit (MOD-TIME-001): target <strong>" +
+      fmt(timeFit.target_minutes) + " min</strong> · estimated <strong>" +
+      fmt(timeFit.after_minutes) + " min</strong> · " + esc(timeFit.reason) +
+      (timeFit.trimmed_accessory_sets
+        ? " · " + timeFit.trimmed_accessory_sets + " accessory set(s)" : "") +
+      (timeFit.trimmed_essential_sets
+        ? " · " + timeFit.trimmed_essential_sets + " main-lift set(s)" : "") +
+      ". Load and RIR unchanged.</p>"
+    : "";
   var comparison = w.comparison || { items: [], extra: [] };
   var original = w.original_comparison || comparison;
   var origRows = original.items.map(function (row) {
@@ -839,7 +854,7 @@ function renderWorkoutEnded(w) {
   $("#workout-ended").innerHTML = "<p><strong>" + esc(w.for_date) + "</strong> ended. Duration <strong>" +
     fmt(w.duration_min) + " min</strong> (" + esc(w.duration_source || "measured") +
     "), session RPE <strong>" + rpe + "</strong>.</p>" +
-    minimumLine +
+    minimumLine + timeFitLine +
     "<div class='table-scroll'><table><thead><tr><th>Exercise</th><th>Status</th><th>Sets actual / planned</th>" +
     "<th>Reps</th><th>kg</th><th>RIR</th></tr></thead><tbody>" + compRows + "</tbody></table></div>" +
     extra +

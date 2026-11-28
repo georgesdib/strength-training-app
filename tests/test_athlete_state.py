@@ -102,7 +102,8 @@ def test_latest_profile_wins_and_history_is_kept():
         add_profile(conn, effective_from="2026-11-01", block_start="2026-11-01")
         assert queries.athlete_profile(conn)["effective_from"] == "2026-11-01"
         count = conn.execute("SELECT COUNT(*) c FROM athlete_profile").fetchone()["c"]
-        assert count == 2
+        # The shared test snapshot seeds one baseline profile for the required session target.
+        assert count == 3
 
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             conn.execute("UPDATE athlete_profile SET max_session_minutes = 60")

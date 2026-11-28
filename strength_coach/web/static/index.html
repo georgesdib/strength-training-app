@@ -641,6 +641,11 @@
 <div class="panel">
         <div class="panel-head"><h2>Prescribe a session</h2></div>
         <p class="section-help"><span>Builds the deterministic prescription with hard constraints, fallback and provenance.</span> <a class="doc-link" href="#docs?doc=docs/WORKOUT-GENERATION.md">How this workout is built</a></p>
+        <div class="warnbox" id="workflow-session-target-blocker" hidden>
+          <strong>Max session minutes is required.</strong>
+          Set it in <a href="#state-profile" data-view-link="state-profile">Athlete → Profile</a>
+          before building a prescription.
+        </div>
         <form id="prescribe-form" class="form-row">
           <label>Date <input type="date" id="prescribe-date" required></label>
           <label>Session

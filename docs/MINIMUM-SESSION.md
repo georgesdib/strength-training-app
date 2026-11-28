@@ -98,13 +98,19 @@ and ranked last. A pattern is retained at most once. Accessory slots are capped 
 final pass re-applies the cap after readiness, volume and top-up modifiers, so later modifiers
 may trim but cannot leave an accessory above the cap. Selecting the `accessory` session type
 **always** enables the time-shaped accessory mode, even when the “Minimum session” box is not
-ticked. Without a minimum target, the session uses `athlete_profile.max_session_minutes` (or
-the configured fallback when the profile is unset); the explicit 30/45/60 minimum target
-overrides it for that build. A profile target of 30 minutes therefore produces a 30-minute
-accessory session without a hidden separate default. The target is a fill/cap goal, and the
+ticked. Without a minimum target, the session uses the required
+`athlete_profile.max_session_minutes`; a missing/NULL value fails the build. The explicit
+30/45/60 minimum target overrides it for that build, and the automatic MOD-TIME-001 fit then
+enforces the profile ceiling if it is lower. A profile target of 30 minutes therefore produces a
+30-minute accessory session without a hidden separate default. The target is a fill/cap goal, and the
 final estimate may be under it when readiness or volume limits remove sets. A readiness-reduced
 item is not directly re-added; the existing under-MEV skip list preserves that item-level rule,
 though another eligible accessory may still be topped up by the separate progression rule.
+
+After MOD-MIN-001 and deload, the automatic **MOD-TIME-001** fit enforces the required profile
+maximum: accessory sets/exercises first, then essential/main-lift sets down to 2. It never removes
+a main lift and can trim further than the explicit minimum tier; see
+[SESSION-TIME.md](SESSION-TIME.md).
 
 ## 4. Time estimate
 

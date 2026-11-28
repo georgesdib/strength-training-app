@@ -279,7 +279,8 @@ function renderVolumeSettings(data) {
   const athleteLine = "Budget " + (athlete.volume_budget_enabled ? "on" : "off")
     + " · main-lift policy " + esc(athlete.main_lift_policy || "preserve")
     + " · sessions/week " + esc(athlete.sessions_per_week_target ?? "—")
-    + " · session target " + esc(athlete.max_session_minutes ?? "—") + " min. "
+    + " · session target " + (athlete.max_session_minutes == null
+      ? "not set" : esc(athlete.max_session_minutes) + " min") + ". "
     + 'These athlete decisions stay in <a href="#state" data-view-link="state">State</a>.';
   $("#settings-volume-athlete").innerHTML = athleteLine;
   $("#settings-volume-warnings").innerHTML = (data.warnings || [])

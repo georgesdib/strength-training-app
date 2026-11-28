@@ -3378,8 +3378,20 @@ def _print_prescription(prescription) -> None:
           f"({session_identity.label(prescription.session_type)}, {prescription.fallback_level})")
     session_time = (prescription.notes or {}).get("session_time") or {}
     if session_time.get("estimated_minutes") is not None:
-        print(f"  estimated time: ~{session_time['estimated_minutes']:g} min "
-              "(planning estimate; excludes transitions and idle time)")
+        target = session_time.get("planned_minutes")
+        target_text = f" (target {target:g} min)" if target is not None else ""
+        print(f"  estimated time: ~{session_time['estimated_minutes']:g} min"
+              f"{target_text} (planning estimate; excludes transitions and idle time)")
+    time_fit = (prescription.notes or {}).get("time_fit") or {}
+    if time_fit.get("status") in {"applied", "partial"}:
+        removed = []
+        if time_fit.get("trimmed_accessory_sets"):
+            removed.append(f"{time_fit['trimmed_accessory_sets']} accessory set(s)")
+        if time_fit.get("trimmed_essential_sets"):
+            removed.append(f"{time_fit['trimmed_essential_sets']} main-lift set(s)")
+        suffix = "; removed " + " and ".join(removed) if removed else ""
+        print(f"  time fit: {time_fit.get('status')} — {time_fit.get('reason')}"
+              f"{suffix}; load and RIR unchanged")
     show_velocity = any(item.velocity_target is not None for item in prescription.items)
     header = (f"  {'exercise':<24}{'sets':>5}{'reps':>8}{'load':>9}{'rir':>5}"
               + (f"{'vel':>7}" if show_velocity else "") + "  refs")

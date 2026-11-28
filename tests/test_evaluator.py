@@ -481,6 +481,8 @@ def test_parity_with_drop_planning_input() -> None:
         repositories.append_athlete_profile(
             instance.connection,
             effective_from="2024-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=120,
             volume_budget_enabled=True,
         )
         base = templates.SessionTemplate.load("squat")
@@ -531,6 +533,8 @@ def test_parity_with_volume_budget_and_projected_context() -> None:
         repositories.append_athlete_profile(
             instance.connection,
             effective_from="2024-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=120,
             volume_budget_enabled=True,
         )
         base = templates.SessionTemplate.load("squat")

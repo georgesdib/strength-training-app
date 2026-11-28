@@ -37,7 +37,7 @@ The canonical flow is documented in [`METHODOLOGY.md`](METHODOLOGY.md). In broad
 4. **Select exercises within the template.** Each session type has ordered slots. Some slots allow variants. The selector may choose only configured alternatives that satisfy the app's comparability and suitability rules; it does not freely invent exercises.
 5. **Resolve the load source.** A slot may use an e1RM-based load, double progression, or bodyweight according to its configuration. The engine uses the relevant stored estimate, permitted override, or recent performance data. It applies the configured formula and rounds down to valid loading increments.
 6. **Set reps and effort targets.** Rep ranges and RIR windows come from the selected template and programme rules. RIR means estimated repetitions in reserve; it is not a directly measured value.
-7. **Apply modifiers in a defined order.** Readiness, continuity-related logic where applicable, deload policy, volume management, spinal-load constraints and a supported minimum-session option are applied according to the methodology. A later convenience must not undo an earlier safety rule.
+7. **Apply modifiers in a defined order.** Readiness, continuity-related logic where applicable, deload policy, volume management, spinal-load constraints, an explicit minimum session and the required MOD-TIME-001 time fit are applied according to the methodology. A later convenience must not undo an earlier safety rule.
 8. **Build warm-up guidance.** The system may include a standardised warm-up ramp derived from the working prescription.
 9. **Validate the candidate.** The prescription is checked against hard constraints, effort windows, spinal-cost limits, template requirements and whether the resulting session is executable.
 10. **Attach advisories and provenance.** The output can include e1RM plausibility, injury-signal and recent-stress advisories. The prescription records the rules or stored sets supporting its values.
@@ -100,11 +100,21 @@ This signal is intentionally conservative but limited:
 
 For current rules and caveats, see [`INJURY-SIGNAL.md`](INJURY-SIGNAL.md). Seek appropriate clinical advice for concerning symptoms rather than relying on the app.
 
-## 9. Minimum-session and time constraints
+## 9. Required session time and minimum sessions
 
-Where supported, the user can choose a minimum-session option to make a workout more feasible when time is limited. This is a planning aid, not a measured guarantee of session duration. The standard tier removes non-essential accessory work first; a deeper tier may reduce main-lift sets to the configured floor. It preserves load and RIR targets and cannot override hard constraints.
+Every time-dependent build requires a positive **Max session minutes** in Athlete → Profile. A
+missing/NULL profile value fails the build; there is no 90-minute fallback. The automatic
+MOD-TIME-001 fit then removes non-essential accessory work first, and if needed reduces
+essential/main-lift sets to a floor of 2. It never removes a main lift and never changes load,
+RIR or rest; if the floors are reached first, the prescription is marked partial. See
+[`SESSION-TIME.md`](SESSION-TIME.md).
 
-The time estimate depends on template time budgets, work slots and configured assumptions. The generated prescription and active workout show it at the top as a planning estimate; it excludes transitions and idle time. Actual duration is only captured when recorded, such as in live workout mode. See [`MINIMUM-SESSION.md`](MINIMUM-SESSION.md).
+Where supported, the user can also choose an explicit minimum-session option (30/45/60) to make
+a workout more feasible. It runs before the automatic fit and preserves load and RIR targets; it
+cannot override hard constraints. The time estimate depends on template time budgets, work slots
+and configured assumptions. The generated prescription and active workout show it at the top as
+a planning estimate; it excludes transitions and idle time. Actual duration is only captured when
+recorded, such as in live workout mode. See [`MINIMUM-SESSION.md`](MINIMUM-SESSION.md).
 
 ## 10. What calibration does—and does not do
 
@@ -142,7 +152,7 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:6520354ea15a0959 -->
+<!-- source:sha256:23d9192cc1afa4e0 -->
 
 ### 12.1 Inputs
 
@@ -185,7 +195,7 @@ The Lateral Raise row is part of the shared fixture but has no slot in the `hing
 | 8 | Split Squat | 4 | 8–10 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/4, MOD-VOL-002 |
 | 9 | Lying Leg Curls | 4 | 8–12 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/7, MOD-VOL-002 |
 
-Time cap: **5,400 s** (90 min). Engine estimate: **85.5 min**. The cap is a planning ceiling, not a measured duration.
+Required target: **90 min** from Athlete → Profile. Engine estimate: **85.5 min**; already within target, so no time-fit trim. The target is a planning ceiling, not a measured duration.
 Spinal cost: **2.3** against a cap of **6.0** (week 2024-W02).
 
 Executable: **True**. Issues: none.
