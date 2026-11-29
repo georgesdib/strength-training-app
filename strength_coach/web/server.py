@@ -80,6 +80,7 @@ from strength_coach.features import (
     vbt_calibration,
 )
 from strength_coach.features import breaks as breaks_feature
+from strength_coach.features import coaching as coaching_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import derived as derived_feature
@@ -1200,18 +1201,30 @@ class Handler(BaseHTTPRequestHandler):
                             live_plan = json.loads(plan_row["plan_json"])
                         except (TypeError, ValueError):
                             live_plan = None
+                    active_workout = workout.active_workout(conn)
+                    programme_context = programme_feature.header(
+                        conn, clock["server_date"], live_plan=live_plan
+                    )
                     payload = {
                         "date": clock["server_date"],
                         "readiness": readiness,
                         "readiness_score": readiness["score"],
-                        "active_workout": workout.active_workout(conn),
+                        "active_workout": active_workout,
                         # R7: lets a cold launch render the plan area in one round trip.
                         # The client still reconciles against plans/current, which is the
                         # authoritative read (contract §6).
                         "plan": plan_payload,
                         # WP4: read-only programme context, additive.
-                        "programme_header": programme_feature.header(
-                            conn, clock["server_date"], live_plan=live_plan
+                        "programme_header": programme_context,
+                        # One server-chosen coaching cue for Today and the daily reminder.
+                        # Additive and optional: old clients ignore it.
+                        "coaching": coaching_feature.daily(
+                            conn,
+                            on_date=clock["server_date"],
+                            readiness=readiness,
+                            plan=plan_payload.get("plan"),
+                            programme=programme_context,
+                            active_session=active_workout is not None,
                         ),
                     }
                 elif path == "/api/ios/v1/plans/current":
