@@ -209,7 +209,8 @@ def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
 
 
 def _programme_section(conn, end: str) -> tuple[Section, dict]:
-    decision = deload.decision(conn, end)
+    deload_diagnostics: dict[str, object] = {}
+    decision = deload.decision(conn, end, diagnostics=deload_diagnostics)
     header = programme.header(conn, end)
     regime = regime_change.detect(conn, on_date=end)
     findings = list(regime.get("findings") or [])
@@ -235,10 +236,16 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
         }
         for row in findings[:MAX_FINDINGS]
     ]
+    evaluation_status = str(deload_diagnostics.get("status") or "")
+    deload_label = (
+        "evaluation_failed"
+        if evaluation_status == "failed"
+        else ("active" if decision is not None else "none_scheduled")
+    )
     value = {
         # Policy state on the report's Sunday, not evidence that a deload was performed.
-        "deload": "active" if decision is not None else "none_scheduled",
-        "deload_policy": "active" if decision is not None else "none_scheduled",
+        "deload": deload_label,
+        "deload_policy": deload_label,
         "deload_reason": getattr(decision, "reason", None),
         "deload_trigger": getattr(decision, "trigger", None),
         "deload_status": header["deload"]["status"],
@@ -251,6 +258,8 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
         "regime_findings_detail": detail,
         "breaks": active,
     }
+    if evaluation_status == "failed":
+        value["deload_evaluation"] = deload_diagnostics
     return Section(value=value, method="strength_coach.features.programme.header",
                    n=len(findings)), {"findings": len(findings)}
 

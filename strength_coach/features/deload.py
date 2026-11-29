@@ -142,6 +142,14 @@ SPINAL_EVALUATION_ERRORS = (
     OSError,
 )
 
+LOCAL_EVALUATION_ERRORS = (
+    injury_signal.InjuryConfigError,
+    KeyError,
+    ValueError,
+    TypeError,
+    OSError,
+)
+
 
 OWNER_DECISION_LABELS = {
     None: "awaiting",
@@ -541,8 +549,9 @@ def _entry_flare(entry: dict | None) -> bool | None:
     return flare_from(int(entry["level"]), entry.get("settled_within_48h"))
 
 
-def local_deloads(conn, as_of: str, *, config: DeloadConfig | None = None,
-                  injury_config: injury_signal.InjuryConfig | None = None) -> list[dict]:
+def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
+                     injury_config: injury_signal.InjuryConfig | None = None,
+                     ) -> tuple[list[dict], dict[str, Any]]:
     """Regions whose recent relevant exposures are flaring, newest first.
 
     A region qualifies when two things hold:
@@ -564,13 +573,16 @@ def local_deloads(conn, as_of: str, *, config: DeloadConfig | None = None,
     """
     cfg = config or DeloadConfig.load()
     if not cfg.enabled or not cfg.reactive_enabled or not cfg.local_enabled:
-        return []
+        return [], {"status": "disabled"}
     try:
         injury = injury_config or injury_signal.InjuryConfig.load()
         taxonomy = exercises.taxonomy()
-    except Exception:
-        # A forecast must not fail because an optional safety input is unavailable.
-        return []
+    except LOCAL_EVALUATION_ERRORS as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        return [], {
+            "status": "failed",
+            "failures": [{"trigger": "local_deload", "error": error}],
+        }
     start = (
         dt.date.fromisoformat(as_of) - dt.timedelta(days=cfg.local_lookback_days)
     ).isoformat()
@@ -618,12 +630,29 @@ def local_deloads(conn, as_of: str, *, config: DeloadConfig | None = None,
             # the evidence is stale.
             "stale": age > rule.max_entry_age_days,
         })
-    return found
+    return found, {
+        "status": "activated" if found else "not_activated",
+        "regions": [item["region"] for item in found],
+    }
+
+
+def local_deloads(conn, as_of: str, *, config: DeloadConfig | None = None,
+                  injury_config: injury_signal.InjuryConfig | None = None,
+                  diagnostics: dict[str, Any] | None = None) -> list[dict]:
+    """Compatibility wrapper returning only the regional findings."""
+    active, evaluation = local_evaluation(
+        conn, as_of, config=config, injury_config=injury_config
+    )
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update(evaluation)
+    return active
 
 
 def local_decision(
     conn, as_of: str, *, config: DeloadConfig | None = None,
     injury_config: injury_signal.InjuryConfig | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> DeloadDecision | None:
     """One scoped decision covering every region that qualifies, or None.
 
@@ -632,7 +661,12 @@ def local_decision(
     "most protective" is not a choice between values -- it is the union of the scopes.
     """
     cfg = config or DeloadConfig.load()
-    active = local_deloads(conn, as_of, config=cfg, injury_config=injury_config)
+    active, evaluation = local_evaluation(
+        conn, as_of, config=cfg, injury_config=injury_config
+    )
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update(evaluation)
     if not active:
         return None
     regions = tuple(item["region"] for item in active)
@@ -752,29 +786,59 @@ def reactive_decision(
         diagnostics.clear()
         diagnostics.update(evaluation.as_dict())
     if evaluation.reason is not None:
+        if diagnostics is not None:
+            diagnostics["local"] = {"status": "not_evaluated"}
         return DeloadDecision(
             evaluation.reason, "reactive", block_week=_block_week(conn, as_of)
         )
-    return local_decision(conn, as_of, config=config)
+    local_diagnostics: dict[str, Any] = {}
+    decision = local_decision(
+        conn, as_of, config=config, diagnostics=local_diagnostics
+    )
+    if diagnostics is not None:
+        diagnostics["local"] = local_diagnostics
+    return decision
 
 
 def decision(
     conn, as_of: str, *, history: History | None = None,
     include_reactive: bool = True, config: DeloadConfig | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> DeloadDecision | None:
     """Combine scheduled and reactive triggers into one decision for one date.
 
     This is retained for callers that explicitly want the combined policy; the prescription
-    path now separates a scheduled suggestion from an automatic reactive decision.
+    path now separates a scheduled suggestion from an automatic reactive decision. When
+    `diagnostics` is provided it carries the reactive evaluation, including a failed spinal
+    trigger, so read-only reports do not turn a failure into "no deload".
     """
     cfg = config or DeloadConfig.load()
+    if diagnostics is not None:
+        diagnostics.clear()
     if not cfg.enabled:
+        if diagnostics is not None:
+            diagnostics.update({"status": "disabled", "scheduled": None, "reactive": None})
         return None
     scheduled = scheduled_reason(conn, as_of, config=cfg)
-    reactive = (
-        reactive_reason(conn, as_of, history=history, config=cfg)
-        if include_reactive else None
-    )
+    if include_reactive:
+        evaluation = reactive_evaluation(
+            conn, as_of, history=history, config=cfg
+        )
+        reactive = evaluation.reason
+        if diagnostics is not None:
+            diagnostics.update(evaluation.as_dict())
+            diagnostics["scheduled"] = {
+                "active": scheduled is not None,
+                "reason": scheduled,
+            }
+    else:
+        reactive = None
+        if diagnostics is not None:
+            diagnostics.update({
+                "status": "not_requested",
+                "reason": None,
+                "scheduled": {"active": scheduled is not None, "reason": scheduled},
+            })
     if scheduled and reactive:
         return DeloadDecision(
             f"{scheduled}; reactive trigger also active: {reactive}",

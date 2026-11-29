@@ -90,15 +90,20 @@ class ProgrammeRequest(CapabilityRequest):
         return {"as_of": self.as_of.isoformat(), "block_weeks": self.block_weeks}
 
 
-def _deload_value(decision: object) -> dict[str, object]:
-    if decision is None:
-        return {"active": False, "reason": None, "trigger": None, "block_week": None}
-    return {
-        "active": True,
+def _deload_value(
+    decision: object, diagnostics: dict[str, object] | None = None,
+) -> dict[str, object]:
+    value = {
+        "active": decision is not None,
         "reason": getattr(decision, "reason", None),
         "trigger": getattr(decision, "trigger", None),
         "block_week": getattr(decision, "block_week", None),
     }
+    if diagnostics and (
+        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    ):
+        value["evaluation"] = diagnostics
+    return value
 
 
 def programme_block(
@@ -115,7 +120,11 @@ def programme_block(
         "reason": state.get("reason"),
         "budget": state.get("budget"),
     }
-    deload_value = _deload_value(deload.decision(conn, day))
+    deload_diagnostics: dict[str, object] = {}
+    deload_value = _deload_value(
+        deload.decision(conn, day, diagnostics=deload_diagnostics),
+        deload_diagnostics,
+    )
     regime = regime_change.detect(conn, on_date=day)
     declared = breaks.as_dict(breaks.all_breaks(conn))[:MAX_BREAKS]
     attendance_value = attendance.summary(

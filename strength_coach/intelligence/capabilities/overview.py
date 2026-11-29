@@ -122,15 +122,20 @@ def _attendance_value(attendance: dict) -> dict[str, object]:
     }
 
 
-def _deload_value(decision: object) -> dict[str, object]:
-    if decision is None:
-        return {"active": False, "reason": None, "trigger": None, "block_week": None}
-    return {
-        "active": True,
+def _deload_value(
+    decision: object, diagnostics: dict[str, object] | None = None,
+) -> dict[str, object]:
+    value = {
+        "active": decision is not None,
         "reason": getattr(decision, "reason", None),
         "trigger": getattr(decision, "trigger", None),
         "block_week": getattr(decision, "block_week", None),
     }
+    if diagnostics and (
+        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    ):
+        value["evaluation"] = diagnostics
+    return value
 
 
 def overview(
@@ -142,7 +147,8 @@ def overview(
     start = (request.as_of - dt.timedelta(days=days - 1)).isoformat()
 
     dashboard = progress.dashboard(conn, day, weeks=weeks)
-    deload = deload_feature.decision(conn, day)
+    deload_diagnostics: dict[str, object] = {}
+    deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)
     readiness_days = queries.readiness_series(
         conn, start, day, tuple(readiness_utils.READINESS_FIELDS)
     )
@@ -204,7 +210,7 @@ def overview(
             note="Counts only; readiness values are not returned.",
         ),
         "deload": FactBlock(
-            value=_deload_value(deload),
+            value=_deload_value(deload, deload_diagnostics),
             basis="derived",
             method="strength_coach.features.deload.decision",
             note="Scheduled and reactive triggers combined by the owning policy.",

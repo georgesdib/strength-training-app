@@ -61,6 +61,26 @@ def test_overview_matches_the_owning_services():
         store.close()
 
 
+def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
+    from strength_coach.features import deload
+    from strength_coach.rules import RuleDocumentError
+
+    store = seed_store()
+    try:
+        def broken(*args, **kwargs):
+            raise RuleDocumentError("missing rule document")
+
+        monkeypatch.setattr(deload, "evaluate", broken)
+        result = _overview(store.connection)
+        assert result.ok, result.error
+        value = result.envelope.facts["deload"].value
+        assert value["active"] is False
+        assert value["evaluation"]["status"] == "failed"
+        assert value["evaluation"]["failures"]
+    finally:
+        store.close()
+
+
 def test_overview_never_returns_health_or_note_fields():
     store = seed_store()
     try:

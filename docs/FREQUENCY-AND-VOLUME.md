@@ -142,7 +142,10 @@ N consecutive weeks over the spinal cap, or the configured number of consecutive
 continuity. The week threshold is validated pairwise: N=1 is allowed and every adjacent pair in
 the selected sequence must be seven days apart. A failure to evaluate the spinal trigger is
 reported as a structured `failed` diagnostic and a `DELOAD-EVAL-FAILED` prescription warning;
-it is never treated as a negative result. There is no evidence that session-to-session volume
+it is never treated as a negative result. The read-only overview, programme and weekly-review
+surfaces expose the same evaluation, reporting `evaluation_failed` when applicable. The regional
+injury path has its own `local_deload_evaluation`: expected config/taxonomy errors are structured,
+unexpected errors propagate. There is no evidence that session-to-session volume
 autoregulation improves outcomes; the autoregulation
 trials are load-based and have not clearly beaten a fixed programme
 ([Hickmott 2022](https://doi.org/10.1186/s40798-021-00404-9); the mixed-periodisation trial in

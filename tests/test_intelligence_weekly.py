@@ -379,6 +379,21 @@ def test_programme_surfaces_findings_and_the_policy_label(conn):
     assert isinstance(value["regime_findings_detail"], list)
 
 
+def test_programme_surfaces_a_failed_deload_evaluation(conn, monkeypatch):
+    from strength_coach.features import deload
+    from strength_coach.rules import RuleDocumentError
+
+    def broken(*args, **kwargs):
+        raise RuleDocumentError("missing rule document")
+
+    monkeypatch.setattr(deload, "evaluate", broken)
+    result = _run(conn, week_end=WEEK_END)
+    assert result.ok, result.error
+    value = result.envelope.facts["programme"].value
+    assert value["deload"] == "evaluation_failed"
+    assert value["deload_evaluation"]["status"] == "failed"
+
+
 def test_partial_week_is_flagged(conn):
     partial = _run(conn, week_end="2026-11-14")
     assert partial.ok, partial.error

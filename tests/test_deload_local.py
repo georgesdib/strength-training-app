@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import pytest
 from conftest import make_readiness, make_training
 
 from strength_coach.features import deload, injury_signal
@@ -239,7 +240,14 @@ def test_a_full_decision_wins_and_the_regional_policy_is_not_evaluated(monkeypat
         calls.append(True)
         return None
 
-    monkeypatch.setattr(deload, "reactive_reason", lambda *a, **k: "two consecutive weeks over the spinal cap")
+    monkeypatch.setattr(
+        deload, "reactive_evaluation",
+        lambda *a, **k: deload.ReactiveEvaluation(
+            status="activated",
+            reason="two consecutive weeks over the spinal cap",
+            trigger="spinal_overload",
+        ),
+    )
     monkeypatch.setattr(deload, "local_decision", local_spy)
     with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
         found = deload.reactive_decision(store.connection, "2024-01-12")
@@ -338,3 +346,27 @@ def test_owner_decision_labels_are_one_vocabulary():
     assert owner_decision_label("accepted") == "accepted"
     assert owner_decision_label("dismissed") == "dismissed"
     assert owner_decision_label("deferred") == "deferred (asks again on the next issuance)"
+
+
+def test_local_config_failure_is_structured(monkeypatch):
+    def broken(*args, **kwargs):
+        raise injury_signal.InjuryConfigError("bad injury config")
+
+    monkeypatch.setattr(injury_signal.InjuryConfig, "load", broken)
+    diagnostics: dict = {}
+    decision = deload.local_decision(
+        None, "2024-01-12",
+        config=deload.DeloadConfig(), diagnostics=diagnostics,
+    )
+    assert decision is None
+    assert diagnostics["status"] == "failed"
+    assert diagnostics["failures"][0]["trigger"] == "local_deload"
+
+
+def test_an_unexpected_local_error_propagates(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("programming error")
+
+    monkeypatch.setattr(injury_signal.InjuryConfig, "load", broken)
+    with pytest.raises(RuntimeError, match="programming error"):
+        deload.local_decision(None, "2024-01-12", config=deload.DeloadConfig())
