@@ -196,7 +196,11 @@ true`, which is every region in the shipped config. Full-session triggers run fi
 and the reducer compares against the factor already applied, so a flaring region's ceiling and
 the deload cannot multiply into a double load cut. An exposure with no reading is skipped, a
 clear reading resets the sequence, and the deload ends when a later non-flare reading arrives —
-never because time passed.
+never because time passed. With `reactive.local.scope: attributed` (the default) the scope
+narrows to the lift(s) recorded on the qualifying readings when the attribution is
+`likely`/`strong`, the lift is in the region map and the evidence is fresh; otherwise the
+mapped scope applies, and the low back always keeps the map (`DEC-PROGRAMME-15`,
+INJURY-SIGNAL §4.7).
 
 **What is deliberately absent.** No 0–10 scale in this release, no trend field, no
 character-to-diagnosis mapping and no character-driven rule. A finer scale needs a table

@@ -14,6 +14,7 @@ from strength_coach.store import db, importer, repositories
 
 SQUAT = {"Exercise": "Safety Squat Bar", "Weight_Used": "100", "RIR": "2", "Reps_Done": "5"}
 BENCH = {"Exercise": "Bench Press", "Weight_Used": "80", "RIR": "2", "Reps_Done": "5"}
+LEG_EXT = {"Exercise": "Leg Extension", "Weight_Used": "50", "RIR": "2", "Reps_Done": "10"}
 
 
 def rows(*entries):
@@ -41,8 +42,14 @@ def config_file(tmp_path, regions=("knee",)):
         "knee": "[squat, knee_extension]",
         "shoulder": "[horizontal_push]",
         "quadriceps": "[squat, knee_extension]",
+        "low_back": "[squat, hinge]",
     }
-    labels = {"knee": "Knee", "shoulder": "Shoulder", "quadriceps": "Quadriceps"}
+    labels = {
+        "knee": "Knee",
+        "shoulder": "Shoulder",
+        "quadriceps": "Quadriceps",
+        "low_back": "Low back",
+    }
     blocks = [
         f'  {region}:\n'
         f'    label: "{labels[region]}"\n'
@@ -67,6 +74,29 @@ def decision(store, injury_config, as_of="2024-01-12"):
     return deload.local_decision(
         store.connection, as_of,
         config=deload.DeloadConfig(), injury_config=injury_config,
+    )
+
+
+def session_on(conn, day):
+    row = conn.execute(
+        "SELECT session_id FROM session WHERE occurred_on = ? AND voided = 0 "
+        "ORDER BY session_id LIMIT 1",
+        (day,),
+    ).fetchone()
+    assert row is not None, day
+    return str(row["session_id"])
+
+
+def log_attributed(conn, day, level, *, exercise_id, confidence="strong",
+                   region="knee", session_day=None):
+    """Log a post-session reading that names one performed lift (DEC-INJURY-06)."""
+    onset = session_day or day
+    repositories.append_symptom(
+        conn, logged_on=day, timing="post_session", region=region, level=level,
+        attributed_session_id=session_on(conn, onset),
+        attributed_exercise_id=exercise_id,
+        onset_on=onset,
+        attribution_confidence=confidence,
     )
 
 
@@ -370,3 +400,218 @@ def test_an_unexpected_local_error_propagates(monkeypatch):
     monkeypatch.setattr(injury_signal.InjuryConfig, "load", broken)
     with pytest.raises(RuntimeError, match="programming error"):
         deload.local_decision(None, "2024-01-12", config=deload.DeloadConfig())
+
+
+# --- attribution-scoped local deload (DEC-PROGRAMME-15) --------------------
+
+
+def test_attribution_narrows_scope_to_the_attributed_lift(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
+        found = decision(store, config)
+
+    assert found is not None
+    assert found.scope_source == "attributed"
+    assert found.exercise_ids == ("ssb_squat",)
+    assert found.attribution[0]["label"] == "SSB Squat"
+    assert found.attribution[0]["confidence"] == "strong"
+
+    squat = item("ssb_squat")
+    bench = item("bench_press", load=80.0)
+    out, warning, note, _fallback = prescribe_deload.apply_items(
+        (squat, bench), found, config=deload.DeloadConfig(),
+    )
+    assert out[0].sets == 3
+    assert out[1] is bench                  # outside the attributed scope
+    assert "attributed exercise" in warning
+    assert "items outside the scope unchanged" in warning
+    assert note["scope_source"] == "attributed"
+    assert note["attribution"][0]["exercise_id"] == "ssb_squat"
+
+
+def test_attribution_union_across_the_qualifying_run(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([
+        ("2024-01-04", SQUAT),
+        ("2024-01-08", SQUAT), ("2024-01-08", LEG_EXT),
+    ]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="leg_extension")
+        found = decision(store, config)
+
+    assert found.scope_source == "attributed"
+    assert set(found.exercise_ids) == {"ssb_squat", "leg_extension"}
+    assert len(found.attribution) == 2
+
+
+def test_possible_confidence_keeps_the_map(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(
+            store.connection, "2024-01-04", 2, exercise_id="ssb_squat",
+            confidence="possible",
+        )
+        log_attributed(
+            store.connection, "2024-01-08", 3, exercise_id="ssb_squat",
+            confidence="possible",
+        )
+        found = decision(store, config)
+
+    assert found.scope_source == "mapped"
+    assert "ssb_squat" in found.exercise_ids
+    notes = found.evidence[0]["attribution_notes"]
+    assert {note["reason"] for note in notes} == {"low_confidence"}
+    assert {note["confidence"] for note in notes} == {"possible"}
+    assert "confidence below likely" in found.reason
+
+
+def test_session_only_attribution_keeps_the_map(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        for day, level in (("2024-01-04", 2), ("2024-01-08", 3)):
+            repositories.append_symptom(
+                store.connection, logged_on=day, timing="post_session", region="knee",
+                level=level, attributed_session_id=session_on(store.connection, day),
+                onset_on=day, attribution_confidence="strong",
+            )
+        found = decision(store, config)
+
+    assert found.scope_source == "mapped"
+    notes = found.evidence[0]["attribution_notes"]
+    assert {note["reason"] for note in notes} == {"session_only"}
+    assert "lift not recorded" in found.reason
+
+
+def test_attribution_outside_the_region_map_keeps_the_map(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([
+        ("2024-01-04", SQUAT), ("2024-01-04", BENCH),
+        ("2024-01-08", SQUAT), ("2024-01-08", BENCH),
+    ]) as store:
+        # The raw Bench Press export resolves to its pattern slug, which is performed but not
+        # part of the knee map.
+        log_attributed(
+            store.connection, "2024-01-04", 2, exercise_id="pattern:horizontal_push",
+        )
+        log_attributed(
+            store.connection, "2024-01-08", 3, exercise_id="pattern:horizontal_push",
+        )
+        found = decision(store, config)
+
+    assert found.scope_source == "mapped"
+    notes = found.evidence[0]["attribution_notes"]
+    assert {note["reason"] for note in notes} == {"not_in_region_map"}
+    assert {note["exercise_id"] for note in notes} == {"pattern:horizontal_push"}
+    assert "outside the region map" in found.reason
+
+
+def test_stale_evidence_keeps_the_map_scope(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
+        stale = decision(store, config, as_of="2024-01-23")
+
+    assert stale.scope_source == "mapped"
+    assert stale.evidence[0]["stale"] is True
+    notes = stale.evidence[0]["attribution_notes"]
+    assert {note["reason"] for note in notes} == {"stale_evidence"}
+    assert "evidence stale" in stale.reason
+
+
+def test_low_back_keeps_the_map_scope(tmp_path):
+    config = config_file(tmp_path, regions=("low_back",))
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(
+            store.connection, "2024-01-04", 2, exercise_id="ssb_squat",
+            region="low_back",
+        )
+        log_attributed(
+            store.connection, "2024-01-08", 3, exercise_id="ssb_squat",
+            region="low_back",
+        )
+        found = decision(store, config)
+
+    assert found.scope_source == "mapped"
+    notes = found.evidence[0]["attribution_notes"]
+    assert {note["reason"] for note in notes} == {"low_back_excluded"}
+    assert "low back keeps the map" in found.reason
+
+
+def test_scope_mapped_restores_the_region_map(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
+        found = deload.local_decision(
+            store.connection, "2024-01-12",
+            config=deload.DeloadConfig(local_scope="mapped"), injury_config=config,
+        )
+
+    assert found.scope_source == "mapped"
+    assert found.attribution == ()
+    assert "ssb_squat" in found.exercise_ids
+
+
+def test_a_later_attribution_correction_changes_the_scope(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([
+        ("2024-01-04", SQUAT), ("2024-01-04", LEG_EXT),
+        ("2024-01-08", SQUAT), ("2024-01-08", LEG_EXT),
+    ]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="leg_extension")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="leg_extension")
+        # A correction is another append; latest wins for the scope.
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
+        found = decision(store, config)
+
+    assert set(found.exercise_ids) == {"leg_extension", "ssb_squat"}
+
+
+def test_mixed_regions_report_mixed_scope(tmp_path):
+    config = config_file(tmp_path, regions=("knee", "shoulder"))
+    with store_with([
+        ("2024-01-04", SQUAT), ("2024-01-04", BENCH),
+        ("2024-01-08", SQUAT), ("2024-01-08", BENCH),
+    ]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 2, exercise_id="ssb_squat")
+        log(store.connection, "2024-01-04", 2, region="shoulder")
+        log(store.connection, "2024-01-08", 2, region="shoulder")
+        found = decision(store, config)
+
+    assert found.scope_source == "mixed"
+    assert "ssb_squat" in found.exercise_ids
+    assert "bench_press" in found.exercise_ids
+    _out, warning, _note, _fallback = prescribe_deload.apply_items(
+        (item("ssb_squat"), item("bench_press", load=80.0)), found,
+        config=deload.DeloadConfig(),
+    )
+    assert "attribution used where recorded" in warning
+
+
+def test_diagnostics_report_scope_and_notes(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log_attributed(store.connection, "2024-01-04", 2, exercise_id="ssb_squat")
+        log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
+        diagnostics: dict = {}
+        rows = deload.local_deloads(
+            store.connection, "2024-01-12",
+            config=deload.DeloadConfig(), injury_config=config,
+            diagnostics=diagnostics,
+        )
+
+    assert rows[0]["scope_source"] == "attributed"
+    assert rows[0]["attribution"][0]["exercise_id"] == "ssb_squat"
+    assert diagnostics["scope"] == "attributed"
+    assert diagnostics["attribution_notes"] == []
+
+
+def test_invalid_local_scope_is_rejected(tmp_path):
+    path = tmp_path / "deload.v1.yaml"
+    path.write_text("reactive:\n  local:\n    scope: guessed\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="reactive.local.scope"):
+        deload.DeloadConfig.load(path)

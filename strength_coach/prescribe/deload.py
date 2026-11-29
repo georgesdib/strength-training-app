@@ -125,13 +125,22 @@ def apply_items(
     if decision.scope == "local":
         # The warning is the whole safety story for an automatic scoped change: which region,
         # which evidence, what it did, and the one action that clears it.
+        if decision.scope_source == "attributed":
+            scope_label = f"{len(decision.exercise_ids)} attributed exercise(s)"
+            unchanged = "items outside the scope unchanged"
+        elif decision.scope_source == "mixed":
+            scope_label = f"{len(decision.exercise_ids)} exercises"
+            unchanged = "attribution used where recorded; items outside the scope unchanged"
+        else:
+            scope_label = f"{len(decision.exercise_ids)} mapped exercises"
+            unchanged = "unrelated patterns unchanged"
         warning = (
             f"MOD-DELOAD-001: {decision.reason}; "
-            f"in scope: {len(decision.exercise_ids)} mapped exercises "
+            f"in scope: {scope_label} "
             f"({', '.join(decision.regions)}); "
             f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
             f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
-            f"RIR +{cfg.rir_add}; unrelated patterns unchanged. "
+            f"RIR +{cfg.rir_add}; {unchanged}. "
             f"Clears with a level 0 reading, or a level 1 recorded as settled "
             f"within 48 h."
         )
@@ -147,6 +156,8 @@ def apply_items(
         "reason": decision.reason,
         "block_week": decision.block_week,
         "scope": decision.scope,
+        "scope_source": decision.scope_source,
+        "attribution": list(decision.attribution),
         "regions": list(decision.regions),
         "patterns": list(decision.patterns),
         "evidence": list(decision.evidence),

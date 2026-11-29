@@ -32,6 +32,12 @@ reactive:
   # already applied, so the most restrictive cut wins (DEC-PROGRAMME-14, DEC-SYMPTOM-06).
   local:
     enabled: true
+    # Which exercises a regional deload reduces. "attributed" narrows the scope to the lift(s)
+    # the athlete named on the qualifying flare readings when the attribution is usable
+    # (confidence likely/strong, the lift is in the region map, the evidence is fresh); the low
+    # back always keeps the map because the whole-session back response owns it. "mapped"
+    # restores the region-map-only scope. DEC-PROGRAMME-15, INJURY-SIGNAL.md section 4.7.
+    scope: attributed
     # How far back a flaring exposure still counts. Bounded on purpose: a long layoff ends the
     # sequence rather than keeping a deload attached to training that is no longer happening.
     lookback_days: 21

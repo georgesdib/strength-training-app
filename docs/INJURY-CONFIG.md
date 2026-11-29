@@ -183,8 +183,10 @@ reducer's scope.
   lifts will cap or deload most of a session.
 - **The ceiling.** If `policy.signal` is on, a flaring region caps its direct links at 50% and
   its indirect links at 60% (`DEC-INJURY-04`, `DEC-INJURY-07`).
-- **The deload scope.** A local deload reduces only the mapped exercises; the rest of the
-  prescription stays byte-identical.
+- **The deload scope.** A local deload reduces only the mapped exercises — or, when
+  `reactive.local.scope: attributed` and a usable attribution exists, only the lift(s) the
+  athlete attributed on the qualifying flare readings. The rest of the prescription stays
+  byte-identical (`DEC-PROGRAMME-15`, `INJURY-SIGNAL.md` §4.7).
 - **The review prompt.** A flaring region gets its own review task; the linked count appears in
   it.
 - **Whether pressing counts as an elbow exposure.** `biceps` maps pressing as *indirect*

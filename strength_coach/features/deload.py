@@ -27,12 +27,42 @@ from strength_coach.rules import (
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises, paths, yaml_files
 
+#: Confidence labels that may narrow a local deload's scope. `possible` stays display-only: a
+#: suspected lift is not enough to narrow a safety cut (DEC-PROGRAMME-15).
+ATTRIBUTION_SCOPE_CONFIDENCES = frozenset({"likely", "strong"})
+
+#: Regions that never narrow by attribution. The low back is owned by the whole-session back
+#: response (MOD-BACK-001) and has no readiness ceiling, so it keeps the mapped scope.
+ATTRIBUTION_SCOPE_EXCLUDED_REGIONS = frozenset({"low_back"})
+
+LOCAL_SCOPE_VALUES = ("attributed", "mapped")
+
+#: Human labels for the diagnostics shown when an attribution was present but not used.
+ATTRIBUTION_NOTE_LABELS = {
+    "session_only": "lift not recorded",
+    "low_confidence": "confidence below likely",
+    "not_in_region_map": "outside the region map",
+    "stale_evidence": "evidence stale",
+    "low_back_excluded": "low back keeps the map",
+}
+
 
 class ScheduledDeloadDecisionError(ValueError):
     def __init__(self, message: str, *, code: str, status: int) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
+
+
+def _local_scope(reactive: dict[str, Any]) -> str:
+    """Read `reactive.local.scope`; reject anything but the two documented values."""
+    raw = (reactive.get("local") or {}).get("scope", "attributed")
+    value = str(raw).strip().lower()
+    if value not in LOCAL_SCOPE_VALUES:
+        raise ValueError(
+            "reactive.local.scope must be 'attributed' or 'mapped'"
+        )
+    return value
 
 
 @dataclass(frozen=True)
@@ -46,6 +76,9 @@ class DeloadConfig:
     reactive_flares: int = 2
     local_enabled: bool = True
     local_lookback_days: int = 21
+    #: How a local deload picks its items: `attributed` narrows to the athlete's recorded lifts
+    #: when usable, `mapped` keeps the region map (DEC-PROGRAMME-15).
+    local_scope: str = "attributed"
     set_reduction: int = 1
     minimum_sets: int = 2
     include_essential: bool = True
@@ -72,6 +105,7 @@ class DeloadConfig:
             local_lookback_days=max(
                 1, int((reactive.get("local") or {}).get("lookback_days", 21))
             ),
+            local_scope=_local_scope(reactive),
             set_reduction=max(0, int(prescription.get("set_reduction", 1))),
             minimum_sets=max(1, int(prescription.get("minimum_sets_per_item", 2))),
             include_essential=bool(prescription.get("include_essential", True)),
@@ -93,6 +127,11 @@ class DeloadDecision:
     regions: tuple[str, ...] = ()
     patterns: tuple[str, ...] = ()
     exercise_ids: tuple[str, ...] = ()
+    #: How the scope was chosen for a local decision: `mapped`, `attributed`, or `mixed` when
+    #: active regions used different sources. Full decisions keep the default.
+    scope_source: str = "mapped"
+    #: The usable attributed lifts that narrowed a local scope, with label and confidence.
+    attribution: tuple[dict, ...] = ()
     evidence: tuple[dict, ...] = ()
     policy: str = ""
     event_id: str | None = None
@@ -549,6 +588,70 @@ def _entry_flare(entry: dict | None) -> bool | None:
     return flare_from(int(entry["level"]), entry.get("settled_within_48h"))
 
 
+def _attribution_scope(
+    cfg: DeloadConfig,
+    rule: injury_signal.RegionRule,
+    run: list[dict],
+    linked: tuple[str, ...],
+    *,
+    stale: bool,
+    taxonomy: exercises.Taxonomy,
+) -> tuple[str, list[dict], list[dict]]:
+    """Resolve one region's local-deload scope from the athlete's attribution.
+
+    `attributed` is returned only when at least one qualifying exposure carries a usable
+    attribution: an explicit lift, confidence `likely`/`strong`, a lift in the region's linked
+    set, fresh evidence, and a region that does not keep the map by policy (the low back). With
+    no usable attribution the full region map is kept. Anything present but unusable is returned
+    as a note so the fallback is visible in the diagnostics, never silent (DEC-PROGRAMME-15).
+    """
+    if cfg.local_scope != "attributed":
+        return "mapped", [], []
+    supplied = [item for item in run if item.get("attributed_session_id")]
+    if not supplied:
+        return "mapped", [], []
+    if rule.region in ATTRIBUTION_SCOPE_EXCLUDED_REGIONS:
+        return "mapped", [], [_note(item, "low_back_excluded") for item in supplied]
+    if stale:
+        return "mapped", [], [_note(item, "stale_evidence") for item in supplied]
+    entities = taxonomy.entities
+    usable: list[dict] = []
+    notes: list[dict] = []
+    for item in supplied:
+        exercise_id = item.get("attributed_exercise_id")
+        confidence = item.get("attribution_confidence")
+        if exercise_id is None:
+            notes.append(_note(item, "session_only"))
+            continue
+        if confidence not in ATTRIBUTION_SCOPE_CONFIDENCES:
+            notes.append(_note(item, "low_confidence", confidence=confidence))
+            continue
+        if exercise_id not in linked:
+            notes.append(_note(item, "not_in_region_map", exercise_id=exercise_id))
+            continue
+        entity = entities.get(str(exercise_id)) or {}
+        usable.append({
+            "exercise_id": str(exercise_id),
+            "label": str(entity.get("display") or exercise_id),
+            "confidence": str(confidence),
+            "exposure_on": item["exposure_on"],
+            "region": rule.region,
+        })
+    if not usable:
+        return "mapped", [], notes
+    # Union across the qualifying run; one row per lift keeps a repeated attribution from
+    # appearing twice. The set, not the single latest reading, is the safe scope.
+    unique: dict[str, dict] = {}
+    for row in usable:
+        unique.setdefault(row["exercise_id"], row)
+    return "attributed", sorted(unique.values(), key=lambda row: row["exercise_id"]), notes
+
+
+def _note(item: dict, reason: str, **extra: Any) -> dict:
+    """One machine-readable reason an attribution did not narrow the scope."""
+    return {"exposure_on": item["exposure_on"], "reason": reason, **extra}
+
+
 def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
                      injury_config: injury_signal.InjuryConfig | None = None,
                      ) -> tuple[list[dict], dict[str, Any]]:
@@ -573,7 +676,7 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
     """
     cfg = config or DeloadConfig.load()
     if not cfg.enabled or not cfg.reactive_enabled or not cfg.local_enabled:
-        return [], {"status": "disabled"}
+        return [], {"status": "disabled", "scope": cfg.local_scope}
     try:
         injury = injury_config or injury_signal.InjuryConfig.load()
         taxonomy = exercises.taxonomy()
@@ -581,6 +684,7 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
         error = f"{type(exc).__name__}: {exc}"
         return [], {
             "status": "failed",
+            "scope": cfg.local_scope,
             "failures": [{"trigger": "local_deload", "error": error}],
         }
     start = (
@@ -607,12 +711,28 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
                 "level": int(entry["level"]),
                 "observed_on": str(entry["logged_on"]),
                 "timing": str(entry["timing"]),
+                # Read here so scope resolution needs no second query; absent means no
+                # attribution on that reading, not an unusable one.
+                "attributed_session_id": entry.get("attributed_session_id"),
+                "attributed_exercise_id": entry.get("attributed_exercise_id"),
+                "attribution_confidence": entry.get("attribution_confidence"),
             })
             if len(run) >= cfg.reactive_flares:
                 break
         if len(run) < cfg.reactive_flares:
             continue
         age = _days_between(str(latest["logged_on"]), as_of)
+        # A reading older than the signal's own staleness bound cannot support a claim about
+        # today, so the deload stays (missing is not recovery) and the warning says so.
+        stale = age > rule.max_entry_age_days
+        linked = tuple(injury_signal.linked_exercises(rule, taxonomy))
+        scope_source, attribution, notes = _attribution_scope(
+            cfg, rule, run, linked, stale=stale, taxonomy=taxonomy
+        )
+        exercise_ids = (
+            tuple(sorted({item["exercise_id"] for item in attribution}))
+            if scope_source == "attributed" else linked
+        )
         found.append({
             "region": rule.region,
             "label": rule.label,
@@ -623,16 +743,20 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
                 "timing": str(latest["timing"]),
                 "age_days": age,
             },
-            "exercise_ids": tuple(injury_signal.linked_exercises(rule, taxonomy)),
+            "exercise_ids": exercise_ids,
             "patterns": tuple(sorted(set(rule.direct.patterns) | set(rule.indirect.patterns))),
-            # A reading older than the signal's own staleness bound cannot support a claim
-            # about today, so the deload stays (missing is not recovery) and the warning says
-            # the evidence is stale.
-            "stale": age > rule.max_entry_age_days,
+            "scope_source": scope_source,
+            "attribution": tuple(attribution),
+            "attribution_notes": tuple(notes),
+            "stale": stale,
         })
     return found, {
         "status": "activated" if found else "not_activated",
         "regions": [item["region"] for item in found],
+        "scope": cfg.local_scope,
+        "attribution_notes": [
+            note for item in found for note in item["attribution_notes"]
+        ],
     }
 
 
@@ -674,13 +798,35 @@ def local_decision(
         exercise_id for item in active for exercise_id in item["exercise_ids"]
     }))
     patterns = tuple(sorted({pattern for item in active for pattern in item["patterns"]}))
+    sources = {item["scope_source"] for item in active}
+    if sources == {"attributed"}:
+        scope_source = "attributed"
+    elif "attributed" in sources:
+        scope_source = "mixed"
+    else:
+        scope_source = "mapped"
+    attribution = tuple(sorted(
+        (row for item in active for row in item["attribution"]),
+        key=lambda row: (row["region"], row["exercise_id"]),
+    ))
     parts = []
     for item in active:
         exposures = ", ".join(
             f"{exposure['exposure_on']} level {exposure['level']}"
             for exposure in reversed(item["exposures"])
         )
-        parts.append(f"{item['label']} ({exposures})")
+        part = f"{item['label']} ({exposures}"
+        if item["scope_source"] == "attributed":
+            labels = ", ".join(row["label"] for row in item["attribution"])
+            part += f"; scoped to {labels} from your attribution"
+        elif item["attribution_notes"]:
+            reasons = sorted({
+                ATTRIBUTION_NOTE_LABELS.get(note["reason"], note["reason"])
+                for note in item["attribution_notes"]
+            })
+            part += f"; attribution not used ({', '.join(reasons)})"
+        part += ")"
+        parts.append(part)
     stale = [item["label"] for item in active if item["stale"]]
     reason = "local reactive deload -- " + "; ".join(parts)
     if stale:
@@ -696,6 +842,8 @@ def local_decision(
         regions=regions,
         patterns=patterns,
         exercise_ids=exercise_ids,
+        scope_source=scope_source,
+        attribution=attribution,
         evidence=tuple(active),
         policy="reactive.local.v1",
     )

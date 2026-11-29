@@ -237,7 +237,8 @@ diagnosis-specific one.
 A symptom may optionally carry an athlete-attributed session and lift (`DEC-INJURY-06`). The
 region panel shows these in a separate **athlete-attributed symptoms** block. They are not
 merged into `linked_exercises`, and the signal's status, counts and recommendation never read
-them. The label is a suspicion, not a cause.
+them. The one exception is the local reactive deload's scope (§4.7, `DEC-PROGRAMME-15`); the
+signal itself still never reads attribution. The label is a suspicion, not a cause.
 
 ### 4.5 One staleness bound, two consequences
 
@@ -261,6 +262,28 @@ A local reactive deload clears with a level 0 reading, or a level 1 recorded as 
 it is one rule read in three places rather than three paraphrases of it. The rule is
 `flare_from(level, settled_within_48h)`: any other level, or an unsettled level 1, is still a
 flare and the deload stands.
+
+### 4.7 Attribution-scoped local deload
+
+The regional deload's scope can use the athlete's own attribution (`DEC-PROGRAMME-15`). With
+`reactive.local.scope: attributed` (the default), the scope is the lift(s) named on the
+qualifying flare readings when all of these hold:
+
+- the reading names a lift, not only a session;
+- its confidence is `likely` or `strong` (`possible` stays display-only);
+- the lift is in the region's linked set (the exposure map);
+- the region's evidence is fresh (a stale reading keeps the map, as it keeps the deload);
+- the region is not the low back, which always keeps the map because the whole-session back
+  response owns that flare and the low back has no readiness ceiling.
+
+The union across the qualifying run is the scope. If no attribution is usable, or the setting is
+`mapped`, the region map applies. An unusable attribution is listed in `attribution_notes` under
+the region and in the evaluation diagnostics, so the fallback is visible, never silent. Provenance
+is exposed as `scope_source` (`mapped`, `attributed`, or `mixed` across regions) and
+`attribution` (lift, label, confidence, exposure date); the prescription warning and the Today
+banner name the attributed lift instead of claiming a whole-region cut. The trigger, clear rule,
+full-session precedence, ceiling and reducer are unchanged: this decides which items a regional
+deload touches, never whether it fires.
 
 ---
 

@@ -329,15 +329,25 @@ function renderLocalDeloads(rows) {
     target.innerHTML = "";
     return;
   }
+  const attributed = rows.some((row) =>
+    row.scope_source === "attributed" || row.scope_source === "mixed");
   const detail = rows.map((row) => {
     const exposures = (row.exposures || [])
       .map((entry) => entry.exposure_on + " level " + entry.level).join(", ");
-    return esc(row.label) + " (" + esc(exposures) + ")";
+    const scoped = row.scope_source === "attributed"
+      ? " — scoped to " + (row.attribution || [])
+          .map((entry) => entry.label + " (" + entry.confidence + ")").join(", ")
+      : "";
+    return esc(row.label) + " (" + esc(exposures) + ")" + esc(scoped);
   }).join("; ");
+  const copy = attributed
+    ? "Only the exercises you attributed are reduced; the rest of the region's work is " +
+      "unchanged. A level 0 reading, or a level 1 recorded as settled within 48 h, clears it; " +
+      "a stale reading keeps it and is flagged."
+    : "Only the exercises mapped to that region are reduced. A level 0 reading, or a level 1 " +
+      "recorded as settled within 48 h, clears it; a stale reading keeps it and is flagged.";
   target.innerHTML = "<div class='warnbox'><strong>Local deload active: " + detail +
-    "</strong><p class='muted'>Only the exercises mapped to that region are reduced. A level 0 " +
-    "reading, or a level 1 recorded as settled within 48 h, clears it; a stale reading keeps " +
-    "it and is flagged.</p></div>";
+    "</strong><p class='muted'>" + esc(copy) + "</p></div>";
 }
 
 async function loadOverview() {
@@ -376,8 +386,12 @@ async function loadOverview() {
     ];
     const locals = data.local_deloads || [];
     if (locals.length) {
+      const attributed = locals.some((row) =>
+        row.scope_source === "attributed" || row.scope_source === "mixed");
       cards.push(["Local deload", locals.map((row) => row.label).join(" · "),
-        "symptom-driven; mapped exercises reduced — a level 0 reading clears it"]);
+        attributed
+          ? "symptom-driven; scoped to your attributed lift(s) — a level 0 reading clears it"
+          : "symptom-driven; mapped exercises reduced — a level 0 reading clears it"]);
     }
     $("#cards").innerHTML = cards.map(([label, value, sub]) => `
       <div class="card"><div class="label">${esc(label)}</div>

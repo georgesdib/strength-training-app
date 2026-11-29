@@ -2186,10 +2186,25 @@ def _cmd_deload(args) -> int:
                     for entry in reversed(item["exposures"])
                 )
                 print(f"    {item['label']}: {exposures}")
-                print(
-                    f"      scope: {len(item['exercise_ids'])} mapped exercises; "
-                    f"patterns: {', '.join(item['patterns'])}"
-                )
+                if item["scope_source"] == "attributed":
+                    labels = ", ".join(
+                        f"{row['label']} ({row['confidence']})"
+                        for row in item["attribution"]
+                    )
+                    print(
+                        f"      scope: {len(item['exercise_ids'])} attributed exercise(s): "
+                        f"{labels}"
+                    )
+                else:
+                    print(
+                        f"      scope: {len(item['exercise_ids'])} mapped exercises; "
+                        f"patterns: {', '.join(item['patterns'])}"
+                    )
+                for note in item["attribution_notes"]:
+                    label = deload_feature.ATTRIBUTION_NOTE_LABELS.get(
+                        note["reason"], note["reason"]
+                    )
+                    print(f"      attribution not used ({label}): {note['exposure_on']}")
                 if item["stale"]:
                     print("      evidence is stale; the deload stays until a reading arrives")
                 print(
