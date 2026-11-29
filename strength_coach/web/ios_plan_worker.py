@@ -99,7 +99,10 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     # Reactive decisions remain automatic and are re-evaluated. Scheduled decisions are frozen
     # into the request so a later owner choice cannot change a plan already being built.
     resolved = settings_profile.feature_settings(conn, for_date)
-    reactive = deload_feature.reactive_decision(conn, for_date, config=resolved.deload)
+    deload_diagnostics: dict[str, Any] = {}
+    reactive = deload_feature.reactive_decision(
+        conn, for_date, config=resolved.deload, diagnostics=deload_diagnostics
+    )
     scheduled_snapshot = inputs.get("scheduled_deload")
     scheduled = _decision_from(scheduled_snapshot)
     deload_decision = reactive
@@ -121,6 +124,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
             int(target_minutes) if target_minutes not in (None, "") else None
         ),
         deload_decision=deload_decision,
+        deload_diagnostics=deload_diagnostics,
         drop_confirmed=bool(inputs.get("drop_confirmed", False)),
         top_set_intent=settings.get("top_set_intent"),
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone

@@ -124,6 +124,7 @@ def build_prescription(
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Collection[str] | None = None,
     deload_decision: Any | None = None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     use_resolver: bool | None = None,
@@ -859,6 +860,13 @@ def build_prescription(
             conn, for_date, tuple(items), config=budget_config, session_type=session_type,
             projected_items=projected_items, projected_sessions=projected_sessions,
         )
+    if deload_diagnostics is not None and deload_diagnostics.get("status") == "failed":
+        failures = deload_diagnostics.get("failures") or []
+        detail = "; ".join(
+            str(item.get("error") or item.get("trigger") or "unknown")
+            for item in failures
+        ) or "the reactive trigger could not be evaluated"
+        warnings.append(f"DELOAD-EVAL-FAILED: {detail}")
     return Prescription(
         for_date=for_date,
         session_type=session_type,
@@ -927,6 +935,10 @@ def build_prescription(
         "spinal_cap": spinal_cap,
         "spinal_trim": spine_note,
         **({"deload": deload_note} if deload_note is not None else {}),
+        **(
+            {"deload_evaluation": dict(deload_diagnostics)}
+            if deload_diagnostics is not None else {}
+        ),
             "selection": {
                 "requested": bool(apply_selection),
                 "applied": any(row.get("applied") for row in selection_notes),

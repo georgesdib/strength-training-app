@@ -5937,8 +5937,10 @@ class Handler(BaseHTTPRequestHandler):
                 {"top_set_intent": "must be off, preferred or required"},
             )
         resolved_settings = settings_profile.feature_settings(conn, for_date)
+        deload_diagnostics: dict[str, Any] = {}
         reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved_settings.deload
+            conn, for_date, config=resolved_settings.deload,
+            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(
             conn, for_date, config=resolved_settings.deload,
@@ -5958,6 +5960,7 @@ class Handler(BaseHTTPRequestHandler):
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             deload_decision=deload_decision,
+            deload_diagnostics=deload_diagnostics,
             drop_confirmed=_truth(body.get("drop_confirmed")),
             top_set_intent=top_set_intent,
         )
@@ -6087,8 +6090,10 @@ class Handler(BaseHTTPRequestHandler):
         # Resolve deload before building: it must run before minimum session and final
         # validation, not after validation.
         resolved = settings_profile.feature_settings(conn, for_date)
+        deload_diagnostics: dict[str, Any] = {}
         reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved.deload
+            conn, for_date, config=resolved.deload,
+            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(
             conn, for_date, config=resolved.deload, include_deferred=True
@@ -6176,6 +6181,7 @@ class Handler(BaseHTTPRequestHandler):
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
             deload_decision=deload_decision,
+            deload_diagnostics=deload_diagnostics,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             drop_confirmed=_truth(body.get("drop_confirmed")),

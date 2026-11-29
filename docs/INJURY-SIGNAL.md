@@ -51,8 +51,9 @@ behaviour the signal is meant to check, not the response to it.
 
 **(b) Loading above a minimum dose counts.** Necessary but not sufficient. A region is
 "loaded" when the session's work sets on linked exercises reach a threshold: direct loading
-weighs 2, indirect 1, and the default threshold is 2. So one direct set, or two indirect
-sets, makes a session count. This stops a single unloaded set from being evidence, but it
+weighs 2, indirect 1, and the default threshold is 2. An enabled region validates with at least
+one direct **or indirect** link; a region with neither is rejected because no exercise can load
+it. So one direct set, or two indirect sets, makes a session count. This stops a single unloaded set from being evidence, but it
 still says nothing about whether the loading was *tolerated*.
 
 **(c) Loading followed by evidence of no flare counts.** This is the definition used. A

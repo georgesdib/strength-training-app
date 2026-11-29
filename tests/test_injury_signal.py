@@ -397,3 +397,35 @@ def test_a_region_removed_from_a_family_stops_reaching_that_family():
     core = config.regions["core"]
     linked = set(core.direct.patterns) | set(core.indirect.patterns)
     assert not linked & {"squat", "squat_unilateral", "hinge", "hinge_unilateral"}
+
+
+def test_an_indirect_only_region_validates(tmp_path):
+    import yaml
+
+    from strength_coach.utils import paths
+
+    raw = yaml.safe_load(paths.config_dir("injuries.v1.yaml").read_text())
+    raw["regions"]["biceps"]["links"]["direct"] = {}
+    source = tmp_path / "injuries.yaml"
+    source.write_text(yaml.safe_dump(raw))
+
+    config = injury_signal.InjuryConfig.load(source)
+    rule = config.regions["biceps"]
+    assert not rule.direct.patterns
+    assert rule.indirect.patterns
+    assert rule.weight("bench_press", {"pattern": "horizontal_push"}) == 1
+
+
+def test_a_region_with_no_links_at_all_still_fails(tmp_path):
+    import yaml
+
+    from strength_coach.utils import paths
+
+    raw = yaml.safe_load(paths.config_dir("injuries.v1.yaml").read_text())
+    raw["regions"]["biceps"]["links"]["direct"] = {}
+    raw["regions"]["biceps"]["links"]["indirect"] = {}
+    source = tmp_path / "injuries.yaml"
+    source.write_text(yaml.safe_dump(raw))
+
+    with pytest.raises(injury_signal.InjuryConfigError, match="no direct or indirect"):
+        injury_signal.InjuryConfig.load(source)

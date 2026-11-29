@@ -137,9 +137,13 @@ session and trims non-essential sets if the total exceeds the configured MRV. It
 essential item. It counts **hard sets**, not load, tonnage, RIR or session RPE, so a "heavy" low-rep
 session only matters through the sets it contained.
 
-Beyond that, recovery is handled by readiness (next-day state), reactive deload (two
-consecutive weeks over the spinal cap, or two consecutive flares) and continuity. There is no
-evidence that session-to-session volume autoregulation improves outcomes; the autoregulation
+Beyond that, recovery is handled by readiness (next-day state), reactive deload (the configured
+N consecutive weeks over the spinal cap, or the configured number of consecutive flares) and
+continuity. The week threshold is validated pairwise: N=1 is allowed and every adjacent pair in
+the selected sequence must be seven days apart. A failure to evaluate the spinal trigger is
+reported as a structured `failed` diagnostic and a `DELOAD-EVAL-FAILED` prescription warning;
+it is never treated as a negative result. There is no evidence that session-to-session volume
+autoregulation improves outcomes; the autoregulation
 trials are load-based and have not clearly beaten a fixed programme
 ([Hickmott 2022](https://doi.org/10.1186/s40798-021-00404-9); the mixed-periodisation trial in
 [VOLUME-MANAGEMENT.md](VOLUME-MANAGEMENT.md) §1). A general "cut after heavy" rule would be an

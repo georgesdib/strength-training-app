@@ -273,13 +273,17 @@ def _validate_rule(rule: RegionRule) -> None:
     # and cannot trigger a deload. Requiring links for it would force an exposure model before
     # there is evidence to build one on.
     needs_links = rule.signal_enabled or rule.deload_enabled
+    # Exposure is direct or indirect (weight 2 or 1); an indirect-only region is loadable and
+    # must not be rejected just because it has no direct link.
     has_links = bool(
         rule.direct.patterns or rule.direct.muscles
         or rule.direct.flags or rule.direct.exercises
+        or rule.indirect.patterns or rule.indirect.muscles
+        or rule.indirect.flags or rule.indirect.exercises
     )
     if needs_links and not has_links:
         raise InjuryConfigError(
-            f"{rule.region}: no direct loading links; it can never load"
+            f"{rule.region}: no direct or indirect loading links; it can never load"
         )
 
 

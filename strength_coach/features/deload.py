@@ -11,11 +11,19 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import injury_signal
-from strength_coach.rules import History, RuleContext, evaluate, load_document
+from strength_coach.rules import (
+    History,
+    RuleContext,
+    RuleDocumentError,
+    UnresolvedReference,
+    evaluate,
+    load_document,
+)
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises, paths, yaml_files
 
@@ -101,6 +109,38 @@ class DeloadDecision:
         if self.scope == "full":
             return True
         return exercise_id in self.exercise_ids
+
+
+@dataclass(frozen=True)
+class ReactiveEvaluation:
+    """Outcome of the two automatic triggers, including a failed spinal evaluation."""
+
+    status: str
+    reason: str | None = None
+    trigger: str | None = None
+    failures: tuple[dict[str, str], ...] = ()
+    spinal: dict[str, Any] | None = None
+    flares: dict[str, Any] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "reason": self.reason,
+            "trigger": self.trigger,
+            "failures": list(self.failures),
+            "spinal": self.spinal,
+            "flares": self.flares,
+        }
+
+
+SPINAL_EVALUATION_ERRORS = (
+    RuleDocumentError,
+    UnresolvedReference,
+    KeyError,
+    ValueError,
+    TypeError,
+    OSError,
+)
 
 
 OWNER_DECISION_LABELS = {
@@ -311,46 +351,142 @@ def reactive_reason(
     conn, as_of: str, *, history: History | None = None,
     config: DeloadConfig | None = None,
 ) -> str | None:
-    """The two configured reactive triggers: two weeks over the spinal cap, or two flares."""
+    """The configured reactive trigger reason, or None."""
+    return reactive_evaluation(
+        conn, as_of, history=history, config=config
+    ).reason
+
+
+def reactive_evaluation(
+    conn, as_of: str, *, history: History | None = None,
+    config: DeloadConfig | None = None,
+) -> ReactiveEvaluation:
+    """Evaluate both automatic triggers and keep a failed spinal evaluation visible.
+
+    The spinal trigger is a safety input. A rule-document, missing-rule or malformed-week
+    failure means it could not be evaluated; the prescription may still be built, but the
+    caller receives `status="failed"` and the error, never a silent negative.
+    """
     cfg = config or DeloadConfig.load()
     if not cfg.enabled or not cfg.reactive_enabled:
-        return None
+        return ReactiveEvaluation(status="disabled")
+
+    failures: list[dict[str, str]] = []
     try:
-        document = load_document()
-        from strength_coach.analytics import core as derived_core
+        spinal = _spinal_evaluation(conn, as_of, history, cfg)
+    except SPINAL_EVALUATION_ERRORS as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        spinal = {
+            "status": "failed",
+            "trigger": "spinal_overload",
+            "error": error,
+        }
+        failures.append({"trigger": "spinal_overload", "error": error})
 
-        context = (
-            derived_core.weekly_context(conn, end=as_of)
-            if history is None
-            else None
+    if spinal.get("status") == "activated":
+        return ReactiveEvaluation(
+            status="activated",
+            reason=spinal.get("reason"),
+            trigger="spinal_overload",
+            failures=tuple(failures),
+            spinal=spinal,
         )
-        if context is None:
-            context = RuleContext.from_store(conn, end=as_of, history=history)
-        # Only PRG-SPINE-001 is read below. Selective evaluation returns the same verdict and
-        # details for that rule while skipping the other predicates; the full document is still
-        # evaluated everywhere else.
-        verdict = evaluate(
-            document, context, rule_ids=("PRG-SPINE-001",)
-        ).verdict("PRG-SPINE-001")
-        costs = verdict.details.get("weighted_costs", {}) if verdict.details else {}
-        cap = float(verdict.details.get("cap", 3)) if verdict.details else 3.0
-        weeks = sorted(costs)
-        if len(weeks) >= cfg.reactive_weeks:
-            last_two = weeks[-cfg.reactive_weeks:]
-            consecutive = (
-                dt.date.fromisocalendar(int(last_two[1][:4]), int(last_two[1][6:]), 1)
-                - dt.date.fromisocalendar(int(last_two[0][:4]), int(last_two[0][6:]), 1)
-            ).days == 7
-            if consecutive and all(float(costs[w]) > cap for w in last_two):
-                return (
-                    f"two consecutive weeks over the spinal cap "
-                    f"({last_two[0]}={costs[last_two[0]]:g}, "
-                    f"{last_two[1]}={costs[last_two[1]]:g}; cap {cap:g})"
-                )
-    except Exception:
-        # A forecast must not fail because an optional safety input is unavailable.
-        pass
+    flares = _flare_evaluation(conn, as_of, cfg)
+    if flares.get("status") == "activated":
+        return ReactiveEvaluation(
+            status="activated",
+            reason=flares.get("reason"),
+            trigger="consecutive_flares",
+            failures=tuple(failures),
+            spinal=spinal,
+            flares=flares,
+        )
+    if failures or spinal.get("status") == "failed":
+        return ReactiveEvaluation(
+            status="failed",
+            failures=tuple(failures),
+            spinal=spinal,
+            flares=flares,
+        )
+    return ReactiveEvaluation(
+        status="not_activated",
+        spinal=spinal,
+        flares=flares,
+    )
 
+
+def _spinal_evaluation(
+    conn, as_of: str, history: History | None, cfg: DeloadConfig,
+) -> dict[str, Any]:
+    document = load_document()
+    from strength_coach.analytics import core as derived_core
+
+    context = None
+    if history is None:
+        try:
+            context = derived_core.weekly_context(conn, end=as_of)
+        except (OSError, ValueError, KeyError, TypeError):
+            # The derived cache is an optimisation; fall back to the rule context.
+            context = None
+    if context is None:
+        context = RuleContext.from_store(conn, end=as_of, history=history)
+
+    verdict = evaluate(
+        document, context, rule_ids=("PRG-SPINE-001",)
+    ).verdict("PRG-SPINE-001")
+    details = verdict.details or {}
+    costs = details.get("weighted_costs", {}) or {}
+    cap = float(details.get("cap", 3))
+    weeks = sorted(costs)
+    required = int(cfg.reactive_weeks)
+    if required < 1:
+        raise ValueError("reactive consecutive_weeks must be at least 1")
+
+    selected = weeks[-required:]
+    gaps: list[int] = []
+    status_value = "not_activated"
+    reason = None
+    if len(selected) == required:
+        dates = [_week_start(week) for week in selected]
+        gaps = [
+            (dates[index + 1] - dates[index]).days
+            for index in range(len(dates) - 1)
+        ]
+        if all(gap == 7 for gap in gaps) and all(
+            float(costs[week]) > cap for week in selected
+        ):
+            status_value = "activated"
+            reason = (
+                f"{required} consecutive weeks over the spinal cap ("
+                + ", ".join(
+                    f"{week}={float(costs[week]):g}" for week in selected
+                )
+                + f"; cap {cap:g})"
+            )
+    return {
+        "status": status_value,
+        "trigger": "spinal_overload",
+        "required_weeks": required,
+        "available_weeks": len(weeks),
+        "weeks": selected,
+        "gaps_days": gaps,
+        "cap": cap,
+        "costs": {week: costs[week] for week in selected},
+        "reason": reason,
+    }
+
+
+def _week_start(week: str) -> dt.date:
+    try:
+        return dt.date.fromisocalendar(int(week[:4]), int(week[6:]), 1)
+    except (ValueError, IndexError) as exc:
+        raise ValueError(f"invalid spinal week key {week!r}: {exc}") from exc
+
+
+def _flare_evaluation(conn, as_of: str, cfg: DeloadConfig) -> dict[str, Any]:
+    required = int(cfg.reactive_flares)
+    if required < 1:
+        raise ValueError("reactive consecutive_flares must be at least 1")
     # Only the last N training days are read. Building every training-day record here dominated
     # overview/programme latency; the distinct-date query preserves the same ordering and
     # eligibility (non-voided sessions) without materialising the whole history.
@@ -360,21 +496,38 @@ def reactive_reason(
             "SELECT DISTINCT occurred_on FROM session "
             "WHERE occurred_on <= ? AND voided = 0 "
             "ORDER BY occurred_on DESC LIMIT ?",
-            (as_of, int(cfg.reactive_flares)),
+            (as_of, required),
         ).fetchall()
     ]
     recent_days.reverse()
-    if len(recent_days) >= cfg.reactive_flares:
-        flares = []
-        for occurred_on in recent_days:
-            entry = queries.latest_symptom(conn, occurred_on)
-            flares.append(
-                entry is not None
-                and flare_from(int(entry["level"]), entry["settled_within_48h"]) is True
-            )
-        if all(flares):
-            return "two consecutive flaring sessions"
-    return None
+    if len(recent_days) < required:
+        return {
+            "status": "not_activated",
+            "trigger": "consecutive_flares",
+            "required_flares": required,
+            "available_days": len(recent_days),
+            "days": recent_days,
+            "reason": None,
+        }
+    flares = []
+    for occurred_on in recent_days:
+        entry = queries.latest_symptom(conn, occurred_on)
+        flares.append(
+            entry is not None
+            and flare_from(int(entry["level"]), entry["settled_within_48h"]) is True
+        )
+    activated = all(flares)
+    return {
+        "status": "activated" if activated else "not_activated",
+        "trigger": "consecutive_flares",
+        "required_flares": required,
+        "available_days": len(recent_days),
+        "days": recent_days,
+        "flares": flares,
+        "reason": (
+            f"{required} consecutive flaring sessions" if activated else None
+        ),
+    }
 
 
 def _days_between(day: str, as_of: str) -> int:
@@ -580,16 +733,28 @@ def scheduled_decision(
 def reactive_decision(
     conn, as_of: str, *, history: History | None = None,
     config: DeloadConfig | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> DeloadDecision | None:
     """Return an automatic reactive-deload decision for one date.
 
     The two historical triggers run first and are unchanged. A full-scope decision wins, so a
     regional deload never stacks on a whole-session one; the regional policy is evaluated only
     when neither historical trigger fires.
+
+    `diagnostics`, when provided, is filled with the structured evaluation, including a failed
+    spinal trigger. A failure does not become a decision; the prescription caller can still
+    build and surface the diagnostic.
     """
-    reason = reactive_reason(conn, as_of, history=history, config=config)
-    if reason is not None:
-        return DeloadDecision(reason, "reactive", block_week=_block_week(conn, as_of))
+    evaluation = reactive_evaluation(
+        conn, as_of, history=history, config=config
+    )
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update(evaluation.as_dict())
+    if evaluation.reason is not None:
+        return DeloadDecision(
+            evaluation.reason, "reactive", block_week=_block_week(conn, as_of)
+        )
     return local_decision(conn, as_of, config=config)
 
 
