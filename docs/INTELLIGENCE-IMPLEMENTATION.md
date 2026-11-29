@@ -790,11 +790,7 @@ tests cover current partial, last completed, empty, and Monday/Sunday boundaries
 **Delivered.** A default-off Intelligence setting with the on-device consent copy; an availability
 check with the three model-unavailable reasons; three narrative detail presets; a compact facts
 projection built from the envelope (no evidence arrays or provenance); a Foundation Models
-`@Generable` narrative with a fixed acceptance prompt; a grounding validator that rejects any
-number (digit or common number word) not present in the facts and enforces the detail limits; a
-deterministic fallback that leaves the review unchanged when the model is unavailable, refuses,
-overflows the context or produces ungrounded text; and an explicit “Explain this week” / “Explain
-the last four weeks” action on the weekly review and Progress.
+`@Generable` narrative with a fixed acceptance prompt; a grounding validator that rejects any number (digit or common number word) not present in the facts and enforces the detail limits; a deterministic fallback that leaves the review unchanged when the model is unavailable, refuses, overflows the context or produces ungrounded text; and an explicit “Explain this week” / “Explain the last four weeks” action on the weekly review and Progress.
 
 **Boundary.** The model runs on the iPhone. No network call is made from the narrative path, no
 transcript is persisted, and the readiness values the app already receives may be included in the

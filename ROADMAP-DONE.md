@@ -1595,7 +1595,7 @@ adaptation, and the LLM capabilities in §4.24.
 
 This is the delivered/closed record; the remaining open items are in ROADMAP.md §4.34a.
 
-**Status: INT-1 to INT-8 and INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 with its device acceptance waived (shipped in StrengthApp v1.2); INT-9 deferred and INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
+**Status: INT-1 to INT-8 and INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 (shipped in StrengthApp v1.2); INT-9 deferred and INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
 capability layer, the canonical envelope, typed requests, the execution service, configuration
 bounds and their tests exist in `strength_coach/intelligence/`; INT-1b adds the separately runnable
 MCP server (`strength_coach/intelligence/mcp/`, Streamable HTTP, revision 2026-07-28 with legacy
@@ -1612,7 +1612,7 @@ REST route and the iOS read surface; **INT-3 is closed 2026-11-15**. INT-5 deliv
 provider, narration and its routes; INT-6 delivered server/web chat. Aggregate evidence producers for
 the aggregate capabilities remain deferred. INT-11 (local docs/code Explain) is implemented and closed with documented limitations: index, retrieval, explain endpoint, background startup refresh, web/iOS tabs and a 15-question evaluation; programme-block archive noise remains; the owner closed the iOS device-acceptance and release-tag items on 2026-11-17. INT-12 (web search/RAG) was withdrawn on 2026-11-24 and has no backend code.
 
-The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 waits for iOS 27.3; INT-10 is closed (device acceptance waived, shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
+The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 waits for iOS 27.3; INT-10 is closed (shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
 
 **Audit remediation 2026-11-14:** immediate token revocation/rotation without restart, a
 structured metadata-only audit record per invocation, a configurable tool timeout and result-size
