@@ -143,7 +143,7 @@ you want the CLI and UI to print. There is no migration — regions are config, 
 penalty and the review certificate. `deload: false` keeps everything except the local deload.
 Both off means the region is record-only.
 
-### 3.7 Change the local deload's trigger
+### 3.7 Change the local deload's trigger and scope
 
 `config/deload.v1.yaml`:
 
@@ -152,11 +152,15 @@ reactive:
   consecutive_flares: 2      # exposures needed, shared with the whole-session trigger
   local:
     enabled: true
+    scope: attributed        # attributed (default) or mapped
     lookback_days: 21        # how far back an exposure still counts
 ```
 
 Set `local.enabled: false` to stop every regional deload without touching the per-region
 policy. The whole-session triggers (spinal cap, two flaring sessions) are unaffected.
+`scope: attributed` narrows a regional deload to the lift(s) recorded on the qualifying flare
+readings; `scope: mapped` keeps the region map. See `INJURY-SIGNAL.md` §4.7 and
+`DEC-PROGRAMME-15`.
 
 ## 4. Verifying a change
 

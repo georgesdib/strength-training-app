@@ -129,8 +129,10 @@ session is the cost, and the remedy is one word — record `--settled yes` when 
 
 A reading may optionally name one completed session, at most one lift actually performed in
 that session, a required onset date and a required confidence label
-(`possible`/`likely`/`strong`). It is display and review only: no effect on the flare rule, the
-injury signal, suitability, selection or load, and not a predictor input.
+(`possible`/`likely`/`strong`). It is display and review only, with one exception: the local
+reactive deload's scope may narrow to the attributed lift (`DEC-PROGRAMME-15`, below). It has no
+effect on the flare rule, the injury signal, suitability, selection or load, and is not a
+predictor input.
 
 How to record it:
 

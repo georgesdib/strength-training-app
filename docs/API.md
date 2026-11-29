@@ -9,7 +9,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 
 | route | purpose |
 |---|---|
-| `GET /api/overview` | dashboard data, including the read-only `programme_header` |
+| `GET /api/overview` | dashboard data, including the read-only `programme_header` and `local_deloads` rows (`scope_source`, `attribution`, `attribution_notes`) |
 | `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`) |
 | `GET /api/adherence/analytics?date=&weeks=&from=&to=&exercise_id=&session_type=&group_by=week\|month` | summed prescription-adherence totals, periods, exercise comparison and completed-workout drill-down; app-tracked completed workouts only |
 | `GET /api/outcomes?weeks=&date=` | read-only strength, volume grouped by the volume-ledger landmark key (with the exact-pattern breakdown), attendance, readiness, cardio, measurement and symptom summaries |
@@ -58,7 +58,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/readiness/override` | `{date, value, reason}` -> merged readiness + score; one global override per day, a `scope` field is rejected |
 | `GET /api/readiness/calibrate` | calibration report text (no auto-apply) |
 | `GET /api/logs?limit=N` | recent in-memory application/HTTP log records (max 500; cleared on restart) |
-| `GET /api/state` | profile, current constraints, `ended_constraints` (replaced or retired chains, kept visible and never deleted), suitability, e1RM overrides, the combined `e1rm_override_ledger` (overrides and dated withdrawals with status), symptoms, attributed symptoms, injury signal |
+| `GET /api/state` | profile, current constraints, `ended_constraints` (replaced or retired chains, kept visible and never deleted), suitability, e1RM overrides, the combined `e1rm_override_ledger` (overrides and dated withdrawals with status), symptoms, attributed symptoms, injury signal, active `local_deloads` |
 | `GET /api/symptoms/attribution-options?onset=&timing=` | completed sessions and performed lifts available for an attributed symptom |
 | `GET /api/exercises` | canonical exercise catalogue for the pickers: `id`, `display`, `pattern` and `time_based` (the client labels a time-based movement in seconds rather than reps) |
 | `GET /api/exercises/<id>/vbt-profile` | display-only load–velocity profile for one exercise: fitted coefficients, residual spread, points, per-rep and pooled implied 1RMs (`e1rm_kg`, `pooled_e1rm_kg`), the point-in-time weekly series (`e1rm_series`, `pooled_e1rm_series`) and the computed Epley+RIR overlay (`rir_e1rm_series`); optional `?rep=N` (1–8). No prescription reads it |

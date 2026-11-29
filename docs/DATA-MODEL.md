@@ -634,13 +634,14 @@ correction is an insert. A reading is a **flare** at level >= 2, or at level 1 t
 settle within 48 hours (`DEC-SYMPTOM-02`); a level-1 reading with no recorded settlement
 counts as not settled (`DEC-SYMPTOM-04`). No reading is `unknown`, never "no flare".
 
-Migration 0047 adds the four nullable attribution columns. They are optional and display-only:
-the shared validator enforces the cross-field rules (a session implies onset and confidence;
-the lift must have been performed in that session; the session is within the 7-day
-`attribution_lookback_days`; a `pre_session` reading cannot point at a session on its onset
-date). Historical rows stay `NULL` and are never rewritten. Attribution never feeds the
-injury signal, suitability, selection, load or any prescription. See
-[`INJURY-ATTRIBUTION-PLAN.md`](INJURY-ATTRIBUTION-PLAN.md).
+Migration 0047 adds the four nullable attribution columns. They are optional and display-only
+apart from one consumer: the local reactive deload may narrow its scope to the attributed lift
+(`DEC-PROGRAMME-15`). The shared validator enforces the cross-field rules (a session implies
+onset and confidence; the lift must have been performed in that session; the session is within
+the 7-day `attribution_lookback_days`; a `pre_session` reading cannot point at a session on its
+onset date). Historical rows stay `NULL` and are never rewritten. Attribution never feeds the
+injury signal, suitability, selection or load; the deload scope is the only prescription path
+that reads it. See [`INJURY-ATTRIBUTION-PLAN.md`](INJURY-ATTRIBUTION-PLAN.md).
 
 ### 11.6 `symptom_character` — description attached to one reading
 

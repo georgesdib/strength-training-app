@@ -2,7 +2,9 @@
 
 **Status:** approved plan, 2026-11-01. **Phases 1–2 closed 2026-11-01.** Phase 1 corrected
 verification without a schema change. Phase 2 adds migration `0047` and the optional,
-display-only attribution fields. Phase 3 was split into a separate roadmap phase,
+display-only attribution fields. **Amended 2026-11-29:** the local reactive deload's scope may
+now narrow to the attributed lift (`DEC-PROGRAMME-15`); every other consumer still ignores
+attribution. Phase 3 was split into a separate roadmap phase,
 [`ROADMAP.md`](../ROADMAP.md) §4.28, and is unscheduled research. Current behaviour is
 documented in [`INJURY-SIGNAL.md`](INJURY-SIGNAL.md) and [`SYMPTOM-LOGGING.md`](SYMPTOM-LOGGING.md).
 
@@ -48,7 +50,7 @@ pair. A pre-session reading plus an exercise name is not.
 | D4 | **Same-day semantics.** A same-day `pre_session` flare means the region was loaded while already symptomatic: the exposure still counts, but the session cannot be `tolerated` (`symptomatic_load`). A same-day `post_session` reading is admissible follow-up. A same-day `pre_session` clean reading is not follow-up (it precedes the load). |
 | D5 | **Keep shared readings.** One qualifying reading may verify several loaded dates within its window. Each loaded **date** is credited once. The count is "exposures with a follow-up reading", not independent confirmations; this is documented rather than changed. |
 | D6 | **Replace free-standing exercise attribution.** Attribution is one concept: an optional completed session, an optional lift performed in that session, a required onset date, and a required confidence label. There is no separate "exercise on any symptom row" field. |
-| D7 | **Attribution is optional, session-scoped and non-causal.** It never changes suitability, constraints, selection, prescription load, the injury signal's status or its recommendation. It is the athlete's suspicion, displayed as such. |
+| D7 | **Attribution is optional, session-scoped and non-causal.** It never changes suitability, constraints, selection, the load rules, the injury signal's status or its recommendation. It is the athlete's suspicion, displayed as such. Amended 2026-11-29: the regional deload's scope may narrow to the attributed lift (`DEC-PROGRAMME-15`); no trigger, multiplier or other prescription rule changes. |
 | D8 | **Confidence is ordinal, not a probability.** `possible` / `likely` / `strong`, required whenever a session is attributed. Never displayed as a number or percentage. |
 | D9 | **Onset is required for attribution.** No onset, no attribution. `onset_on <= logged_on`. Candidate sessions must precede the onset (see §6), and the lookback is 7 days. |
 | D10 | **Completed sessions only.** Link the `session` row that `clean_set` and the signal read, not the live `workout_session`. Imported sessions qualify. |
@@ -141,7 +143,7 @@ to avoid a needless API rename; the display wording changes.
 
 ## 6. Attribution model (Phase 2)
 
-Optional fields on a symptom reading, all unused by the signal and by every prescription path.
+Optional fields on a symptom reading, unused by the injury signal. The one prescription consumer is the local deload's scope (amended 2026-11-29, `DEC-PROGRAMME-15`).
 
 - **Session** — a completed `session` row. The session date must be on or before
   `onset_on`, and within `attribution_lookback_days` (7) before it.
@@ -238,7 +240,7 @@ Nothing in this plan authorises a model, a score, a selection change or a load c
 |---|---|---|
 | 0 — plan (done 2026-11-01) | this document; roadmap and doc pointers | docs consistency passes; no code, schema or behaviour change |
 | 1 — verification hygiene | **implemented 2026-11-01**: dedupe, same-day rules, response states, counts, wording | the tests in §12 pass; the existing next-day test is unchanged; status changes are listed in the change note; no schema change |
-| 2 — attribution | **implemented 2026-11-01**: migration, validator, CLI/API/web, display, history/session/region views | validation matrix passes; CLI/UI parity; attribution changes no signal status or prescription; docs updated |
+| 2 — attribution | **implemented 2026-11-01**: migration, validator, CLI/API/web, display, history/session/region views | validation matrix passes; CLI/UI parity; attribution changes no signal status, and the local deload scope is its only prescription consumer (amended 2026-11-29, `DEC-PROGRAMME-15`); docs updated |
 | 3 — research (unscheduled; separate roadmap §4.28) | exercise-level descriptive analysis | separate decision and pre-registration; not part of the closed Phase 1–2 plan |
 
 Phase 1 and Phase 2 are independent. Phase 1 can ship without attribution; Phase 2 can ship
@@ -309,7 +311,7 @@ Attribution:
 - no timestamps, per-session verification or session link in the injury signal;
 - no multiple lifts per reading;
 - no session-less exercise attribution;
-- no automatic suitability, constraint, selection, load or prescription change;
+- no automatic suitability, constraint, selection or load-rule change; the 2026-11-29 amendment lets the regional deload narrow its scope to the attributed lift (`DEC-PROGRAMME-15`), which is its only prescription consumer;
 - no model, score or predictor;
 - no historical rewrite or backfill.
 
