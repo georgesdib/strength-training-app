@@ -164,12 +164,19 @@ def _rir_evidence(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def _basis_for(row: Mapping[str, Any]) -> str:
-    """Which quantity the residual is measured against: the fitted line or the flat median.
+    """Which quantity the residual is measured against.
 
     Pooling the two would average a load-adjusted residual with a delta against a fixed
-    number, so the comparison basis is part of the cohort identity.
+    number, so the comparison basis is part of the cohort identity. A bounded load
+    extrapolation (DEC-VBT-13) is its own basis: it is evidence, but not the same as a
+    measured-range line residual.
     """
-    return "line" if str(row.get("comparison_basis") or "").startswith("line") else "median"
+    basis = str(row.get("comparison_basis") or "")
+    if basis == "line_extrapolated":
+        return "line_extrapolated"
+    if basis == "median_fallback":
+        return "median_fallback"
+    return "line" if basis.startswith("line") else "median"
 
 
 def _cohort_key(row: Mapping[str, Any]) -> tuple[Any, ...]:

@@ -82,6 +82,7 @@
               <button data-view="state-limits">Constraints &amp; suitability</button>
               <button data-view="state-profile">Profile</button>
               <button data-view="state-metrics">e1RM &amp; tests</button>
+              <button data-view="state-vbt">VBT</button>
               <button data-view="state-events">Breaks &amp; block start</button>
             </div>
           </details>
@@ -1171,6 +1172,7 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" id="state-result" role="status" aria-live="polite"></div>
       <div class="panel state-wide">
@@ -1188,6 +1190,7 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" role="status" aria-live="polite"></div>
       <div id="state-forms-symptoms"></div>
@@ -1207,6 +1210,7 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" role="status" aria-live="polite"></div>
       <div id="state-forms-limits"></div>
@@ -1221,6 +1225,7 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" role="status" aria-live="polite"></div>
       <div id="state-forms-profile"></div>
@@ -1235,6 +1240,7 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" role="status" aria-live="polite"></div>
       <div id="state-forms-metrics"></div>
@@ -1267,9 +1273,49 @@
         <a href="#state-profile" data-view-link="state-profile">Profile</a>
         <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
         <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
       </nav>
       <div class="state-result" role="status" aria-live="polite"></div>
       <div id="state-forms-events"></div>
+    </section>
+
+    <section id="view-state-vbt" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" id="vbt-result" role="status" aria-live="polite"></div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>VBT calibration status</h2><span class="muted">read-only</span></div>
+        <p class="section-help"><span>What the current window and its full-history fallback resolve. Targets are issued at the next prescription; this page does not change a target.</span> <a class="doc-link" href="#docs?doc=docs/VBT-CALIBRATION.md">VBT calibration</a></p>
+        <div class="form-row" id="vbt-filters">
+          <label>Lift <input type="text" id="vbt-filter-lift" placeholder="name or id" autocomplete="off"></label>
+          <label>Reps <select id="vbt-filter-rep"><option value="">All reps</option></select></label>
+        </div>
+        <div id="vbt-status"><p class="empty">Loading…</p></div>
+      </div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>VBT policy</h2><span class="muted">effective-dated profile</span></div>
+        <p class="section-help"><span>Changes apply to new prescriptions only. A frozen plan keeps the policy it was issued with.</span> <a class="doc-link" href="#docs?doc=docs/VBT-CALIBRATION.md">Policy settings</a></p>
+        <div id="vbt-policy"><p class="empty">Loading…</p></div>
+        <div class="muted" id="vbt-policy-diff">No changes.</div>
+        <div class="form-row">
+          <label>Effective from <input type="date" id="vbt-effective-from"></label>
+          <label>Reason <input type="text" id="vbt-reason" placeholder="why this change"></label>
+          <button class="primary" type="button" id="vbt-policy-save">Save policy</button>
+        </div>
+        <p class="muted" id="vbt-policy-msg"></p>
+      </div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>Method internals</h2><span class="muted">code-defined; read-only</span></div>
+        <p class="section-help"><span>Fit constants and the shared target RIR band. Changing them is a code decision, not a profile edit.</span> <a class="doc-link" href="#docs?doc=docs/VBT-LOAD-VELOCITY.md">Load–velocity method</a></p>
+        <div id="vbt-method"><p class="empty">Loading…</p></div>
+      </div>
     </section>
 
     <section id="view-settings-panels" class="view">

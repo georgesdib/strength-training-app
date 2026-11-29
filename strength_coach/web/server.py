@@ -60,6 +60,7 @@ from strength_coach.analytics import status_snapshot as analytics_status_snapsho
 from strength_coach.critique import UnknownSessionError, build_facts
 from strength_coach.domain import athlete_state
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain import rir as rir_mod
 from strength_coach.domain.symptom_vocabulary import SymptomVocabulary
 from strength_coach.features import (
     adherence_analytics,
@@ -76,6 +77,7 @@ from strength_coach.features import (
     readiness_score,
     rep_velocity,
     retrospective_validation,
+    vbt_calibration,
 )
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
@@ -3892,6 +3894,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: {"text": readiness_calibration.report(c)}
                 ))
+            elif path == "/api/vbt/status":
+                query = parse_qs(urlparse(self.path).query)
+                day = query.get("date", [datetime.date.today().isoformat()])[0]
+                try:
+                    datetime.date.fromisoformat(day)
+                except ValueError as exc:
+                    raise ValueError("date must be YYYY-MM-DD") from exc
+                self._json(200, self._with_conn(lambda c: self._vbt_status(c, day)))
             elif path == "/api/state":
                 self._json(200, self._with_conn(self._state))
             elif path == "/api/state/e1rm":
@@ -6518,6 +6528,87 @@ class Handler(BaseHTTPRequestHandler):
                 for row in e1rm_override_ledger_feature.build(conn, on_date=today)
                 if row.exercise_id == exercise_id
             ],
+        }
+
+    def _vbt_status(self, conn, on_date: str | None = None) -> dict:
+        """Read-only current VBT calibration, window coverage and policy status."""
+        from strength_coach.prescribe.engine import VBT_UNRELIABLE
+        from strength_coach.utils import exercises
+
+        day = on_date or datetime.date.today().isoformat()
+        context = RuleContext.from_store(conn, end=day)
+        resolved = settings_profile.feature_settings(conn, day)
+        settings = resolved.vbt
+        result = vbt_calibration.calibrate_recent(
+            context.sets,
+            day,
+            window_days=settings.window_days,
+            params=settings.calibration_params(),
+        )
+        cutoff = (
+            datetime.date.fromisoformat(day)
+            - datetime.timedelta(days=settings.window_days)
+        ).isoformat()
+        recent_sets = (
+            int((context.sets["date"] >= pd.Timestamp(cutoff)).sum())
+            if not context.sets.empty else 0
+        )
+        taxonomy = exercises.taxonomy()
+        rows = []
+        for exercise_id, rep in sorted(
+            {(str(t.exercise_id), int(t.rep_count)) for t in result.targets}
+        ):
+            target = result.lookup(exercise_id, rep)
+            if target is None:
+                continue
+            start = target.window_start
+            rows.append({
+                "exercise_id": exercise_id,
+                "display": taxonomy.entities.get(exercise_id, {}).get("display", exercise_id),
+                "rep_count": rep,
+                "scope": target.scope,
+                "fit_method": target.fit_method,
+                "n_sets": target.n_sets,
+                "n_sessions": target.n_sessions,
+                "window_start": start,
+                "fallback": bool(start and start < cutoff),
+                "median_mps": target.velocity_median,
+                "low_mps": target.velocity_low,
+                "high_mps": target.velocity_high,
+                "load_min": target.load_min,
+                "load_max": target.load_max,
+                "rir_low": target.rir_band[0],
+                "rir_high": target.rir_band[1],
+            })
+        params = settings.calibration_params()
+        row = settings_profile.latest(conn, day)
+        return {
+            "date": day,
+            "window_days": settings.window_days,
+            "effective_from": row["effective_from"] if row else None,
+            "profile_id": row["profile_id"] if row else None,
+            "recent_sets": recent_sets,
+            "total_sets": int(len(context.sets)),
+            "policy": settings.policy(),
+            "targets": rows,
+            "method": {
+                "version": vbt_calibration.METHOD_VERSION,
+                "k": params.k,
+                "min_relative_spread": params.min_relative_spread,
+                "reps_min": params.reps_min,
+                "reps_max": params.reps_max,
+                "min_distinct_reps": params.min_distinct_reps,
+                "fit_rir_low": vbt_calibration.FIT_RIR_BAND[0],
+                "fit_rir_high": vbt_calibration.FIT_RIR_BAND[1],
+                "min_fit_r2": vbt_calibration.MIN_FIT_R2,
+                "default_rir_low": rir_mod.DEFAULT_RIR_TARGET[0],
+                "default_rir_high": rir_mod.DEFAULT_RIR_TARGET[1],
+                "per_exercise_rir": {
+                    key: list(value)
+                    for key, value in rir_mod.PER_EXERCISE_RIR_TARGET.items()
+                },
+                "unreliable": sorted(VBT_UNRELIABLE),
+            },
         }
 
     def _state(self, conn) -> dict:

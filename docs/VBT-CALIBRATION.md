@@ -170,6 +170,35 @@ feature record so the critique cannot accidentally print a real-looking velocity
 - Immutability test: recomputation inserts a new row and leaves the old one untouched.
 
 
+### Recency window
+
+The fit uses the last 84 days as the primary frame, falling back to the full history per
+lookup when a lift or rep count is sparse (`DEC-VBT-14`; method 2.2.0). The target's
+`window_start` records the frame that produced it and the plan note records `window_days`.
+See [VBT-LOAD-VELOCITY.md](VBT-LOAD-VELOCITY.md) for the fitting detail.
+
+### Policy settings
+
+The editable VBT policy lives in the settings profile, not a separate YAML file
+(`DEC-VBT-15`). The keys are:
+
+- `vbt.window_days` — recency window (default 84);
+- `vbt.min_sets_lift`, `vbt.min_sessions_lift`, `vbt.min_sets_family` — sample gates;
+- `vbt.min_distinct_loads`, `vbt.min_load_span`, `vbt.min_load_fraction` — line gates;
+- `vbt.load_extrapolation_fraction`, `vbt.load_median_fallback_fraction`,
+  `vbt.max_extrapolated_band_mps` — the bounded-extrapolation policy;
+- `vbt.interpolated_rir_high` — the highest RIR a fitted target may interpolate.
+
+A profile write that changes any `vbt.*` key requires a reason. The Athlete → VBT editor marks
+overridden keys, previews the before → after diff and rejects a save without a reason.
+
+Calibration gates build `CalibrationParams` for the current prescription. The analysis policy
+is frozen into `vbt.policy` on every target, so changing a setting never moves an old set's
+verdict. Defaults reproduce the previous code constants; calibration method 2.3.0. The
+fit internals (`k`, `min_relative_spread`, rep range, distinct-rep gate, fit RIR band,
+`MIN_FIT_R2`, `VBT_UNRELIABLE` and the per-lift target RIR band) stay code-defined and
+read-only until a separate decision moves them.
+
 ## 8. What is wired now (v0.1)
 
 `build_prescription` calibrates from the stored clean sets on every run and attaches a target
@@ -183,9 +212,13 @@ only where the ladder produces one:
   provenance says `median`; a pooled prediction outside the observed rep or load range is issued
   but labelled `pooled_extrapolated`. The plan records `fit_method` plus the coefficients, so a
   target is never extrapolated silently. The per-set comparison evaluates the line or pooled model
-  at the load **actually used** and reports the expected velocity and its residual; an actual load
-  or rep count outside the fitted range is reported as an extrapolation and excluded from
-  comparability;
+  at the load **actually used** and reports the expected velocity and its residual. A load up to
+  10 % outside the fitted range is a **bounded extrapolation** with a widened band
+  (`DEC-VBT-13`); beyond that, the frozen rep-count median band is the fallback up to 25 %;
+  beyond both, or with no median band, the set is `load_outside_fitted_range` and not
+  comparable. Rep counts outside the pooled model's fitted rep range remain
+  `rep_outside_fitted_range` and non-comparable. Extrapolated and median-fallback sets form
+  separate evidence cohorts;
 - the item records the legacy `velocity_target` and `vbt_basis` fields and a structured
   `vbt` object with target/lower/upper, rep count, RIR band, scope/family, sample size,
   method version, calibration id and source;
@@ -195,7 +228,9 @@ only where the ladder produces one:
   target at that rep count) is reported when there is none (`DEC-VBT-11`);
 - the structured object is frozen into the workout plan JSON, so it is reproducible after a
   later recalibration; old plans without it are `legacy_partial` and are never reconstructed
-  from today's calibration;
+  from today's calibration. A plan frozen before `DEC-VBT-11` can gain its missing per-rep
+  entries only by an audited backfill from pre-workout history; see
+  [VBT-PLAN-REPAIR.md](VBT-PLAN-REPAIR.md);
 - the prescription cites the stored calibration rows in `calibration_ids` (deduplicated);
 - a swap clears the old target because the replacement lift has a different velocity profile;
   added exercises have no target; changing set counts preserves a still-applicable target;
@@ -221,8 +256,12 @@ additive iOS plan payload; no iOS code or model changes are involved.
 The active logger checks exercise identity, set group, rep count, actual RIR and load basis before
 treating the frozen target as applicable. Completed workouts are analysed from corrected
 `clean_set` leaf rows: exercise/identity, exact target rep count, valid positive mean velocity,
-working-set status, known/compatible load basis, target RIR band and data-quality flags are
-required for `comparable: true`. A removed item falls back to its original-plan target; a swapped
+working-set status, known/compatible load basis, a comparable RIR and data-quality flags are
+required for `comparable: true`. The target RIR band is normally 2–3; a fitted line or pooled
+target may also compare RIR 4 through its RIR coefficient, because the calibration fit spans
+RIR 0–4. RIR 5+ and RIR below the band stay non-comparable, and a flat median target (which has
+no RIR term) stays limited to its band (`DEC-VBT-12`). A removed item falls back to its
+original-plan target; a swapped
 item never borrows the old target. The latest set-mean `vbt_override` wins. Per-set signed and
 relative deltas, absolute error, band status and reasons are exposed, together with per-exercise
 counts, mean/median signed delta, mean/median absolute error, mean/median relative error,

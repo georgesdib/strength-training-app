@@ -38,7 +38,8 @@ def test_cohorts_split_by_comparison_basis():
     assert vbt_performance._cohort_key(base) != vbt_performance._cohort_key(
         dict(base, comparison_basis="planned")
     )
-    assert vbt_performance._basis_for({"comparison_basis": "line_extrapolated"}) == "line"
+    assert vbt_performance._basis_for({"comparison_basis": "line_extrapolated"}) == "line_extrapolated"
+    assert vbt_performance._basis_for({"comparison_basis": "median_fallback"}) == "median_fallback"
     assert vbt_performance._basis_for({}) == "median"
 
 

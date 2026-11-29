@@ -63,6 +63,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 - [OUTCOMES.md](OUTCOMES.md), [MONITORING-ANALYSIS.md](MONITORING-ANALYSIS.md)
 - [TRAINING-DAY-MODEL.md](TRAINING-DAY-MODEL.md)
 - [VBT-EVIDENCE.md](VBT-EVIDENCE.md), [VBT-CALIBRATION.md](VBT-CALIBRATION.md), [VBT-LOAD-VELOCITY.md](VBT-LOAD-VELOCITY.md), [VBT-REP-LEVEL.md](VBT-REP-LEVEL.md), [REP-VELOCITY.md](REP-VELOCITY.md)
+- [VBT-PLAN-REPAIR.md](VBT-PLAN-REPAIR.md) — audited one-off backfill of missing per-rep targets in a frozen plan
 
 ## Evidence, decisions, registers
 

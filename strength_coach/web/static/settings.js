@@ -1070,7 +1070,7 @@ function renderProfileSettings(registry, profile) {
   const groups = {};
   (registry || []).forEach((setting) => {
     // Volume and Resolver settings have dedicated panels, not the generic profile list.
-    if (setting.group === "Volume" || setting.group === "Resolver") return;
+    if (setting.group === "Volume" || setting.group === "Resolver" || setting.group === "VBT") return;
     (groups[setting.group] = groups[setting.group] || []).push(setting);
   });
   const resolved = window.__profileSettings.resolved || {};
@@ -1222,6 +1222,262 @@ async function saveProfileDraft() {
     });
   }
 }
+
+
+/* --- VBT policy panel (Athlete -> VBT) ---------------------------------- */
+function vbtToday() {
+  return today();
+}
+
+function vbtSettingValue(setting, resolved, overrides) {
+  return Object.prototype.hasOwnProperty.call(overrides, setting.key)
+    ? overrides[setting.key] : resolved[setting.key];
+}
+
+function vbtSettingControl(setting, value, id) {
+  if (setting.kind === "bool") {
+    return '<input type="checkbox" data-vbt-key="' + esc(setting.key) +
+      '" data-vbt-kind="bool" id="' + id + '"' + (value ? " checked" : "") + ">";
+  }
+  if (setting.kind === "int" || setting.kind === "float") {
+    const step = setting.kind === "int" ? "1" : "0.01";
+    const min = setting.minimum == null ? "" : ' min="' + setting.minimum + '"';
+    const max = setting.maximum == null ? "" : ' max="' + setting.maximum + '"';
+    return '<input type="number" step="' + step + '"' + min + max +
+      ' data-vbt-key="' + esc(setting.key) + '" data-vbt-kind="' + esc(setting.kind) +
+      '" id="' + id + '" value="' + esc(value ?? "") + '">';
+  }
+  if ((setting.choices || []).length) {
+    return '<select data-vbt-key="' + esc(setting.key) + '" id="' + id + '">' +
+      setting.choices.map((choice) =>
+        '<option value="' + esc(choice) + '"' + (choice === value ? " selected" : "") +
+        ">" + esc(choice) + "</option>").join("") + "</select>";
+  }
+  return '<input type="text" data-vbt-key="' + esc(setting.key) + '" id="' + id +
+    '" value="' + esc(value ?? "") + '">';
+}
+
+function vbtNodeValue(node) {
+  const kind = node.dataset.vbtKind;
+  if (kind === "bool") return node.checked;
+  if (kind === "int" || kind === "float") return Number(node.value);
+  return node.value;
+}
+
+function updateVbtPolicyDiff() {
+  const box = $("#vbt-policy-diff");
+  if (!box) return;
+  const changes = [];
+  document.querySelectorAll("[data-vbt-key]").forEach((node) => {
+    const value = vbtNodeValue(node);
+    const original = JSON.parse(node.dataset.vbtOriginal || "null");
+    if (JSON.stringify(value) !== JSON.stringify(original)) {
+      changes.push({key: node.dataset.vbtKey, original, value});
+    }
+  });
+  box.className = "muted";
+  if (!changes.length) {
+    box.textContent = "No changes.";
+    return;
+  }
+  box.innerHTML = changes.map(({key, original, value}) =>
+    "<div><code>" + esc(key) + "</code>: " + esc(JSON.stringify(original)) +
+    " → " + esc(JSON.stringify(value)) + "</div>").join("");
+}
+
+function renderVbtPolicy(registry, profile) {
+  const box = $("#vbt-policy");
+  if (!box) return;
+  const settings = (registry || []).filter((setting) => setting.group === "VBT");
+  const resolved = profile.resolved || {};
+  const overrides = profile.overrides || {};
+  box.innerHTML = settings.map((setting) => {
+    const id = "vbt-" + setting.key.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const value = vbtSettingValue(setting, resolved, overrides);
+    const badge = Object.prototype.hasOwnProperty.call(overrides, setting.key)
+      ? ' <span class="badge">override</span>' : "";
+    return '<label class="grow">' + esc(setting.label) + badge +
+      vbtSettingControl(setting, value, id) +
+      '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) + "</span></label>";
+  }).join("");
+  settings.forEach((setting) => {
+    const node = document.getElementById("vbt-" + setting.key.replace(/[^a-zA-Z0-9_-]/g, "-"));
+    if (!node) return;
+    node.dataset.vbtOriginal = JSON.stringify(vbtSettingValue(setting, resolved, overrides));
+    node.dataset.vbtKind = setting.kind;
+    node.addEventListener("input", updateVbtPolicyDiff);
+    node.addEventListener("change", updateVbtPolicyDiff);
+  });
+  if (!settings.length) {
+    box.innerHTML = "<p class='warnbox'>No VBT settings are registered.</p>";
+  }
+  updateVbtPolicyDiff();
+}
+
+let __vbtStatus = null;
+
+function vbtFilterValue(id) {
+  const node = document.getElementById(id);
+  return node ? node.value : "";
+}
+
+function renderVbtStatus(data) {
+  __vbtStatus = data;
+  const repSelect = document.getElementById("vbt-filter-rep");
+  if (repSelect) {
+    const reps = Array.from(new Set((data.targets || []).map((row) => Number(row.rep_count))))
+      .filter((value) => Number.isFinite(value))
+      .sort((a, b) => a - b);
+    const current = repSelect.value;
+    repSelect.innerHTML = "<option value=''>All reps</option>" + reps.map((rep) =>
+      "<option value='" + rep + "'>" + rep + " reps</option>").join("");
+    repSelect.value = reps.some((rep) => String(rep) === current) ? current : "";
+  }
+  renderVbtStatusTable();
+}
+
+function renderVbtStatusTable() {
+  const box = $("#vbt-status");
+  if (!box || !__vbtStatus) return;
+  const data = __vbtStatus;
+  const all = data.targets || [];
+  const targets = vbtFilterTargets(
+    all, vbtFilterValue("vbt-filter-lift"), vbtFilterValue("vbt-filter-rep")
+  );
+  const summary = "<p class='muted'>" + esc(data.date || "—") +
+    " · window " + esc(data.window_days) + " days · " +
+    esc(data.recent_sets) + " of " + esc(data.total_sets) + " sets in window" +
+    (data.profile_id == null
+      ? " · config defaults"
+      : " · profile " + esc(data.profile_id) + " effective " + esc(data.effective_from)) +
+    " · showing " + esc(targets.length) + " of " + esc(all.length) + " targets.</p>";
+  if (!all.length) {
+    box.innerHTML = summary +
+      "<p class='empty'>No calibrated target in the window or the full-history fallback.</p>";
+    return;
+  }
+  if (!targets.length) {
+    box.innerHTML = summary +
+      "<p class='empty'>No targets match this lift/rep filter.</p>";
+    return;
+  }
+  const rows = targets.map((row) => {
+    const band = row.median_mps == null ? "—" :
+      fmt(row.median_mps, 2) + " m/s (" + fmt(row.low_mps, 2) + "–" + fmt(row.high_mps, 2) + ")";
+    const load = row.load_min == null ? "—" :
+      fmt(row.load_min, 1) + "–" + fmt(row.load_max, 1) + " kg";
+    return "<tr><td><strong>" + esc(row.display) + "</strong><div class='muted'>" +
+      esc(row.exercise_id) + "</div></td><td>" + esc(row.rep_count) + "</td><td>" +
+      esc(row.scope) + " · " + esc(row.fit_method) + "</td><td>" +
+      esc(row.n_sets) + " / " + esc(row.n_sessions) + "</td><td>" +
+      esc(row.window_start || "—") + (row.fallback
+        ? " <span class='badge warn'>full history</span>"
+        : " <span class='badge'>recent</span>") + "</td><td>" + band + "</td><td>" +
+      load + "</td><td>RIR " + esc(row.rir_low) + "–" + esc(row.rir_high) + "</td></tr>";
+  }).join("");
+  box.innerHTML = summary +
+    "<div class='table-scroll'><table class='vbt-analysis-table'><thead><tr><th>Lift</th>" +
+    "<th>Reps</th><th>Scope · fit</th><th>Sets / sessions</th><th>Window start</th>" +
+    "<th>Median (band)</th><th>Fitted load</th><th>Target RIR</th></tr></thead><tbody>" +
+    rows + "</tbody></table></div>";
+}
+
+const vbtLiftFilter = document.getElementById("vbt-filter-lift");
+if (vbtLiftFilter) vbtLiftFilter.addEventListener("input", renderVbtStatusTable);
+const vbtRepFilter = document.getElementById("vbt-filter-rep");
+if (vbtRepFilter) {
+  vbtRepFilter.addEventListener("change", renderVbtStatusTable);
+  vbtRepFilter.addEventListener("input", renderVbtStatusTable);
+}
+
+function renderVbtMethod(method) {
+  const box = $("#vbt-method");
+  if (!box) return;
+  const rows = [
+    ["Method version", method.version],
+    ["Fit MAD multiplier (k)", method.k],
+    ["Minimum relative spread", method.min_relative_spread],
+    ["Rep range", method.reps_min + "–" + method.reps_max],
+    ["Distinct reps for pooled", method.min_distinct_reps],
+    ["Fit RIR band", method.fit_rir_low + "–" + method.fit_rir_high],
+    ["Minimum fit R²", method.min_fit_r2],
+    ["Target RIR band", method.default_rir_low + "–" + method.default_rir_high],
+    ["Per-exercise RIR overrides", JSON.stringify(method.per_exercise_rir || {})],
+    ["Withheld lifts", (method.unreliable || []).join(", ") || "none"],
+  ];
+  box.innerHTML = "<div class='table-scroll'><table><tbody>" + rows.map(([label, value]) =>
+    "<tr><td class='muted'>" + esc(label) + "</td><td>" + esc(value ?? "—") + "</td></tr>"
+  ).join("") + "</tbody></table></div>";
+}
+
+async function loadVbtPanel() {
+  const statusBox = $("#vbt-status");
+  if (statusBox) statusBox.innerHTML = "<p class='empty'>Loading…</p>";
+  try {
+    const [settings, profile, status] = await Promise.all([
+      api("/api/settings"),
+      api("/api/settings/profile"),
+      api("/api/vbt/status"),
+    ]);
+    renderVbtStatus(status);
+    renderVbtPolicy(settings.registry || [], profile);
+    renderVbtMethod(status.method || {});
+    const effective = $("#vbt-effective-from");
+    if (effective && !effective.value) effective.value = vbtToday();
+    const msg = $("#vbt-policy-msg");
+    if (msg) { msg.textContent = ""; msg.className = "muted"; }
+  } catch (error) {
+    if (statusBox) {
+      statusBox.innerHTML = "<p class='warnbox'>Could not load VBT status: " +
+        esc(error.message) + "</p>";
+    }
+    const policyBox = $("#vbt-policy");
+    if (policyBox) {
+      policyBox.innerHTML = "<p class='warnbox'>Could not load VBT policy: " +
+        esc(error.message) + "</p>";
+    }
+  }
+}
+
+async function saveVbtPolicy() {
+  const msg = $("#vbt-policy-msg");
+  const set = {};
+  document.querySelectorAll("[data-vbt-key]").forEach((node) => {
+    const value = vbtNodeValue(node);
+    const original = JSON.parse(node.dataset.vbtOriginal || "null");
+    if (JSON.stringify(value) !== JSON.stringify(original)) set[node.dataset.vbtKey] = value;
+  });
+  if (!Object.keys(set).length) {
+    if (msg) { msg.textContent = "No changes to save."; msg.className = "muted"; }
+    return;
+  }
+  const reason = ($("#vbt-reason").value || "").trim();
+  if (!reason) {
+    if (msg) {
+      msg.textContent = "A reason is required for a VBT policy change.";
+      msg.className = "warnbox";
+    }
+    return;
+  }
+  const effectiveFrom = $("#vbt-effective-from").value || undefined;
+  try {
+    await api("/api/settings/profile", {
+      method: "POST",
+      body: JSON.stringify({
+        set,
+        reason,
+        effective_from: effectiveFrom,
+      }),
+    });
+    if (msg) { msg.textContent = "Saved a new profile version."; msg.className = "muted"; }
+    await loadVbtPanel();
+  } catch (error) {
+    if (msg) { msg.textContent = error.message; msg.className = "warnbox"; }
+  }
+}
+
+const vbtPolicySave = $("#vbt-policy-save");
+if (vbtPolicySave) vbtPolicySave.addEventListener("click", saveVbtPolicy);
 
 const MONITORING_SOURCE_LABELS = {
   canonical_config: "Canonical config",

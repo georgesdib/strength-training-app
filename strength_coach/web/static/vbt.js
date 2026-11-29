@@ -28,6 +28,8 @@ var VBT_REASON_TEXT = {
   load_basis_unknown: "The prescribed load basis is unknown or not comparable.",
   time_based: "Time-based movements are not scored against a velocity target.",
   load_outside_fitted_range: "The load used is outside the calibrated load range, so the comparison would be an extrapolation.",
+  load_extrapolated: "The load is slightly outside the fitted range; the band is widened for the extrapolation.",
+  median_fallback: "The load is outside the fitted range; the rep-count median band is used instead.",
 };
 
 function vbtReason(code) {
@@ -56,7 +58,7 @@ function vbtPlanTargetNoteHtml(note) {
 function vbtSessionModifiedHtml(note) {
   if (!note || !note.session_modified) return "";
   return "<p class='muted'>The session was modified by a safety rule. Targets are still " +
-    "issued; a set whose actual effort left the calibrated RIR band is marked not comparable " +
+    "issued; a set whose actual effort cannot be compared at its RIR is marked not comparable " +
     "instead.</p>";
 }
 
@@ -69,6 +71,22 @@ function vbtTargetInline(target) {
     ? " · load-conditioned " + fmt(target.load_min, 0) + "–" + fmt(target.load_max, 0) + " kg"
     : "";
   return fmt(target.target_mps, 2) + " m/s" + band + " @ " + target.rep_count + " reps" + fitted;
+}
+
+/* Filter the calibration status rows by lift text and rep count.
+ *
+ * The status table is an inventory; 150+ rows is normal. This is display-only and
+ * deliberately simple: a case-insensitive substring over the display name and id.
+ */
+function vbtFilterTargets(rows, liftQuery, repValue) {
+  var query = String(liftQuery == null ? "" : liftQuery).trim().toLowerCase();
+  var rep = repValue == null || repValue === "" ? null : String(repValue);
+  return (rows || []).filter(function (row) {
+    if (rep != null && String(row.rep_count) !== rep) return false;
+    if (!query) return true;
+    return String(row.display || "").toLowerCase().indexOf(query) >= 0 ||
+      String(row.exercise_id || "").toLowerCase().indexOf(query) >= 0;
+  });
 }
 
 function vbtTargetDetails(item) {
@@ -148,6 +166,26 @@ function vbtCoversSpan(target, span) {
   return false;
 }
 
+var VBT_INTERPOLATED_RIR_HIGH = 4;
+
+/* Whether this set's RIR can be compared with the target.
+ *
+ * The target band (normally 2-3) is the issued effort. A fitted target carrying an RIR
+ * coefficient interpolates up to the fit ceiling of 4; RIR 5+ is outside the fitted range.
+ * A flat median has no RIR term to adjust with, so anything outside its band stays excluded
+ * (DEC-VBT-12). This mirrors the server so the logger does not invite a set the comparison
+ * would reject.
+ */
+function vbtRirComparable(target, rir) {
+  if (!target || target.rir_low == null || target.rir_high == null) return true;
+  var value = Number(rir);
+  if (value > VBT_INTERPOLATED_RIR_HIGH) return false;
+  if (value < Number(target.rir_low)) return false;
+  if (value <= Number(target.rir_high)) return true;
+  var method = String(target.fit_method || "median").split("_")[0];
+  return (method === "line" || method === "pooled") && target.velocity_rir_coef != null;
+}
+
 function vbtApplicability(item, ordinal, reps, rir) {
   var target = item && item.vbt;
   if (!target) {
@@ -179,8 +217,7 @@ function vbtApplicability(item, ordinal, reps, rir) {
   if (rir === "" || rir == null) {
     return {status: "effort_unknown", reason: "actual_rir_missing", target: target, group: group};
   }
-  if (target.rir_low != null && target.rir_high != null &&
-      (Number(rir) < Number(target.rir_low) || Number(rir) > Number(target.rir_high))) {
+  if (!vbtRirComparable(target, rir)) {
     return {status: "effort_outside_band", reason: "actual_rir_outside_band",
       target: target, group: group};
   }
@@ -234,6 +271,8 @@ function vbtFeedbackHtml(comparison) {
   if (comparison.within_calibration_band === true) text += " · within calibration band";
   else if (comparison.within_calibration_band === false) text += " · outside calibration band";
   else text += " · calibration band unavailable";
+  if (comparison.extrapolated) text += " · load extrapolated";
+  if (comparison.comparison_basis === "median_fallback") text += " · median fallback";
   if (comparison.comparable) {
     return "<span class='vbt-feedback-valid'>" + esc(text) + "</span>";
   }

@@ -38,6 +38,7 @@ from strength_coach.features import lift_readiness as lift_readiness_feature
 from strength_coach.features import readiness as readiness_mod
 from strength_coach.features import recent_stress as recent_stress_feature
 from strength_coach.features import volume as volume_feature
+from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import deload as deload_mod
@@ -405,9 +406,9 @@ def build_prescription(
             f"readiness insufficient for {for_date}: {assessment.basis}; {tail}"
         )
 
-    vbt_cal = vbt
-    if vbt_cal is None and not context.sets.empty:
-        vbt_cal = vbt_calibration.calibrate(context.sets)
+    vbt_cal = (
+        vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
+    )
     (items, readiness_level, readiness_warnings, readiness_factors, lift_readiness,
      readiness_sets_reduced) = _apply_readiness_score(
         conn, context, tuple(items), for_date, assessment, injury, trigger, thresholds,
@@ -559,7 +560,8 @@ def build_prescription(
         warnings.extend(compensation_warnings)
 
     items, calibration_ids, vbt_note = _attach_vbt_targets(
-        conn, context, tuple(items), for_date, fallback_level, calibration=vbt_cal
+        conn, context, tuple(items), for_date, fallback_level,
+        calibration=vbt_cal, vbt_settings=resolved.vbt,
     )
 
     # A readiness set cut is a safety valve, so the under-MEV progression must not re-add the
@@ -1762,7 +1764,10 @@ def _pooled_covers(target, item) -> bool:
     return int(target.reps_min) <= int(item.reps_low) and int(item.reps_high) <= int(target.reps_max)
 
 
-def _rep_targets(conn, result, item, primary, for_date: str, ids: list[str]):
+def _rep_targets(
+    conn, result, item, primary, for_date: str, ids: list[str],
+    *, policy: Mapping[str, Any] | None = None,
+):
     """Freeze the calibration target for every other rep count the prescription allows.
 
     Targets are issued at the item's first prescribed rep count, so a 3-5 prescription used
@@ -1813,8 +1818,22 @@ def _rep_targets(conn, result, item, primary, for_date: str, ids: list[str]):
             velocity_r2=target.velocity_r2,
             fit_quality=target.fit_quality,
             median_rir_matched=target.median_rir_matched,
+            median_mps=target.velocity_median,
+            median_low_mps=target.velocity_low,
+            median_high_mps=target.velocity_high,
+            policy=dict(policy or {}),
         ).as_dict())
     return tuple(entries)
+
+
+def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings):
+    """Calibrate on the recent window with the profile's gates (DEC-VBT-15)."""
+    return vbt_calibration.calibrate_recent(
+        context.sets,
+        for_date,
+        window_days=settings.window_days,
+        params=settings.calibration_params(),
+    )
 
 
 def _attach_vbt_targets(
@@ -1825,6 +1844,7 @@ def _attach_vbt_targets(
     fallback_level: str,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    vbt_settings: VbtSettings | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict[str, Any]]:
     """Attach velocity targets from the per-lift calibration, when it is trustworthy.
 
@@ -1850,7 +1870,9 @@ def _attach_vbt_targets(
             "session_modified": modified,
         }
 
-    result = calibration or vbt_calibration.calibrate(context.sets)
+    settings = vbt_settings or VbtSettings()
+    policy = settings.policy()
+    result = calibration or _calibration_for(context, for_date, settings)
     if not result.targets:
         return items, (), {
             "status": "unavailable",
@@ -1877,7 +1899,9 @@ def _attach_vbt_targets(
         value, low, high, basis = _target_values(target, item)
         calibration_id = _persist_calibration(conn, target, for_date)
         ids.append(calibration_id)
-        per_rep = _rep_targets(conn, result, item, target, for_date, ids)
+        per_rep = _rep_targets(
+            conn, result, item, target, for_date, ids, policy=policy
+        )
         out.append(
             replace(
                 item,
@@ -1912,6 +1936,10 @@ def _attach_vbt_targets(
                     velocity_r2=target.velocity_r2,
                     fit_quality=target.fit_quality,
                     median_rir_matched=target.median_rir_matched,
+                    median_mps=target.velocity_median,
+                    median_low_mps=target.velocity_low,
+                    median_high_mps=target.velocity_high,
+                    policy=dict(policy),
                     per_rep=per_rep,
                 ),
             )
@@ -1922,6 +1950,7 @@ def _attach_vbt_targets(
         "status": "available" if ids else "unavailable",
         "targets": len(ids),
         "session_modified": modified,
+        "window_days": int(settings.window_days),
         "calibration_ids": list(unique_ids),
         "withheld": sorted(set(withheld)),
         "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/VBT-CALIBRATION.md)",
@@ -1949,7 +1978,7 @@ def _persist_calibration(conn, target, for_date: str) -> str:
         f"{target.velocity_slope}|{target.velocity_intercept}|{target.velocity_rir_coef}|"
         f"{target.velocity_residual_mad}|{target.load_min}|{target.load_max}|"
         f"{target.fit_method}|{target.velocity_rep_coef}|{target.reps_min}|{target.reps_max}|"
-        f"{params_hash}|{for_date}"
+        f"{target.window_start}|{params_hash}|{for_date}"
     )
     calibration_id = "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
     existing = conn.execute(
@@ -1972,6 +2001,7 @@ def _persist_calibration(conn, target, for_date: str) -> str:
             n_sessions=target.n_sessions,
             method_version=target.method_version,
             params=target.params,
+            window_start=target.window_start,
             window_end=for_date,
             source=str(target.source),
             velocity_slope=target.velocity_slope,
@@ -2585,7 +2615,9 @@ def resolve_replacement(
     items, _ = _apply_back_flare_dose(items, context, resolved.thresholds)
     item = warmup.attach(items, config=resolved.warmup)[0]
     items, _, vbt_note = _attach_vbt_targets(
-        conn, context, (item,), for_date, "full"
+        conn, context, (item,), for_date, "full",
+        calibration=_calibration_for(context, for_date, resolved.vbt),
+        vbt_settings=resolved.vbt,
     )
     return items[0], warnings, vbt_note
 

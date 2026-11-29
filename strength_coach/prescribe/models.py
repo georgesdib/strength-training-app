@@ -164,6 +164,16 @@ class VbtTarget:
     velocity_r2: float | None = None
     fit_quality: str | None = None
     median_rir_matched: bool = True
+    # The flat median band at the same rep count and target RIR band, frozen alongside a
+    # fitted target. It is the load-agnostic fallback when the actual load lies beyond the
+    # fitted range and beyond the bounded extrapolation zone (DEC-VBT-13).
+    median_mps: float | None = None
+    median_low_mps: float | None = None
+    median_high_mps: float | None = None
+    # Analysis-only policy frozen with the target so a later settings change cannot move an
+    # old set's verdict: extrapolation margin, median fallback margin, band cap, RIR ceiling
+    # (DEC-VBT-15). Empty for legacy targets; analysis falls back to the code defaults.
+    policy: dict[str, Any] = field(default_factory=dict)
     # The same target frozen for every other rep count the prescription allows, when the
     # calibration measured that rep count separately. A 3-5 prescription would otherwise
     # carry only the rep-3 target, and a 5-rep set would have nothing to be compared with
@@ -198,6 +208,10 @@ class VbtTarget:
             "velocity_r2": self.velocity_r2,
             "fit_quality": self.fit_quality,
             "median_rir_matched": self.median_rir_matched,
+            "median_mps": self.median_mps,
+            "median_low_mps": self.median_low_mps,
+            "median_high_mps": self.median_high_mps,
+            "policy": dict(self.policy),
             "per_rep": [dict(entry) for entry in self.per_rep],
         }
 

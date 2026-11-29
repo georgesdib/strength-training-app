@@ -331,10 +331,19 @@ An issued VBT target now carries an optional `vbt` object on each plan item:
   "family": "squat",
   "n_sets": 18,
   "n_sessions": 3,
-  "method_version": "2.0.0",
+  "method_version": "2.2.0",
   "calibration_id": "vbt-...",
   "source": "computed",
   "fit_method": "line",
+  "median_mps": 0.43,
+  "median_low_mps": 0.40,
+  "median_high_mps": 0.46,
+  "policy": {
+    "load_extrapolation_fraction": 0.10,
+    "load_median_fallback_fraction": 0.25,
+    "max_extrapolated_band_mps": 0.15,
+    "interpolated_rir_high": 4
+  },
   "velocity_slope": -0.0045,
   "velocity_intercept": 1.05,
   "velocity_rir_coef": 0.0,
@@ -354,7 +363,26 @@ existed at that rep count, and `median` when the flat band was issued. A pooled 
 labelled `pooled_extrapolated` and is not counted as comparable. The coefficients and ranges
 are frozen with the target; a per-set comparison evaluates the model at the load, RIR and reps
 actually used and reports `expected_mps`, `comparison_basis`, `load_conditional` and
-`extrapolated`, falling back to the planned target only for a line outside its load range.
+`extrapolated`. A load up to 10 % outside a line's fitted range is a bounded extrapolation
+(`comparison_basis: "line_extrapolated"`, widened band, comparable); beyond that the frozen
+`median_mps`/`median_low_mps`/`median_high_mps` band is used (`comparison_basis:
+"median_fallback"`) up to 25 %. Beyond both, or with no median band, the set is
+`load_outside_fitted_range` and not comparable. Rep-count extrapolation remains
+`rep_outside_fitted_range`. The plan's `notes.vbt.window_days` records the recency
+window (`DEC-VBT-14`); a target's `vbt_calibration.window_start` shows whether the recent
+window or the full-history fallback produced it. The `policy` block is frozen at issuance
+(`DEC-VBT-15`); `/api/settings` exposes the editable VBT keys and their defaults, and a
+profile change applies only to new prescriptions.
+
+`GET /api/vbt/status?date=YYYY-MM-DD` is the read-only Athlete → VBT feed: it returns the
+window days, recent/total set counts, the effective target per lift and rep count (scope, fit
+method, sample counts, window start, recent vs full-history fallback, median band, fitted load
+range, target RIR band), and the code-defined method internals (version, k, relative-spread
+floor, rep range, distinct-rep gate, fit RIR band, minimum fit R², default/per-exercise target
+RIR band, withheld lifts). It never writes. Save policy changes through
+`/api/settings/profile`; the VBT group is edited on Athlete → VBT, not in the generic Settings
+profile list. A write that changes a `vbt.*` key requires a `reason` and returns a validation
+error without one.
 
 The legacy `velocity_target` and `vbt_basis` fields remain. The structured object is frozen
 into `workout_session.plan_json` at workout start, so a later recalibration cannot rewrite the
@@ -482,8 +510,12 @@ The 95% bootstrap interval is deterministic from the residual vector and is desc
 prediction interval or a measurement-error bound. Cohort `within_calibration_band` uses
 comparable sets; `band_evidence` counts all target rows with a recorded band, including
 excluded rows. Band counts are descriptive threshold evidence, not success/failure labels.
-Actual RIR is shown even when it falls outside the target band; such sets remain excluded from
-comparable residual statistics.
+Actual RIR is shown even when it falls outside the target band. A flat median target excludes
+every out-of-band effort; a fitted line or pooled target compares RIR 4 through its RIR
+coefficient, while RIR 5+ and RIR below the band stay excluded from comparable residual
+statistics (`DEC-VBT-12`). Cohorts also split by comparison basis, so bounded load
+extrapolations and median fallbacks are not pooled with measured-range line residuals
+(`DEC-VBT-13`).
 
 ### iOS facade — Phase 1 reads and Phase 2 workflow
 

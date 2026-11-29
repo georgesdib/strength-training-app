@@ -22,7 +22,12 @@ import pandas as pd
 from strength_coach.domain import rir as rir_mod
 from strength_coach.utils import exercises, stats
 
-METHOD_VERSION = "2.1.0"
+METHOD_VERSION = "2.3.0"
+
+# The primary fit uses the last 12 weeks; a lift or rep count that falls below its gates in
+# that window falls back to the full history (DEC-VBT-14). Recent data tracks strength change;
+# the fallback keeps a sparse lift from silently losing its target.
+RECENCY_WINDOW_DAYS = 84
 
 # The fit accepts RIR 0-4 (DEC-RIR-06). The *target* band stays the per-lift 2-3 band; the
 # wider fit band exists because load and RIR move together and the regression carries RIR.
@@ -110,6 +115,9 @@ class CalibrationTarget:
     # False when no set actually sat in the target RIR band, so the flat median came from the
     # wider fit band and is not a same-effort target. Always True for a median drawn in-band.
     median_rir_matched: bool = True
+    # First date of the sets behind this target. It shows whether the recent window or the
+    # all-history fallback produced it (DEC-VBT-14); None for legacy rows.
+    window_start: str | None = None
 
     @property
     def is_available(self) -> bool:
@@ -132,6 +140,31 @@ class CalibrationResult:
             return None
         order = {"lift": 0, "family": 1, "lift_pooled": 2, "family_pooled": 3}
         return sorted(candidates, key=lambda t: order.get(t.scope, 9))[0]
+
+
+class RecentCalibration:
+    """A recent-window calibration with an all-history fallback per lookup.
+
+    The window is the primary source because it tracks current strength. When a lift or rep
+    count has no target in the window (too few sets, sessions or loads), the full history is
+    used instead of dropping the target. The target's window_start records which frame
+    produced it, so a fallback is visible rather than silent (DEC-VBT-14).
+    """
+
+    def __init__(
+        self, recent: CalibrationResult, full: CalibrationResult, window_days: int
+    ) -> None:
+        self.recent = recent
+        self.full = full
+        self.window_days = window_days
+        self.targets = [*recent.targets, *full.targets]
+        self.excluded = recent.excluded
+        self.params = recent.params
+
+    def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
+        return self.recent.lookup(exercise_id, rep_count) or self.full.lookup(
+            exercise_id, rep_count
+        )
 
 
 @lru_cache(maxsize=1)
@@ -169,6 +202,34 @@ def calibrate(sets: pd.DataFrame, *, params: CalibrationParams | None = None) ->
             _CALIBRATION_CACHE.pop(next(iter(_CALIBRATION_CACHE)))
         _CALIBRATION_CACHE[digest] = copy.deepcopy(result)
     return result
+
+
+def calibrate_recent(
+    sets: pd.DataFrame,
+    for_date: str,
+    *,
+    window_days: int = RECENCY_WINDOW_DAYS,
+    params: CalibrationParams | None = None,
+) -> CalibrationResult | RecentCalibration:
+    """Calibrate on the recent window, with the full history as a per-lookup fallback.
+
+    Recent sets track a changing strength level. A lift or rep count with no target in the
+    window falls back to all history instead of losing the target; the target's window_start
+    records which frame produced it (DEC-VBT-14). `params` carries the profile's calibration
+    gates (DEC-VBT-15).
+    """
+    if sets.empty:
+        return CalibrationResult(
+            targets=[], excluded={}, params=(params or default_params()).as_dict()
+        )
+    full = calibrate(sets, params=params)
+    if "date" not in sets:
+        return full
+    cutoff = pd.Timestamp(for_date) - pd.Timedelta(days=window_days)
+    recent = sets[sets["date"] >= cutoff]
+    if recent.empty or len(recent) == len(sets):
+        return full
+    return RecentCalibration(calibrate(recent, params=params), full, window_days)
 
 
 def _calibrate_uncached(
@@ -335,6 +396,7 @@ def _target_from_group(
         velocity_r2=r2,
         fit_quality=quality,
         median_rir_matched=matched,
+        window_start=str(pd.Timestamp(group["date"].min()).date()),
     )
 
 
@@ -495,6 +557,7 @@ def pooled_fit(
             "reference_load": float(np.median(loads)),
             "n_sets": int(loads.size),
             "n_sessions": int(frame["date"].nunique()),
+            "window_start": str(pd.Timestamp(frame["date"].min()).date()),
         },
         "fitted",
         None,
@@ -553,6 +616,7 @@ def _pooled_target(
         velocity_r2=r2,
         fit_quality=("ok" if r2 is not None and r2 >= MIN_FIT_R2 else "weak"),
         median_rir_matched=adjusted,
+        window_start=pooled.get("window_start"),
     )
 
 

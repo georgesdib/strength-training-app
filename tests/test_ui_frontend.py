@@ -2328,6 +2328,14 @@ if (details.indexOf("0.42 m/s") < 0 || details.indexOf("0.39–0.45") < 0) throw
 if (details.indexOf("RIR 2–3") < 0 || details.indexOf("squat") < 0) throw new Error("scope/rir");
 if (details.indexOf("18 sets / 3 sessions") < 0 || details.indexOf("1.0.0") < 0) throw new Error("sample/method");
 if (details.indexOf("vbt-test") < 0) throw new Error("calibration id");
+var vbtRows = [
+  {display: "Competition Squat", exercise_id: "competition_squat", rep_count: 5},
+  {display: "Competition Squat", exercise_id: "competition_squat", rep_count: 3},
+  {display: "Bench Press", exercise_id: "bench_press", rep_count: 5}
+];
+if (vbtFilterTargets(vbtRows, "squat", "").length !== 2) throw new Error("vbt lift filter");
+if (vbtFilterTargets(vbtRows, "", "5").length !== 2) throw new Error("vbt rep filter");
+if (vbtFilterTargets(vbtRows, "bench", "3").length !== 0) throw new Error("vbt combined filter");
 
 var ok = vbtApplicability(item, 0, 3, 2);
 if (ok.status !== "applicable") throw new Error("applicable target");
@@ -2347,6 +2355,15 @@ var effort = vbtApplicability(item, 0, 3, 1);
 if (effort.reason !== "actual_rir_outside_band") throw new Error("rir band");
 var missingEffort = vbtApplicability(item, 0, 3, "");
 if (missingEffort.reason !== "actual_rir_missing") throw new Error("rir missing");
+var lineEffortItem = {exercise_id: "ssb_squat", reps_low: 3, reps_high: 5, set_groups: [],
+  vbt: {target_mps: 0.42, low_mps: 0.39, high_mps: 0.45, rep_count: 3, rir_low: 2,
+        rir_high: 3, scope: "lift", fit_method: "line", velocity_rir_coef: 0.0092}};
+var interpolated = vbtApplicability(lineEffortItem, 0, 3, 4);
+if (interpolated.status !== "applicable") throw new Error("rir 4 interpolation");
+var extrapolated = vbtApplicability(lineEffortItem, 0, 3, 5);
+if (extrapolated.reason !== "actual_rir_outside_band") throw new Error("rir 5 extrapolation");
+var flatRir4 = vbtApplicability(item, 0, 3, 4);
+if (flatRir4.reason !== "actual_rir_outside_band") throw new Error("median rir 4");
 var noTarget = vbtApplicability({exercise_id: "ssb_squat", vbt: null}, 0, 3, 2);
 if (noTarget.reason !== "no_target") throw new Error("no target");
 var legacy = vbtApplicability({exercise_id: "ssb_squat", vbt: null, velocity_target: 0.4}, 0, 3, 2);
@@ -2374,6 +2391,18 @@ var invalid = vbtFeedbackHtml({
   reasons: ["rep_mismatch"]
 });
 if (invalid.indexOf("not comparable") < 0 || invalid.indexOf("rep count") < 0) throw new Error("invalid feedback");
+var extrapolatedFeedback = vbtFeedbackHtml({
+  target_mps: 0.42, actual_velocity_mps: 0.44, delta_mps: 0.02,
+  delta_pct: 4.76, within_calibration_band: true, comparable: true,
+  extrapolated: true, comparison_basis: "line_extrapolated", reasons: ["load_extrapolated"]
+});
+if (extrapolatedFeedback.indexOf("load extrapolated") < 0) throw new Error("extrapolated label");
+var medianFeedback = vbtFeedbackHtml({
+  target_mps: 0.42, actual_velocity_mps: 0.42, delta_mps: 0.0,
+  delta_pct: 0.0, within_calibration_band: true, comparable: true,
+  extrapolated: false, comparison_basis: "median_fallback", reasons: ["median_fallback"]
+});
+if (medianFeedback.indexOf("median fallback") < 0) throw new Error("median label");
 
 var note = vbtPrescriptionNote({status: "available", targets: 2, withheld: ["trap_bar_deadlift"]});
 if (note.indexOf("2 target") < 0 || note.indexOf("trap_bar_deadlift") < 0) throw new Error("available note");

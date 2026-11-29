@@ -116,7 +116,97 @@ def test_a_load_outside_the_fitted_range_is_reported_but_not_comparable():
     assert result["comparison_basis"] == "line_extrapolated"
     assert result["extrapolated"] is True
     assert "load_outside_fitted_range" in result["reasons"]
+    assert result["within_calibration_band"] is None
     assert result["comparable"] is False
+
+
+def median_vbt(**overrides):
+    value = dict(
+        line_vbt(),
+        median_mps=0.42,
+        median_low_mps=0.39,
+        median_high_mps=0.45,
+    )
+    value.update(overrides)
+    return value
+
+
+def test_a_load_just_outside_the_range_is_a_bounded_extrapolation():
+    result = vbt_analysis.compare_set(
+        [item(vbt=line_vbt())], row(load_kg=130, velocity=0.47)
+    )
+
+    assert result["comparable"] is True
+    assert result["reasons"] == ["load_extrapolated"]
+    assert result["comparison_basis"] == "line_extrapolated"
+    assert result["extrapolated"] is True
+    assert result["expected_mps"] == pytest.approx(0.465)
+    assert result["within_calibration_band"] is True
+
+
+def test_a_target_policy_widens_the_extrapolation_zone():
+    default = vbt_analysis.compare_set(
+        [item(vbt=line_vbt())], row(load_kg=140, velocity=0.45)
+    )
+    widened = vbt_analysis.compare_set(
+        [item(vbt=dict(
+            line_vbt(),
+            policy={
+                "load_extrapolation_fraction": 0.20,
+                "load_median_fallback_fraction": 0.40,
+                "max_extrapolated_band_mps": 0.15,
+                "interpolated_rir_high": 4,
+            },
+        ))],
+        row(load_kg=140, velocity=0.45),
+    )
+
+    assert default["comparable"] is False
+    assert widened["comparable"] is True
+    assert widened["comparison_basis"] == "line_extrapolated"
+    assert "load_extrapolated" in widened["reasons"]
+
+
+def test_a_target_policy_can_lower_the_interpolated_rir_ceiling():
+    result = vbt_analysis.compare_set(
+        [item(vbt=dict(line_vbt(), policy={"interpolated_rir_high": 3}))],
+        row(rir=4, velocity=0.61),
+    )
+
+    assert result["comparable"] is False
+    assert "actual_rir_outside_band" in result["reasons"]
+
+
+def test_beyond_the_extrapolation_zone_uses_the_reason_median_band():
+    result = vbt_analysis.compare_set(
+        [item(vbt=median_vbt())], row(load_kg=150, velocity=0.42)
+    )
+
+    assert result["comparable"] is True
+    assert result["reasons"] == ["median_fallback"]
+    assert result["comparison_basis"] == "median_fallback"
+    assert result["expected_mps"] == pytest.approx(0.42)
+    assert result["low_mps"] == pytest.approx(0.39)
+    assert result["high_mps"] == pytest.approx(0.45)
+    assert result["extrapolated"] is False
+
+
+def test_beyond_the_median_fallback_zone_stays_excluded():
+    result = vbt_analysis.compare_set(
+        [item(vbt=median_vbt())], row(load_kg=160, velocity=0.42)
+    )
+
+    assert result["comparable"] is False
+    assert "load_outside_fitted_range" in result["reasons"]
+
+
+def test_a_far_load_without_a_median_band_stays_excluded():
+    result = vbt_analysis.compare_set(
+        [item(vbt=line_vbt())], row(load_kg=150, velocity=0.42)
+    )
+
+    assert result["comparable"] is False
+    assert "load_outside_fitted_range" in result["reasons"]
 
 
 def test_a_median_target_keeps_the_planned_comparison():
@@ -179,6 +269,21 @@ def test_a_rep_count_without_its_own_target_stays_a_mismatch():
     assert result["reasons"] == ["rep_mismatch"]
 
 
+def test_a_rep_gate_failure_does_not_also_judge_the_effort_band():
+    # The frozen target is at three reps, so a five-rep set has no target of its own: its RIR
+    # cannot be "outside the target's band" of a target that does not apply. The rep gate is
+    # the only exclusion reason, and the raw RIR is still reported.
+    mismatch = vbt_analysis.compare_set([item()], row(reps=5, rir=1))
+    outside = vbt_analysis.compare_set([item()], row(reps=6, rir=1))
+
+    assert mismatch["reasons"] == ["rep_mismatch"]
+    assert mismatch["actual_rir"] == 1
+    assert mismatch["target_rir_low"] == 2
+    assert mismatch["within_calibration_band"] is None
+    assert outside["reasons"] == ["rep_outside_prescription"]
+    assert outside["within_calibration_band"] is None
+
+
 def test_a_pooled_target_is_evaluated_at_another_fitted_rep_count():
     vbt = dict(
         item()["vbt"],
@@ -228,6 +333,25 @@ def test_effort_outside_or_missing_is_context_not_a_valid_comparison():
     assert "actual_rir_outside_band" in outside["reasons"]
     assert missing["comparable"] is False
     assert "actual_rir_missing" in missing["reasons"]
+
+
+def test_rir_four_is_interpolated_only_for_a_fitted_target():
+    fitted = vbt_analysis.compare_set([item(vbt=line_vbt())], row(rir=4, velocity=0.61))
+    flat = vbt_analysis.compare_set([item()], row(rir=4))
+    extrapolated = vbt_analysis.compare_set([item(vbt=line_vbt())], row(rir=5))
+    harder = vbt_analysis.compare_set([item(vbt=line_vbt())], row(rir=1))
+
+    assert fitted["comparable"] is True
+    assert fitted["reasons"] == []
+    assert fitted["expected_mps"] == pytest.approx(0.60, abs=1e-3)
+    assert flat["comparable"] is False
+    assert "actual_rir_outside_band" in flat["reasons"]
+    assert flat["within_calibration_band"] is None
+    assert extrapolated["comparable"] is False
+    assert "actual_rir_outside_band" in extrapolated["reasons"]
+    assert extrapolated["within_calibration_band"] is None
+    assert harder["comparable"] is False
+    assert "actual_rir_outside_band" in harder["reasons"]
 
 
 def test_unknown_load_basis_and_warmups_are_excluded():

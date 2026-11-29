@@ -194,20 +194,21 @@ def test_page_ships_the_palette():
     assert "/static/search.js" in text
 
 def test_athlete_is_split_into_wired_subsections():
-    """The Athlete page is six real views, each with its own container and section links.
+    """The Athlete page is seven real views, each with its own container and section links.
 
     A sub-page that exists in the nav but has nowhere to render is the failure this guards:
     the panels are injected by JS, so a missing container would silently drop a form.
     """
     text = INDEX_HTML.read_text(encoding="utf-8")
-    views = re.findall(r'<section id="view-(state[a-z-]*)"', text)
-    assert views == [
-        "state", "state-symptoms", "state-limits",
-        "state-profile", "state-metrics", "state-events",
-    ]
     nav = re.search(r"<summary>Athlete</summary>(.*?)</details>", text, re.S)
     assert nav is not None
-    assert re.findall(r'data-view="([a-z-]+)"', nav.group(1)) == views
+    views = re.findall(r'data-view="([a-z-]+)"', nav.group(1))
+    assert views == [
+        "state", "state-symptoms", "state-limits",
+        "state-profile", "state-metrics", "state-vbt", "state-events",
+    ]
+    for view in views:
+        assert f'<section id="view-{view}"' in text, view
 
     containers = {
         "state-symptoms": "state-forms-symptoms",

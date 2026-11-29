@@ -23,6 +23,7 @@ from strength_coach.features.deload import DeloadConfig
 from strength_coach.features.e1rm_calibration import E1RMCalibrationConfig
 from strength_coach.features.e1rm_decay import DecayConfig
 from strength_coach.features.readiness import ReadinessConfig
+from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import undulation as undulation_mod
@@ -33,6 +34,7 @@ from strength_coach.utils import paths
 # Derived from the canonical landmark table so a new managed group (for example
 # hip_extension) appears in the Settings/API without a second hard-coded list.
 LANDMARK_GROUPS = tuple((VolumeConfig.load().landmarks or {}).keys())
+VBT_DEFAULTS = VbtSettings()
 CLASSES = ("prescription_policy", "guarded_safety", "display")
 
 
@@ -225,6 +227,50 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.calibration.seed", "e1RM", "Calibration seed", "int", 20261020,
            "e1rm-calibration.v1.yaml", "prescription_policy", "Deterministic seed.",
            minimum=0, maximum=2147483647),
+        _d("vbt.window_days", "VBT", "Recency window days", "int", VBT_DEFAULTS.window_days,
+           "settings profile (registry defaults)", "prescription_policy",
+           "Calibration window; a sparse lift falls back to full history.",
+           minimum=7, maximum=365),
+        _d("vbt.min_sets_lift", "VBT", "Minimum lift sets", "int", VBT_DEFAULTS.min_sets_lift,
+           "settings profile (registry defaults)", "prescription_policy",
+           "Clean sets required for a lift-level target.", minimum=1, maximum=100),
+        _d("vbt.min_sessions_lift", "VBT", "Minimum lift sessions", "int",
+           VBT_DEFAULTS.min_sessions_lift, "settings profile (registry defaults)",
+           "prescription_policy", "Sessions required for a lift-level target.",
+           minimum=1, maximum=50),
+        _d("vbt.min_sets_family", "VBT", "Minimum family sets", "int",
+           VBT_DEFAULTS.min_sets_family, "settings profile (registry defaults)",
+           "prescription_policy", "Sets required for a family-level target.",
+           minimum=1, maximum=200),
+        _d("vbt.min_distinct_loads", "VBT", "Minimum distinct loads", "int",
+           VBT_DEFAULTS.min_distinct_loads, "settings profile (registry defaults)",
+           "prescription_policy", "Distinct loads required for a fitted line.",
+           minimum=1, maximum=20),
+        _d("vbt.min_load_span", "VBT", "Minimum load span", "float",
+           VBT_DEFAULTS.min_load_span, "settings profile (registry defaults)",
+           "prescription_policy", "Fraction of the heaviest load the line must span.",
+           minimum=0.0, maximum=1.0),
+        _d("vbt.min_load_fraction", "VBT", "Minimum load fraction", "float",
+           VBT_DEFAULTS.min_load_fraction, "settings profile (registry defaults)",
+           "prescription_policy", "Set must be at least this fraction of the estimated max.",
+           minimum=0.0, maximum=1.0),
+        _d("vbt.load_extrapolation_fraction", "VBT", "Load extrapolation zone", "float",
+           VBT_DEFAULTS.load_extrapolation_fraction, "settings profile (registry defaults)",
+           "display", "Fraction beyond the fitted load range that stays comparable.",
+           minimum=0.0, maximum=0.5),
+        _d("vbt.load_median_fallback_fraction", "VBT", "Median fallback zone", "float",
+           VBT_DEFAULTS.load_median_fallback_fraction,
+           "settings profile (registry defaults)", "display",
+           "Fraction beyond the fitted range that uses the rep-count median band.",
+           minimum=0.0, maximum=1.0),
+        _d("vbt.max_extrapolated_band_mps", "VBT", "Extrapolation band cap", "float",
+           VBT_DEFAULTS.max_extrapolated_band_mps, "settings profile (registry defaults)",
+           "display", "Maximum widened half-band for a load extrapolation.",
+           minimum=0.01, maximum=1.0),
+        _d("vbt.interpolated_rir_high", "VBT", "Interpolated RIR ceiling", "int",
+           VBT_DEFAULTS.interpolated_rir_high, "settings profile (registry defaults)",
+           "display", "Highest RIR a fitted target may interpolate.",
+           minimum=0, maximum=6),
         _d("continuity.enabled", "Continuity", "Continuity calibration", "bool", True,
            "continuity-calibration.v1.yaml", "prescription_policy",
            "Master switch for calibrated return factors."),
@@ -545,6 +591,21 @@ def _snapshot_values() -> dict[str, Any]:
         "e1rm.calibration.max_correction": float(calibration.max_correction),
         "e1rm.calibration.bootstrap_samples": int(calibration.bootstrap_samples),
         "e1rm.calibration.seed": int(calibration.seed),
+        "vbt.window_days": int(VBT_DEFAULTS.window_days),
+        "vbt.min_sets_lift": int(VBT_DEFAULTS.min_sets_lift),
+        "vbt.min_sessions_lift": int(VBT_DEFAULTS.min_sessions_lift),
+        "vbt.min_sets_family": int(VBT_DEFAULTS.min_sets_family),
+        "vbt.min_distinct_loads": int(VBT_DEFAULTS.min_distinct_loads),
+        "vbt.min_load_span": float(VBT_DEFAULTS.min_load_span),
+        "vbt.min_load_fraction": float(VBT_DEFAULTS.min_load_fraction),
+        "vbt.load_extrapolation_fraction": float(
+            VBT_DEFAULTS.load_extrapolation_fraction
+        ),
+        "vbt.load_median_fallback_fraction": float(
+            VBT_DEFAULTS.load_median_fallback_fraction
+        ),
+        "vbt.max_extrapolated_band_mps": float(VBT_DEFAULTS.max_extrapolated_band_mps),
+        "vbt.interpolated_rir_high": int(VBT_DEFAULTS.interpolated_rir_high),
         "continuity.enabled": bool(continuity.enabled),
         "continuity.apply": bool(continuity.apply),
         "continuity.min_returns_per_band": int(continuity.min_returns_per_band),

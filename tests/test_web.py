@@ -59,6 +59,46 @@ def server(tmp_path):
         thread.join(timeout=5)
 
 
+
+VBT_ROWS = [
+    {
+        "Date": day,
+        "Exercise": "Safety Squat Bar",
+        "Weight_Used": str(load),
+        "RIR": "2",
+        "Reps_Done": "3",
+        "Avg_velocity": f"{0.90 - 0.003 * load + 0.002 * index:.6f}",
+    }
+    for day in ("2024-01-01", "2024-01-08", "2024-01-15")
+    for load in (80, 100, 120)
+    for index in range(4)
+]
+
+
+@pytest.fixture
+def vbt_server(tmp_path):
+    path = tmp_path / "vbt.db"
+    store = db.Store(path)
+    training = make_training(VBT_ROWS)
+    readiness = make_readiness([{"Date": "2024-01-01"}])
+    importer.import_export(
+        store.connection, training, readiness,
+        training_sha256=importer.sha256_frame(training),
+        readiness_sha256=importer.sha256_frame(readiness),
+    )
+    store.close()
+
+    httpd = create_server(path, "127.0.0.1", 0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
 def get(base: str, path: str) -> tuple[int, str]:
     with urllib.request.urlopen(base + path) as response:
         return response.status, response.read().decode()
@@ -1490,6 +1530,63 @@ def test_settings_profile_endpoint(server):
     })
     assert saved["profile_id"] is not None
     assert saved["resolved"]["undulation.cycle_weeks"] == 3
+
+
+def test_vbt_status_endpoint_and_policy_round_trip(server):
+    status, body = get(server, "/api/vbt/status?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert data["window_days"] == 84
+    assert data["policy"]["interpolated_rir_high"] == 4
+    assert data["method"]["version"] == "2.3.0"
+    assert isinstance(data["targets"], list)
+
+    saved = post(server, "/api/settings/profile", {
+        "set": {"vbt.window_days": 56, "vbt.load_extrapolation_fraction": 0.20},
+        "effective_from": "2024-01-01",
+        "reason": "test policy",
+    })
+    assert saved["resolved"]["vbt.window_days"] == 56
+    assert saved["resolved"]["vbt.load_extrapolation_fraction"] == pytest.approx(0.20)
+
+    status, body = get(server, "/api/vbt/status?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert data["window_days"] == 56
+    assert data["policy"]["load_extrapolation_fraction"] == pytest.approx(0.20)
+
+
+
+def test_vbt_status_reports_a_seeded_calibration(vbt_server):
+    status, body = get(vbt_server, "/api/vbt/status?date=2024-01-15")
+    assert status == 200
+    data = json.loads(body)
+    assert data["targets"]
+    target = next(
+        row for row in data["targets"]
+        if row["exercise_id"] == "ssb_squat" and row["rep_count"] == 3
+    )
+    assert target["n_sets"] >= 12
+    assert target["n_sessions"] >= 3
+    assert target["window_start"] == "2024-01-01"
+    assert target["fallback"] is False
+    assert target["median_mps"] is not None
+    assert target["fit_method"] in ("line", "median", "pooled")
+    assert data["recent_sets"] >= 12
+
+
+def test_athlete_vbt_page_and_settings_group_are_wired(server):
+    _, page = get(server, "/")
+    for marker in (
+        'id="view-state-vbt"', 'id="vbt-status"', 'id="vbt-policy"', 'id="vbt-method"',
+        'id="vbt-filter-lift"', 'id="vbt-filter-rep"', 'id="vbt-policy-diff"',
+    ):
+        assert marker in page, marker
+    _, js = get(server, "/static/settings.js")
+    assert "loadVbtPanel" in js
+    assert "updateVbtPolicyDiff" in js
+    assert 'setting.group === "VBT"' in js
+    assert 'data-vbt-key' in js
 
 
 def test_resolver_policy_and_preview_endpoints(server):

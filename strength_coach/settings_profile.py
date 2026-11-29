@@ -18,6 +18,7 @@ from strength_coach.features import fatigue_fitness as fatigue_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import test_cadence as cadence_feature
+from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import undulation as undulation_feature
 from strength_coach.prescribe import warmup as warmup_feature
@@ -158,6 +159,8 @@ def _validate_overrides(
     if "budget" in clean:
         from strength_coach.prescribe.volume_budget import BudgetConfig
         BudgetConfig.load(profile_budget=clean["budget"])
+    if any(str(key).startswith("vbt.") for key in clean):
+        _vbt_settings(resolved_registry(clean))
     return clean
 
 
@@ -199,6 +202,17 @@ def save(
     if retired:
         raise ValueError(f"{retired[0]} is retired and cannot be set")
     current = latest(conn, day)
+    vbt_change = (
+        any(str(key).startswith("vbt.") for key in requested)
+        or any(str(key).startswith("vbt.") for key in (unset or []))
+        or (
+            reset
+            and current is not None
+            and any(str(key).startswith("vbt.") for key in current["overrides"])
+        )
+    )
+    if vbt_change and not (reason or "").strip():
+        raise ValueError("VBT policy changes require a reason")
     inherited = {} if reset or current is None else dict(current["overrides"])
     merged = _without_retired(inherited)
     for key in unset or []:
@@ -289,6 +303,22 @@ def snapshot_prescription(conn, prescription_id: str, on_date: str) -> None:
     )
 
 
+def _vbt_settings(values: Mapping[str, Any]) -> vbt_settings_feature.VbtSettings:
+    return vbt_settings_feature.VbtSettings(
+        window_days=int(values["vbt.window_days"]),
+        min_sets_lift=int(values["vbt.min_sets_lift"]),
+        min_sessions_lift=int(values["vbt.min_sessions_lift"]),
+        min_sets_family=int(values["vbt.min_sets_family"]),
+        min_distinct_loads=int(values["vbt.min_distinct_loads"]),
+        min_load_span=float(values["vbt.min_load_span"]),
+        min_load_fraction=float(values["vbt.min_load_fraction"]),
+        load_extrapolation_fraction=float(values["vbt.load_extrapolation_fraction"]),
+        load_median_fallback_fraction=float(values["vbt.load_median_fallback_fraction"]),
+        max_extrapolated_band_mps=float(values["vbt.max_extrapolated_band_mps"]),
+        interpolated_rir_high=int(values["vbt.interpolated_rir_high"]),
+    )
+
+
 @dataclass(frozen=True)
 class FeatureSettings:
     profile_id: int | None
@@ -300,6 +330,7 @@ class FeatureSettings:
     volume: volume_feature.VolumeConfig
     readiness: readiness_feature.ReadinessConfig
     thresholds: Thresholds
+    vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
     calibration: calibration_feature.E1RMCalibrationConfig
     continuity: continuity_feature.CalibrationConfig
@@ -390,6 +421,8 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
             values["e1rm.plausibility.max_above_reference"]
         ),
     )
+
+    vbt = _vbt_settings(values)
 
     decay = decay_feature.DecayConfig.load()
     decay = replace(
@@ -495,6 +528,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         volume=volume,
         readiness=readiness,
         thresholds=thresholds,
+        vbt=vbt,
         decay=decay,
         calibration=calibration,
         continuity=continuity,

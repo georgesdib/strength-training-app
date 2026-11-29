@@ -1131,3 +1131,11 @@ documents:
   status: development
   audience: maintainer
   nav: false
+- id: vbt-plan-repair
+  path: docs/VBT-PLAN-REPAIR.md
+  title: VBT PLAN REPAIR
+  description: audited one-off backfill of missing per-rep targets in a frozen plan, and what it cannot fix
+  category: development
+  status: development
+  audience: maintainer
+  nav: false

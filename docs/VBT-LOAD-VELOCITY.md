@@ -48,6 +48,34 @@ target RIR: `value ± 2 · residual MAD` (a relative floor when the MAD is missi
 outside the fitted load range is refused and the median band is used instead; the provenance
 says `median`.
 
+### Interpolation, extrapolation and the fitted load range
+
+A line is evidence only inside the loads it was fitted on. If the fitted range is 80–120 kg,
+a set at 100 kg is an **interpolation**. A set just outside that range is a **bounded
+extrapolation** (DEC-VBT-13): up to 10 % of the boundary load the line is still evaluated and
+the band widens with distance — half-width = 2 x MAD x (1 + 2 x overshoot / span), capped at
+0.15 m/s. The set is comparable, labelled load_extrapolated with comparison_basis
+line_extrapolated, and kept in its own evidence cohort because it is not a measured-range
+residual.
+
+Beyond 10 % (up to 25 %) the line is not used. If the target froze the rep-count median band,
+the set is compared with that flat band, labelled median_fallback and comparable when inside
+it; this is load-agnostic, not a load adjustment. Beyond 25 %, or when no median band was
+frozen, the set is load_outside_fitted_range and not comparable.
+
+At plan time a line is still issued only at a load inside its fitted range; outside it, the
+median band is issued instead. The fit's load range is frozen with the target and a later set
+outside it never widens it. Rep-count extrapolation is unchanged: a rep count outside the
+pooled model's fitted range stays rep_outside_fitted_range and non-comparable.
+
+### Recency window
+
+The line is fitted on the last 84 days as the primary frame (`DEC-VBT-14`). Recent sets track
+a changing strength level; a lift or rep count with no target in the window falls back to the
+full history instead of losing the target. The target's `vbt_calibration.window_start` records
+the first date of the sets behind it, and the plan note records `window_days`. Calibration
+method 2.2.0.
+
 ## 3. The pooled rep-count fallback
 
 When no line (and no family line) exists at the prescribed rep count, one model per lift is
@@ -113,8 +141,10 @@ residual = actual_velocity − expected
 
 The band is `expected ± 2 · residual MAD`. The planned target remains visible alongside it.
 A substitution, a load outside the fitted range or a rep count outside the pooled range is
-reported but not comparable. Legacy plans without coefficients keep the old flat-target
-comparison.
+reported but not comparable. The target RIR band is 2–3, but a fitted model may compare RIR 4
+as an interpolation inside its RIR 0–4 fit range; RIR 5+ and RIR below the band stay
+non-comparable, and a flat median target (no RIR term) stays limited to its band
+(`DEC-VBT-12`). Legacy plans without coefficients keep the old flat-target comparison.
 
 ## 6. Display-only implied 1RM
 

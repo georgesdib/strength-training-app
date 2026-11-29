@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import pytest
 from conftest import make_readiness, make_training
 
-from strength_coach import workout
+from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
 from strength_coach.prescribe import build_prescription
 from strength_coach.store import db, importer
@@ -125,12 +125,37 @@ def test_a_five_rep_set_is_compared_with_the_five_rep_target():
     ]
     result = vbt_analysis.completed({"workout_id": "w1", "plan": plan}, rows)
 
+    assert item["vbt"]["median_mps"] is not None
+    assert item["vbt"]["policy"]["load_extrapolation_fraction"] == pytest.approx(0.10)
     assert item["vbt"]["per_rep"][0]["rep_count"] == 5
+    assert item["vbt"]["per_rep"][0]["median_mps"] is not None
+    assert item["vbt"]["per_rep"][0]["policy"] == item["vbt"]["policy"]
     assert result["quality"]["comparable_sets"] == 2
     five = next(row for row in result["sets"] if row["reps"] == 5)
     assert five["comparable"] is True
     assert five["target_rep_count"] == 5
     assert five["target_mps"] == pytest.approx(0.375, abs=0.02)
+
+
+def test_a_profile_vbt_policy_is_frozen_into_the_plan():
+    with store_with(rows_with_velocity()) as store:
+        settings_profile.save(
+            store.connection,
+            set_values={
+                "vbt.window_days": 56,
+                "vbt.load_extrapolation_fraction": 0.20,
+            },
+            effective_from="2024-01-22",
+            reason="test policy",
+        )
+        prescription = build_prescription(
+            store.connection, for_date="2024-01-22", session_type="squat",
+        )
+    plan = prescription_dict(prescription)
+    item = next(value for value in plan["items"] if value.get("vbt"))
+    assert plan["notes"]["vbt"]["window_days"] == 56
+    assert item["vbt"]["policy"]["load_extrapolation_fraction"] == pytest.approx(0.20)
+    assert item["vbt"]["policy"]["interpolated_rir_high"] == 4
 
 
 def test_the_same_target_is_not_persisted_twice():

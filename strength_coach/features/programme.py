@@ -91,7 +91,16 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
                      for name in templates.SESSION_TYPES}
     # No history means no calibration to reuse; `calibrate` expects enriched columns that an
     # empty frame does not have, and the engine already reports VBT as unavailable.
-    vbt = vbt_calibration.calibrate(history.sets) if not history.sets.empty else None
+    first_settings = settings_profile.feature_settings(conn, dates[0].isoformat())
+    vbt = (
+        vbt_calibration.calibrate_recent(
+            history.sets,
+            dates[0].isoformat(),
+            window_days=first_settings.vbt.window_days,
+            params=first_settings.vbt.calibration_params(),
+        )
+        if not history.sets.empty else None
+    )
     out: list[ProgrammeEntry] = []
     current_type = start_type
     projected_items: dict[str, list[dict]] = {}

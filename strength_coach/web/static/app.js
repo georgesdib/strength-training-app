@@ -69,6 +69,9 @@ const VIEW_LOADERS = {
   "state-events": () => {
     loadState();
   },
+  "state-vbt": () => {
+    loadVbtPanel();
+  },
   settings: () => loadSettings(),
   "settings-ios": () => loadSettings(),
   "settings-training": () => loadSettings(),
