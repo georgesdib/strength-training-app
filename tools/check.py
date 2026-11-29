@@ -85,7 +85,12 @@ def _changed_paths() -> list[str]:
 
 
 def _exists(relative: str) -> bool:
-    return (ROOT / relative).is_file()
+    path = ROOT / relative
+    if not path.is_file():
+        return False
+    # macOS is case-insensitive, so `tests/test_OUTCOMES.py` resolves to `test_outcomes.py`;
+    # pytest then collects nothing for the wrong spelling. Match the directory entry exactly.
+    return path.name in {child.name for child in path.parent.iterdir()}
 
 
 def tests_for(paths: list[str]) -> list[str]:
