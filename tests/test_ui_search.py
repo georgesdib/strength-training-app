@@ -237,15 +237,16 @@ def test_athlete_is_split_into_wired_subsections():
 
 def test_settings_is_split_into_wired_subsections():
     text = INDEX_HTML.read_text(encoding="utf-8")
-    views = re.findall(r'<section id="view-(settings[a-z-]*)"', text)
+    nav = re.search(r"<summary>Settings</summary>(.*?)</details>", text, re.S)
+    assert nav is not None
+    views = re.findall(r'data-view="([a-z-]+)"', nav.group(1))
     assert views == [
         "settings", "settings-ios", "settings-training",
         "settings-resolver", "settings-reports", "settings-profile",
+        "readiness", "settings-panels",
     ]
-    nav = re.search(r"<summary>Settings</summary>(.*?)</details>", text, re.S)
-    assert nav is not None
-    assert re.findall(r'data-view="([a-z-]+)"', nav.group(1)) == views
     for view in views:
+        assert f'<section id="view-{view}"' in text, view
         section = text.split(f'<section id="view-{view}"', 1)[1].split("</section>", 1)[0]
         assert 'class="subnav"' in section, view
     # Re-homed, never lost: every panel heading appears exactly once across the six pages.

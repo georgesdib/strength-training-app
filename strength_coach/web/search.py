@@ -416,6 +416,152 @@ ACTION_TARGETS = (
             "context only, not a strength-preservation claim"
         ),
     },
+    {
+        "title": "Add constraint",
+        "subtitle": "Athlete · Constraints & suitability",
+        "view": "state-limits",
+        "target": "state-forms-limits",
+        "body": (
+            "record a constraint; a replacement or retirement appends a new row and never edits "
+            "the old one"
+        ),
+    },
+    {
+        "title": "Rate suitability",
+        "subtitle": "Athlete · Constraints & suitability",
+        "view": "state-limits",
+        "target": "state-forms-limits",
+        "body": (
+            "record can-do, will-do and feels-bad so the resolver can prefer or avoid an exercise"
+        ),
+    },
+    {
+        "title": "All e1RM overrides",
+        "subtitle": "Athlete · e1RM & tests",
+        "view": "state-metrics",
+        "target": "state-forms-metrics",
+        "body": "append-only override ledger with status, effective dates and dated withdrawals",
+    },
+    {
+        "title": "Strength test",
+        "subtitle": "Athlete · e1RM & tests",
+        "view": "state-metrics",
+        "target": "state-forms-metrics",
+        "body": "record a measured e1RM; exposure is automatic and it is not volume",
+    },
+    {
+        "title": "Configured relative strength",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-ratios",
+        "body": "current ratio for each configured pair with its dates and observation count",
+    },
+    {
+        "title": "Manage configured pairs",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-ratios",
+        "body": (
+            "edit or hide configured relative-strength pairs as local overrides; the canonical "
+            "YAML is never edited"
+        ),
+    },
+    {
+        "title": "Dose by session",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-dose",
+        "body": "working sets, hard sets and tonnage for each session in the selected range",
+    },
+    {
+        "title": "Hard sets vs subsequent e1RM",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "monitoring-analysis-result",
+        "body": (
+            "descriptive lagged association between session dose and the next session best; "
+            "not causal"
+        ),
+    },
+    {
+        "title": "External dose",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended-summary",
+        "body": "per-exercise sets, reps, tonnage and effort counts from the completed session",
+    },
+    {
+        "title": "Historical comparison",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended-summary",
+        "body": "median of prior comparable sessions for working sets, hard sets and tonnage",
+    },
+    {
+        "title": "Record an e1RM",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended",
+        "body": "optional post-workout strength test; it registers a high-intensity exposure",
+    },
+    {
+        "title": "Form context",
+        "subtitle": "Review",
+        "view": "review",
+        "target": "review-result",
+        "body": (
+            "this session's form rating beside each lift's prior average and latest rating"
+        ),
+    },
+    {
+        "title": "Prior hard sets → next eligible e1RM",
+        "subtitle": "Progress",
+        "view": "progress",
+        "target": "progress-load-association",
+        "body": "read-only lagged association for one lift; no model or prediction",
+    },
+    {
+        "title": "Prior session load → next eligible e1RM",
+        "subtitle": "Progress",
+        "view": "progress",
+        "target": "progress-load-association",
+        "body": "read-only lagged association for one lift; no model or prediction",
+    },
+    {
+        "title": "Latest",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "latest value, change and entry count per measurement metric",
+    },
+    {
+        "title": "Recorded trends",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "one method-separated chart per metric with a selectable window",
+    },
+    {
+        "title": "Recent entries",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "newest recorded measurement entries, filterable by metric",
+    },
+    {
+        "title": "Time in zone",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-summary",
+        "body": "optional elapsed time in zone for the selected workouts; training-volume context",
+    },
+    {
+        "title": "What the assessment says",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-summary",
+        "body": "the deterministic longevity classification and its coverage limits",
+    },
 )
 
 
