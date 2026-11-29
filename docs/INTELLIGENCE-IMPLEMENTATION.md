@@ -599,13 +599,15 @@ Re-measured on a fresh copy of the production database (378 sessions, 8,003 sets
 
 The three main targets fell below 500 ms p95. `get_session_details` remains very_slow (5.7 s p95,
 within the accepted 7 s budget but not fast); its dominant remaining cost is `workout.summary`'s
-load-base/rule work. This is a documented follow-up, not a blocker for the full catalogue.
+load-base/rule work. That follow-up (T-3a) was later closed as not needed; it was never a
+blocker for the full catalogue.
 
 **Status (2026-11-14): T-3 first pass closed.** The three targeted optimisations are implemented,
-remeasured over real MCP HTTP and reflected in the latency metadata. Follow-up **T-3a** (optional,
-not started): reduce session details below the slow band by profiling the remaining
-`workout.summary` load-base path; it is not required for the accepted full-catalogue rollout and
-must not be described as complete until remeasured.
+remeasured over real MCP HTTP and reflected in the latency metadata. Follow-up **T-3a** (reduce
+session details below the slow band by profiling the remaining `workout.summary` load-base path)
+was **closed as not needed on 2026-11-29**; the 5,684 ms p95 stands and is accepted inside the
+7 s budget, and no remeasurement is planned (see [`ROADMAP-RETIRED.md`](../ROADMAP-RETIRED.md)
+§4.34a).
 
 ## 19. Structured audit record (remediation)
 

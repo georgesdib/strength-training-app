@@ -23,6 +23,8 @@ Section numbers are preserved so older references still resolve.
   (`DEC-LLM-09`); PCC (INT-4c) withdrawn 2026-11-24; web search/RAG and the vector store
   (INT-12) withdrawn 2026-11-24. Any revival needs a new decision. See §4.24 and the retired
   iterations below.
+- **MCP session-details latency follow-up (T-3a)** — closed 2026-11-29 as not needed;
+  `get_session_details` remains `very_slow` inside the accepted 7 s budget. See §4.34a.
 - **Parent-variant repeated-pair e1RM profile** — closed 2026-11-25. The descriptive display
   remains; the repeated-pair profile with an uncertainty band is not pursued. See §4.20.2.
 - **Main-lift upward-revision ratchet** — closed 2026-11-24. It was rejected as a controller in
@@ -475,6 +477,16 @@ changes require explicit approval.
 **Exit gates:** Iteration 1 as above; Iteration 2 phase 6 owner disposition; phase 7 measured
 benefit and no regression. No phase claims that prose quality or acceptance rate proves better
 coaching.
+
+### 4.34a MCP session-details latency follow-up (T-3a)  (closed 2026-11-29 — not needed)
+
+**Status: closed 2026-11-29 by owner decision; no work was done.** T-3a was the optional
+follow-up to the 2026-11-14 T-3 first pass: profile the remaining `workout.summary` load-base
+path and try to bring `get_session_details` below the slow band. After the first pass it measured
+5,684 ms HTTP p95 and remained the only `very_slow` tool, inside the accepted T-1 budget
+(slow/very_slow ≤ 7 s p95, 20 s tool timeout). The remaining cost is accepted as-is: no latency,
+metric, evidence or API change was made or is planned. Reopening it needs a new owner decision,
+not a revived plan.
 
 ### Closed items from §4.19 (moved 2026-11-25)
 
