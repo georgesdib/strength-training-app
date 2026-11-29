@@ -95,7 +95,7 @@ clickable authority.
 | Periodic reviews | Prompt list from `config/reviews.v1.yaml`; no automatic change. Includes the 8-week **Fatigue-signal review** (rate unrated exercises, read the exposure ratio, open the shadow review, record a decision) | [FATIGUE-SIGNALS.md](FATIGUE-SIGNALS.md), [ROADMAP.md](../ROADMAP.md) |
 | Session details | Read-only stored sets, RIR, VBT, reps, notes | [DATA-MODEL.md](DATA-MODEL.md) |
 | Edit session | Append-only supersede/tombstone correction; date and type fixed | [DATA-MODEL.md](DATA-MODEL.md) |
-| Outcome review | 4/8/12-week strength, attendance and volume review | [OUTCOMES.md](OUTCOMES.md) |
+| Outcome review | 4/8/12-week strength, attendance and grouped volume review | [OUTCOMES.md](OUTCOMES.md) |
 | Prospective check | W5 programme-level summary, not a model forecast | [W5-PROSPECTIVE-EVALUATION.md](archive/audits/W5-PROSPECTIVE-EVALUATION.md) |
 | Form trend | Descriptive form observations; no prescription change | [FORM-PROSPECTIVE.md](FORM-PROSPECTIVE.md) |
 | Readiness feedback | Association between readiness reductions and next session; no tuning | [READINESS.md](READINESS.md) |

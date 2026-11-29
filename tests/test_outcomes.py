@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
+import pandas as pd
 from conftest import make_readiness, make_training
 
 from strength_coach.features import outcomes
@@ -57,6 +60,45 @@ def test_outcome_review_reports_strength_and_coverage():
         assert report["note"].startswith("Descriptive")
     finally:
         store.close()
+
+
+def test_weekly_volume_groups_by_the_volume_ledger_key():
+    frame = pd.DataFrame([
+        {"date": "2024-01-01", "exercise_id": "ssb_squat"},
+        {"date": "2024-01-08", "exercise_id": "split_squat"},
+        {"date": "2024-01-09", "exercise_id": "split_squat"},
+        {"date": "2024-01-08", "exercise_id": "bench_press"},
+        {"date": "2024-01-09", "exercise_id": "pushups_chest_emphasis"},
+        {"date": "2024-01-08", "exercise_id": "trap_bar_deadlift"},
+        {"date": "2024-01-09", "exercise_id": "single_leg_db_rdl"},
+        {"date": "2024-01-10", "exercise_id": "nordic_curl"},
+        {"date": "2024-01-11", "exercise_id": "medicine_ball_chest_pass"},
+    ])
+    rows = outcomes._weekly_pattern_volume(
+        frame, dt.date(2024, 1, 7), dt.date(2024, 1, 14)
+    )
+    groups = {row["group"]: row for row in rows}
+
+    squat = groups["squat"]
+    assert squat["patterns"] == {"squat": 1, "squat_unilateral": 2}
+    assert squat["total_sets"] == 3
+    assert squat["weeks_present"] == 2
+    assert squat["weeks_observed"] == 2
+    assert squat["average_per_week"] == 1.5
+
+    push = groups["horizontal_push"]
+    assert push["patterns"] == {
+        "horizontal_push": 1,
+        "horizontal_push_bw": 1,
+    }
+
+    # The ledger deliberately keeps hinge_unilateral separate, while eccentric hamstrings count
+    # toward knee flexion and a power throw counts toward the power bucket.
+    assert groups["hinge"]["patterns"] == {"hinge": 1}
+    assert groups["hinge_unilateral"]["patterns"] == {"hinge_unilateral": 1}
+    assert groups["knee_flexion"]["patterns"] == {"hamstring_eccentric": 1}
+    assert groups["power_jump"]["patterns"] == {"power_throw": 1}
+    assert all(row["weeks_observed"] == 2 for row in rows)
 
 
 def test_outcome_review_marks_missing_data_unknown():

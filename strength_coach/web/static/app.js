@@ -714,9 +714,14 @@ async function loadOutcomes() {
       <td>${lift.change_kg > 0 ? "+" : ""}${fmt(lift.change_kg, 1)} kg
         ${lift.change_pct == null ? "" : "(" + lift.change_pct + "%)"}</td>
       <td>${fmt(lift.best_e1rm, 1)} kg</td></tr>`).join("");
-    const volume = (strength.volume || []).map((row) => `
-      <tr><td>${esc(row.pattern)}</td><td>${row.average_per_week}</td>
-      <td>${row.total_sets}</td><td>${row.weeks_present}</td></tr>`).join("");
+    const volume = (strength.volume || []).map((row) => {
+      const patterns = Object.entries(row.patterns || {})
+        .map(([pattern, sets]) => `${esc(pattern)} ${sets}`).join(" · ");
+      return `<tr><td><strong>${esc(row.group)}</strong>
+        <div class="muted">${patterns || "—"}</div></td>
+        <td>${row.average_per_week}</td><td>${row.total_sets}</td>
+        <td>${row.weeks_present}</td></tr>`;
+    }).join("");
     const attendance = strength.attendance || {};
     const longevity = data.longevity || {};
     const cardio = longevity.cardio || {};
@@ -752,8 +757,10 @@ async function loadOutcomes() {
         Injury-free weeks: ${attendance.injury_free_weeks ?? "unknown"}.
         ${esc(attendance.note || "")}</p>
       <h3>Volume</h3>
-      <table><thead><tr><th>Pattern</th><th>avg sets/week</th><th>total sets</th><th>weeks present</th></tr></thead>
+      <table><thead><tr><th>Volume group</th><th>avg sets/week</th><th>total sets</th><th>weeks present</th></tr></thead>
       <tbody>${volume || "<tr><td colspan='4' class='muted'>no working-set volume</td></tr>"}</tbody></table>
+      <p class="muted">Grouped by the volume ledger's landmark key; the muted line lists the exact
+        patterns. Averages divide by the weeks with training, not the whole window.</p>
       <p class="muted">${esc(data.note)}</p>`;
     await loadReadinessFeedback(weeks, day);
     await loadProspective(weeks, day);
