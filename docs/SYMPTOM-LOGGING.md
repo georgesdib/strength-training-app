@@ -1,6 +1,6 @@
 # SYMPTOM LOGGING — the 0–3 reading, and what to log when it settles
 
-One number per region, logged **before** the session. Three consumers read the same rows, and
+One number per region. Pre-session is the habit; when pain happens during a session, log it post-session — the regional signal and the local deload read every timing, while the back rules read pre-session only. Three consumers read the same rows, and
 they read different things from them:
 
 | consumer | reads | so it needs |
@@ -49,7 +49,7 @@ given the dose in `notes["back_flare_review"]`.
 
 ## 3. Logging an episode
 
-1. **Onset.** Log the level you have, before the session:
+1. **Onset.** Log the level you have, before the session (for pain during a session, log it on that date with `--timing post_session`):
 
    ```bash
    strength-coach symptom --level 2 --note "sharp on flexion"
@@ -111,8 +111,9 @@ Worked example:
 - **Do not log 0 to "clear" a flare you still have.** It makes the safety gate pass by
   assertion, which is the failure mode the flare definition exists to prevent.
 - **Do not expect `--settled yes` to excuse a level 2.** Severity decides.
-- **Do not log post-session and expect the rules to see it.** Only `pre_session` rows drive
-  `latest_symptom`; other timings are stored for context.
+- **Do not log post-session and expect the low-back rules to see it.** Only `pre_session` rows
+  drive `latest_symptom`. The regional injury signal and the local deload read every timing, so
+  post-session is the correct row for pain that happened during a session.
 - **Do not back-date a clean reading to before a session you already trained.** The row is
   dated, and the date is the evidence.
 - **Do not treat a character as a diagnosis.** "Clicking" or "tingling" is a description you

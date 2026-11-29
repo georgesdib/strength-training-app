@@ -2760,7 +2760,7 @@ async function loadState() {
       : "<p class='empty'>no regions configured</p>";
     const attributed = data.attributed_symptoms || [];
     const attributionBlock = attributed.length
-      ? "<h3>Athlete-attributed symptoms</h3><p class='muted'>Suspected link recorded by the athlete; the signal and prescription do not read it.</p>" +
+      ? "<h3>Athlete-attributed symptoms</h3><p class='muted'>Suspected link recorded by the athlete. The injury signal does not read it; a regional deload may narrow its scope to the lift when the confidence is likely or strong.</p>" +
         "<div class='table-scroll'><table><thead><tr><th>Logged</th><th>Region</th><th>Lift</th><th>Confidence</th><th>Session</th></tr></thead><tbody>" +
         attributed.map((row) => "<tr><td>" + esc(row.logged_on) + "</td><td>" + esc(row.region) +
           "</td><td>" + esc(row.attributed_exercise_id || "session only") + "</td><td>" +
@@ -3150,7 +3150,7 @@ function renderStateForms(data) {
     </div>
 
     <div class="panel" data-state-section="symptoms"><div class="panel-head"><h2>Symptom</h2></div>
-      <p class="section-help"><span>One pre-session 0-3 reading per region. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
+      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
       <form id="symptom-form" class="grid-fields">
         <label>Date<input data-symptom="date" type="date"></label>
         <label>Timing<select data-symptom="timing">
@@ -3172,7 +3172,7 @@ function renderStateForms(data) {
           </div>
         </details>
         <fieldset class="attribution-fields"><legend>Attribution (optional)</legend>
-          <p class="muted">A suspected completed session and lift. Onset is required; confidence is a word, not a probability. This never changes the injury signal or a prescription.</p>
+          <p class="muted">A suspected completed session and lift. Onset is required; confidence is a word, not a probability. The injury signal never reads it; a regional deload can narrow its scope to this lift when confidence is likely or strong and the lift is in the region map.</p>
           <label>Onset<input data-symptom="attribution_date" type="date"></label>
           <label>Confidence<select data-symptom="confidence">
             <option value="">not attributed</option>
