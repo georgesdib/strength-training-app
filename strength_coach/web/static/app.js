@@ -663,11 +663,10 @@ async function snoozeReview(taskKey) {
 function renderRecent(sessions) {
   if (!sessions.length) { $("#recent").innerHTML = "<p class='empty'>No sessions.</p>"; return; }
   $("#recent").innerHTML = `<table><thead><tr><th>Date</th><th>Day</th><th>Sets</th>
-    <th>Main lifts</th><th>Marks</th><th></th></tr></thead><tbody>` +
+    <th>Main lifts</th><th></th></tr></thead><tbody>` +
     sessions.map((s) => `<tr><td>${esc(s.occurred_on)}</td><td>${esc(sessionLabel(s.session_type))}</td>
       <td>${s.working_set_count}/${s.set_count}</td>
       <td>${esc((s.main_lifts || []).join(", "))}</td>
-      <td>${s.marks ? '<span class="badge">' + s.marks + "</span>" : '<span class="badge warn">none</span>'}</td>
       <td><button class="ghost" data-action="open-review" data-session="${esc(s.session_id)}">Review</button></td></tr>`).join("")
     + "</tbody></table>";
 }
