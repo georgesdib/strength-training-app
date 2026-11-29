@@ -128,6 +128,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/state/e1rm?exercise_id=X` | that lift's override/withdrawal ledger rows with status, not the full athlete state; the Exercises override dialog reads this instead of the calibration build |
 | `POST /api/state/e1rm/withdraw` | `{exercise_id, effective_from?, reason}` -> appended withdrawal tombstone and refreshed state; `reason` is required and the override row is never deleted |
 | `GET /api/docs` / `GET /api/docs/<name>` | doc list and rendered doc from `docs/manifest.yaml`; public entries only, grouped by category; `private/` and maintainer-only design docs are never served |
+| `GET /api/panels` | every indexed panel grouped by sidebar area and page, in sidebar order: `groups[].label`, `views[].view`/`label`, `panels[].title`/`target`/`body`, plus `panel_count`; built from the same index as `/api/search`; read-only |
 | `GET /api/search?q=&limit=` | ranked navigation results over the view/panel map, the profile settings and public doc headings; kinds `view`, `panel`, `setting`, `doc` with a DOM id or doc anchor target; `limit` 1–50 (default 20); a query is 1–120 characters (400 otherwise); read-only, no persistence |
 
 ### Prescription adherence

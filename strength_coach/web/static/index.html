@@ -95,6 +95,7 @@
               <button data-view="settings-reports">Monitoring &amp; reports</button>
               <button data-view="settings-profile">Profile &amp; cache</button>
               <button data-view="readiness">Readiness</button>
+              <button data-view="settings-panels">Panels</button>
             </div>
           </details>
           <button data-view="import">Import</button>
@@ -960,6 +961,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
         <p class="section-help"><span>The daily log is in the guided workflow; this page keeps baseline and policy settings.</span> <a class="doc-link" href="#workout" data-view-link="workout">Workout workflow</a></p>
@@ -1270,6 +1272,24 @@
       <div id="state-forms-events"></div>
     </section>
 
+    <section id="view-settings-panels" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
+      <div class="panel">
+        <div class="panel-head"><h2>Panel index</h2><span class="muted">generated from the search index</span></div>
+        <p class="section-help"><span>Every panel the search palette can find, grouped by area and page. Choosing one opens the page and scrolls to the panel; the list is built from the same index, so it cannot drift from the UI. Panels a script renders appear once their page has been opened.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI and API</a></p>
+        <div id="panels-index"><p class="empty">Loading panels…</p></div>
+      </div>
+    </section>
+
     <section id="view-settings" class="view">
       <nav class="subnav" aria-label="Settings sections">
         <a href="#settings" data-view-link="settings">General</a>
@@ -1279,6 +1299,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Appearance</h2><span class="muted">this browser</span></div>
@@ -1350,6 +1371,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-ios-panel">
         <div class="panel-head"><h2>iOS settings</h2>
@@ -1383,6 +1405,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Prescribe defaults</h2><span class="muted">browser-only preferences</span></div>
@@ -1437,6 +1460,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-resolver-panel">
         <div class="panel-head"><h2>Resolver</h2>
@@ -1529,6 +1553,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-monitoring-panel">
         <div class="panel-head"><h2>Monitoring &amp; reports</h2>
@@ -1559,6 +1584,7 @@
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
         <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Settings profile</h2>

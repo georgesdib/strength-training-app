@@ -4264,6 +4264,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _docs())
             elif path.startswith("/api/docs/"):
                 self._json(200, self._doc(path[len("/api/docs/"):]))
+            elif path == "/api/panels":
+                from strength_coach.web import search as ui_search
+                self._json(200, ui_search.panels_index())
             elif path == "/api/search":
                 query = parse_qs(urlparse(self.path).query)
                 limit = max(1, min(50, int(query.get("limit", ["20"])[0] or 20)))

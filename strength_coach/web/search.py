@@ -463,6 +463,54 @@ def build_index(root: Path | None = None) -> tuple[Entry, ...]:
     return tuple(entries)
 
 
+def panels_index(root: Path | None = None) -> dict[str, Any]:
+    """Every indexed panel, grouped by sidebar area and view, in sidebar order.
+
+    The Panels page and the search palette read one index: a panel added to the page is listed
+    here without a second hand-kept directory, and the Panels page itself is not listed.
+    """
+    base = (root or _ROOT).resolve()
+    text = (base / "strength_coach/web/static/index.html").read_text(encoding="utf-8")
+    nav = _nav_entries(text)
+    by_view: dict[str, list[dict[str, str]]] = {}
+    seen: set[tuple[str, str, str]] = set()
+    for surface in _surfaces(base):
+        entry = surface.entry
+        if entry.kind != "panel" or not entry.view or not entry.target:
+            continue
+        if entry.view == "settings-panels":
+            continue
+        key = (entry.view, entry.target, entry.title)
+        if key in seen:
+            continue
+        seen.add(key)
+        by_view.setdefault(entry.view, []).append(
+            {"title": entry.title, "target": entry.target, "body": entry.body}
+        )
+
+    groups: list[dict[str, Any]] = []
+    index_by_group: dict[str, dict[str, Any]] = {}
+    for view, (label, group_label) in nav.items():
+        panels = by_view.pop(view, [])
+        if not panels:
+            continue
+        group = index_by_group.get(group_label)
+        if group is None:
+            group = {"label": group_label, "views": []}
+            index_by_group[group_label] = group
+            groups.append(group)
+        group["views"].append({"view": view, "label": label, "panels": panels})
+    # A panel whose view has no nav button still appears rather than silently disappearing.
+    leftovers = [
+        {"view": view, "label": view.replace("-", " ").title(), "panels": panels}
+        for view, panels in by_view.items()
+    ]
+    if leftovers:
+        groups.append({"label": "Other", "views": leftovers})
+    count = sum(len(view["panels"]) for group in groups for view in group["views"])
+    return {"groups": groups, "panel_count": count}
+
+
 def _prepare(entries: tuple[Entry, ...] | list[Entry]) -> tuple[_Surface, ...]:
     return tuple(
         _Surface(

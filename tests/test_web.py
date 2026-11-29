@@ -709,6 +709,42 @@ def test_e1rm_calibration_preview_includes_vbt_columns(server):
     assert "e1rmPairCell" in js
 
 
+def test_panel_index_groups_indexed_panels_by_area(server):
+    status, body = get(server, "/api/panels")
+    assert status == 200
+    data = json.loads(body)
+    assert data["panel_count"] > 0
+    labels = [group["label"] for group in data["groups"]]
+    assert "Training" in labels and "Settings" in labels
+    views = {view["view"]: view for group in data["groups"] for view in group["views"]}
+    # The index page does not list itself.
+    assert "settings-panels" not in views
+    # A panel on a settings sub-page and one on the Athlete metrics page are both reachable.
+    assert "state-metrics" in views
+    targets = {panel["target"] for panel in views["state-metrics"]["panels"]}
+    assert "state-report-windows" in targets
+    for group in data["groups"]:
+        assert group["label"]
+        for view in group["views"]:
+            assert view["view"] and view["label"]
+            for panel in view["panels"]:
+                assert panel["title"] and panel["target"]
+
+
+def test_panel_index_page_is_wired(server):
+    status, page = get(server, "/")
+    assert status == 200
+    assert 'data-view="settings-panels"' in page
+    assert 'id="view-settings-panels"' in page
+    assert 'id="panels-index"' in page
+    js = client_js(server)
+    assert "loadPanelsIndex" in js
+    assert "/api/panels" in js
+    assert "collectPanelSurfaces" in js
+    search_js = get(server, "/static/search.js")[1]
+    assert "window.collectPanelSurfaces" in search_js
+
+
 def test_performance_e1rm_chart_overlays_the_vbt_series(server):
     status, page = get(server, "/")
     assert status == 200

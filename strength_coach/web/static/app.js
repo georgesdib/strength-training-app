@@ -75,6 +75,7 @@ const VIEW_LOADERS = {
   "settings-resolver": () => loadSettings(),
   "settings-reports": () => loadSettings(),
   "settings-profile": () => loadSettings(),
+  "settings-panels": () => loadPanelsIndex(),
   explain: () => { loadExplainStatus(); loadExplainSettings(); },
   history: () => loadHistory(),
   progress: () => loadProgressOverview(),
@@ -82,6 +83,64 @@ const VIEW_LOADERS = {
   performance: () => { loadPerformance(); loadRepVelocityProgress(); },
   longevity: () => loadLongevity(),
 };
+
+async function loadPanelsIndex() {
+  const box = $("#panels-index");
+  if (!box) return;
+  box.innerHTML = "<p class='empty'>Loading panels…</p>";
+  try {
+    const data = await api("/api/panels");
+    const groups = data.groups || [];
+    if (!groups.length) {
+      box.innerHTML = "<p class='empty'>No panels indexed.</p>";
+      return;
+    }
+    const byView = {};
+    const known = {};
+    groups.forEach(function (group) {
+      (group.views || []).forEach(function (view) {
+        byView[view.view] = view;
+        (view.panels || []).forEach(function (panel) {
+          known[view.view + "|" + panel.title.toLowerCase()] = true;
+        });
+      });
+    });
+    // The server index sees the static page; headings client script renders are collected
+    // from the live page the same way the search palette finds them.
+    if (typeof window.collectPanelSurfaces === "function") {
+      window.collectPanelSurfaces().forEach(function (surface) {
+        const view = byView[surface.view];
+        if (!view) return;
+        const key = surface.view + "|" + surface.title.toLowerCase();
+        if (known[key]) return;
+        known[key] = true;
+        view.panels.push({ title: surface.title, target: surface.target, body: "" });
+      });
+    }
+    const count = groups.reduce(function (total, group) {
+      return total + (group.views || []).reduce(function (sum, view) {
+        return sum + (view.panels || []).length;
+      }, 0);
+    }, 0);
+    box.innerHTML = "<p class='muted'>" + count + " panels.</p><ul class='list'>" +
+      groups.map(function (group) {
+        return "<li><strong>" + esc(group.label) + "</strong><ul class='list'>" +
+          (group.views || []).map(function (view) {
+            return "<li><strong>" + esc(view.label) + "</strong><ul class='list'>" +
+              (view.panels || []).map(function (panel) {
+                const body = panel.body
+                  ? " <span class='muted'>— " + esc(panel.body) + "</span>" : "";
+                const href = panel.target
+                  ? "#" + view.view + "?panel=" + encodeURIComponent(panel.target)
+                  : "#" + view.view;
+                return "<li><a href='" + esc(href) + "'>" + esc(panel.title) + "</a>" + body + "</li>";
+              }).join("") + "</ul></li>";
+          }).join("") + "</ul></li>";
+      }).join("") + "</ul>";
+  } catch (error) {
+    box.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+  }
+}
 
 function setView(name, options = {}) {
   // Docs categories are sibling nav buttons but stay inside view-docs; the
