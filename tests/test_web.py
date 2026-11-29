@@ -705,6 +705,8 @@ def test_e1rm_calibration_preview_includes_vbt_columns(server):
     assert "vbt_per_rep_e1rm" in js
     assert "vbt_pooled_e1rm" in js
     assert "e1rm-calibration-table" in js
+    # The preview table also renders the preview-window formula/override e1RM per lift.
+    assert "e1rmPairCell" in js
 
 
 def test_performance_e1rm_chart_overlays_the_vbt_series(server):

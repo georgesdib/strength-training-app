@@ -2516,6 +2516,11 @@ function vbtE1rmCell(value, note) {
   return text + " <span class='muted'>(" + label + ")</span>";
 }
 
+function e1rmPairCell(raw, effective) {
+  if (raw == null) return "—";
+  return effective == null ? raw + " kg" : raw + " → " + effective + " kg";
+}
+
 function renderE1rmPreview(data, kind) {
   const box = $("#state-e1rm-preview");
   if (!box) return;
@@ -2534,7 +2539,11 @@ function renderE1rmPreview(data, kind) {
   }
   const rows = (data.calibration || []).map(function (row) {
     const ci = row.ci_low == null ? "—" : row.ci_low + "–" + row.ci_high;
-    return "<tr><td>" + esc(row.exercise_id) + "</td><td>" + row.n + "</td><td>" +
+    return "<tr><td>" + esc(row.exercise_id) + "</td><td>" +
+      e1rmPairCell(row.formula_raw, row.formula_effective) + "</td><td>" +
+      e1rmPairCell(row.override_raw, row.override_effective) + "</td><td>" +
+      (row.active_source || "—") + (row.active_e1rm == null ? "" : " · " + row.active_e1rm + " kg") + "</td><td>" +
+      (row.latest_on || "—") + "</td><td>" + row.n + "</td><td>" +
       (row.median_ratio == null ? "—" : row.median_ratio) + "</td><td>" + ci +
       "</td><td>" + row.correction_factor + "</td><td>" +
       esc(row.correction_reason || row.status || "") + "</td><td>" +
@@ -2543,8 +2552,8 @@ function renderE1rmPreview(data, kind) {
   }).join("");
   box.innerHTML = "<p class='muted'>Calibration preview window " + data.window_days +
     " days; active window " + data.active_window_days +
-    ". Preview only — active calibration unchanged. VBT columns are display only.</p>" +
-    (rows ? "<div class='table-scroll'><table class='e1rm-calibration-table'><thead><tr><th>Lift</th><th>tests</th><th>median ratio</th><th>95% CI</th><th>factor</th><th>reason</th><th>VBT per-rep e1RM</th><th>VBT pooled e1RM</th></tr></thead><tbody>" +
+    ". Preview only — active calibration unchanged. Formula and override use this preview window's factor; VBT columns are display only.</p>" +
+    (rows ? "<div class='table-scroll'><table class='e1rm-calibration-table'><thead><tr><th>Lift</th><th>formula (raw → effective)</th><th>override (raw → effective)</th><th>used</th><th>last set</th><th>tests</th><th>median ratio</th><th>95% CI</th><th>factor</th><th>reason</th><th>VBT per-rep e1RM</th><th>VBT pooled e1RM</th></tr></thead><tbody>" +
       rows + "</tbody></table></div>" : "<p class='empty'>No measured tests in this window.</p>") +
     "<p class='muted'>" + esc(data.note || "") + "</p>";
 }
