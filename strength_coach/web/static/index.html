@@ -50,7 +50,6 @@
           <button data-view="longevity">Longevity overview</button>
           <button data-view="cardio">Cardio</button>
           <button data-view="measures">Measures</button>
-          <button data-view="readiness">Readiness settings</button>
         </div>
       </details>
       <details class="nav-group">
@@ -95,6 +94,7 @@
               <button data-view="settings-resolver">Resolver</button>
               <button data-view="settings-reports">Monitoring &amp; reports</button>
               <button data-view="settings-profile">Profile &amp; cache</button>
+              <button data-view="readiness">Readiness</button>
             </div>
           </details>
           <button data-view="import">Import</button>
@@ -952,6 +952,15 @@
     </section>
 
     <section id="view-readiness" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+      </nav>
       <div class="panel">
         <p class="section-help"><span>The daily log is in the guided workflow; this page keeps baseline and policy settings.</span> <a class="doc-link" href="#workout" data-view-link="workout">Workout workflow</a></p>
 
@@ -1269,6 +1278,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Appearance</h2><span class="muted">this browser</span></div>
@@ -1339,6 +1349,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel" id="settings-ios-panel">
         <div class="panel-head"><h2>iOS settings</h2>
@@ -1371,6 +1382,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Prescribe defaults</h2><span class="muted">browser-only preferences</span></div>
@@ -1424,6 +1436,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel" id="settings-resolver-panel">
         <div class="panel-head"><h2>Resolver</h2>
@@ -1515,6 +1528,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel" id="settings-monitoring-panel">
         <div class="panel-head"><h2>Monitoring &amp; reports</h2>
@@ -1544,6 +1558,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Settings profile</h2>

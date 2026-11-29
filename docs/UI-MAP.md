@@ -45,9 +45,9 @@ current destinations; they do not duplicate their forms or imply new data contra
 | **Today** | Today action hub |
 | **Training** | Workflow, History, Exercises |
 | **Progress** | Overview, Performance, Outcomes |
-| **Health & Longevity** | Longevity overview, Cardio, Measures, Readiness inputs |
+| **Health & Longevity** | Longevity overview, Cardio, Measures |
 | **Programme Intelligence** | **Prescribe** (Continuity, Volume, Fatigue & load, Validation), Programme, Review, Narrate, Chat, Explain |
-| **Administration** | **Athlete** (Overview, Symptoms & injury, Constraints & suitability, Profile, e1RM & tests, Events), **Settings** (General, iOS, Training defaults, Resolver, Monitoring & reports, Profile & cache), Import, Logs, **Docs** (Overview, Architecture, Methodology, Readiness and health, Features and evidence, Plans, Registers and evidence, Decisions, Archive) |
+| **Administration** | **Athlete** (Overview, Symptoms & injury, Constraints & suitability, Profile, e1RM & tests, Events), **Settings** (General, iOS, Training defaults, Resolver, Monitoring & reports, Profile & cache, Readiness), Import, Logs, **Docs** (Overview, Architecture, Methodology, Readiness and health, Features and evidence, Plans, Registers and evidence, Decisions, Archive) |
 
 Global surfaces outside the six areas: the **Search** palette (`Ctrl/Cmd+K`, or the topbar
 **Search** button) over views, panels, profile settings and doc headings, and the **Docs** viewer
