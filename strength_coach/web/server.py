@@ -450,8 +450,7 @@ def _session_rows(conn, limit: int = 20) -> list[dict]:
     rows = conn.execute(
         """
         SELECT s.session_id, s.occurred_on, s.session_type, s.set_count, s.working_set_count,
-               s.main_lifts, s.tonnage_kg, s.needs_review, s.edited_at,
-               (SELECT COUNT(*) FROM rubric_mark m WHERE m.session_id = s.session_id) AS marks
+               s.main_lifts, s.tonnage_kg, s.needs_review, s.edited_at
           FROM session s
          WHERE s.voided = 0
          ORDER BY s.occurred_on DESC
