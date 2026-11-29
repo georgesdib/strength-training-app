@@ -1845,3 +1845,23 @@ from one. The cleanest way to avoid the cap was to stop logging. `DEC-INJURY-07`
 (new), `READINESS-SCORE.md`, `DATA-MODEL.md` §11.5–11.7, `UI-MAP.md`, `UI-CLI-PARITY.md`,
 `DECISIONS.md` (`DEC-SYMPTOM-05/06`, `DEC-PROGRAMME-12`, `DEC-INJURY-07`),
 `LIMITATIONS-REGISTER.md` LIM-78/79.
+
+## 2026-11-29 — attribution-scoped local deload
+
+**Delivered.** The regional reactive deload can narrow its exercise scope to the lift(s) the
+athlete attributed on the qualifying flaring exposures (`DEC-PROGRAMME-15`). The trigger,
+clearing rule, full-session precedence, readiness ceiling and reducer are unchanged; only the
+scope and its provenance changed. Usable attribution requires an explicit lift, `likely` or
+`strong` confidence, the lift in the region's linked set, fresh evidence, and a region other
+than the low back; the union across the qualifying run applies, with the region map as the
+fallback. Every ignored attribution is reported in `attribution_notes`. `reactive.local.scope:
+mapped` restores the previous behaviour. The Today card, programme banner, prescription warning
+and CLI name the attributed lift when the scope is narrowed. Attribution stays display-only for
+every other consumer (`DEC-INJURY-06` amended). Closes LIM-78; the two-consecutive/21-day
+trigger convention is accepted as a design choice.
+
+**Evidence.** `./check.sh full` — 2,755 passed, 1 skipped; ruff clean. New coverage in
+`tests/test_deload_local.py` (narrowing, union, every fallback, low-back exclusion, stale
+evidence, corrections, mixed regions, diagnostics, the config switch). Docs: `DECISIONS.md`
+(`DEC-PROGRAMME-15`, amendments), `INJURY-SIGNAL.md` §4.7, `INJURY-CONFIG.md` §5,
+`SYMPTOM-LOGGING.md` §7, `LIMITATIONS-REGISTER.md` LIM-63/78, `config/deload.v1.yaml`.
