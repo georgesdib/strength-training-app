@@ -54,14 +54,12 @@ def daily(
     """Build today's cue, with the current week's attendance as context."""
     day = dt.date.fromisoformat(on_date)
     week_start = day - dt.timedelta(days=day.weekday())
-    week_end = week_start + dt.timedelta(days=6)
     cue = cue_for(
         on_date=on_date,
         readiness=readiness,
         plan=plan,
         programme=programme,
         active_session=active_session,
-        week_end=week_end.isoformat(),
     )
     if cue is not None:
         return cue
@@ -77,7 +75,6 @@ def daily(
         programme=programme,
         attendance=attendance,
         active_session=active_session,
-        week_end=week_end.isoformat(),
     )
 
 
@@ -89,7 +86,6 @@ def cue_for(
     programme: Mapping[str, Any] | None,
     attendance: Mapping[str, Any] | None = None,
     active_session: bool = False,
-    week_end: str | None = None,
 ) -> dict[str, Any] | None:
     """The one cue that may be shown today, or None when nothing needs saying.
 
@@ -97,35 +93,14 @@ def cue_for(
     without a database. Priority is safety, readiness, the plan's own training
     decision, then attendance.
     """
-    if active_session:
-        return _cue(
-            "session_in_progress",
-            "Session in progress",
-            "You are already training. Finish strong.",
-            on_date,
-        )
-
-    flag = _readiness_flag(readiness)
-    if flag == "missing":
-        return _cue(
-            "readiness_missing",
-            "Log readiness first",
-            "Readiness is not logged yet. Two minutes now and today's session is ready.",
-            on_date,
-        )
-    if flag == "partial":
-        return _cue(
-            "readiness_partial",
-            "Finish readiness",
-            "You logged part of today's readiness. Add the missing answers and the session can be scored.",
-            on_date,
-        )
-
     notes = (plan or {}).get("notes") or {}
     issues = (plan or {}).get("issues") or []
     programme = programme or {}
     flags = _context_flags(readiness)
 
+    # Safety is evaluated before anything routine. A missing or partial readiness entry must
+    # never hide an illness flag, an active injury, a constraint veto or a deload already in
+    # force, and a session in progress must not say "finish strong" over one of them either.
     if "illness" in flags:
         return _cue(
             "recover_illness",
@@ -152,6 +127,40 @@ def cue_for(
             "recover_deload",
             "Deload day",
             "The plan is backing off this week. Keep it easy; the work is the recovery.",
+            on_date,
+        )
+    if _deload_evaluation_failed(programme):
+        # The reactive deload check is a safety input. When it cannot run, "nothing found" is
+        # not "nothing to find", so a positive training push is withheld rather than assumed.
+        return _cue(
+            "deload_evaluation_failed",
+            "Safety check unavailable",
+            "The deload safety check could not run today. Keep the session as written and do "
+            "not add work until it can.",
+            on_date,
+        )
+
+    if active_session:
+        return _cue(
+            "session_in_progress",
+            "Session in progress",
+            "You are already training. Finish strong.",
+            on_date,
+        )
+
+    flag = _readiness_flag(readiness)
+    if flag == "missing":
+        return _cue(
+            "readiness_missing",
+            "Log readiness first",
+            "Readiness is not logged yet. Two minutes now and today's session is ready.",
+            on_date,
+        )
+    if flag == "partial":
+        return _cue(
+            "readiness_partial",
+            "Finish readiness",
+            "You logged part of today's readiness. Add the missing answers and the session can be scored.",
             on_date,
         )
 
@@ -191,7 +200,7 @@ def cue_for(
             f"{label} volume is low",
             f"You have been under target on {label.lower()}. Today's plan adds a set — "
             "finish every set and show me you can push.",
-            week_end or on_date,
+            on_date,
         )
 
     if attendance:
@@ -210,13 +219,19 @@ def cue_for(
                 "Close the week",
                 f"You have done {_format(completed)} of {_format(target)} sessions this week. "
                 f"{_format(shortfall)} to go — I want to see you close it.",
-                week_end or on_date,
+                on_date,
             )
 
     return None
 
 
 def _cue(reason_code: str, title: str, body: str, valid_until: str) -> dict[str, Any]:
+    """One cue. `valid_until` is the last day the exact wording stays true.
+
+    It is the client's reuse boundary for later reminders, not a "the week is still on"
+    flag. A cue that names today's plan, today's counts or a decision still to be taken is
+    therefore scoped to its own day: tomorrow's reminder must not quote it.
+    """
     return {
         "reason_code": reason_code,
         "title": _fit(title, MAX_TITLE),
@@ -260,10 +275,21 @@ def _injury_active(notes: Mapping[str, Any]) -> bool:
 
 
 def _deload_active(programme: Mapping[str, Any], notes: Mapping[str, Any]) -> bool:
+    """Whether a deload is actually in force, never merely proposed.
+
+    `notes["deload"]` is the issued plan's own marker: the reduction was applied. The
+    programme header separates "active" from "suggested"; "suggested" means a scheduled
+    deload is due and the athlete has not accepted it, so it must not be described as done.
+    """
     if notes.get("deload"):
         return True
     deload = programme.get("deload") or {}
-    return str(deload.get("status") or "") == "suggested"
+    return str(deload.get("status") or "") == "active"
+
+
+def _deload_evaluation_failed(programme: Mapping[str, Any]) -> bool:
+    evaluation = (programme.get("deload") or {}).get("evaluation") or {}
+    return str(evaluation.get("status") or "") == "failed"
 
 
 def _limiting_core(readiness: Mapping[str, Any] | None) -> tuple[str, float] | None:

@@ -4140,12 +4140,14 @@ def test_observations_endpoint_is_read_only_and_validates_weeks(server):
     assert excinfo.value.code == 400
 
 
-def test_nudge_endpoint_returns_one_review_category(server):
+def test_nudge_endpoint_returns_the_review_list(server):
     status, body = get(server, "/api/nudge?date=2024-03-01")
     assert status == 200
     data = json.loads(body)
     assert data["on_date"] == "2024-03-01"
-    assert "nudge" in data
+    assert isinstance(data["nudges"], list)
+    # The scalar stays for clients that predate the list.
+    assert data["nudge"] == (data["nudges"][0] if data["nudges"] else None)
 
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, "/api/nudge", {

@@ -218,8 +218,11 @@ def header(
                 "accessory_scheme": schemes.get("accessory"),
             }
 
+    # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
+    # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
+    reactive_diagnostics: dict[str, Any] = {}
     reactive = deload_feature.reactive_decision(
-        conn, on_date, config=resolved.deload
+        conn, on_date, config=resolved.deload, diagnostics=reactive_diagnostics
     )
     scheduled = deload_feature.scheduled_decision(
         conn, on_date, config=resolved.deload, include_deferred=True
@@ -267,6 +270,12 @@ def header(
         "decision": (
             scheduled.owner_decision if scheduled is not None else None
         ),
+        # "none" alone cannot tell a clean evaluation from one that never ran. Readers that
+        # depend on the safety check (the coaching cue, the reports) can now tell them apart.
+        "evaluation": {
+            "status": reactive_diagnostics.get("status"),
+            "failures": list(reactive_diagnostics.get("failures") or []),
+        },
     }
 
     competition_raw = profile.get("competition_date")

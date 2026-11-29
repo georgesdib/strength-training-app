@@ -456,7 +456,7 @@ async function refreshToday() {
 function renderTodayPriorities(data) {
   const target = $("#today-priorities");
   if (!target) return;
-  renderNudge(target);
+  renderNudges(target);
   const followup = data.form_evaluation || {};
   const due = followup.due_on ? `Review due ${followup.due_on}` : followup.message || "No follow-up status available";
   target.innerHTML = `<div class="today-priority-row">
@@ -4616,34 +4616,47 @@ document.addEventListener("DOMContentLoaded", () => {
   applyHashRoute();
 });
 
-async function renderNudge(target) {
+async function renderNudges(target) {
   let data;
   try {
     data = await api("/api/nudge");
   } catch (error) {
     return;
   }
-  if (!data || !data.nudge) return;
-  const nudge = data.nudge;
-  const row = document.createElement("div");
-  row.className = "today-priority-row";
-  row.id = "today-nudge";
-  row.innerHTML = `<div><strong>Coaching nudge · ${esc(String(nudge.family).replace("_", " "))}</strong>
-      <p class="muted">${esc(nudge.statement)}</p>
-      <p class="muted">${esc(nudge.gate)} · n=${nudge.n} · <code>${esc(nudge.evidence_id)}</code></p>
-      <details class="muted"><summary>Why this nudge</summary>
-        <ul>${(nudge.evidence.limitations || []).map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
-      </details></div>
-    <div class="form-row">
-      <button class="ghost" type="button" id="nudge-snooze">Snooze 14 days</button>
-      <button class="ghost" type="button" id="nudge-dismiss">Dismiss</button>
-    </div>`;
-  target.prepend(row);
-  document.getElementById("nudge-snooze").addEventListener("click", () => decideNudge(nudge, "snooze"));
-  document.getElementById("nudge-dismiss").addEventListener("click", () => decideNudge(nudge, "dismiss"));
+  const nudges = Array.isArray(data && data.nudges)
+    ? data.nudges
+    : (data && data.nudge ? [data.nudge] : []);
+  const previous = document.getElementById("today-nudges");
+  if (previous) previous.remove();
+  if (!nudges.length) return;
+  const box = document.createElement("div");
+  box.id = "today-nudges";
+  for (const nudge of nudges) {
+    const row = document.createElement("div");
+    row.className = "today-priority-row";
+    const limitations = (nudge.evidence && nudge.evidence.limitations) || [];
+    row.innerHTML = `<div><strong>Coaching nudge · ${esc(String(nudge.family).replace("_", " "))}</strong>
+        <p class="muted">${esc(nudge.statement)}</p>
+        <p class="muted">${esc(nudge.gate)} · n=${nudge.n} · <code>${esc(nudge.evidence_id)}</code></p>
+        <details class="muted"><summary>Why this nudge</summary>
+          <ul>${limitations.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+        </details></div>
+      <div class="form-row">
+        <button class="ghost" type="button" data-nudge-action="snooze">Snooze 14 days</button>
+        <button class="ghost" type="button" data-nudge-action="dismiss">Dismiss</button>
+      </div>`;
+    row.querySelector('[data-nudge-action="snooze"]').addEventListener(
+      "click", () => decideNudge(nudge, "snooze", target)
+    );
+    row.querySelector('[data-nudge-action="dismiss"]').addEventListener(
+      "click", () => decideNudge(nudge, "dismiss", target)
+    );
+    box.appendChild(row);
+  }
+  target.prepend(box);
 }
 
-async function decideNudge(nudge, action) {
+async function decideNudge(nudge, action, target) {
   try {
     await api("/api/nudge", {
       method: "POST",
@@ -4652,8 +4665,8 @@ async function decideNudge(nudge, action) {
       }),
     });
     notify(action === "dismiss" ? "Nudge dismissed" : "Nudge snoozed for 14 days");
-    const row = document.getElementById("today-nudge");
-    if (row) row.remove();
+    // The server returns the remaining list; re-render rather than trust a local splice.
+    await renderNudges(target);
   } catch (error) {
     notify(error.message, "error");
   }

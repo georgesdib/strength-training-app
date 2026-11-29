@@ -32,6 +32,8 @@ def test_accessory_work_is_reduced_before_main_lift_sets():
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 5
     assert result["status"] == "applied"
+    assert result["applied"] is True
+    assert result["target_met"] is True
     assert result["trimmed_accessory_sets"] > 0
     assert result["trimmed_essential_sets"] == 0
     assert result["after_minutes"] <= 20
@@ -54,6 +56,9 @@ def test_floors_can_leave_a_partial_result():
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 2
     assert result["status"] == "partial"
+    # Trimming did happen; the target could not be reached. The two are now separate.
+    assert result["applied"] is True
+    assert result["target_met"] is False
     assert result["after_minutes"] > 1
 
 
@@ -61,6 +66,7 @@ def test_already_within_is_a_noop():
     result = time_fit.apply(_items(), target_minutes=120)
     assert result["status"] == "already_within"
     assert result["applied"] is False
+    assert result["target_met"] is True
     assert [item.sets for item in result["items"]] == [5, 3, 3]
 
 
@@ -79,6 +85,7 @@ def test_unexecutable_items_are_refused():
     )
     assert result["status"] == "unavailable"
     assert result["applied"] is False
+    assert result["target_met"] is False
 
 
 @pytest.mark.real_session_target

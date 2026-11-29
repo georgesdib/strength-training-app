@@ -81,8 +81,8 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/outcomes?weeks=N&date=N` | read-only 4/8/12-week strength, grouped volume, longevity and coverage review |
 | `GET /api/prospective?weeks=N&date=N` | W5 read-only prospective summary: statuses, attendance, work, RIR, duration, flags |
 | `GET /api/observations?date=N&weeks=N` | AFC-3 longitudinal observations over the AFC-2 evidence contract: repeated RIR deviation, repeated incomplete work, VBT residual deviation; abstentions carry their reason. Persists new observations append-only (idempotent on the evidence id) |
-| `GET /api/nudge?date=N` | at most one AFC-4 review-category nudge from the current AFC-3 observation, or `null` when suppressed or unsupported |
-| `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the next nudge; dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
+| `GET /api/nudge?date=N` | the unsuppressed AFC-4 review candidates in order — programme context (deload, then competition window) before AFC-3 observations — as the additive `nudges` array; `nudge` repeats the first for older clients, and both are empty/null when every candidate is suppressed or unsupported |
+| `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the remaining list (`nudges`, with `nudge` = first); dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
 | `GET /api/regime?weeks=N&date=N` | informational-only, read-only main-lift/substitute regime check |
 | `GET /api/settings` | masked LLM settings, drop settings, config/database paths and app version |
 | `GET /api/settings/ios` | effective `ios.v1.yaml` values, defaults, ranges, labels, descriptions, path/source and per-request reload semantics |
@@ -288,13 +288,16 @@ new date-based postponement requests are retired.
 
 ### Coaching nudges (AFC-4)
 
-`GET /api/nudge` promotes at most one Today review category: a time-sensitive programme fact
-(a scheduled deload suggestion or an active competition peak/taper window) first, otherwise an
-AFC-3 observation. A nudge carries its family, statement, gate, `n`, `evidence_id` and the
+`GET /api/nudge` returns the Today review categories as an ordered list: time-sensitive
+programme facts (a scheduled deload suggestion or an active competition peak/taper window) first,
+then AFC-3 observations. A nudge carries its family, statement, gate, `n`, `evidence_id` and the
 full evidence envelope; it has no notification channel and never changes a prescription.
 Programme nudges carry `family: "programme"` and the programme header's method; the evidence id
 is the programme state (deload block week, or competition date/window). The iPhone Today reads
-this route too, so the same one card appears on the phone and the web.
+this route too, so the same cards appear on the phone and the web. Candidates are suppressed
+independently (`DEC-AFC-11`): dismissing or snoozing the deload does not hide an active
+competition window, and every remaining candidate stays visible. `nudges` is the contract;
+`nudge` repeats the first element for clients that predate the list.
 
 Suppression is append-only (`maintenance_review`): `POST /api/nudge` with `action: dismiss`
 records a completed review (`not_applicable`) whose note is the observation/evidence identity, so
@@ -538,7 +541,7 @@ in the StrengthApp repository.
 |---|---|---|
 | `POST /api/ios/v1/pair` | none | `{code, label?}` -> `{api_version, device, token, server_date, server_time, utc_offset_minutes, server_timezone}`; the token is shown once |
 | `GET /api/ios/v1/bootstrap` | bearer | `{api_version, server_date, server_time, utc_offset_minutes, server_timezone, capabilities}`; Phase 2 adds `readiness_write`, `prescription` and `workout_write`; Phase 3A adds `healthkit_readiness` (false when mutations are disabled); INT-3 adds `intelligence_read` |
-| `GET /api/ios/v1/today` | bearer | `{date, readiness, readiness_score, active_workout, plan, programme_header, coaching}`; `readiness` is the existing `/api/readiness/<date>` payload; `active_workout` is null or the live workout detail; `programme_header` is the read-only `{trained_week, dup?, deload, competition?}` context; deload adds stable `event_id` and persisted `decision` (`accepted`, `deferred`, `dismissed`, or null) to `{calendar_week, status, trigger, reason}`; `coaching` is the one server-chosen cue `{reason_code, title, body, valid_until}` or null (ADR-INT-023) |
+| `GET /api/ios/v1/today` | bearer | `{date, readiness, readiness_score, active_workout, plan, programme_header, coaching}`; `readiness` is the existing `/api/readiness/<date>` payload; `active_workout` is null or the live workout detail; `programme_header` is the read-only `{trained_week, dup?, deload, competition?}` context; deload adds stable `event_id`, persisted `decision` (`accepted`, `deferred`, `dismissed`, or null) and `evaluation: {status, failures}` for the reactive check (`active`, `not_activated`, `failed`, `disabled`) to `{calendar_week, status, trigger, reason}`; `coaching` is the one server-chosen cue `{reason_code, title, body, valid_until}` or null, where `valid_until` is the last day the exact wording stays true (ADR-INT-023) |
 | `GET /api/ios/v1/history?limit=&offset=&start=&end=` | bearer | exactly `history.list_sessions`; limit 1-100, default 50; offset >= 0, default 0 |
 | `GET /api/ios/v1/history/<id>` | bearer | exactly `history.detail`; session outline, measured/manual duration, sets and feedback; unknown id 404 |
 | `GET /api/ios/v1/workouts/<id>/summary` | bearer | `{"summary": ...}` — the same completed-workout summary payload as the web route (adherence, VBT, feedback, quality flags and evidence), plus `reconciliation: {state: none|open|closed, pending_devices, closes_at}` so a client can show that a device's events are still expected and that the totals may still grow; `ratios` is always an empty list here because relative-strength ratios walk the whole lift history and the native report does not render them, so the mobile request stays inside its timeout; unknown id 404, in-progress 409 |

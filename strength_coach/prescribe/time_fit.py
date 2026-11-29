@@ -77,7 +77,10 @@ def _note(
         "target_minutes": int(target_minutes),
         "before_minutes": before,
         "after_minutes": after,
+        # Two different questions, answered separately: did any trimming happen, and did the
+        # session reach its target? A partial fit answers yes then no.
         "applied": bool(applied),
+        "target_met": status != "unavailable" and after <= target_minutes,
         "status": status,
         "reason": reason,
         "removed_sets": int(trimmed_accessory_sets + trimmed_essential_sets),
@@ -177,7 +180,8 @@ def apply(
         reason = f"estimated {before:g} -> {final:g} min; target {target_minutes} min"
     else:
         status = "partial"
-        applied = False
+        # Trimming did happen; the target simply could not be reached at the floors.
+        applied = True
         reason = f"floors reached at an estimated {final:g} min; target {target_minutes} min"
     return _note(
         target_minutes=target_minutes, before=before, after=final,

@@ -717,6 +717,7 @@ def build_prescription(
             "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
             "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
             "applied": False,
+            "target_met": False,
             "status": "unavailable",
             "reason": "a hard constraint vetoes an item in this session",
             "removed_sets": 0,

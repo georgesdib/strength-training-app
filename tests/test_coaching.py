@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from strength_coach.features import coaching
 
 
@@ -31,14 +33,18 @@ def _plan(top_set=None, **notes):
     }
 
 
-def _cue(readiness=None, plan=None, programme=None, attendance=None, week_end=None):
+ON_DATE = "2026-11-29"
+PARTIAL = {"score": {"status": "insufficient", "components": []}}
+MISSING = {"known": False, "score": {"status": "unknown"}}
+
+
+def _cue(readiness=None, plan=None, programme=None, attendance=None):
     return coaching.cue_for(
-        on_date="2026-11-29",
+        on_date=ON_DATE,
         readiness=readiness if readiness is not None else _ready(),
         plan=plan,
         programme=programme,
         attendance=attendance,
-        week_end=week_end,
     )
 
 
@@ -84,10 +90,82 @@ def test_low_stress_is_reported_as_stress_not_sleep():
     assert "stress" in cue["body"].lower()
 
 
-def test_deload_wins_over_training_cues():
+def test_an_active_deload_wins_over_training_cues():
     plan = _plan(top_set={"status": "applied", "top_set_load_kg": 110, "top_set_rir": 1})
-    cue = _cue(plan=plan, programme={"deload": {"status": "suggested"}})
+    cue = _cue(plan=plan, programme={"deload": {"status": "active"}})
     assert cue["reason_code"] == "recover_deload"
+
+
+def test_a_plan_note_confirms_an_applied_deload():
+    plan = _plan(deload={"trigger": "reactive", "reason": "two flaring sessions"})
+    assert _cue(plan=plan)["reason_code"] == "recover_deload"
+
+
+def test_a_suggested_deload_is_not_described_as_implemented():
+    # "suggested" is a due decision the athlete has not accepted; the AFC review nudge owns
+    # that question. The cue must not claim the plan is already backing off.
+    assert _cue(programme={"deload": {"status": "suggested"}}) is None
+
+
+def test_a_failed_deload_evaluation_withholds_a_training_push():
+    plan = _plan(top_set={"status": "applied", "top_set_load_kg": 110, "top_set_rir": 1})
+    cue = _cue(
+        plan=plan,
+        programme={"deload": {"status": "none", "evaluation": {"status": "failed"}}},
+    )
+    assert cue["reason_code"] == "deload_evaluation_failed"
+
+
+@pytest.mark.parametrize("readiness", [PARTIAL, MISSING], ids=["partial", "missing"])
+def test_safety_precedes_readiness_completeness(readiness):
+    cases = [
+        (
+            "illness",
+            {**readiness, "context_flags": ["illness"]},
+            _plan(),
+            {},
+            "recover_illness",
+        ),
+        (
+            "injury",
+            readiness,
+            _plan(injury_signal={"active_regions": ["low_back"]}),
+            {},
+            "recover_injury",
+        ),
+        ("back_flare", readiness, _plan(back_flare=True), {}, "recover_injury"),
+        (
+            "constraint",
+            readiness,
+            {"top_set": {}, "notes": {}, "issues": ["CONSTRAINT_VETO:squat:back"]},
+            {},
+            "recover_constraint",
+        ),
+        ("deload", readiness, _plan(), {"deload": {"status": "active"}}, "recover_deload"),
+        (
+            "deload_check",
+            readiness,
+            _plan(),
+            {"deload": {"status": "none", "evaluation": {"status": "failed"}}},
+            "deload_evaluation_failed",
+        ),
+    ]
+    for name, ready, plan, programme, expected in cases:
+        cue = _cue(readiness=ready, plan=plan, programme=programme)
+        assert cue is not None, name
+        assert cue["reason_code"] == expected, name
+
+
+def test_safety_precedes_a_session_in_progress():
+    plan = _plan(injury_signal={"active_regions": ["low_back"]})
+    cue = coaching.cue_for(
+        on_date=ON_DATE,
+        readiness=_ready(),
+        plan=plan,
+        programme={},
+        active_session=True,
+    )
+    assert cue["reason_code"] == "recover_injury"
 
 
 def test_injury_signal_blocks_push():
@@ -111,16 +189,19 @@ def test_top_set_is_a_training_cue():
 
 def test_under_mev_adds_a_volume_push():
     plan = _plan(under_mev={"applied": True, "changes": ["quads:leg_press+1"]})
-    cue = _cue(plan=plan, week_end="2026-12-06")
+    cue = _cue(plan=plan)
     assert cue["reason_code"] == "training_volume_under"
     assert "Quads" in cue["title"]
-    assert cue["valid_until"] == "2026-12-06"
+    # The wording names today's plan, so it is true for today only and must not be reused.
+    assert cue["valid_until"] == ON_DATE
 
 
 def test_attendance_shortfall_is_a_push_cue():
     cue = _cue(attendance={"completed": 1, "target": 3, "target_shortfall": 2})
     assert cue["reason_code"] == "training_attendance"
     assert "1 of 3" in cue["body"]
+    # The counts change as the week goes on; later reminders must not repeat them.
+    assert cue["valid_until"] == ON_DATE
 
 
 def test_nothing_to_say_returns_none():
