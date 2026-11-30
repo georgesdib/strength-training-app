@@ -4510,6 +4510,7 @@ $("#logs-refresh").addEventListener("click", loadLogs);
 /* --- settings ----------------------------------------------------------- */
 const SETTINGS_TARGET_KEY = "strength-coach.minimumTarget";
 const SETTINGS_THEME_KEY = "strength-coach.theme";
+const SETTINGS_ESTIMATES_KEY = "strength-coach.showModelEstimates";
 
 function storedThemeMode() {
   const mode = localStorage.getItem(SETTINGS_THEME_KEY) || "system";
@@ -4536,6 +4537,24 @@ function setTheme(mode) {
   localStorage.setItem(SETTINGS_THEME_KEY, mode);
   applyTheme(mode);
   notify("Theme set to " + mode + ".");
+}
+
+function showModelEstimates() {
+  return localStorage.getItem(SETTINGS_ESTIMATES_KEY) !== "0";
+}
+
+function setModelEstimates(enabled) {
+  localStorage.setItem(SETTINGS_ESTIMATES_KEY, enabled ? "1" : "0");
+  notify("Model estimates " + (enabled ? "shown" : "hidden") + " in this browser.");
+}
+
+const estimatesToggle = $("#settings-model-estimates");
+if (estimatesToggle) {
+  estimatesToggle.checked = showModelEstimates();
+  estimatesToggle.addEventListener("change", () => {
+    setModelEstimates(estimatesToggle.checked);
+    if (typeof renderChat === "function") renderChat();
+  });
 }
 
 if (window.matchMedia) {
@@ -4854,11 +4873,13 @@ $("#narrate-form")?.addEventListener("submit", async (event) => {
       .map((item) => "<li>" + esc(item) + "</li>").join("");
     const warnings = (data.warnings || [])
       .map((item) => "<li>" + esc(item) + "</li>").join("");
+    const estimates = estimateBlock(data.estimates);
     target.innerHTML = '<div class="panel">' +
       '<div class="panel-head"><h2>' + esc(data.headline || "Narrative") +
       '</h2><span class="muted">' + esc(data.model || "model") +
       (data.tokens == null ? "" : " · " + esc(data.tokens) + " tokens") + "</span></div>" +
       (observations ? "<ul>" + observations + "</ul>" : "") +
+      estimates +
       (warnings ? "<div class=\"warnbox\"><strong>Unverified numbers</strong><ul>" + warnings + "</ul></div>" : "") +
       (limitations ? "<p class=\"muted\"><strong>Limitations</strong></p><ul>" + limitations + "</ul>" : "") +
       (data.raw ? "<details class=\"raw-output\"><summary>Show raw output</summary><pre>" + esc(data.raw) + "</pre></details>" : "") +
@@ -4875,6 +4896,24 @@ $("#narrate-form")?.addEventListener("submit", async (event) => {
 
 /* --- Training chat (INT-6) --------------------------------------------- */
 const chatTurns = [];
+function estimateBlock(estimates) {
+  if (!showModelEstimates() || !Array.isArray(estimates) || !estimates.length) return "";
+  const rows = estimates.map((entry) => {
+    const unit = entry.unit ? " " + esc(entry.unit) : "";
+    const appValue = entry.authoritative
+      ? '<span class="muted">App: ' + esc(String(entry.authoritative.value)) +
+        (entry.authoritative.unit ? " " + esc(entry.authoritative.unit) : "") + " · </span>"
+      : "";
+    const basis = entry.basis ? ' <span class="muted">(' + esc(entry.basis) + ")</span>" : "";
+    return "<li>" + appValue + "<strong>" + esc(entry.label || "Model estimate") + "</strong>: " +
+      esc(String(entry.value)) + unit + basis +
+      ' <span class="muted">· ' + esc(entry.model || "model") + " · " +
+      esc(entry.generated_at || "") + "</span></li>";
+  }).join("");
+  return '<div class="estimate-box"><strong>Model estimates — not used for your plan</strong><ul>' +
+    rows + "</ul></div>";
+}
+
 function renderChat() {
   const log = $("#chat-log");
   if (!log) return;
@@ -4884,12 +4923,14 @@ function renderChat() {
     }
     const warnings = (turn.warnings || []).map((w) => "<li>" + esc(w) + "</li>").join("");
     const suggestions = (turn.suggestions || []).map((s) => "<li>" + esc(s) + "</li>").join("");
+    const estimates = estimateBlock(turn.estimates || []);
     const raw = turn.raw
       ? '<details class="raw-output"><summary>Show raw data</summary><pre>' +
         esc(JSON.stringify(turn.raw, null, 2)) + "</pre></details>"
       : "";
     return '<div class="chat-bubble assistant">' + esc(turn.content).replaceAll("\n", "<br>") +
       (suggestions ? '<div class="suggestion-box"><strong>Suggestion — not applied.</strong><ul>' + suggestions + "</ul></div>" : "") +
+      estimates +
       (warnings ? '<div class="warnbox"><strong>Unverified numbers</strong><ul>' + warnings + "</ul></div>" : "") +
       (turn.tools?.length ? '<div class="muted">sources: ' + esc(turn.tools.join(", ")) + "</div>" : "") +
       raw +
@@ -4920,7 +4961,8 @@ $("#chat-form")?.addEventListener("submit", async (event) => {
     });
     chatTurns.push({
       role: "assistant", content: data.answer, warnings: data.warnings || [],
-      suggestions: data.suggestions || [], tools: data.tools || [], raw: data.raw || null,
+      suggestions: data.suggestions || [], estimates: data.estimates || [],
+      tools: data.tools || [], raw: data.raw || null,
     });
     message.textContent = "";
   } catch (error) {

@@ -47,6 +47,40 @@ def web(tmp_path: Path, monkeypatch):
         thread.join(timeout=5)
 
 
+def test_chat_returns_labelled_estimates(web, monkeypatch):
+    class EstimateClient:
+        model = "fake-chat"
+
+        def complete(self, prompt, *, system=None):
+            return LLMResponse(
+                text=json.dumps({
+                    "answer": "The estimate is 105 kg.",
+                    "suggestions": [],
+                    "estimates": [{
+                        "field": "e1rm_kg", "label": "Bench e1RM",
+                        "value": 105, "unit": "kg",
+                    }],
+                }),
+                model=self.model,
+                tokens=8,
+            )
+
+    monkeypatch.setattr(server, "build_client", lambda settings=None: EstimateClient())
+    base, _ = web
+    request = urllib.request.Request(
+        base + "/api/intelligence/chat",
+        data=json.dumps({"messages": [{"role": "user", "content": "Estimate?"}]}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        body = json.loads(response.read().decode())
+    assert response.status == 200
+    assert body["estimates"][0]["label"] == "Bench e1RM"
+    assert body["estimates"][0]["model"] == "fake-chat"
+    assert body["warnings"] == []
+
+
 def test_chat_tokens_increase_the_daily_budget(web):
     base, path = web
     request = urllib.request.Request(

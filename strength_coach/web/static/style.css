@@ -82,6 +82,7 @@ tr:last-child td { border-bottom: 0; }
 .list { margin: 0; padding-left: 18px; }
 .list li { margin: 5px 0; }
 .warnbox { border-left: 3px solid var(--accent-2); background: var(--warn-bg); padding: 10px 13px; border-radius: 0 10px 10px 0; margin: 10px 0; }
+.estimate-box { border-left: 3px solid var(--accent); background: var(--soft); padding: 10px 13px; border-radius: 0 10px 10px 0; margin: 10px 0; }
 .attention { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 #constraint-form label.grow { grid-column: 1 / -1; min-width: 0; }
 #constraint-form label.grow input { width: 100%; min-width: 0; }

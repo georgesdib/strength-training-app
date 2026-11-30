@@ -7,7 +7,7 @@ this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md); work that was retired or decided against lives in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
-Last updated: 2026-11-29 · forward work only. The v1.x releases, the resolver structure
+Last updated: 2026-11-30 · forward work only. The v1.x releases, the resolver structure
 WP0–WP9, the read-only Training Intelligence layer and AFC-2–AFC-4 are recorded in
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md); withdrawn or retired work is in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md).

@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
+from strength_coach.intelligence.estimates import normalize as normalize_estimates
+from strength_coach.intelligence.estimates import values as estimate_values
 from strength_coach.intelligence.model.narrative import narrative_facts, number_warnings
 from strength_coach.intelligence.service import IntelligenceService
 
@@ -25,10 +27,13 @@ class ChatClient(Protocol):
 
 
 SYSTEM_PROMPT = (
-    "You are a training assistant. Answer only from the supplied training facts. Never invent a "
-    "number, prescribe a load or plan, or give medical advice. You may suggest changes only after "
-    "an empty line headed exactly 'Suggestions (not applied):' followed by bullet lines; they are "
-    "proposals and are never applied. Keep answers under 200 words."
+    "You are a training assistant. Answer only from the supplied training facts. Never prescribe "
+    "a load or plan or give medical advice. Return JSON only with keys answer (string), "
+    "suggestions (array of 0-6 strings) and estimates (array of 0-6 objects with field, label, "
+    "value, unit and optional basis). Every digit in answer must appear in the facts or in "
+    "estimates. field is one of e1rm_kg, readiness.score or load_kg when it applies; otherwise "
+    "omit field and use a label. Any number you compute that is not in the facts belongs in "
+    "estimates. Keep answer under 200 words. Suggestions are proposals and are never applied."
 )
 
 CAPABILITY_TOOL: dict[str, Any] = {
@@ -65,6 +70,8 @@ class ChatResult:
     suggestions: list[str] = field(default_factory=list)
     #: The model request and provider response for the UI raw-data disclosure.
     raw: dict[str, Any] = field(default_factory=dict)
+    #: Labelled model estimates; never read by a rule or applied.
+    estimates: list[dict[str, Any]] = field(default_factory=list)
 
 
 def run_chat(
@@ -144,11 +151,21 @@ def run_chat(
     )
     prompt = (
         "Answer the latest athlete message using only these facts. If the facts do not cover it, "
-        "say so. Label any change proposal as 'Suggestions (not applied)'.\n\n"
+        "say so. Return the JSON envelope with answer, suggestions and estimates.\n\n"
         + "CONVERSATION:\n" + history + "\n\nFACTS:\n" + facts
     )
     response = client.complete(prompt, system=SYSTEM_PROMPT)
-    answer, suggestions = _split_suggestions(response.text)
+    structured = _parse_answer(response.text)
+    if structured is None:
+        answer, suggestions = _split_suggestions(response.text)
+        raw_estimates: list[Any] = []
+    else:
+        answer, suggestions, raw_estimates = structured
+    estimates = normalize_estimates(
+        raw_estimates,
+        model=response.model or client.model,
+        facts=[envelope.as_dict() for envelope in envelopes],
+    )
     request_messages: list[dict[str, Any]] = []
     if SYSTEM_PROMPT:
         request_messages.append({"role": "system", "content": SYSTEM_PROMPT})
@@ -165,14 +182,47 @@ def run_chat(
         answer,
         response.tokens,
         tools,
-        number_warnings(answer, envelopes, duration_numbers),
+        number_warnings(
+            answer,
+            envelopes,
+            tuple(duration_numbers) + estimate_values(estimates),
+        ),
         suggestions,
         {
             "model": getattr(response, "model", getattr(client, "model", None)),
             "request": raw_request,
             "response": raw_response,
         },
+        estimates,
     )
+
+
+def _parse_answer(
+    text: str,
+) -> tuple[str, list[str], list[Any]] | None:
+    """Parse the JSON envelope; None means use the prose/suggestions fallback."""
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    answer = data.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return None
+    raw_suggestions = data.get("suggestions", [])
+    suggestions = (
+        [item.strip() for item in raw_suggestions if isinstance(item, str) and item.strip()][:6]
+        if isinstance(raw_suggestions, list) else []
+    )
+    raw_estimates = data.get("estimates", [])
+    if not isinstance(raw_estimates, list):
+        raw_estimates = []
+    return answer.strip(), suggestions, raw_estimates
 
 
 def _split_suggestions(text: str) -> tuple[str, list[str]]:

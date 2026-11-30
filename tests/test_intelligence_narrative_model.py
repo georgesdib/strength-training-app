@@ -95,6 +95,65 @@ def test_many_limitations_are_accepted():
     assert len(narrative.limitations) == 4
 
 
+def test_estimates_are_parsed_grounded_and_paired():
+    envelope = FakeEnvelope({"progression": {"e1rm_kg": 102.5}})
+    client = FakeClient(
+        json.dumps(
+            {
+                "headline": "Estimated 110 kg",
+                "observations": ["The estimate is 110."],
+                "limitations": [],
+                "estimates": [
+                    {"field": "e1rm_kg", "label": "Bench e1RM", "value": 110, "unit": "kg"}
+                ],
+            }
+        )
+    )
+    narrative = narrate_envelope(client, envelope)
+    assert narrative.warnings == ()
+    assert len(narrative.estimates) == 1
+    entry = narrative.estimates[0]
+    assert entry["field"] == "e1rm_kg"
+    assert entry["model"] == "fake-model"
+    assert entry["generated_at"].endswith("Z")
+    assert entry["authoritative"] == {"value": 102.5, "unit": "kg"}
+
+
+def test_unknown_estimate_field_becomes_a_free_label():
+    envelope = FakeEnvelope({"activity": {"value": 2}})
+    client = FakeClient(
+        json.dumps(
+            {
+                "headline": "A projection",
+                "observations": ["Projected."],
+                "limitations": [],
+                "estimates": [{"field": "made_up", "label": "Projected total", "value": 300}],
+            }
+        )
+    )
+    narrative = narrate_envelope(client, envelope)
+    assert narrative.estimates[0]["field"] is None
+    assert narrative.estimates[0]["label"] == "Projected total"
+    assert "authoritative" not in narrative.estimates[0]
+
+
+def test_invalid_estimate_is_dropped_but_the_narrative_survives():
+    envelope = FakeEnvelope({"activity": {"value": 2}})
+    client = FakeClient(
+        json.dumps(
+            {
+                "headline": "Two sessions",
+                "observations": ["Two sessions."],
+                "limitations": [],
+                "estimates": [{"field": "e1rm_kg", "label": "Bad", "value": "heavy"}],
+            }
+        )
+    )
+    narrative = narrate_envelope(client, envelope)
+    assert narrative.estimates == ()
+    assert narrative.headline == "Two sessions"
+
+
 def test_non_json_is_rejected():
     client = FakeClient("I think you did well.")
     with pytest.raises(NarrativeValidationError, match="not JSON"):

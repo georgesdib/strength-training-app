@@ -1145,6 +1145,28 @@ the endpoint returns 400 and the palette reports it.
 document allow-list, prompt grounding, endpoint round trip with the budget, validation and the
 disabled-model path.
 
+## 37. Labelled model estimates — WP-A (2026-11-30)
+
+**Delivered (server + web).** `POST /api/intelligence/narrate` and `/chat` now return an additive
+`estimates` array. Each entry carries `field`, `label`, `value`, `unit`, `basis`, server-filled
+`model` and `generated_at`, optional `limitations`, and a server-resolved `authoritative` value
+when the field is one of `e1rm_kg`, `readiness.score` or `load_kg` and the fact path resolves to
+exactly one value.
+
+Chat asks the model for the JSON envelope `{answer, suggestions, estimates}` and keeps the
+prose/suggestions fallback when the provider does not return valid JSON. Narration adds `estimates`
+to its existing JSON object. A prose number that is not in the facts or in `estimates` remains an
+**Unverified numbers** warning rather than a hard failure; it is not shown as an estimate. No rule,
+prescription or write reads the array.
+
+The web UI renders a labelled **Model estimates — not used for your plan** block in Narrate and Chat,
+showing the authoritative value first where one exists, and a per-browser opt-out in
+Settings → Appearance. The API and the shared contract document the additive shape. No migration,
+new table or training-rule change. WP-B (iOS on-device and rendering) is not started.
+
+**Tests.** `tests/test_intelligence_estimates.py`, the narrative/chat model suites, the web
+routes, and the UI wiring check.
+
 ## Related
 
 - **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)

@@ -767,6 +767,46 @@ def test_technique_throttle_scope_is_a_constrained_select() -> None:
     assert "populateThrottlePatterns(data.patterns)" in exercises
 
 
+def test_model_estimates_block_and_toggle_are_wired() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "function estimateBlock(estimates)" in app
+    assert "showModelEstimates" in app
+    assert "estimateBlock(data.estimates)" in app
+    assert "estimates: data.estimates || []" in app
+    assert 'id="settings-model-estimates"' in html
+    assert ".estimate-box" in css
+
+
+def test_estimate_block_renders_authoritative_and_hides_on_opt_out() -> None:
+    app_path = (STATIC / "app.js").as_posix()
+    script = r"""
+const fs = require("fs");
+const source = fs.readFileSync("__APP__", "utf8");
+const match = source.match(/function estimateBlock\(estimates\) \{[\s\S]*?\n\}/);
+if (!match) throw new Error("estimateBlock not found");
+global.esc = function (value) {
+  return String(value == null ? "" : value)
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+};
+global.showModelEstimates = function () { return true; };
+eval(match[0]);
+const entries = [{
+  field: "e1rm_kg", label: "Bench e1RM", value: 105, unit: "kg",
+  model: "fake", generated_at: "2026-11-30T12:00:00Z",
+  authoritative: {value: 102.5, unit: "kg"}
+}];
+const html = estimateBlock(entries);
+if (!html.includes("App: 102.5 kg")) throw new Error("authoritative value missing");
+if (!html.includes("Model estimates")) throw new Error("label missing");
+if (!html.includes("not used for your plan")) throw new Error("caveat missing");
+global.showModelEstimates = function () { return false; };
+if (estimateBlock(entries) !== "") throw new Error("opt-out did not hide the block");
+""".replace("__APP__", app_path)
+    _run_node(script, check=True)
+
+
 def test_estimated_session_time_is_at_the_top_of_a_generated_workout() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     workout = (STATIC / "workout.js").read_text(encoding="utf-8")

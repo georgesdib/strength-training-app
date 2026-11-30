@@ -1865,3 +1865,21 @@ trigger convention is accepted as a design choice.
 evidence, corrections, mixed regions, diagnostics, the config switch). Docs: `DECISIONS.md`
 (`DEC-PROGRAMME-15`, amendments), `INJURY-SIGNAL.md` §4.7, `INJURY-CONFIG.md` §5,
 `SYMPTOM-LOGGING.md` §7, `LIMITATIONS-REGISTER.md` LIM-63/78, `config/deload.v1.yaml`.
+
+## 2026-11-30 — labelled model estimates, server and web (WP-A)
+
+**Delivered.** `POST /api/intelligence/narrate` and `/chat` return an additive `estimates` array:
+the model may compute a number, but only inside that labelled channel; the server fills the model
+and time, and for `e1rm_kg`, `readiness.score` and `load_kg` it adds the authoritative value when
+the facts resolve unambiguously. Chat asks for the JSON envelope `{answer, suggestions, estimates}`
+and keeps the prose fallback. A prose number absent from the facts and estimates remains an
+**Unverified numbers** warning, not a failure, and is not shown as an estimate. The web Narrate and
+Chat panels render a labelled block with the authoritative value first and a per-browser opt-out in
+Settings → Appearance. No rule, prescription or write reads the array; no migration or new table.
+WP-B (iOS on-device and rendering) is not started.
+
+**Evidence.** `./check.sh full` — 2,768 passed, 1 skipped; ruff clean. Tests:
+`tests/test_intelligence_estimates.py`, `tests/test_intelligence_narrative_model.py`,
+`tests/test_intelligence_chat.py`, `tests/test_web_narrate.py`, `tests/test_web_chat.py`,
+`tests/test_ui_frontend.py`. Docs: `API.md`, `WEB-UI.md`, `UI-MAP.md`,
+`INTELLIGENCE-IMPLEMENTATION.md` and the portfolio contract/plan/ADR.
