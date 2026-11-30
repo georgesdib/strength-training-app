@@ -152,7 +152,7 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:3e5ae5cda086c3a1 -->
+<!-- source:sha256:f988186f01a0d4e7 -->
 
 ### 12.1 Inputs
 
@@ -204,7 +204,7 @@ Engine warnings:
 
 - broad_jump: power work — Maximal intent; full recovery; stop when distance or landing quality drops
 - trap_bar_deadlift: e1RM source has one eligible set; confidence limited
-- bench_main: chose bench_press_narrow from ['bench_press_narrow', 'bench_press_pause']
+- bench_support: chose bench_press_narrow from ['bench_press_narrow', 'bench_press_pause']
 - bench_press_narrow: e1RM source has one eligible set; confidence limited
 - accessory_pull_up: chose pull_up from ['pull_up', 'lat_pulldown']
 - pull_up: bodyweight, progress by reps or sets, not load

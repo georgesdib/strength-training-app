@@ -36,7 +36,7 @@ session_types:
           essential: true
           load_source: e1rm
         - id: bench_support
-          exercise: bench_press
+          exercise_variants: [bench_press_narrow, bench_press_pause]
           sets: 4
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -104,7 +104,7 @@ session_types:
           rest_s: 180
           essential: true
           load_source: e1rm
-        - id: bench_main
+        - id: bench_support
           exercise_variants: [bench_press_narrow, bench_press_pause]
           sets: 4
           reps: {low: 3, high: 5}

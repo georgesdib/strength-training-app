@@ -28,6 +28,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
 ]
 
 
@@ -2662,7 +2664,7 @@ def test_the_technique_throttle_can_be_scoped_to_one_pattern(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] == base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] == base["bench_press_narrow"]
 
 
 def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
@@ -2676,7 +2678,7 @@ def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] < base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] < base["bench_press_narrow"]
 
 
 def test_all_lifts_and_a_pattern_are_combined(server):
