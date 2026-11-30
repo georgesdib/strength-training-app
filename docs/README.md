@@ -31,6 +31,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 
 ## Methodology and prescription
 
+- [AMENDING-THE-PROGRAMME.md](AMENDING-THE-PROGRAMME.md) — user guide to changing session templates, accessories, volume targets and resolver policy safely
 - [METHODOLOGY.md](METHODOLOGY.md) — versioned decision flow, limitations, never-do list
 - [RULES-FORMAT.md](RULES-FORMAT.md) — the constitution format and rule IDs
 - [SESSION-TEMPLATES.md](SESSION-TEMPLATES.md) — template/slot field guide
