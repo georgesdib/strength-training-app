@@ -21,6 +21,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": TODAY, "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": TODAY, "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
 ]
 
 
@@ -128,7 +130,7 @@ def test_global_override_applies_when_no_score_can_be_formed():
     assert assessment.score is None
     assert assessment.override is not None and assessment.override["value"] == 0.50
     assert item(prescription, "ssb_squat").load_kg < 105.5
-    assert item(prescription, "bench_press").load_kg < 84.5
+    assert item(prescription, "bench_press_narrow").load_kg < 84.5
 
 
 def test_override_applies_on_a_day_with_no_readiness_entry():

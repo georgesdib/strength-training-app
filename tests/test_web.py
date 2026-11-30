@@ -28,6 +28,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
 ]
 
 
@@ -1963,6 +1965,18 @@ def test_history_api_is_strict_json_with_missing_values(server):
     assert data["days"][0]["fragments"][0]["prescription_id"] is None
 
 
+def test_history_hr_endpoint_reports_missing_link(server):
+    status, body = get(server, "/api/history?limit=1")
+    assert status == 200
+    session_id = json.loads(body)["sessions"][0]["session_id"]
+    status, body = get(server, "/api/history/" + session_id + "/hr")
+    assert status == 200
+    data = json.loads(body)
+    assert data["reason"] == "no_linked_workout"
+    assert data["series"] == []
+    assert data["blocks"] == []
+
+
 def test_workout_start_rejects_invalid_groups_and_snapshot_without_active_workout(server):
     readiness = {
         "sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3,
@@ -2662,7 +2676,7 @@ def test_the_technique_throttle_can_be_scoped_to_one_pattern(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] == base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] == base["bench_press_narrow"]
 
 
 def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
@@ -2676,7 +2690,7 @@ def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] < base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] < base["bench_press_narrow"]
 
 
 def test_all_lifts_and_a_pattern_are_combined(server):

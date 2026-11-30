@@ -212,6 +212,7 @@ def detail(conn, session_id: str) -> dict:
         })
         data["vbt"] = source.get("vbt") or vbt_analysis.unavailable("vbt_unavailable")
     data["heart_rate"] = _heart_rate(conn, str(session_id))
+    data["exercise_heart_rates"] = hr_recovery.exercise_heart_rate(conn, str(session_id))
     # Display only, and labelled: the value is known to track effort rather than recovery, so it
     # decorates the set it came from and never feeds adherence, readiness or the prescription.
     recovery = hr_recovery.set_deltas(conn, str(session_id))

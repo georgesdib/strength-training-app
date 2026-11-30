@@ -212,6 +212,14 @@ Useful CLI commands:
 
 The reports do not automatically retune readiness weights, calibration thresholds, or training rules.
 
+### Amending the programme
+
+To change the programme itself — which exercises fill a session, how many accessory sets they
+receive, the weekly volume targets or the resolver policy — use the template and volume panels
+rather than editing the database. See [Amending the programme](docs/AMENDING-THE-PROGRAMME.md)
+for the UI route, validation and backups, and the resolver and volume-budget consequences.
+Completed prescriptions and started workouts are not rewritten.
+
 ## 6. Understanding what you see
 
 ### Readiness
@@ -315,6 +323,7 @@ personal training values from screenshots or pasted logs before sharing.
 - [How workout generation works](docs/WORKOUT-GENERATION.md) — plain-English explanation of the prescription pipeline.
 - [Methodology](docs/METHODOLOGY.md) — canonical decision flow and non-negotiable boundaries.
 - [Web UI](docs/WEB-UI.md) — UI behaviour, pages and deployment details.
+- [Amending the programme](docs/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
 - [Session templates](docs/SESSION-TEMPLATES.md) — template configuration and validation.
 - [Readiness score](docs/READINESS-SCORE.md) — score inputs, assumptions and limitations.
 - [Injury signal](docs/INJURY-SIGNAL.md) — symptom signal design and caveats.

@@ -25,8 +25,9 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # from the extracted implementation. Regenerated 2026-11-11 for the approved empty-bar warm-up
 # rung (first warm-up = min(20 kg, 50% ramp), 10 reps), a deliberate prescription change.
 # Regenerated 2026-11-24 for the owner's template volume reduction (DEC-PROGRAMME-11).
+# Regenerated 2026-11-30 for the squat bench_support split (narrow/pause instead of plain).
 GOLDEN_ROWS_SHA256 = {
-    "squat": "481143ab17b0eb4bcbb0f0201b0b3bea7427c0406a02af727a8cdb57207aa575",
+    "squat": "b5077547678aab1f0b33ab51e7248cadc0fdf1612e0bfbe902c0713738d86db9",
     "hinge": "980130c7672d071d362b18ae858a467d91bdefec449d03a8fe78fd88dfc37386",
     "bench_squat": "147975f6930fd13d9ecc25378154a15a3cf9ba64bc2d51bd4d8700f56175c61e",
     "bench_hinge": "06a683240e5737a2e4905e8b17f65fa49965374cf2955132ecbff24f0d05a0c1",

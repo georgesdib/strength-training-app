@@ -24,6 +24,8 @@ SQUAT_ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Back Extension", "Weight_Used": "5",
      "RIR": "2", "Reps_Done": "12"},
     {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",

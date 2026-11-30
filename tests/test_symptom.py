@@ -30,6 +30,8 @@ DAY_A_ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Lateral Raise", "Weight_Used": "12.5",
      "RIR": "2", "Reps_Done": "10"},
 ]
@@ -249,7 +251,7 @@ def test_back_flare_transforms_the_prescription():
     assert erector.load_kg == 0.0
     assert erector.load_basis == "bodyweight_total"
 
-    for exercise_id in ("ssb_squat", "bench_press"):
+    for exercise_id in ("ssb_squat", "bench_press_narrow"):
         item = next(i for i in prescription.items if i.exercise_id == exercise_id)
         assert item.rir_target == 3
         assert "MOD-BACK-001" in item.rationale_refs

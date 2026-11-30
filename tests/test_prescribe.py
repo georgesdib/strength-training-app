@@ -200,6 +200,8 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2023-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "90",
          "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2023-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
         {"Date": "2023-01-01", "Exercise": "Lateral Raise", "Weight_Used": "12.5",
          "RIR": "2", "Reps_Done": "10"},
         {"Date": "2024-01-07", "Exercise": "Dumbbell Row", "Weight_Used": "30",
@@ -470,7 +472,7 @@ def test_selection_b_requires_confirmation():
 
     def fake_select(conn, context, on_date, day, **kwargs):
         return [selection_mod.SlotSelection(
-            slot_id="bench_main",
+            slot_id="bench_support",
             current="bench_press_narrow",
             suggested="bench_press_pause",
             changed=True,
@@ -559,7 +561,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
 
     def fake_select(conn, context, on_date, day, **kwargs):
         return [selection_mod.SlotSelection(
-            slot_id="bench_main",
+            slot_id="bench_support",
             current="bench_press_narrow",
             suggested="bench_press_pause",
             changed=True,
@@ -749,6 +751,8 @@ def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
         {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "120",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
