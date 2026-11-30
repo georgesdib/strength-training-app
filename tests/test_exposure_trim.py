@@ -16,7 +16,7 @@ CHRONIC = ("2026-02-24", "2026-02-27", "2026-03-01", "2026-03-04", "2026-03-07",
 ACUTE = ("2026-03-24", "2026-03-25", "2026-03-26", "2026-03-27", "2026-03-28", "2026-03-29")
 
 EXERCISES = (
-    ("Safety Squat Bar", "100"), ("Competition Bench Press", "80"),
+    ("Safety Squat Bar", "100"), ("Bench Press (narrow grip)", "80"),
     ("Box Jumps", "0"), ("Back Extension", "0"), ("Dumbbell Row", "30"),
     ("Lying Leg Curls", "30"), ("Ab Wheel", "0"),
 )
@@ -82,7 +82,7 @@ def test_the_trim_removes_only_accessories_when_enabled():
     assert trimmed.notes["exposure_trim"]["applied"] is True
     assert trimmed.notes["exposure_trim"]["signal"] == "high"
     # Main lifts never move.
-    for exercise_id in ("ssb_squat", "bench_press"):
+    for exercise_id in ("ssb_squat", "bench_press_narrow"):
         before = next(i.sets for i in base.items if i.exercise_id == exercise_id)
         after = next(i.sets for i in trimmed.items if i.exercise_id == exercise_id)
         assert after == before
