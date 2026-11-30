@@ -33,8 +33,107 @@ def test_an_imported_session_has_no_recovery_values():
     finally:
         store.close()
     assert detail["hr_recovery"] is None
+    assert detail["exercise_heart_rates"] == []
     assert detail["sets"]
     assert all(item["hrr60_bpm"] is None for item in detail["sets"])
+
+
+def test_exercise_heart_rate_is_average_and_peak_over_the_exercise_block():
+    store = _imported_store()
+    try:
+        conn = store.connection
+        session_id = history.list_sessions(conn)["sessions"][0]["session_id"]
+        exercise_id = history.detail(conn, session_id)["sets"][0]["exercise_id"]
+        conn.execute(
+            "UPDATE session SET workout_id = 'w-hr' WHERE session_id = ?", (session_id,)
+        )
+        conn.execute(
+            "INSERT INTO external_workout (external_workout_id, external_key, origin,"
+            " activity_type, started_at, ended_at, duration_s, source_name, imported_at)"
+            " VALUES ('w-hr', ?, 'healthkit', 'HKWorkoutActivityTypeTraditionalStrengthTraining',"
+            " '2024-01-01T18:00:00+00:00', '2024-01-01T18:20:00+00:00', 1200, 'Apple Watch',"
+            " '2024-01-01T18:25:00+00:00')",
+            (b"\x02" * 16,),
+        )
+        conn.execute(
+            "INSERT INTO workout_link (link_id, external_workout_id, session_id, action, method,"
+            " band_version) VALUES ('l-hr', 'w-hr', ?, 'link', 'manual', 'link_v1')",
+            (session_id,),
+        )
+        conn.execute(
+            "INSERT INTO workout_session (workout_id, for_date, session_type, status, plan_json,"
+            " readiness_json, started_at) VALUES ('w-hr', '2024-01-01', 'squat', 'completed',"
+            " '[]', '{}', '2024-01-01T18:00:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO workout_set (set_id, workout_id, exercise_id, set_index,"
+            " prescription_item_index) VALUES (1, 'w-hr', ?, 1, 0)",
+            (exercise_id,),
+        )
+        for event_id, event_type, when in (
+            ("e-start", "exercise_started", "2024-01-01T18:00:05+00:00"),
+            ("e-end", "exercise_completed", "2024-01-01T18:10:00+00:00"),
+        ):
+            conn.execute(
+                "INSERT INTO workout_execution_event (event_id, workout_id, event_type,"
+                " plan_item_index, occurred_at, received_at, device_id) VALUES (?, 'w-hr', ?, 0,"
+                " ?, ?, 'watch')",
+                (event_id, event_type, when, when),
+            )
+        for index, (sampled_at, value) in enumerate((
+            ("2024-01-01T18:01:00+00:00", 120.0),
+            ("2024-01-01T18:05:00+00:00", 150.0),
+            ("2024-01-01T18:09:00+00:00", 140.0),
+        )):
+            conn.execute(
+                "INSERT INTO health_sample (sample_key, external_workout_id, kind, sampled_at,"
+                " value, unit, association, source_name, imported_at) VALUES (?, 'w-hr',"
+                " 'heart_rate', ?, ?, 'count/min', 'workout', 'Apple Watch',"
+                " '2024-01-01T18:25:00+00:00')",
+                (f"h-{index}".encode(), sampled_at, value),
+            )
+        rates = hr_recovery.exercise_heart_rate(conn, session_id)
+        assert rates == [{
+            "exercise_id": exercise_id,
+            "avg_bpm": 137,
+            "max_bpm": 150,
+            "samples": 3,
+        }]
+        assert history.detail(conn, session_id)["exercise_heart_rates"] == rates
+    finally:
+        store.close()
+
+
+def test_exercise_windows_fall_back_to_set_events():
+    store = db.Store(":memory:")
+    try:
+        conn = store.connection
+        conn.execute(
+            "INSERT INTO workout_session (workout_id, for_date, session_type, status, plan_json,"
+            " readiness_json, started_at) VALUES ('w', '2024-01-01', 'squat', 'completed',"
+            " '[]', '{}', '2024-01-01T18:00:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO workout_set (set_id, workout_id, exercise_id, set_index,"
+            " prescription_item_index) VALUES (1, 'w', 'bench_press', 1, 0)"
+        )
+        conn.execute(
+            "INSERT INTO workout_execution_event (event_id, workout_id, event_type,"
+            " plan_item_index, set_id, occurred_at, received_at, device_id) VALUES"
+            " ('a', 'w', 'set_started', 0, NULL, '2024-01-01T18:00:00+00:00',"
+            " '2024-01-01T18:00:00+00:00', 'watch'),"
+            " ('b', 'w', 'set_completed', NULL, 1, '2024-01-01T18:05:00+00:00',"
+            " '2024-01-01T18:05:00+00:00', 'watch')"
+        )
+        windows = hr_recovery._exercise_windows(conn, "w")
+    finally:
+        store.close()
+    assert windows == {
+        "bench_press": (
+            hr_recovery._epoch("2024-01-01T18:00:00+00:00"),
+            hr_recovery._epoch("2024-01-01T18:05:00+00:00"),
+        )
+    }
 
 
 def test_an_empty_corpus_reports_no_signal():

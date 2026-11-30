@@ -160,6 +160,99 @@ def set_deltas(conn, session_id: str) -> dict[int, dict[str, Any]]:
     return out
 
 
+def _exercise_windows(conn, workout_id: str) -> dict[str, tuple[float, float]]:
+    """Per-exercise block windows from the execution log.
+
+    `exercise_started`/`exercise_completed` are the natural boundaries; older clients log
+    only set events, so the same pass falls back to `set_started`/`set_completed`. A set
+    completion carries a set id but not always a plan item, so the set is mapped back through
+    `workout_set`.
+    """
+    item_exercise: dict[int, str] = {}
+    set_item: dict[int, int] = {}
+    for row in conn.execute(
+        "SELECT set_id, prescription_item_index, exercise_id FROM workout_set "
+        "WHERE workout_id = ? AND prescription_item_index IS NOT NULL ORDER BY set_id",
+        (str(workout_id),),
+    ):
+        item = int(row["prescription_item_index"])
+        set_item[int(row["set_id"])] = item
+        item_exercise.setdefault(item, str(row["exercise_id"]))
+    if not item_exercise:
+        return {}
+    starts: dict[int, float] = {}
+    ends: dict[int, float] = {}
+    for row in conn.execute(
+        "SELECT event_type, plan_item_index, set_id, occurred_at "
+        "FROM workout_execution_event WHERE workout_id = ? AND event_type IN "
+        "('exercise_started', 'exercise_completed', 'set_started', 'set_completed') "
+        "ORDER BY occurred_at",
+        (str(workout_id),),
+    ):
+        item = row["plan_item_index"]
+        if item is None and row["set_id"] is not None:
+            item = set_item.get(int(row["set_id"]))
+        if item is None:
+            continue
+        item = int(item)
+        if item not in item_exercise:
+            continue
+        when = _epoch(row["occurred_at"])
+        if row["event_type"] in ("exercise_started", "set_started"):
+            starts[item] = min(starts.get(item, when), when)
+        else:
+            ends[item] = max(ends.get(item, when), when)
+    windows: dict[str, tuple[float, float]] = {}
+    for item, start in starts.items():
+        end = ends.get(item)
+        if end is None or end < start:
+            continue
+        exercise_id = item_exercise[item]
+        previous = windows.get(exercise_id)
+        if previous is None:
+            windows[exercise_id] = (start, end)
+        else:
+            windows[exercise_id] = (min(start, previous[0]), max(end, previous[1]))
+    return windows
+
+
+def exercise_heart_rate(conn, session_id: str) -> list[dict[str, Any]]:
+    """Average and peak heart rate over each exercise's block.
+
+    The block runs from the first start event to the last completion for that exercise, so it
+    includes the rest between its sets. It is descriptive only: the same effort confounders as
+    the per-set recovery value apply, and nothing reads it back into planning, readiness or
+    adherence. A block with no sample is absent, never interpolated or reported as a zero.
+    """
+    row = conn.execute(
+        "SELECT workout_id FROM session WHERE session_id = ?", (str(session_id),)
+    ).fetchone()
+    workout_id = row["workout_id"] if row is not None else None
+    if not workout_id:
+        return []
+    windows = _exercise_windows(conn, str(workout_id))
+    if not windows:
+        return []
+    series_rows = series(conn, session_id)
+    if not series_rows:
+        return []
+    out: list[dict[str, Any]] = []
+    for exercise_id in sorted(windows):
+        start, end = windows[exercise_id]
+        values = [value for stamp, value in series_rows if start <= stamp <= end]
+        if not values:
+            continue
+        out.append(
+            {
+                "exercise_id": exercise_id,
+                "avg_bpm": round(sum(values) / len(values)),
+                "max_bpm": round(max(values)),
+                "samples": len(values),
+            }
+        )
+    return out
+
+
 def _sessions_with_telemetry(conn) -> list[str]:
     rows = conn.execute(
         """

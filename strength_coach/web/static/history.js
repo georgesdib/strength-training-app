@@ -473,6 +473,10 @@ function openHistoryDetails(sessionId) {
       }
       byExercise[item.exercise_id].push(item);
     });
+    var exerciseHeartRates = {};
+    (data.exercise_heart_rates || []).forEach(function (item) {
+      exerciseHeartRates[item.exercise_id] = item;
+    });
     var blocks = order.map(function (exerciseId) {
       var group = byExercise[exerciseId];
       var setRows = group.map(function (item, index) {
@@ -497,7 +501,12 @@ function openHistoryDetails(sessionId) {
           }).join("") + "</tbody></table>";
       }).join("");
       var unitLabel = group[0] && group[0].reps_unit === "seconds" ? "Seconds" : "Reps";
-      return "<section class='history-exercise'><h3>" + esc(exerciseId) + "</h3>" +
+      var exerciseHr = heartRateFact(exerciseHeartRates[exerciseId]);
+      var exerciseHrLine = exerciseHr
+        ? " <span class='muted' title='Average and peak during this exercise block; includes rest between its sets. Display-only.'>" +
+          esc(exerciseHr) + "</span>"
+        : "";
+      return "<section class='history-exercise'><h3>" + esc(exerciseId) + exerciseHrLine + "</h3>" +
         "<p class='muted'>" + group.length + " set(s)</p>" +
         "<div class='table-scroll'><table><thead><tr><th>#</th><th>Load kg</th><th>" +
         unitLabel + "</th>" +
