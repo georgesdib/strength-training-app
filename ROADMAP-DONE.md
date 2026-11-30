@@ -1878,7 +1878,7 @@ Chat panels render a labelled block with the authoritative value first and a per
 Settings → Appearance. No rule, prescription or write reads the array; no migration or new table.
 WP-B (iOS on-device and rendering) is not started.
 
-**Evidence.** `./check.sh full` — 2,768 passed, 1 skipped; ruff clean. Tests:
+**Evidence.** `./check.sh full` — 2,769 passed, 1 skipped; ruff clean. Tests:
 `tests/test_intelligence_estimates.py`, `tests/test_intelligence_narrative_model.py`,
 `tests/test_intelligence_chat.py`, `tests/test_web_narrate.py`, `tests/test_web_chat.py`,
 `tests/test_ui_frontend.py`. Docs: `API.md`, `WEB-UI.md`, `UI-MAP.md`,
