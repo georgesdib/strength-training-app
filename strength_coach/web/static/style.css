@@ -607,6 +607,19 @@ body.menu-open { overflow: hidden; }
 .search-select select { min-width: 0; width: 100%; }
 
 /* Performance and monitoring charts: responsive SVG, never zero-height. */
+
+.history-hr-chart { margin: 8px 0 18px; }
+.hr-chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.hr-chart-controls .muted { margin-left: 4px; }
+.hr-chart { width: 100%; height: auto; touch-action: none; cursor: grab; user-select: none; }
+.hr-chart.dragging { cursor: grabbing; }
+.performance-chart .hr-exercise-band { fill: var(--accent); opacity: .075; }
+.performance-chart .hr-exercise-band.alt { fill: var(--accent-2); opacity: .09; }
+.hr-band-label { fill: var(--muted); font-size: 10px; pointer-events: none; }
+.performance-chart .hr-line { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.performance-chart .hr-point { fill: var(--accent); opacity: .55; }
+.hr-avg { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.hr-avg-label { fill: var(--muted); font-size: 10px; }
 .performance-chart { display: block; width: 100%; height: auto; min-height: 140px; overflow: visible; }
 .performance-chart polyline { stroke: var(--ink); }
 .performance-chart .chart-series-raw { stroke: var(--accent); }

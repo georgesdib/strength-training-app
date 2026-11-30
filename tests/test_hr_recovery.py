@@ -100,8 +100,28 @@ def test_exercise_heart_rate_is_average_and_peak_over_the_exercise_block():
             "samples": 3,
         }]
         assert history.detail(conn, session_id)["exercise_heart_rates"] == rates
+        timeline = hr_recovery.history_heart_rate(conn, session_id)
+        assert timeline["reason"] is None
+        assert len(timeline["series"]) == 3
+        assert timeline["blocks"][0]["exercise_id"] == exercise_id
+        assert timeline["blocks"][0]["label"]
+        assert timeline["blocks"][0]["avg_bpm"] == 137
+        assert timeline["blocks"][0]["samples"] == 3
     finally:
         store.close()
+
+
+def test_history_heart_rate_reports_no_linked_workout():
+    store = _imported_store()
+    try:
+        session_id = history.list_sessions(store.connection)["sessions"][0]["session_id"]
+        timeline = hr_recovery.history_heart_rate(store.connection, session_id)
+    finally:
+        store.close()
+    assert timeline is not None
+    assert timeline["reason"] == "no_linked_workout"
+    assert timeline["series"] == []
+    assert timeline["blocks"] == []
 
 
 def test_exercise_windows_fall_back_to_set_events():

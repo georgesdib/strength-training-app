@@ -1965,6 +1965,18 @@ def test_history_api_is_strict_json_with_missing_values(server):
     assert data["days"][0]["fragments"][0]["prescription_id"] is None
 
 
+def test_history_hr_endpoint_reports_missing_link(server):
+    status, body = get(server, "/api/history?limit=1")
+    assert status == 200
+    session_id = json.loads(body)["sessions"][0]["session_id"]
+    status, body = get(server, "/api/history/" + session_id + "/hr")
+    assert status == 200
+    data = json.loads(body)
+    assert data["reason"] == "no_linked_workout"
+    assert data["series"] == []
+    assert data["blocks"] == []
+
+
 def test_workout_start_rejects_invalid_groups_and_snapshot_without_active_workout(server):
     readiness = {
         "sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3,

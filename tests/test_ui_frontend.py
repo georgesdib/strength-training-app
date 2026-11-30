@@ -52,6 +52,13 @@ def test_transport_errors_have_actionable_copy() -> None:
     assert "413:" in core and "too large to import" in core
 
 
+def test_history_hr_chart_has_zoom_controls_and_endpoint() -> None:
+    script = (STATIC / "history.js").read_text(encoding="utf-8")
+    assert "/hr" in script
+    assert "data-hr-zoom" in script
+    assert "loadHistoryHrChart" in script
+
+
 def test_every_referenced_script_exists() -> None:
     page = INDEX.read_text(encoding="utf-8")
     srcs = re.findall(r'<script src="([^"]+)"', page)

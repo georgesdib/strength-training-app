@@ -47,6 +47,8 @@ the set was, and it varies more inside one session than between sessions.
 - Each exercise in the session outline shows the average and peak heart rate over its
   start-to-completion block when the linked workout has samples. The block includes the rest
   between that exercise's sets; it is descriptive, and a block with no sample shows nothing.
+- The web History detail also draws the stored trace with those exercise blocks overlaid. It is
+  zoomable (wheel/drag/reset), never interpolates gaps and is display-only.
 - The Today card shows the corpus figures and the verdict, read-only.
 - Nothing reads the value back: not adherence, not readiness, not the prescription, not the
   watch. It exists so the owner can see what was measured rather than take it on trust.

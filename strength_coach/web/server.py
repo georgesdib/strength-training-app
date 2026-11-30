@@ -68,6 +68,7 @@ from strength_coach.features import (
     config_inventory,
     continuity_calibration,
     heavy_spinal,
+    hr_recovery,
     injury_signal,
     monitoring,
     readiness_baseline,
@@ -3850,6 +3851,18 @@ class Handler(BaseHTTPRequestHandler):
                     start=query.get("start", [None])[0],
                     end=query.get("end", [None])[0],
                 )))
+            elif path.startswith("/api/history/") and path.endswith("/hr"):
+                session_id = path[len("/api/history/"):-len("/hr")].strip("/")
+                if not session_id:
+                    self._error(404, "not found")
+                    return
+                payload = self._with_conn(
+                    lambda c: hr_recovery.history_heart_rate(c, session_id)
+                )
+                if payload is None:
+                    self._error(404, "not found")
+                else:
+                    self._json(200, payload)
             elif path.startswith("/api/history/") and path.endswith("/execution"):
                 session_id = path[len("/api/history/"):-len("/execution")].strip("/")
                 if not session_id:

@@ -576,6 +576,10 @@ function openHistoryDetails(sessionId) {
     document.getElementById("history-details").innerHTML =
       "<dl class='history-facts'>" + facts + "</dl>" +
       (feedback.note ? "<p class='muted'>Note: " + esc(feedback.note) + "</p>" : "") +
+      "<h3>Heart rate</h3>" +
+      (data.heart_rate
+        ? "<div id='history-hr-chart' class='history-hr-chart'><p class='muted'>Loading heart-rate trace…</p></div>"
+        : "<p class='muted'>No linked workout heart rate for this session.</p>") +
       (forms ? "<h3>Form ratings</h3><table><thead><tr><th>Exercise</th><th>Rating (1–5)</th>" +
         "<th>Note</th></tr></thead><tbody>" + forms + "</tbody></table>" +
         "<p class='muted'>Optional self-assessment; rubric input only, never a load or set.</p>" : "") +
@@ -588,10 +592,251 @@ function openHistoryDetails(sessionId) {
       (blocks || "<p class='muted'>No sets.</p>");
     panel.scrollIntoView({ behavior: "smooth", block: "start" });
     loadHistoryExecution(sessionId);
+    if (data.heart_rate) loadHistoryHrChart(sessionId);
   }).catch(function (error) {
     document.getElementById("history-details").innerHTML =
       "<p class='warnbox'>" + esc(error.message) + "</p>";
   });
+}
+
+
+var HISTORY_HR_WIDTH = 720;
+var HISTORY_HR_HEIGHT = 300;
+var HISTORY_HR_PLOT = { left: 58, right: 704, top: 18, bottom: 250 };
+
+function hrChartReason(reason) {
+  if (reason === "no_linked_workout") return "No linked Apple workout for this session.";
+  if (reason === "no_samples") return "The linked workout has no heart-rate samples.";
+  return "No heart-rate trace is available for this session.";
+}
+
+function hrChartClock(ms, spanMs) {
+  var options = { hour: "2-digit", minute: "2-digit" };
+  if (spanMs < 120000) options.second = "2-digit";
+  return new Date(ms).toLocaleTimeString([], options);
+}
+
+function loadHistoryHrChart(sessionId) {
+  var container = document.getElementById("history-hr-chart");
+  if (!container) return;
+  api("/api/history/" + encodeURIComponent(sessionId) + "/hr").then(function (data) {
+    renderHistoryHrChart(container, data);
+  }).catch(function (error) {
+    container.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+  });
+}
+
+function renderHistoryHrChart(container, data) {
+  var points = (data.series || []).map(function (item) {
+    var t = Date.parse(item.at);
+    var bpm = Number(item.bpm);
+    return { t: t, bpm: bpm };
+  }).filter(function (point) {
+    return Number.isFinite(point.t) && Number.isFinite(point.bpm);
+  }).sort(function (a, b) { return a.t - b.t; });
+  if (!points.length) {
+    container.innerHTML = "<p class='muted'>" + esc(hrChartReason(data.reason)) + "</p>";
+    return;
+  }
+  var blocks = (data.blocks || []).map(function (item) {
+    var start = Date.parse(item.start);
+    var end = Date.parse(item.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    return {
+      label: String(item.label || item.exercise_id || "Exercise"),
+      start: start,
+      end: end,
+      avg: item.avg_bpm == null ? null : Number(item.avg_bpm),
+      max: item.max_bpm == null ? null : Number(item.max_bpm)
+    };
+  }).filter(Boolean).sort(function (a, b) { return a.start - b.start; });
+
+  var fullStart = points[0].t;
+  var fullEnd = points[points.length - 1].t;
+  if (fullEnd - fullStart < 60000) fullEnd = fullStart + 60000;
+  var fullSpan = fullEnd - fullStart;
+  var minSpan = Math.min(fullSpan, Math.max(30000, fullSpan / 200));
+  var state = {
+    points: points,
+    blocks: blocks,
+    full: [fullStart, fullEnd],
+    domain: [fullStart, fullEnd]
+  };
+
+  var yValues = points.map(function (point) { return point.bpm; });
+  if (data.heart_rate && data.heart_rate.avg_bpm != null) {
+    yValues.push(Number(data.heart_rate.avg_bpm));
+  }
+  var yLow = Math.min.apply(null, yValues);
+  var yHigh = Math.max.apply(null, yValues);
+  var yMin = Math.floor((yLow - 4) / 5) * 5;
+  var yMax = Math.ceil((yHigh + 4) / 5) * 5;
+  if (yMax - yMin < 20) {
+    var mid = (yMax + yMin) / 2;
+    yMin = Math.floor((mid - 10) / 5) * 5;
+    yMax = Math.ceil((mid + 10) / 5) * 5;
+  }
+  var average = data.heart_rate && data.heart_rate.avg_bpm != null
+    ? Number(data.heart_rate.avg_bpm) : null;
+
+  function clampDomain(start, end) {
+    var span = end - start;
+    if (span >= fullSpan) return [fullStart, fullEnd];
+    if (span < minSpan) {
+      var centre = (start + end) / 2;
+      start = centre - minSpan / 2;
+      end = centre + minSpan / 2;
+      span = minSpan;
+    }
+    if (start < fullStart) { start = fullStart; end = start + span; }
+    if (end > fullEnd) { end = fullEnd; start = end - span; }
+    return [start, end];
+  }
+
+  var controls = "<div class='hr-chart-controls'>" +
+    "<button type='button' class='ghost' data-hr-zoom='in'>Zoom in</button>" +
+    "<button type='button' class='ghost' data-hr-zoom='out'>Zoom out</button>" +
+    "<button type='button' class='ghost' data-hr-zoom='reset'>Reset</button>" +
+    "<span class='muted'>Wheel to zoom · drag to pan · double-click to reset</span>" +
+    "</div>";
+  var note = "<p class='muted'>Heart rate from the linked Apple workout; the trace includes rest " +
+    "between sets and is display-only. " +
+    (blocks.length ? "" : "Exercise intervals are unavailable for this workout.") + "</p>";
+  container.innerHTML = controls +
+    "<svg id='history-hr-svg' class='performance-chart hr-chart' viewBox='0 0 " +
+    HISTORY_HR_WIDTH + " " + HISTORY_HR_HEIGHT +
+    "' role='img' aria-label='Heart rate with exercise blocks'></svg>" + note;
+  var svgEl = document.getElementById("history-hr-svg");
+
+  function draw() {
+    var domain = state.domain;
+    var span = domain[1] - domain[0];
+    var plot = HISTORY_HR_PLOT;
+    var xFor = function (time) {
+      return plot.left + ((time - domain[0]) / span) * (plot.right - plot.left);
+    };
+    var yFor = function (value) {
+      return plot.bottom - ((value - yMin) / (yMax - yMin)) * (plot.bottom - plot.top);
+    };
+    var xTicks = [0, 1, 2, 3, 4].map(function (index) {
+      var time = domain[0] + span * index / 4;
+      return { x: xFor(time), label: hrChartClock(time, span) };
+    });
+    var yTicks = chartTickValues(yMin, yMax, 4).map(function (value) {
+      return { y: yFor(value), label: String(Math.round(value)) };
+    });
+    var markup = "<title>Heart rate with exercise blocks</title>";
+    var bandLabels = "";
+    state.blocks.forEach(function (block, index) {
+      var start = Math.max(block.start, domain[0]);
+      var end = Math.min(block.end, domain[1]);
+      if (end <= start) return;
+      var x = xFor(start);
+      var width = Math.max(0.7, xFor(end) - x);
+      var detail = block.label +
+        (block.avg == null ? " · no HR samples" : " · " + block.avg + " avg / " + block.max + " max bpm");
+      markup += "<rect class='hr-exercise-band" + (index % 2 ? " alt" : "") + "' x='" +
+        x.toFixed(1) + "' y='" + plot.top + "' width='" + width.toFixed(1) + "' height='" +
+        (plot.bottom - plot.top) + "'><title>" + esc(detail) + "</title></rect>";
+      if (width > 48) {
+        var label = block.label.length > 24 ? block.label.slice(0, 22) + "…" : block.label;
+        bandLabels += "<text class='hr-band-label' x='" + (x + 4).toFixed(1) + "' y='" +
+          (plot.top + 12) + "'>" + esc(label) + "</text>";
+      }
+    });
+    markup += chartAxes("Clock time", "bpm", xTicks, yTicks, plot,
+      HISTORY_HR_WIDTH, HISTORY_HR_HEIGHT);
+    markup += bandLabels;
+    if (average != null) {
+      var avgY = yFor(average);
+      markup += "<line class='hr-avg' x1='" + plot.left + "' y1='" + avgY.toFixed(1) +
+        "' x2='" + plot.right + "' y2='" + avgY.toFixed(1) + "'><title>" +
+        esc("Session average " + Math.round(average) + " bpm") + "</title></line>" +
+        "<text class='hr-avg-label' x='" + (plot.right - 2) + "' y='" +
+        (avgY - 4).toFixed(1) + "' text-anchor='end'>avg " + Math.round(average) + "</text>";
+    }
+    var visible = state.points.filter(function (point) {
+      return point.t >= domain[0] && point.t <= domain[1];
+    });
+    if (visible.length > 1) {
+      markup += "<polyline class='hr-line' points='" + visible.map(function (point) {
+        return xFor(point.t).toFixed(1) + "," + yFor(point.bpm).toFixed(1);
+      }).join(" ") + "'></polyline>";
+    }
+    markup += visible.map(function (point) {
+      return "<circle class='hr-point' cx='" + xFor(point.t).toFixed(1) + "' cy='" +
+        yFor(point.bpm).toFixed(1) + "' r='1.7'><title>" +
+        esc(hrChartClock(point.t, span) + " · " + Math.round(point.bpm) + " bpm") + "</title></circle>";
+    }).join("");
+    svgEl.innerHTML = markup;
+  }
+
+  function zoomAt(focus, factor) {
+    var span = state.domain[1] - state.domain[0];
+    var target = Math.max(minSpan, Math.min(fullSpan, span * factor));
+    var ratio = (focus - state.domain[0]) / span;
+    var start = focus - ratio * target;
+    state.domain = clampDomain(start, start + target);
+    draw();
+  }
+
+  function bind() {
+    container.querySelector("[data-hr-zoom='in']").addEventListener("click", function () {
+      var centre = (state.domain[0] + state.domain[1]) / 2;
+      zoomAt(centre, 0.65);
+    });
+    container.querySelector("[data-hr-zoom='out']").addEventListener("click", function () {
+      var centre = (state.domain[0] + state.domain[1]) / 2;
+      zoomAt(centre, 1.55);
+    });
+    container.querySelector("[data-hr-zoom='reset']").addEventListener("click", function () {
+      state.domain = state.full.slice();
+      draw();
+    });
+    svgEl.addEventListener("wheel", function (event) {
+      event.preventDefault();
+      var box = svgEl.getBoundingClientRect();
+      var x = (event.clientX - box.left) * HISTORY_HR_WIDTH / box.width;
+      var ratio = Math.max(0, Math.min(1,
+        (x - HISTORY_HR_PLOT.left) / (HISTORY_HR_PLOT.right - HISTORY_HR_PLOT.left)));
+      var span = state.domain[1] - state.domain[0];
+      var focus = state.domain[0] + ratio * span;
+      zoomAt(focus, Math.exp(event.deltaY * 0.0015));
+    }, { passive: false });
+    var drag = null;
+    svgEl.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0) return;
+      drag = { x: event.clientX, domain: state.domain.slice() };
+      svgEl.setPointerCapture(event.pointerId);
+      svgEl.classList.add("dragging");
+    });
+    svgEl.addEventListener("pointermove", function (event) {
+      if (!drag) return;
+      var box = svgEl.getBoundingClientRect();
+      var viewDx = (event.clientX - drag.x) * HISTORY_HR_WIDTH / box.width;
+      var span = drag.domain[1] - drag.domain[0];
+      var shift = -viewDx * span / (HISTORY_HR_PLOT.right - HISTORY_HR_PLOT.left);
+      state.domain = clampDomain(drag.domain[0] + shift, drag.domain[1] + shift);
+      draw();
+    });
+    function endDrag(event) {
+      if (!drag) return;
+      drag = null;
+      svgEl.classList.remove("dragging");
+      if (svgEl.hasPointerCapture(event.pointerId)) {
+        svgEl.releasePointerCapture(event.pointerId);
+      }
+    }
+    svgEl.addEventListener("pointerup", endDrag);
+    svgEl.addEventListener("pointercancel", endDrag);
+    svgEl.addEventListener("dblclick", function () {
+      state.domain = state.full.slice();
+      draw();
+    });
+  }
+
+  draw();
+  bind();
 }
 
 function executionSeconds(value) {
