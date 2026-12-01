@@ -49,7 +49,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 waits for iOS 27.3; aggregate evidence producers deferred; T-3a closed 2026-11-29 as not needed; multi-tool orchestration deferred** | see §4.34a | §4.34a |
+| — | Training Intelligence remaining work | **INT-9 SDK-independent preparation may proceed; 27.3-specific implementation/adoption gated; aggregate evidence producers deferred; T-3a closed 2026-11-29 as not needed; multi-tool orchestration deferred** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
@@ -223,7 +223,8 @@ proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) —
 
 Still open:
 
-- **INT-9** (Siri, Shortcuts, HomeKit and Action button surfaces) waits for iOS 27.3.
+- **INT-9** permits SDK-independent preparation on `siri-intelligence`; its Siri surfaces, 27.3-specific
+  implementation and adoption remain gated on iOS 27.3 and the owner-approved adoption gate.
 - **Aggregate evidence producers** for the aggregate capabilities remain deferred.
 - **Multi-tool orchestration** is deferred by owner decision.
 
