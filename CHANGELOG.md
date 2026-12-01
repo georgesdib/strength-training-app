@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Labelled model estimates on the web intelligence surfaces.** `POST /api/intelligence/narrate`
+  and `/chat` return an additive `estimates[]`: the model may state a number it computed, but only
+  inside that channel, with the server filling `model` and `generated_at` and, for `e1rm_kg`,
+  `readiness.score` and `load_kg`, resolving the authoritative value when the facts agree.
+  Narrate and Chat render a labelled **Model estimates — not used for your plan** block with the
+  authoritative value first and a per-browser opt-out under Settings → Appearance. No rule,
+  prescription, write or API field reads the array; no migration or new table. (`ADR-INT-025`)
+
+### Changed
+
+- **An ungrounded prose number in narration is a warning, not a failure.** The narration answer is
+  returned with an **Unverified numbers** warning and the number is excluded from the estimate block;
+  previously the whole narrative was rejected. Chat keeps the same warn-and-display behaviour.
+  (`ADR-INT-025`)
+
 ### Fixed
 
 - **A rep-count gate no longer also reports an effort-band failure.** When a set's rep count

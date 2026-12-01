@@ -1162,7 +1162,9 @@ prescription or write reads the array.
 The web UI renders a labelled **Model estimates — not used for your plan** block in Narrate and Chat,
 showing the authoritative value first where one exists, and a per-browser opt-out in
 Settings → Appearance. The API and the shared contract document the additive shape. No migration,
-new table or training-rule change. WP-B (iOS on-device and rendering) is not started.
+new table or training-rule change. WP-B (iOS on-device and rendering) shipped on the client the same
+day and applies the same envelope and rules locally; no backend code changed for it. Client record:
+`StrengthApp/docs/MODEL-ESTIMATES.md` §3.2.
 
 **Tests.** `tests/test_intelligence_estimates.py`, the narrative/chat model suites, the web
 routes, and the UI wiring check.

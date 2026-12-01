@@ -1876,7 +1876,12 @@ and keeps the prose fallback. A prose number absent from the facts and estimates
 **Unverified numbers** warning, not a failure, and is not shown as an estimate. The web Narrate and
 Chat panels render a labelled block with the authoritative value first and a per-browser opt-out in
 Settings → Appearance. No rule, prescription or write reads the array; no migration or new table.
-WP-B (iOS on-device and rendering) is not started.
+WP-B (iOS on-device and rendering) was implemented and merged on the client the same day:
+on-device chat, narrative and Today carry the channel, and chat, narrative and Today render the block
+with the plan's value first; the client applies the same envelope and rules itself because the
+intelligence routes are web-scoped. No backend code changed for WP-B. Client record:
+`StrengthApp/docs/MODEL-ESTIMATES.md` §3.2; device acceptance owner-closed 2026-12-01
+(`StrengthApp/docs/acceptance/device/16-int-14-model-estimates.md`).
 
 **Evidence.** `./check.sh full` — 2,769 passed, 1 skipped; ruff clean. Tests:
 `tests/test_intelligence_estimates.py`, `tests/test_intelligence_narrative_model.py`,
