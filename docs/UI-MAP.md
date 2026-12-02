@@ -131,7 +131,7 @@ clickable authority.
 | Declared break | Append-only holiday/deload/test-week range; freezes the DUP week and the erector ramp | [CONTINUITY.md](CONTINUITY.md) |
 | Log symptom | Pre-session 0-3 reading per region; what to log when it settles | [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md) |
 | Appearance | Browser theme preference only | [WEB-UI.md](WEB-UI.md) |
-| Language model | Optional read-only narrator/chat/explainer; never computes loads or edits the plan | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Language model | Optional read-only narrator/chat/explainer; never edits the plan, and any number it computes appears only in the labelled `estimates` block (`ADR-INT-025`), never applied | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Narrate a capability | One deterministic envelope explained by the model; health facts need explicit consent; the prompt and narrative are not stored | [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) |
 | Training chat | Read-only multi-turn answer from a fresh dossier; suggestions are proposals, never applied; the raw request/response block is session-only | [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) |
 | Explain the system | Citation-verified answer from allowlisted local sources; ungrounded when nothing matches; retrieval bounds are local settings | [WEB-UI.md](WEB-UI.md), [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) |
