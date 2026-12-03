@@ -864,10 +864,17 @@
           <label>Session <select id="review-session"></select></label>
           <button type="submit">Load sheet</button>
         </form>
-        <p class="muted">The rubric calibration loop is dormant (DEC-EVAL-09). Sessions completed after
-          the retirement have no critique and show no items.</p>
       </div>
       <div id="review-result"></div>
+      <div class="panel" id="review-ai">
+        <div class="panel-head"><h2>Written review</h2><span class="muted">model-written · advisory</span></div>
+        <p class="section-help"><span>Reviews the session selected above against its frozen plan, using the stored sets, effort, form ratings, notes and symptoms. Nothing is scored, stored as a critique or applied.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Review documentation</a></p>
+        <p class="muted">This sends the session's training facts, notes, form ratings and symptoms to <span id="review-model">the configured model</span>.</p>
+        <label class="check"><input type="checkbox" id="review-consent"> I understand and want to send this session's health facts.</label>
+        <div class="form-row"><button type="button" id="review-run" disabled>Write review</button></div>
+        <p id="review-status" class="muted" role="status"></p>
+        <div id="review-ai-result"></div>
+      </div>
     </section>
 
     <section id="view-narrate" class="view">
@@ -883,7 +890,6 @@
                 <option value="get_longevity_assessment" data-health="true">Longevity assessment</option>
                 <option value="get_exercise_progression">Exercise progression</option>
                 <option value="get_readiness_history" data-health="true">Readiness history</option>
-                <option value="get_session_details">Session details</option>
                 <option value="get_prescription">Prescription</option>
                 <option value="get_programme_block_summary">Programme block</option>
                 <option value="get_adherence_analysis">Adherence</option>
@@ -1129,9 +1135,6 @@
           <li><strong>Check the report above.</strong> New raw rows/sessions are the history that
             was added; <em>overlapping</em> means it was already loaded. A high
             <em>quarantined</em> count means dates or exercise names need attention.</li>
-          <li><strong>No review step.</strong> The rubric calibration loop is retired
-            (<code>DEC-EVAL-09</code>): no marks are requested and the Review page shows stored
-            engine scores read-only.</li>
         </ol>
         <button class="ghost" data-view-link="review">Go to Review</button>
       </div>

@@ -30,6 +30,7 @@ them: delivered work is marked delivered, and later phases are not advanced by t
 | Automated tests (envelope, registry, config, auth, execution, boundaries) | implemented |
 | MCP server, tools, resources (INT-1b) | implemented |
 | `get_session_details` (INT-1b) | implemented |
+| `get_session_review_facts` (written session review) | implemented |
 | Dedicated MCP client tokens and CLI (INT-1b) | implemented |
 | Strict tool-argument checking at the MCP boundary (INT-1b) | implemented |
 | Synthetic performance baseline for `get_training_overview` (INT-1b) | recorded |
@@ -74,6 +75,7 @@ INT-6 model tool calling and streaming; none of those is claimed here.
 | `capabilities/overview.py` | the reference capability |
 | `capabilities/__init__.py` | import-time registration (no discovery) |
 | `capabilities/session.py` | `get_session_details` (INT-1b) |
+| `capabilities/session_review_facts.py` | `get_session_review_facts` (web review, health-class) |
 | `capabilities/_common.py` | INT-2 envelope/window helpers (no analytics) |
 | `capabilities/progression.py` | `get_exercise_progression` (INT-2) |
 | `capabilities/readiness.py` | `get_readiness_history` (INT-2) |
@@ -768,6 +770,7 @@ asserts the session count is unchanged after a call.
 |---|---|---|
 | `get_training_overview` | training totals, ratios, volume, readiness *coverage* | readiness values, notes, symptoms |
 | `get_session_details` | sets, adherence, VBT, effort, quality flags | notes, form ratings, symptoms |
+| `get_session_review_facts` | sets, adherence, VBT, effort, notes, form ratings, session-day symptoms | nothing (health-class; only the web review consent surface, never MCP) |
 | `get_exercise_progression` | e1RM observations and summary | — (training only) |
 | `get_readiness_history` | readiness *score* series and coverage | raw readiness fields over MCP |
 | `get_adherence_analysis` | aggregated set completion | free text |
@@ -1168,6 +1171,30 @@ day and applies the same envelope and rules locally; no backend code changed for
 
 **Tests.** `tests/test_intelligence_estimates.py`, the narrative/chat model suites, the web
 routes, and the UI wiring check.
+
+## 38. Written session review (2026-12-03)
+
+**Delivered.** A health-class capability `get_session_review_facts` (the training envelope plus
+free-text notes, form ratings and session-day symptoms), a `POST /api/intelligence/review` route
+that turns it into one written review, and a facts-only iOS route
+`GET /api/ios/v1/intelligence/session-review-facts`. The web **Review** page carries the panel;
+the phone can fetch the same envelope and decides locally whether to send it onward.
+
+**Not the rubric.** `DEC-EVAL-09` still stands: the review is narrative over stored facts, nothing
+is scored, no `critique`/`rubric_*` row is written, and the output is never applied. The review
+JSON is appended to the run trace as one `artifact` event keyed by `run_id`; no migration.
+
+**Guardrails.** The capability is `narratable=False` (its envelope is larger than the generic
+narrate fact budget), it has no MCP tool (`latency.NO_MCP_TOOL` records why), and the route
+requires `health_consent` before any fact leaves the server. The review prompt allows a free-text
+assessment — no verdict enum — while keeping the no-prescription, no-medical-advice and
+number-grounding rules: an invented digit is an `Unverified numbers` warning, never a silent claim.
+The review gets a 2,500-token output budget against a 200k-character facts cap (today's largest
+session is ~120k characters).
+
+**Tests.** `tests/test_intelligence_review.py` covers the capability composition, the health/privacy
+field set, the free-text schema, the output budget, the consent gate and the run artifact; the iOS
+route is covered in `tests/test_intelligence_ios_routes.py`.
 
 ## Related
 

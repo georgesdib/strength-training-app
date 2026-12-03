@@ -1154,6 +1154,10 @@ class Handler(BaseHTTPRequestHandler):
                     payload = intelligence_api.readiness(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/session-details":
                     payload = intelligence_api.session_details(self.db_path, device, self.path)
+                elif path == "/api/ios/v1/intelligence/session-review-facts":
+                    payload = intelligence_api.session_review_facts(
+                        self.db_path, device, self.path
+                    )
                 elif path == "/api/ios/v1/intelligence/prescription":
                     payload = intelligence_api.prescription(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/programme-summary":
@@ -4481,6 +4485,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._test_llm())
             elif path == "/api/intelligence/narrate":
                 self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
+            elif path == "/api/intelligence/review":
+                self._json(200, self._with_conn(lambda c: self._review(c, body)))
             elif path == "/api/intelligence/chat":
                 self._json(200, self._with_conn(lambda c: self._chat(c, body)))
             elif path == "/api/intelligence/locate":
@@ -5207,11 +5213,90 @@ class Handler(BaseHTTPRequestHandler):
             "max_answer_words": config.max_answer_words,
         }
 
+    def _review(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.agents.client import LLMError
+        from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import (
+            NarrativeBudgetError,
+            ensure_daily_budget,
+            narrative_facts,
+        )
+        from strength_coach.intelligence.model.review import (
+            ReviewValidationError,
+            run_review,
+        )
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        session_id = body.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise FieldError("session_id is required", {"session_id": "choose a session"})
+        session_id = session_id.strip()
+        # The facts include notes, form ratings and symptoms, so the disclosure is mandatory
+        # here rather than inferred from the envelope's privacy class.
+        if not _truth(body.get("health_consent")):
+            raise FieldError(
+                "health-data consent is required before sending these facts to the model",
+                {"health_consent": "explicit consent is required for a session review"},
+            )
+        settings = load_settings()
+        if not settings.enabled:
+            raise ValueError("LLM is disabled or incomplete; configure it in Settings")
+        client = build_client(settings)
+        service = IntelligenceService(conn, config=load_config())
+        result = service.execute(
+            INTERNAL_PRINCIPAL, "get_session_review_facts", {"session_id": session_id}
+        )
+        if not result.ok:
+            error = result.error
+            raise ValueError(f"{error.code}: {error.message}")
+        envelope = result.envelope
+        try:
+            ensure_daily_budget(conn, settings.daily_tokens)
+        except NarrativeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
+        trace = RunTrace.start(
+            conn,
+            input_hash=hashlib.sha256(session_id.encode("utf-8")).hexdigest(),
+            llm_model=client.model,
+        )
+        trace.event(
+            "input", {"capability": envelope.capability, "session_id": session_id}
+        )
+        try:
+            review = run_review(client, envelope, trace)
+        except (LLMError, ReviewValidationError):
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        except Exception:
+            # A trace must never be left claiming "running" after an unexpected failure.
+            trace.finish(status="error")
+            conn.commit()
+            raise
+        # The review is append-only history: the run event is the durable artifact until a
+        # dedicated table earns its migration. "artifact" is the existing run_event kind.
+        trace.event("artifact", {"type": "session_review", **review})
+        trace.finish(status="ok")
+        conn.commit()
+        return {
+            "review": review,
+            "warnings": review.get("warnings", []),
+            "raw": json.dumps(narrative_facts(envelope), indent=2, ensure_ascii=False),
+            "model": client.model,
+            "tokens": review.get("tokens"),
+            "run_id": trace.run_id,
+        }
+
     def _narrate(self, conn, body: dict) -> dict:
         import hashlib
 
         from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
         from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.errors import IntelligenceError
         from strength_coach.intelligence.model import (
             NarrativeBudgetError,
             NarrativeValidationError,
@@ -5219,6 +5304,7 @@ class Handler(BaseHTTPRequestHandler):
             narrate_envelope,
             narrative_facts,
         )
+        from strength_coach.intelligence.registry import CAPABILITIES
         from strength_coach.intelligence.service import IntelligenceService
         from strength_coach.trace.run import RunTrace
 
@@ -5230,6 +5316,16 @@ class Handler(BaseHTTPRequestHandler):
             raise FieldError("capability is required", {"capability": "choose one"})
         if not isinstance(payload, dict):
             raise FieldError("payload must be a JSON object", {"payload": "JSON object"})
+        try:
+            spec = CAPABILITIES.get(capability)
+        except IntelligenceError:
+            spec = None  # let execute() report the unknown capability as before
+        if spec is not None and not spec.narratable:
+            raise FieldError(
+                f"{capability} is not available on the narrate path; use the dedicated "
+                "session review",
+                {"capability": "choose a narratable capability"},
+            )
         health_consent = _truth(body.get("health_consent"))
         settings = load_settings()
         if not settings.enabled:

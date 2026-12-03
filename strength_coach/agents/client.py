@@ -73,7 +73,9 @@ class LLMClient(Protocol):
             "tokens": (json.loads(body).get("usage") or {}).get("total_tokens"),
         }
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse: ...
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse: ...
 
 
 class NullLLM:
@@ -85,7 +87,9 @@ class NullLLM:
     def available(self) -> bool:
         return False
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse:
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse:
         raise LLMUnavailable("no LLM is configured (NullLLM)")
 
 
@@ -121,7 +125,9 @@ class OpenAICompatibleClient:
     def available(self) -> bool:
         return True
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse:
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse:
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -131,7 +137,7 @@ class OpenAICompatibleClient:
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
+            "max_tokens": self.max_tokens if max_tokens is None else int(max_tokens),
         }
         headers = {"Content-Type": "application/json"}
         if self.api_key:

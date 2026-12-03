@@ -61,6 +61,10 @@ class CapabilitySpec:
     request_type: type[CapabilityRequest]
     handler: Callable[[sqlite3.Connection, Any], Envelope]
     read_only: bool = True
+    #: Whether the generic Narrate view/command may hand this envelope to the model. A
+    #: capability can be too large for that path's fact budget, or belong to a dedicated
+    #: surface; the flag keeps the UI and the server honest about what it offers.
+    narratable: bool = True
 
     def describe(self) -> dict[str, object]:
         return {

@@ -1888,7 +1888,7 @@ async function loadReview(session) {
       ? `<div class="table-scroll review-table-wrap"><table class="review-table">
          <thead><tr><th>Item</th><th>engine</th></tr></thead>
          <tbody>${rows}</tbody></table></div>`
-      : "<p class='muted'>No stored critique for this session: it was completed after the rubric was retired.</p>";
+      : "<p class='muted'>No stored critique for this session.</p>";
     $("#review-result").innerHTML = `<div class="panel">
       <div class="panel-head"><h2>${esc(data.session)} · ${esc(sessionLabel(data.session_type))}</h2>
         <span class="badge">historical · read only</span></div>
@@ -1896,14 +1896,86 @@ async function loadReview(session) {
       ${reviewWorkoutSummary(data.workout)}
       ${formContext}
       ${table}
-      <p class="muted">The rubric calibration loop is dormant (DEC-EVAL-09). Stored engine scores
-        are shown; nothing is re-scored or recorded here, and post-workout evaluation lives in the
-        workout report.</p>
+      <p class="muted">Stored engine scores are shown; nothing is re-scored or recorded here,
+        and post-workout evaluation lives in the workout report.</p>
     </div>`;
   } catch (error) {
     $("#review-result").innerHTML = `<div class="panel warnbox">${esc(error.message)}</div>`;
   }
 }
+/* --- written session review --------------------------------------------- */
+function syncReviewConsent() {
+  const consent = document.querySelector("#review-consent");
+  const button = document.querySelector("#review-run");
+  if (button) button.disabled = !(consent && consent.checked);
+}
+document.querySelector("#review-consent")?.addEventListener("change", syncReviewConsent);
+document.querySelector("#review-session")?.addEventListener("change", () => {
+  // A review is per session; a stale one next to a new selection would be misleading.
+  const target = document.querySelector("#review-ai-result");
+  if (target) target.innerHTML = "";
+  const status = document.querySelector("#review-status");
+  if (status) status.textContent = "";
+});
+narrateModelLabel().then((label) => {
+  const target = document.querySelector("#review-model");
+  if (target) target.textContent = label;
+});
+document.querySelector("#review-run")?.addEventListener("click", async () => {
+  const session = document.querySelector("#review-session")?.value;
+  const consent = document.querySelector("#review-consent");
+  const status = document.querySelector("#review-status");
+  const target = document.querySelector("#review-ai-result");
+  const button = document.querySelector("#review-run");
+  if (!session) {
+    status.textContent = "No session selected. Reload the page if the list is empty.";
+    return;
+  }
+  if (!consent?.checked) {
+    status.textContent = "Confirm the health-data disclosure before writing a review.";
+    return;
+  }
+  status.textContent = "Writing the review…";
+  target.innerHTML = "";
+  button.disabled = true;
+  try {
+    const data = await api("/api/intelligence/review", {
+      method: "POST",
+      body: JSON.stringify({ session_id: session, health_consent: true }),
+    });
+    const review = data.review || {};
+    const list = (items) => (items && items.length)
+      ? "<ul>" + items.map((item) => "<li>" + esc(item) + "</li>").join("") + "</ul>"
+      : "";
+    target.innerHTML = '<div class="panel">' +
+      '<div class="panel-head"><h2>' + esc(review.headline || "Review") +
+      '</h2><span class="muted">' + esc(data.model || "model") +
+      (data.tokens == null ? "" : " · " + esc(data.tokens) + " tokens") +
+      "</span></div>" +
+      (review.assessment ? "<p>" + esc(review.assessment) + "</p>" : "") +
+      (review.findings && review.findings.length
+        ? "<h3>Findings</h3>" + list(review.findings) : "") +
+      (review.strengths && review.strengths.length
+        ? "<h3>Strengths</h3>" + list(review.strengths) : "") +
+      (review.concerns && review.concerns.length
+        ? "<h3>Concerns</h3>" + list(review.concerns) : "") +
+      (review.questions && review.questions.length
+        ? "<h3>Questions</h3>" + list(review.questions) : "") +
+      (data.warnings && data.warnings.length
+        ? '<p class="warnbox">' + data.warnings.map(esc).join(" ") + "</p>" : "") +
+      (data.run_id ? '<p class="muted">Run ' + esc(data.run_id) + "</p>" : "") +
+      '<details><summary class="muted">raw facts (JSON)</summary><pre>' +
+      esc(data.raw || "") + "</pre></details>" +
+      "</div>";
+    status.textContent = "Advisory only; nothing was scored or applied.";
+  } catch (error) {
+    status.textContent = "No review was written: " + error.message;
+  } finally {
+    syncReviewConsent();
+  }
+});
+syncReviewConsent();
+
 $("#validation-run").addEventListener("click", async () => {
   $("#validation-result").innerHTML = "<p class='empty'>Running walk-forward check…</p>";
   try {
@@ -4767,11 +4839,6 @@ const NARRATE_GUIDE = {
     text: "Explain the readiness score and coverage over a date range. Raw health fields are optional and bounded by the capability.",
     usage: "Required: from and to. Payload: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\",\"fields\":[\"score\"]}.",
     example: { from: "2026-11-01", to: "2026-11-15", fields: ["score"] },
-  },
-  get_session_details: {
-    text: "Explain one completed workout: exercises, sets, loads, RIR and the comparison with the frozen prescription.",
-    usage: "Required: exactly one of workout_id or session_id. Payload: {\"session_id\":\"<id>\"}.",
-    example: {},
   },
   get_prescription: {
     text: "Explain the persisted training prescription for a date, or the current prescription, including items and provenance.",

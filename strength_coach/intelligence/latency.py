@@ -39,6 +39,16 @@ MEASURED: dict[str, tuple[int, str]] = {
 #: Capabilities whose figure comes from a different run than SOURCE.
 PROVISIONAL: dict[str, str] = {}
 
+#: Registered capabilities deliberately not exposed as MCP tools. They have no measured MCP
+#: latency because they cannot be called over that transport; the reason is recorded so the
+#: omission is a decision rather than a forgotten wrapper.
+NO_MCP_TOOL: dict[str, str] = {
+    "get_session_review_facts": (
+        "health-class session review facts; the web review endpoint owns the explicit consent "
+        "surface, so the capability is not offered over MCP"
+    ),
+}
+
 #: Entries measured outside the HTTP benchmark: name -> (date, how it was measured).
 #: Kept separate so the tool description never calls an in-process figure an HTTP one.
 DIRECT: dict[str, tuple[str, str]] = {

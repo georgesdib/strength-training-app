@@ -1680,6 +1680,7 @@ def _cmd_intelligence_narrate(args) -> int:
     from strength_coach.agents.config import build_client
     from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
     from strength_coach.intelligence.config import load_config
+    from strength_coach.intelligence.errors import IntelligenceError
     from strength_coach.intelligence.model import (
         NarrativeBudgetError,
         NarrativeValidationError,
@@ -1687,6 +1688,7 @@ def _cmd_intelligence_narrate(args) -> int:
         narrate_envelope,
         narrative_facts,
     )
+    from strength_coach.intelligence.registry import CAPABILITIES
     from strength_coach.intelligence.service import IntelligenceService
     from strength_coach.store import db
     from strength_coach.trace.run import RunTrace
@@ -1698,6 +1700,13 @@ def _cmd_intelligence_narrate(args) -> int:
         return 2
     if not isinstance(payload, dict):
         print("narrate: --payload must be a JSON object")
+        return 2
+    try:
+        spec = CAPABILITIES.get(args.capability)
+    except IntelligenceError:
+        spec = None
+    if spec is not None and not spec.narratable:
+        print(f"narrate: {args.capability} is not available on the narrate path")
         return 2
 
     from strength_coach.agents.config import load_settings

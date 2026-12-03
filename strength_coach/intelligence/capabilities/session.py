@@ -420,5 +420,9 @@ CAPABILITIES.register(
         ),
         request_type=SessionRequest,
         handler=session_details,
+        # A workout's full per-set plan and VBT report routinely exceed the 48k-character
+        # facts budget the generic narrate path enforces, so offering it there only produced
+        # "facts are too large". A session review has its own health-class capability.
+        narratable=False,
     )
 )
