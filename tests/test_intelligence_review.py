@@ -54,6 +54,32 @@ def conn():
         store.close()
 
 
+class ChatClient:
+    model = "fake-model"
+    prompts: list[str] = []
+
+    @property
+    def available(self):
+        return True
+
+    def complete(self, prompt, *, system=None, max_tokens=None):
+        type(self).prompts.append(prompt)
+        return LLMResponse(
+            text=json.dumps(
+                {
+                    "answer": (
+                        "The second set carried the same load, so the flag is about the RIR drift "
+                        "rather than a load change."
+                    ),
+                    "suggestions": [],
+                    "estimates": [],
+                }
+            ),
+            model=self.model,
+            tokens=11,
+        )
+
+
 def _completed_workout(conn) -> str:
     started = workout.start(
         conn, for_date=PLAN["for_date"], plan=PLAN, readiness=READINESS
@@ -277,7 +303,10 @@ def test_review_route_returns_review_and_writes_run_event(web):
         review_event = store.connection.execute(
             "SELECT payload FROM run_event WHERE kind = 'artifact'"
         ).fetchone()
-        assert "Hinge session" in review_event["payload"]
+        payload = json.loads(review_event["payload"])
+        assert payload["type"] == "session_review"
+        assert payload["session_id"] == session_id
+        assert "Hinge session" in payload["headline"]
     finally:
         store.close()
 
@@ -291,3 +320,62 @@ def test_narrate_route_refuses_the_session_capability(web):
     )
     assert status == 400
     assert "narrate path" in json.dumps(body)
+
+
+def test_review_chat_requires_consent(web):
+    base, _, session_id = web
+    status, body = _post(
+        base,
+        "/api/intelligence/review/chat",
+        {
+            "session_id": session_id,
+            "review_run_id": "missing",
+            "messages": [{"role": "user", "content": "Why?"}],
+        },
+    )
+    assert status == 400
+    assert "consent" in json.dumps(body)
+    assert ReviewClient.calls == []
+
+
+def test_review_chat_rejects_an_unknown_run(web):
+    base, _, session_id = web
+    status, body = _post(
+        base,
+        "/api/intelligence/review/chat",
+        {
+            "session_id": session_id,
+            "review_run_id": "missing",
+            "messages": [{"role": "user", "content": "Why?"}],
+            "health_consent": True,
+        },
+    )
+    assert status == 400
+    assert "no stored review" in json.dumps(body)
+
+
+def test_review_chat_answers_from_the_stored_review(web, monkeypatch):
+    base, _, session_id = web
+    status, review = _post(
+        base,
+        "/api/intelligence/review",
+        {"session_id": session_id, "health_consent": True},
+    )
+    assert status == 200, review
+    ChatClient.prompts = []
+    monkeypatch.setattr(server, "build_client", lambda settings=None: ChatClient())
+    status, body = _post(
+        base,
+        "/api/intelligence/review/chat",
+        {
+            "session_id": session_id,
+            "review_run_id": review["run_id"],
+            "messages": [{"role": "user", "content": "Why was the second set flagged?"}],
+            "health_consent": True,
+        },
+    )
+    assert status == 200, body
+    assert body["answer"].startswith("The second set")
+    assert "get_session_review_facts" in body["tools"]
+    assert "prior_review" in body["tools"]
+    assert ChatClient.prompts and "prior_review" in ChatClient.prompts[-1]

@@ -1904,6 +1904,8 @@ async function loadReview(session) {
   }
 }
 /* --- written session review --------------------------------------------- */
+let reviewChat = null;
+
 function syncReviewConsent() {
   const consent = document.querySelector("#review-consent");
   const button = document.querySelector("#review-run");
@@ -1916,6 +1918,7 @@ document.querySelector("#review-session")?.addEventListener("change", () => {
   if (target) target.innerHTML = "";
   const status = document.querySelector("#review-status");
   if (status) status.textContent = "";
+  reviewChat = null;
 });
 narrateModelLabel().then((label) => {
   const target = document.querySelector("#review-model");
@@ -1966,7 +1969,22 @@ document.querySelector("#review-run")?.addEventListener("click", async () => {
       (data.run_id ? '<p class="muted">Run ' + esc(data.run_id) + "</p>" : "") +
       '<details><summary class="muted">raw facts (JSON)</summary><pre>' +
       esc(data.raw || "") + "</pre></details>" +
+      (data.run_id
+        ? '<div class="review-chat"><h3>Ask about this review</h3>' +
+          '<div id="review-chat-log" class="chat-log"></div>' +
+          '<form id="review-chat-form" class="form-row">' +
+          '<label class="grow">Question <input id="review-chat-input" autocomplete="off" ' +
+          'placeholder="Why was the second set flagged?"></label>' +
+          '<button class="primary" type="submit" id="review-chat-send">Send</button>' +
+          '<span class="muted" id="review-chat-msg"></span></form></div>'
+        : "") +
       "</div>";
+    if (data.run_id) {
+      reviewChat = { session, runId: data.run_id, turns: [] };
+      wireReviewChat();
+    } else {
+      reviewChat = null;
+    }
     status.textContent = "Advisory only; nothing was scored or applied.";
   } catch (error) {
     status.textContent = "No review was written: " + error.message;
@@ -1974,6 +1992,75 @@ document.querySelector("#review-run")?.addEventListener("click", async () => {
     syncReviewConsent();
   }
 });
+function renderReviewChat() {
+  const log = document.querySelector("#review-chat-log");
+  if (!log || !reviewChat) return;
+  log.innerHTML = reviewChat.turns.map((turn) => {
+    if (turn.role === "user") {
+      return '<div class="chat-bubble user">' + esc(turn.content) + "</div>";
+    }
+    const warnings = (turn.warnings || []).map((w) => "<li>" + esc(w) + "</li>").join("");
+    const suggestions = (turn.suggestions || []).map((s) => "<li>" + esc(s) + "</li>").join("");
+    return '<div class="chat-bubble assistant">' +
+      esc(turn.content).replaceAll("\n", "<br>") +
+      (suggestions
+        ? '<div class="suggestion-box"><strong>Suggestion — not applied.</strong><ul>' +
+          suggestions + "</ul></div>" : "") +
+      estimateBlock(turn.estimates || []) +
+      (warnings
+        ? '<div class="warnbox"><strong>Unverified numbers</strong><ul>' +
+          warnings + "</ul></div>" : "") +
+      "</div>";
+  }).join("");
+  log.scrollTop = log.scrollHeight;
+}
+
+function wireReviewChat() {
+  const form = document.querySelector("#review-chat-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.querySelector("#review-chat-input");
+    const msg = document.querySelector("#review-chat-msg");
+    const button = document.querySelector("#review-chat-send");
+    const text = (input?.value || "").trim();
+    if (!text || !reviewChat) return;
+    if (reviewChat.turns.length >= 20) {
+      msg.textContent = "Conversation limit reached; generate the review again to reset.";
+      return;
+    }
+    reviewChat.turns.push({ role: "user", content: text });
+    input.value = "";
+    msg.textContent = "Thinking…";
+    button.disabled = true;
+    renderReviewChat();
+    try {
+      const data = await api("/api/intelligence/review/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: reviewChat.session,
+          review_run_id: reviewChat.runId,
+          messages: reviewChat.turns.map(({ role, content }) => ({ role, content })),
+          health_consent: true,
+        }),
+      });
+      reviewChat.turns.push({
+        role: "assistant",
+        content: data.answer,
+        warnings: data.warnings || [],
+        suggestions: data.suggestions || [],
+        estimates: data.estimates || [],
+      });
+      msg.textContent = "";
+    } catch (error) {
+      msg.textContent = "No answer: " + error.message;
+    } finally {
+      button.disabled = false;
+      renderReviewChat();
+    }
+  });
+}
+
 syncReviewConsent();
 
 $("#validation-run").addEventListener("click", async () => {

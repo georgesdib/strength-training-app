@@ -4487,6 +4487,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
             elif path == "/api/intelligence/review":
                 self._json(200, self._with_conn(lambda c: self._review(c, body)))
+            elif path == "/api/intelligence/review/chat":
+                self._json(200, self._with_conn(lambda c: self._review_chat(c, body)))
             elif path == "/api/intelligence/chat":
                 self._json(200, self._with_conn(lambda c: self._chat(c, body)))
             elif path == "/api/intelligence/locate":
@@ -5068,14 +5070,7 @@ class Handler(BaseHTTPRequestHandler):
             "index_commit": (state.get("meta") or {}).get("commit:backend"),
         }
 
-    def _chat(self, conn, body: dict) -> dict:
-        import hashlib
-
-        from strength_coach.intelligence.config import load_config
-        from strength_coach.intelligence.model import ensure_daily_budget, run_chat
-        from strength_coach.intelligence.service import IntelligenceService
-        from strength_coach.trace.run import RunTrace
-
+    def _clean_chat_messages(self, body: dict) -> list[dict]:
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages or len(messages) > 20:
             raise FieldError("messages must be one to twenty turns", {"messages": "1-20 turns"})
@@ -5091,7 +5086,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise FieldError("a message is too long", {"messages": "max 4000 characters"})
             clean.append({"role": role, "content": content.strip()})
         # Keep context bounded; the UI may hold 20 turns but only the recent window is sent.
-        clean = clean[-10:]
+        return clean[-10:]
+
+    def _chat(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import ensure_daily_budget, run_chat
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        clean = self._clean_chat_messages(body)
 
         settings = load_settings()
         if not settings.enabled:
@@ -5279,7 +5284,9 @@ class Handler(BaseHTTPRequestHandler):
             raise
         # The review is append-only history: the run event is the durable artifact until a
         # dedicated table earns its migration. "artifact" is the existing run_event kind.
-        trace.event("artifact", {"type": "session_review", **review})
+        trace.event(
+            "artifact", {"type": "session_review", "session_id": session_id, **review}
+        )
         trace.finish(status="ok")
         conn.commit()
         return {
@@ -5289,6 +5296,122 @@ class Handler(BaseHTTPRequestHandler):
             "model": client.model,
             "tokens": review.get("tokens"),
             "run_id": trace.run_id,
+        }
+
+    def _stored_review(self, conn, session_id: str, run_id: str) -> dict:
+        row = conn.execute(
+            "SELECT payload FROM run_event WHERE run_id = ? AND kind = 'artifact' "
+            "ORDER BY seq DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            raise FieldError(
+                "no stored review for that run", {"review_run_id": "generate a review first"}
+            )
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "the stored review is not readable", {"review_run_id": "invalid review"}
+            ) from exc
+        if not isinstance(payload, dict) or payload.get("type") != "session_review":
+            raise FieldError(
+                "that run is not a session review", {"review_run_id": "not a review"}
+            )
+        # The review text becomes part of the prompt. Refuse a run that belongs to another
+        # session so a caller cannot inject arbitrary text as "the review".
+        if payload.get("session_id") != session_id:
+            raise FieldError(
+                "the stored review does not belong to this session",
+                {"review_run_id": "session mismatch"},
+            )
+        return {
+            key: value
+            for key, value in payload.items()
+            if key not in ("type", "session_id")
+        }
+
+    def _review_chat(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.agents.client import LLMError
+        from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import (
+            NarrativeBudgetError,
+            ensure_daily_budget,
+        )
+        from strength_coach.intelligence.model.chat import run_review_chat
+        from strength_coach.intelligence.model.review import ReviewValidationError
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        session_id = body.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise FieldError("session_id is required", {"session_id": "choose a session"})
+        session_id = session_id.strip()
+        run_id = body.get("review_run_id")
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise FieldError(
+                "review_run_id is required", {"review_run_id": "generate a review first"}
+            )
+        run_id = run_id.strip()
+        clean = self._clean_chat_messages(body)
+        if not _truth(body.get("health_consent")):
+            raise FieldError(
+                "health-data consent is required before sending these facts to the model",
+                {"health_consent": "explicit consent is required for a session review"},
+            )
+        settings = load_settings()
+        if not settings.enabled:
+            raise ValueError("LLM is disabled or incomplete; configure it in Settings")
+        client = build_client(settings)
+        review = self._stored_review(conn, session_id, run_id)
+        service = IntelligenceService(conn, config=load_config())
+        result = service.execute(
+            INTERNAL_PRINCIPAL, "get_session_review_facts", {"session_id": session_id}
+        )
+        if not result.ok:
+            error = result.error
+            raise ValueError(f"{error.code}: {error.message}")
+        envelope = result.envelope
+        try:
+            ensure_daily_budget(conn, settings.daily_tokens)
+        except NarrativeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
+        trace = RunTrace.start(
+            conn,
+            input_hash=hashlib.sha256(
+                json.dumps([session_id, run_id, clean], sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+            llm_model=client.model,
+        )
+        trace.event(
+            "input",
+            {"session_id": session_id, "review_run_id": run_id, "turns": len(clean)},
+        )
+        try:
+            answer = run_review_chat(client, clean, envelope, review)
+        except (LLMError, ReviewValidationError):
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        except Exception:
+            trace.finish(status="error")
+            conn.commit()
+            raise
+        trace.event("llm_output", {"tools": answer.tools, "tokens": answer.tokens})
+        trace.add_tokens(answer.tokens or 0)
+        trace.finish(status="ok")
+        conn.commit()
+        return {
+            "answer": answer.answer,
+            "warnings": answer.warnings,
+            "suggestions": answer.suggestions,
+            "estimates": answer.estimates,
+            "tools": answer.tools,
+            "tokens": answer.tokens,
+            "model": client.model,
         }
 
     def _narrate(self, conn, body: dict) -> dict:

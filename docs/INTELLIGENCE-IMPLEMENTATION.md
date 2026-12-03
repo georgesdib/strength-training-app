@@ -1192,9 +1192,17 @@ number-grounding rules: an invented digit is an `Unverified numbers` warning, ne
 The review gets a 2,500-token output budget against a 200k-character facts cap (today's largest
 session is ~120k characters).
 
+**Follow-up chat (additive).** `POST /api/intelligence/review/chat` answers one question about a
+stored review. The dossier is that session's `get_session_review_facts` envelope plus the review
+text, `review_run_id` must be a `session_review` artifact for the same session, and
+`health_consent` is required. It reuses the chat answer parser, estimates block and
+unverified-number warnings; the review text is labelled the model's own earlier output, not a new
+fact source. Each turn writes `input`/`llm_output` events; the conversation stays in the browser.
+
 **Tests.** `tests/test_intelligence_review.py` covers the capability composition, the health/privacy
-field set, the free-text schema, the output budget, the consent gate and the run artifact; the iOS
-route is covered in `tests/test_intelligence_ios_routes.py`.
+field set, the free-text schema, the output budget, the consent gate, the run artifact and the
+follow-up chat (consent, unknown run, stored-review grounding); the iOS route is covered in
+`tests/test_intelligence_ios_routes.py`.
 
 ## Related
 

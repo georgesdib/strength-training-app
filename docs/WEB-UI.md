@@ -74,6 +74,9 @@ The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the 
   session-day symptoms to the configured model, and renders the free-text assessment, findings,
   strengths, concerns, questions, unverified-number warnings, raw facts, tokens and run id. It is
   advisory, never scored, and the review lives in the run trace, not in a critique row.
+  Once a review exists, **Ask about this review** keeps a session-scoped conversation beside it:
+  follow-ups use that session's facts plus the stored review text, inherit the same consent, and
+  are cleared when the session selection changes.
 - **Workflow** — guided readiness → preview → start → active workout → post-workout comparison; owns the daily readiness form, the computed global score, and the one-value override form beside it. The override writes the readiness date shown in the panel, accepts 0.00–1.00 and a reason, and states that it changes the load but never bypasses an injury ceiling or constraint. The prescription preview is also here; when a stored constraint refuses part of the plan, the preview lists the `CONSTRAINT_VETO:` items and start is refused until the constraint is replaced or retired.
 - **Readiness** — under **Settings**: the versioned **Readiness inputs** registry editor (per-metric enabled/weight/
   baseline, minimum core fields, wearable blend, preview and history) plus **Add a new input**,

@@ -155,6 +155,68 @@ def run_chat(
         + "CONVERSATION:\n" + history + "\n\nFACTS:\n" + facts
     )
     response = client.complete(prompt, system=SYSTEM_PROMPT)
+    return _result(client, response, envelopes, tools, prompt, duration_numbers)
+
+
+REVIEW_CHAT_SYSTEM_PROMPT = SYSTEM_PROMPT + (
+    " The athlete is asking follow-up questions about one completed session review. The prior "
+    "review is your own earlier text, not a new source of facts: use it to understand the "
+    "question, and say so if it disagrees with the facts."
+)
+
+
+def run_review_chat(
+    client: ChatClient,
+    messages: list[dict[str, Any]],
+    envelope: Any,
+    review: dict[str, Any],
+) -> ChatResult:
+    """Answer a follow-up about one session review from that session's own facts."""
+    from strength_coach.intelligence.model.review import (
+        MAX_REVIEW_FACTS_CHARS,
+        ReviewValidationError,
+    )
+
+    blocks = [
+        {
+            "capability": envelope.capability,
+            "status": envelope.status,
+            "data": narrative_facts(envelope),
+        },
+        {"capability": "prior_review", "status": "ok", "data": review},
+    ]
+    facts = json.dumps(blocks, ensure_ascii=False, default=str)
+    if len(facts) > MAX_REVIEW_FACTS_CHARS:
+        raise ReviewValidationError(
+            "the session facts are too large for a follow-up; narrow the session"
+        )
+    history = "\n".join(
+        f"{message['role']}: {message['content']}" for message in messages[-10:]
+    )
+    prompt = (
+        "Answer the latest athlete message using only these session facts and the prior review. "
+        "If they do not cover it, say so. Return the JSON envelope with answer, suggestions and "
+        "estimates.\n\nCONVERSATION:\n" + history + "\n\nFACTS:\n" + facts
+    )
+    response = client.complete(prompt, system=REVIEW_CHAT_SYSTEM_PROMPT)
+    return _result(
+        client,
+        response,
+        [envelope],
+        [envelope.capability, "prior_review"],
+        prompt,
+        (json.dumps(review, ensure_ascii=False),),
+    )
+
+
+def _result(
+    client: ChatClient,
+    response: Any,
+    envelopes: list[Any],
+    tools: list[str],
+    prompt: str,
+    extra_numbers: tuple[str, ...] = (),
+) -> ChatResult:
     structured = _parse_answer(response.text)
     if structured is None:
         answer, suggestions = _split_suggestions(response.text)
@@ -182,11 +244,7 @@ def run_chat(
         answer,
         response.tokens,
         tools,
-        number_warnings(
-            answer,
-            envelopes,
-            tuple(duration_numbers) + estimate_values(estimates),
-        ),
+        number_warnings(answer, envelopes, tuple(extra_numbers) + estimate_values(estimates)),
         suggestions,
         {
             "model": getattr(response, "model", getattr(client, "model", None)),
