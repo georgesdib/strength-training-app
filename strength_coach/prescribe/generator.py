@@ -60,6 +60,8 @@ class GenerationError(ValueError):
 
 @dataclass(frozen=True)
 class GeneratedSlot:
+    """Generated exercise choice and prescription data for one template slot."""
+
     slot_id: str
     exercise_id: str
     pattern: str | None
@@ -71,6 +73,8 @@ class GeneratedSlot:
 
 @dataclass(frozen=True)
 class GeneratedSession:
+    """Complete generated session with its selected slots and diagnostics."""
+
     for_date: str
     session_type: str
     template: templates.SessionTemplate

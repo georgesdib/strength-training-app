@@ -26,6 +26,8 @@ E1RM_SOURCES = (E1RM_BEST_USABLE, E1RM_MEDIAN, E1RM_MOST_RECENT)
 
 @dataclass(frozen=True)
 class Thresholds:
+    """Validated prescription thresholds loaded from the versioned configuration."""
+
     increment_kg: float
     per_exercise_increment_kg: Mapping[str, float]
     rounding: str
@@ -53,10 +55,12 @@ class Thresholds:
     source_path: Path = Path()
 
     def increment_for(self, exercise_id: str) -> float:
+        """Return an exercise-specific load increment or the configured default."""
         return float(self.per_exercise_increment_kg.get(str(exercise_id), self.increment_kg))
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Thresholds:
+        """Load and validate prescription thresholds from YAML."""
         source = Path(path or paths.thresholds_yaml())
         raw = yaml_files.load_yaml_file(source) or {}
         load = raw.get("load") or {}

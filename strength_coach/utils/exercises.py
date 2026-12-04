@@ -122,6 +122,8 @@ class UnknownExerciseError(KeyError):
 
 @dataclass(frozen=True)
 class Taxonomy:
+    """Canonical exercise entities, aliases, and lookup indexes."""
+
     version: str
     entities: Mapping[str, Mapping[str, Any]]
     aliases: Mapping[str, Mapping[str, Any]]

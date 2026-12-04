@@ -35,6 +35,8 @@ WEEKDAYS_BY_FREQUENCY = {
 
 @dataclass(frozen=True)
 class ProgrammeEntry:
+    """One dated programme assignment with its session type and source."""
+
     on_date: str
     prescription: object
     session_type: str

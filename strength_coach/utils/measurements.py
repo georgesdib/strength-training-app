@@ -30,6 +30,8 @@ class MeasurementError(ValueError):
 
 @dataclass(frozen=True)
 class MetricSpec:
+    """Unit and validation metadata for a supported measurement."""
+
     key: str
     label: str
     unit: str | None
@@ -71,6 +73,8 @@ class MetricSpec:
 
 @dataclass(frozen=True)
 class MeasurementConfig:
+    """Validated measurement definitions and source configuration."""
+
     metrics: Mapping[str, MetricSpec]
     source_path: Path = Path()
     # Old metric key -> the metric that now owns its rows. The log is append-only, so a split

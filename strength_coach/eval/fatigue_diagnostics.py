@@ -20,6 +20,8 @@ PRIMARY_LIFTS = ("ssb_squat", "bench_press", "trap_bar_deadlift")
 
 @dataclass(frozen=True)
 class Forecast:
+    """Projected fatigue and fitness values for the requested evaluation horizon."""
+
     model: str
     predicted: float
     actual: float

@@ -40,6 +40,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class VbtRequest(CapabilityRequest):
+    """Validated lift and date arguments for a velocity-based-training request."""
+
     start: dt.date
     end: dt.date
     exercise_id: str | None

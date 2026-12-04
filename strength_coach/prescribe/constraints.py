@@ -24,6 +24,8 @@ STATUS_NONE = "none_recorded"
 
 @dataclass(frozen=True)
 class ConstraintReport:
+    """Constraint evaluation result, including rejected candidates and reasons."""
+
     status: str
     vetoes: tuple[tuple[str, str], ...] = ()
     warnings: tuple[str, ...] = ()

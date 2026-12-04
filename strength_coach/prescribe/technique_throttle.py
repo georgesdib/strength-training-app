@@ -26,6 +26,8 @@ MODIFIER = "MOD-TECH-001"
 
 @dataclass(frozen=True)
 class TechniqueThrottleConfig:
+    """Limits used to throttle technique work when recovery or time is constrained."""
+
     load_multiplier: float = 0.90
     rir_floor: int = 3
     rir_cap: int = 4

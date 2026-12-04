@@ -90,6 +90,7 @@ def narrate(
 
 
 def explain_prescription(client: LLMClient, prescription, trace) -> str | None:
+    """Explain a deterministic prescription without allowing the model to alter it."""
     return narrate(client, prescription_prompt(prescription), trace)
 
 

@@ -36,6 +36,8 @@ FACTOR_BANDS = ((0.80, 1.00, 0), (0.60, 0.95, 1), (0.40, 0.90, 1), (0.00, 0.85, 
 
 @dataclass(frozen=True)
 class Component:
+    """One readiness-score component with its value, weight, and source."""
+
     field: str
     value: float
     normalised: float
@@ -44,6 +46,8 @@ class Component:
 
 @dataclass(frozen=True)
 class ReadinessAssessment:
+    """Composite readiness score, component evidence, and interpretation metadata."""
+
     on_date: str
     status: str                 # ready | insufficient | unknown
     score: float | None

@@ -63,6 +63,8 @@ CAPABILITY_TOOL: dict[str, Any] = {
 
 @dataclass
 class ChatResult:
+    """Assistant reply and trace metadata for one intelligence chat request."""
+
     answer: str
     tokens: int | None
     tools: list[str] = field(default_factory=list)

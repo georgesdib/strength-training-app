@@ -44,6 +44,8 @@ class ReadinessConfigError(ValueError):
 
 @dataclass(frozen=True)
 class ReadinessConfig:
+    """Validated readiness inputs, component settings, and scoring configuration."""
+
     modifier_fields: tuple[str, ...] = ("sleep", "energy")
     at_or_below: float = 2.0
     merge_strategy: str = "most_complete"

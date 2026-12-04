@@ -55,6 +55,8 @@ class DemandError(ValueError):
 
 @dataclass(frozen=True)
 class EvidenceEntry:
+    """Source evidence supporting a movement-demand claim."""
+
     evidence_id: str
     citation: str
     doi: str | None
@@ -68,6 +70,8 @@ class EvidenceEntry:
 
 @dataclass(frozen=True)
 class DemandClaim:
+    """A normalized demand assignment and the evidence supporting it."""
+
     dimension: str
     level: str
     confidence: str | None = None
@@ -81,6 +85,8 @@ class DemandClaim:
 
 @dataclass(frozen=True)
 class DemandCatalogue:
+    """Validated demand claims indexed by canonical exercise identity."""
+
     claims: Mapping[str, Mapping[str, DemandClaim]]
     evidence: Mapping[str, EvidenceEntry]
     reviewed_on: str

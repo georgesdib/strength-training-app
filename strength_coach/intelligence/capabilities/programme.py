@@ -51,6 +51,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ProgrammeRequest(CapabilityRequest):
+    """Validated date and session arguments for a programme capability request."""
+
     as_of: dt.date
     block_weeks: int
 

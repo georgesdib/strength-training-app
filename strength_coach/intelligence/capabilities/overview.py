@@ -72,6 +72,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class OverviewRequest(CapabilityRequest):
+    """Validated date and scope arguments for an athlete overview request."""
+
     as_of: dt.date
     window_weeks: int
 

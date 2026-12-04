@@ -49,6 +49,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ReadinessRequest(CapabilityRequest):
+    """Validated date and exercise scope for a readiness capability request."""
+
     start: dt.date
     end: dt.date
     fields: tuple[str, ...]

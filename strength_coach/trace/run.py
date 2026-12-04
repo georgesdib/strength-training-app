@@ -19,6 +19,8 @@ from strength_coach.store import repositories as repo
 
 @dataclass
 class RunTrace:
+    """Inputs, stages, timings, and output identifiers captured for one run."""
+
     conn: object
     run_id: str
     status: str = "running"
@@ -37,6 +39,7 @@ class RunTrace:
         code_version: str | None = None,
         llm_model: str | None = None,
     ) -> RunTrace:
+        """Persist a new run record and return a trace bound to its identifier."""
         run = repo.start_run(
             conn,
             input_hash=input_hash,
@@ -49,6 +52,7 @@ class RunTrace:
         return cls(conn=conn, run_id=run.run_id)
 
     def event(self, kind: str, payload=None) -> int:
+        """Persist an ordered event for this run and return its sequence number."""
         seq = repo.log_event(self.conn, self.run_id, kind, payload)
         self.events.append((seq, kind))
         return seq
@@ -59,6 +63,7 @@ class RunTrace:
             self.llm_tokens += int(tokens)
 
     def finish(self, status: str = "ok") -> None:
+        """Close the persisted run with its final status and accumulated token count."""
         repo.finish_run(
             self.conn,
             self.run_id,

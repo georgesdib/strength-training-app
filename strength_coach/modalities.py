@@ -23,6 +23,8 @@ CLASSES = ("hard_safety", "guarded_safety", "prescription_policy", "display", "e
 
 @dataclass(frozen=True)
 class Modality:
+    """A supported training modality and the configuration that enables it."""
+
     id: str
     label: str
     classification: str

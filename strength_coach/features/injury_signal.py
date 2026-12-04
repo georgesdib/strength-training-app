@@ -96,6 +96,8 @@ class ExerciseLink:
 
 @dataclass(frozen=True)
 class RegionRule:
+    """Configured relationship between an anatomical region and affected lifts."""
+
     region: str
     label: str
     direct: ExerciseLink
@@ -138,6 +140,8 @@ class RegionRule:
 
 @dataclass(frozen=True)
 class InjuryConfig:
+    """Validated symptom-region mappings and signal aggregation settings."""
+
     regions: Mapping[str, RegionRule]
     source_path: Path = Path()
 
@@ -311,6 +315,8 @@ def _taxonomy_vocabulary(
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class RegionSignal:
+    """Aggregated symptom signal for one anatomical region."""
+
     region: str
     label: str
     status: str
@@ -353,6 +359,8 @@ class RegionSignal:
 
 @dataclass(frozen=True)
 class InjurySignal:
+    """Combined injury-related signals and affected-lift context for an athlete."""
+
     status: str
     summary: str
     regions: tuple[RegionSignal, ...] = ()

@@ -30,6 +30,11 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.6",
 ]
+docs = [
+    "Sphinx>=8,<9",
+    "mcp>=2,<3",
+    "pytest>=8.0",
+]
 
 [project.scripts]
 strength-coach = "strength_coach.cli:main"

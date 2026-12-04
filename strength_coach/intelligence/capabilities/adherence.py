@@ -40,6 +40,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class AdherenceRequest(CapabilityRequest):
+    """Validated date-range inputs for an adherence capability request."""
+
     as_of: dt.date
     weeks: int | None
     start: dt.date | None

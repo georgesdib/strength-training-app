@@ -18,6 +18,8 @@ from strength_coach.utils import exercises, paths, yaml_files
 
 @dataclass(frozen=True)
 class VolumeConfig:
+    """Target and accounting settings used to summarize training volume."""
+
     window_weeks: int = 4
     ledger_coverage: str = "unknown"
     set_accounting: str = "hard"
@@ -89,6 +91,8 @@ class VolumeConfig:
 
 @dataclass(frozen=True)
 class PatternVolume:
+    """Volume totals and set counts for one movement pattern."""
+
     pattern: str
     weeks: tuple[int, ...]
     total: int

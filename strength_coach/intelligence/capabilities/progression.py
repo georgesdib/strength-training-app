@@ -44,6 +44,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ProgressionRequest(CapabilityRequest):
+    """Validated arguments for retrieving an exercise's progression history."""
+
     exercise_id: str
     as_of: dt.date
     window_days: int

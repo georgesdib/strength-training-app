@@ -28,6 +28,8 @@ class TemplateError(ValueError):
 
 @dataclass(frozen=True)
 class Slot:
+    """Exercise slot requirements and prescription targets from a session template."""
+
     id: str
     sets: int
     reps_low: int
@@ -51,6 +53,7 @@ class Slot:
 
     @property
     def exercises(self) -> tuple[str, ...]:
+        """Return the single fixed exercise or all configured variants for this slot."""
         if self.exercise:
             return (self.exercise,)
         return self.variants
@@ -58,6 +61,8 @@ class Slot:
 
 @dataclass(frozen=True)
 class SessionTemplate:
+    """Validated ordered slots and provenance for one session type."""
+
     session_type: str
     label: str
     slots: tuple[Slot, ...]
@@ -69,6 +74,7 @@ class SessionTemplate:
     digest: str = ""
 
     def rep_ranges(self) -> dict[str, tuple[int, int]]:
+        """Map every exercise in the template to its slot's inclusive rep range."""
         ranges: dict[str, tuple[int, int]] = {}
         for slot in self.slots:
             for exercise_id in slot.exercises:
@@ -78,6 +84,7 @@ class SessionTemplate:
     @classmethod
     def load(cls, session_type: str,
              path: str | Path | None = None) -> SessionTemplate:
+        """Load and validate one session type from the versioned template file."""
         source = Path(path or paths.session_types_yaml())
         body = source.read_text(encoding="utf-8")
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()

@@ -126,6 +126,8 @@ class CalibrationTarget:
 
 @dataclass
 class CalibrationResult:
+    """Fitted velocity profile and quality diagnostics for a lift."""
+
     targets: list[CalibrationTarget]
     excluded: dict[str, int]          # exclusion criterion -> rows removed
     params: dict

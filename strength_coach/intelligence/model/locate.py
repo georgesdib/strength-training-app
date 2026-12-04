@@ -34,6 +34,8 @@ class LocateClient(Protocol):
 
 @dataclass(frozen=True)
 class LocateResult:
+    """Documentation-location result with matching sources and references."""
+
     answer: str
     verified: bool
     warning: str | None

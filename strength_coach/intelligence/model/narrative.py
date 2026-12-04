@@ -42,6 +42,8 @@ class NarrativeValidationError(ValueError):
 
 @dataclass(frozen=True)
 class Narrative:
+    """Generated explanation text paired with its validated evidence references."""
+
     headline: str
     observations: tuple[str, ...]
     limitations: tuple[str, ...]
@@ -51,6 +53,7 @@ class Narrative:
 
 
 def daily_tokens_used(conn) -> int:
+    """Return model tokens recorded for runs started today in the server's local time."""
     row = conn.execute(
         "SELECT COALESCE(SUM(llm_tokens), 0) AS used FROM run "
         "WHERE llm_tokens IS NOT NULL "
@@ -60,6 +63,7 @@ def daily_tokens_used(conn) -> int:
 
 
 def ensure_daily_budget(conn, limit: int) -> None:
+    """Raise NarrativeBudgetError when recorded usage has reached the positive daily limit."""
     if limit <= 0:
         return
     used = daily_tokens_used(conn)
@@ -70,6 +74,7 @@ def ensure_daily_budget(conn, limit: int) -> None:
 
 
 def narrate_envelope(client: LLMClient, envelope: Envelope, trace=None) -> Narrative:
+    """Explain a validated envelope and reject output that violates the narrative contract."""
     if not client.available:
         raise LLMUnavailable("no model is configured (NullLLM)")
     prompt = _prompt(envelope)

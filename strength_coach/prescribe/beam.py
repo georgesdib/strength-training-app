@@ -43,6 +43,8 @@ class BeamEligibilityError(BeamError):
 
 @dataclass(frozen=True)
 class BeamConfig:
+    """Search width and evaluation limits for candidate-session resolution."""
+
     width: int = DEFAULT_BEAM_WIDTH
     max_candidates_per_slot: int = DEFAULT_CANDIDATE_CAP
     max_full_evaluations: int = DEFAULT_FULL_EVALUATION_BUDGET

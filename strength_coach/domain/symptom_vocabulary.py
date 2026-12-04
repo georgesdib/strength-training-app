@@ -48,6 +48,8 @@ class SeverityBand:
 
 @dataclass(frozen=True)
 class SymptomVocabulary:
+    """Configured symptom descriptors, sides, and display bands for validated input."""
+
     characters: tuple[Character, ...] = ()
     sides: tuple[Character, ...] = ()
     severity_bands: tuple[SeverityBand, ...] = ()

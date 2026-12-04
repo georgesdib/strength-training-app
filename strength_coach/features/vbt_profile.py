@@ -64,6 +64,8 @@ DEFAULT_MVT = 0.20
 
 @dataclass(frozen=True)
 class ProfilePoint:
+    """One load-velocity observation included in a fitted profile."""
+
     date: str
     load_kg: float
     velocity_mps: float
@@ -80,6 +82,8 @@ class ProfilePoint:
 
 @dataclass(frozen=True)
 class VbtProfile:
+    """Per-lift load-velocity profile with fit evidence and diagnostics."""
+
     exercise_id: str
     status: str                     # "fitted" | "insufficient" | "no_data"
     reason: str | None = None

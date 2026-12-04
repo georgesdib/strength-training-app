@@ -137,6 +137,7 @@ def is_ready(conn: sqlite3.Connection, spec: FamilySpec) -> bool:
 
 
 def family_state(conn: sqlite3.Connection, spec: FamilySpec) -> dict | None:
+    """Return persisted build state for a family, or ``None`` if it has not been built."""
     row = _row(conn, spec.family)
     return None if row is None else _state(conn, row, spec)
 

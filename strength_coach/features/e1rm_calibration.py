@@ -30,6 +30,8 @@ DEFAULT_WINDOW_DAYS = 84
 
 @dataclass(frozen=True)
 class E1RMCalibrationConfig:
+    """Observation-window and eligibility settings for e1RM calibration."""
+
     apply: bool
     min_tests: int
     confidence: float
@@ -55,6 +57,8 @@ class E1RMCalibrationConfig:
 
 @dataclass(frozen=True)
 class CalibrationPoint:
+    """One observed performance point used to evaluate a lift's e1RM estimate."""
+
     exercise_id: str
     measured_on: str
     measured_kg: float
@@ -75,6 +79,8 @@ class CalibrationPoint:
 
 @dataclass(frozen=True)
 class LiftCalibration:
+    """Calibration result and supporting observations for one lift."""
+
     exercise_id: str
     points: tuple[CalibrationPoint, ...]
     ci_low: float | None = None

@@ -46,6 +46,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class Section:
+    """One titled weekly-review section with its evidence-backed content."""
+
     value: object
     method: str
     basis: str = "derived"
@@ -55,6 +57,8 @@ class Section:
 
 @dataclass
 class WeeklyReview:
+    """Complete weekly review, including sections, sources, and review period."""
+
     week_start: str
     week_end: str
     status: str

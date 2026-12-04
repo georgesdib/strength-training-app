@@ -218,6 +218,8 @@ class VbtTarget:
 
 @dataclass(frozen=True)
 class PrescriptionItem:
+    """One prescribed exercise, including its load, effort, and decision provenance."""
+
     order_index: int
     exercise_id: str
     sets: int
@@ -268,6 +270,8 @@ class PrescriptionItem:
 
 @dataclass(frozen=True)
 class Prescription:
+    """Complete deterministic session prescription and any blocking issues."""
+
     for_date: str
     session_type: str
     fallback_level: str
@@ -301,6 +305,7 @@ class Prescription:
         )
 
     def item(self, order_index: int) -> PrescriptionItem:
+        """Return the item at its zero-based position in the prescribed session."""
         return self.items[order_index]
 
     def as_rows(self) -> list[dict]:

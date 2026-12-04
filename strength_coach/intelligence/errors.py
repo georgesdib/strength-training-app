@@ -47,6 +47,7 @@ class IntelligenceError(Exception):
         self.field = field
 
     def as_public(self) -> dict[str, object]:
+        """Return the safe caller-facing error fields without implementation details."""
         payload: dict[str, object] = {"code": self.code, "message": self.message}
         if self.field is not None:
             payload["field"] = self.field

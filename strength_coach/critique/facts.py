@@ -31,6 +31,8 @@ class UnknownSessionError(KeyError):
 
 @dataclass(frozen=True)
 class CritiqueFacts:
+    """Read-only historical facts supplied to the critique and explanation layers."""
+
     session_id: str
     occurred_on: str
     session_type: str
@@ -55,9 +57,11 @@ class CritiqueFacts:
 
     @property
     def has_template(self) -> bool:
+        """Whether the session has essential slots from a configured template."""
         return bool(self.essential_slots)
 
     def entity(self, exercise_id: str) -> Mapping[str, Any]:
+        """Return taxonomy metadata for an exercise, or an empty mapping if unknown."""
         return self.taxonomy.get(str(exercise_id), {})
 
     def facts_hash(self) -> str:

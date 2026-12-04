@@ -23,6 +23,8 @@ KIND_WITHDRAWAL = "withdrawal"
 
 @dataclass(frozen=True)
 class LedgerRow:
+    """One append-only e1RM override record with its effective date and provenance."""
+
     kind: str
     record_id: int
     exercise_id: str

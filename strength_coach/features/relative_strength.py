@@ -27,6 +27,8 @@ RELATIONSHIP_TYPES = {
 
 @dataclass(frozen=True)
 class Relationship:
+    """Configured relationship between exercises used for relative-strength analysis."""
+
     id: str
     label: str
     numerator: str
@@ -40,6 +42,8 @@ class Relationship:
 
 @dataclass(frozen=True)
 class Ratio:
+    """Relative-strength ratio and supporting observations for an exercise pair."""
+
     relationship_id: str
     ratio_pct: float
     numerator_kg: float

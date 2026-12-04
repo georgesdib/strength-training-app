@@ -21,6 +21,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 
 ## Architecture and data
 
+- [PYTHON-API.md](PYTHON-API.md) — generate the Python API reference from source docstrings
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, data flow, where the LLM sits
 - [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) — Training Intelligence implementation: capability layer, envelope, authentication, configuration, read-only execution, MCP transport, audit and limits
 - [INTELLIGENCE-DEPLOYMENT.md](INTELLIGENCE-DEPLOYMENT.md) — MCP deployment guide: service user, configuration, tokens, systemd unit, logs, revocation, tailnet exposure and limitations (not yet validated on the target host)

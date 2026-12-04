@@ -40,6 +40,8 @@ CLASSES = ("prescription_policy", "guarded_safety", "display")
 
 @dataclass(frozen=True)
 class SettingDefinition:
+    """Metadata and validation rules for one configurable application setting."""
+
     key: str
     group: str
     label: str
@@ -494,6 +496,8 @@ BY_KEY = {setting.key: setting for setting in SETTINGS}
 
 @dataclass(frozen=True)
 class SettingsSnapshot:
+    """Immutable resolved setting values with their effective source metadata."""
+
     values: Mapping[str, Any]
 
     def get(self, key: str) -> Any:

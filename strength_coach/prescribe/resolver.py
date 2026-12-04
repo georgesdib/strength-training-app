@@ -131,6 +131,8 @@ class ResolverBuildError(ValueError):
 
 @dataclass(frozen=True)
 class ResolvedPrescription:
+    """Resolved exercise assignment together with the decision and provenance data."""
+
     prescription: Prescription
     assignment: tuple[tuple[str, str], ...]
     template_digest: str

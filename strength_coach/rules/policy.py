@@ -37,6 +37,8 @@ class UnresolvedReference(RuntimeError):
 
 @dataclass(frozen=True)
 class RuleVerdict:
+    """Outcome of evaluating one rule against the supplied prescription context."""
+
     rule_id: str
     title: str
     severity: str
@@ -49,24 +51,30 @@ class RuleVerdict:
 
     @property
     def failed(self) -> bool:
+        """Whether this rule returned the policy's failure verdict."""
         return self.verdict == registry.FAIL
 
     @property
     def unknown(self) -> bool:
+        """Whether this rule could not be decided from the available inputs."""
         return self.verdict == registry.UNKNOWN
 
     @property
     def passed(self) -> bool:
+        """Whether this rule returned the policy's pass verdict."""
         return self.verdict == registry.PASS
 
 
 @dataclass(frozen=True)
 class PolicyResult:
+    """Aggregate policy decision, rule verdicts, and resulting prescription changes."""
+
     document_id: str
     document_version: str
     verdicts: tuple[RuleVerdict, ...]
 
     def verdict(self, rule_id: str) -> RuleVerdict:
+        """Return the evaluated verdict for a rule id, or raise KeyError."""
         for candidate in self.verdicts:
             if candidate.rule_id == rule_id:
                 return candidate
@@ -74,30 +82,37 @@ class PolicyResult:
 
     @property
     def failures(self) -> tuple[RuleVerdict, ...]:
+        """Return failed verdicts, including veto, downgrade, warning, and advice actions."""
         return tuple(v for v in self.verdicts if v.failed)
 
     @property
     def unknowns(self) -> tuple[RuleVerdict, ...]:
+        """Return verdicts that lacked sufficient inputs for evaluation."""
         return tuple(v for v in self.verdicts if v.unknown)
 
     @property
     def vetoes(self) -> tuple[RuleVerdict, ...]:
+        """Return failed verdicts that veto the affected prescription item."""
         return tuple(v for v in self.failures if v.action == VETO)
 
     @property
     def downgrades(self) -> tuple[RuleVerdict, ...]:
+        """Return failed verdicts that require a prescription downgrade."""
         return tuple(v for v in self.failures if v.action == DOWNGRADE)
 
     @property
     def warnings(self) -> tuple[RuleVerdict, ...]:
+        """Return failed verdicts that emit warnings without vetoing."""
         return tuple(v for v in self.failures if v.action == WARN)
 
     @property
     def advisories(self) -> tuple[RuleVerdict, ...]:
+        """Return failed verdicts that provide advisory guidance."""
         return tuple(v for v in self.failures if v.action == ADVISORY)
 
     @property
     def unknown_rule_ids(self) -> tuple[str, ...]:
+        """Return ids for rules whose verdict is unknown."""
         return tuple(v.rule_id for v in self.unknowns)
 
     @property

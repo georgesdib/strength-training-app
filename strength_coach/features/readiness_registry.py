@@ -55,6 +55,8 @@ class RegistryError(ValueError):
 
 @dataclass(frozen=True)
 class RegistryMetric:
+    """Definition and metadata for one metric in the readiness registry."""
+
     key: str
     role: str
     enabled: bool
@@ -91,6 +93,8 @@ class RegistryMetric:
 
 @dataclass(frozen=True)
 class Registry:
+    """Validated registry of readiness metrics and their configured sources."""
+
     registry_id: int | None
     effective_from: str | None
     schema_version: int

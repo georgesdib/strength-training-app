@@ -1140,6 +1140,14 @@ documents:
   status: development
   audience: maintainer
   nav: false
+- id: python-api
+  path: docs/PYTHON-API.md
+  title: Python API reference
+  description: Generate a Sphinx reference from docstrings across production Python modules.
+  category: development
+  status: development
+  audience: maintainer
+  nav: false
 - id: vbt-plan-repair
   path: docs/VBT-PLAN-REPAIR.md
   title: VBT PLAN REPAIR

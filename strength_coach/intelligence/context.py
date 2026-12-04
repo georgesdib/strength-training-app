@@ -45,6 +45,8 @@ def config_revision(config: Mapping[str, object]) -> str:
 
 @dataclass(frozen=True)
 class ContextStamp:
+    """Identity and time bounds attached to a capability execution context."""
+
     database_revision: int
     config_revision: str
     builder_version: str = BUILDER_VERSION

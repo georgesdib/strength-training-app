@@ -74,6 +74,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class SessionRequest(CapabilityRequest):
+    """Validated session identifier and date range for a session capability."""
+
     workout_id: str | None
     session_id: str | None
     include_ratios: bool

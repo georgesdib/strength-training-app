@@ -1007,6 +1007,8 @@ def analysis_readonly_connection(db_path: str | Path) -> sqlite3.Connection:
 
 
 class Handler(BaseHTTPRequestHandler):
+    """HTTP request handler that delegates operations to the shared server services."""
+
     db_path: str | Path | None = None
     server_version = "strength-coach-web"
 

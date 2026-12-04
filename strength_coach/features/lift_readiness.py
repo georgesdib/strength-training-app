@@ -34,6 +34,8 @@ VELOCITY_TOLERANCE = 0.10    # +/-10% vs the calibration median
 
 @dataclass(frozen=True)
 class LiftReadiness:
+    """Per-lift readiness result with its components and limiting factors."""
+
     exercise_id: str
     score: float
     status: str                 # ready | monitor | low

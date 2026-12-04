@@ -321,6 +321,8 @@ def _vbt_settings(values: Mapping[str, Any]) -> vbt_settings_feature.VbtSettings
 
 @dataclass(frozen=True)
 class FeatureSettings:
+    """Feature switches resolved for a single athlete settings profile."""
+
     profile_id: int | None
     undulation: undulation_feature.Undulation
     maximal_hinge_allowed: bool

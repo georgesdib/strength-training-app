@@ -23,6 +23,8 @@ REASONS = ("holiday", "deload", "test", "other")
 
 @dataclass(frozen=True)
 class DeclaredBreak:
+    """A user-declared training break with its date interval and source."""
+
     break_id: int
     starts_on: str
     ends_on: str

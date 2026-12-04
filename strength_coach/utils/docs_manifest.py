@@ -30,6 +30,8 @@ class ManifestError(ValueError):
 
 @dataclass(frozen=True)
 class Document:
+    """One indexed documentation page with its audience and navigation metadata."""
+
     id: str
     path: str
     title: str
@@ -42,6 +44,8 @@ class Document:
 
 @dataclass(frozen=True)
 class Manifest:
+    """Validated documentation categories and documents loaded from the manifest."""
+
     categories: tuple[tuple[str, str], ...]
     documents: tuple[Document, ...]
 

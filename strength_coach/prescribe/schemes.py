@@ -33,6 +33,8 @@ ALLOWED_HINGE_MAXIMAL = frozenset({
 
 @dataclass(frozen=True)
 class Scheme:
+    """One rep-and-effort scheme available to the prescription engine."""
+
     name: str
     label: str
     reps_low: int
@@ -45,6 +47,8 @@ class Scheme:
 
 @dataclass(frozen=True)
 class Schemes:
+    """Configured scheme set and associated selection metadata."""
+
     schemes: Mapping[str, Scheme]
     maximal_hinge_allowed: bool = False
 

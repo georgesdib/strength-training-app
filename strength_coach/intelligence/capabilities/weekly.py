@@ -38,6 +38,8 @@ MODULES = (
 
 @dataclass(frozen=True)
 class WeeklyRequest(CapabilityRequest):
+    """Validated arguments for a weekly-summary capability request."""
+
     week_end: dt.date
     include_observations: bool
     today: dt.date

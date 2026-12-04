@@ -117,6 +117,8 @@ def _deep_merge(base: dict, extra: dict) -> None:
 
 @dataclass(frozen=True)
 class BudgetConfig:
+    """Volume targets, adjustment limits, and source settings for session budgeting."""
+
     enabled: bool = False
     set_accounting: str = "hard"
     indirect_by_group: Mapping[str, Mapping[str, float]] = field(default_factory=dict)

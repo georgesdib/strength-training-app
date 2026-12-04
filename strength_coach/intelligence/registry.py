@@ -55,6 +55,8 @@ class CapabilityRequest(ABC):
 
 @dataclass(frozen=True)
 class CapabilitySpec:
+    """Registration metadata and callable for one intelligence capability."""
+
     name: str
     version: str
     summary: str
@@ -67,6 +69,7 @@ class CapabilitySpec:
     narratable: bool = True
 
     def describe(self) -> dict[str, object]:
+        """Return the transport-safe public metadata for this capability."""
         return {
             "name": self.name,
             "version": self.version,
@@ -76,10 +79,13 @@ class CapabilitySpec:
 
 
 class CapabilityRegistry:
+    """Validated lookup table for available intelligence capabilities."""
+
     def __init__(self) -> None:
         self._specs: dict[str, CapabilitySpec] = {}
 
     def register(self, spec: CapabilitySpec) -> CapabilitySpec:
+        """Validate and register a unique read-only capability specification."""
         if not isinstance(spec, CapabilitySpec):
             raise TypeError("register() needs a CapabilitySpec")
         if not _NAME_RE.match(spec.name):
@@ -105,15 +111,18 @@ class CapabilityRegistry:
         return spec
 
     def get(self, name: str) -> CapabilitySpec:
+        """Return a registered capability or raise a not-found intelligence error."""
         spec = self._specs.get(name)
         if spec is None:
             raise IntelligenceError("not_found", f"unknown capability {name!r}")
         return spec
 
     def names(self) -> tuple[str, ...]:
+        """Return registered capability names in stable sorted order."""
         return tuple(sorted(self._specs))
 
     def describe(self) -> list[dict[str, object]]:
+        """Return public descriptions for every registered capability."""
         return [self._specs[name].describe() for name in self.names()]
 
 

@@ -57,6 +57,8 @@ class LLMConfigError(ValueError):
 
 @dataclass(frozen=True)
 class LLMSettings:
+    """Validated provider, model, and request settings for the explanation layer."""
+
     provider: str = "null"
     model: str | None = DEFAULT_MODEL
     base_url: str | None = DEFAULT_BASE_URL

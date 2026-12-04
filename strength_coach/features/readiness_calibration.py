@@ -28,6 +28,8 @@ FEATURES = tuple(f"readiness_{f}" for f in READINESS_FIELDS) + LOAD_FEATURES
 
 @dataclass(frozen=True)
 class CalibrationRow:
+    """One readiness observation paired with its observed training outcome."""
+
     on_date: str
     label: float
     features: tuple[float, ...]
@@ -35,6 +37,8 @@ class CalibrationRow:
 
 @dataclass(frozen=True)
 class LabelReport:
+    """Calibration summary for readiness labels and their observed outcomes."""
+
     label: str
     pattern: str
     n_train: int

@@ -27,6 +27,8 @@ from strength_coach.utils import exercises, paths, yaml_files
 
 @dataclass(frozen=True)
 class MonitoringConfig:
+    """Settings controlling monitoring metrics, windows, and report interpretation."""
+
     recent_observations: int = 3
     recent_max_age_days: int = 84
     relative_bands: Mapping[str, float] = field(
@@ -103,6 +105,8 @@ class MonitoringConfig:
 
 @dataclass(frozen=True)
 class VelocityChange:
+    """Change in measured velocity over a comparison window for one lift."""
+
     exercise_id: str
     load_kg: float
     n: int

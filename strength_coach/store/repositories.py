@@ -340,6 +340,8 @@ def upsert_readiness_days(conn: sqlite3.Connection, days: pd.DataFrame) -> int:
 
 @dataclass(frozen=True)
 class RunRecord:
+    """Persisted prescription-run metadata read from the append-only store."""
+
     run_id: str
     started_at: str
 

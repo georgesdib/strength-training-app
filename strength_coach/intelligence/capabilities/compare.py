@@ -48,6 +48,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class CompareRequest(CapabilityRequest):
+    """Validated exercise and period arguments for a comparison request."""
+
     start_a: dt.date
     end_a: dt.date
     start_b: dt.date

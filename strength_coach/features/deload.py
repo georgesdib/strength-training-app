@@ -48,6 +48,8 @@ ATTRIBUTION_NOTE_LABELS = {
 
 
 class ScheduledDeloadDecisionError(ValueError):
+    """A scheduled deload decision is missing required evidence or is invalid."""
+
     def __init__(self, message: str, *, code: str, status: int) -> None:
         super().__init__(message)
         self.code = code
@@ -67,6 +69,8 @@ def _local_scope(reactive: dict[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class DeloadConfig:
+    """Rules and thresholds for scheduled and reactive deload decisions."""
+
     enabled: bool = True
     scheduled_enabled: bool = True
     every_weeks: int = 6
@@ -117,6 +121,8 @@ class DeloadConfig:
 
 @dataclass(frozen=True)
 class DeloadDecision:
+    """Deload outcome with the evidence and rule references supporting it."""
+
     reason: str
     trigger: str
     block_week: int | None = None

@@ -47,6 +47,8 @@ LOAD_ROUNDING_TOLERANCE_KG = 0.5
 
 @dataclass(frozen=True)
 class Case:
+    """One input case used to evaluate a prescription modifier."""
+
     readiness: str
     gap: int
     decay: str

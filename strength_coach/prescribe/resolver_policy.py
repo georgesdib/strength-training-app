@@ -36,24 +36,32 @@ class ResolverPolicyError(ValueError):
 
 @dataclass(frozen=True)
 class CandidateCatalogue:
+    """Configured source mode and repository path for resolver candidates."""
+
     mode: str
     path: str
 
 
 @dataclass(frozen=True)
 class RedundancyPolicy:
+    """Maximum allowed duplicate movement patterns and primary-muscle assignments."""
+
     max_per_pattern: int
     max_per_primary_muscle: int
 
 
 @dataclass(frozen=True)
 class TopSetPolicy:
+    """Lifts eligible for a top set and their configured eligibility exceptions."""
+
     eligible_lifts: tuple[str, ...]
     exceptions: Mapping[str, str]
 
 
 @dataclass(frozen=True)
 class ResolverPolicy:
+    """Validated structural rules used to build and constrain generated sessions."""
+
     schema_version: str
     candidate_catalogue: CandidateCatalogue
     required_patterns: Mapping[str, tuple[str, ...]]

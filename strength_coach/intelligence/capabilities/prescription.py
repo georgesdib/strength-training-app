@@ -43,6 +43,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class PrescriptionRequest(CapabilityRequest):
+    """Validated date and session type for retrieving a prescription."""
+
     prescription_id: str | None
     for_date: str | None
     include_provenance: bool

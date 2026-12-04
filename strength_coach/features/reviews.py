@@ -20,6 +20,8 @@ from strength_coach.utils import paths
 
 @dataclass(frozen=True)
 class ReviewTask:
+    """A pending review item with the evidence needed for human assessment."""
+
     key: str
     label: str
     kind: str

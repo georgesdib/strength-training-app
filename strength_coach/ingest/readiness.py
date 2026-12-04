@@ -60,6 +60,8 @@ FIELDS = tuple(RAW_RENAME.values())
 
 @dataclass(frozen=True)
 class ReadinessResult:
+    """Cleaned readiness observations and any validation or import diagnostics."""
+
     days: pd.DataFrame
     duplicate_rows: int = 0
     conflicting_dates: int = 0

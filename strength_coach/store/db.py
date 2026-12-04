@@ -42,6 +42,8 @@ class MigrationError(RuntimeError):
 
 @dataclass(frozen=True)
 class Migration:
+    """One ordered database migration and its application metadata."""
+
     version: str
     path: Path
     checksum: str
@@ -175,6 +177,7 @@ class Store:
             migrate(self.connection)
 
     def close(self) -> None:
+        """Close the underlying SQLite connection."""
         self.connection.close()
 
     def __enter__(self) -> Store:
@@ -184,6 +187,7 @@ class Store:
         self.close()
 
     def tables(self) -> list[str]:
+        """Return non-internal table names in deterministic alphabetical order."""
         rows = self.connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"

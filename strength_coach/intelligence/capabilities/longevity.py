@@ -81,6 +81,8 @@ LONGEVITY_UNITS = {**UNITS, "vo2max": "ml/kg/min"}
 
 @dataclass(frozen=True)
 class LongevityRequest(CapabilityRequest):
+    """Validated inputs for a longitudinal training and performance summary."""
+
     as_of: dt.date
     include_time_in_zone: bool
     include_patterns: bool

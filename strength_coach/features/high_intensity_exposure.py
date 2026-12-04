@@ -32,6 +32,8 @@ UPPER_PATTERNS = {
 
 @dataclass(frozen=True)
 class ExposureConfig:
+    """Configuration for identifying and counting high-intensity exposures."""
+
     lookback_days: int = 7
     active_back_symptom_days: int = 14
     windows: dict[str, int] | None = None
@@ -54,6 +56,8 @@ class ExposureConfig:
 
 @dataclass(frozen=True)
 class ExposureStatus:
+    """High-intensity exposure state and evidence for the requested period."""
+
     status: str                 # clear | caution | blocked
     reason: str
     next_maximal_on: str | None

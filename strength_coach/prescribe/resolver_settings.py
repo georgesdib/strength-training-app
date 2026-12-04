@@ -16,6 +16,8 @@ from strength_coach import settings_profile
 
 @dataclass(frozen=True)
 class ResolverSettings:
+    """Scalar resolver settings resolved from the athlete's active profile."""
+
     enabled: bool
     dwell_target: int
     dwell_tau: float

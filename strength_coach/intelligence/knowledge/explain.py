@@ -32,6 +32,8 @@ class ExplainModel(Protocol):
 
 @dataclass(frozen=True)
 class ExplainResult:
+    """Explanation output with citations and any evidence-grounding diagnostics."""
+
     answer: str
     citations: tuple[Citation, ...]
     warnings: tuple[str, ...]

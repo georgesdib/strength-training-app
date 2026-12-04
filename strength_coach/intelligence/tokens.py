@@ -71,6 +71,8 @@ def _clean_label(label: object) -> str:
 
 @dataclass(frozen=True)
 class Client:
+    """Authenticated client identity and the permissions attached to its token."""
+
     client_id: str
     label: str
     token_sha256: str
@@ -95,6 +97,8 @@ class Client:
 
 @dataclass
 class TokenStore:
+    """Persistent operations for issuing, validating, and revoking client tokens."""
+
     path: Path
     clients: tuple[Client, ...] = ()
 
