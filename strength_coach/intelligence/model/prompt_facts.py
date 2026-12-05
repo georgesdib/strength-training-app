@@ -92,13 +92,15 @@ def _fit(value: object, room: int) -> tuple[Any | None, int, int]:
     """
     if room <= 2:
         return None, 0, 0
+    # An entry that does not fit is skipped rather than ending the walk: one oversized row (a
+    # single exercise's full set list, say) must not hide the small rows behind it.
     if isinstance(value, list):
         rows: list[Any] = []
         used = 2
         for item in value:
             size = _size(item) + 2
             if used + size > room:
-                break
+                continue
             rows.append(item)
             used += size
         if not rows:
@@ -110,7 +112,7 @@ def _fit(value: object, room: int) -> tuple[Any | None, int, int]:
         for name, item in value.items():
             size = _size({name: item}) + 2
             if used + size > room:
-                break
+                continue
             entries[name] = item
             used += size
         if not entries:
