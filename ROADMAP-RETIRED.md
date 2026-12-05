@@ -478,6 +478,16 @@ changes require explicit approval.
 benefit and no regression. No phase claims that prose quality or acceptance rate proves better
 coaching.
 
+### 4.34a General multi-tool orchestration  (retired 2026-12-05 — not needed)
+
+**Status: retired 2026-12-05 at the owner's request; not planned.** The deferred idea was a
+model-driven loop that could choose any capability and chain an unbounded number of calls. INT-6b
+delivered the adopted scope instead: a fixed five-capability menu, structured JSON fetch output, at
+most two sequential fetches, no cross-turn memory and no writes. The owner judged the bounded chain
+sufficient; wider orchestration would add token cost, latency and validation surface without a
+demonstrated question that needs it. Reopening it needs a new owner decision and a new gated plan,
+not a revived backlog item.
+
 ### 4.34a MCP session-details latency follow-up (T-3a)  (closed 2026-11-29 — not needed)
 
 **Status: closed 2026-11-29 by owner decision; no work was done.** T-3a was the optional

@@ -49,7 +49,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers implemented 2026-12-05; INT-6b bounded two-fetch chaining delivered 2026-12-05; T-3a closed 2026-11-29 as not needed; general multi-tool orchestration deferred** | see §4.34a | §4.34a |
+| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers implemented 2026-12-05; INT-6b bounded two-fetch chaining delivered 2026-12-05; T-3a closed 2026-11-29 as not needed; general multi-tool orchestration retired 2026-12-05** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
@@ -225,10 +225,10 @@ proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) —
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.24.
 
 Aggregate evidence producers were implemented on 2026-12-05: every aggregate capability now emits
-owner-sourced evidence items. Still open:
-
-- **General multi-tool orchestration** remains deferred by owner decision; INT-6b delivered only
-  the bounded two-fetch chain.
+owner-sourced evidence items. No further Training Intelligence work is planned: general multi-tool
+orchestration was **retired 2026-12-05** at the owner's request (see
+[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.34a); INT-6b's bounded two-fetch chain is the
+adopted scope.
 
 T-3a (the optional session-details latency follow-up) was closed on 2026-11-29 as not needed;
 `get_session_details` stays very_slow inside the accepted 7 s budget. See

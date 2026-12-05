@@ -58,8 +58,9 @@ prompt narrowed INT-1 to the foundation and deferred the transport, so that scop
 remaining read-only catalogue and its two resources on 2026-11-14, and **INT-3** delivered the
 weekly review, its REST route and the iOS read surface on 2026-11-15. INT-4, INT-5 and INT-6 then
 delivered the native model surface, server narration and server/web chat. Everything marked above is
-implemented. INT-6b closes the multi-tool gap as far as it is planned: up to two on-demand fetches
-through structured JSON, never the tool-call protocol, and no chaining beyond two.
+implemented. INT-6b closes the multi-tool gap as adopted: up to two on-demand fetches through
+structured JSON, never the tool-call protocol, and no chaining beyond two. General multi-tool
+orchestration was retired on 2026-12-05 at the owner's request.
 
 ## 2. Package layout
 
