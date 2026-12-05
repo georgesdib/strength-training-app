@@ -72,6 +72,18 @@ FACT_PRIORITY: dict[str, tuple[str, ...]] = {
         "settings",
     ),
     "get_prescription": ("prescription", "items", "modifiers", "rule_refs"),
+    # Session detail is the largest envelope (~76k: adherence 41k, VBT 29k). The dose and the
+    # planned-versus-performed comparison answer "was it as hard as prescribed"; the per-set VBT
+    # table is the first thing worth losing.
+    "get_session_details": (
+        "session",
+        "dose",
+        "adherence",
+        "feedback",
+        "quality",
+        "strength",
+        "vbt",
+    ),
     "get_longevity_assessment": ("last_week", "current_week", "vo2max"),
 }
 
