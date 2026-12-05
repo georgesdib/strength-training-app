@@ -1078,7 +1078,9 @@ is spent, an unspent request becomes a plain sentence, and a fetched block gets 
 the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a fetched one.
 
 **Limitation.** There is no chaining beyond one fetch and no write, so an answer that would need
-two unprepared capabilities is still out of reach.
+two unprepared capabilities is still out of reach. The open follow-ups — menu widening from
+evidence, two cheap weekly-review query wins, the readiness per-day reads, and recording live
+provider experiments — are listed on INT-6b in the portfolio plan.
 
 **Closed/deferred.** Streaming is not planned; transcript policy is session-only. Chat tokens are
 persisted and count against the daily budget.
