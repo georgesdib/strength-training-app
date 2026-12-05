@@ -308,8 +308,10 @@ def _direction_with(conn, monkeypatch, scores):
     from strength_coach.features import readiness_score
 
     mapping = {day: _FakeAssessment(score) for day, (score, _mirror) in scores.items()}
+    # The review scores the week in one call; the intent is unchanged, the canonical score still
+    # decides the direction.
     monkeypatch.setattr(
-        readiness_score, "compute", lambda _conn, day: mapping[day]
+        readiness_score, "compute_series", lambda _conn, days, *_a, **_k: [mapping[day] for day in days]
     )
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error

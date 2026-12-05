@@ -91,13 +91,16 @@ def _readiness_section(conn, start: str, end: str) -> tuple[Section, dict]:
         conn, start, end, tuple(readiness_utils.READINESS_FIELDS)
     )
     scores = []
-    for point in observed:
-        payload = readiness_score.compute(conn, point["date"]).as_dict()
+    days = [point["date"] for point in observed]
+    # One baseline read for the whole week instead of one per day: compute_series is documented as
+    # bit-exact with calling compute per day, and the per-day loop re-read the same merged baseline
+    # seven times on every weekly review (measured at 22 readiness queries for one week).
+    for date, assessment in zip(days, readiness_score.compute_series(conn, days)):
         # The canonical composite is the owner's answer. Re-deriving the direction from any
         # other metric would diverge from the score the prescription actually used.
-        score = payload.get("score")
+        score = assessment.as_dict().get("score")
         if score is not None:
-            scores.append({"date": point["date"], "score": float(score)})
+            scores.append({"date": date, "score": float(score)})
     direction = "unknown"
     if len(scores) >= 2:
         # Presentation rule: the sign of the canonical score change across the week. No
