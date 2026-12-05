@@ -74,6 +74,35 @@ def _minimum_required_patterns(
     return kept, dropped, retained_patterns, omitted_patterns
 
 
+_UNKNOWN_OMISSION = {
+    "cause": "mixed",
+    "reason": "no eligible candidate under the current constraints and preferences",
+    "excluded": {},
+}
+
+
+def _modification_payload(
+    omitted_slots: list[dict[str, Any]],
+    omitted_required_patterns: list[str],
+) -> dict[str, Any]:
+    """Shape the applied-omission note and choose its label from the actual causes.
+
+    `injury_modified` is reserved for an omission an active injury link caused. Any other
+    empty pool is a neutral modified session, even though the fallback mechanism is shared.
+    The per-slot cause and reason stay in `omitted_slots` either way.
+    """
+    causes = {str(item.get("cause") or "mixed") for item in omitted_slots}
+    injury = "injury" in causes
+    cause = "injury" if injury else (causes.pop() if len(causes) == 1 else "mixed")
+    return {
+        "applied": True,
+        "label": "Injury-modified session" if injury else "Modified session",
+        "cause": cause,
+        "omitted_slots": omitted_slots,
+        "omitted_required_patterns": omitted_required_patterns,
+    }
+
+
 def _prune_empty_slots(
     pools: generator.CandidatePools,
     template: templates.SessionTemplate,
@@ -120,17 +149,14 @@ def _prune_empty_slots(
             session_type: tuple(kept_patterns),
         }),
     )
-    note = {
-        "applied": True,
-        "omitted_slots": [
-            {
-                "slot": slot.id,
-                "reason": "no eligible candidate under the current constraints",
-            }
-            for slot in omitted
-        ],
-        "omitted_required_patterns": sorted(dropped),
-    }
+    omitted_slots = [
+        {
+            "slot": slot.id,
+            **(dict(pools.omission.get(slot.id) or {}) or _UNKNOWN_OMISSION),
+        }
+        for slot in omitted
+    ]
+    note = _modification_payload(omitted_slots, sorted(dropped))
     return replace(template, slots=tuple(kept)), new_policy, note
 
 
@@ -518,7 +544,7 @@ def _build_resolved(
                 omitted_slots = [
                     {
                         "slot": slot.id,
-                        "reason": "no eligible candidate under the current constraints",
+                        **(dict(all_pools.omission.get(slot.id) or {}) or _UNKNOWN_OMISSION),
                     }
                     for slot in omitted_slot_objects
                 ]
@@ -527,7 +553,6 @@ def _build_resolved(
                     template=replace(shape.template, slots=tuple(kept_slots)),
                     note={
                         **shape.note,
-                        "injury_modified": True,
                         "omitted_slots": omitted_slots,
                     },
                 )
@@ -554,6 +579,10 @@ def _build_resolved(
             required[session_type] = tuple(kept)
             shape.note["retained_patterns"] = sorted(retained_patterns)
             shape.note["omitted_required_patterns"] = sorted(dropped)
+            if omitted_slot_objects:
+                shape.note["modification"] = _modification_payload(
+                    omitted_slots, sorted(dropped)
+                )
         policy = replace(policy, required_patterns=MappingProxyType(required))
         inputs = replace(
             inputs, minimum_session=False, minimum_accessories_only=False,
@@ -769,14 +798,15 @@ def _build_resolved(
         "generated_session": generated_session,
     }
     notes = dict(best.prescription.notes)
-    if modification_note is not None:
-        notes["injury_modified"] = modification_note
-    elif shape is not None and shape.note.get("injury_modified"):
-        notes["injury_modified"] = {
-            "applied": True,
-            "omitted_slots": shape.note.get("omitted_slots") or [],
-            "omitted_required_patterns": shape.note.get("omitted_required_patterns") or [],
-        }
+    modification = modification_note
+    if modification is None and shape is not None:
+        modification = shape.note.get("modification")
+    if modification is not None:
+        key = (
+            "injury_modified" if modification.get("cause") == "injury"
+            else "modified_session"
+        )
+        notes[key] = dict(modification)
     if shape is not None:
         note = dict(shape.note)
         after = minimum_session.estimate_minutes(best.prescription.items)
@@ -791,14 +821,17 @@ def _build_resolved(
         notes["minimum_session"] = note
     notes["resolver"] = metadata
     warnings = tuple(best.prescription.warnings)
-    applied_modification = notes.get("injury_modified")
+    injury_modification = notes.get("injury_modified")
+    neutral_modification = notes.get("modified_session")
+    applied_modification = injury_modification or neutral_modification
     if isinstance(applied_modification, Mapping) and applied_modification.get("applied"):
         omitted = ", ".join(
             str(item.get("slot"))
             for item in applied_modification.get("omitted_slots") or ()
             if isinstance(item, Mapping)
         )
-        warnings += (f"injury-modified session: omitted {omitted}",)
+        prefix = "injury-modified" if injury_modification else "modified"
+        warnings += (f"{prefix} session: omitted {omitted}",)
     if (
         shape is not None
         and shape.note.get("accessories_only")

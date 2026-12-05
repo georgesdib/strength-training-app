@@ -31,7 +31,7 @@ BLOCKED = (
 )
 
 
-def _seed(conn, *, block_mains: bool = False) -> None:
+def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
     training = make_training(ROWS)
     readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
@@ -46,6 +46,8 @@ def _seed(conn, *, block_mains: bool = False) -> None:
         conn, set_values={"resolver.enabled": True},
         resolver_enable_confirmed=True, effective_from="2024-01-01",
     )
+    if not constraint:
+        return
     patterns = list(BLOCKED)
     if block_mains:
         patterns += ["squat", "hinge"]
@@ -97,9 +99,20 @@ def test_minimum_session_omits_the_blocked_support_slot(conn):
         minimum_session=True, minimum_target_minutes=45, minimum_include_main=True,
     )
     note = prescription.notes["minimum_session"]
-    assert note["injury_modified"] is True
-    assert "bench_support" in {item["slot"] for item in note["omitted_slots"]}
-    assert "horizontal_push" in note["omitted_required_patterns"]
+    modification = note["modification"]
+    # The shoulder entry is a recorded hard constraint, not an active injury signal, so the
+    # omission must not claim an injury. The neutral fallback still records the real cause.
+    assert modification["cause"] == "constraint"
+    assert modification["label"] == "Modified session"
+    assert note.get("injury_modified") is not True
+    assert "injury_modified" not in prescription.notes
+    assert prescription.notes["modified_session"]["cause"] == "constraint"
+    assert "bench_support" in {item["slot"] for item in modification["omitted_slots"]}
+    assert "horizontal_push" in modification["omitted_required_patterns"]
+    assert all(
+        item["cause"] == "constraint" and "constraint" in item["reason"]
+        for item in modification["omitted_slots"]
+    )
     exercised = {item.exercise_id for item in prescription.items}
     assert "ssb_squat" in exercised
     assert not exercised & {
@@ -111,8 +124,10 @@ def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(conn):
     from strength_coach.utils import exercises
 
     prescription = build_prescription(conn, for_date=DAY, session_type="squat")
-    note = prescription.notes["injury_modified"]
+    # A contraindication is a hard constraint, not an active injury reading: neutral label.
+    note = prescription.notes["modified_session"]
     assert note["applied"] is True
+    assert note["cause"] == "constraint"
     assert "bench_support" in {item["slot"] for item in note["omitted_slots"]}
     taxonomy = exercises.taxonomy().entities
     patterns = {
@@ -120,6 +135,29 @@ def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(conn):
         for item in prescription.items
     }
     assert "squat" in patterns
+
+
+def test_an_active_injury_keeps_the_injury_modified_label():
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        # A fresh level-3 shoulder reading makes the shoulder region active. That, not a
+        # recorded hard constraint, is what may label the omission as injury-modified.
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="shoulder", level=3,
+        )
+        prescription = build_prescription(
+            store.connection, for_date=DAY, session_type="squat"
+        )
+    finally:
+        store.close()
+    note = prescription.notes["injury_modified"]
+    assert note["cause"] == "injury"
+    assert note["label"] == "Injury-modified session"
+    assert "modified_session" not in prescription.notes
+    assert note["omitted_slots"]
+    assert all(item["cause"] == "injury" for item in note["omitted_slots"])
 
 
 def test_requested_bench_session_still_fails(conn):

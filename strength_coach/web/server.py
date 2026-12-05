@@ -440,9 +440,11 @@ def prescription_dict(prescription) -> dict:
         "issues": list(prescription.issues),
         # Frozen top-set outcome: {status, reason_code, reason} plus the applied loads.
         "top_set": prescription.notes.get("top_set"),
-        # A plan the resolver had to shorten for an active constraint. Clients show this as a
-        # banner; the omitted slots and patterns are in the note.
+        # A plan the resolver had to shorten. `injury_modified` is used only when an active
+        # injury link caused an omission; every other empty-pool fallback is `modified_session`.
+        # Clients show the matching banner; the omitted slots and their causes are in the note.
         "injury_modified": prescription.notes.get("injury_modified"),
+        "modified_session": prescription.notes.get("modified_session"),
         "notes": prescription.notes,
         "template_digest": (prescription.notes.get("resolver") or {}).get("template_digest"),
         "policy_digest": (prescription.notes.get("resolver") or {}).get("policy_digest"),

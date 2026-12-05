@@ -50,30 +50,38 @@ def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
             measured_rows.append(float(day["duration_min"]))
 
     symptoms = queries.symptom_entries(conn, since=start.isoformat())
-    symptoms = [row for row in symptoms if str(row["logged_on"]) <= end.isoformat()]
-    by_day: dict[str, int] = {}
-    for row in symptoms:
-        day = str(row["logged_on"])[:10]
-        by_day[day] = max(by_day.get(day, 0), int(row["level"]))
+    symptoms = [row for row in symptoms if str(row["logged_on"])[:10] <= end.isoformat()]
+    # `symptom_entries` returns (logged_on, log_id) order, so the last row for a region is its
+    # latest state. A level is a state, not a dated episode: it persists until a newer entry for
+    # the same region changes it. A day is flared when *any* region's latest level is 2 or more;
+    # one region resolving does not clear another region's active state.
+    entries = [
+        (str(row["logged_on"])[:10], str(row["region"]), int(row["level"]))
+        for row in symptoms
+    ]
     logged_week_labels = {
-        dt.date.fromisoformat(day).strftime("%G-W%V") for day in by_day
+        dt.date.fromisoformat(day).strftime("%G-W%V") for day, _region, _level in entries
     }
-    # A symptom log is a state, not a dated episode with an automatic end: the latest entry
-    # persists until another entry changes it. Weeks before the first entry stay unknown.
+    # `injury_free_weeks` counts complete Monday-Sunday calendar weeks fully inside the range.
+    # A partial week at either end is not a week, and a range with no entry before a week ends
+    # leaves that week unknown rather than counting it free.
     injury_free = None
-    if by_day:
-        state: bool | None = None
+    if entries:
         free_weeks = 0
-        cursor = start
-        while cursor <= end:
-            week_start = cursor - dt.timedelta(days=cursor.weekday())
-            week_end = min(week_start + dt.timedelta(days=6), end)
-            for day in sorted(d for d in by_day if week_start <= dt.date.fromisoformat(d) <= week_end):
-                state = by_day[day] < 2
-                by_day.pop(day, None)
-            if state is True:
+        latest_by_region: dict[str, int] = {}
+        index = 0
+        week_start = start + dt.timedelta(days=(7 - start.weekday()) % 7)
+        while week_start + dt.timedelta(days=6) <= end:
+            week_end = week_start + dt.timedelta(days=6)
+            while index < len(entries) and entries[index][0] <= week_end.isoformat():
+                _day, region, level = entries[index]
+                latest_by_region[region] = level
+                index += 1
+            if latest_by_region and all(
+                level < 2 for level in latest_by_region.values()
+            ):
                 free_weeks += 1
-            cursor = week_end + dt.timedelta(days=1)
+            week_start = week_end + dt.timedelta(days=1)
         injury_free = free_weeks
 
     result = {

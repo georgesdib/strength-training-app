@@ -345,9 +345,14 @@ def run_chat(
                 _DOSSIER_CACHE.move_to_end(store_key)
                 while len(_DOSSIER_CACHE) > _DOSSIER_CACHE_MAX:
                     _DOSSIER_CACHE.popitem(last=False)
-    blocks, envelopes, tools, duration_numbers = dossier
+    blocks, cached_envelopes, cached_tools, duration_numbers = dossier
     # The truncation pops from a copy; the cached list has to stay whole.
     blocks = _fit_blocks(blocks)
+    # Envelopes and tools are mutated by a fetch below. They must start as copies too, or one
+    # turn's fetch would attach its evidence and capability name to every later turn that reuses
+    # this snapshot — numbers and provenance would then describe facts the prompt never carried.
+    envelopes = list(cached_envelopes)
+    tools = list(cached_tools)
     history = "\n".join(
         f"{message['role']}: {message['content']}" for message in messages[-10:]
     )

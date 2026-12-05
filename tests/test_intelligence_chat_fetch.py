@@ -214,6 +214,39 @@ def test_a_repeated_request_ends_in_an_answer():
         store.close()
 
 
+def test_a_fetch_never_contaminates_the_cached_dossier(tmp_path, monkeypatch):
+    """A fetch appends to this turn only; a later cached turn keeps the dossier's provenance."""
+    store = seed_store(path=tmp_path / "coach.db")
+    try:
+        captured: list[list[str]] = []
+        real_result = chat._result
+
+        def spy(*args, **kwargs):
+            captured.append([item.capability for item in args[2]])
+            return real_result(*args, **kwargs)
+
+        monkeypatch.setattr(chat, "_result", spy)
+
+        first = _turn(
+            store,
+            _ScriptedClient(
+                _fetch("get_session_details", {"session_id": _session_id(store)}),
+                _answer("Because."),
+            ),
+        )
+        assert "get_session_details" in first.tools
+
+        second_client = _ScriptedClient(_answer("Still fine."))
+        second = _turn(store, second_client)
+
+        assert second_client.calls == 1
+        assert second.tokens == 10
+        assert "get_session_details" not in second.tools
+        assert "get_session_details" not in captured[-1]
+    finally:
+        store.close()
+
+
 def test_ordinary_turns_stay_single_call():
     store = seed_store()
     try:
