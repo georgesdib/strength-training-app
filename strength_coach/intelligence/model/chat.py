@@ -16,6 +16,7 @@ from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
 from strength_coach.intelligence.estimates import normalize as normalize_estimates
 from strength_coach.intelligence.estimates import values as estimate_values
 from strength_coach.intelligence.model.narrative import narrative_facts, number_warnings
+from strength_coach.intelligence.model.prompt_facts import prompt_facts
 from strength_coach.intelligence.service import IntelligenceService
 
 
@@ -111,9 +112,10 @@ def run_chat(
         envelope = result.envelope
         envelopes.append(envelope)
         tools.append(name)
-        blocks.append(
-            {"capability": name, "status": envelope.status, "data": narrative_facts(envelope)}
-        )
+        # One compacted block per capability: the dossier cap is 18k characters and the raw
+        # envelopes total ~90k, so the full facts never fit. prompt_facts cuts row-level detail
+        # and names what it cut; the envelopes themselves are untouched.
+        blocks.append(prompt_facts(envelope))
     from strength_coach.features import programme as programme_feature
 
     blocks.append(
