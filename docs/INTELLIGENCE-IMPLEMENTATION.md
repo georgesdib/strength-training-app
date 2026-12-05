@@ -1010,6 +1010,22 @@ changes; the server splits a `Suggestions (not applied)` section into its own UI
 uses the last ten messages and caps the dossier at roughly 18k characters, dropping lower-priority
 blocks first. The daily token budget applies.
 
+**Prompt projection (2026-12-05).** The seven envelopes behind the dossier total roughly 90,000
+characters on the owner's database (adherence alone is 58,000), against an 18,000-character cap, so
+the truncation loop kept two or three blocks and dropped readiness, adherence, the programme summary
+and longevity from every turn. `intelligence/model/prompt_facts.py` now projects each envelope into
+a 2,400-character block: fact keys keep a declared priority, an oversized value loses its tail rows
+or entries (an unaffordable row is skipped, not fatal), and a `compacted` marker names what was cut.
+The envelopes, MCP, the iOS facade and the panels are untouched; only the prompt sees the
+projection. Measured on the ODROID against the live database: seven blocks and 15,448 characters,
+no truncation, 13 ms of projection time. The cost is depth — the weekly review keeps its activity
+block only, because one volume entry is larger than the remaining budget — and the selector in the
+phase plan is what would fetch the rest on demand.
+
+**Known gap at the same date.** `narrate` still serialises the full facts and rejects
+`get_adherence_analysis` with "the capability facts are too large to narrate safely" (58,000
+against a 48,000 limit), so Explain cannot narrate adherence today.
+
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
 collapsed **Show raw data** disclosure at the end of each answer. It is session-only browser memory;
