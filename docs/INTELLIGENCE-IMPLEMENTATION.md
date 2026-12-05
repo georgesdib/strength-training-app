@@ -1066,6 +1066,17 @@ Measured on the ODROID against the live database: an ordinary turn is one call, 
 calls and 20 tokens with the fetched block present. The menu and index add ~2.7k characters to
 every turn.
 
+**Live check (2026-12-05).** Run against `deepseek-chat`. With the fetch offered only in the user
+prompt, the model answered "the facts do not cover it" to **0 of 3** drill-down questions: the
+system prompt told it to say so. It now has its own chat system prompt that names the fetch as the
+right reply when an allowed capability would cover the question, and it fetched **3 of 3**
+drill-downs while fetching on **none of 5** ordinary questions. Two defects showed up only here: the
+second call still offered the menu, so the model requested a second capability and the turn
+answered with request JSON; and a fetched block went through the dossier's 2,400-character budget,
+so the prescription fetch reported seven items and none of them. The menu is withdrawn once a fetch
+is spent, an unspent request becomes a plain sentence, and a fetched block gets 8,000 characters at
+the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a fetched one.
+
 **Limitation.** There is no chaining beyond one fetch and no write, so an answer that would need
 two unprepared capabilities is still out of reach.
 
