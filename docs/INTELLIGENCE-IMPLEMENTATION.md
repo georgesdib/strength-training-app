@@ -1028,6 +1028,19 @@ one capability is the whole subject, so it keeps far more than a dossier block. 
 capability facts are too large to narrate safely", so Explain could not narrate adherence at all.
 The 48,000 limit remains as the guard behind the projection.
 
+**Dossier reuse (2026-12-05).** The seven executions cost 2.1 s warm and 5.9 s after a restart, per
+turn. The dossier is now cached under the stamp the schedule cache already uses — database
+identity, the revision another connection's write bumps, and this connection's write count — so an
+unchanged snapshot is reused and any write rebuilds. In-memory databases are never cached. Measured
+on the ODROID against the live database: first turn 5.9 s, every later turn 0.065 s. The weekly
+review that builds one of the blocks also stopped scoring each day separately (one readiness call
+for the week): 0.81 s to 0.55 s, 228 queries to 176.
+
+**Read-path write.** `get_longevity_assessment` rebuilds `cardio_classification` once when the cache
+is stale, so a "read-only" capability can write. It degrades safely on a read-only connection, but
+it is why the cached dossier is stored under its post-build stamp. Moving the rebuild out of the
+read path is not done.
+
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
 collapsed **Show raw data** disclosure at the end of each answer. It is session-only browser memory;
