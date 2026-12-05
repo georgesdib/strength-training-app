@@ -64,6 +64,25 @@ def test_grounded_narrative_is_accepted():
     assert "FACTS" in client.prompts[0]
 
 
+def test_oversized_facts_are_projected_instead_of_refused():
+    """A capability too large to serialise whole is compacted, not refused.
+
+    get_adherence_analysis is ~58k characters on the owner's database against a 48k limit, so
+    Explain could not narrate adherence at all before the projection was wired in.
+    """
+    rows = {f"pattern{index}": {"sets": index, "note": "x" * 400} for index in range(200)}
+    envelope = FakeEnvelope({"workouts": rows, "totals": {"sessions": 12}})
+    client = FakeClient(_answer("Twelve sessions."))
+
+    narrative = narrate_envelope(client, envelope)
+
+    prompt = client.prompts[0]
+    assert narrative.headline == "Twelve sessions."
+    assert len(prompt) < 48_000
+    assert '"compacted"' in prompt
+    assert "totals" in prompt
+
+
 def test_invented_number_is_a_warning():
     envelope = FakeEnvelope(
         {"activity": {"value": {"completed_sessions": 2, "target_sessions": 3}}}

@@ -1022,9 +1022,11 @@ no truncation, 13 ms of projection time. The cost is depth — the weekly review
 block only, because one volume entry is larger than the remaining budget — and the selector in the
 phase plan is what would fetch the rest on demand.
 
-**Known gap at the same date.** `narrate` still serialises the full facts and rejects
-`get_adherence_analysis` with "the capability facts are too large to narrate safely" (58,000
-against a 48,000 limit), so Explain cannot narrate adherence today.
+**Narration (2026-12-05).** `narrate` uses the same projection at a 16,000-character budget —
+one capability is the whole subject, so it keeps far more than a dossier block. Before this,
+`get_adherence_analysis` (58,000 characters against the 48,000 limit) was refused with "the
+capability facts are too large to narrate safely", so Explain could not narrate adherence at all.
+The 48,000 limit remains as the guard behind the projection.
 
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a

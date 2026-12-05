@@ -27,6 +27,11 @@ SYSTEM_PROMPT = (
 )
 
 MAX_FACTS_CHARS = 48_000
+
+#: Narration keeps far more detail than a chat dossier block: one capability is the whole subject,
+#: so 16k is the block budget against the 48k hard limit. The limit stays as the guard in case a
+#: future budget change or a projection bug lets an envelope through unprojected.
+NARRATE_FACTS_CHARS = 16_000
 MAX_HEADLINE = 200
 MAX_OBSERVATION = 320
 MAX_LIMITATION = 240
@@ -118,7 +123,13 @@ def narrative_facts(envelope: Envelope) -> dict[str, Any]:
 
 
 def _prompt(envelope: Envelope) -> str:
-    encoded = json.dumps(narrative_facts(envelope), ensure_ascii=False, sort_keys=True)
+    # Deferred import: prompt_facts imports narrative_facts from this module, so a module-level
+    # import here would close the cycle.
+    from strength_coach.intelligence.model.prompt_facts import prompt_facts
+
+    encoded = json.dumps(
+        prompt_facts(envelope, budget=NARRATE_FACTS_CHARS), ensure_ascii=False, sort_keys=True
+    )
     if len(encoded) > MAX_FACTS_CHARS:
         raise NarrativeValidationError("the capability facts are too large to narrate safely")
     return (
