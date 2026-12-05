@@ -248,14 +248,9 @@ comparability is tracked in ROADMAP-RETIRED.md §4.14, and the cardio impulse (R
 Recorded so genuinely open ideas are not lost; these are explicitly **not** commitments.
 Delivered and rejected ideas are recorded in `ROADMAP-DONE.md` and `ROADMAP-RETIRED.md`.
 
-- Personalised volume-response model — **closed as a controller** (2026-11-24): no rule was
-  built, and the retrospective mechanism analysis stopped. A future attempt is unapproved and
-  must satisfy a strict trigger: roughly 25–30 eligible app workouts with stored velocity
-  targets, and a prospective design (alternating blocks or a pre-registered N-of-1). Fixed
-  budget and safety guards remain authoritative. See
-  [`docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md`](docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md).
-- Athlete Feedback & Coaching (AFC) — the remaining AFC-5 work is in §4.33a; the delivered
-  AFC-2 to AFC-4 work is in `ROADMAP-DONE.md` §4.33.
+No idea is currently recorded. The personalised volume-response model was closed as a controller
+and moved to [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md); AFC-5 is a gated phase in §4.33a, not
+a backlog item.
 
 ## 7. How to change this roadmap
 
