@@ -12,7 +12,12 @@ from dataclasses import dataclass
 
 from strength_coach import settings_profile
 from strength_coach.features import attendance, breaks, deload, regime_change
-from strength_coach.intelligence.capabilities._common import envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -27,7 +32,7 @@ from strength_coach.intelligence.registry import (
 from strength_coach.intelligence.service import ExecutionContext
 
 CAPABILITY_NAME = "get_programme_block_summary"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WEEKS = 4
 ALLOWED_WEEKS = (4, 6, 8)
 MAX_FINDINGS = 10
@@ -186,6 +191,21 @@ def programme_block(
         ),
     }
 
+    attendance_evidence = evidence_item(
+        source="attendance.summary",
+        source_ids=attendance_value.get("session_ids") or (),
+        start=start.isoformat(),
+        end=day,
+        value=facts["attendance"].value,
+        rows=[
+            {"session_id": identifier}
+            for identifier in attendance_value.get("session_ids") or ()
+        ],
+        n=int(attendance_value.get("completed") or 0),
+        limitations=LIMITATIONS,
+    )
+    facts["attendance"] = with_evidence(facts["attendance"], [attendance_evidence])
+
     missing: list[str] = []
     if state.get("profile_id") is None:
         missing.append("no settings profile is recorded")
@@ -203,6 +223,7 @@ def programme_block(
             execution.timezone,
         ),
         facts=facts,
+        evidence=(attendance_evidence,),
         coverage={
             "weeks": request.block_weeks,
             "completed_sessions": int(attendance_value.get("completed") or 0),

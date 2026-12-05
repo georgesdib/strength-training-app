@@ -97,5 +97,11 @@ def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
         },
         "symptom_weeks_logged": len(logged_week_labels),
         "injury_free_weeks": injury_free,
+        "session_ids": sorted({
+            str(fragment["session_id"])
+            for day in days
+            for fragment in (day.get("fragments") or ())
+            if fragment.get("session_id")
+        }),
         "note": "target-based attendance, not a stored plan; no prescription effect",
     }

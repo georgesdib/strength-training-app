@@ -402,3 +402,29 @@ def test_result_is_either_success_or_failure():
     assert success.ok and success.as_public()["ok"] is True
     failure = CapabilityResult.failure(IntelligenceError("not_found", "x"))
     assert not failure.ok and failure.as_public()["error"]["code"] == "not_found"
+
+def test_overview_emits_deterministic_evidence():
+    """Each aggregate fact cites the owner's rows, and the ids are stable."""
+    store = seed_store()
+    try:
+        conn = store.connection
+        first = _overview(conn)
+        second = _overview(conn)
+        assert first.ok and second.ok
+        env = first.envelope
+        items = {item["evidence_id"]: item for item in env.evidence}
+        assert items, "the overview must emit evidence"
+        for key in ("attendance", "strength_trend", "volume", "readiness_coverage"):
+            assert env.facts[key].evidence_ids, key
+            assert set(env.facts[key].evidence_ids) <= set(items), key
+        for item in items.values():
+            assert item["source_fingerprint"].startswith("sf:")
+            assert item["n"] >= 0
+            assert item["gate"] in {"insufficient", "signal", "evaluation"}
+        direct = progress.dashboard(conn, "2026-11-14", weeks=4)
+        attendance = items[env.facts["attendance"].evidence_ids[0]]
+        assert attendance["value"]["completed"] == direct["attendance"]["completed"]
+        assert [item["evidence_id"] for item in second.envelope.evidence] == list(items)
+    finally:
+        store.close()
+

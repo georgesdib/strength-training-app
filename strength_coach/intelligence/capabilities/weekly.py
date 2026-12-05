@@ -6,7 +6,13 @@ import datetime as dt
 import sqlite3
 from dataclasses import dataclass
 
-from strength_coach.intelligence.capabilities._common import HEALTH_PRIVACY, envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    HEALTH_PRIVACY,
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -21,7 +27,7 @@ from strength_coach.intelligence.reports import weekly_review
 from strength_coach.intelligence.service import ExecutionContext
 
 CAPABILITY_NAME = "get_weekly_review"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 MODULES = (
     "strength_coach.history.list_sessions",
     "strength_coach.features.attendance.summary",
@@ -83,6 +89,19 @@ class WeeklyRequest(CapabilityRequest):
         }
 
 
+def _stable_evidence_value(value: object) -> object:
+    """Strip generated identifiers so the evidence id stays stable across runs."""
+    if isinstance(value, dict):
+        return {
+            key: _stable_evidence_value(item)
+            for key, item in value.items()
+            if key not in {"session_id", "workout_id"}
+        }
+    if isinstance(value, list):
+        return [_stable_evidence_value(item) for item in value]
+    return value
+
+
 def weekly_review_capability(
     conn: sqlite3.Connection, request: WeeklyRequest, execution: ExecutionContext
 ) -> Envelope:
@@ -102,6 +121,25 @@ def weekly_review_capability(
         )
         for name, section in report.sections.items()
     }
+    evidence: list[dict[str, object]] = []
+    for name, section in report.sections.items():
+        if section.n is None:
+            continue
+        stable = _stable_evidence_value(section.value)
+        item = evidence_item(
+            source=f"weekly_review.{name}",
+            source_ids=(report.week_start, report.week_end),
+            start=report.week_start,
+            end=report.week_end,
+            value=stable,
+            rows=stable,
+            n=section.n,
+            gate=section.gate,
+            limitations=report.limitations,
+        )
+        evidence.append(item)
+        facts[name] = with_evidence(facts[name], [item])
+
     days = (dt.date.fromisoformat(report.week_end)
             - dt.date.fromisoformat(report.week_start)).days + 1
     return envelope(
@@ -113,6 +151,7 @@ def weekly_review_capability(
             report.week_start, report.week_end, days, 1, execution.timezone
         ),
         facts=facts,
+        evidence=tuple(evidence),
         observations=[
             {
                 "family": item["family"],

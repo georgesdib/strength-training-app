@@ -20,7 +20,9 @@ from strength_coach.intelligence.capabilities._common import (
     UNITS,
     day_period,
     envelope,
+    evidence_item,
     window_period,
+    with_evidence,
 )
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock, Privacy
@@ -37,7 +39,7 @@ from strength_coach.intelligence.service import ExecutionContext
 from strength_coach.prescribe import volume_budget
 
 CAPABILITY_NAME = "get_longevity_assessment"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 
 MODULES = (
     "strength_coach.features.cardio_metrics.adequacy",
@@ -183,6 +185,61 @@ def longevity_assessment(
             gate="signal" if headroom.get("per_pattern") else "insufficient",
         )
 
+    evidence: list[dict[str, object]] = []
+    if last_week is not None:
+        item = evidence_item(
+            source="cardio.adequacy",
+            source_ids=[day.isoformat()],
+            start=str(last_week.get("start") or day.isoformat()),
+            end=str(last_week.get("end") or day.isoformat()),
+            value=last_week,
+            rows=[last_week],
+            n=int(last_week.get("workouts") or 0),
+            gate=last_week.get("gate"),
+            limitations=result.get("limitations") or (),
+        )
+        evidence.append(item)
+        facts["last_week"] = with_evidence(facts["last_week"], [item])
+    current_item = evidence_item(
+        source="cardio.adequacy",
+        source_ids=[day.isoformat()],
+        start=day.isoformat(),
+        end=day.isoformat(),
+        value=result["current_week"],
+        rows=[result["current_week"]],
+        n=int(result["current_week"].get("workouts") or 0),
+        limitations=result.get("limitations") or (),
+    )
+    evidence.append(current_item)
+    facts["current_week"] = with_evidence(facts["current_week"], [current_item])
+    if vo2max.get("measured_on"):
+        item = evidence_item(
+            source="cardio.vo2max",
+            source_ids=[str(vo2max["measured_on"])],
+            start=str(vo2max["measured_on"]),
+            end=str(vo2max["measured_on"]),
+            value=vo2max,
+            rows=[vo2max],
+            n=1,
+            limitations=result.get("limitations") or (),
+        )
+        evidence.append(item)
+        facts["vo2max"] = with_evidence(facts["vo2max"], [item])
+    if result["time_in_zone"] is not None:
+        item = evidence_item(
+            source="cardio.time_in_zone",
+            source_ids=[day.isoformat()],
+            start=day.isoformat(),
+            end=day.isoformat(),
+            value=result["time_in_zone"],
+            rows=[result["time_in_zone"]],
+            n=int(result["time_in_zone"].get("eligible_workouts") or 0),
+            gate="signal" if result["time_in_zone"].get("eligible_workouts") else "insufficient",
+            limitations=result.get("limitations") or (),
+        )
+        evidence.append(item)
+        facts["time_in_zone"] = with_evidence(facts["time_in_zone"], [item])
+
     missing = list(result["missing"])
     if vo2max.get("status") == "absent":
         missing.append("no VO2max measurement has been recorded")
@@ -219,6 +276,7 @@ def longevity_assessment(
         as_of=day.isoformat(),
         period=period,
         facts=facts,
+        evidence=tuple(evidence),
         coverage=coverage,
         missing=missing,
         limitations=LIMITATIONS,

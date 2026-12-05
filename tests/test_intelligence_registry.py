@@ -72,7 +72,7 @@ def test_describe_reports_version_summary_and_read_only():
     assert len(described) == 12
     entry = next(item for item in described if item["name"] == "get_training_overview")
     assert entry["name"] == "get_training_overview"
-    assert entry["version"] == "1.0.0"
+    assert entry["version"] == "1.1.0"
     assert entry["read_only"] is True
     assert "1-52 weeks" in str(entry["summary"])
 

@@ -6,7 +6,12 @@ import datetime as dt
 import sqlite3
 from dataclasses import dataclass
 
-from strength_coach.intelligence.capabilities._common import day_period, envelope
+from strength_coach.intelligence.capabilities._common import (
+    day_period,
+    envelope,
+    evidence_item,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -21,7 +26,7 @@ from strength_coach.intelligence.service import ExecutionContext
 from strength_coach.store import queries
 
 CAPABILITY_NAME = "get_prescription"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 MAX_ITEMS = 40
 MAX_MODIFIERS = 20
 
@@ -174,6 +179,22 @@ def prescription(
             n=len(set(rationale)),
         )
 
+    evidence = (
+        evidence_item(
+            source="prescription.persisted",
+            source_ids=[detail["prescription_id"]],
+            start=str(detail["for_date"]),
+            end=str(detail["for_date"]),
+            value=facts["prescription"].value,
+            rows=items,
+            n=len(items),
+            gate="signal" if items else "insufficient",
+            limitations=LIMITATIONS,
+        ),
+    )
+    facts["prescription"] = with_evidence(facts["prescription"], evidence)
+    facts["items"] = with_evidence(facts["items"], evidence)
+
     truncated = (
         len(detail["items"]) > MAX_ITEMS or len(detail["modifiers"]) > MAX_MODIFIERS
     )
@@ -184,6 +205,7 @@ def prescription(
         as_of=str(detail["for_date"]),
         period=day_period(str(detail["for_date"]), execution.timezone),
         facts=facts,
+        evidence=evidence,
         coverage={
             "items": len(detail["items"]),
             "items_returned": len(items),

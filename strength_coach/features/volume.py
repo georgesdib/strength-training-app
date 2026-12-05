@@ -176,7 +176,8 @@ def compute(
 ) -> dict:
     cfg = config or VolumeConfig.load()
     if sets.empty or "date" not in sets or "exercise_id" not in sets:
-        return {"from": on_date, "to": on_date, "weeks": [], "patterns": []}
+        return {"from": on_date, "to": on_date, "weeks": [], "patterns": [],
+                "source_sessions": []}
     frame = sets.copy()
     frame["date"] = pd.to_datetime(frame["date"])
     end = pd.Timestamp(on_date) if on_date else frame["date"].max()
@@ -193,7 +194,7 @@ def compute(
     frame = frame[(frame["date"] >= start) & (frame["date"] <= end)]
     if frame.empty:
         return {"from": start.date().isoformat(), "to": end.date().isoformat(),
-                "weeks": [], "patterns": []}
+                "weeks": [], "patterns": [], "source_sessions": []}
 
     taxonomy = exercises.taxonomy()
     frame["pattern"] = frame["exercise_id"].map(
@@ -305,6 +306,11 @@ def compute(
         "weeks": labels,
         "patterns": [row.as_dict() for row in rows],
         "groups": groups,
+        "source_sessions": (
+            sorted({str(value) for value in frame["session_id"]})
+            if "session_id" in frame
+            else []
+        ),
         "coverage": {
             "mode": cfg.ledger_coverage,
             "accounting": cfg.set_accounting,

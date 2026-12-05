@@ -3,7 +3,7 @@
 **Status:** INT-1 foundation, INT-1b MCP transport, the audit remediation, INT-2 catalogue, INT-3
 weekly review (closed 2026-11-15), INT-4 native model surface, INT-5 server narration and INT-6
 server/web chat (closed 2026-11-15) are implemented. Read-only, provider-neutral, independently
-runnable. Evidence producers for the aggregate capabilities remain deferred; INT-6 model tool calling
+runnable. Aggregate evidence producers were implemented on 2026-12-05; INT-6 model tool calling
 and streaming are deferred by owner decision. INT-11 (local docs/code Explain) is implemented and
 closed with documented limitations; INT-12 (web search/RAG) was withdrawn on 2026-11-24. Programme-block archive
 context, missing outcome evidence for reactive trigger counts and iOS physical acceptance remain.
@@ -46,7 +46,7 @@ them: delivered work is marked delivered, and later phases are not advanced by t
 | `GET /api/ios/v1/intelligence/weekly-review` (INT-3) | implemented; INT-3 closed 2026-11-15 |
 | iOS weekly-review screen and adapter (INT-3) | implemented 2026-11-15 |
 | Baseline context package (shared compact context) | implemented for narration as the envelope fact projection; no separate package |
-| Evidence producers for the aggregate capabilities | **deferred** — owners do not emit evidence items for these aggregates; `get_session_details` returns the real evidence |
+| Evidence producers for the aggregate capabilities | **implemented 2026-12-05** — every aggregate capability emits owner-sourced evidence items; `get_session_details` keeps the completed-workout report's evidence |
 | Native model surface (five capabilities, `Tool` adapters) | implemented — INT-4 |
 | Model providers and narration | implemented — INT-4 on-device and INT-5 server |
 | Server/web chat and dossier (INT-6) | implemented and closed 2026-11-15; tool calling and streaming deferred |
@@ -57,8 +57,8 @@ prompt narrowed INT-1 to the foundation and deferred the transport, so that scop
 remaining read-only catalogue and its two resources on 2026-11-14, and **INT-3** delivered the
 weekly review, its REST route and the iOS read surface on 2026-11-15. INT-4, INT-5 and INT-6 then
 delivered the native model surface, server narration and server/web chat. Everything marked above is
-implemented. The remaining deferred items are evidence producers for the aggregate capabilities,
-INT-6 model tool calling and streaming; none of those is claimed here.
+implemented. The remaining deferred items are INT-6 model tool calling and streaming and multi-tool
+orchestration; neither is claimed here.
 
 ## 2. Package layout
 
@@ -241,8 +241,9 @@ Commands:
   least one active client token exists.
 - **The catalogue is two tools and one resource.** Progression, adherence, VBT, prescription,
   comparison, programme block and weekly review are INT-2/INT-3.
-- **No evidence items are emitted** by `get_training_overview`: the owning services do not produce
-  them for these aggregates. The envelope supports and validates them; INT-2 adds the producers.
+- **Aggregate evidence is claim-level.** Items are built from the owner's payload and the source ids
+  it returns; policy-only facts (deload, programme header, settings) emit no item. The claim is not a
+  row-by-row audit of every contributing set.
 - **No baseline context package.** `provenance.context_hash` covers the request context (capability,
   arguments, database and config revisions) under builder version `context.v1`. INT-2 replaces the
   argument component with the baseline package without changing the field.
@@ -688,9 +689,10 @@ caller. Session notes, symptoms, form ratings, injury constraints and body measu
 from every capability; where a count of withheld items is reported (profile constraints), it is
 deliberate and visible.
 
-**Evidence.** No INT-2 owner emits evidence items for these aggregates, so `evidence` is empty and
-`coverage`, `n`, `gate` and `limitations` carry the caveats. `get_session_details` remains
-the path that returns real evidence, from the completed-workout report.
+**Evidence.** Every aggregate capability emits owner-sourced evidence items (2026-12-05): each
+fact references the item whose value came from its owning service, and `coverage`, `n`, `gate`
+and `limitations` still carry the caveats. `get_session_details` remains the completed-workout
+report's evidence path.
 
 **Development-machine timings** (synthetic 131 sessions / 781 sets / 260 readiness days, macOS
 arm64, read-only connection, median of 3): progression 120 ms, readiness score series over 108
@@ -1203,6 +1205,42 @@ fact source. Each turn writes `input`/`llm_output` events; the conversation stay
 field set, the free-text schema, the output budget, the consent gate, the run artifact and the
 follow-up chat (consent, unknown run, stored-review grounding); the iOS route is covered in
 `tests/test_intelligence_ios_routes.py`.
+
+## 39. Aggregate evidence producers (2026-12-05)
+
+**Delivered.** Every aggregate capability now emits evidence items: overview, progression,
+readiness, adherence, prescription, VBT, programme block, period comparison, weekly review and
+longevity. The envelope, validator, MCP transport and clients already supported evidence; this
+change supplies the producers, so no contract, schema or migration changed.
+
+**Design.** The capability copies the owner's value and source identity; it computes nothing. A
+shared helper in `capabilities/_common.py` builds one `EvidenceItem` per fact from the owner
+payload, the owner-returned source ids and the contributing rows, and attaches its
+`evidence_id` to the fact. Three owner payloads gained additive source ids only:
+`attendance.summary` returns `session_ids`, `progress.performance_points` returns each point's
+`session_id`, and `volume.compute` returns `source_sessions`. `progress.dashboard` projects
+`volume_sessions` for the overview. No threshold, model, prescription or owner calculation
+changed.
+
+**Gates and limits.** An owner's existing gate is reused where it exists; otherwise the item is
+`signal` above one observation and `insufficient` at zero, per the agreed policy. Policy-only
+facts (deload, settings, programme header/regime/breaks) emit no item. The evidence is
+claim-level: it cites the owner's returned source ids, not a row-by-row audit, and the
+limitations repeat the fact's existing caveats.
+
+**Versions.** Each changed capability is `1.1.0`; `intelligence_version`, `schema_version` and
+`evidence_version` are unchanged because the change is additive.
+
+**Tests.** `tests/test_intelligence_overview.py` asserts non-empty, deterministic evidence that
+copies the owner's value; `tests/test_intelligence_int2.py` asserts every fact's `evidence_ids`
+resolves and the read-only catalogue still leaves the database untouched; the weekly golden
+fixture records the new section evidence ids and the weekly evidence value strips generated
+session identifiers so the id stays stable.
+
+**Latency.** On the synthetic test fixture the overview measures p50 14.1 ms / p95 17.7 ms
+(20 runs, macOS arm64, in-process). That fixture is far smaller than production; the deployment
+host measurement is still outstanding and should be taken before relying on the evidence cost in
+the T-1 budget.
 
 ## Related
 

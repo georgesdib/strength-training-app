@@ -11,7 +11,12 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach.features import adherence_analytics, attendance, strength_trend, volume
-from strength_coach.intelligence.capabilities._common import envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -27,7 +32,7 @@ from strength_coach.store import queries
 from strength_coach.utils import exercises
 
 CAPABILITY_NAME = "compare_training_periods"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 METRICS = ("attendance", "adherence", "volume", "strength_direction")
 MAX_RANGE_DAYS = 366
 MAX_PERIODS = 60
@@ -144,6 +149,7 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
         report = attendance.summary(conn, start=start, end=end, weeks=_weeks(start, end))
         return {
             "primary": report.get("completed"),
+            "source_ids": report.get("session_ids") or [],
             "value": {
                 key: report.get(key)
                 for key in ("completed", "target", "pct", "target_shortfall", "families",
@@ -158,6 +164,11 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
         completion = planned.get("set_completion") or {}
         return {
             "primary": completion.get("ratio"),
+            "source_ids": [
+                row.get("workout_id")
+                for row in (report.get("workouts") or [])
+                if row.get("workout_id") is not None
+            ],
             "value": {
                 "status": report.get("status"),
                 "reason": report.get("reason"),
@@ -180,8 +191,11 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
             for row in (report.get("patterns") or [])
         ]
         total = sum(float(row["average"]) for row in patterns if row.get("average") is not None)
-        return {'primary': round(total, 2), "value": {"patterns": patterns,
-                                                       "weekly_total_average": round(total, 2)}}
+        return {
+            "primary": round(total, 2),
+            "source_ids": report.get("source_sessions") or [],
+            "value": {"patterns": patterns, "weekly_total_average": round(total, 2)},
+        }
     entities = exercises.taxonomy().entities
     requested = request.exercise_id or ""
     canonical = requested if requested in entities else exercises.canonical_id(requested)
@@ -192,6 +206,7 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
     summary = strength_trend.summarize(points)
     return {
         "primary": summary.get("recent_median_kg"),
+        "source_ids": [point.session_id for point in points],
         "value": {"summary": summary, "observations": len(points), "exercise_id": canonical},
     }
 
@@ -212,6 +227,8 @@ def compare(
     primary_a = side_a.get("primary")
     primary_b = side_b.get("primary")
     delta = _delta(primary_a, primary_b)
+    ids_a = side_a.pop("source_ids", [])
+    ids_b = side_b.pop("source_ids", [])
 
     days = max(
         (request.end_a - request.start_a).days + 1,
@@ -239,6 +256,31 @@ def compare(
             note="Delta is arithmetic between the two owner outputs.",
         )
     }
+    item_a = evidence_item(
+        source=f"compare.{request.metric}",
+        source_ids=ids_a,
+        start=request.start_a.isoformat(),
+        end=request.end_a.isoformat(),
+        value=side_a.get("value"),
+        rows=[side_a.get("value")] if not isinstance(side_a.get("value"), (list, tuple)) else side_a.get("value"),
+        n=len(ids_a) or (1 if primary_a is not None else 0),
+        gate="signal" if primary_a is not None else "insufficient",
+        limitations=LIMITATIONS,
+    )
+    item_b = evidence_item(
+        source=f"compare.{request.metric}",
+        source_ids=ids_b,
+        start=request.start_b.isoformat(),
+        end=request.end_b.isoformat(),
+        value=side_b.get("value"),
+        rows=[side_b.get("value")] if not isinstance(side_b.get("value"), (list, tuple)) else side_b.get("value"),
+        n=len(ids_b) or (1 if primary_b is not None else 0),
+        gate="signal" if primary_b is not None else "insufficient",
+        limitations=LIMITATIONS,
+    )
+    evidence = (item_a, item_b)
+    facts["comparison"] = with_evidence(facts["comparison"], evidence)
+
     missing: list[str] = []
     if primary_a is None:
         missing.append("period_a has no comparable value for this metric")
@@ -255,6 +297,7 @@ def compare(
             execution.timezone,
         ),
         facts=facts,
+        evidence=evidence,
         coverage={
             "metric": request.metric,
             "period_a_days": (request.end_a - request.start_a).days + 1,

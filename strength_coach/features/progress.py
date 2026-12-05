@@ -77,6 +77,7 @@ def performance_points(conn, on_date: str, *, lookback_days: int = 56) -> list[d
                 "date": dates[sid],
                 "ratio": round(statistics.median(ratios), 3),
                 "lifts": len(ratios),
+                "session_id": sid,
             })
     points.sort(key=lambda row: row["date"])
     return points
@@ -131,6 +132,7 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
              "status": row["status"], "mrv": row["mrv"]}
             for row in volume["patterns"]
         ],
+        "volume_sessions": volume.get("source_sessions") or [],
         "back": {
             "level": symptom["level"] if symptom else None,
             "date": symptom["logged_on"] if symptom else None,
