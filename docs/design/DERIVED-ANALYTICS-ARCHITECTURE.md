@@ -388,15 +388,14 @@ Residual after the layer: report assembly, readiness/symptom queries, provenance
 serialisation, SQLite cold reads, and the first request after a rebuild. Monitoring may still
 need a snapshot rather than only aggregates.
 
-### 4.7 Snapshot decision (deferred)
+### 4.7 Snapshot decision (closed 2026-12-05 — not needed)
 
-No snapshot is written in Milestones A or B. After Milestones B and C materialise the aggregates, the
-owners are profiled again on the deployment host. A snapshot is justified only if a report is
-still above its target and the remaining cost is dominated by assembly rather than by reading
-aggregates. If it is justified, it is a row of `analytics_snapshot` keyed by kind, window,
-`method_version` and `dependency_fingerprint`, invalidated by the same revision contract and never
-a generic response cache. The decision and its measurement are recorded separately; nothing in
-this design depends on it.
+No snapshot is written in Milestones A–C, and none is planned. The optional `analytics_snapshot`
+row — keyed by kind, window, `method_version` and `dependency_fingerprint` and invalidated by the
+revision contract — was kept only for a report that remains above its latency target with its
+remaining cost dominated by assembly rather than aggregate reads. No report currently justifies
+it, so the deferred decision is closed rather than left open. Reopen only with a fresh measurement
+showing that shape; it is never a generic response cache and nothing in this design depends on it.
 
 ## 5. Alternatives and trade-offs
 
