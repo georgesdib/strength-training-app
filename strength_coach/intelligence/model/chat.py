@@ -7,8 +7,11 @@ written.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -77,22 +80,43 @@ class ChatResult:
     estimates: list[dict[str, Any]] = field(default_factory=list)
 
 
-def run_chat(
-    service: IntelligenceService,
-    client: ChatClient,
-    messages: list[dict[str, Any]],
-    *,
-    max_rounds: int = 4,
-) -> ChatResult:
-    """Answer one conversational turn from a fresh read-only fact dossier.
+#: Dossiers are rebuilt whenever the data moves, so the cache only ever saves the repeat work of
+#: consecutive chat turns on the same snapshot. Four entries hold every snapshot a conversation can
+#: reach in practice; each is ~15k characters of facts.
+_DOSSIER_CACHE: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], list[Any], list[str], tuple[str, ...]]] = (
+    OrderedDict()
+)
+_DOSSIER_CACHE_LOCK = threading.Lock()
+_DOSSIER_CACHE_MAX = 4
 
-    Tool calling is deliberately not used in the first server/web slice: some providers stall on
-    it. Every capability is available as structured facts instead.
+
+def _dossier_key(service: IntelligenceService, today: dt.date) -> tuple[Any, ...] | None:
+    """Snapshot identity for the dossier, or None when the connection cannot be keyed.
+
+    The stamp is the one the schedule cache already relies on: database identity, the revision that
+    a write from any other connection bumps, and this connection's own write count. A rebuild per
+    snapshot keeps the "fresh facts" rule intact — the dossier still reflects the data at the
+    moment of the turn.
     """
-    import datetime as dt
+    conn = service.connection
+    try:
+        from strength_coach.prescribe.schedule import _database_key, _schedule_stamp
 
-    today = dt.date.today()
-    start = (today - dt.timedelta(days=6)).isoformat()
+        database = _database_key(conn)
+        if not database:
+            # An in-memory database has no stable identity across connections, and the id() of a
+            # closed connection can be reused, so it is never cached.
+            return None
+        data_version, changes, config_stamp = _schedule_stamp(conn)
+    except Exception:
+        return None
+    return (database, data_version, changes, config_stamp, today.isoformat())
+
+
+def _build_dossier(
+    service: IntelligenceService, today: dt.date, start: str
+) -> tuple[list[dict[str, Any]], list[Any], list[str], tuple[str, ...]]:
+    """Execute the seven dossier capabilities and project each into its prompt block."""
     cases = [
         ("get_weekly_review", {}),
         ("get_training_overview", {}),
@@ -143,6 +167,49 @@ def run_chat(
         )
         tools.append("latest_session_duration")
     duration_numbers = () if latest is None else (str(latest["duration_min"]),)
+    return blocks, envelopes, tools, duration_numbers
+
+
+def run_chat(
+    service: IntelligenceService,
+    client: ChatClient,
+    messages: list[dict[str, Any]],
+    *,
+    max_rounds: int = 4,
+) -> ChatResult:
+    """Answer one conversational turn from a fresh read-only fact dossier.
+
+    Tool calling is deliberately not used in the first server/web slice: some providers stall on
+    it. Every capability is available as structured facts instead.
+
+    The dossier is reused while the data does not move, so a multi-turn conversation pays the
+    2-second build once rather than per turn. Freshness is unchanged: any write bumps the snapshot
+    key and the next turn rebuilds.
+    """
+    today = dt.date.today()
+    start = (today - dt.timedelta(days=6)).isoformat()
+    key = _dossier_key(service, today)
+    dossier = None
+    if key is not None:
+        with _DOSSIER_CACHE_LOCK:
+            dossier = _DOSSIER_CACHE.get(key)
+            if dossier is not None:
+                _DOSSIER_CACHE.move_to_end(key)
+    if dossier is None:
+        dossier = _build_dossier(service, today, start)
+        if key is not None:
+            # A build can write: get_longevity_assessment rebuilds the cardio classification cache
+            # once after an import. Store under the snapshot a later turn will compute, or that
+            # single write would invalidate every dossier it builds.
+            store_key = _dossier_key(service, today) or key
+            with _DOSSIER_CACHE_LOCK:
+                _DOSSIER_CACHE[store_key] = dossier
+                _DOSSIER_CACHE.move_to_end(store_key)
+                while len(_DOSSIER_CACHE) > _DOSSIER_CACHE_MAX:
+                    _DOSSIER_CACHE.popitem(last=False)
+    blocks, envelopes, tools, duration_numbers = dossier
+    # The truncation below pops from the list; the cached copy has to stay whole.
+    blocks = list(blocks)
     truncated = False
     while len(json.dumps(blocks, ensure_ascii=False, default=str)) > 18_000 and len(blocks) > 1:
         blocks.pop()

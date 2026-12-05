@@ -95,7 +95,7 @@ def _readiness_section(conn, start: str, end: str) -> tuple[Section, dict]:
     # One baseline read for the whole week instead of one per day: compute_series is documented as
     # bit-exact with calling compute per day, and the per-day loop re-read the same merged baseline
     # seven times on every weekly review (measured at 22 readiness queries for one week).
-    for date, assessment in zip(days, readiness_score.compute_series(conn, days)):
+    for date, assessment in zip(days, readiness_score.compute_series(conn, days), strict=True):
         # The canonical composite is the owner's answer. Re-deriving the direction from any
         # other metric would diverge from the score the prescription actually used.
         score = assessment.as_dict().get("score")
