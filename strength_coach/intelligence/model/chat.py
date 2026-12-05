@@ -136,6 +136,10 @@ FETCH_CAPABILITIES: dict[str, str] = {
 #: enters the answer facts; it exists only so the request can be constructed.
 SESSION_INDEX_LIMIT = 12
 
+#: Fetches per turn. Two covers a chain the model cannot avoid — find the session, then read the
+#: prescription it was measured against — while keeping the worst case at three model calls.
+MAX_FETCHES = 2
+
 #: A fetched capability is what the athlete asked about, so it gets a larger block than the
 #: prefetched dossier: at the dossier budget its detail was compacted away and the model reported
 #: counts instead of the items it had just fetched.
@@ -348,20 +352,31 @@ def run_chat(
         f"{message['role']}: {message['content']}" for message in messages[-10:]
     )
     sessions = _session_index(service)
-    prompt = _answer_prompt(history, blocks, sessions)
-    first_prompt = prompt
+    prompt = _answer_prompt(history, blocks, sessions, allow_fetch=bool(FETCH_CAPABILITIES))
     response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
 
-    # At most one fetch per turn: the model may ask for facts the dossier does not carry, and
-    # Python validates and executes the request. A refused or failed fetch still gets an answer
-    # from the dossier, so the extra round trip never costs the athlete the answer.
+    # The model may ask for facts the dossier does not carry, and Python validates and executes
+    # each request. Two fetches is the bound: a chain longer than that costs another full prompt
+    # (~6.7k tokens) per step and has not been needed. A refused, failed or repeated request still
+    # gets an answer from the facts at hand, so the round trips never cost the athlete the answer.
     spent_before_answer = 0
-    fetch_exchange = None
-    fetch = _parse_fetch(response.text)
-    if fetch is not None:
-        spent_before_answer = response.tokens or 0
-        fetch_exchange = _exchange(client, response, first_prompt, CHAT_SYSTEM_PROMPT)
-        name, payload = fetch
+    fetch_exchanges: list[dict[str, Any]] = []
+    requested: set[tuple[str, str]] = set()
+    while len(fetch_exchanges) < MAX_FETCHES:
+        request = _parse_fetch(response.text)
+        if request is None:
+            break
+        name, payload = request
+        fingerprint = (name, json.dumps(payload, sort_keys=True, default=str))
+        if fingerprint in requested:
+            # The model asked for what it already has. Ask once without the menu so the turn still
+            # ends in an answer; the bound is unchanged because this call cannot fetch again.
+            prompt = _answer_prompt(history, blocks, sessions, allow_fetch=False)
+            response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
+            break
+        requested.add(fingerprint)
+        spent_before_answer += response.tokens or 0
+        fetch_exchanges.append(_exchange(client, response, prompt, CHAT_SYSTEM_PROMPT))
         result = service.execute(INTERNAL_PRINCIPAL, name, payload)
         if result.ok:
             envelope = result.envelope
@@ -376,8 +391,11 @@ def run_chat(
                 [prompt_facts(envelope, budget=FETCH_BLOCK_CHARS)]
                 + [block for block in blocks if block.get("capability") != name]
             )
-        prompt = _answer_prompt(history, blocks, sessions, allow_fetch=False)
+        allow = len(fetch_exchanges) < MAX_FETCHES
+        prompt = _answer_prompt(history, blocks, sessions, allow_fetch=allow)
         response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
+        if not allow:
+            break
     return _result(
         client,
         response,
@@ -386,7 +404,7 @@ def run_chat(
         prompt,
         duration_numbers,
         prior_tokens=spent_before_answer,
-        fetch_exchange=fetch_exchange,
+        fetch_exchanges=fetch_exchanges,
         system_prompt=CHAT_SYSTEM_PROMPT,
     )
 
@@ -450,7 +468,7 @@ def _result(
     prompt: str,
     extra_numbers: tuple[str, ...] = (),
     prior_tokens: int = 0,
-    fetch_exchange: dict[str, Any] | None = None,
+    fetch_exchanges: list[dict[str, Any]] | None = None,
     system_prompt: str = SYSTEM_PROMPT,
 ) -> ChatResult:
     structured = _parse_answer(response.text)
@@ -478,11 +496,11 @@ def _result(
         "model": getattr(response, "model", getattr(client, "model", None)),
         **exchange,
     }
-    if fetch_exchange is not None:
-        # The turn made two calls. The top-level request/response stay the answer call the view
-        # already shows; the fetch that preceded it is recorded beside them, so the disclosure
-        # does not present one request next to a token count covering two.
-        raw["fetch"] = fetch_exchange
+    if fetch_exchanges:
+        # The turn made more than one call. The top-level request/response stay the answer call the
+        # view already shows; the fetch requests that preceded it are recorded beside them, so the
+        # disclosure does not present one request next to a token count covering several.
+        raw["fetch"] = fetch_exchanges
     return ChatResult(
         answer,
         prior_tokens + (response.tokens or 0),

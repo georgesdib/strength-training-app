@@ -92,8 +92,9 @@ def test_the_raw_disclosure_records_the_fetch_call():
         result = _turn(store, client)
 
         assert set(result.raw) == {"model", "request", "response", "fetch"}
+        assert isinstance(result.raw["fetch"], list)
         shown = result.raw["request"]["messages"][-1]["content"]
-        fetched = result.raw["fetch"]["request"]["messages"][-1]["content"]
+        fetched = result.raw["fetch"][0]["request"]["messages"][-1]["content"]
         assert shown != fetched
         assert result.tokens == 20
     finally:
@@ -136,20 +137,57 @@ def test_an_invalid_payload_still_produces_an_answer():
         store.close()
 
 
-def test_a_second_fetch_is_never_executed():
+def test_two_different_fetches_run_in_one_turn():
     store = seed_store()
     try:
         client = _ScriptedClient(
-            _fetch("get_prescription", {}), _fetch("get_prescription", {}), _answer("never reached")
+            _fetch("get_session_details", {"session_id": _session_id(store)}),
+            _fetch("get_prescription", {}),
+            _answer("Both."),
         )
         result = _turn(store, client)
 
-        # Two calls, one fetch. The answer prompt no longer offers the menu, so a request there
-        # becomes a plain fallback sentence rather than JSON shown to the athlete.
-        assert client.calls == 2
-        assert result.tools.count("get_prescription") == 1
+        assert client.calls == 3
+        assert {"get_session_details", "get_prescription"} <= set(result.tools)
+        assert result.answer == "Both."
+        second = json.loads(client.prompts[2].split("FACTS:", 1)[1].strip())
+        names = [block["capability"] for block in second]
+        assert {"get_session_details", "get_prescription"} <= set(names)
+    finally:
+        store.close()
+
+
+def test_a_third_request_is_ignored():
+    store = seed_store()
+    try:
+        client = _ScriptedClient(
+            _fetch("get_session_details", {"session_id": _session_id(store)}),
+            _fetch("get_prescription", {}),
+            _fetch("get_readiness_history", {"from": "2026-09-01", "to": "2026-12-01"}),
+        )
+        result = _turn(store, client)
+
+        # The cap is two: the third request is never executed and its text never becomes the answer.
+        assert client.calls == 3
+        assert "get_readiness_history" not in result.tools
         assert result.answer.startswith("I could not answer that")
-        assert "Allowed capabilities" not in client.prompts[1]
+    finally:
+        store.close()
+
+
+def test_a_repeated_request_ends_in_an_answer():
+    store = seed_store()
+    try:
+        client = _ScriptedClient(
+            _fetch("get_prescription", {}), _fetch("get_prescription", {}), _answer("Answered.")
+        )
+        result = _turn(store, client)
+
+        # The duplicate is not re-executed; the turn asks once more without the menu and answers.
+        assert client.calls == 3
+        assert result.tools.count("get_prescription") == 1
+        assert result.answer == "Answered."
+        assert "Allowed capabilities" not in client.prompts[2]
     finally:
         store.close()
 

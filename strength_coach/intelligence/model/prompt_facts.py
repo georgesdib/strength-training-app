@@ -35,14 +35,16 @@ _MARKER_RESERVE = 220
 #: Headline aggregates first, row-level detail last. Order is the compaction order: a key that
 #: does not fit is dropped, and the tail of an array is omitted before the array itself is.
 FACT_PRIORITY: dict[str, tuple[str, ...]] = {
+    # Volume is last on purpose: at ~1.5k characters it is the one key large enough to consume the
+    # whole block, and when it sat second a 2,400-character budget kept *less* than a 2,000 one.
     "get_weekly_review": (
         "activity",
-        "volume",
         "adherence",
         "sessions",
         "readiness",
-        "progression",
         "programme",
+        "progression",
+        "volume",
     ),
     "get_training_overview": (
         "attendance",

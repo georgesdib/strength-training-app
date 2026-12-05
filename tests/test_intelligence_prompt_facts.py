@@ -10,7 +10,11 @@ from intelligence_support import seed_store, service
 from strength_coach.agents.client import LLMResponse
 from strength_coach.intelligence.model import prompt_facts as module
 from strength_coach.intelligence.model.chat import run_chat
-from strength_coach.intelligence.model.prompt_facts import PER_BLOCK_CHARS, prompt_facts
+from strength_coach.intelligence.model.prompt_facts import (
+    FACT_PRIORITY,
+    PER_BLOCK_CHARS,
+    prompt_facts,
+)
 
 
 def _project(monkeypatch, capability: str, facts: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -30,6 +34,28 @@ def _project(monkeypatch, capability: str, facts: dict[str, Any], **extra: Any) 
 
     monkeypatch.setattr(module, "narrative_facts", fake)
     return prompt_facts(object())
+
+
+def test_the_weekly_review_uses_its_whole_budget(monkeypatch):
+    """A large key early starved the rest: at 2,400 the review kept activity alone.
+
+    Volume is ~1.5k of a 2,400 budget, so it belongs last; with the order fixed the block fills
+    and keeps the sections a question is likely to ask about.
+    """
+    facts = {
+        "activity": {"value": {"sessions": 2, "sets": 33}},
+        "volume": {"value": {"pad": "x" * 1500}},
+        "adherence": {"value": {"share": 0.68}},
+        "sessions": {"value": [{"pad": "y" * 600}]},
+        "readiness": {"value": {"direction": "flat"}},
+        "progression": {"value": {"change": 1.2}},
+        "programme": {"value": {"week": 5}},
+    }
+
+    block = _project(monkeypatch, "get_weekly_review", facts)
+
+    assert {"activity", "adherence", "sessions", "readiness"} <= set(block["facts"])
+    assert FACT_PRIORITY["get_weekly_review"][-1] == "volume"
 
 
 def test_low_priority_keys_drop_before_headline_keys(monkeypatch):
