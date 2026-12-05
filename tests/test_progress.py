@@ -48,6 +48,43 @@ def test_dashboard_reports_coverage_performance_and_volume():
     assert report["attendance"]["target"] == 24
     assert report["attendance"]["families"]["hinge"] == 2
     assert report["attendance"]["injury_free_weeks"] is None
+    assert report["symptoms"] == []
+
+
+def test_dashboard_lists_recent_symptoms_across_regions():
+    training = make_training([
+        {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
+         "RIR": "2", "Reps_Done": "5"},
+    ])
+    readiness = make_readiness([{}])
+    store = db.Store(":memory:")
+    try:
+        importer.import_export(
+            store.connection, training, readiness,
+            training_sha256=importer.sha256_frame(training),
+            readiness_sha256=importer.sha256_frame(readiness),
+        )
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-06", timing="pre_session",
+            region="low_back", level=2,
+        )
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-07", timing="pre_session",
+            region="knee", level=1,
+        )
+        # A level-0 reading is "none", not a symptom: it must not appear in the list.
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-08", timing="pre_session",
+            region="shoulder", level=0,
+        )
+        report = progress.dashboard(store.connection, "2024-01-08")
+    finally:
+        store.close()
+    assert [row["region"] for row in report["symptoms"]] == ["knee", "low_back"]
+    assert [row["severity"] for row in report["symptoms"]] == ["Mild", "Moderate"]
+    assert report["symptoms"][0]["region_label"] == "Knee"
+    assert report["symptoms"][0]["date"] == "2024-01-07"
+    assert report["back"]["level"] == 2
 
 
 def test_weekly_history_reports_rir_tonnage_and_missing_weeks():

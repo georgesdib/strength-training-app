@@ -1,7 +1,8 @@
 """Small descriptive progress dashboard.
 
 This is monitoring, not inference: it reports coverage, a lagged performance ratio, weekly
-hard-set volume and the latest back symptom. Nothing here changes a prescription.
+hard-set volume, the latest back symptom and the recent symptom readings across every region.
+Nothing here changes a prescription.
 """
 
 from __future__ import annotations
@@ -11,9 +12,41 @@ import statistics
 from collections import defaultdict
 
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain import symptom_vocabulary
 from strength_coach.features import attendance as attendance_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.store import queries
+
+SYMPTOM_LIST_LIMIT = 10
+
+
+def _recent_symptoms(conn) -> list[dict]:
+    """The most recent non-zero symptom readings, newest first, with display labels.
+
+    Level 0 means the athlete recorded "none": it is a clean reading, not a symptom, so it
+    stays out of the list and an empty list honestly says no symptom was reported. Severity
+    labels are the configured display bands over the same 0-3 scale, never a threshold.
+    """
+    entries = [
+        row for row in queries.symptom_entries(conn)
+        if int(row.get("level") or 0) >= 1
+    ][-SYMPTOM_LIST_LIMIT:]
+    bands = {
+        band.level: band.label
+        for band in symptom_vocabulary.SymptomVocabulary.load().severity_bands
+    }
+    return [
+        {
+            "log_id": int(row["log_id"]),
+            "date": row["logged_on"],
+            "region": row["region"],
+            "region_label": str(row["region"]).replace("_", " ").title(),
+            "level": int(row["level"]),
+            "severity": bands.get(int(row["level"]), str(row["level"])),
+            "timing": row["timing"],
+        }
+        for row in reversed(entries)
+    ]
 
 
 def _session_lift_e1rms(conn) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
@@ -139,6 +172,7 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
             "level": symptom["level"] if symptom else None,
             "date": symptom["logged_on"] if symptom else None,
         },
+        "symptoms": _recent_symptoms(conn),
         "attendance": attendance,
         "note": "Descriptive monitoring only; no prescription change.",
     }
