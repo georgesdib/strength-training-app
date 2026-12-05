@@ -1593,9 +1593,9 @@ adaptation, and the LLM capabilities in §4.24.
 
 ### 4.34 Training Intelligence — read-only capability layer and MCP server  (INT-1 and INT-1b implemented 2026-11-14)
 
-This is the delivered/closed record; the remaining open items are in ROADMAP.md §4.34a.
+This is the delivered/closed record; no Training Intelligence item remains open.
 
-**Status: INT-1 to INT-8 and INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 (shipped in StrengthApp v1.2); INT-9 deferred and INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
+**Status: INT-1 to INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 (shipped in StrengthApp v1.2); INT-9 implemented and device-accepted 2026-12-05, including the client-side watchOS 27.3 uplift; INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
 capability layer, the canonical envelope, typed requests, the execution service, configuration
 bounds and their tests exist in `strength_coach/intelligence/`; INT-1b adds the separately runnable
 MCP server (`strength_coach/intelligence/mcp/`, Streamable HTTP, revision 2026-07-28 with legacy
@@ -1612,7 +1612,7 @@ REST route and the iOS read surface; **INT-3 is closed 2026-11-15**. INT-5 deliv
 provider, narration and its routes; INT-6 delivered server/web chat. Aggregate evidence producers for
 the aggregate capabilities were implemented on 2026-12-05. INT-11 (local docs/code Explain) is implemented and closed with documented limitations: index, retrieval, explain endpoint, background startup refresh, web/iOS tabs and a 15-question evaluation; programme-block archive noise remains; the owner closed the iOS device-acceptance and release-tag items on 2026-11-17. INT-12 (web search/RAG) was withdrawn on 2026-11-24 and has no backend code.
 
-The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 SDK-independent preparation may proceed on its client feature branch while 27.3-specific implementation and adoption remain gated on iOS 27.3; INT-10 is closed (shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
+The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 is implemented and device-accepted on 2026-12-05, including the watchOS 27.3 target uplift; INT-10 is closed (shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
 
 **Audit remediation 2026-11-14:** immediate token revocation/rotation without restart, a
 structured metadata-only audit record per invocation, a configurable tool timeout and result-size
@@ -1636,6 +1636,8 @@ ten-capability evaluation harness and MCP parity. Phase 1b retired the old LLM e
 Multi-tool orchestration was deferred at the time; INT-6b later delivered the bounded two-fetch
 chain and wider orchestration was retired on 2026-12-05 (see ROADMAP-RETIRED.md §4.34a). Web
 access, web citations and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS.
+
+**Final deliveries (2026-12-05).** Aggregate evidence producers now emit owner-sourced evidence for every aggregate capability, and INT-6b delivered the bounded two-fetch chat chain that is the adopted scope; general multi-tool orchestration was retired the same day (`ROADMAP-RETIRED.md` §4.34a). No further Training Intelligence work is planned.
 
 **INT-5 first slice (2026-11-15):** a **Narrate** web view calls `POST /api/intelligence/narrate` for any registered capability; the CLI equivalent remains. The validated narrative, trace and no-model error are shared. Multi-tool orchestration, evaluation, budget, MCP parity and Phase 1b retirement remain; the server needs a model key.
 

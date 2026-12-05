@@ -49,7 +49,6 @@ Only open and future work is listed. Released versions and completed phases are 
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers implemented 2026-12-05; INT-6b bounded two-fetch chaining delivered 2026-12-05; T-3a closed 2026-11-29 as not needed; general multi-tool orchestration retired 2026-12-05** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
@@ -214,31 +213,11 @@ The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.33; the canonical plan is the
 [AFC plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md).
 
-### 4.34a Training Intelligence — remaining work
-
-Delivered: INT-1 to INT-8, INT-10, INT-11, INT-13 and INT-14; their implementation and
-operational record is in [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.34. INT-6b (bounded two-fetch
-chat chaining) was delivered on 2026-12-05 and is recorded in the portfolio plan. INT-9 (Siri AI
-adoption) needed no backend change: its routes and contracts already existed, and the client work
-is implemented and device-accepted on 2026-12-05, including the client-side watchOS 27.3 uplift. The retired parts — the constrained
-proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) — are in
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.24.
-
-Aggregate evidence producers were implemented on 2026-12-05: every aggregate capability now emits
-owner-sourced evidence items. No further Training Intelligence work is planned: general multi-tool
-orchestration was **retired 2026-12-05** at the owner's request (see
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.34a); INT-6b's bounded two-fetch chain is the
-adopted scope.
-
-T-3a (the optional session-details latency follow-up) was closed on 2026-11-29 as not needed;
-`get_session_details` stays very_slow inside the accepted 7 s budget. See
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.34a.
-
 ## 5. Known gaps and risks
 
 This section keeps **no list**. Every accepted limitation is registered with an id, a status and
 a "revisit when" in [`docs/LIMITATIONS-REGISTER.md`](docs/LIMITATIONS-REGISTER.md); forward-looking
-work lives in §4.19 and the open items in §4.33a and §4.34a. The table that used to sit here was folded into
+work lives in §4.19 and the open items in §4.33a. The table that used to sit here was folded into
 that register on 2026-10-26 — `LIM-45`–`LIM-49` are its new rows, and the rest already existed
 (`LIM-07`/`LIM-10` duration and timestamps, `LIM-14` spinal cost, `LIM-24`/`LIM-43` e1RM bias).
 Two rows that described *planned work* were not limitations and did not move: calibration
