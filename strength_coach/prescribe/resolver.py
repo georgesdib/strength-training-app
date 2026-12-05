@@ -423,7 +423,7 @@ def _build_resolved(
             try:
                 all_pools = generator.candidate_pools(
                     conn, for_date=for_date, session_type=session_type,
-                    policy=permissive, settings=settings,
+                    policy=permissive, settings=settings, allow_empty_slots=True,
                 )
             except Exception as exc:
                 raise ResolverBuildError(

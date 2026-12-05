@@ -459,6 +459,7 @@ def candidate_pools(
     context: RuleContext | None = None,
     template: templates.SessionTemplate | None = None,
     dwell_variant: str = "full",
+    allow_empty_slots: bool = False,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
@@ -520,7 +521,7 @@ def candidate_pools(
         template, policy, main_slot, raw_pools, vetoed, active_linked,
         suitability, dwell_counts, settings, taxonomy,
     )
-    if not available:
+    if not available and not allow_empty_slots:
         raise GenerationError(
             f"{session_type}: {reason}", session_type=session_type
         )
@@ -624,6 +625,7 @@ def _structure_check(
 ) -> tuple[bool, str, dict[str, list[str]]]:
     """One authoritative automatic-candidate and slot-pattern feasibility check."""
     auto_by_slot: dict[str, list[str]] = {}
+    empty_slot: str | None = None
     for slot in template.slots:
         role = _slot_role(slot, main_slot)
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
@@ -637,13 +639,24 @@ def _structure_check(
         if not auto:
             auto = [item for item in suggestions if item not in suitability]
         if not auto:
-            return False, f"slot {slot.id!r}: no automatically eligible candidate", {}
+            # Keep evaluating the remaining slots: a caller that explicitly allows a
+            # minimum session needs to know every slot that has no eligible candidate.
+            auto_by_slot[slot.id] = []
+            if empty_slot is None:
+                empty_slot = slot.id
+            continue
         if not slot.power:
             auto, _fallback = _apply_dwell_exclusion(
                 auto, dwell_counts, settings.dwell_target
             )
         auto_by_slot[slot.id] = auto
 
+    if empty_slot is not None:
+        return (
+            False,
+            f"slot {empty_slot!r}: no automatically eligible candidate",
+            auto_by_slot,
+        )
     patterns_by_slot = {
         slot_id: {
             key
@@ -663,7 +676,7 @@ def _structure_check(
         return (
             False,
             f"required patterns cannot be assigned to distinct slots{detail}",
-            {},
+            auto_by_slot,
         )
     return True, "", auto_by_slot
 

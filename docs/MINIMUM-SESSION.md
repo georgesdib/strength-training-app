@@ -112,6 +112,22 @@ maximum: accessory sets/exercises first, then essential/main-lift sets down to 2
 a main lift and can trim further than the explicit minimum tier; see
 [SESSION-TIME.md](SESSION-TIME.md).
 
+### Injury-modified minimum session (2026-12-05)
+
+An explicit minimum session may also omit a slot the athlete can no longer do. When the
+resolver finds **no eligible candidate** for a slot (for example an active upper-body injury
+excluding every bench-support lift), that slot and its required pattern are dropped instead of
+making the whole session family unavailable. This applies only when the athlete explicitly
+requested a minimum session; the automatic scheduler never does it.
+
+- The main lift is never dropped. If the main slot has no candidate, the build fails.
+- The omission is recorded in the prescription's `minimum_session` note as
+  `injury_modified: true`, `omitted_slots: [{slot, reason}]` and
+  `omitted_required_patterns`.
+- Loads, RIR and the retained slots are unchanged; only the blocked slot is removed.
+- The athlete still chooses the session type explicitly (for example squat) and sees the
+  modified plan before starting.
+
 ## 4. Time estimate
 
 The target is checked against an explicit planning estimate:

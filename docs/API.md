@@ -289,6 +289,17 @@ and freezes the decision in `build_inputs_json` before queueing. Repeated operat
 a second decision. Migration-0085 date postponements remain historical schedule re-anchors, but
 new date-based postponement requests are retired.
 
+### No scheduled session type available
+
+When the resolver finds no automatically eligible session (for example an active injury
+excluding every bench-support lift), the session-selecting endpoints return `409` with
+`{"code": "no_session_available", "reasons": {<session_type>: <reason>}, "suggestions": [...]}`
+instead of a generic `400`. This covers the resolver preview and apply routes and the
+iOS plan request; the iOS request ends `error` with `error.code = no_session_available`.
+Clients can offer the explicit fallbacks named in `suggestions`: log a current symptom
+reading, request a minimum session with an explicit session type, or train accessories only.
+The same condition is available read-only as `schedule.availability(conn, date)`.
+
 ### Coaching nudges (AFC-4)
 
 `GET /api/nudge` returns the Today review categories as an ordered list: time-sensitive
