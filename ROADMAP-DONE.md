@@ -1765,7 +1765,7 @@ existing endpoint shapes.
 **Relationship to §4.24 and §4.33.** This workstream **supersedes the read-only part of §4.24** and
 the Apple Intelligence/PCC items in the iOS client plan; §4.24 keeps the historical record and its
 Phase 1b selector retirement, which is still required before a server-side narration phase. The
-constrained proposer is deferred/unscheduled. §4.33 (AFC) remains the deterministic producer of the
+constrained proposer was withdrawn on 2026-11-17. §4.33 (AFC) remains the deterministic producer of the
 evidence this layer serialises. This workstream adds no model capability to Iteration 1 and does not
 reopen any completed phase.
 
