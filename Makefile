@@ -4,7 +4,7 @@
 PY ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python)
 F ?=
 
-.PHONY: check lint docs full hook
+.PHONY: check lint docs api-docs full hook
 
 check:
 	$(PY) tools/check.py $(if $(F),--files $(F))
@@ -14,6 +14,9 @@ lint:
 
 docs:
 	$(PY) tools/check.py docs
+
+api-docs:
+	$(PY) tools/build_api_docs.py
 
 full:
 	$(PY) tools/check.py full

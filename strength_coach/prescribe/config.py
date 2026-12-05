@@ -26,6 +26,8 @@ E1RM_SOURCES = (E1RM_BEST_USABLE, E1RM_MEDIAN, E1RM_MOST_RECENT)
 
 @dataclass(frozen=True)
 class Thresholds:
+    """Validated prescription thresholds loaded from the versioned configuration."""
+
     increment_kg: float
     per_exercise_increment_kg: Mapping[str, float]
     rounding: str
@@ -35,7 +37,6 @@ class Thresholds:
     back_flare_erector_sets: int
     back_flare_erector_added_kg: float
     back_flare_main_rir: int
-    session_time_cap_s: int
     test_min_interval_days: int = 28
     test_max_single_min_interval_days: int = 56
     continuity_short_days: int = 14
@@ -54,17 +55,18 @@ class Thresholds:
     source_path: Path = Path()
 
     def increment_for(self, exercise_id: str) -> float:
+        """Return an exercise-specific load increment or the configured default."""
         return float(self.per_exercise_increment_kg.get(str(exercise_id), self.increment_kg))
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Thresholds:
+        """Load and validate prescription thresholds from YAML."""
         source = Path(path or paths.thresholds_yaml())
         raw = yaml_files.load_yaml_file(source) or {}
         load = raw.get("load") or {}
         modifiers = raw.get("modifiers") or {}
         testing = raw.get("testing") or {}
         continuity = raw.get("continuity") or {}
-        prescription = raw.get("prescription") or {}
         plausibility = raw.get("plausibility") or {}
         if str(load.get("rounding", "down")) != "down":
             # Rounding up would prescribe a load above the target RIR, so only "down" is
@@ -107,7 +109,6 @@ class Thresholds:
             back_flare_erector_sets=int(modifiers.get("back_flare_erector_sets", 3)),
             back_flare_erector_added_kg=float(modifiers.get("back_flare_erector_added_kg", 0)),
             back_flare_main_rir=int(modifiers.get("back_flare_main_rir", 3)),
-            session_time_cap_s=int(prescription.get("session_time_cap_s", 5400)),
             test_min_interval_days=int(testing.get("min_interval_days", 28)),
             test_max_single_min_interval_days=int(
                 testing.get("max_single_min_interval_days", 56)
@@ -142,7 +143,6 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "back_flare_erector_sets": thresholds.back_flare_erector_sets,
         "back_flare_erector_added_kg": thresholds.back_flare_erector_added_kg,
         "back_flare_main_rir": thresholds.back_flare_main_rir,
-        "session_time_cap_s": thresholds.session_time_cap_s,
         "test_min_interval_days": thresholds.test_min_interval_days,
         "test_max_single_min_interval_days": thresholds.test_max_single_min_interval_days,
         "continuity_short_days": thresholds.continuity_short_days,

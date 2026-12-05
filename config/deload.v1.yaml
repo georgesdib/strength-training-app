@@ -24,6 +24,23 @@ reactive:
   consecutive_flares: 2
   # Existing triggers: two consecutive weeks over the spinal cap, or two consecutive flares.
   # They stay available even when the scheduled calendar is disabled.
+  #
+  # The local reactive deload (per region) reads the same consecutive_flares count. It only
+  # evaluates regions whose `policy.deload` is true in config/injuries.v1.yaml. Every shipped
+  # region enables it, so the mechanism is live; switching one off is a per-region decision.
+  # It never stacks on the whole-session response: the reducer compares against the factor
+  # already applied, so the most restrictive cut wins (DEC-PROGRAMME-14, DEC-SYMPTOM-06).
+  local:
+    enabled: true
+    # Which exercises a regional deload reduces. "attributed" narrows the scope to the lift(s)
+    # the athlete named on the qualifying flare readings when the attribution is usable
+    # (confidence likely/strong, the lift is in the region map, the evidence is fresh); the low
+    # back always keeps the map because the whole-session back response owns it. "mapped"
+    # restores the region-map-only scope. DEC-PROGRAMME-15, INJURY-SIGNAL.md section 4.7.
+    scope: attributed
+    # How far back a flaring exposure still counts. Bounded on purpose: a long layoff ends the
+    # sequence rather than keeping a deload attached to training that is no longer happening.
+    lookback_days: 21
 
 prescription:
   # Reduce one set from each item, including main lifts. The session remains a real stimulus.

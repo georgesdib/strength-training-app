@@ -39,7 +39,9 @@ must not define training policy.
 - Resolve unknown exercise names; never silently drop them.
 - User goals, injuries and preferences are stored state, not prompt text.
 - Empty/incomplete input yields unknown, never pass.
-- Never read, commit or transmit `data/`, `private/`, real exports, health data, tokens or keys.
+- Never commit or transmit `data/`, `private/`, real exports, health data, tokens or keys.
+  Local read-only inspection of `data/` is allowed when the owner requests diagnosis; never
+  modify the live database or copy health data off the machine.
 - The web UI is home-network only; never expose it publicly.
 - Ask before changing a hard rule, threshold, data interpretation or migration.
 

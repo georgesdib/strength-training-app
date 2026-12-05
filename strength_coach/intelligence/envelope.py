@@ -64,6 +64,8 @@ def _date(value: object, field: str) -> dt.date:
 
 @dataclass(frozen=True)
 class Period:
+    """Requested time period, including its validated start and end dates."""
+
     start: str
     end: str
     days: int
@@ -71,6 +73,7 @@ class Period:
     timezone: str
 
     def as_dict(self) -> dict[str, object]:
+        """Return the period in its versioned JSON-compatible shape."""
         return {
             "start": self.start,
             "end": self.end,
@@ -80,6 +83,7 @@ class Period:
         }
 
     def validate(self) -> None:
+        """Reject invalid dates, bounds, or timezone metadata with EnvelopeError."""
         start = _date(self.start, "period.start")
         end = _date(self.end, "period.end")
         if start > end:
@@ -110,6 +114,7 @@ class FactBlock:
     note: str | None = None
 
     def as_dict(self) -> dict[str, object]:
+        """Serialize the fact and its basis, method, quality, and evidence references."""
         return {
             "value": self.value,
             "basis": self.basis,
@@ -124,6 +129,7 @@ class FactBlock:
         }
 
     def validate(self, *, evidence_ids: set[str]) -> None:
+        """Validate the fact contract and ensure every evidence reference is declared."""
         from strength_coach.intelligence.methods import is_registered
 
         if self.basis not in BASES:
@@ -154,6 +160,8 @@ class FactBlock:
 
 @dataclass(frozen=True)
 class Provenance:
+    """Source and version metadata explaining how a capability result was produced."""
+
     services: tuple[tuple[str, str], ...]
     config_revision: str
     database_revision: int
@@ -161,6 +169,7 @@ class Provenance:
     context_hash: str
 
     def as_dict(self) -> dict[str, object]:
+        """Serialize the producing services and version/context identifiers."""
         return {
             "services": [{"module": module, "version": version} for module, version in self.services],
             "config_revision": self.config_revision,
@@ -170,6 +179,7 @@ class Provenance:
         }
 
     def validate(self) -> None:
+        """Require complete service, version, revision, and context identifiers."""
         if not self.services:
             raise EnvelopeError("provenance.services must name at least one owning module")
         for module, version in self.services:
@@ -192,11 +202,14 @@ class Provenance:
 
 @dataclass(frozen=True)
 class Privacy:
+    """Privacy metadata describing restrictions applied to an intelligence response."""
+
     classification: str
     excluded_fields: tuple[str, ...] = ()
     redactions: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
+        """Serialize the privacy classification and its exclusions and redactions."""
         return {
             "class": self.classification,
             "excluded_fields": list(self.excluded_fields),
@@ -204,6 +217,7 @@ class Privacy:
         }
 
     def validate(self) -> None:
+        """Ensure the privacy class and every exclusion/redaction entry are valid."""
         if self.classification not in PRIVACY_CLASSES:
             raise EnvelopeError(f"privacy class {self.classification!r} is not one of {PRIVACY_CLASSES}")
         for value in (*self.excluded_fields, *self.redactions):
@@ -213,6 +227,8 @@ class Privacy:
 
 @dataclass(frozen=True)
 class Envelope:
+    """Versioned response wrapper for validated intelligence capability results."""
+
     capability: str
     version: str
     status: str
@@ -234,6 +250,7 @@ class Envelope:
     subject: Mapping[str, str] = field(default_factory=lambda: dict(SUBJECT))
 
     def as_dict(self) -> dict[str, object]:
+        """Return the complete response envelope using JSON-compatible containers."""
         return {
             "intelligence_version": self.intelligence_version,
             "schema_version": self.schema_version,
@@ -257,6 +274,7 @@ class Envelope:
         }
 
     def canonical_json(self) -> str:
+        """Serialize the envelope deterministically for hashing or transport."""
         return canonical_json(self.as_dict())
 
     def validate(self) -> None:

@@ -51,6 +51,8 @@ EXCLUDED_FILE_NAMES = {".coverage", "coverage.xml"}
 
 @dataclass(frozen=True)
 class ExportStats:
+    """Counts of repository records and files included in a data export."""
+
     files: int
     directories: int
     excluded: int

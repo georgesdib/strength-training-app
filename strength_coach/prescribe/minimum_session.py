@@ -25,6 +25,8 @@ ACCESSORY_SESSION_TYPE = "accessory"
 
 @dataclass(frozen=True)
 class MinimumSessionConfig:
+    """Requirements for retaining a safe minimum session after reductions."""
+
     targets_minutes: tuple[int, ...] = (30, 45, 60)
     default_target_minutes: int = 45
     accessory_floor_sets: int = 1

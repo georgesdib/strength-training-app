@@ -21,6 +21,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 
 ## Architecture and data
 
+- [PYTHON-API.md](PYTHON-API.md) — generate the Python API reference from source docstrings
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, data flow, where the LLM sits
 - [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) — Training Intelligence implementation: capability layer, envelope, authentication, configuration, read-only execution, MCP transport, audit and limits
 - [INTELLIGENCE-DEPLOYMENT.md](INTELLIGENCE-DEPLOYMENT.md) — MCP deployment guide: service user, configuration, tokens, systemd unit, logs, revocation, tailnet exposure and limitations (not yet validated on the target host)
@@ -31,6 +32,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 
 ## Methodology and prescription
 
+- [AMENDING-THE-PROGRAMME.md](AMENDING-THE-PROGRAMME.md) — user guide to changing session templates, accessories, volume targets and resolver policy safely
 - [METHODOLOGY.md](METHODOLOGY.md) — versioned decision flow, limitations, never-do list
 - [RULES-FORMAT.md](RULES-FORMAT.md) — the constitution format and rule IDs
 - [SESSION-TEMPLATES.md](SESSION-TEMPLATES.md) — template/slot field guide
@@ -49,6 +51,7 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 - [READINESS-SCORE.md](READINESS-SCORE.md) — global/per-lift score, overrides, limits
 - [LIFT-READINESS.md](LIFT-READINESS.md) — per-lift components and downward-only rule
 - [CONTINUITY.md](CONTINUITY.md), [INJURY-SIGNAL.md](INJURY-SIGNAL.md), [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)
+- [INJURY-CONFIG.md](INJURY-CONFIG.md) — how to change which lifts load a region, and what moves when you do
 - [FORM-ASSESSMENT.md](FORM-ASSESSMENT.md), [FORM-PROSPECTIVE.md](FORM-PROSPECTIVE.md), [FORM-USE-EVIDENCE.md](FORM-USE-EVIDENCE.md)
 - [READINESS-EXERCISE-SELECTION-PLAN.md](READINESS-EXERCISE-SELECTION-PLAN.md) (implemented policy), [SELECTION-COMPARABILITY.md](SELECTION-COMPARABILITY.md)
 - [FATIGUE-SIGNALS.md](FATIGUE-SIGNALS.md), [FATIGUE-FITNESS.md](FATIGUE-FITNESS.md)
@@ -61,7 +64,8 @@ for open work and next actions; completed history is in ROADMAP-DONE.md and reti
 - [UI-CLI-PARITY.md](UI-CLI-PARITY.md) — parity and intentional gaps
 - [OUTCOMES.md](OUTCOMES.md), [MONITORING-ANALYSIS.md](MONITORING-ANALYSIS.md)
 - [TRAINING-DAY-MODEL.md](TRAINING-DAY-MODEL.md)
-- [VBT-EVIDENCE.md](VBT-EVIDENCE.md), [VBT-CALIBRATION.md](VBT-CALIBRATION.md), [VBT-REP-LEVEL.md](VBT-REP-LEVEL.md), [REP-VELOCITY.md](REP-VELOCITY.md)
+- [VBT-EVIDENCE.md](VBT-EVIDENCE.md), [VBT-CALIBRATION.md](VBT-CALIBRATION.md), [VBT-LOAD-VELOCITY.md](VBT-LOAD-VELOCITY.md), [VBT-REP-LEVEL.md](VBT-REP-LEVEL.md), [REP-VELOCITY.md](REP-VELOCITY.md)
+- [VBT-PLAN-REPAIR.md](VBT-PLAN-REPAIR.md) — audited one-off backfill of missing per-rep targets in a frozen plan
 
 ## Evidence, decisions, registers
 

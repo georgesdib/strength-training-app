@@ -38,6 +38,7 @@ class History:
     @classmethod
     def load(cls, conn, *, start: str | None = None,
              end: str | None = None) -> History:
+        """Load and enrich training history within the requested date bounds."""
         sets = queries.clean_sets(conn, start=start, end=end)
         if not sets.empty:
             # Enrichment is required for e1RM (max-single detection) and for the shared
@@ -104,6 +105,8 @@ def dated_state(conn, on_date: str | None) -> DatedState:
 
 @dataclass(frozen=True)
 class RuleContext:
+    """Read-only facts available to rule evaluation for one prescription."""
+
     sets: pd.DataFrame
     sessions: pd.DataFrame
     entities: Mapping[str, Mapping[str, Any]]
@@ -135,6 +138,7 @@ class RuleContext:
     )
 
     def entity(self, exercise_id: str) -> Mapping[str, Any]:
+        """Return taxonomy facts for an exercise, or an empty mapping when unknown."""
         return self.entities.get(str(exercise_id), {})
 
     def prior_to(self, for_date: str) -> RuleContext:

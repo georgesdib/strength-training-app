@@ -9,6 +9,8 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class SourceState:
+    """Indexing state and metadata for one configured knowledge source."""
+
     commit: str
     dirty: bool
 

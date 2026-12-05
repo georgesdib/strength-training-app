@@ -28,8 +28,10 @@ from typing import Any
 import pandas as pd
 
 from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.domain.symptom_vocabulary import SymptomVocabulary
 from strength_coach.ingest.sessions import Session
 from strength_coach.store import queries, symptom_attribution
+from strength_coach.store.db import transaction
 from strength_coach.utils import measurements as measurement_utils
 from strength_coach.utils import numeric
 from strength_coach.utils import readiness as readiness_utils
@@ -55,6 +57,14 @@ def _iso_date(value: Any) -> str:
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _parseable(text: str, fmt: str) -> bool:
+    """True when `text` is exactly `fmt`, not merely something strptime tolerates."""
+    try:
+        return datetime.datetime.strptime(text, fmt).strftime(fmt) == text
+    except ValueError:
+        return False
 
 
 def flag_list(raw: Any) -> list[str]:
@@ -330,6 +340,8 @@ def upsert_readiness_days(conn: sqlite3.Connection, days: pd.DataFrame) -> int:
 
 @dataclass(frozen=True)
 class RunRecord:
+    """Persisted prescription-run metadata read from the append-only store."""
+
     run_id: str
     started_at: str
 
@@ -442,6 +454,16 @@ def append_calibration(
     params: Mapping[str, Any],
     calibration_id: str | None = None,
     velocity_mad: float | None = None,
+    velocity_slope: float | None = None,
+    velocity_intercept: float | None = None,
+    velocity_rir_coef: float | None = None,
+    velocity_residual_mad: float | None = None,
+    load_min: float | None = None,
+    load_max: float | None = None,
+    fit_method: str | None = None,
+    velocity_rep_coef: float | None = None,
+    reps_min: int | None = None,
+    reps_max: int | None = None,
     window_start: str | None = None,
     window_end: str | None = None,
     source: str = "computed",
@@ -456,10 +478,13 @@ def append_calibration(
         """
         INSERT INTO vbt_calibration (
             calibration_id, exercise_id, vbt_family, scope, rep_count, rir_low, rir_high,
-            velocity_median, velocity_mad, velocity_low, velocity_high, n_sets, n_sessions,
+            velocity_median, velocity_mad, velocity_slope, velocity_intercept,
+            velocity_rir_coef, velocity_residual_mad, load_min, load_max, fit_method,
+            velocity_rep_coef, reps_min, reps_max,
+            velocity_low, velocity_high, n_sets, n_sessions,
             window_start, window_end, method_version, params_json, source, override_reason,
             valid_from, valid_until, supersedes_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             identifier,
@@ -471,6 +496,16 @@ def append_calibration(
             rir_band[1],
             velocity_median,
             velocity_mad,
+            velocity_slope,
+            velocity_intercept,
+            velocity_rir_coef,
+            velocity_residual_mad,
+            load_min,
+            load_max,
+            fit_method,
+            velocity_rep_coef,
+            reps_min,
+            reps_max,
             velocity_low,
             velocity_high,
             n_sets,
@@ -635,13 +670,47 @@ def append_athlete_constraint(
     settled_on: str | None = None,
     evidence: str | None = None,
     source: str = "user",
-) -> None:
-    conn.execute(
+    supersedes: int | None = None,
+) -> int:
+    """Record a constraint, optionally replacing the one it supersedes.
+
+    `supersedes` retires the named row by the act of appending this one: there is never a
+    moment with two current rules for the same thing, and the old row is never edited.
+    """
+    for name, value in (("since", since), ("settled_on", settled_on)):
+        if value is None:
+            continue
+        text = str(value)
+        # Day precision is the norm; a month is accepted because a recalled onset often is.
+        # Anything else ("last spring") would compare unpredictably against a date.
+        if not any(
+            _parseable(text, fmt) for fmt in ("%Y-%m-%d", "%Y-%m")
+        ):
+            raise ValueError(f"{name} must be YYYY-MM-DD or YYYY-MM")
+    if supersedes is not None:
+        parent = conn.execute(
+            "SELECT constraint_id, retired FROM athlete_constraint WHERE constraint_id = ?",
+            (int(supersedes),),
+        ).fetchone()
+        if parent is None:
+            raise ValueError(f"constraint {supersedes} does not exist")
+        if parent["retired"]:
+            raise ValueError(f"constraint {supersedes} is already retired")
+        existing = conn.execute(
+            "SELECT constraint_id FROM athlete_constraint "
+            "WHERE supersedes_constraint_id = ?",
+            (int(supersedes),),
+        ).fetchone()
+        if existing is not None:
+            raise ValueError(
+                f"constraint {supersedes} was already superseded by {existing['constraint_id']}"
+            )
+    cursor = conn.execute(
         """
         INSERT INTO athlete_constraint (kind, region, severity, forbidden_patterns,
                                         forbidden_exercises, rom_limit, since, settled_on,
-                                        evidence, source)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        evidence, source, supersedes_constraint_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             kind,
@@ -654,8 +723,58 @@ def append_athlete_constraint(
             settled_on,
             evidence,
             source,
+            int(supersedes) if supersedes is not None else None,
         ),
     )
+    return int(cursor.lastrowid)
+
+
+def retire_athlete_constraint(
+    conn: sqlite3.Connection,
+    constraint_id: int,
+    *,
+    evidence: str | None = None,
+) -> int:
+    """End a constraint with no replacement, by appending a tombstone that supersedes it.
+
+    The tombstone repeats the parent's kind, region and severity only because those columns
+    are NOT NULL; `retired = 1` is what makes it contribute no rule.
+    """
+    parent = conn.execute(
+        "SELECT * FROM athlete_constraint WHERE constraint_id = ?", (int(constraint_id),)
+    ).fetchone()
+    if parent is None:
+        raise ValueError(f"constraint {constraint_id} does not exist")
+    if parent["retired"]:
+        raise ValueError(f"constraint {constraint_id} is already retired")
+    existing = conn.execute(
+        "SELECT constraint_id FROM athlete_constraint WHERE supersedes_constraint_id = ?",
+        (int(constraint_id),),
+    ).fetchone()
+    if existing is not None:
+        raise ValueError(f"constraint {constraint_id} was already superseded")
+    cursor = conn.execute(
+        """
+        INSERT INTO athlete_constraint (kind, region, severity, forbidden_patterns,
+                                        forbidden_exercises, rom_limit, since, settled_on,
+                                        evidence, source, supersedes_constraint_id, retired)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        """,
+        (
+            str(parent["kind"]),
+            str(parent["region"]),
+            str(parent["severity"]),
+            parent["forbidden_patterns"] or "[]",
+            parent["forbidden_exercises"] or "[]",
+            parent["rom_limit"],
+            parent["since"],
+            parent["settled_on"],
+            evidence or f"retired constraint {int(constraint_id)}",
+            str(parent["source"] or "user"),
+            int(constraint_id),
+        ),
+    )
+    return int(cursor.lastrowid)
 
 
 def append_exercise_suitability(
@@ -778,23 +897,11 @@ def append_readiness_override(
     conn: sqlite3.Connection,
     *,
     effective_on: str,
-    scope: str,
     value: float,
     reason: str,
     source: str = "user",
 ) -> str:
-    """Append a manual correction of a computed readiness score."""
-    if scope != "global" and not scope.startswith("category:"):
-        raise ValueError("scope must be 'global' or 'category:<name>'")
-    if scope != "global":
-        # A misspelt category used to be stored and then silently ignored by the score, so the
-        # athlete saw "override saved" and an unchanged load. Refuse it at the write path.
-        category = scope.split(":", 1)[1]
-        if category not in readiness_utils.CATEGORY_PATTERNS:
-            known = ", ".join(sorted(readiness_utils.CATEGORY_PATTERNS))
-            raise ValueError(
-                f"unknown readiness category {category!r}; known: {known}"
-            )
+    """Append a manual correction of the day's computed readiness score."""
     if not 0.0 <= float(value) <= 1.0:
         raise ValueError("readiness override must be between 0 and 1")
     if not reason.strip():
@@ -803,9 +910,9 @@ def append_readiness_override(
     conn.execute(
         """
         INSERT INTO readiness_override (override_id, effective_on, scope, value, reason, source)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, 'global', ?, ?, ?)
         """,
-        (override_id, effective_on, scope, float(value), reason, source),
+        (override_id, effective_on, float(value), reason, source),
     )
     return override_id
 
@@ -830,6 +937,36 @@ def append_declared_break(
     return int(cursor.lastrowid)
 
 
+def append_scheduled_deload_decision(
+    conn: sqlite3.Connection,
+    *,
+    event_id: str,
+    schedule_anchor: str,
+    window_starts_on: str,
+    window_ends_on: str,
+    decision: str,
+    decided_at: str,
+    operation_id: str,
+    consumed_by_issuance_id: str,
+    reconsider_after_issuance_id: str | None,
+) -> int:
+    cursor = conn.execute(
+        """
+        INSERT INTO scheduled_deload_decision (
+            event_id, schedule_anchor, window_starts_on, window_ends_on,
+            decision, decided_at, operation_id, consumed_by_issuance_id,
+            reconsider_after_issuance_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            event_id, schedule_anchor, window_starts_on, window_ends_on,
+            decision, decided_at, operation_id, consumed_by_issuance_id,
+            reconsider_after_issuance_id,
+        ),
+    )
+    return int(cursor.lastrowid)
+
+
 def append_symptom(
     conn: sqlite3.Connection,
     *,
@@ -843,7 +980,19 @@ def append_symptom(
     attributed_exercise_id: str | None = None,
     onset_on: str | None = None,
     attribution_confidence: str | None = None,
-) -> None:
+    side: str | None = None,
+    characters: Sequence[str] = (),
+) -> int:
+    """Append one reading and its character labels; return the new log id.
+
+    Severity stays on the existing 0-3 scale. `side` and `characters` are description: they
+    are validated against config/symptoms.v1.yaml and stored, never read by a rule, the
+    injury signal or the deload policy (DEC-SYMPTOM-05). A correction is another call, not an
+    edit — the parent row and its characters are append-only.
+    """
+    vocabulary = SymptomVocabulary.load()
+    chosen_side = vocabulary.validate_side(side)
+    chosen_characters = vocabulary.validate_characters(characters)
     attribution = symptom_attribution.validate(
         conn,
         logged_on=logged_on,
@@ -853,27 +1002,36 @@ def append_symptom(
         onset_on=onset_on,
         attribution_confidence=attribution_confidence,
     ) or {}
-    conn.execute(
-        """
-        INSERT INTO symptom_log
-            (logged_on, timing, region, level, settled_within_48h, note,
-             attributed_session_id, attributed_exercise_id, onset_on,
-             attribution_confidence)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            logged_on,
-            timing,
-            region,
-            int(level),
-            None if settled_within_48h is None else (1 if settled_within_48h else 0),
-            note,
-            attribution.get("attributed_session_id"),
-            attribution.get("attributed_exercise_id"),
-            attribution.get("onset_on"),
-            attribution.get("attribution_confidence"),
-        ),
-    )
+    with transaction(conn):
+        cursor = conn.execute(
+            """
+            INSERT INTO symptom_log
+                (logged_on, timing, region, level, settled_within_48h, note,
+                 attributed_session_id, attributed_exercise_id, onset_on,
+                 attribution_confidence, side)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                logged_on,
+                timing,
+                region,
+                int(level),
+                None if settled_within_48h is None else (1 if settled_within_48h else 0),
+                note,
+                attribution.get("attributed_session_id"),
+                attribution.get("attributed_exercise_id"),
+                attribution.get("onset_on"),
+                attribution.get("attribution_confidence"),
+                chosen_side,
+            ),
+        )
+        log_id = int(cursor.lastrowid)
+        if chosen_characters:
+            conn.executemany(
+                "INSERT INTO symptom_character (log_id, character_id) VALUES (?, ?)",
+                [(log_id, character) for character in chosen_characters],
+            )
+    return log_id
 
 
 def append_prescription(

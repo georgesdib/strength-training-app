@@ -80,6 +80,8 @@ class ComparisonConfig:
 
 @dataclass(frozen=True)
 class SelectionConfig:
+    """Weights and time window used to rank configured exercise candidates."""
+
     weights: Mapping[str, float]
     rotation_days: float
     injury_penalty: float
@@ -137,6 +139,8 @@ class HistoryContext:
 
 @dataclass(frozen=True)
 class Candidate:
+    """One exercise option with its score, explanation, comparability, and history context."""
+
     exercise_id: str
     score: float
     reasons: tuple[str, ...]
@@ -161,6 +165,8 @@ class Candidate:
 
 @dataclass(frozen=True)
 class SlotSelection:
+    """Selection result for one slot, including confirmation and safety metadata."""
+
     slot_id: str
     current: str
     suggested: str

@@ -378,6 +378,11 @@ def test_today_matches_the_existing_readiness_payload(ios):
     assert today["readiness"] == expected
     assert today["readiness_score"] == today["readiness"]["score"]
     assert today["readiness_score"]["status"] in {"ready", "insufficient", "unknown"}
+    cue = today["coaching"]
+    if cue is not None:
+        assert set(cue) == {"reason_code", "title", "body", "valid_until"}
+        assert len(cue["title"]) <= 50
+        assert len(cue["body"]) <= 300
 
 
 def test_history_matches_the_existing_service(ios):

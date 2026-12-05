@@ -302,6 +302,31 @@ def test_define_metric_adds_the_definition_and_a_registry_version(conn):
     assert any(component.field == "sleep_quality" for component in assessment.components)
 
 
+def test_min_core_fields_counts_only_metrics_that_count_as_core(conn):
+    """A metric excluded from the core count must not satisfy min_core_fields.
+
+    The registry parser validates min_core_fields against the counting metrics only; the score
+    gate must use the same set, or a metric the athlete explicitly excluded would still let a
+    partial day pass.
+    """
+    today = dt.date.today().isoformat()
+    registry = _define(
+        conn, key="sleep_quality", label="Sleep quality", role="core", weight=1.0,
+        scale_min=1, scale_max=5, counts_as_core=False, required=False,
+    )
+    payload = registry.to_payload()
+    payload["min_core_fields"] = 4
+    readiness_registry.save(conn, payload, effective_from=today)
+
+    readiness_feature.record_manual(
+        conn, today, {"sleep": 4, "energy": 4, "mood": 4, "sleep_quality": 4},
+    )
+    assessment = readiness_score.compute(conn, today)
+    assert assessment.status == "insufficient"
+    assert "3 core field(s)" in assessment.basis
+    assert "sleep_quality" in {component.field for component in assessment.components}
+
+
 def test_define_device_metric_uses_its_baseline(conn):
     registry = _define(
         conn, key="skin_temp", label="Skin temperature", role="device", weight=0.5,

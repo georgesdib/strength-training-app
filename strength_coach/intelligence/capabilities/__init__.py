@@ -16,6 +16,7 @@ from strength_coach.intelligence.capabilities import (
     progression,
     readiness,
     session,
+    session_review_facts,
     vbt,
     weekly,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "progression",
     "readiness",
     "session",
+    "session_review_facts",
     "vbt",
     "weekly",
 ]

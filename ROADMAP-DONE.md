@@ -1593,9 +1593,9 @@ adaptation, and the LLM capabilities in §4.24.
 
 ### 4.34 Training Intelligence — read-only capability layer and MCP server  (INT-1 and INT-1b implemented 2026-11-14)
 
-This is the delivered/closed record; the remaining open items are in ROADMAP.md §4.34a.
+This is the delivered/closed record; no Training Intelligence item remains open.
 
-**Status: INT-1 to INT-8 and INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 with its device acceptance waived (shipped in StrengthApp v1.2); INT-9 deferred and INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
+**Status: INT-1 to INT-11 closed or delivered (INT-4c withdrawn 2026-11-24); INT-10 closed 2026-11-18 (shipped in StrengthApp v1.2); INT-9 implemented and device-accepted 2026-12-05, including the client-side watchOS 27.3 uplift; INT-12 withdrawn 2026-11-24; INT-13 is iOS-only and owner-closed 2026-11-17.** The read-only
 capability layer, the canonical envelope, typed requests, the execution service, configuration
 bounds and their tests exist in `strength_coach/intelligence/`; INT-1b adds the separately runnable
 MCP server (`strength_coach/intelligence/mcp/`, Streamable HTTP, revision 2026-07-28 with legacy
@@ -1610,9 +1610,9 @@ that gate and the transport is enabled on the trusted LAN. INT-2
 delivered the rest of the read-only catalogue on 2026-11-14 and INT-3 delivered the weekly review, its
 REST route and the iOS read surface; **INT-3 is closed 2026-11-15**. INT-5 delivered the server model
 provider, narration and its routes; INT-6 delivered server/web chat. Aggregate evidence producers for
-the aggregate capabilities remain deferred. INT-11 (local docs/code Explain) is implemented and closed with documented limitations: index, retrieval, explain endpoint, background startup refresh, web/iOS tabs and a 15-question evaluation; programme-block archive noise remains; the owner closed the iOS device-acceptance and release-tag items on 2026-11-17. INT-12 (web search/RAG) was withdrawn on 2026-11-24 and has no backend code.
+the aggregate capabilities were implemented on 2026-12-05. INT-11 (local docs/code Explain) is implemented and closed with documented limitations: index, retrieval, explain endpoint, background startup refresh, web/iOS tabs and a 15-question evaluation; programme-block archive noise remains; the owner closed the iOS device-acceptance and release-tag items on 2026-11-17. INT-12 (web search/RAG) was withdrawn on 2026-11-24 and has no backend code.
 
-The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 waits for iOS 27.3; INT-10 is closed (device acceptance waived, shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
+The iOS-side phases are tracked in the canonical [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md): INT-7/7b/7c (Siri, Shortcuts, HomeKit, Action button) and INT-8 (plan review) are closed; INT-9 is implemented and device-accepted on 2026-12-05, including the watchOS 27.3 target uplift; INT-10 is closed (shipped in StrengthApp v1.2); INT-4c is withdrawn: the owner will not integrate PCC.
 
 **Audit remediation 2026-11-14:** immediate token revocation/rotation without restart, a
 structured metadata-only audit record per invocation, a configurable tool timeout and result-size
@@ -1633,8 +1633,11 @@ model.
 **INT-5 server narration delivered (2026-11-15):** intelligence narrate and the web Narrate view
 cover every registered capability, with a daily token budget, advisory number warnings, a
 ten-capability evaluation harness and MCP parity. Phase 1b retired the old LLM exercise chooser.
-Multi-tool orchestration is deferred by owner decision. Web access, web citations and RAG were
-withdrawn (INT-12, 2026-11-24) for both the web UI and iOS.
+Multi-tool orchestration was deferred at the time; INT-6b later delivered the bounded two-fetch
+chain and wider orchestration was retired on 2026-12-05 (see ROADMAP-RETIRED.md §4.34a). Web
+access, web citations and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS.
+
+**Final deliveries (2026-12-05).** Aggregate evidence producers now emit owner-sourced evidence for every aggregate capability, and INT-6b delivered the bounded two-fetch chat chain that is the adopted scope; general multi-tool orchestration was retired the same day (`ROADMAP-RETIRED.md` §4.34a). No further Training Intelligence work is planned.
 
 **INT-5 first slice (2026-11-15):** a **Narrate** web view calls `POST /api/intelligence/narrate` for any registered capability; the CLI equivalent remains. The validated narrative, trace and no-model error are shared. Multi-tool orchestration, evaluation, budget, MCP parity and Phase 1b retirement remain; the server needs a model key.
 
@@ -1714,8 +1717,9 @@ superseded by T-1; existing benchmark numbers remain the reference until T-3 rem
   deload flare lookup, cached readiness config loading and reused one summary rule context. HTTP
   p95: overview 4,058 -> 672 ms, programme 3,800 -> 278 ms, readiness 1,663 -> 377 ms; session
   details 6,201 -> 5,684 ms and remains very_slow within the accepted 7 s budget. Latency metadata
-  updated from the new run. T-3 is closed as a first pass; **T-3a** (optional, not started) covers
-  further session-details work. It is not a blocker for the full catalogue.
+  updated from the new run. T-3 is closed as a first pass; **T-3a** (optional session-details
+  follow-up) was closed as not needed on 2026-11-29 (see `ROADMAP-RETIRED.md` §4.34a). It was
+  never a blocker for the full catalogue.
 
 The items are compatible: T-1 sets the operational budget, T-2 is a rollout/communication change,
 C-1 keeps materialisation current, and T-3 improves latency. The LLM objective remains open until
@@ -1738,7 +1742,7 @@ deleting the recorded row. A fresh copy was migrated and built successfully afte
 T-3 first pass is implemented and remeasured: bounded deload flare lookup, cached readiness
 config loading and one summary rule context. Overview is down to 672 ms p95, programme 278 ms,
 readiness 377 ms; session details is 5,684 ms and remains very_slow within the accepted 7 s budget.
-T-3 is closed as a first pass; T-3a is the optional session-details follow-up. The production
+T-3 is closed as a first pass; T-3a was later closed as not needed (2026-11-29). The production
 cutover steps are in [`docs/PRODUCTION-DEPLOYMENT.md`](docs/PRODUCTION-DEPLOYMENT.md).
 
 **Scope.** A provider-neutral capability layer over the existing services, a separately deployable
@@ -1764,7 +1768,7 @@ existing endpoint shapes.
 **Relationship to §4.24 and §4.33.** This workstream **supersedes the read-only part of §4.24** and
 the Apple Intelligence/PCC items in the iOS client plan; §4.24 keeps the historical record and its
 Phase 1b selector retirement, which is still required before a server-side narration phase. The
-constrained proposer is deferred/unscheduled. §4.33 (AFC) remains the deterministic producer of the
+constrained proposer was withdrawn on 2026-11-17. §4.33 (AFC) remains the deterministic producer of the
 evidence this layer serialises. This workstream adds no model capability to Iteration 1 and does not
 reopen any completed phase.
 
@@ -1786,6 +1790,23 @@ measurement is planned).
 
 **Non-negotiables.** No composite score, no per-muscle volume targets, no named phases, no stored set role on the wire, no client-computed loads. The top-set default is `off`; the evidence review's opt-in conclusion is retained. Migration `0073` is additive and nullable on `workout_set` and `clean_set`, plus one unique replay index; no historical rewrite.
 
+### 4.38 VBT calibration v2, per-rep mean and the exercise profile  (2026-11-26)
+
+**Delivered.** Per-rep-count load-velocity lines with RIR as a covariate; a load- and
+RIR-conditioned target frozen into the plan; a two-stage pooled rep-count fallback for a rep
+count with no line (`DEC-VBT-10`); an actual-load/RIR/residual comparison with cohorts split by
+comparison basis; a display-only load-velocity profile with per-rep and pooled implied 1RMs,
+weekly series, the computed Epley+RIR overlay and zoomable charts (`DEC-VBT-08/09`); a missing
+set mean derived from the per-rep rows (`DEC-VBT-09`); the RIR window widened to 0–4
+(`DEC-RIR-06`); and main-lift readiness set reduction on by default (`DEC-READINESS-22`).
+Migrations `0083` and `0084` are additive.
+
+**Evidence.** `tests/test_vbt_calibration.py`, `tests/test_vbt_profile.py`,
+`tests/test_vbt_analysis.py`, `tests/test_vbt_performance.py`, `tests/test_vbt_mean.py`,
+`tests/test_web.py`; full lane 2582 passed, 1 skipped. Docs: `VBT-LOAD-VELOCITY.md` (new),
+`VBT-CALIBRATION.md`, `VBT-EVIDENCE.md`, `API.md`, `WEB-UI.md`, `DATA-MODEL.md`,
+`LIMITATIONS-REGISTER.md` LIM-74–LIM-77.
+
 ### 6.1 delivered backlog items
 
 - Set-based weekly volume auditing — delivered by movement pattern (`features/volume.py`);
@@ -1799,3 +1820,74 @@ measurement is planned).
   it the default. See [TOP-SET-BACKOFF-EVIDENCE.md](docs/TOP-SET-BACKOFF-EVIDENCE.md).
 - Per-set/rep manual velocity overrides — delivered (`vbt_override`, append-only); the
   per-lift override with expiry idea is dropped.
+
+---
+
+## 2026-11-28 — symptom regions, characters, Athlete split, local deload, ceiling amendment
+
+**Delivered.** Eleven configured symptom regions (the original `low_back` / `biceps` / `knee`
+ids preserved, `biceps` relabelled *Elbow / upper arm*); a config-driven character vocabulary
+(13 descriptors) and an optional side on any reading (migration `0086`: `symptom_log.side` and
+the append-only `symptom_character` child table); severity stays on the 0–3 scale with display
+bands only. Exposure links for every region, with exercise-id validation. A per-region
+`policy: {signal, deload}` switch. A region-scoped reactive deload (two relevant flaring
+exposures → one set, 10% load, +1 RIR on mapped items only; unknown exposures skipped, a clear
+reading resets and ends it, full-session triggers still win and never compound). The readiness
+ceiling now applies to an active flare only. The Athlete page is six sub-pages behind its own
+nav group. New CLI: `injury` (regions, policy, mapped-lift counts) and `deload status`.
+
+**Why the ceiling changed.** `monitoring` capped load at 80/85%, so a level-0 reading lowered
+every linked lift for up to 28 days and a region with no flare history was treated as recovering
+from one. The cleanest way to avoid the cap was to stop logging. `DEC-INJURY-07`.
+
+**Evidence.** `./check.sh` fast lane green, `ruff` clean; new coverage in
+`tests/test_symptom.py`, `tests/test_symptom_vocabulary.py`,
+`tests/test_migration_0086_symptom_characters.py`, `tests/test_deload_local.py`,
+`tests/test_injury_signal.py`, `tests/test_readiness_score.py`, `tests/test_web.py`,
+`tests/test_ui_search.py`. Docs: `SYMPTOM-LOGGING.md`, `INJURY-SIGNAL.md`, `INJURY-CONFIG.md`
+(new), `READINESS-SCORE.md`, `DATA-MODEL.md` §11.5–11.7, `UI-MAP.md`, `UI-CLI-PARITY.md`,
+`DECISIONS.md` (`DEC-SYMPTOM-05/06`, `DEC-PROGRAMME-12`, `DEC-INJURY-07`),
+`LIMITATIONS-REGISTER.md` LIM-78/79.
+
+## 2026-11-29 — attribution-scoped local deload
+
+**Delivered.** The regional reactive deload can narrow its exercise scope to the lift(s) the
+athlete attributed on the qualifying flaring exposures (`DEC-PROGRAMME-15`). The trigger,
+clearing rule, full-session precedence, readiness ceiling and reducer are unchanged; only the
+scope and its provenance changed. Usable attribution requires an explicit lift, `likely` or
+`strong` confidence, the lift in the region's linked set, fresh evidence, and a region other
+than the low back; the union across the qualifying run applies, with the region map as the
+fallback. Every ignored attribution is reported in `attribution_notes`. `reactive.local.scope:
+mapped` restores the previous behaviour. The Today card, programme banner, prescription warning
+and CLI name the attributed lift when the scope is narrowed. Attribution stays display-only for
+every other consumer (`DEC-INJURY-06` amended). Closes LIM-78; the two-consecutive/21-day
+trigger convention is accepted as a design choice.
+
+**Evidence.** `./check.sh full` — 2,755 passed, 1 skipped; ruff clean. New coverage in
+`tests/test_deload_local.py` (narrowing, union, every fallback, low-back exclusion, stale
+evidence, corrections, mixed regions, diagnostics, the config switch). Docs: `DECISIONS.md`
+(`DEC-PROGRAMME-15`, amendments), `INJURY-SIGNAL.md` §4.7, `INJURY-CONFIG.md` §5,
+`SYMPTOM-LOGGING.md` §7, `LIMITATIONS-REGISTER.md` LIM-63/78, `config/deload.v1.yaml`.
+
+## 2026-11-30 — labelled model estimates, server and web (WP-A)
+
+**Delivered.** `POST /api/intelligence/narrate` and `/chat` return an additive `estimates` array:
+the model may compute a number, but only inside that labelled channel; the server fills the model
+and time, and for `e1rm_kg`, `readiness.score` and `load_kg` it adds the authoritative value when
+the facts resolve unambiguously. Chat asks for the JSON envelope `{answer, suggestions, estimates}`
+and keeps the prose fallback. A prose number absent from the facts and estimates remains an
+**Unverified numbers** warning, not a failure, and is not shown as an estimate. The web Narrate and
+Chat panels render a labelled block with the authoritative value first and a per-browser opt-out in
+Settings → Appearance. No rule, prescription or write reads the array; no migration or new table.
+WP-B (iOS on-device and rendering) was implemented and merged on the client the same day:
+on-device chat, narrative and Today carry the channel, and chat, narrative and Today render the block
+with the plan's value first; the client applies the same envelope and rules itself because the
+intelligence routes are web-scoped. No backend code changed for WP-B. Client record:
+`StrengthApp/docs/MODEL-ESTIMATES.md` §3.2; device acceptance owner-closed 2026-12-01
+(`StrengthApp/docs/acceptance/device/16-int-14-model-estimates.md`).
+
+**Evidence.** `./check.sh full` — 2,769 passed, 1 skipped; ruff clean. Tests:
+`tests/test_intelligence_estimates.py`, `tests/test_intelligence_narrative_model.py`,
+`tests/test_intelligence_chat.py`, `tests/test_web_narrate.py`, `tests/test_web_chat.py`,
+`tests/test_ui_frontend.py`. Docs: `API.md`, `WEB-UI.md`, `UI-MAP.md`,
+`INTELLIGENCE-IMPLEMENTATION.md` and the portfolio contract/plan/ADR.

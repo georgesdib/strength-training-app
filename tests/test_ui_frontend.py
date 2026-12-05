@@ -52,6 +52,13 @@ def test_transport_errors_have_actionable_copy() -> None:
     assert "413:" in core and "too large to import" in core
 
 
+def test_history_hr_chart_has_zoom_controls_and_endpoint() -> None:
+    script = (STATIC / "history.js").read_text(encoding="utf-8")
+    assert "/hr" in script
+    assert "data-hr-zoom" in script
+    assert "loadHistoryHrChart" in script
+
+
 def test_every_referenced_script_exists() -> None:
     page = INDEX.read_text(encoding="utf-8")
     srcs = re.findall(r'<script src="([^"]+)"', page)
@@ -304,9 +311,12 @@ def test_readiness_override_lives_with_the_daily_score() -> None:
     workflow = page.split('id="workflow-readiness"', 1)[1].split('id="workflow-preview"', 1)[0]
     assert 'id="readiness-date"' in workflow
     assert 'id="readiness-score"' in workflow
-    assert 'id="override-form"' in workflow
-    assert 'id="override-date-label"' in workflow
-    assert 'id="override-scope"' in workflow
+    # One override form, inside the computed-readiness panel, with no scope picker.
+    panel = workflow.split('id="readiness-score"', 1)[1]
+    assert 'id="override-form"' in panel
+    assert 'id="override-date-label"' in panel
+    assert "override-scope" not in workflow
+    assert "category:" not in workflow
 
     # The settings page keeps policy, not the daily score override.
     settings = page.split('id="view-readiness"', 1)[1].split('id="view-cardio"', 1)[0]
@@ -315,14 +325,49 @@ def test_readiness_override_lives_with_the_daily_score() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "syncOverrideDateLabel" in app
     assert 'date: $("#readiness-date").value' in app
+    assert "category_scores" not in app
+    assert "readiness_override" in app or "api(\"/api/readiness/override\"" in app
 
 
-def test_docs_viewer_groups_by_manifest_category() -> None:
+def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "category_label" in app
-    assert "docs-group-label" in app
+    assert "docs-group-label" not in app
+    assert "data-docs-category" in app
+    assert "#docs?category=" in app
+    assert "requestedCategory" in app
+    assert "renderDocsNav" in app
+    assert "loadDocsNav" in app
     index = INDEX.read_text(encoding="utf-8")
+    assert 'id="docs-subnav"' in index
     assert 'id="docs-list"' in index
+    assert 'id="docs-category-title"' in index
+    assert 'id="docs-nav-items"' in index
+
+
+def test_workflow_requires_and_displays_the_session_time():
+    page = INDEX.read_text(encoding="utf-8")
+    assert 'id="workflow-session-target-blocker"' in page
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "syncSessionTargetBlocker" in app
+    assert "workflow-session-target-blocker" in app
+    assert "Max session minutes" in app
+    assert 'type="number" min="1" required' in app
+    assert "Time fit (MOD-TIME-001)" in app
+    assert "notes?.time_fit" in app
+
+
+def test_workflow_apply_selection_is_disabled_when_resolver_owns_it() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "syncPrescribeSelectionControl" in app
+    assert 'resolver.enabled' in app
+    assert "syncPrescribeSelectionControl(profile);" in app
+    assert "apply.disabled = resolverOn" in app
+    assert "confirm.disabled = true" in app
+    assert "Resolver owns exercise selection" in app
+    index = INDEX.read_text(encoding="utf-8")
+    assert 'id="prescribe-apply-selection-note"' in index
+    assert 'id="prescribe-selection-confirm-wrap"' in index
 
 
 def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
@@ -727,6 +772,46 @@ def test_technique_throttle_scope_is_a_constrained_select() -> None:
     assert "syncThrottleSelection" not in app
     assert "/api/options" in app
     assert "populateThrottlePatterns(data.patterns)" in exercises
+
+
+def test_model_estimates_block_and_toggle_are_wired() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "function estimateBlock(estimates)" in app
+    assert "showModelEstimates" in app
+    assert "estimateBlock(data.estimates)" in app
+    assert "estimates: data.estimates || []" in app
+    assert 'id="settings-model-estimates"' in html
+    assert ".estimate-box" in css
+
+
+def test_estimate_block_renders_authoritative_and_hides_on_opt_out() -> None:
+    app_path = (STATIC / "app.js").as_posix()
+    script = r"""
+const fs = require("fs");
+const source = fs.readFileSync("__APP__", "utf8");
+const match = source.match(/function estimateBlock\(estimates\) \{[\s\S]*?\n\}/);
+if (!match) throw new Error("estimateBlock not found");
+global.esc = function (value) {
+  return String(value == null ? "" : value)
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+};
+global.showModelEstimates = function () { return true; };
+eval(match[0]);
+const entries = [{
+  field: "e1rm_kg", label: "Bench e1RM", value: 105, unit: "kg",
+  model: "fake", generated_at: "2026-11-30T12:00:00Z",
+  authoritative: {value: 102.5, unit: "kg"}
+}];
+const html = estimateBlock(entries);
+if (!html.includes("App: 102.5 kg")) throw new Error("authoritative value missing");
+if (!html.includes("Model estimates")) throw new Error("label missing");
+if (!html.includes("not used for your plan")) throw new Error("caveat missing");
+global.showModelEstimates = function () { return false; };
+if (estimateBlock(entries) !== "") throw new Error("opt-out did not hide the block");
+""".replace("__APP__", app_path)
+    _run_node(script, check=True)
 
 
 def test_estimated_session_time_is_at_the_top_of_a_generated_workout() -> None:
@@ -1249,8 +1334,9 @@ def test_health_longevity_charts_preserve_logged_observations_and_methods() -> N
         pytest.skip("node is not installed")
     source = (STATIC / "app.js").read_text(encoding="utf-8")
     chunks = []
-    for name in ("cardioWeeklyChart", "measurementHistoryChart", "measureChartMetrics",
-                 "measureWindowFrom", "measureWindowLabel"):
+    for name in ("cardioWeeklyChart", "measurementHistoryChart", "measureChartGroups",
+                 "measureSideParts", "measureGroupChart", "measurementComparisonChart",
+                 "measureSeriesLabel", "measureWindowFrom", "measureWindowLabel"):
         match = re.search(r"function " + name + r"\([\s\S]*?^}", source, re.MULTILINE)
         assert match, f"{name}() not found"
         chunks.append(match.group(0))
@@ -1285,8 +1371,28 @@ if (lineSpec.series.length !== 2 || lineSpec.series.some(x => x.line !== false))
 if (lineSpec.series.reduce((sum, series) => sum + series.points.length, 0) !== 3) throw new Error("measurement observations were averaged or discarded");
 if (!lineSpec.note.includes("newest-first pages") || !lineSpec.note.includes("no averaging, interpolation")) throw new Error("measurement coverage caveat absent");
 if (!measurementHistoryChart(data, "missing").includes("Select a configured measurement")) throw new Error("metric empty state absent");
-const charted = measureChartMetrics([{key: "a", count: 0}, {key: "b", count: 3}, {key: "c", count: null}, {key: "d", count: 1}]);
-if (charted.map(m => m.key).join(",") !== "b,d") throw new Error("only recorded measures may get a chart");
+const charted = measureChartGroups([{key: "a", label: "A", count: 0}, {key: "b", label: "B", count: 3},
+  {key: "c", label: "C", count: null}, {key: "d", label: "D", count: 1}]);
+if (charted.map(group => group.key).join(",") !== "b,d") throw new Error("only recorded measures may get a chart");
+const gripGroups = measureChartGroups([
+  {key: "r", label: "Grip strength (right)", unit: "kg", count: 2},
+  {key: "l", label: "Grip strength (left)", unit: "kg", count: 1, compare_with: "r"},
+]);
+if (gripGroups.length !== 1 || !gripGroups[0].pair) throw new Error("paired metrics must share one chart");
+if (gripGroups[0].metrics.map(m => m.key).join(",") !== "r,l") throw new Error("pair order changed");
+if (gripGroups[0].title !== "Grip strength \u2014 right vs left")
+  throw new Error("pair title incorrect: " + gripGroups[0].title);
+if (measureGroupChart(gripGroups[0], {r: [{measured_on: "2024-01-01", value: 40, method: "dynamometer"}],
+  l: [{measured_on: "2024-01-01", value: 38}]}, "the last 12 months") !== "dots")
+  throw new Error("comparison chart not returned");
+if (lineSpec.series.length !== 2) throw new Error("both hands must be drawn");
+if (lineSpec.series.map(s => s.label).join(",") !== "Right (kg),Left (kg)")
+  throw new Error("series labels lost the hand");
+if (!lineSpec.note.includes("no averaging") || !lineSpec.note.includes("derived difference"))
+  throw new Error("comparison caveat missing");
+const oneSided = measureChartGroups([{key: "r", label: "Grip strength (right)", count: 2},
+  {key: "l", label: "Grip strength (left)", count: 0, compare_with: "r"}]);
+if (oneSided.length !== 1 || !oneSided[0].pair) throw new Error("a pair with one recorded side must still chart");
 const perMetric = measurementHistoryChart({summary: data.summary, entries: data.entries}, "grip", true, "the last 3 months");
 if (perMetric !== "dots") throw new Error("per-metric chart not returned");
 if (!lineSpec.note.includes("the last 3 months (3)") || !lineSpec.note.includes("no averaging"))
@@ -1303,7 +1409,9 @@ if (measureWindowLabel("all") !== "all history" || measureWindowLabel("6") !== "
 
 def test_measures_page_charts_every_metric_with_recorded_data() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "function measureChartMetrics" in app
+    assert "function measureChartGroups" in app
+    assert "measurementComparisonChart" in app
+    assert "compare_with" in app
     assert "data-measure-chart" in app
     assert "loadMeasureCharts" in app
     assert "measureWindowFrom" in app
@@ -2267,15 +2375,42 @@ if (details.indexOf("0.42 m/s") < 0 || details.indexOf("0.39–0.45") < 0) throw
 if (details.indexOf("RIR 2–3") < 0 || details.indexOf("squat") < 0) throw new Error("scope/rir");
 if (details.indexOf("18 sets / 3 sessions") < 0 || details.indexOf("1.0.0") < 0) throw new Error("sample/method");
 if (details.indexOf("vbt-test") < 0) throw new Error("calibration id");
+var vbtRows = [
+  {display: "Competition Squat", exercise_id: "competition_squat", rep_count: 5},
+  {display: "Competition Squat", exercise_id: "competition_squat", rep_count: 3},
+  {display: "Bench Press", exercise_id: "bench_press", rep_count: 5}
+];
+if (vbtFilterTargets(vbtRows, "squat", "").length !== 2) throw new Error("vbt lift filter");
+if (vbtFilterTargets(vbtRows, "", "5").length !== 2) throw new Error("vbt rep filter");
+if (vbtFilterTargets(vbtRows, "bench", "3").length !== 0) throw new Error("vbt combined filter");
 
 var ok = vbtApplicability(item, 0, 3, 2);
 if (ok.status !== "applicable") throw new Error("applicable target");
 var reps = vbtApplicability(item, 0, 5, 2);
 if (reps.reason !== "rep_mismatch") throw new Error("rep mismatch");
+var rangeItem = {exercise_id: "ssb_squat", reps_low: 3, reps_high: 5, set_groups: [],
+  vbt: {target_mps: 0.42, low_mps: 0.39, high_mps: 0.45, rep_count: 3, rir_low: 2,
+        rir_high: 3, scope: "lift", fit_method: "median",
+        per_rep: [{rep_count: 4, target_mps: 0.38, low_mps: 0.35, high_mps: 0.41},
+                  {rep_count: 5, target_mps: 0.36, low_mps: 0.33, high_mps: 0.39}]}};
+var atFive = vbtApplicability(rangeItem, 0, 5, 2);
+if (atFive.status !== "applicable" || atFive.target.target_mps !== 0.36) throw new Error("per-rep target");
+var outsideRange = vbtApplicability(rangeItem, 0, 6, 2);
+if (outsideRange.reason !== "rep_outside_prescription") throw new Error("outside prescription");
+if (vbtTargetDetails(rangeItem).indexOf("Also frozen for 4, 5 reps") < 0) throw new Error("rep coverage");
 var effort = vbtApplicability(item, 0, 3, 1);
 if (effort.reason !== "actual_rir_outside_band") throw new Error("rir band");
 var missingEffort = vbtApplicability(item, 0, 3, "");
 if (missingEffort.reason !== "actual_rir_missing") throw new Error("rir missing");
+var lineEffortItem = {exercise_id: "ssb_squat", reps_low: 3, reps_high: 5, set_groups: [],
+  vbt: {target_mps: 0.42, low_mps: 0.39, high_mps: 0.45, rep_count: 3, rir_low: 2,
+        rir_high: 3, scope: "lift", fit_method: "line", velocity_rir_coef: 0.0092}};
+var interpolated = vbtApplicability(lineEffortItem, 0, 3, 4);
+if (interpolated.status !== "applicable") throw new Error("rir 4 interpolation");
+var extrapolated = vbtApplicability(lineEffortItem, 0, 3, 5);
+if (extrapolated.reason !== "actual_rir_outside_band") throw new Error("rir 5 extrapolation");
+var flatRir4 = vbtApplicability(item, 0, 3, 4);
+if (flatRir4.reason !== "actual_rir_outside_band") throw new Error("median rir 4");
 var noTarget = vbtApplicability({exercise_id: "ssb_squat", vbt: null}, 0, 3, 2);
 if (noTarget.reason !== "no_target") throw new Error("no target");
 var legacy = vbtApplicability({exercise_id: "ssb_squat", vbt: null, velocity_target: 0.4}, 0, 3, 2);
@@ -2303,6 +2438,18 @@ var invalid = vbtFeedbackHtml({
   reasons: ["rep_mismatch"]
 });
 if (invalid.indexOf("not comparable") < 0 || invalid.indexOf("rep count") < 0) throw new Error("invalid feedback");
+var extrapolatedFeedback = vbtFeedbackHtml({
+  target_mps: 0.42, actual_velocity_mps: 0.44, delta_mps: 0.02,
+  delta_pct: 4.76, within_calibration_band: true, comparable: true,
+  extrapolated: true, comparison_basis: "line_extrapolated", reasons: ["load_extrapolated"]
+});
+if (extrapolatedFeedback.indexOf("load extrapolated") < 0) throw new Error("extrapolated label");
+var medianFeedback = vbtFeedbackHtml({
+  target_mps: 0.42, actual_velocity_mps: 0.42, delta_mps: 0.0,
+  delta_pct: 0.0, within_calibration_band: true, comparable: true,
+  extrapolated: false, comparison_basis: "median_fallback", reasons: ["median_fallback"]
+});
+if (medianFeedback.indexOf("median fallback") < 0) throw new Error("median label");
 
 var note = vbtPrescriptionNote({status: "available", targets: 2, withheld: ["trap_bar_deadlift"]});
 if (note.indexOf("2 target") < 0 || note.indexOf("trap_bar_deadlift") < 0) throw new Error("available note");

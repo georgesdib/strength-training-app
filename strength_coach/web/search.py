@@ -15,6 +15,7 @@ import html
 import re
 import threading
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -62,14 +63,6 @@ _WORD = re.compile(r"[a-z0-9]+")
 _NON_ID = re.compile(r"[^A-Za-z0-9_-]")
 
 _NAV = re.compile(r'<nav id="nav"[^>]*>(?P<body>.*?)</nav>', re.S)
-_NAV_GROUP = re.compile(
-    r'<details class="nav-group"[^>]*>\s*<summary>(?P<group>.*?)</summary>'
-    r"(?P<body>.*?)</details>",
-    re.S,
-)
-_NAV_BUTTON = re.compile(
-    r'<button data-view="(?P<view>[^"]+)"[^>]*>(?P<label>.*?)</button>', re.S
-)
 _SECTION = re.compile(r'<section id="view-(?P<view>[a-z0-9-]+)"[^>]*>')
 _PANEL = re.compile(r'<div class="(?P<classes>panel(?:\s[^"]*)?)"(?P<attrs>[^>]*)>')
 _PANEL_ID = re.compile(r'id="(?P<id>[^"]+)"')
@@ -125,22 +118,63 @@ def _clean(fragment: str) -> str:
     return _SPACE.sub(" ", html.unescape(_TAG.sub(" ", fragment))).strip()
 
 
+class _NavParser(HTMLParser):
+    """Collect nav buttons with the label of their nearest enclosing summary.
+
+    Why not a regex: the Administration group nests Athlete and Settings as submenus, and a
+    non-greedy `<details>.*?</details>` match stops at the first closing tag, silently losing
+    every button after it. This walker keeps a stack, so nesting is just a deeper label.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._details: list[str] = []
+        self._summary: list[str] | None = None
+        self._button: dict[str, Any] | None = None
+        self.entries: dict[str, tuple[str, str]] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "details":
+            self._details.append("")
+        elif tag == "summary":
+            self._summary = []
+        elif tag == "button" and attributes.get("data-view"):
+            self._button = {"view": str(attributes["data-view"]), "text": []}
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "details":
+            if self._details:
+                self._details.pop()
+        elif tag == "summary":
+            if self._summary is not None and self._details:
+                self._details[-1] = " ".join("".join(self._summary).split())
+            self._summary = None
+        elif tag == "button" and self._button is not None:
+            label = " ".join("".join(self._button["text"]).split())
+            group = next((item for item in reversed(self._details) if item), "Home")
+            self.entries[str(self._button["view"])] = (label, group)
+            self._button = None
+
+    def handle_data(self, data: str) -> None:
+        if self._summary is not None:
+            self._summary.append(data)
+        if self._button is not None:
+            self._button["text"].append(data)
+
+
 def _nav_entries(text: str) -> dict[str, tuple[str, str]]:
-    """Map a view id to its nav label and group."""
+    """Map a view id to its nav label and nearest enclosing group."""
     block = _NAV.search(text)
     if block is None:
         return {}
-    body = block.group("body")
-    entries: dict[str, tuple[str, str]] = {}
-    first_group = _NAV_GROUP.search(body)
-    head = body[: first_group.start()] if first_group else body
-    for match in _NAV_BUTTON.finditer(head):
-        entries[match.group("view")] = (_clean(match.group("label")), "Home")
-    for group_match in _NAV_GROUP.finditer(body):
-        group = _clean(group_match.group("group"))
-        for match in _NAV_BUTTON.finditer(group_match.group("body")):
-            entries[match.group("view")] = (_clean(match.group("label")), group)
-    return entries
+    parser = _NavParser()
+    parser.feed(block.group("body"))
+    parser.close()
+    return {
+        view: (_clean(label), _clean(group))
+        for view, (label, group) in parser.entries.items()
+    }
 
 
 def _view_entries(text: str) -> list[Entry]:
@@ -226,11 +260,14 @@ def _section_entries(
         if not target:
             following = _ANY_ID.search(slice_[head.end():])
             target = following.group("id") if following else fallback
+        # Do not repeat a page name that is also the panel's own heading (Settings → Resolver
+        # holds a panel also called Resolver).
+        subtitle = label if label == panel_title else label + " · " + panel_title
         entries.append(
             Entry(
                 kind="panel",
                 title=title,
-                subtitle=label + " · " + panel_title,
+                subtitle=subtitle,
                 view=view,
                 target=target,
                 body=body,
@@ -283,8 +320,8 @@ ACTION_TARGETS = (
     {
         "title": "Withdraw or remove an e1RM override",
         "subtitle": "Athlete · e1RM overrides",
-        "view": "state",
-        "target": "state-forms",
+        "view": "state-metrics",
+        "target": "state-forms-metrics",
         "body": (
             "remove, delete, revoke, cancel or undo an e1RM override; the ledger is append-only, "
             "so withdrawing records a dated tombstone and keeps the row"
@@ -292,31 +329,54 @@ ACTION_TARGETS = (
     },
     {
         "title": "Add or edit a constraint",
-        "subtitle": "Athlete",
-        "view": "state",
-        "target": "state-forms",
+        "subtitle": "Athlete · Constraints",
+        "view": "state-limits",
+        "target": "state-forms-limits",
         "body": "constraints, goals and injuries kept as athlete state rather than prompt text",
     },
     {
         "title": "Rate an exercise's suitability",
-        "subtitle": "Athlete",
-        "view": "state",
-        "target": "state-forms",
+        "subtitle": "Athlete · Constraints",
+        "view": "state-limits",
+        "target": "state-forms-limits",
         "body": "suitability ratings the resolver uses to prefer or avoid an exercise",
     },
     {
         "title": "Declare a break",
-        "subtitle": "Athlete",
-        "view": "state",
-        "target": "state-forms",
+        "subtitle": "Athlete · Events",
+        "view": "state-events",
+        "target": "state-forms-events",
         "body": "declare a holiday, deload or test-week break as an append-only date range",
     },
     {
+        "title": "Edit the athlete profile",
+        "subtitle": "Athlete · Profile",
+        "view": "state-profile",
+        "target": "state-forms-profile",
+        "body": (
+            "change competition date, sessions per week, session minutes, block start, "
+            "volume budget, main-lift policy or exposure trim; appends a new profile version"
+        ),
+    },
+    {
+        "title": "Set the block start date",
+        "subtitle": "Athlete · Events",
+        "view": "state-events",
+        "target": "state-forms-events",
+        "body": (
+            "declare the block anchor that resets the erector ramp and the DUP week count; "
+            "record a break here too"
+        ),
+    },
+    {
         "title": "Log a symptom or pain reading",
-        "subtitle": "Athlete",
-        "view": "state",
-        "target": "state-forms",
-        "body": "pre-session symptom reading per region, with optional session attribution",
+        "subtitle": "Athlete · Symptoms",
+        "view": "state-symptoms",
+        "target": "state-forms-symptoms",
+        "body": (
+            "pre-session symptom reading per region, with optional character, side and "
+            "session attribution"
+        ),
     },
     {
         "title": "Edit a past session or its sets",
@@ -342,9 +402,165 @@ ACTION_TARGETS = (
     {
         "title": "Rate resolver generation suggestions",
         "subtitle": "Settings · Resolver",
-        "view": "settings",
+        "view": "settings-resolver",
         "target": "settings-resolver-preview",
         "body": "rate suggestions can-do, will-not-do or feels-bad before starting a workout",
+    },
+    {
+        "title": "Volume headroom",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-details",
+        "body": (
+            "optional per-pattern training-volume headroom from the configured budget; "
+            "context only, not a strength-preservation claim"
+        ),
+    },
+    {
+        "title": "Add constraint",
+        "subtitle": "Athlete · Constraints & suitability",
+        "view": "state-limits",
+        "target": "state-forms-limits",
+        "body": (
+            "record a constraint; a replacement or retirement appends a new row and never edits "
+            "the old one"
+        ),
+    },
+    {
+        "title": "Rate suitability",
+        "subtitle": "Athlete · Constraints & suitability",
+        "view": "state-limits",
+        "target": "state-forms-limits",
+        "body": (
+            "record can-do, will-do and feels-bad so the resolver can prefer or avoid an exercise"
+        ),
+    },
+    {
+        "title": "All e1RM overrides",
+        "subtitle": "Athlete · e1RM & tests",
+        "view": "state-metrics",
+        "target": "state-forms-metrics",
+        "body": "append-only override ledger with status, effective dates and dated withdrawals",
+    },
+    {
+        "title": "Strength test",
+        "subtitle": "Athlete · e1RM & tests",
+        "view": "state-metrics",
+        "target": "state-forms-metrics",
+        "body": "record a measured e1RM; exposure is automatic and it is not volume",
+    },
+    {
+        "title": "Configured relative strength",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-ratios",
+        "body": "current ratio for each configured pair with its dates and observation count",
+    },
+    {
+        "title": "Manage configured pairs",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-ratios",
+        "body": (
+            "edit or hide configured relative-strength pairs as local overrides; the canonical "
+            "YAML is never edited"
+        ),
+    },
+    {
+        "title": "Dose by session",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "performance-dose",
+        "body": "working sets, hard sets and tonnage for each session in the selected range",
+    },
+    {
+        "title": "Hard sets vs subsequent e1RM",
+        "subtitle": "Performance",
+        "view": "performance",
+        "target": "monitoring-analysis-result",
+        "body": (
+            "descriptive lagged association between session dose and the next session best; "
+            "not causal"
+        ),
+    },
+    {
+        "title": "External dose",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended-summary",
+        "body": "per-exercise sets, reps, tonnage and effort counts from the completed session",
+    },
+    {
+        "title": "Historical comparison",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended-summary",
+        "body": "median of prior comparable sessions for working sets, hard sets and tonnage",
+    },
+    {
+        "title": "Record an e1RM",
+        "subtitle": "Workout",
+        "view": "workout",
+        "target": "workout-ended",
+        "body": "optional post-workout strength test; it registers a high-intensity exposure",
+    },
+    {
+        "title": "Form context",
+        "subtitle": "Review",
+        "view": "review",
+        "target": "review-result",
+        "body": (
+            "this session's form rating beside each lift's prior average and latest rating"
+        ),
+    },
+    {
+        "title": "Prior hard sets → next eligible e1RM",
+        "subtitle": "Progress",
+        "view": "progress",
+        "target": "progress-load-association",
+        "body": "read-only lagged association for one lift; no model or prediction",
+    },
+    {
+        "title": "Prior session load → next eligible e1RM",
+        "subtitle": "Progress",
+        "view": "progress",
+        "target": "progress-load-association",
+        "body": "read-only lagged association for one lift; no model or prediction",
+    },
+    {
+        "title": "Latest",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "latest value, change and entry count per measurement metric",
+    },
+    {
+        "title": "Recorded trends",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "one method-separated chart per metric with a selectable window",
+    },
+    {
+        "title": "Recent entries",
+        "subtitle": "Measures",
+        "view": "measures",
+        "target": "measure-result",
+        "body": "newest recorded measurement entries, filterable by metric",
+    },
+    {
+        "title": "Time in zone",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-summary",
+        "body": "optional elapsed time in zone for the selected workouts; training-volume context",
+    },
+    {
+        "title": "What the assessment says",
+        "subtitle": "Longevity",
+        "view": "longevity",
+        "target": "longevity-summary",
+        "body": "the deterministic longevity classification and its coverage limits",
     },
 )
 
@@ -371,7 +587,8 @@ def _setting_entries() -> list[Entry]:
                 kind="setting",
                 title=setting.label,
                 subtitle="Settings · " + setting.group,
-                view="settings",
+                # Every profile field lives in the Settings → Profile & cache sub-page.
+                view="settings-profile",
                 target="profile-" + _NON_ID.sub("-", setting.key),
                 body=setting.description,
             )
@@ -390,6 +607,54 @@ def build_index(root: Path | None = None) -> tuple[Entry, ...]:
     entries.extend(_panel_entries(text))
     entries.extend(_doc_entries(base))
     return tuple(entries)
+
+
+def panels_index(root: Path | None = None) -> dict[str, Any]:
+    """Every indexed panel, grouped by sidebar area and view, in sidebar order.
+
+    The Panels page and the search palette read one index: a panel added to the page is listed
+    here without a second hand-kept directory, and the Panels page itself is not listed.
+    """
+    base = (root or _ROOT).resolve()
+    text = (base / "strength_coach/web/static/index.html").read_text(encoding="utf-8")
+    nav = _nav_entries(text)
+    by_view: dict[str, list[dict[str, str]]] = {}
+    seen: set[tuple[str, str, str]] = set()
+    for surface in _surfaces(base):
+        entry = surface.entry
+        if entry.kind != "panel" or not entry.view or not entry.target:
+            continue
+        if entry.view == "settings-panels":
+            continue
+        key = (entry.view, entry.target, entry.title)
+        if key in seen:
+            continue
+        seen.add(key)
+        by_view.setdefault(entry.view, []).append(
+            {"title": entry.title, "target": entry.target, "body": entry.body}
+        )
+
+    groups: list[dict[str, Any]] = []
+    index_by_group: dict[str, dict[str, Any]] = {}
+    for view, (label, group_label) in nav.items():
+        panels = by_view.pop(view, [])
+        if not panels:
+            continue
+        group = index_by_group.get(group_label)
+        if group is None:
+            group = {"label": group_label, "views": []}
+            index_by_group[group_label] = group
+            groups.append(group)
+        group["views"].append({"view": view, "label": label, "panels": panels})
+    # A panel whose view has no nav button still appears rather than silently disappearing.
+    leftovers = [
+        {"view": view, "label": view.replace("-", " ").title(), "panels": panels}
+        for view, panels in by_view.items()
+    ]
+    if leftovers:
+        groups.append({"label": "Other", "views": leftovers})
+    count = sum(len(view["panels"]) for group in groups for view in group["views"])
+    return {"groups": groups, "panel_count": count}
 
 
 def _prepare(entries: tuple[Entry, ...] | list[Entry]) -> tuple[_Surface, ...]:

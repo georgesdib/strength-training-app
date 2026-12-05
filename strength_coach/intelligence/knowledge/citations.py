@@ -24,6 +24,8 @@ QUOTE = re.compile(chr(96) + r"([^" + chr(96) + r"]{3,160})" + chr(96))
 
 @dataclass(frozen=True)
 class Citation:
+    """A validated citation linking explanation text to an indexed source passage."""
+
     path: str
     line_start: int
     line_end: int

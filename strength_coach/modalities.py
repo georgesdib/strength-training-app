@@ -23,6 +23,8 @@ CLASSES = ("hard_safety", "guarded_safety", "prescription_policy", "display", "e
 
 @dataclass(frozen=True)
 class Modality:
+    """A supported training modality and the configuration that enables it."""
+
     id: str
     label: str
     classification: str
@@ -67,8 +69,8 @@ def _by_id(module_id: str) -> Modality:
     raise ValueError(f"unknown modality {module_id!r}")
 
 
-def _athlete_budget(conn) -> bool:
-    profile = queries.athlete_profile(conn) or {}
+def _athlete_budget(conn, on_date: str) -> bool:
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     return bool(profile.get("volume_budget_enabled"))
 
 
@@ -78,7 +80,7 @@ def _module_state(conn, module: Modality, on_date: str) -> dict[str, Any]:
         enabled = False
         source = "per_request"
     elif module.enabled_key == "athlete_profile.volume_budget_enabled":
-        enabled = _athlete_budget(conn)
+        enabled = _athlete_budget(conn, on_date)
         source = "athlete_profile"
     elif module.enabled_key:
         enabled = settings["resolved"].get(module.enabled_key)
@@ -125,7 +127,7 @@ def _module_enabled(conn, module: Modality, on_date: str) -> bool:
     if module.enabled_source == "per_request":
         return False
     if module.enabled_key == "athlete_profile.volume_budget_enabled":
-        return _athlete_budget(conn)
+        return _athlete_budget(conn, on_date)
     if not module.enabled_key:
         return True
     return bool(settings_profile.state(conn, on_date)["resolved"].get(module.enabled_key))

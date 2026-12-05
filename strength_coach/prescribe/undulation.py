@@ -21,6 +21,8 @@ class UndulationError(ValueError):
 
 @dataclass(frozen=True)
 class Undulation:
+    """Rep-scheme undulation settings and the selected scheme for a session."""
+
     enabled: bool
     cycle_weeks: int
     weeks: Mapping[int, Mapping[str, str]]

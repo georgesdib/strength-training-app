@@ -9,7 +9,9 @@ document.addEventListener("click", (event) => {
   else if (action === "review-snooze") snoozeReview(element.dataset.taskKey);
   else if (action === "open-review") openReview(element.dataset.session);
   else if (action === "comp-e1rm") recordCompensationE1rm(element.dataset.exerciseId);
-  else if (action === "suggested-deload") applySuggestedDeload();
+  else if (action === "scheduled-deload-decision") {
+    applyScheduledDeloadDecision(element.dataset.decision);
+  }
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "readiness-preset") applyReadinessPreset(element.dataset.preset);
   else if (action === "edit-readiness-presets") openReadinessPresetEditor();
@@ -29,26 +31,54 @@ const VIEW_LOADERS = {
   exercises: () => loadExerciseCatalog(),
   cardio: () => loadRecordedActivity(cardioWeeks()),
   measures: () => loadMeasurements(),
-  prescribe: () => {
-    loadFatigue(); loadContinuity(); loadVolume(); loadVolumeBudget(); loadExposure();
-    loadResidual(); loadShadowReview(); restoreProgramme(); syncPrescribeTopSet();
-    restoreCachedPrescription();
+  prescribe: () => loadContinuity(),
+  "prescribe-volume": () => { loadVolume(); loadVolumeBudget(); },
+  "prescribe-fatigue": () => {
+    loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();
   },
+  "prescribe-validation": () => {},
   workout: () => {
     loadReadiness($("#readiness-date").value);
     loadDropWindow();
     loadThrottlePatterns();
     updateWorkflowStep();
     restoreCachedPrescription();
+    syncPrescribeTopSet();
+    syncSessionTargetBlocker();
   },
-  docs: (options) => loadDocs(options.doc, options.anchor),
+  docs: (options) => loadDocs(options.doc, options.anchor, options.category),
+  programme: () => restoreProgramme(),
   logs: () => loadLogs(),
   state: () => {
     loadState();
+  },
+  "state-symptoms": () => {
+    loadState();
     loadSymptomHistory(false);
+  },
+  "state-limits": () => {
+    loadState();
+  },
+  "state-profile": () => {
+    loadState();
+  },
+  "state-metrics": () => {
+    loadState();
     loadTestCadence();
   },
+  "state-events": () => {
+    loadState();
+  },
+  "state-vbt": () => {
+    loadVbtPanel();
+  },
   settings: () => loadSettings(),
+  "settings-ios": () => loadSettings(),
+  "settings-training": () => loadSettings(),
+  "settings-resolver": () => loadSettings(),
+  "settings-reports": () => loadSettings(),
+  "settings-profile": () => loadSettings(),
+  "settings-panels": () => loadPanelsIndex(),
   explain: () => { loadExplainStatus(); loadExplainSettings(); },
   history: () => loadHistory(),
   progress: () => loadProgressOverview(),
@@ -57,9 +87,73 @@ const VIEW_LOADERS = {
   longevity: () => loadLongevity(),
 };
 
+async function loadPanelsIndex() {
+  const box = $("#panels-index");
+  if (!box) return;
+  box.innerHTML = "<p class='empty'>Loading panels…</p>";
+  try {
+    const data = await api("/api/panels");
+    const groups = data.groups || [];
+    if (!groups.length) {
+      box.innerHTML = "<p class='empty'>No panels indexed.</p>";
+      return;
+    }
+    const byView = {};
+    const known = {};
+    groups.forEach(function (group) {
+      (group.views || []).forEach(function (view) {
+        byView[view.view] = view;
+        (view.panels || []).forEach(function (panel) {
+          known[view.view + "|" + panel.title.toLowerCase()] = true;
+        });
+      });
+    });
+    // The server index sees the static page; headings client script renders are collected
+    // from the live page the same way the search palette finds them.
+    if (typeof window.collectPanelSurfaces === "function") {
+      window.collectPanelSurfaces().forEach(function (surface) {
+        const view = byView[surface.view];
+        if (!view) return;
+        const key = surface.view + "|" + surface.title.toLowerCase();
+        if (known[key]) return;
+        known[key] = true;
+        view.panels.push({ title: surface.title, target: surface.target, body: "" });
+      });
+    }
+    const count = groups.reduce(function (total, group) {
+      return total + (group.views || []).reduce(function (sum, view) {
+        return sum + (view.panels || []).length;
+      }, 0);
+    }, 0);
+    box.innerHTML = "<p class='muted'>" + count + " panels.</p><ul class='list'>" +
+      groups.map(function (group) {
+        return "<li><strong>" + esc(group.label) + "</strong><ul class='list'>" +
+          (group.views || []).map(function (view) {
+            return "<li><strong>" + esc(view.label) + "</strong><ul class='list'>" +
+              (view.panels || []).map(function (panel) {
+                const body = panel.body
+                  ? " <span class='muted'>— " + esc(panel.body) + "</span>" : "";
+                const href = panel.target
+                  ? "#" + view.view + "?panel=" + encodeURIComponent(panel.target)
+                  : "#" + view.view;
+                return "<li><a href='" + esc(href) + "'>" + esc(panel.title) + "</a>" + body + "</li>";
+              }).join("") + "</ul></li>";
+          }).join("") + "</ul></li>";
+      }).join("") + "</ul>";
+  } catch (error) {
+    box.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+  }
+}
+
 function setView(name, options = {}) {
+  // Docs categories are sibling nav buttons but stay inside view-docs; the
+  // active category comes from the route, then loadDocs syncs it again after
+  // the manifest response names the document's category.
+  const docsCategory = name === "docs" ? options.category : null;
   document.querySelectorAll("#nav button").forEach((b) => {
-    const active = b.dataset.view === name;
+    const active = b.dataset.docsCategory
+      ? docsCategory != null && b.dataset.docsCategory === docsCategory
+      : b.dataset.view === name;
     b.classList.toggle("active", active);
     if (active) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
@@ -67,13 +161,35 @@ function setView(name, options = {}) {
   document.querySelectorAll(".view").forEach((v) => {
     v.classList.toggle("active", v.id === "view-" + name);
   });
-  const activeGroup = [...document.querySelectorAll("#nav button")]
-    .find((button) => button.dataset.view === name)?.closest(".nav-group");
+  const activeButton = [...document.querySelectorAll("#nav button")]
+    .find((button) => {
+      if (button.dataset.docsCategory) {
+        return docsCategory != null && button.dataset.docsCategory === docsCategory;
+      }
+      return button.dataset.view === name;
+    }) || (name === "docs" ? document.querySelector("#docs-nav-group button") : null);
+  const activeGroup = activeButton?.closest(".nav-group");
   document.querySelectorAll("#nav .nav-group").forEach((group) => {
     group.open = group === activeGroup;
     const summary = group.querySelector(":scope > summary");
     if (!summary) return;
     if (group === activeGroup) summary.setAttribute("aria-current", "location");
+    else summary.removeAttribute("aria-current");
+  });
+  document.querySelectorAll(".subnav [data-view-link]").forEach((link) => {
+    const active = link.dataset.viewLink === name;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  // A nested submenu opens to show the active page, and keeps a visible marker when its
+  // parent group is collapsed.
+  document.querySelectorAll("#nav .nav-subgroup").forEach((subgroup) => {
+    const active = activeButton ? subgroup.contains(activeButton) : false;
+    if (active) subgroup.open = true;
+    const summary = subgroup.querySelector(":scope > summary");
+    if (!summary) return;
+    if (active) summary.setAttribute("aria-current", "location");
     else summary.removeAttribute("aria-current");
   });
   const loader = VIEW_LOADERS[name];
@@ -85,7 +201,7 @@ function setView(name, options = {}) {
 
 window.openSymptomForSession = function (sessionId, date) {
   window.__pendingSymptomAttribution = { sessionId: sessionId, date: date };
-  setView("state");
+  setView("state-symptoms");
 };
 
 document.querySelectorAll("#nav button").forEach((button) => {
@@ -100,7 +216,8 @@ document.querySelectorAll("[data-view-link]").forEach((link) => {
 // Docs links are hash routes; handle them directly so a stale hash or a listener-order
 // problem cannot leave the docs view on its default page.
 document.addEventListener("click", (event) => {
-  const anchor = event.target?.closest?.('a[href^="#docs?doc="]');
+  const anchor = event.target?.closest?.(
+    'a[href^="#docs?doc="], a[href^="#docs?category="]');
   if (!anchor) return;
   event.preventDefault();
   const href = anchor.getAttribute("href") || "";
@@ -108,6 +225,7 @@ document.addEventListener("click", (event) => {
   setView("docs", {
     doc: params.get("doc"),
     anchor: params.get("anchor"),
+    category: params.get("category"),
     fromHash: true,
   });
   history.replaceState(null, "", href);
@@ -185,7 +303,12 @@ function routeFromHash() {
   const raw = location.hash.replace("#", "") || "dashboard";
   const [name, query] = raw.split("?");
   const params = new URLSearchParams(query || "");
-  return {name, doc: params.get("doc"), anchor: params.get("anchor")};
+  return {
+    name,
+    doc: params.get("doc"),
+    anchor: params.get("anchor"),
+    category: params.get("category"),
+  };
 }
 
 function applyHashRoute() {
@@ -197,6 +320,36 @@ function applyHashRoute() {
 window.addEventListener("hashchange", applyHashRoute);
 
 /* --- dashboard ---------------------------------------------------------- */
+function renderLocalDeloads(rows) {
+  // The programme banner says what a regional deload is doing; the dashboard card only says
+  // which region. Nothing here decides policy — the rows come from Python.
+  const target = document.getElementById("programme-deload-banner");
+  if (!target) return;
+  if (!rows || !rows.length) {
+    target.innerHTML = "";
+    return;
+  }
+  const attributed = rows.some((row) =>
+    row.scope_source === "attributed" || row.scope_source === "mixed");
+  const detail = rows.map((row) => {
+    const exposures = (row.exposures || [])
+      .map((entry) => entry.exposure_on + " level " + entry.level).join(", ");
+    const scoped = row.scope_source === "attributed"
+      ? " — scoped to " + (row.attribution || [])
+          .map((entry) => entry.label + " (" + entry.confidence + ")").join(", ")
+      : "";
+    return esc(row.label) + " (" + esc(exposures) + ")" + esc(scoped);
+  }).join("; ");
+  const copy = attributed
+    ? "Only the exercises you attributed are reduced; the rest of the region's work is " +
+      "unchanged. A level 0 reading, or a level 1 recorded as settled within 48 h, clears it; " +
+      "a stale reading keeps it and is flagged."
+    : "Only the exercises mapped to that region are reduced. A level 0 reading, or a level 1 " +
+      "recorded as settled within 48 h, clears it; a stale reading keeps it and is flagged.";
+  target.innerHTML = "<div class='warnbox'><strong>Local deload active: " + detail +
+    "</strong><p class='muted'>" + esc(copy) + "</p></div>";
+}
+
 async function loadOverview() {
   try {
     const data = await api("/api/overview");
@@ -231,9 +384,19 @@ async function loadOverview() {
           + (data.cardio.reference_max ?? "unknown")
           + " · " + (data.cardio.sessions ?? "unknown") + " session(s)" : "no entry"],
     ];
+    const locals = data.local_deloads || [];
+    if (locals.length) {
+      const attributed = locals.some((row) =>
+        row.scope_source === "attributed" || row.scope_source === "mixed");
+      cards.push(["Local deload", locals.map((row) => row.label).join(" · "),
+        attributed
+          ? "symptom-driven; scoped to your attributed lift(s) — a level 0 reading clears it"
+          : "symptom-driven; mapped exercises reduced — a level 0 reading clears it"]);
+    }
     $("#cards").innerHTML = cards.map(([label, value, sub]) => `
       <div class="card"><div class="label">${esc(label)}</div>
       <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join("");
+    renderLocalDeloads(locals);
     renderProgrammeHeader(data.programme_header);
     renderFormFollowup(formEval);
     renderRecent(data.sessions);
@@ -307,7 +470,7 @@ async function refreshToday() {
 function renderTodayPriorities(data) {
   const target = $("#today-priorities");
   if (!target) return;
-  renderNudge(target);
+  renderNudges(target);
   const followup = data.form_evaluation || {};
   const due = followup.due_on ? `Review due ${followup.due_on}` : followup.message || "No follow-up status available";
   target.innerHTML = `<div class="today-priority-row">
@@ -484,7 +647,11 @@ async function loadReviews() {
   try {
     const data = await api("/api/reviews");
     const tasks = data.tasks || [];
-    const actionable = tasks.filter((t) => ["due", "attention", "insufficient", "snoozed", "planned", "waiting"].includes(t.status));
+    // Most urgent first: a flaring region must not sit below a planned research follow-up.
+    const order = { attention: 0, due: 1, waiting: 2, insufficient: 3, snoozed: 4, planned: 5 };
+    const actionable = tasks
+      .filter((t) => ["due", "attention", "insufficient", "snoozed", "planned", "waiting"].includes(t.status))
+      .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
     if (!actionable.length) {
       $("#reviews").innerHTML = "<p class='muted'>No reviews due.</p>";
       return;
@@ -492,6 +659,13 @@ async function loadReviews() {
     const cards = actionable.map((task) => {
       const details = (task.steps || []).map((s) => `<li>${esc(s)}</li>`).join("");
       const dont = (task.dont || []).map((s) => `<li>${esc(s)}</li>`).join("");
+      // A region task names the lifts the region loads, capped so a broad mapping stays readable.
+      const linked = (task.details && task.details.linked_exercises) || [];
+      const linkedNote = linked.length
+        ? `<p class="muted">${linked.length} configured lifts load this region: ` +
+          linked.slice(0, 12).map(esc).join(", ") +
+          (linked.length > 12 ? " …" : "") + "</p>"
+        : "";
       const doc = task.doc
         ? `<a href="#docs?doc=${encodeURIComponent(task.doc)}">${esc(task.doc)}</a>`
         : "";
@@ -519,6 +693,7 @@ async function loadReviews() {
         <div class="panel-head"><h3>${esc(task.label)}</h3>
           <span class="badge ${task.status === "ok" ? "" : "warn"}">${esc(task.status)}</span></div>
         <p><strong>${esc(task.summary)}</strong></p>
+        ${linkedNote}
         ${measurementHtml(task)}
         <p class="muted">${esc(task.why)}</p>
         <ul class="list">${details}</ul>
@@ -564,11 +739,10 @@ async function snoozeReview(taskKey) {
 function renderRecent(sessions) {
   if (!sessions.length) { $("#recent").innerHTML = "<p class='empty'>No sessions.</p>"; return; }
   $("#recent").innerHTML = `<table><thead><tr><th>Date</th><th>Day</th><th>Sets</th>
-    <th>Main lifts</th><th>Marks</th><th></th></tr></thead><tbody>` +
+    <th>Main lifts</th><th></th></tr></thead><tbody>` +
     sessions.map((s) => `<tr><td>${esc(s.occurred_on)}</td><td>${esc(sessionLabel(s.session_type))}</td>
       <td>${s.working_set_count}/${s.set_count}</td>
       <td>${esc((s.main_lifts || []).join(", "))}</td>
-      <td>${s.marks ? '<span class="badge">' + s.marks + "</span>" : '<span class="badge warn">none</span>'}</td>
       <td><button class="ghost" data-action="open-review" data-session="${esc(s.session_id)}">Review</button></td></tr>`).join("")
     + "</tbody></table>";
 }
@@ -615,9 +789,14 @@ async function loadOutcomes() {
       <td>${lift.change_kg > 0 ? "+" : ""}${fmt(lift.change_kg, 1)} kg
         ${lift.change_pct == null ? "" : "(" + lift.change_pct + "%)"}</td>
       <td>${fmt(lift.best_e1rm, 1)} kg</td></tr>`).join("");
-    const volume = (strength.volume || []).map((row) => `
-      <tr><td>${esc(row.pattern)}</td><td>${row.average_per_week}</td>
-      <td>${row.total_sets}</td><td>${row.weeks_present}</td></tr>`).join("");
+    const volume = (strength.volume || []).map((row) => {
+      const patterns = Object.entries(row.patterns || {})
+        .map(([pattern, sets]) => `${esc(pattern)} ${sets}`).join(" · ");
+      return `<tr><td><strong>${esc(row.group)}</strong>
+        <div class="muted">${patterns || "—"}</div></td>
+        <td>${row.average_per_week}</td><td>${row.total_sets}</td>
+        <td>${row.weeks_present}</td></tr>`;
+    }).join("");
     const attendance = strength.attendance || {};
     const longevity = data.longevity || {};
     const cardio = longevity.cardio || {};
@@ -653,8 +832,10 @@ async function loadOutcomes() {
         Injury-free weeks: ${attendance.injury_free_weeks ?? "unknown"}.
         ${esc(attendance.note || "")}</p>
       <h3>Volume</h3>
-      <table><thead><tr><th>Pattern</th><th>avg sets/week</th><th>total sets</th><th>weeks present</th></tr></thead>
+      <table><thead><tr><th>Volume group</th><th>avg sets/week</th><th>total sets</th><th>weeks present</th></tr></thead>
       <tbody>${volume || "<tr><td colspan='4' class='muted'>no working-set volume</td></tr>"}</tbody></table>
+      <p class="muted">Grouped by the volume ledger's landmark key; the muted line lists the exact
+        patterns. Averages divide by the weeks with training, not the whole window.</p>
       <p class="muted">${esc(data.note)}</p>`;
     await loadReadinessFeedback(weeks, day);
     await loadProspective(weeks, day);
@@ -1148,12 +1329,60 @@ $("#prescribe-selection-confirm").addEventListener("change", () => {
   if (prescribeBusy) prescribeQueued = true;
 });
 
+async function syncSessionTargetBlocker() {
+  const blocker = $("#workflow-session-target-blocker");
+  const button = $("#prescribe-form button[type='submit']");
+  if (!blocker || !button) return;
+  try {
+    const data = await api("/api/overview");
+    const value = data?.profile?.max_session_minutes;
+    const missing = value == null || Number(value) <= 0;
+    blocker.hidden = !missing;
+    button.disabled = missing;
+  } catch (error) {
+    // The server remains authoritative; do not hide Build on a transient read.
+  }
+}
+
+let applySelectionNoteDefault = null;
+
+function syncPrescribeSelectionControl(profile) {
+  const apply = $("#prescribe-apply-selection");
+  const confirm = $("#prescribe-selection-confirm");
+  const confirmWrap = $("#prescribe-selection-confirm-wrap");
+  const note = $("#prescribe-apply-selection-note");
+  if (!apply || !note) return;
+  if (applySelectionNoteDefault === null) {
+    applySelectionNoteDefault = note.innerHTML;
+  }
+  // The resolver assigns every slot itself; the engine rejects the fixed-template
+  // selection flags. Disable the control rather than letting the request fail.
+  const resolverOn = Boolean((profile.resolved || {})["resolver.enabled"]);
+  apply.disabled = resolverOn;
+  if (resolverOn) {
+    apply.checked = false;
+    if (confirm) {
+      confirm.checked = false;
+      confirm.disabled = true;
+    }
+    if (confirmWrap) confirmWrap.hidden = true;
+    note.textContent =
+      "Resolver owns exercise selection; Apply selection is unavailable while resolver mode is enabled.";
+    note.className = "muted";
+  } else {
+    if (confirm) confirm.disabled = false;
+    note.innerHTML = applySelectionNoteDefault;
+    note.className = "muted";
+  }
+}
+
 async function syncPrescribeTopSet() {
   const select = $("#prescribe-top-set");
   const note = $("#prescribe-top-set-note");
   if (!select || !note) return;
   try {
     const profile = await api("/api/settings/profile");
+    syncPrescribeSelectionControl(profile);
     const mode = (profile.resolved || {})["resolver.top_set.mode"] || "off";
     const labels = { off: "straight sets", preferred: "preferred", required: "required" };
     select.disabled = false;
@@ -1170,6 +1399,7 @@ async function syncPrescribeTopSet() {
 }
 
 let lastPrescribePayload = null;
+let pendingScheduledDeloadDecision = null;
 
 async function requestPrescription(payload, message = "Building…") {
   const box = $("#prescribe-result");
@@ -1209,6 +1439,7 @@ $("#prescribe-form").addEventListener("submit", async (event) => {
   const selectionConfirmed = applySelection && $("#prescribe-selection-confirm").checked;
   const scoreReady = window.__workflowReadinessData?.score?.status === "ready";
   const topSetValue = $("#prescribe-top-set").value;
+  pendingScheduledDeloadDecision = null;
   lastPrescribePayload = {
     date, session_type: sessionType,
     top_set_intent: topSetValue || null,
@@ -1263,15 +1494,44 @@ async function recordCompensationE1rm(exerciseId) {
   }
 }
 
-async function applySuggestedDeload() {
-  if (!lastPrescribePayload) return;
-  const payload = { ...lastPrescribePayload, deload_confirmed: true };
-  $("#prescribe-result").innerHTML = "<p class='empty'>Applying deload…</p>";
+async function applyScheduledDeloadDecision(decision) {
+  const event = window.__lastPrescription?.scheduled_deload;
+  if (!lastPrescribePayload || !event?.event_id ||
+      !["accept", "defer", "dismiss"].includes(decision)) return;
+  if (pendingScheduledDeloadDecision &&
+      (pendingScheduledDeloadDecision.eventId !== event.event_id ||
+       pendingScheduledDeloadDecision.decision !== decision)) {
+    $("#prescribe-result").innerHTML =
+      "<div class='panel warnbox'>Retry the previous deload choice before choosing another option.</div>";
+    return;
+  }
+  if (!pendingScheduledDeloadDecision) {
+    pendingScheduledDeloadDecision = {
+      eventId: event.event_id,
+      decision,
+      operationId: typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID().toLowerCase()
+        : `deload-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    };
+  }
+  const choice = pendingScheduledDeloadDecision;
+  const payload = {
+    ...lastPrescribePayload,
+    scheduled_deload_decision: {
+      event_id: choice.eventId,
+      decision: choice.decision,
+      expected_decision_id: event.decision_id ?? null,
+      operation_id: choice.operationId,
+    },
+  };
+  $("#prescribe-result").innerHTML = "<p class='empty'>Saving deload decision…</p>";
   try {
-    const data = await requestPrescription(payload, "Applying deload…");
+    const data = await requestPrescription(payload, "Saving decision…");
+    pendingScheduledDeloadDecision = null;
     renderPrescription(data);
   } catch (error) {
-    $("#prescribe-result").innerHTML = `<div class="panel warnbox">${esc(error.message)}</div>`;
+    $("#prescribe-result").innerHTML =
+      `<div class="panel warnbox">${esc(error.message)}. Retry the same choice to safely resume.</div>`;
   }
 }
 
@@ -1391,8 +1651,28 @@ function renderPrescription(p, options = {}) {
     ? cachedPrescriptionNotice(p, options.savedAt) : "";
   const sessionTime = p.notes?.session_time || {};
   const timeLine = sessionTime.estimated_minutes == null ? "" :
-    `<p class="muted"><strong>Estimated session time:</strong> ~${fmt(sessionTime.estimated_minutes)} min
-      <span class="muted">(planning estimate; excludes transitions and idle time)</span></p>`;
+    '<p class="muted"><strong>Estimated session time:</strong> ~' +
+    fmt(sessionTime.estimated_minutes) + ' min <span class="muted">(target ' +
+    fmt(sessionTime.planned_minutes) + ' min; planning estimate; excludes transitions and ' +
+    'idle time)</span></p>';
+  const timeFit = p.notes?.time_fit || {};
+  let timeFitBox = "";
+  if (timeFit.status === "applied" || timeFit.status === "partial") {
+    const parts = [];
+    if (timeFit.trimmed_accessory_sets) {
+      parts.push(timeFit.trimmed_accessory_sets + " accessory set(s)");
+    }
+    if (timeFit.trimmed_essential_sets) {
+      parts.push(timeFit.trimmed_essential_sets + " main-lift set(s)");
+    }
+    if ((timeFit.removed_exercises || []).length) {
+      parts.push("removed " + timeFit.removed_exercises.map(esc).join(", "));
+    }
+    timeFitBox = '<p class="' + (timeFit.status === "partial" ? "warnbox" : "muted") +
+      '"><strong>Time fit (MOD-TIME-001)</strong> — ' + esc(timeFit.reason) +
+      (parts.length ? '; ' + esc(parts.join("; ")) : "") +
+      '. Load and RIR unchanged.</p>';
+  }
   const stress = p.notes?.recent_stress || {};
   const liftReady = p.notes?.per_lift_readiness || {};
   const rows = p.items.map((item) => {
@@ -1424,6 +1704,16 @@ function renderPrescription(p, options = {}) {
   const warnings = p.warnings.length
     ? '<div class="warnbox"><strong>Warnings</strong><ul class="list">' +
       p.warnings.map((w) => "<li>" + esc(w) + "</li>").join("") + "</ul></div>" : "";
+  // A stored constraint that refuses an item is why the plan cannot start; say so where the
+  // athlete reads the plan, not only when the start button fails.
+  const constraintIssues = (p.issues || []).filter((issue) => issue.startsWith("CONSTRAINT_VETO:"));
+  const constraintBox = constraintIssues.length
+    ? '<div class="warnbox"><strong>A recorded constraint blocks this plan.</strong><ul class="list">' +
+      constraintIssues.map((issue) => {
+        const [, exercise, ...reason] = issue.split(":");
+        return "<li><code>" + esc(exercise) + "</code> — " + esc(reason.join(":")) + "</li>";
+      }).join("") + "</ul>Resolve or retire the constraint in Athlete state before starting.</div>"
+    : "";
   const pendingRatings = p.notes?.resolver?.pending_ratings || [];
   const pendingBox = pendingRatings.length
     ? '<div class="warnbox"><strong>Suitability ratings needed.</strong> Rate ' +
@@ -1486,10 +1776,19 @@ function renderPrescription(p, options = {}) {
     ${minimum.retained_patterns?.length ? `Retained patterns: ${esc(minimum.retained_patterns.join(", "))}.` : ""}
     Load and RIR unchanged. Heuristic, not a validated minimum dose.</p>` : "";
   const suggestion = p.notes?.deload_suggestion;
+  const scheduledEvent = p.scheduled_deload;
+  const decisionControls = suggestion?.trigger === "scheduled" && scheduledEvent?.event_id
+    ? `<div class="grid-fields">
+      <button type="button" data-action="scheduled-deload-decision" data-decision="accept">Accept scheduled deload</button>
+      <button type="button" data-action="scheduled-deload-decision" data-decision="defer">Defer one prescription</button>
+      <button type="button" data-action="scheduled-deload-decision" data-decision="dismiss">Dismiss for this block</button>
+    </div>
+    <p class="muted">Defer skips the deload on the prescription you issue now and asks again at the next eligible prescription. Dismiss closes this scheduled block.</p>`
+    : "";
+  const decisionLabel = scheduledEvent?.decision_label
+    ? ` <span class="muted">(${esc(scheduledEvent.decision_label)})</span>` : "";
   const suggestionBox = suggestion ? `<div class="warnbox"><strong>Deload suggested</strong>
-    — ${esc(suggestion.reason)}.<br>
-    <button type="button" data-action="suggested-deload">Deload this workout</button>
-    <span class="muted">Or train as planned; the suggestion will return next workout this week.</span></div>` : "";
+    — ${esc(suggestion.reason)}.${decisionLabel}<br>${decisionControls}</div>` : "";
   const cards = p.items.map((item) => {
     const st = stress[item.exercise_id];
     const lr = liftReady[item.exercise_id];
@@ -1531,7 +1830,7 @@ function renderPrescription(p, options = {}) {
     ${cachedBox}
     <div class="panel-head"><h2>${esc(p.for_date)} · ${esc(p.session_label || sessionLabel(p.session_type || "unknown"))}</h2>
       <span class="badge ${p.executable ? "" : "bad"}">${p.executable ? "executable" : "needs input"}</span></div>
-    ${timeLine}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
+    ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
     <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>readiness</th><th>e1RM n</th><th>refs</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="mobile-cards prescription-cards">${cards}</div>
@@ -1589,7 +1888,7 @@ async function loadReview(session) {
       ? `<div class="table-scroll review-table-wrap"><table class="review-table">
          <thead><tr><th>Item</th><th>engine</th></tr></thead>
          <tbody>${rows}</tbody></table></div>`
-      : "<p class='muted'>No stored critique for this session: it was completed after the rubric was retired.</p>";
+      : "<p class='muted'>No stored critique for this session.</p>";
     $("#review-result").innerHTML = `<div class="panel">
       <div class="panel-head"><h2>${esc(data.session)} · ${esc(sessionLabel(data.session_type))}</h2>
         <span class="badge">historical · read only</span></div>
@@ -1597,73 +1896,172 @@ async function loadReview(session) {
       ${reviewWorkoutSummary(data.workout)}
       ${formContext}
       ${table}
-      <p class="muted">The rubric calibration loop is dormant (DEC-EVAL-09). Stored engine scores
-        are shown; nothing is re-scored or recorded here, and post-workout evaluation lives in the
-        workout report.</p>
+      <p class="muted">Stored engine scores are shown; nothing is re-scored or recorded here,
+        and post-workout evaluation lives in the workout report.</p>
     </div>`;
   } catch (error) {
     $("#review-result").innerHTML = `<div class="panel warnbox">${esc(error.message)}</div>`;
   }
 }
-/* --- exercise selection -------------------------------------------------- */
-async function loadSelection() {
-  const date = $("#prescribe-date").value;
-  const sessionType = $("#prescribe-session-type").value;
-  if (!date) { $("#selection-result").innerHTML = "<p class='empty'>Choose a date first.</p>"; return; }
-  const different = $("#selection-include-different").checked ? "1" : "0";
-  $("#selection-result").innerHTML = "<p class='empty'>Scoring variants…</p>";
-  try {
-    const data = await api(`/api/selection?date=${encodeURIComponent(date)}&session_type=${encodeURIComponent(sessionType)}&include_different=${different}`);
-    const rows = (data.slots || []).map((slot) => {
-      const candidates = slot.candidates.map((c) =>
-        `<li>${esc(c.exercise_id)} — ${c.score}
-          <span class="badge">${esc(c.comparison_class)}</span>
-          <span class="muted">${esc(c.reasons.join("; "))} · ${esc(c.comparison_reason)}</span>
-          ${c.tax ? `<div class="muted">tax: axial ${c.tax.axial} · systemic ${c.tax.systemic} · skill ${c.tax.skill} · ROM ${c.tax.rom}</div>` : ""}
-          ${c.history_context ? `<div class="muted">own-history: ${esc(c.history_context.status)}
-            (ratio ${fmt(c.history_context.ratio, 2)}, n=${c.history_context.n}); context only</div>` : ""}</li>`).join("");
-      const policy = slot.comparison_class === "A" ? "auto-eligible"
-        : slot.requires_confirmation ? "confirmation required" : "current";
-      const trigger = slot.trigger && slot.trigger !== "none"
-        ? `<div class="warnbox">trigger: ${esc(slot.trigger)}${slot.safety_blocked ? " · safety-blocked" : ""}${slot.tax_reason ? " · " + esc(slot.tax_reason) : ""}</div>` : "";
-      return `<tr><td><strong>${esc(slot.slot_id)}</strong></td>
-        <td>${esc(slot.current)} → <strong>${esc(slot.suggested)}</strong>
-        <div class="muted">${esc(slot.reason)} [${esc(slot.source)}] · ${esc(policy)}</div>${trigger}</td>
-        <td><ul class="plain">${candidates}</ul></td></tr>`;
-    }).join("");
-    $("#selection-result").innerHTML = rows
-      ? `<table><thead><tr><th>Slot</th><th>current → suggested</th><th>candidates</th></tr></thead>
-         <tbody>${rows}</tbody></table>`
-      : "<p class='empty'>No multi-variant slots on this day. Add more candidates in <code>config/variants.v1.yaml</code> and the taxonomy — see docs/EXERCISE-VARIANTS.md.</p>";
-    loadFatigueSuggestion(date, sessionType);
-  } catch (error) {
-    $("#selection-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+/* --- written session review --------------------------------------------- */
+let reviewChat = null;
+
+function syncReviewConsent() {
+  const consent = document.querySelector("#review-consent");
+  const button = document.querySelector("#review-run");
+  if (button) button.disabled = !(consent && consent.checked);
+}
+document.querySelector("#review-consent")?.addEventListener("change", syncReviewConsent);
+document.querySelector("#review-session")?.addEventListener("change", () => {
+  // A review is per session; a stale one next to a new selection would be misleading.
+  const target = document.querySelector("#review-ai-result");
+  if (target) target.innerHTML = "";
+  const status = document.querySelector("#review-status");
+  if (status) status.textContent = "";
+  reviewChat = null;
+});
+narrateModelLabel().then((label) => {
+  const target = document.querySelector("#review-model");
+  if (target) target.textContent = label;
+});
+document.querySelector("#review-run")?.addEventListener("click", async () => {
+  const session = document.querySelector("#review-session")?.value;
+  const consent = document.querySelector("#review-consent");
+  const status = document.querySelector("#review-status");
+  const target = document.querySelector("#review-ai-result");
+  const button = document.querySelector("#review-run");
+  if (!session) {
+    status.textContent = "No session selected. Reload the page if the list is empty.";
+    return;
   }
+  if (!consent?.checked) {
+    status.textContent = "Confirm the health-data disclosure before writing a review.";
+    return;
+  }
+  status.textContent = "Writing the review…";
+  target.innerHTML = "";
+  button.disabled = true;
+  try {
+    const data = await api("/api/intelligence/review", {
+      method: "POST",
+      body: JSON.stringify({ session_id: session, health_consent: true }),
+    });
+    const review = data.review || {};
+    const list = (items) => (items && items.length)
+      ? "<ul>" + items.map((item) => "<li>" + esc(item) + "</li>").join("") + "</ul>"
+      : "";
+    target.innerHTML = '<div class="panel">' +
+      '<div class="panel-head"><h2>' + esc(review.headline || "Review") +
+      '</h2><span class="muted">' + esc(data.model || "model") +
+      (data.tokens == null ? "" : " · " + esc(data.tokens) + " tokens") +
+      "</span></div>" +
+      (review.assessment ? "<p>" + esc(review.assessment) + "</p>" : "") +
+      (review.findings && review.findings.length
+        ? "<h3>Findings</h3>" + list(review.findings) : "") +
+      (review.strengths && review.strengths.length
+        ? "<h3>Strengths</h3>" + list(review.strengths) : "") +
+      (review.concerns && review.concerns.length
+        ? "<h3>Concerns</h3>" + list(review.concerns) : "") +
+      (review.questions && review.questions.length
+        ? "<h3>Questions</h3>" + list(review.questions) : "") +
+      (data.warnings && data.warnings.length
+        ? '<p class="warnbox">' + data.warnings.map(esc).join(" ") + "</p>" : "") +
+      (data.run_id ? '<p class="muted">Run ' + esc(data.run_id) + "</p>" : "") +
+      '<details><summary class="muted">raw facts (JSON)</summary><pre>' +
+      esc(data.raw || "") + "</pre></details>" +
+      (data.run_id
+        ? '<div class="review-chat"><h3>Ask about this review</h3>' +
+          '<div id="review-chat-log" class="chat-log"></div>' +
+          '<form id="review-chat-form" class="form-row">' +
+          '<label class="grow">Question <input id="review-chat-input" autocomplete="off" ' +
+          'placeholder="Why was the second set flagged?"></label>' +
+          '<button class="primary" type="submit" id="review-chat-send">Send</button>' +
+          '<span class="muted" id="review-chat-msg"></span></form></div>'
+        : "") +
+      "</div>";
+    if (data.run_id) {
+      reviewChat = { session, runId: data.run_id, turns: [] };
+      wireReviewChat();
+    } else {
+      reviewChat = null;
+    }
+    status.textContent = "Advisory only; nothing was scored or applied.";
+  } catch (error) {
+    status.textContent = "No review was written: " + error.message;
+  } finally {
+    syncReviewConsent();
+  }
+});
+function renderReviewChat() {
+  const log = document.querySelector("#review-chat-log");
+  if (!log || !reviewChat) return;
+  log.innerHTML = reviewChat.turns.map((turn) => {
+    if (turn.role === "user") {
+      return '<div class="chat-bubble user">' + esc(turn.content) + "</div>";
+    }
+    const warnings = (turn.warnings || []).map((w) => "<li>" + esc(w) + "</li>").join("");
+    const suggestions = (turn.suggestions || []).map((s) => "<li>" + esc(s) + "</li>").join("");
+    return '<div class="chat-bubble assistant">' +
+      esc(turn.content).replaceAll("\n", "<br>") +
+      (suggestions
+        ? '<div class="suggestion-box"><strong>Suggestion — not applied.</strong><ul>' +
+          suggestions + "</ul></div>" : "") +
+      estimateBlock(turn.estimates || []) +
+      (warnings
+        ? '<div class="warnbox"><strong>Unverified numbers</strong><ul>' +
+          warnings + "</ul></div>" : "") +
+      "</div>";
+  }).join("");
+  log.scrollTop = log.scrollHeight;
 }
 
-async function loadFatigueSuggestion(date, sessionType) {
-  const target = $("#selection-fatigue");
-  if (!target) return;
-  try {
-    const data = await api(`/api/substitution?date=${encodeURIComponent(date)}&session_type=${encodeURIComponent(sessionType)}`);
-    const suggestion = (data.suggestions || [])[0];
-    if (!suggestion) {
-      target.innerHTML = `<p class="muted">No fatigue-informed substitution (${esc(data.signal)}): ${esc((data.abstentions || []).join("; ") || "no reason recorded")}.</p>`;
+function wireReviewChat() {
+  const form = document.querySelector("#review-chat-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.querySelector("#review-chat-input");
+    const msg = document.querySelector("#review-chat-msg");
+    const button = document.querySelector("#review-chat-send");
+    const text = (input?.value || "").trim();
+    if (!text || !reviewChat) return;
+    if (reviewChat.turns.length >= 20) {
+      msg.textContent = "Conversation limit reached; generate the review again to reset.";
       return;
     }
-    target.innerHTML = `<div class="panel-head"><h3>Fatigue-informed suggestion</h3>
-        <span class="muted">suggest-only; no prescription change</span></div>
-      <p>${esc(suggestion.reason)}</p>
-      <p class="muted">${esc(suggestion.current)} → <strong>${esc(suggestion.candidate)}</strong>
-        · <code>${esc(suggestion.dimension)}</code>: ${esc(suggestion.current_level)} →
-        ${esc(suggestion.candidate_level)} · class ${esc(suggestion.comparison_class)}${suggestion.requires_confirmation ? " (needs confirmation)" : ""}.
-        Applying stays the existing explicit action; the load is rebuilt from the candidate's own history.</p>`;
-  } catch (error) {
-    target.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
+    reviewChat.turns.push({ role: "user", content: text });
+    input.value = "";
+    msg.textContent = "Thinking…";
+    button.disabled = true;
+    renderReviewChat();
+    try {
+      const data = await api("/api/intelligence/review/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: reviewChat.session,
+          review_run_id: reviewChat.runId,
+          messages: reviewChat.turns.map(({ role, content }) => ({ role, content })),
+          health_consent: true,
+        }),
+      });
+      reviewChat.turns.push({
+        role: "assistant",
+        content: data.answer,
+        warnings: data.warnings || [],
+        suggestions: data.suggestions || [],
+        estimates: data.estimates || [],
+      });
+      msg.textContent = "";
+    } catch (error) {
+      msg.textContent = "No answer: " + error.message;
+    } finally {
+      button.disabled = false;
+      renderReviewChat();
+    }
+  });
 }
 
-$("#selection-run").addEventListener("click", loadSelection);
+syncReviewConsent();
 
 $("#validation-run").addEventListener("click", async () => {
   $("#validation-result").innerHTML = "<p class='empty'>Running walk-forward check…</p>";
@@ -2197,7 +2595,6 @@ $("#override-form").addEventListener("submit", async (event) => {
       method: "POST",
       body: JSON.stringify({
         date: $("#readiness-date").value,
-        scope: $("#override-scope").value,
         value: Number($("#override-value").value),
         reason: $("#override-reason").value,
       }),
@@ -2240,6 +2637,7 @@ $("#readiness-form").addEventListener("submit", async (event) => {
 function renderReadiness(data) {
   if (!data || data.known === false || Object.keys(data).length === 0) {
     setWorkflowReadiness(null);
+    renderReadinessScore(null, null);
     $("#readiness-result").innerHTML = "<p class='empty'>No readiness for this date.</p>";
     return;
   }
@@ -2249,7 +2647,7 @@ function renderReadiness(data) {
     <td><span class="badge">${esc(data.sources?.[field] || "import")}</span></td></tr>`).join("");
   $("#readiness-result").innerHTML = `<div class="warnbox"><strong>Merged readiness</strong>
     <table><thead><tr><th>Field</th><th>value</th><th>source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  renderReadinessScore(data.score);
+  renderReadinessScore(data.score, data.override);
 }
 
 /* --- import ------------------------------------------------------------- */
@@ -2297,24 +2695,33 @@ $("#import-form").addEventListener("submit", async (event) => {
   }
 });
 
-function renderReadinessScore(score) {
-  if (!score) { $("#readiness-score").innerHTML = ""; return; }
+function renderReadinessScore(score, override) {
+  const badge = $("#readiness-score-badge");
+  const valueBox = $("#readiness-score-value");
+  const body = $("#readiness-score-body");
+  if (!valueBox || !body) return;
+  if (!score) {
+    if (badge) { badge.textContent = ""; badge.className = "badge"; }
+    valueBox.innerHTML = "";
+    body.innerHTML = "";
+    return;
+  }
+  if (badge) {
+    badge.textContent = score.status;
+    badge.className = "badge " + (score.status === "ready" ? "" : "warn");
+  }
+  valueBox.innerHTML = `<p class="readiness-value"><strong>${score.score == null ? "—" : fmt(score.score, 2)}</strong>
+    <span class="muted">${esc(score.basis || "")}</span></p>`;
   const components = (score.components || []).map((c) => `
     <tr><td>${esc(c.field)}</td><td>${fmt(c.value)}</td><td>${fmt(c.normalised, 2)}</td></tr>`).join("");
-  const categories = Object.entries(score.category_scores || {}).map(([name, value]) => `
-    <tr><td>${esc(name)}</td><td>${fmt(value, 2)}</td></tr>`).join("");
-  const overrides = Object.entries(score.overrides || {}).map(([scope, row]) => `
-    <tr><td>${esc(scope)}</td><td>${fmt(row.value, 2)}</td><td>${esc(row.reason)}</td></tr>`).join("");
-  $("#readiness-score").innerHTML = `<div class="panel">
-    <div class="panel-head"><h2>Computed readiness</h2>
-      <span class="badge ${score.status === "ready" ? "" : "warn"}">${esc(score.status)}</span></div>
-    <p><strong>${score.score == null ? "—" : fmt(score.score, 2)}</strong> <span class="muted">${esc(score.basis || "")}</span></p>
+  const overrideLine = override
+    ? `<p class="warnbox">Overridden to <strong>${fmt(override.value, 2)}</strong> · ${esc(override.reason || "")}
+       ${override.created_at ? " · " + esc(String(override.created_at).slice(0, 10)) : ""}</p>`
+    : "";
+  body.innerHTML = `${overrideLine}
     <p class="muted">Bounded readiness heuristic; the no-readiness counterfactual is not validated.</p>
     ${(score.context_flags || []).length ? `<p class="muted">Context: ${(score.context_flags || []).map((f) => esc(f.replaceAll("_", " "))).join(", ")}${score.device_suppressed ? " · HRV/RHR suppressed" : ""}</p>` : ""}
-    ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}
-    ${categories ? `<h3>Categories</h3><table><thead><tr><th>Category</th><th>score</th></tr></thead><tbody>${categories}</tbody></table>` : ""}
-    ${overrides ? `<h3>Overrides</h3><table><thead><tr><th>Scope</th><th>value</th><th>reason</th></tr></thead><tbody>${overrides}</tbody></table>` : ""}
-  </div>`;
+    ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}`;
 }
 
 /* --- state -------------------------------------------------------------- */
@@ -2336,6 +2743,19 @@ async function loadExposureStatus() {
   }
 }
 
+function vbtE1rmCell(value, note) {
+  if (value == null) return "—";
+  const text = fmt(value, 1) + " kg";
+  if (!note) return text;
+  const label = note === "below_heaviest_load" ? "below load range" : "extrapolated";
+  return text + " <span class='muted'>(" + label + ")</span>";
+}
+
+function e1rmPairCell(raw, effective) {
+  if (raw == null) return "—";
+  return effective == null ? raw + " kg" : raw + " → " + effective + " kg";
+}
+
 function renderE1rmPreview(data, kind) {
   const box = $("#state-e1rm-preview");
   if (!box) return;
@@ -2354,15 +2774,21 @@ function renderE1rmPreview(data, kind) {
   }
   const rows = (data.calibration || []).map(function (row) {
     const ci = row.ci_low == null ? "—" : row.ci_low + "–" + row.ci_high;
-    return "<tr><td>" + esc(row.exercise_id) + "</td><td>" + row.n + "</td><td>" +
+    return "<tr><td>" + esc(row.exercise_id) + "</td><td>" +
+      e1rmPairCell(row.formula_raw, row.formula_effective) + "</td><td>" +
+      e1rmPairCell(row.override_raw, row.override_effective) + "</td><td>" +
+      (row.active_source || "—") + (row.active_e1rm == null ? "" : " · " + row.active_e1rm + " kg") + "</td><td>" +
+      (row.latest_on || "—") + "</td><td>" + row.n + "</td><td>" +
       (row.median_ratio == null ? "—" : row.median_ratio) + "</td><td>" + ci +
       "</td><td>" + row.correction_factor + "</td><td>" +
-      esc(row.correction_reason || row.status || "") + "</td></tr>";
+      esc(row.correction_reason || row.status || "") + "</td><td>" +
+      vbtE1rmCell(row.vbt_per_rep_e1rm, row.vbt_per_rep_note) + "</td><td>" +
+      vbtE1rmCell(row.vbt_pooled_e1rm, row.vbt_pooled_note) + "</td></tr>";
   }).join("");
   box.innerHTML = "<p class='muted'>Calibration preview window " + data.window_days +
     " days; active window " + data.active_window_days +
-    ". Preview only — active calibration unchanged.</p>" +
-    (rows ? "<div class='table-scroll'><table><thead><tr><th>Lift</th><th>tests</th><th>median ratio</th><th>95% CI</th><th>factor</th><th>reason</th></tr></thead><tbody>" +
+    ". Preview only — active calibration unchanged. Formula and override use this preview window's factor; VBT columns are display only.</p>" +
+    (rows ? "<div class='table-scroll'><table class='e1rm-calibration-table'><thead><tr><th>Lift</th><th>formula (raw → effective)</th><th>override (raw → effective)</th><th>used</th><th>last set</th><th>tests</th><th>median ratio</th><th>95% CI</th><th>factor</th><th>reason</th><th>VBT per-rep e1RM</th><th>VBT pooled e1RM</th></tr></thead><tbody>" +
       rows + "</tbody></table></div>" : "<p class='empty'>No measured tests in this window.</p>") +
     "<p class='muted'>" + esc(data.note || "") + "</p>";
 }
@@ -2454,18 +2880,32 @@ async function loadTestCadence() {
   }
 }
 
+function stateResultBox() {
+  // A save or a load reports where the athlete is looking, not always in the overview.
+  return document.querySelector(".view.active .state-result")
+    || document.getElementById("state-result");
+}
+
 async function loadState() {
-  $("#state-result").innerHTML = "<p class='empty'>Loading…</p>";
+  const box = stateResultBox();
+  if (box) box.innerHTML = "<p class='empty'>Loading…</p>";
   try {
     const data = await api("/api/state");
+    const opts = data.options || {};
     const profile = data.profile;
     const profileRows = profile ? Object.entries(profile).map(([k, v]) => `
       <tr><td class="muted">${esc(k)}</td><td>${esc(v ?? "—")}</td></tr>`).join("")
       : "<tr><td class='empty'>not recorded</td></tr>";
     const constraints = data.constraints.length ? data.constraints.map((c) => `
-      <li><strong>${esc(c.kind)}</strong> · ${esc(c.region)} · ${esc(c.severity)}
-      ${Array.isArray(c.forbidden_exercises) && c.forbidden_exercises.length ? " · forbids " + esc(c.forbidden_exercises.join(", ")) : ""}</li>`).join("")
+      <li><strong>${esc(c.kind)}</strong> · ${esc(c.region)} · ${esc(c.severity)} · <span class="muted">#${c.constraint_id}</span>
+      ${c.supersedes_constraint_id ? `<span class="muted">replaces #${c.supersedes_constraint_id}</span>` : ""}
+      ${Array.isArray(c.forbidden_exercises) && c.forbidden_exercises.length ? " · forbids " + esc(c.forbidden_exercises.join(", ")) : ""}
+      <button class="ghost" type="button" data-retire-constraint="${c.constraint_id}">Retire</button></li>`).join("")
       : "<li class='empty'>none recorded</li>";
+    // Ended chains stay visible: replacing or retiring a rule is history, not a deletion.
+    const endedConstraints = (data.ended_constraints || []).map((c) => `
+      <li class="muted">#${c.constraint_id} ${esc(c.kind)} · ${esc(c.region)} · ${esc(c.severity)}
+      · ${c.retired ? "retired" : "replaced"}${c.evidence ? " · " + esc(c.evidence) : ""}</li>`).join("");
     const suitability = Object.entries(data.suitability).map(([exercise, rating]) => `
       <tr><td>${esc(exercise)}</td><td>${rating.can_do ? "yes" : "no"}</td>
       <td>${rating.will_do ? "yes" : "no"}</td><td>${rating.feels_bad ? "yes" : "no"}</td></tr>`).join("");
@@ -2479,13 +2919,22 @@ async function loadState() {
       : "<p class='empty'>no regions configured</p>";
     const attributed = data.attributed_symptoms || [];
     const attributionBlock = attributed.length
-      ? "<h3>Athlete-attributed symptoms</h3><p class='muted'>Suspected link recorded by the athlete; the signal and prescription do not read it.</p>" +
+      ? "<h3>Athlete-attributed symptoms</h3><p class='muted'>Suspected link recorded by the athlete. The injury signal does not read it; a regional deload may narrow its scope to the lift when the confidence is likely or strong.</p>" +
         "<div class='table-scroll'><table><thead><tr><th>Logged</th><th>Region</th><th>Lift</th><th>Confidence</th><th>Session</th></tr></thead><tbody>" +
         attributed.map((row) => "<tr><td>" + esc(row.logged_on) + "</td><td>" + esc(row.region) +
           "</td><td>" + esc(row.attributed_exercise_id || "session only") + "</td><td>" +
           esc(row.attribution_confidence) + "</td><td>" +
           esc(row.attributed_session_on || row.attributed_session_id) + "</td></tr>").join("") +
         "</tbody></table></div>"
+      : "";
+    // A region can be recorded without joining the signal; say so rather than letting the
+    // reading look as though it did nothing.
+    const logOnly = (opts.regions || []).filter(
+      (row) => !(data.injury_signal?.regions || {})[row.value]
+    );
+    const logOnlyNote = logOnly.length
+      ? "<p class='muted'>Regions outside the signal (recorded only): " +
+        esc(logOnly.map((row) => row.label).join(", ")) + ".</p>"
       : "";
     const calibration = data.e1rm_calibration || [];
     const e1rmPair = (raw, eff) => raw == null ? "—" :
@@ -2521,12 +2970,28 @@ async function loadState() {
       coverageTable + "</div>";
     renderStateForms(data);
     loadExposureStatus();
-    $("#state-result").innerHTML = coveragePanel + `
+    const localRows = data.local_deloads || [];
+    const localNote = localRows.length
+      ? "<div class='warnbox'><strong>Local deload active: " +
+        localRows.map((row) => esc(row.label)).join(", ") +
+        "</strong><p class='muted'>Mapped exercises are reduced one set at 90% load with +1 " +
+        "RIR; unrelated patterns are unchanged. A level 0 reading, or a level 1 recorded as " +
+        "settled within 48 h, clears it.</p></div>"
+      : "";
+    $("#state-summary").innerHTML = localNote + `
+        <p>${esc(data.injury_signal?.summary || "")}</p>
+        ${injuryRows}
+        ${attributionBlock}
+        ${logOnlyNote}
+        <p class="muted">${esc(data.injury_signal?.disclaimer || "")}</p>`;
+    $("#state-profile-summary").innerHTML = `
       <div class="panel"><div class="panel-head"><h2>Profile</h2></div>
-        <table><tbody>${profileRows}</tbody></table></div>
-      <div class="panel"><div class="panel-head"><h2>Constraints</h2></div><ul class="list">${constraints}</ul></div>
+        <table><tbody>${profileRows}</tbody></table></div>`;
+    $("#state-limits-summary").innerHTML = `
+      <div class="panel"><div class="panel-head"><h2>Constraints</h2></div><ul class="list">${constraints}${endedConstraints}</ul></div>
       <div class="panel"><div class="panel-head"><h2>Suitability</h2></div>
-        ${suitability ? `<table><thead><tr><th>Exercise</th><th>can-do</th><th>will-do</th><th>feels bad</th></tr></thead><tbody>${suitability}</tbody></table>` : "<p class='empty'>none recorded</p>"}</div>
+        ${suitability ? `<table><thead><tr><th>Exercise</th><th>can-do</th><th>will-do</th><th>feels bad</th></tr></thead><tbody>${suitability}</tbody></table>` : "<p class='empty'>none recorded</p>"}</div>`;
+    $("#state-metrics-summary").innerHTML = coveragePanel + `
       <div class="panel state-wide"><div class="panel-head"><h2>e1RM calibration</h2>
         <span class="muted">measured vs formula; report only</span></div>
         <details class="calibration-details">
@@ -2539,14 +3004,11 @@ async function loadState() {
           measured tests still override the formula. Formula-only rows show the current
           estimate and last set. e1RM is an estimate, not a measured maximum.</p>`
           : "<p class='empty'>no measured tests with a prior estimate yet.</p>"}
-        </details></div>
-      <div class="panel state-wide"><div class="panel-head"><h2>Injury signal</h2></div>
-        <p>${esc(data.injury_signal?.summary || "")}</p>
-        ${injuryRows}
-        ${attributionBlock}
-        <p class="muted">${esc(data.injury_signal?.disclaimer || "")}</p></div>`;
+        </details></div>`;
+    if (box) box.innerHTML = "";
+
   } catch (error) {
-    $("#state-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+    if (box) box.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 }
 
@@ -2656,6 +3118,25 @@ async function withdrawE1rmOverride(exerciseId, effectiveFrom) {
   }
 }
 
+function distributeStateForms(host) {
+  // Panels declare `data-state-section`; the container names the sub-page. A panel with no
+  // target never reaches the document, so a missing section shows up as a gap rather than
+  // silently landing on the wrong page.
+  //
+  // Replace, never append: loadState() runs on every Athlete sub-page switch, so appending
+  // added another copy of every form on each visit.
+  const bySection = new Map();
+  host.querySelectorAll("[data-state-section]").forEach((panel) => {
+    const section = panel.dataset.stateSection;
+    if (!bySection.has(section)) bySection.set(section, []);
+    bySection.get(section).push(panel);
+  });
+  bySection.forEach((panels, section) => {
+    const target = document.getElementById("state-forms-" + section);
+    if (target) target.replaceChildren(...panels);
+  });
+}
+
 function renderStateForms(data) {
   const p = data.profile || {};
   const opts = data.options || {};
@@ -2663,6 +3144,15 @@ function renderStateForms(data) {
     ? opts.regions
     : Object.keys(data.injury_signal?.regions || {}).map((key) => ({ value: key, label: key }));
   const regionOptions = choiceOptions(regionChoices, "");
+  const supersedeOptions = (data.constraints || []).map((c) =>
+    `<option value="${c.constraint_id}">#${c.constraint_id} ${esc(c.kind)} · ${esc(c.region)} · ${esc(c.severity)}</option>`).join("");
+  // Description is optional; the visible path stays region + level + timing.
+  const sideOptions = choiceOptions(
+    [{ value: "", label: "not recorded" }, ...(opts.symptom_sides || [])], ""
+  );
+  const characterChecklist = choiceChecklist(
+    "symptom_characters", opts.symptom_characters || []
+  );
   const exerciseChoices = (opts.exercises || []).slice();
   // A declared break freezes its weeks; the list is the record, the form appends to it.
   const todayDate = today();
@@ -2683,12 +3173,18 @@ function renderStateForms(data) {
           action + "</td></tr>";
       }).join("") + "</tbody></table></div>"
     : "<p class='empty'>no declared breaks; untrained weeks are already skipped</p>";
-  $("#state-forms").innerHTML = `
-    <div class="panel"><div class="panel-head"><h2>Edit profile</h2><span class="muted">appends a new version</span></div>
+  // Each panel declares the Athlete sub-page it belongs to, so the split stays explicit as
+  // panels are added rather than depending on their order in this template.
+  const formsHost = document.createElement("div");
+  formsHost.innerHTML = `
+    <div class="panel" data-state-section="profile"><div class="panel-head"><h2>Edit profile</h2><span class="muted">appends a new version</span></div>
       <form id="profile-form" class="grid-fields">
         ${profileField("competition_date", "Competition date", p.competition_date, "date")}
         ${profileField("sessions_per_week_target", "Sessions/week", p.sessions_per_week_target, "number")}
-        ${profileField("max_session_minutes", "Session minutes", p.max_session_minutes, "number")}
+        <label>Max session minutes
+          <input data-profile="max_session_minutes" type="number" min="1" required
+            value="${esc(p.max_session_minutes ?? "")}">
+        </label>
         ${profileField("block_start_date", "Block start", p.block_start_date, "date")}
         <label>Volume budget
           <select data-profile="volume_budget_enabled">
@@ -2711,6 +3207,10 @@ function renderStateForms(data) {
         </label>
         <button class="primary" type="submit">Save profile version</button>
       </form>
+      <p class="muted"><strong>Max session minutes is required.</strong> Every build is fitted to it:
+        non-essential accessory work is trimmed first, then main-lift sets down to a floor of 2.
+        Main lifts are never removed; if the floor is reached first, the prescription is marked partial.
+        <a class="doc-link" href="#docs?doc=docs/SESSION-TIME.md">Session-time rules</a></p>
       <p class="muted">Budget <strong>on</strong> with <strong>preserve</strong> trims and tops up
         accessories only. <strong>reduce</strong> also trims filled-group main lifts;
         <strong>drop</strong> also removes/relabels the main lift. The main-lift policy is ignored
@@ -2718,13 +3218,19 @@ function renderStateForms(data) {
         href="#docs?doc=docs/archive/VOLUME-MODULATION-PLAN.md&amp;anchor=44-what-steps-2-and-2b-actually-do-implemented">Volume budget rules</a></p>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Add constraint</h2></div>
+    <div class="panel" data-state-section="limits"><div class="panel-head"><h2>Add constraint</h2></div>
       <form id="constraint-form" class="grid-fields">
         <label>Kind<select data-constraint="kind">${choiceOptions(opts.constraint_kinds, "")}</select></label>
         <label>Region<select data-constraint="region">${regionOptions}</select></label>
         <label>Severity<select data-constraint="severity">${choiceOptions(opts.severities, "monitor")}</select></label>
         <label>Since<input data-constraint="since" type="month"></label>
         <label>Settled on<input data-constraint="settled_on" type="month"></label>
+        <label>Replaces <span class="muted">(optional)</span>
+          <select data-constraint="supersedes_constraint_id">
+            <option value="">nothing — a new constraint</option>
+            ${supersedeOptions}
+          </select>
+        </label>
         <label class="grow">Evidence <span class="muted">(optional source/context)</span><input data-constraint="evidence" placeholder="e.g. diagnosis, clinician note, imaging"></label>
         <details class="advanced choice-details">
           <summary>Forbidden patterns</summary>
@@ -2741,7 +3247,7 @@ function renderStateForms(data) {
       </form>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Rate suitability</h2></div>
+    <div class="panel" data-state-section="limits"><div class="panel-head"><h2>Rate suitability</h2></div>
       <form id="suitability-form" class="grid-fields">
         <label>Exercise${exercisePickerHtml('data-suit="exercise_id"', exerciseChoices)}</label>
         <label>Can do<select data-suit="can_do"><option>yes</option><option>no</option></select></label>
@@ -2752,7 +3258,7 @@ function renderStateForms(data) {
       </form>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>e1RM override</h2></div>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>e1RM override</h2></div>
       <form id="e1rm-form" class="grid-fields">
         <label>Exercise${exercisePickerHtml('data-e1rm="exercise_id"', exerciseChoices)}</label>
         <label>kg<input data-e1rm="e1rm_kg" type="number" step="0.5"></label>
@@ -2764,7 +3270,7 @@ function renderStateForms(data) {
       ${e1rmLedgerHtml(data.e1rm_override_ledger || [])}
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Strength test</h2><span class="muted">records a measured e1RM; exposure is automatic</span></div>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Strength test</h2><span class="muted">records a measured e1RM; exposure is automatic</span></div>
       <form id="test-form" class="grid-fields">
         <label>Exercise${exercisePickerHtml('data-test="exercise_id"', exerciseChoices)}</label>
         <label>kg<input data-test="kg" type="number" step="0.5"></label>
@@ -2777,7 +3283,7 @@ function renderStateForms(data) {
       <p class="muted">Recording a test also registers a high-intensity exposure. It is not volume.</p>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>High-intensity exposure</h2><span class="muted">max attempts, competition, unplanned work</span></div>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>High-intensity exposure</h2><span class="muted">max attempts, competition, unplanned work</span></div>
       <div id="exposure-status"><p class="muted">Loading…</p></div>
       <form id="exposure-form" class="grid-fields">
         <label>Date<input data-exposure="date" type="date"></label>
@@ -2802,8 +3308,8 @@ function renderStateForms(data) {
       </form>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Symptom</h2></div>
-      <p class="section-help"><span>One pre-session 0-3 reading per region. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
+    <div class="panel" data-state-section="symptoms"><div class="panel-head"><h2>Symptom</h2></div>
+      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
       <form id="symptom-form" class="grid-fields">
         <label>Date<input data-symptom="date" type="date"></label>
         <label>Timing<select data-symptom="timing">
@@ -2815,8 +3321,17 @@ function renderStateForms(data) {
         <label>Level<select data-symptom="level"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
         <label>Settled within 48 hours<select data-symptom="settled"><option value="unknown">unknown (not settled)</option><option value="yes">yes</option><option value="no">no</option></select></label>
         <label class="grow">Note<input data-symptom="note"></label>
+        <details class="advanced choice-details">
+          <summary>More details</summary>
+          <label>Side<select data-symptom="side">${sideOptions}</select></label>
+          <div class="field-block">
+            <p class="muted">What it felt like. These are descriptions you chose: no rule, no
+              injury signal and no deload reads them.</p>
+            ${characterChecklist}
+          </div>
+        </details>
         <fieldset class="attribution-fields"><legend>Attribution (optional)</legend>
-          <p class="muted">A suspected completed session and lift. Onset is required; confidence is a word, not a probability. This never changes the injury signal or a prescription.</p>
+          <p class="muted">A suspected completed session and lift. Onset is required; confidence is a word, not a probability. The injury signal never reads it; a regional deload can narrow its scope to this lift when confidence is likely or strong and the lift is in the region map.</p>
           <label>Onset<input data-symptom="attribution_date" type="date"></label>
           <label>Confidence<select data-symptom="confidence">
             <option value="">not attributed</option>
@@ -2831,7 +3346,7 @@ function renderStateForms(data) {
       </form>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Declared break</h2>
+    <div class="panel" data-state-section="events"><div class="panel-head"><h2>Declared break</h2>
       <span class="muted">holiday, deload or test week</span></div>
       <p class="section-help"><span>A break freezes its weeks: the DUP cycle and the erector ramp do not advance inside it, nothing is edited or deleted, and no load, RIR or set changes.</span> <a class="doc-link" href="#docs?doc=docs/CONTINUITY.md&anchor=declared-breaks-implemented-2026-10-26">Continuity</a></p>
       <div id="break-list">${breakRows}</div>
@@ -2848,13 +3363,15 @@ function renderStateForms(data) {
       <div id="break-msg" class="muted"></div>
     </div>
 
-    <div class="panel"><div class="panel-head"><h2>Block start</h2><span class="muted">resets the ramp</span></div>
+    <div class="panel" data-state-section="events"><div class="panel-head"><h2>Block start</h2><span class="muted">resets the ramp</span></div>
       <form id="block-form" class="form-row">
         <label>Date<input data-block="date" type="date"></label>
         <label><input data-block="force" type="checkbox"> reset if already set</label>
         <button class="primary" type="submit">Set block start</button>
       </form>
     </div>`;
+
+  distributeStateForms(formsHost);
 
   wireChoiceSearch("constraint-exercise-search", "forbidden_exercises");
 
@@ -2876,16 +3393,19 @@ function renderStateForms(data) {
     forbidden_exercises: '[data-choice-group="forbidden_exercises"] input',
     since: '[data-constraint="since"]',
     settled_on: '[data-constraint="settled_on"]',
+    supersedes_constraint_id: '[data-constraint="supersedes_constraint_id"]',
     evidence: '[data-constraint="evidence"]',
   };
-  const save = async (path, payload, target = "#state-result", message = "Saved.", mapping = {}) => {
+  const save = async (path, payload, target = null, message = "Saved.", mapping = {}) => {
     try {
       await api(path, { method: "POST", body: JSON.stringify(payload) });
       notify(message);
       loadState();
       loadOverview();
+      syncSessionTargetBlocker();
     } catch (error) {
-      applyFieldErrors(error, $(target), mapping);
+      // Errors surface on the sub-page being edited, not always on the overview.
+      applyFieldErrors(error, target ? $(target) : stateResultBox(), mapping);
     }
   };
   $("#profile-form").addEventListener("submit", (event) => {
@@ -2897,15 +3417,42 @@ function renderStateForms(data) {
       exposure_trim_enabled: exposureTrim,
       sessions_per_week_target: values.sessions_per_week_target || null,
       max_session_minutes: values.max_session_minutes || null,
-    }, "#state-result", "Profile saved — new version appended.", PROFILE_ERRORS);
+    }, null, "Profile saved — new version appended.", PROFILE_ERRORS);
   });
   $("#constraint-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const values = collect("constraint");
     values.forbidden_patterns = checkedChoices("forbidden_patterns");
     values.forbidden_exercises = checkedChoices("forbidden_exercises");
-    save("/api/state/constraint", values, "#state-result", "Constraint appended.", CONSTRAINT_ERRORS);
+    values.supersedes_constraint_id = values.supersedes_constraint_id
+      ? Number(values.supersedes_constraint_id) : null;
+    save("/api/state/constraint", values, null,
+      values.supersedes_constraint_id ? "Constraint appended; the earlier rule is retired." : "Constraint appended.",
+      CONSTRAINT_ERRORS);
   });
+  // Delegated: the list is re-rendered after every save, so per-button listeners would leak.
+  if (!document.body.dataset.retireConstraintWired) {
+    document.body.dataset.retireConstraintWired = "1";
+    document.addEventListener("click", async (event) => {
+      const button = event.target?.closest?.("[data-retire-constraint]");
+      if (!button) return;
+      event.preventDefault();
+      const constraintId = Number(button.dataset.retireConstraint);
+      if (!window.confirm(
+        `Retire constraint #${constraintId}? Its history stays visible and it stops applying.`
+      )) return;
+      try {
+        await api("/api/state/constraint/retire", {
+          method: "POST", body: JSON.stringify({ constraint_id: constraintId }),
+        });
+        notify(`Constraint #${constraintId} retired.`);
+        loadState();
+        loadOverview();
+      } catch (error) {
+        applyFieldErrors(error, stateResultBox(), {});
+      }
+    });
+  }
   $("#suitability-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const values = collect("suit");
@@ -2914,17 +3461,17 @@ function renderStateForms(data) {
       can_do: values.can_do === "yes",
       will_do: values.will_do === "yes",
       feels_bad: values.feels_bad === "yes",
-    }, "#state-result", "Suitability appended.", { exercise_id: '[data-suit="exercise_id"]' });
+    }, null, "Suitability appended.", { exercise_id: '[data-suit="exercise_id"]' });
   });
   $("#e1rm-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    save("/api/state/e1rm", collect("e1rm"), "#state-result", "e1RM override appended.", {
+    save("/api/state/e1rm", collect("e1rm"), null, "e1RM override appended.", {
       exercise_id: '[data-e1rm="exercise_id"]',
       e1rm_kg: '[data-e1rm="e1rm_kg"]',
       effective_from: '[data-e1rm="effective_from"]',
     });
   });
-  $("#state-forms").querySelectorAll("[data-e1rm-withdraw]").forEach((button) => {
+  document.querySelectorAll("[data-e1rm-withdraw]").forEach((button) => {
     button.addEventListener("click", () => {
       withdrawE1rmOverride(
         button.getAttribute("data-e1rm-withdraw"),
@@ -3009,7 +3556,10 @@ function renderStateForms(data) {
   }
   $("#symptom-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    save("/api/state/symptom", collect("symptom"), "#state-result", "Symptom appended.", {
+    save("/api/state/symptom", {
+      ...collect("symptom"),
+      characters: checkedChoices("symptom_characters"),
+    }, null, "Symptom appended.", {
       date: '[data-symptom="date"]',
       region: '[data-symptom="region"]',
       level: '[data-symptom="level"]',
@@ -3062,35 +3612,99 @@ async function loadLogs() {
   }
 }
 
-async function loadDocs(requested, anchor) {
+function docsGroups(docs) {
+  const groups = [];
+  const byKey = new Map();
+  docs.forEach((doc) => {
+    const key = doc.category || "other";
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, label: doc.category_label || key, items: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.items.push(doc);
+  });
+  return { groups, byKey };
+}
+
+function renderDocsNav(groups, activeKey) {
+  const host = $("#docs-nav-items");
+  if (!host || !groups.length) return;
+  // Boot loads the manifest for the sidebar before any docs page opens; keep the
+  // category the page already selected instead of clearing it.
+  const previous = host.querySelector("button.active")?.dataset.docsCategory || "";
+  const active = activeKey || previous;
+  host.innerHTML = groups.map((group) =>
+    `<button type="button" data-view="docs" data-docs-category="${esc(group.key)}">${esc(group.label)}</button>`
+  ).join("");
+  host.querySelectorAll("button").forEach((button) => {
+    const category = button.dataset.docsCategory;
+    const isActive = category === active;
+    button.classList.toggle("active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+    button.addEventListener("click", () => {
+      setView("docs", { category, fromHash: true });
+      history.replaceState(null, "", "#docs?category=" + encodeURIComponent(category));
+      setSidebar(false);
+    });
+  });
+  if (active) {
+    const subgroup = $("#docs-nav-group");
+    if (!subgroup) return;
+    subgroup.open = true;
+    const summary = subgroup.querySelector(":scope > summary");
+    if (summary) summary.setAttribute("aria-current", "location");
+  }
+}
+
+async function loadDocsNav() {
   try {
     const docs = await api("/api/docs");
-    $("#docs-list").dataset.loaded = "1";
-    const groups = [];
-    docs.forEach((doc) => {
-      const key = doc.category || "other";
-      let group = groups[groups.length - 1];
-      if (!group || group.key !== key) {
-        group = { key, label: doc.category_label || key, items: [] };
-        groups.push(group);
-      }
-      group.items.push(doc);
-    });
-    $("#docs-list").innerHTML = groups.map((group) =>
-      `<p class="muted docs-group-label"><strong>${esc(group.label)}</strong></p>` +
-      group.items.map((doc) => `<a href="#docs?doc=${encodeURIComponent(doc.name)}">
-        ${esc(doc.title)}</a>`).join("")
+    const { groups } = docsGroups(docs);
+    renderDocsNav(groups, null);
+  } catch (error) {
+    // The static Docs button remains usable; the page reports the error itself.
+  }
+}
+
+async function loadDocs(requested, anchor, requestedCategory) {
+  try {
+    const docs = await api("/api/docs");
+    const { groups, byKey } = docsGroups(docs);
+    if (!groups.length) return;
+    const requestedDoc = requested
+      ? docs.find((doc) => doc.name === requested) : null;
+    // A document deep link selects its own category; a category link opens that
+    // category page; a plain Docs visit opens the first category.
+    const group = (requestedDoc && byKey.get(requestedDoc.category)) ||
+      byKey.get(requestedCategory) || groups[0];
+    const target = requestedDoc ? requestedDoc.name
+      : (requested ? null : group.items[0]?.name);
+    renderDocsNav(groups, group.key);
+    $("#docs-subnav").innerHTML = groups.map((item) =>
+      `<a href="#docs?category=${encodeURIComponent(item.key)}"
+        data-docs-category="${esc(item.key)}"
+        class="${item.key === group.key ? "active" : ""}"
+        ${item.key === group.key ? 'aria-current="page"' : ""}>${esc(item.label)}</a>`
     ).join("");
-    if (!requested && $("#doc-body").dataset.loaded) return;
-    const target = requested || docs[0]?.name;
-    if (!target) return;
-    if (!docs.some((doc) => doc.name === target)) {
-      $("#doc-body").innerHTML = `<p class="warnbox">Unknown document: ${esc(target)}</p>`;
+    $("#docs-category-title").textContent = group.label;
+    $("#docs-list").innerHTML = group.items.map((doc) =>
+      `<a href="#docs?doc=${encodeURIComponent(doc.name)}"
+        class="${doc.name === target ? "active" : ""}"
+        ${doc.name === target ? 'aria-current="page"' : ""}>${esc(doc.title)}</a>`
+    ).join("");
+    if (requested && !requestedDoc) {
+      $("#doc-body").innerHTML =
+        `<p class="warnbox">Unknown document: ${esc(requested)}</p>`;
       return;
     }
-    await loadDoc(target, anchor);
+    if (target) await loadDoc(target, anchor);
   } catch (error) {
+    $("#docs-subnav").innerHTML = "";
     $("#docs-list").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+    $("#doc-body").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 }
 
@@ -3324,22 +3938,22 @@ async function loadRegime() {
     const rows = (data.findings || []).map((finding) => {
       const subs = (finding.substitutes || []).map((sub) =>
         `<div>${esc(sub.exercise_id)}: ${sub.baseline_sets} → ${sub.current_sets} sets
-         (+${sub.increase})</div>`).join("") || "<span class='muted'>no same-category substitute</span>";
+         (+${sub.increase})</div>`).join("") || "<span class='muted'>no same-pattern substitute</span>";
       return `<tr><td><strong>${esc(finding.main_lift)}</strong>
-        <div class="muted">${esc(finding.category || "—")} · ${esc(finding.kind)}</div></td>
+        <div class="muted">${esc(finding.pattern || "—")} · ${esc(finding.kind)}</div></td>
         <td>${finding.baseline_sets} → ${finding.current_sets}<div class="muted">sets</div></td>
         <td>${finding.drop_pct}%</td><td>${subs}</td></tr>`;
     }).join("");
     if (rows) {
       $("#regime-result").innerHTML = `<table><thead><tr><th>Main lift</th><th>Volume</th>
-        <th>drop</th><th>Same-category rise</th></tr></thead><tbody>${rows}</tbody></table>
+        <th>drop</th><th>Same-pattern rise</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="muted">${esc(data.note)}</p>`;
     } else {
       const coverage = data.coverage || {};
       $("#regime-result").innerHTML = `<p><strong>No regime change detected.</strong></p>
         <p class="muted">Checked ${coverage.main_lifts_checked ?? 0} main lift(s) with at least
         four baseline sets. No main lift fell to 25% or less of its prior volume while a
-        same-category substitute rose by two or more sets in this window.</p>
+        same-pattern substitute rose by two or more sets in this window.</p>
         <p class="muted">${esc(data.note)}</p>`;
     }
     $("#regime-msg").textContent = "Checked " + data.coverage.main_lifts_checked + " main lift(s).";
@@ -3789,9 +4403,47 @@ function measurementHistoryChart(data, metricKey, perMetric = false, windowLabel
   });
 }
 
-function measureChartMetrics(summary) {
-  // One chart per metric that has recorded values; an unmeasured metric keeps its empty row.
-  return (summary || []).filter((metric) => Number(metric.count || 0) > 0);
+function measureSideParts(metric) {
+  // "Grip strength (left)" -> base "Grip strength", side "left"; a label without a trailing
+  // parenthetical keeps the whole label as its base and has no side.
+  const label = String(metric.label == null ? metric.key : metric.label).trim();
+  const match = label.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  return match ? {base: match[1].trim(), side: match[2].trim()} : {base: label, side: ""};
+}
+
+function measureChartGroups(summary) {
+  // One chart per metric with recorded data, except a metric that declares compare_with: that
+  // pair shares one chart so the difference is visible. Pairing is display-only; the values
+  // stay two independent series and nothing is combined or derived (DEC-GRIP-02).
+  const all = summary || [];
+  const byKey = new Map(all.map((metric) => [metric.key, metric]));
+  const partners = new Set(all.map((metric) => metric.compare_with).filter(Boolean));
+  const groups = [];
+  all.forEach((metric) => {
+    const hasData = Number(metric.count || 0) > 0;
+    if (metric.compare_with) {
+      const partner = byKey.get(metric.compare_with);
+      if (!partner || (!hasData && !(Number(partner.count || 0) > 0))) return;
+      const ordered = [partner, metric];
+      const parts = ordered.map(measureSideParts);
+      const paired = parts[0].base === parts[1].base;
+      const sides = paired ? Object.fromEntries(ordered.map((item, index) => [item.key, parts[index].side])) : null;
+      groups.push({
+        key: metric.key,
+        pair: true,
+        metrics: ordered,
+        sides,
+        title: paired && parts.every((part) => part.side)
+          ? parts[0].base + " \u2014 " + parts.map((part) => part.side).join(" vs ")
+          : String(partner.label) + " vs " + String(metric.label),
+      });
+      return;
+    }
+    if (hasData && !partners.has(metric.key)) {
+      groups.push({key: metric.key, pair: false, metrics: [metric], sides: null, title: String(metric.label)});
+    }
+  });
+  return groups;
 }
 
 function renderMeasurements(data) {
@@ -3826,11 +4478,14 @@ function renderMeasurements(data) {
     .slice().reverse().map((e) => `
     <tr><td>${esc(e.measured_on)}</td><td>${esc(e.metric_key)}</td>
     <td>${e.value}</td><td>${esc(e.method || "")}</td></tr>`).join("");
-  const chartMetrics = measureChartMetrics(summary);
-  const chartPanel = chartMetrics.length
-    ? '<div id="measure-charts">' + chartMetrics.map((metric) =>
-        '<div class="health-trend-chart" data-measure-chart="' + esc(metric.key) + '">' +
-        '<h3>' + esc(metric.label) + '</h3><p class="empty">Loading…</p></div>'
+  // The table follows the filter; a paired chart keeps both hands so a filtered view still
+  // shows the comparison it is asking about.
+  const chartGroups = measureChartGroups(all).filter((group) =>
+    !filter || group.metrics.some((metric) => metric.key === filter));
+  const chartPanel = chartGroups.length
+    ? '<div id="measure-charts">' + chartGroups.map((group) =>
+        '<div class="health-trend-chart" data-measure-chart="' + esc(group.key) + '">' +
+        '<h3>' + esc(group.title) + '</h3><p class="empty">Loading…</p></div>'
       ).join("") + '</div>'
     : "<p class='empty'>No recorded measurements yet.</p>";
   $("#measure-result").innerHTML =
@@ -3844,7 +4499,7 @@ function renderMeasurements(data) {
         '<tbody>' + entries + '</tbody></table>' + older
       : "<p class='empty'>No measurements yet.</p>") +
     '</div>';
-  loadMeasureCharts(chartMetrics);
+  loadMeasureCharts(chartGroups);
   const olderButton = document.getElementById("measure-older");
   if (olderButton) olderButton.addEventListener("click", () => loadMeasurements(page.next_offset));
 }
@@ -3880,23 +4535,70 @@ async function fetchMeasurementWindow(metricKey, from, to) {
   return entries;
 }
 
-async function loadMeasureCharts(metrics) {
+function measureSeriesLabel(metric, group) {
+  const unit = metric.unit ? " (" + metric.unit + ")" : "";
+  const side = group.sides ? group.sides[metric.key] : "";
+  return side ? side.charAt(0).toUpperCase() + side.slice(1) + unit : String(metric.label) + unit;
+}
+
+function measurementComparisonChart(group, entriesByKey, windowLabel) {
+  // Two independent series on one axis: the gap between them is the recorded between-hand
+  // difference, not a computed value. Each hand's own points are joined; no point is imputed.
+  const series = group.metrics.map((metric, index) => ({
+    id: metric.key,
+    label: measureSeriesLabel(metric, group),
+    className: "chart-series-" + index,
+    line: true,
+    points: (entriesByKey[metric.key] || []).map((entry) => ({
+      date: entry.measured_on,
+      value: entry.value,
+      label: entry.method ? String(entry.method) : "",
+    })),
+  }));
+  const total = series.reduce((sum, item) => sum + item.points.length, 0);
+  const window = windowLabel || "the selected window";
+  if (!total) {
+    return "<p class='empty'>No recorded observations for this pair in " + esc(window) + ".</p>";
+  }
+  return dateSeriesChart({
+    title: group.title + " · recorded observations",
+    xTitle: "Measurement date",
+    yTitle: group.metrics[0].unit || "recorded units",
+    series,
+    note: "Independent recorded observations for each series in " + esc(window) + " (" + total + " total); " +
+      "a line joins only that series' own points; no averaging, interpolation or derived difference.",
+  });
+}
+
+function measureGroupChart(group, entriesByKey, windowLabel) {
+  if (!group.pair) {
+    const metric = group.metrics[0];
+    return measurementHistoryChart(
+      {summary: [metric], entries: entriesByKey[metric.key] || []}, metric.key, true, windowLabel);
+  }
+  return measurementComparisonChart(group, entriesByKey, windowLabel);
+}
+
+async function loadMeasureCharts(groups) {
   const generation = ++measureChartGeneration;
   const windowValue = $("#measure-window") ? $("#measure-window").value : "12";
   const from = measureWindowFrom(windowValue);
   const to = today();
   const windowLabel = measureWindowLabel(windowValue);
-  await Promise.all((metrics || []).map(async (metric) => {
-    const host = document.querySelector('[data-measure-chart="' + metric.key + '"]');
+  await Promise.all((groups || []).map(async (group) => {
+    const host = document.querySelector('[data-measure-chart="' + group.key + '"]');
     if (!host) return;
     try {
-      const entries = await fetchMeasurementWindow(metric.key, from, to);
+      const loaded = {};
+      await Promise.all(group.metrics.map(async (metric) => {
+        loaded[metric.key] = await fetchMeasurementWindow(metric.key, from, to);
+      }));
       if (generation !== measureChartGeneration) return;
-      host.innerHTML = '<h3>' + esc(metric.label) + '</h3>' +
-        measurementHistoryChart({summary: [metric], entries: entries}, metric.key, true, windowLabel);
+      host.innerHTML = '<h3>' + esc(group.title) + '</h3>' +
+        measureGroupChart(group, loaded, windowLabel);
     } catch (error) {
       if (generation === measureChartGeneration) {
-        host.innerHTML = '<h3>' + esc(metric.label) + '</h3><p class="warnbox">' +
+        host.innerHTML = '<h3>' + esc(group.title) + '</h3><p class="warnbox">' +
           esc(error.message) + '</p>';
       }
     }
@@ -3966,8 +4668,8 @@ $("#logs-refresh").addEventListener("click", loadLogs);
 
 /* --- settings ----------------------------------------------------------- */
 const SETTINGS_TARGET_KEY = "strength-coach.minimumTarget";
-const SETTINGS_CLASS_C_KEY = "strength-coach.showClassC";
 const SETTINGS_THEME_KEY = "strength-coach.theme";
+const SETTINGS_ESTIMATES_KEY = "strength-coach.showModelEstimates";
 
 function storedThemeMode() {
   const mode = localStorage.getItem(SETTINGS_THEME_KEY) || "system";
@@ -3996,6 +4698,24 @@ function setTheme(mode) {
   notify("Theme set to " + mode + ".");
 }
 
+function showModelEstimates() {
+  return localStorage.getItem(SETTINGS_ESTIMATES_KEY) !== "0";
+}
+
+function setModelEstimates(enabled) {
+  localStorage.setItem(SETTINGS_ESTIMATES_KEY, enabled ? "1" : "0");
+  notify("Model estimates " + (enabled ? "shown" : "hidden") + " in this browser.");
+}
+
+const estimatesToggle = $("#settings-model-estimates");
+if (estimatesToggle) {
+  estimatesToggle.checked = showModelEstimates();
+  estimatesToggle.addEventListener("change", () => {
+    setModelEstimates(estimatesToggle.checked);
+    if (typeof renderChat === "function") renderChat();
+  });
+}
+
 if (window.matchMedia) {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const onChange = () => { if (storedThemeMode() === "system") applyTheme("system"); };
@@ -4007,7 +4727,6 @@ function storedUiDefaults() {
   const target = localStorage.getItem(SETTINGS_TARGET_KEY) || "45";
   return {
     target: ["30", "45", "60"].includes(target) ? target : "45",
-    classC: localStorage.getItem(SETTINGS_CLASS_C_KEY) === "1",
   };
 }
 
@@ -4015,12 +4734,8 @@ function applyStoredUiDefaults() {
   const defaults = storedUiDefaults();
   const target = $("#prescribe-target");
   if (target) target.value = defaults.target;
-  const classC = $("#selection-include-different");
-  if (classC) classC.checked = defaults.classC;
   const settingsTarget = $("#settings-default-target");
   if (settingsTarget) settingsTarget.value = defaults.target;
-  const settingsClassC = $("#settings-default-class-c");
-  if (settingsClassC) settingsClassC.checked = defaults.classC;
 }
 
 async function loadTemplateStatus() {
@@ -4089,37 +4804,51 @@ document.addEventListener("DOMContentLoaded", () => {
   fillSessionSelect();
   loadExercises();
   loadOverview();
+  loadDocsNav();
   applyHashRoute();
 });
 
-async function renderNudge(target) {
+async function renderNudges(target) {
   let data;
   try {
     data = await api("/api/nudge");
   } catch (error) {
     return;
   }
-  if (!data || !data.nudge) return;
-  const nudge = data.nudge;
-  const row = document.createElement("div");
-  row.className = "today-priority-row";
-  row.id = "today-nudge";
-  row.innerHTML = `<div><strong>Coaching nudge · ${esc(String(nudge.family).replace("_", " "))}</strong>
-      <p class="muted">${esc(nudge.statement)}</p>
-      <p class="muted">${esc(nudge.gate)} · n=${nudge.n} · <code>${esc(nudge.evidence_id)}</code></p>
-      <details class="muted"><summary>Why this nudge</summary>
-        <ul>${(nudge.evidence.limitations || []).map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
-      </details></div>
-    <div class="form-row">
-      <button class="ghost" type="button" id="nudge-snooze">Snooze 14 days</button>
-      <button class="ghost" type="button" id="nudge-dismiss">Dismiss</button>
-    </div>`;
-  target.prepend(row);
-  document.getElementById("nudge-snooze").addEventListener("click", () => decideNudge(nudge, "snooze"));
-  document.getElementById("nudge-dismiss").addEventListener("click", () => decideNudge(nudge, "dismiss"));
+  const nudges = Array.isArray(data && data.nudges)
+    ? data.nudges
+    : (data && data.nudge ? [data.nudge] : []);
+  const previous = document.getElementById("today-nudges");
+  if (previous) previous.remove();
+  if (!nudges.length) return;
+  const box = document.createElement("div");
+  box.id = "today-nudges";
+  for (const nudge of nudges) {
+    const row = document.createElement("div");
+    row.className = "today-priority-row";
+    const limitations = (nudge.evidence && nudge.evidence.limitations) || [];
+    row.innerHTML = `<div><strong>Coaching nudge · ${esc(String(nudge.family).replace("_", " "))}</strong>
+        <p class="muted">${esc(nudge.statement)}</p>
+        <p class="muted">${esc(nudge.gate)} · n=${nudge.n} · <code>${esc(nudge.evidence_id)}</code></p>
+        <details class="muted"><summary>Why this nudge</summary>
+          <ul>${limitations.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+        </details></div>
+      <div class="form-row">
+        <button class="ghost" type="button" data-nudge-action="snooze">Snooze 14 days</button>
+        <button class="ghost" type="button" data-nudge-action="dismiss">Dismiss</button>
+      </div>`;
+    row.querySelector('[data-nudge-action="snooze"]').addEventListener(
+      "click", () => decideNudge(nudge, "snooze", target)
+    );
+    row.querySelector('[data-nudge-action="dismiss"]').addEventListener(
+      "click", () => decideNudge(nudge, "dismiss", target)
+    );
+    box.appendChild(row);
+  }
+  target.prepend(box);
 }
 
-async function decideNudge(nudge, action) {
+async function decideNudge(nudge, action, target) {
   try {
     await api("/api/nudge", {
       method: "POST",
@@ -4128,8 +4857,8 @@ async function decideNudge(nudge, action) {
       }),
     });
     notify(action === "dismiss" ? "Nudge dismissed" : "Nudge snoozed for 14 days");
-    const row = document.getElementById("today-nudge");
-    if (row) row.remove();
+    // The server returns the remaining list; re-render rather than trust a local splice.
+    await renderNudges(target);
   } catch (error) {
     notify(error.message, "error");
   }
@@ -4197,11 +4926,6 @@ const NARRATE_GUIDE = {
     text: "Explain the readiness score and coverage over a date range. Raw health fields are optional and bounded by the capability.",
     usage: "Required: from and to. Payload: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\",\"fields\":[\"score\"]}.",
     example: { from: "2026-11-01", to: "2026-11-15", fields: ["score"] },
-  },
-  get_session_details: {
-    text: "Explain one completed workout: exercises, sets, loads, RIR and the comparison with the frozen prescription.",
-    usage: "Required: exactly one of workout_id or session_id. Payload: {\"session_id\":\"<id>\"}.",
-    example: {},
   },
   get_prescription: {
     text: "Explain the persisted training prescription for a date, or the current prescription, including items and provenance.",
@@ -4303,11 +5027,13 @@ $("#narrate-form")?.addEventListener("submit", async (event) => {
       .map((item) => "<li>" + esc(item) + "</li>").join("");
     const warnings = (data.warnings || [])
       .map((item) => "<li>" + esc(item) + "</li>").join("");
+    const estimates = estimateBlock(data.estimates);
     target.innerHTML = '<div class="panel">' +
       '<div class="panel-head"><h2>' + esc(data.headline || "Narrative") +
       '</h2><span class="muted">' + esc(data.model || "model") +
       (data.tokens == null ? "" : " · " + esc(data.tokens) + " tokens") + "</span></div>" +
       (observations ? "<ul>" + observations + "</ul>" : "") +
+      estimates +
       (warnings ? "<div class=\"warnbox\"><strong>Unverified numbers</strong><ul>" + warnings + "</ul></div>" : "") +
       (limitations ? "<p class=\"muted\"><strong>Limitations</strong></p><ul>" + limitations + "</ul>" : "") +
       (data.raw ? "<details class=\"raw-output\"><summary>Show raw output</summary><pre>" + esc(data.raw) + "</pre></details>" : "") +
@@ -4324,6 +5050,24 @@ $("#narrate-form")?.addEventListener("submit", async (event) => {
 
 /* --- Training chat (INT-6) --------------------------------------------- */
 const chatTurns = [];
+function estimateBlock(estimates) {
+  if (!showModelEstimates() || !Array.isArray(estimates) || !estimates.length) return "";
+  const rows = estimates.map((entry) => {
+    const unit = entry.unit ? " " + esc(entry.unit) : "";
+    const appValue = entry.authoritative
+      ? '<span class="muted">App: ' + esc(String(entry.authoritative.value)) +
+        (entry.authoritative.unit ? " " + esc(entry.authoritative.unit) : "") + " · </span>"
+      : "";
+    const basis = entry.basis ? ' <span class="muted">(' + esc(entry.basis) + ")</span>" : "";
+    return "<li>" + appValue + "<strong>" + esc(entry.label || "Model estimate") + "</strong>: " +
+      esc(String(entry.value)) + unit + basis +
+      ' <span class="muted">· ' + esc(entry.model || "model") + " · " +
+      esc(entry.generated_at || "") + "</span></li>";
+  }).join("");
+  return '<div class="estimate-box"><strong>Model estimates — not used for your plan</strong><ul>' +
+    rows + "</ul></div>";
+}
+
 function renderChat() {
   const log = $("#chat-log");
   if (!log) return;
@@ -4333,12 +5077,14 @@ function renderChat() {
     }
     const warnings = (turn.warnings || []).map((w) => "<li>" + esc(w) + "</li>").join("");
     const suggestions = (turn.suggestions || []).map((s) => "<li>" + esc(s) + "</li>").join("");
+    const estimates = estimateBlock(turn.estimates || []);
     const raw = turn.raw
       ? '<details class="raw-output"><summary>Show raw data</summary><pre>' +
         esc(JSON.stringify(turn.raw, null, 2)) + "</pre></details>"
       : "";
     return '<div class="chat-bubble assistant">' + esc(turn.content).replaceAll("\n", "<br>") +
       (suggestions ? '<div class="suggestion-box"><strong>Suggestion — not applied.</strong><ul>' + suggestions + "</ul></div>" : "") +
+      estimates +
       (warnings ? '<div class="warnbox"><strong>Unverified numbers</strong><ul>' + warnings + "</ul></div>" : "") +
       (turn.tools?.length ? '<div class="muted">sources: ' + esc(turn.tools.join(", ")) + "</div>" : "") +
       raw +
@@ -4369,7 +5115,8 @@ $("#chat-form")?.addEventListener("submit", async (event) => {
     });
     chatTurns.push({
       role: "assistant", content: data.answer, warnings: data.warnings || [],
-      suggestions: data.suggestions || [], tools: data.tools || [], raw: data.raw || null,
+      suggestions: data.suggestions || [], estimates: data.estimates || [],
+      tools: data.tools || [], raw: data.raw || null,
     });
     message.textContent = "";
   } catch (error) {

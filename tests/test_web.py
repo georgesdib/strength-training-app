@@ -28,6 +28,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
 ]
 
 
@@ -45,6 +47,46 @@ def server(tmp_path):
     repositories.append_athlete_constraint(
         store.connection, kind="injury", region="low_back", severity="monitor",
         forbidden_exercises=["back_extension"],
+    )
+    store.close()
+
+    httpd = create_server(path, "127.0.0.1", 0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
+
+VBT_ROWS = [
+    {
+        "Date": day,
+        "Exercise": "Safety Squat Bar",
+        "Weight_Used": str(load),
+        "RIR": "2",
+        "Reps_Done": "3",
+        "Avg_velocity": f"{0.90 - 0.003 * load + 0.002 * index:.6f}",
+    }
+    for day in ("2024-01-01", "2024-01-08", "2024-01-15")
+    for load in (80, 100, 120)
+    for index in range(4)
+]
+
+
+@pytest.fixture
+def vbt_server(tmp_path):
+    path = tmp_path / "vbt.db"
+    store = db.Store(path)
+    training = make_training(VBT_ROWS)
+    readiness = make_readiness([{"Date": "2024-01-01"}])
+    importer.import_export(
+        store.connection, training, readiness,
+        training_sha256=importer.sha256_frame(training),
+        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 
@@ -111,7 +153,8 @@ def test_the_page_and_overview_are_served(server):
     assert 'id="settings-resolver-preview-form"' in page
     assert 'id="form-trend-result"' in page
     assert 'id="form-followup"' in page
-    assert "selection-include-different" in page
+    assert "selection-include-different" not in page
+    assert 'id="view-prescribe-selection"' not in page
     assert "validation-run" in page
     assert "view-workout" in page
     assert "sidebar" in page and "menu-toggle" in page
@@ -142,7 +185,7 @@ def test_the_page_and_overview_are_served(server):
     assert "Cardio" in page and "Measures" in page
     assert "cardio-weeks" in page
     assert "fatigue-model" in page
-    assert "selection-result" in page
+    assert "selection-result" not in page
     assert 'id="programme-apply-selection"' in page
     assert 'id="programme-selection-llm"' not in page
     assert 'id="programme-selection-confirm"' in page
@@ -358,12 +401,26 @@ def test_readiness_score_and_override(server):
     })
     assert data["score"]["status"] == "ready"
     assert data["score"]["score"] == 0.8
+    assert data["override"] is None
+    assert "overrides" not in data["score"]
+    assert "category_scores" not in data["score"]
 
     overridden = post(server, "/api/readiness/override", {
-        "date": "2024-01-01", "scope": "global", "value": 0.5,
+        "date": "2024-01-01", "value": 0.5,
         "reason": "felt worse than the form",
     })
     assert overridden["score"]["score"] == 0.5
+    assert overridden["override"]["value"] == 0.5
+    assert overridden["override"]["reason"] == "felt worse than the form"
+
+
+def test_an_override_scope_is_rejected(server):
+    with pytest.raises(urllib.error.HTTPError) as excinfo:
+        post(server, "/api/readiness/override", {
+            "date": "2024-01-01", "scope": "category:squat", "value": 0.5,
+            "reason": "the scope was removed with the category model",
+        })
+    assert excinfo.value.code == 400
 
 
 def test_prescribe_requires_readiness_for_today(server):
@@ -393,6 +450,30 @@ def test_start_accepts_acknowledged_partial_readiness(server):
     })
     assert data["workout"]["status"] == "in_progress"
     assert data["workout"]["readiness"] == {"sleep": 2.0}
+
+
+def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
+    """The web start must re-evaluate constraints, not trust the plan's frozen issues.
+
+    The plan was generated before the hard exclusion was recorded, so its issue list has no
+    veto. The shared server-side start is the authoritative check on both routes.
+    """
+    today = date.today().isoformat()
+    plan = post(server, "/api/prescribe", {
+        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
+    })
+    planned = sorted({item["exercise_id"] for item in plan["items"]})
+    post(server, "/api/state/constraint", {
+        "kind": "injury", "region": "low_back", "severity": "hard_exclude",
+        "forbidden_exercises": planned,
+    })
+    code, body = post_status(server, "/api/workout/start", {
+        "date": today, "plan": plan, "readiness": {"sleep": 2},
+        "readiness_ack": True,
+    })
+    assert code == 400, body
+    assert "recorded constraint" in body.lower()
+    assert json.loads(get(server, "/api/workout/active")[1])["workout"] is None
 
 
 def test_legacy_readiness_field_is_not_an_input(server):
@@ -425,11 +506,13 @@ def test_readiness_calibration_endpoint(server):
 def test_the_exposure_trim_flag_survives_an_unrelated_profile_save(server):
     state = post(server, "/api/state/profile", {
         "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
         "exposure_trim_enabled": True,
     })
     assert state["profile"]["exposure_trim_enabled"] == 1
     state = post(server, "/api/state/profile", {
         "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
     })
     assert state["profile"]["exposure_trim_enabled"] == 1
 
@@ -508,7 +591,10 @@ def test_validation_errors_name_the_field(server):
 
 
 def test_block_start_names_the_date_field(server):
-    post(server, "/api/state/profile", {"sessions_per_week_target": 3})
+    post(server, "/api/state/profile", {
+        "sessions_per_week_target": 3,
+        "max_session_minutes": 90,
+    })
     code, body = post_status(server, "/api/state/block", {"date": "not-a-date"})
     assert code == 400
     assert "date" in json.loads(body).get("fields", {})
@@ -655,6 +741,80 @@ def test_exercise_catalogue_is_served(server):
     # The client labels a time-based movement in seconds instead of reps.
     assert rows["plank"]["time_based"] is True
     assert rows["bench_press"]["time_based"] is False
+
+def test_e1rm_calibration_preview_includes_vbt_columns(server):
+    js = client_js(server)
+    assert "vbt_per_rep_e1rm" in js
+    assert "vbt_pooled_e1rm" in js
+    assert "e1rm-calibration-table" in js
+    # The preview table also renders the preview-window formula/override e1RM per lift.
+    assert "e1rmPairCell" in js
+
+
+def test_panel_index_groups_indexed_panels_by_area(server):
+    status, body = get(server, "/api/panels")
+    assert status == 200
+    data = json.loads(body)
+    assert data["panel_count"] > 0
+    labels = [group["label"] for group in data["groups"]]
+    assert "Training" in labels and "Settings" in labels
+    views = {view["view"]: view for group in data["groups"] for view in group["views"]}
+    # The index page does not list itself.
+    assert "settings-panels" not in views
+    # A panel on a settings sub-page and one on the Athlete metrics page are both reachable.
+    assert "state-metrics" in views
+    targets = {panel["target"] for panel in views["state-metrics"]["panels"]}
+    assert "state-report-windows" in targets
+    for group in data["groups"]:
+        assert group["label"]
+        for view in group["views"]:
+            assert view["view"] and view["label"]
+            for panel in view["panels"]:
+                assert panel["title"] and panel["target"]
+
+
+def test_panel_index_page_is_wired(server):
+    status, page = get(server, "/")
+    assert status == 200
+    assert 'data-view="settings-panels"' in page
+    assert 'id="view-settings-panels"' in page
+    assert 'id="panels-index"' in page
+    js = client_js(server)
+    assert "loadPanelsIndex" in js
+    assert "/api/panels" in js
+    assert "collectPanelSurfaces" in js
+    search_js = get(server, "/static/search.js")[1]
+    assert "window.collectPanelSurfaces" in search_js
+
+
+def test_performance_e1rm_chart_overlays_the_vbt_series(server):
+    status, page = get(server, "/")
+    assert status == 200
+    js = client_js(server)
+    assert "renderE1rmSeries(" in js
+    assert "/vbt-profile" in js
+
+
+def test_vbt_profile_endpoint_is_display_only(server):
+    status, body = get(server, "/api/exercises/bench_press/vbt-profile")
+    assert status == 200
+    data = json.loads(body)
+    assert data["exercise_id"] == "bench_press"
+    assert data["status"] in ("no_data", "insufficient", "fitted")
+    assert data["method_version"]
+    assert data["e1rm_basis"] is None
+    assert data["e1rm_series"] == []
+    assert data["pooled_status"] in ("no_data", "insufficient", "fitted")
+    assert "rir_e1rm_series" in data
+    assert "pooled_e1rm_series" in data
+    assert "pooled_e1rm_kg" in data
+
+
+def test_vbt_profile_rejects_an_out_of_range_rep_count(server):
+    with pytest.raises(urllib.error.HTTPError) as excinfo:
+        get(server, "/api/exercises/bench_press/vbt-profile?rep=99")
+    assert excinfo.value.code in (400, 422)
+
 
 def test_rubric_calibration_endpoint_is_gone(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
@@ -1374,6 +1534,63 @@ def test_settings_profile_endpoint(server):
     assert saved["resolved"]["undulation.cycle_weeks"] == 3
 
 
+def test_vbt_status_endpoint_and_policy_round_trip(server):
+    status, body = get(server, "/api/vbt/status?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert data["window_days"] == 84
+    assert data["policy"]["interpolated_rir_high"] == 4
+    assert data["method"]["version"] == "2.3.0"
+    assert isinstance(data["targets"], list)
+
+    saved = post(server, "/api/settings/profile", {
+        "set": {"vbt.window_days": 56, "vbt.load_extrapolation_fraction": 0.20},
+        "effective_from": "2024-01-01",
+        "reason": "test policy",
+    })
+    assert saved["resolved"]["vbt.window_days"] == 56
+    assert saved["resolved"]["vbt.load_extrapolation_fraction"] == pytest.approx(0.20)
+
+    status, body = get(server, "/api/vbt/status?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert data["window_days"] == 56
+    assert data["policy"]["load_extrapolation_fraction"] == pytest.approx(0.20)
+
+
+
+def test_vbt_status_reports_a_seeded_calibration(vbt_server):
+    status, body = get(vbt_server, "/api/vbt/status?date=2024-01-15")
+    assert status == 200
+    data = json.loads(body)
+    assert data["targets"]
+    target = next(
+        row for row in data["targets"]
+        if row["exercise_id"] == "ssb_squat" and row["rep_count"] == 3
+    )
+    assert target["n_sets"] >= 12
+    assert target["n_sessions"] >= 3
+    assert target["window_start"] == "2024-01-01"
+    assert target["fallback"] is False
+    assert target["median_mps"] is not None
+    assert target["fit_method"] in ("line", "median", "pooled")
+    assert data["recent_sets"] >= 12
+
+
+def test_athlete_vbt_page_and_settings_group_are_wired(server):
+    _, page = get(server, "/")
+    for marker in (
+        'id="view-state-vbt"', 'id="vbt-status"', 'id="vbt-policy"', 'id="vbt-method"',
+        'id="vbt-filter-lift"', 'id="vbt-filter-rep"', 'id="vbt-policy-diff"',
+    ):
+        assert marker in page, marker
+    _, js = get(server, "/static/settings.js")
+    assert "loadVbtPanel" in js
+    assert "updateVbtPolicyDiff" in js
+    assert 'setting.group === "VBT"' in js
+    assert 'data-vbt-key' in js
+
+
 def test_resolver_policy_and_preview_endpoints(server):
     status, body = get(server, "/api/resolver/dwell")
     assert status == 200
@@ -1481,28 +1698,92 @@ def test_programme_accepts_a_start_session_type(server):
     assert data["entries"][0]["session_type"] == "bench_hinge"
 
 
-def test_prescribe_suggests_a_scheduled_deload_and_applies_only_when_confirmed(server):
+def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
         "block_start_date": "2024-01-01",
     })
     suggested = post(server, "/api/prescribe", {
         "date": "2024-02-05", "session_type": "squat",
     })
     assert suggested["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+    event = suggested["scheduled_deload"]
+    assert event["event_id"] == "scheduled:2024-01-01:2024-02-05"
     assert "deload" not in suggested["notes"]
     suggested_squat = next(
         item for item in suggested["items"] if item["exercise_id"] == "ssb_squat"
     )
     assert suggested_squat["sets"] == 4
 
+    deferred = post(server, "/api/prescribe", {
+        "date": "2024-02-05",
+        "session_type": "squat",
+        "scheduled_deload_decision": {
+            "event_id": event["event_id"],
+            "decision": "defer",
+            "expected_decision_id": None,
+            "operation_id": "web-defer-once",
+        },
+    })
+    assert "deload" not in deferred["notes"]
+    assert "deload_suggestion" not in deferred["notes"]
+    reconsidered = post(server, "/api/prescribe", {
+        "date": "2024-02-12", "session_type": "squat",
+    })
+    assert reconsidered["scheduled_deload"]["event_id"] == event["event_id"]
+    assert reconsidered["scheduled_deload"]["owner_decision"] == "deferred"
+    assert reconsidered["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+
     applied = post(server, "/api/prescribe", {
-        "date": "2024-02-05", "session_type": "squat", "deload_confirmed": True,
+        "date": "2024-02-12",
+        "session_type": "squat",
+        "scheduled_deload_decision": {
+            "event_id": event["event_id"],
+            "decision": "accept",
+            "expected_decision_id": reconsidered["scheduled_deload"]["decision_id"],
+            "operation_id": "web-accept-after-defer",
+        },
     })
     assert applied["notes"]["deload"]["trigger"] == "scheduled"
     assert applied["fallback_level"] == "fatigue_reduced"
     squat = next(item for item in applied["items"] if item["exercise_id"] == "ssb_squat")
     assert squat["sets"] == 3
+
+    # The event's window ended on 2024-02-11, so it is no longer surfaced after acceptance.
+    subsequent = post(server, "/api/prescribe", {
+        "date": "2024-02-12", "session_type": "squat",
+    })
+    assert subsequent["scheduled_deload"] is None
+    assert "deload_suggestion" not in subsequent["notes"]
+
+
+def test_dismissed_scheduled_deload_is_not_suggested_again_for_its_block(server):
+    post(server, "/api/state/profile", {
+        "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
+        "block_start_date": "2024-01-01",
+    })
+    suggested = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    event = suggested["scheduled_deload"]
+    dismissed = post(server, "/api/prescribe", {
+        "date": "2024-02-05",
+        "session_type": "squat",
+        "scheduled_deload_decision": {
+            "event_id": event["event_id"],
+            "decision": "dismiss",
+            "expected_decision_id": None,
+            "operation_id": "web-dismiss-block",
+        },
+    })
+    assert "deload" not in dismissed["notes"]
+    same_block = post(server, "/api/prescribe", {
+        "date": "2024-02-06", "session_type": "squat",
+    })
+    assert same_block["scheduled_deload"]["owner_decision"] == "dismissed"
+    assert "deload_suggestion" not in same_block["notes"]
 
 
 def test_progress_dashboard_endpoint(server):
@@ -1682,6 +1963,18 @@ def test_history_api_is_strict_json_with_missing_values(server):
     )
     assert data["days"]
     assert data["days"][0]["fragments"][0]["prescription_id"] is None
+
+
+def test_history_hr_endpoint_reports_missing_link(server):
+    status, body = get(server, "/api/history?limit=1")
+    assert status == 200
+    session_id = json.loads(body)["sessions"][0]["session_id"]
+    status, body = get(server, "/api/history/" + session_id + "/hr")
+    assert status == 200
+    data = json.loads(body)
+    assert data["reason"] == "no_linked_workout"
+    assert data["series"] == []
+    assert data["blocks"] == []
 
 
 def test_workout_start_rejects_invalid_groups_and_snapshot_without_active_workout(server):
@@ -2086,13 +2379,57 @@ def test_history_void_and_vbt_endpoints(server):
 def test_the_exercise_tab_offers_an_e1rm_override(server):
     status, page = get(server, "/")
     assert status == 200
-    assert 'id="exercise-e1rm-panel"' in page
+    assert 'id="exercise-e1rm-dialog"' in page
     assert 'id="exercise-e1rm-form"' in page
     assert 'id="exercise-e1rm-id"' in page
     # The catalogue row action lives in the client bundle, not necessarily app.js.
     js = client_js(server)
     assert "data-e1rm-exercise" in js
     assert "/api/state/e1rm" in js
+
+
+def test_the_exercise_e1rm_dialog_reads_only_one_lifts_overrides(server):
+    # The dialog opens as a modal before the read, and the read must not build the full
+    # athlete state: that report is what made the row button look inert for seconds.
+    _status, js = get(server, "/static/exercises.js")
+    start = js.index("async function openExerciseE1rm(")
+    body = js[start:js.index("\n}", start)]
+    assert "showModal" in body
+    assert 'await api("/api/state")' not in body
+    assert "/api/state/e1rm?exercise_id=" in js
+
+
+def test_the_light_e1rm_read_returns_only_the_requested_lift(server):
+    post(server, "/api/state/e1rm", {
+        "exercise_id": "ssb_squat", "e1rm_kg": 155, "reason": "test",
+    })
+    post(server, "/api/state/e1rm", {
+        "exercise_id": "trap_bar_deadlift", "e1rm_kg": 180, "reason": "test",
+    })
+    status, body = get(server, "/api/state/e1rm?exercise_id=ssb_squat")
+    data = json.loads(body)
+    assert status == 200
+    assert data["exercise_id"] == "ssb_squat"
+    assert data["e1rm_overrides"]
+    assert {row["exercise_id"] for row in data["e1rm_overrides"]} == {"ssb_squat"}
+    # Not the full state payload.
+    assert "e1rm_calibration" not in data
+    assert "profile" not in data
+    # A withdrawal is a tombstone: the read carries the status so the dialog cannot show
+    # the withdrawn override as the override in force.
+    post(server, "/api/state/e1rm/withdraw", {
+        "exercise_id": "ssb_squat", "reason": "test withdrawal",
+    })
+    _status, body = get(server, "/api/state/e1rm?exercise_id=ssb_squat")
+    ledger = json.loads(body)["e1rm_overrides"]
+    assert any(row["kind"] == "withdrawal" for row in ledger)
+    assert not any(
+        row["kind"] == "override" and row["status"] == "active" for row in ledger
+    )
+    # The lift is required and validated against the canonical taxonomy.
+    with pytest.raises(urllib.error.HTTPError) as excinfo:
+        get(server, "/api/state/e1rm")
+    assert excinfo.value.code == 400
 
 
 def test_resolver_preview_uses_the_direct_prescription_response(server):
@@ -2339,7 +2676,7 @@ def test_the_technique_throttle_can_be_scoped_to_one_pattern(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] == base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] == base["bench_press_narrow"]
 
 
 def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
@@ -2353,7 +2690,7 @@ def test_the_technique_throttle_can_be_scoped_to_several_patterns(server):
     base = {item["exercise_id"]: item["load_kg"] for item in baseline["items"]}
     scoped_loads = {item["exercise_id"]: item["load_kg"] for item in scoped["items"]}
     assert scoped_loads["ssb_squat"] < base["ssb_squat"]
-    assert scoped_loads["bench_press"] < base["bench_press"]
+    assert scoped_loads["bench_press_narrow"] < base["bench_press_narrow"]
 
 
 def test_all_lifts_and_a_pattern_are_combined(server):
@@ -2920,6 +3257,54 @@ def test_symptom_attribution_round_trips_and_exposes_options(server):
     })
     assert code == 400
     assert "attribution_confidence" in json.loads(body).get("fields", {})
+
+
+def test_state_and_overview_expose_local_deloads(server):
+    # The mechanism is enabled for every region; with no symptom data logged there is nothing
+    # to report, and the key is always present so the UI can render it unconditionally.
+    state = json.loads(get(server, "/api/state")[1])
+    assert state["local_deloads"] == []
+    overview = json.loads(get(server, "/api/overview")[1])
+    assert overview["local_deloads"] == []
+
+
+def test_symptom_characters_and_side_round_trip(server):
+    state = post(server, "/api/state/symptom", {
+        "date": "2024-01-02", "timing": "pre_session", "region": "shoulder",
+        "level": 2, "characters": ["pain", "stiffness"], "side": "left",
+    })
+    entry = state["symptoms"][-1]
+    assert entry["region"] == "shoulder"
+    assert entry["characters"] == ["pain", "stiffness"]
+    assert entry["side"] == "left"
+
+    history = json.loads(get(server, "/api/symptoms/history?limit=10")[1])
+    assert history["entries"][0]["characters"] == ["pain", "stiffness"]
+
+    # One vocabulary serves the form: every configured region is loggable, including the
+    # log-only ones, and the characters are the same ids the CLI validates.
+    options = json.loads(get(server, "/api/options")[1])
+    assert any(row["value"] == "shoulder" for row in options["regions"])
+    assert {"value": "muscle_soreness", "label": "Muscle soreness"} in         options["symptom_characters"]
+    assert {"value": "left", "label": "Left"} in options["symptom_sides"]
+
+    # The UI's comma form works as well as a JSON array.
+    state = post(server, "/api/state/symptom", {
+        "date": "2024-01-03", "region": "knee", "level": 1, "characters": "cramping",
+    })
+    assert state["symptoms"][-1]["characters"] == ["cramping"]
+
+    code, body = post_status(server, "/api/state/symptom", {
+        "date": "2024-01-04", "region": "knee", "level": 1, "characters": ["clicky"],
+    })
+    assert code == 400
+    assert "characters" in json.loads(body).get("fields", {})
+
+    code, body = post_status(server, "/api/state/symptom", {
+        "date": "2024-01-04", "region": "knee", "level": 1, "side": "centre",
+    })
+    assert code == 400
+    assert "side" in json.loads(body).get("fields", {})
 
 
 
@@ -3769,12 +4154,14 @@ def test_observations_endpoint_is_read_only_and_validates_weeks(server):
     assert excinfo.value.code == 400
 
 
-def test_nudge_endpoint_returns_one_review_category(server):
+def test_nudge_endpoint_returns_the_review_list(server):
     status, body = get(server, "/api/nudge?date=2024-03-01")
     assert status == 200
     data = json.loads(body)
     assert data["on_date"] == "2024-03-01"
-    assert "nudge" in data
+    assert isinstance(data["nudges"], list)
+    # The scalar stays for clients that predate the list.
+    assert data["nudge"] == (data["nudges"][0] if data["nudges"] else None)
 
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, "/api/nudge", {
@@ -3850,3 +4237,40 @@ def test_readiness_form_is_rendered_from_the_registry_schema(server):
     assert 'id="registry-metrics"' in body
     assert "registryPayloadFromForm" in js
     assert "/api/readiness/settings" not in js
+
+
+def test_a_constraint_can_be_replaced_and_retired_over_the_api(server):
+    """The web surface keeps the ledger: a replacement and a retirement are appends."""
+    state = post(server, "/api/state/constraint", {
+        "kind": "injury", "region": "low_back", "severity": "hard_exclude",
+        "forbidden_exercises": ["trap_bar_deadlift"], "since": "2026-01-01",
+    })
+    first = max(row["constraint_id"] for row in state["constraints"])
+
+    state = post(server, "/api/state/constraint", {
+        "kind": "injury", "region": "low_back", "severity": "monitor",
+        "forbidden_exercises": ["trap_bar_deadlift"], "since": "2026-06-01",
+        "supersedes_constraint_id": first,
+    })
+    by_id = {row["constraint_id"]: row for row in state["constraints"]}
+    assert first not in by_id
+    replacement = max(by_id)
+    assert by_id[replacement]["supersedes_constraint_id"] == first
+    assert first in {row["constraint_id"] for row in state["ended_constraints"]}
+
+    state = post(server, "/api/state/constraint/retire", {"constraint_id": replacement})
+    assert replacement not in {row["constraint_id"] for row in state["constraints"]}
+    assert replacement in {row["constraint_id"] for row in state["ended_constraints"]}
+
+
+def test_retiring_a_constraint_twice_is_refused(server):
+    state = post(server, "/api/state/constraint", {
+        "kind": "injury", "region": "knee", "severity": "monitor",
+    })
+    constraint_id = state["constraints"][0]["constraint_id"]
+    post(server, "/api/state/constraint/retire", {"constraint_id": constraint_id})
+    code, body = post_status(server, "/api/state/constraint/retire", {
+        "constraint_id": constraint_id,
+    })
+    assert code == 400, body
+    assert "constraint_id" in json.loads(body).get("fields", {})

@@ -72,6 +72,10 @@
     return found;
   }
 
+  // The Panels index reuses the palette's live harvest, so script-rendered headings stay
+  // listed once their view has rendered instead of being a second hand-kept list.
+  window.collectPanelSurfaces = collectSurfaces;
+
   function navLabel(view) {
     const button = document.querySelector('#nav button[data-view="' + view + '"]');
     const label = button ? (button.textContent || "").trim() : "";

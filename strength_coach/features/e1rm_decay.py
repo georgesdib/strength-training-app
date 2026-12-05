@@ -17,6 +17,8 @@ from strength_coach.utils import paths
 
 @dataclass(frozen=True)
 class DecayConfig:
+    """Configuration for estimating and applying e1RM decay over time."""
+
     apply: bool
     grace_days: float
     weekly_decay: float

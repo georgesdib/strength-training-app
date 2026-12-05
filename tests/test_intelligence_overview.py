@@ -61,6 +61,26 @@ def test_overview_matches_the_owning_services():
         store.close()
 
 
+def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
+    from strength_coach.features import deload
+    from strength_coach.rules import RuleDocumentError
+
+    store = seed_store()
+    try:
+        def broken(*args, **kwargs):
+            raise RuleDocumentError("missing rule document")
+
+        monkeypatch.setattr(deload, "evaluate", broken)
+        result = _overview(store.connection)
+        assert result.ok, result.error
+        value = result.envelope.facts["deload"].value
+        assert value["active"] is False
+        assert value["evaluation"]["status"] == "failed"
+        assert value["evaluation"]["failures"]
+    finally:
+        store.close()
+
+
 def test_overview_never_returns_health_or_note_fields():
     store = seed_store()
     try:
@@ -249,7 +269,7 @@ def test_describe_lists_read_only_capabilities():
     store = seed_store()
     try:
         described = service(store.connection).describe()
-        assert len(described) == 11
+        assert len(described) == 12
         assert all(entry["read_only"] is True for entry in described)
     finally:
         store.close()
@@ -382,3 +402,29 @@ def test_result_is_either_success_or_failure():
     assert success.ok and success.as_public()["ok"] is True
     failure = CapabilityResult.failure(IntelligenceError("not_found", "x"))
     assert not failure.ok and failure.as_public()["error"]["code"] == "not_found"
+
+def test_overview_emits_deterministic_evidence():
+    """Each aggregate fact cites the owner's rows, and the ids are stable."""
+    store = seed_store()
+    try:
+        conn = store.connection
+        first = _overview(conn)
+        second = _overview(conn)
+        assert first.ok and second.ok
+        env = first.envelope
+        items = {item["evidence_id"]: item for item in env.evidence}
+        assert items, "the overview must emit evidence"
+        for key in ("attendance", "strength_trend", "volume", "readiness_coverage"):
+            assert env.facts[key].evidence_ids, key
+            assert set(env.facts[key].evidence_ids) <= set(items), key
+        for item in items.values():
+            assert item["source_fingerprint"].startswith("sf:")
+            assert item["n"] >= 0
+            assert item["gate"] in {"insufficient", "signal", "evaluation"}
+        direct = progress.dashboard(conn, "2026-11-14", weeks=4)
+        attendance = items[env.facts["attendance"].evidence_ids[0]]
+        assert attendance["value"]["completed"] == direct["attendance"]["completed"]
+        assert [item["evidence_id"] for item in second.envelope.evidence] == list(items)
+    finally:
+        store.close()
+

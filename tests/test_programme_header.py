@@ -9,9 +9,10 @@ from conftest import make_readiness, make_training
 from intelligence_support import FixedClock, enabled_config
 
 from strength_coach import settings_profile
-from strength_coach.features import programme
+from strength_coach.features import deload, programme
 from strength_coach.intelligence import methods, resources
 from strength_coach.intelligence.reports import weekly_review
+from strength_coach.rules import RuleDocumentError
 from strength_coach.store import db, importer, repositories
 
 ROWS = [
@@ -69,6 +70,24 @@ def test_header_reports_trained_week_dup_and_calendar_week() -> None:
     }
     assert header["deload"]["calendar_week"] == 3
     assert header["deload"]["status"] == "none"
+    # "none" is a clean evaluation, not a silent failure: the status is carried separately.
+    assert header["deload"]["evaluation"]["status"] in {"not_activated", "disabled"}
+    assert header["deload"]["evaluation"]["failures"] == []
+
+
+def test_header_reports_a_failed_reactive_evaluation(monkeypatch) -> None:
+    def broken(*args, **kwargs):
+        raise RuleDocumentError("missing rule document")
+
+    monkeypatch.setattr(deload, "evaluate", broken)
+    with store_with() as store:
+        header = programme.header(store.connection, "2024-01-15")
+    assert header["deload"]["status"] == "none"
+    assert header["deload"]["evaluation"]["status"] == "failed"
+    assert header["deload"]["evaluation"]["failures"] == [{
+        "trigger": "spinal_overload",
+        "error": "RuleDocumentError: missing rule document",
+    }]
 
 
 def test_header_marks_a_live_plan_deload_active() -> None:

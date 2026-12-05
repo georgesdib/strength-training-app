@@ -6,6 +6,7 @@ No real training data, no personal values: every row here is invented.
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 
 from conftest import make_readiness, make_training
 
@@ -58,6 +59,7 @@ def sample_rows() -> list[dict[str, object]]:
 def seed_store(
     rows: list[dict[str, object]] | None = None,
     readiness_rows: list[dict[str, object]] | None = None,
+    path: str | Path = ":memory:",
 ) -> db.Store:
     training = make_training(sample_rows() if rows is None else rows)
     readiness = make_readiness(
@@ -65,7 +67,7 @@ def seed_store(
         if readiness_rows is None
         else readiness_rows
     )
-    store = db.Store(":memory:")
+    store = db.Store(path)
     importer.import_export(
         store.connection,
         training,

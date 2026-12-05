@@ -109,6 +109,8 @@ class SchemaFingerprint:
 
 @dataclass(frozen=True)
 class ExportResult:
+    """Outcome and destination details for a database export operation."""
+
     db_path: Path
     archive: Path
     fingerprint: SchemaFingerprint
@@ -119,6 +121,8 @@ class ExportResult:
 
 @dataclass(frozen=True)
 class ImportResult:
+    """Outcome and row counts for a validated database import operation."""
+
     archive: Path
     db_path: Path
     source: SchemaFingerprint

@@ -33,7 +33,13 @@ def _registered() -> dict[str, dict]:
 
 
 def test_latency_table_covers_every_registered_capability():
-    assert set(latency.MEASURED) == set(CAPABILITIES.names())
+    assert set(latency.MEASURED) | set(latency.NO_MCP_TOOL) == set(CAPABILITIES.names())
+    assert not (set(latency.MEASURED) & set(latency.NO_MCP_TOOL))
+
+
+def test_capabilities_without_an_mcp_tool_are_not_registered_as_tools():
+    tools = _registered()
+    assert set(latency.NO_MCP_TOOL).isdisjoint(tools)
 
 
 def test_every_tool_description_contains_classification_and_p95():

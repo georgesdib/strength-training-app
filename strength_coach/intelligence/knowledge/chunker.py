@@ -12,6 +12,8 @@ MAX_CHUNK_CHARS = 6000
 
 @dataclass(frozen=True)
 class Chunk:
+    """Text fragment and source offsets produced while splitting a document."""
+
     line_start: int
     line_end: int
     heading: str

@@ -18,6 +18,8 @@ from strength_coach.intelligence.service import IntelligenceService
 
 @dataclass(frozen=True)
 class EvalCase:
+    """One input and expected outcome in an intelligence-model evaluation set."""
+
     capability: str
     payload: dict[str, Any]
     expect_error: str | None = None
@@ -25,6 +27,8 @@ class EvalCase:
 
 @dataclass(frozen=True)
 class EvalResult:
+    """Observed evaluation outcome and comparison against an evaluation case."""
+
     capability: str
     ok: bool
     status: str

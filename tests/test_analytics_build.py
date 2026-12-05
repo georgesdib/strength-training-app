@@ -304,3 +304,33 @@ def test_status_endpoint_reports_the_revision(tmp_path):
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+
+def test_ready_cache_memoises_one_family(monkeypatch):
+    """One read-only scope asks the build row once per family, not once per caller."""
+    from strength_coach.analytics import coordinator
+
+    store = db.Store(":memory:")
+    calls = []
+    real = coordinator._row
+
+    def counted(conn, family):
+        calls.append(family)
+        return real(conn, family)
+
+    monkeypatch.setattr(coordinator, "_row", counted)
+    try:
+        conn = store.connection
+        with coordinator.ready_cache():
+            first = is_ready(conn, SPEC)
+            second = is_ready(conn, SPEC)
+        assert first == second
+        assert calls == ["probe_family"]
+        # Outside the scope the cache is gone.
+        is_ready(conn, SPEC)
+        with coordinator.ready_cache():
+            is_ready(conn, SPEC)
+        assert calls == ["probe_family", "probe_family", "probe_family"]
+    finally:
+        store.close()
+

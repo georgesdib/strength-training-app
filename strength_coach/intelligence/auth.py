@@ -37,6 +37,7 @@ class IntelligenceAuthError(Exception):
         self.message = message
 
     def as_public(self) -> dict[str, object]:
+        """Return the transport-safe authentication status and message."""
         return {"status": self.status, "message": self.message}
 
 
@@ -59,6 +60,7 @@ class Principal:
 
     @property
     def is_internal(self) -> bool:
+        """Whether this principal represents trusted in-process server code."""
         return self.kind == INTERNAL_KIND
 
 

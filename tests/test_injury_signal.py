@@ -67,7 +67,7 @@ def test_every_configured_region_is_reported():
     with store_with() as store:
         signal = injury_signal.compute(store.connection, "2024-03-01", config=CONFIG)
 
-    assert set(signal.as_dict()["regions"]) == {"low_back", "biceps", "knee"}
+    assert len(signal.as_dict()["regions"]) == 11
 
 
 def test_a_region_names_the_patterns_it_loads_not_just_canonical_lifts():
@@ -315,6 +315,35 @@ def test_an_unknown_pattern_in_the_config_is_rejected(tmp_path: Path):
         injury_signal.InjuryConfig.load(path)
 
 
+def test_an_unknown_exercise_id_in_the_config_is_rejected(tmp_path: Path):
+    path = tmp_path / "injuries.v1.yaml"
+    path.write_text(
+        "regions:\n"
+        "  knee:\n"
+        "    links:\n"
+        "      direct: {exercises: [not_a_real_lift]}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(injury_signal.InjuryConfigError, match="unknown exercises"):
+        injury_signal.InjuryConfig.load(path)
+
+
+def test_every_region_maps_some_exercise_and_enables_both_consumers():
+    """All eleven regions are wired into the signal and the local deload.
+
+    The flags exist so a region can be taken out of one consumer without code changes
+    (DEC-SYMPTOM-06); the shipped matrix has both on for every region, and this test is what
+    fails if that changes by accident.
+    """
+    config = injury_signal.InjuryConfig.load()
+    taxonomy = exercises.taxonomy()
+    assert len(config.regions) == 11
+    for rule in config.regions.values():
+        assert injury_signal.linked_exercises(rule, taxonomy), rule.region
+        assert rule.signal_enabled is True, rule.region
+        assert rule.deload_enabled is True, rule.region
+
+
 def test_a_missing_config_file_says_unknown_rather_than_fine(tmp_path: Path):
     config = injury_signal.InjuryConfig.load(tmp_path / "absent.yaml")
     with store_with() as store:
@@ -322,3 +351,81 @@ def test_a_missing_config_file_says_unknown_rather_than_fine(tmp_path: Path):
 
     assert signal.status == "unknown"
     assert "no injury regions" in signal.summary
+
+
+# --- exposure maps (DEC-INJURY-08) -----------------------------------------
+
+# The counts a mapping change moves. Pinned so config and the prose that quotes a number
+# cannot drift apart again: LIM-78's "core covers N catalogue exercises" is this number.
+REGION_EXPOSURE_COUNTS = {
+    "biceps": 52,
+    "core": 14,
+    "forearm": 28,
+    "hamstring": 39,
+    "hip_groin": 61,
+    "knee": 33,
+    "low_back": 59,
+    "lower_leg": 8,
+    "quadriceps": 58,
+    "shoulder": 47,
+    "upper_back": 18,
+}
+
+
+def test_every_region_maps_the_documented_number_of_lifts():
+    config = injury_signal.InjuryConfig.load()
+    taxonomy = exercises.taxonomy()
+    actual = {
+        key: len(injury_signal.linked_exercises(rule, taxonomy))
+        for key, rule in config.regions.items()
+    }
+    assert actual == REGION_EXPOSURE_COUNTS
+
+
+def test_biceps_counts_pressing_as_an_indirect_elbow_exposure_only():
+    config = injury_signal.InjuryConfig.load()
+    rule = config.regions["biceps"]
+    assert set(rule.direct.patterns) == {"elbow_flexion", "vertical_pull", "horizontal_pull"}
+    assert set(rule.indirect.patterns) == {
+        "triceps_extension", "horizontal_push", "vertical_push", "horizontal_push_bw",
+    }
+
+
+def test_a_region_removed_from_a_family_stops_reaching_that_family():
+    # A core symptom must not scope squat or hinge work (INJURY-CONFIG §3.2).
+    config = injury_signal.InjuryConfig.load()
+    core = config.regions["core"]
+    linked = set(core.direct.patterns) | set(core.indirect.patterns)
+    assert not linked & {"squat", "squat_unilateral", "hinge", "hinge_unilateral"}
+
+
+def test_an_indirect_only_region_validates(tmp_path):
+    import yaml
+
+    from strength_coach.utils import paths
+
+    raw = yaml.safe_load(paths.config_dir("injuries.v1.yaml").read_text())
+    raw["regions"]["biceps"]["links"]["direct"] = {}
+    source = tmp_path / "injuries.yaml"
+    source.write_text(yaml.safe_dump(raw))
+
+    config = injury_signal.InjuryConfig.load(source)
+    rule = config.regions["biceps"]
+    assert not rule.direct.patterns
+    assert rule.indirect.patterns
+    assert rule.weight("bench_press", {"pattern": "horizontal_push"}) == 1
+
+
+def test_a_region_with_no_links_at_all_still_fails(tmp_path):
+    import yaml
+
+    from strength_coach.utils import paths
+
+    raw = yaml.safe_load(paths.config_dir("injuries.v1.yaml").read_text())
+    raw["regions"]["biceps"]["links"]["direct"] = {}
+    raw["regions"]["biceps"]["links"]["indirect"] = {}
+    source = tmp_path / "injuries.yaml"
+    source.write_text(yaml.safe_dump(raw))
+
+    with pytest.raises(injury_signal.InjuryConfigError, match="no direct or indirect"):
+        injury_signal.InjuryConfig.load(source)

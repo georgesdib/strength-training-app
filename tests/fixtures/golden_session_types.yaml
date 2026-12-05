@@ -20,11 +20,11 @@ squat:
     rir_target: 2
     rest_s: 180
     essential: true
-  - exercise_id: bench_press
+  - exercise_id: bench_press_narrow
     sets: 4
     reps_low: 3
     reps_high: 5
-    load_kg: 84.5
+    load_kg: 95.0
     load_basis: external
     rir_target: 2
     rest_s: 180

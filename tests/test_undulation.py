@@ -17,6 +17,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "180",
      "RIR": "2", "Reps_Done": "3"},
     {"Date": "2024-01-01", "Exercise": "Lateral Raise", "Weight_Used": "12.5",
@@ -62,7 +64,7 @@ def test_week_three_puts_main_lifts_on_maximal():
         prescription = build_prescription(store.connection, for_date="2024-01-15",
                                           session_type="squat")
 
-    bench = item(prescription, "bench_press")
+    bench = item(prescription, "bench_press_narrow")
     assert (bench.reps_low, bench.reps_high) == (1, 3)
     assert bench.load_kg > 84.5           # fewer reps at the same RIR means more load
     assert prescription.notes["undulation_week"] == 3
@@ -105,7 +107,7 @@ def test_without_an_anchor_the_day_templates_apply():
         prescription = build_prescription(store.connection, for_date="2024-01-15",
                                           session_type="squat")
 
-    bench = item(prescription, "bench_press")
+    bench = item(prescription, "bench_press_narrow")
     assert (bench.reps_low, bench.reps_high) == (3, 5)
     assert prescription.notes["undulation_week"] is None
 
@@ -119,6 +121,6 @@ def test_undulation_can_be_disabled():
         prescription = build_prescription(store.connection, for_date="2024-01-15",
                                           session_type="squat", undulation=disabled)
 
-    bench = item(prescription, "bench_press")
+    bench = item(prescription, "bench_press_narrow")
     assert (bench.reps_low, bench.reps_high) == (3, 5)
     assert not any("DUP" in warning for warning in prescription.warnings)

@@ -22,6 +22,8 @@ from strength_coach.utils import paths
 
 @dataclass(frozen=True)
 class ShadowConfig:
+    """Settings for generating and gating a shadow-mode policy report."""
+
     window_days: int = 84
     min_shadow_days: int = 56
     min_high_signal_days: int = 3
@@ -45,6 +47,8 @@ class ShadowConfig:
 
 @dataclass(frozen=True)
 class GateCheck:
+    """Outcome of one acceptance gate evaluated against shadow results."""
+
     name: str
     passed: bool
     detail: str
@@ -55,6 +59,8 @@ class GateCheck:
 
 @dataclass(frozen=True)
 class ShadowReport:
+    """Shadow evaluation results, gate checks, and supporting diagnostics."""
+
     on_date: str
     window_days: int
     rows: int

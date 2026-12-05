@@ -170,6 +170,17 @@ def test_session_details_route(ios):
     assert body["capability"] == "get_session_details"
 
 
+def test_session_review_facts_route(ios):
+    status, body = _get(
+        ios,
+        f"/api/ios/v1/intelligence/session-review-facts?workout_id={ios['workout_id']}",
+    )
+    assert status == 200, body
+    assert body["capability"] == "get_session_review_facts"
+    assert body["privacy"]["class"] == "health"
+    assert "notes" in body["facts"]
+
+
 def test_routes_require_authentication(ios):
     status, body = _get(ios, "/api/ios/v1/intelligence/overview", authenticated=False)
     assert status == 401
@@ -182,6 +193,7 @@ def test_route_validation(ios):
         ios, "/api/ios/v1/intelligence/exercises/not_a_lift/progression"
     )[0] == 404
     assert _get(ios, "/api/ios/v1/intelligence/session-details")[0] == 400
+    assert _get(ios, "/api/ios/v1/intelligence/session-review-facts")[0] == 400
 
 
 def test_routes_are_read_only(ios):

@@ -159,6 +159,23 @@ def session_details(
         return run(conn, device, "get_session_details", payload, config=config, clock=clock)
 
 
+def session_review_facts(
+    db_path: str | Path, device: dict[str, Any], raw_path: str, *, config=None, clock=None
+) -> dict[str, Any]:
+    """Facts only. The phone decides whether it ever sends them to a model."""
+    query = _query(raw_path, {"workout_id", "session_id", "include_ratios"})
+    payload: dict[str, Any] = {}
+    for key in ("workout_id", "session_id"):
+        if key in query:
+            payload[key] = query[key]
+    if "include_ratios" in query:
+        payload["include_ratios"] = _bool_query(query, "include_ratios")
+    with readonly_connection(db_path) as conn:
+        return run(
+            conn, device, "get_session_review_facts", payload, config=config, clock=clock
+        )
+
+
 def weekly_review(
     db_path: str | Path,
     device: dict[str, Any],

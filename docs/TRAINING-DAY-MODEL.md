@@ -77,7 +77,8 @@ If `occurred_on` is corrected later, the fragment moves to the corresponding tra
 ## 9. Duration and time target
 
 - Each fragment keeps its own measured or manual duration.
-- `max_session_minutes` applies to each fragment's planning target.
+- The required `max_session_minutes` applies to each fragment's planning target; MOD-TIME-001
+  fits each new fragment (accessories first, then main-lift sets to floor 2).
 - The training day displays the sum of fragment durations as total training time.
 - The day total is descriptive; it does not retroactively cut sets.
 - Imported fragments without measured duration remain unknown.

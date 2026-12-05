@@ -268,6 +268,7 @@ def test_catalogue_is_read_only(conn):
               "prescription_item", "readiness_day")
     before = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     changes = conn.total_changes
+    envelopes = {}
     for name, arguments in (
         ("get_exercise_progression", {"exercise_id": "trap_bar_deadlift"}),
         ("get_readiness_history", {"from": "2026-09-01", "to": "2026-11-14"}),
@@ -281,7 +282,16 @@ def test_catalogue_is_read_only(conn):
             "metric": "attendance",
         }),
     ):
-        assert _run(conn, name, **arguments).ok, name
+        result = _run(conn, name, **arguments)
+        assert result.ok, name
+        envelopes[name] = result.envelope
+        known = {item["evidence_id"] for item in result.envelope.evidence}
+        for fact in result.envelope.facts.values():
+            assert set(fact.evidence_ids) <= known, (name, fact.evidence_ids)
+    assert envelopes["get_exercise_progression"].evidence
+    assert envelopes["get_readiness_history"].evidence
+    assert envelopes["get_programme_block_summary"].evidence
+    assert envelopes["compare_training_periods"].evidence
     assert conn.total_changes == changes
     assert {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables} == before
 

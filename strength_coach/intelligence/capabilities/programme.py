@@ -12,7 +12,12 @@ from dataclasses import dataclass
 
 from strength_coach import settings_profile
 from strength_coach.features import attendance, breaks, deload, regime_change
-from strength_coach.intelligence.capabilities._common import envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -27,7 +32,7 @@ from strength_coach.intelligence.registry import (
 from strength_coach.intelligence.service import ExecutionContext
 
 CAPABILITY_NAME = "get_programme_block_summary"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WEEKS = 4
 ALLOWED_WEEKS = (4, 6, 8)
 MAX_FINDINGS = 10
@@ -51,6 +56,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ProgrammeRequest(CapabilityRequest):
+    """Validated date and session arguments for a programme capability request."""
+
     as_of: dt.date
     block_weeks: int
 
@@ -90,15 +97,20 @@ class ProgrammeRequest(CapabilityRequest):
         return {"as_of": self.as_of.isoformat(), "block_weeks": self.block_weeks}
 
 
-def _deload_value(decision: object) -> dict[str, object]:
-    if decision is None:
-        return {"active": False, "reason": None, "trigger": None, "block_week": None}
-    return {
-        "active": True,
+def _deload_value(
+    decision: object, diagnostics: dict[str, object] | None = None,
+) -> dict[str, object]:
+    value = {
+        "active": decision is not None,
         "reason": getattr(decision, "reason", None),
         "trigger": getattr(decision, "trigger", None),
         "block_week": getattr(decision, "block_week", None),
     }
+    if diagnostics and (
+        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    ):
+        value["evaluation"] = diagnostics
+    return value
 
 
 def programme_block(
@@ -115,11 +127,16 @@ def programme_block(
         "reason": state.get("reason"),
         "budget": state.get("budget"),
     }
-    deload_value = _deload_value(deload.decision(conn, day))
+    deload_diagnostics: dict[str, object] = {}
+    deload_value = _deload_value(
+        deload.decision(conn, day, diagnostics=deload_diagnostics),
+        deload_diagnostics,
+    )
     regime = regime_change.detect(conn, on_date=day)
     declared = breaks.as_dict(breaks.all_breaks(conn))[:MAX_BREAKS]
     attendance_value = attendance.summary(
-        conn, start=start, end=end, weeks=request.block_weeks
+        conn, start=start, end=end, weeks=request.block_weeks,
+        include_session_ids=True,
     )
 
     facts = {
@@ -175,6 +192,21 @@ def programme_block(
         ),
     }
 
+    attendance_evidence = evidence_item(
+        source="attendance.summary",
+        source_ids=attendance_value.get("session_ids") or (),
+        start=start.isoformat(),
+        end=day,
+        value=facts["attendance"].value,
+        rows=[
+            {"session_id": identifier}
+            for identifier in attendance_value.get("session_ids") or ()
+        ],
+        n=int(attendance_value.get("completed") or 0),
+        limitations=LIMITATIONS,
+    )
+    facts["attendance"] = with_evidence(facts["attendance"], [attendance_evidence])
+
     missing: list[str] = []
     if state.get("profile_id") is None:
         missing.append("no settings profile is recorded")
@@ -192,6 +224,7 @@ def programme_block(
             execution.timezone,
         ),
         facts=facts,
+        evidence=(attendance_evidence,),
         coverage={
             "weeks": request.block_weeks,
             "completed_sessions": int(attendance_value.get("completed") or 0),

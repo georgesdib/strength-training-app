@@ -51,8 +51,9 @@ behaviour the signal is meant to check, not the response to it.
 
 **(b) Loading above a minimum dose counts.** Necessary but not sufficient. A region is
 "loaded" when the session's work sets on linked exercises reach a threshold: direct loading
-weighs 2, indirect 1, and the default threshold is 2. So one direct set, or two indirect
-sets, makes a session count. This stops a single unloaded set from being evidence, but it
+weighs 2, indirect 1, and the default threshold is 2. An enabled region validates with at least
+one direct **or indirect** link; a region with neither is rejected because no exercise can load
+it. So one direct set, or two indirect sets, makes a session count. This stops a single unloaded set from being evidence, but it
 still says nothing about whether the loading was *tolerated*.
 
 **(c) Loading followed by evidence of no flare counts.** This is the definition used. A
@@ -189,7 +190,11 @@ loaded and followed by a quiet reading.
 
 ### 4.2 Biceps / elbow flexors
 
-Linked: elbow flexion, vertical pulls (pull-ups, chin-ups) and horizontal pulls (rows).
+Linked directly: elbow flexion, vertical pulls (pull-ups, chin-ups) and horizontal pulls
+(rows). Pressing (bench, overhead, triceps extension) is linked *indirectly*: it loads the
+elbow as an extensor demand, which makes it a real elbow exposure and a poor direct biceps
+claim (`DEC-INJURY-08`). Because indirect links still count toward the deload scope, a
+biceps/elbow reading can ease pressing days.
 
 This is the weakest evidence of the three. A scoping review of physical-therapy interventions
 for long-head biceps tendinopathy found 14 eligible articles, mostly of modalities, and
@@ -232,7 +237,53 @@ diagnosis-specific one.
 A symptom may optionally carry an athlete-attributed session and lift (`DEC-INJURY-06`). The
 region panel shows these in a separate **athlete-attributed symptoms** block. They are not
 merged into `linked_exercises`, and the signal's status, counts and recommendation never read
-them. The label is a suspicion, not a cause.
+them. The one exception is the local reactive deload's scope (§4.7, `DEC-PROGRAMME-15`); the
+signal itself still never reads attribution. The label is a suspicion, not a cause.
+
+### 4.5 One staleness bound, two consequences
+
+`max_entry_age_days` (default 14) is a single key, and two consumers read it differently on
+purpose:
+
+- **The signal** treats a reading older than the bound as *insufficient*. It cannot support a
+  claim about today, so the region reports unknown rather than recovered.
+- **The local deload** keeps the deload and marks the evidence stale. Missing is not recovery,
+  so an unread region is not a cleared region.
+
+They are not two thresholds and there is no second setting: the same day count answers "can
+this support a claim?" and "should the easing still apply?". `lookback_days` in
+`config/deload.v1.yaml` is a different bound — how far back a flaring exposure still counts in
+the sequence — and does not touch staleness.
+
+### 4.6 What clears a local deload
+
+A local reactive deload clears with a level 0 reading, or a level 1 recorded as settled within
+48 h. The wording is identical in the CLI, the dashboard card and the prescription warning, so
+it is one rule read in three places rather than three paraphrases of it. The rule is
+`flare_from(level, settled_within_48h)`: any other level, or an unsettled level 1, is still a
+flare and the deload stands.
+
+### 4.7 Attribution-scoped local deload
+
+The regional deload's scope can use the athlete's own attribution (`DEC-PROGRAMME-15`). With
+`reactive.local.scope: attributed` (the default), the scope is the lift(s) named on the
+qualifying flare readings when all of these hold:
+
+- the reading names a lift, not only a session;
+- its confidence is `likely` or `strong` (`possible` stays display-only);
+- the lift is in the region's linked set (the exposure map);
+- the region's evidence is fresh (a stale reading keeps the map, as it keeps the deload);
+- the region is not the low back, which always keeps the map because the whole-session back
+  response owns that flare and the low back has no readiness ceiling.
+
+The union across the qualifying run is the scope. If no attribution is usable, or the setting is
+`mapped`, the region map applies. An unusable attribution is listed in `attribution_notes` under
+the region and in the evaluation diagnostics, so the fallback is visible, never silent. Provenance
+is exposed as `scope_source` (`mapped`, `attributed`, or `mixed` across regions) and
+`attribution` (lift, label, confidence, exposure date); the prescription warning and the Today
+banner name the attributed lift instead of claiming a whole-region cut. The trigger, clear rule,
+full-session precedence, ceiling and reducer are unchanged: this decides which items a regional
+deload touches, never whether it fires.
 
 ---
 
@@ -243,28 +294,50 @@ them. The label is a suspicion, not a cause.
 | `unknown` | no reading for the region; nothing can be said |
 | `insufficient` | the last reading is older than 14 days; a stale reading cannot speak for today |
 | `active` | the latest reading is a flare (level ≥ 2, or level 1 that did not settle in 48 h — an unrecorded settlement counts as not settled) |
-| `monitoring` | readings exist, no active flare, and the review bar is not met |
+| `monitoring` | readings exist, no active flare, and the review bar is not met. **Advisory: it does not cap load** |
 | `review` | streak ≥ window **and** loaded dates with no flare recorded ≥ requirement, with no active flare |
 
 `review` produces a recommendation to consider re-rating the lifts that load the region. It
 does not change any rating. The 2026-11-01 verification correction can move a historical
 status in either direction: removing a superseded flare can add credit, while a same-day
 pre-session flare removes it. That is a correction to how the agreed rule is evaluated, not a
-new threshold. A flaring region adds an advisory warning to a prescription that
-loads it; the low back is excluded from that warning because `MOD-BACK-001` already reports it
-and a duplicate would bury the modifier.
+new threshold. A flaring region adds an advisory warning to a prescription that loads it; the
+low back is excluded from that warning because `MOD-BACK-001` already reports it and a
+duplicate would bury the modifier. A monitored region gets a parallel advisory that says the
+load is unchanged, so visibility is not lost when the ceiling is: monitoring used to cap load
+at 80/85%, which punished honest logging and treated a region with no flare history as though
+it were recovering from one (amendment to `DEC-INJURY-04`). Only `active` caps.
 
 ---
 
 ## 6. Adding an injury
 
 1. Append a region to `config/injuries.v1.yaml` with its `links` and, if it needs different
-   numbers, any of the window keys.
+   numbers, any of the window keys. A region that is only being *recorded* needs no links at
+   all and can start `policy: {signal: false, deload: false}`.
 2. Log against it: `strength-coach symptom --region <name> --level <0-3>`. What to
    write in `settled`, and which reading ends a flare, is in
    [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md).
 3. If the region needs a movement the taxonomy cannot express, add the property to the
    taxonomy (and document it in [DATA-MODEL.md](DATA-MODEL.md)), not a special case in code.
+
+How to change an existing mapping — which clause to use, what a pattern/flag/id change does to
+this signal and to the local deload, and how to verify it — is
+[INJURY-CONFIG.md](INJURY-CONFIG.md).
+
+### Per-region policy
+
+Every region is in the signal and in the local deload, and `policy` is how either is taken
+out for one region without a code change (`DEC-SYMPTOM-06`):
+
+- `signal: false` removes the region from `compute()`: no `RegionSignal`, no readiness
+  ceiling, no exercise-selection penalty and no review certificate. It still logs, and the
+  local deload still reads its links.
+- `deload: false` keeps the signal but never lets the region ease a prescription.
+
+Both flags are read where the signal is built, so a disabled region stays selectable in the
+CLI and the web form. A region with no `policy` block defaults to `true/true`; a region with
+either flag on needs `links`, and the config refuses to load if it does not have them.
 
 `attribution_lookback_days` is a top-level capture window for optional symptom attribution;
 it applies to every region and is not a recovery threshold.
@@ -293,3 +366,18 @@ numeric readiness score too** (`DEC-INJURY-04`), so a flaring non-back region ca
 rather than only warning. The low back is excluded from the ceiling because `MOD-BACK-001` owns
 that flare; the advisory warning for a flaring region still excludes it for the same reason.
 See [`READINESS-SCORE.md`](READINESS-SCORE.md) §2.2 and §2.6.
+
+## Related
+
+- **Decisions:** [DECISIONS.md](DECISIONS.md) — `DEC-INJURY-01` to `DEC-INJURY-07` (exposure
+  model, the recovery certificate, verification, attribution and the flare-only ceiling),
+  `DEC-SYMPTOM-03` (regions stay separate), `DEC-SYMPTOM-05` (characters are description),
+  `DEC-SYMPTOM-06` (per-region policy), `DEC-BACKSIGNAL-01` (rest earns no credit).
+- **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) — Q25 (settlement) is closed by
+  `DEC-SYMPTOM-04`; per-region recovery windows remain assumptions, not findings.
+- **Roadmap:** [ROADMAP.md](../ROADMAP.md) §4.7 (injury signal).
+- **Symptom input:** [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md) — the scale, the flare rule and
+  what to log when it settles.
+- **Schema:** [DATA-MODEL.md](DATA-MODEL.md) §11.5–11.7 — `symptom_log`, `symptom_character`
+  and the region policy flags.
+- **Configuration:** `config/injuries.v1.yaml` (regions, links, windows, policy).

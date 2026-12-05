@@ -22,6 +22,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from strength_coach import settings_profile
@@ -37,6 +38,7 @@ from strength_coach.features import lift_readiness as lift_readiness_feature
 from strength_coach.features import readiness as readiness_mod
 from strength_coach.features import recent_stress as recent_stress_feature
 from strength_coach.features import volume as volume_feature
+from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import deload as deload_mod
@@ -45,6 +47,7 @@ from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import technique_throttle as technique_throttle_mod
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -121,6 +124,7 @@ def build_prescription(
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Collection[str] | None = None,
     deload_decision: Any | None = None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     use_resolver: bool | None = None,
@@ -135,6 +139,9 @@ def build_prescription(
     `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
     the evaluator and forecast) and `True` requires the resolver.
     """
+    # The maximum is a required athlete decision, not a fallback. Every build path fails
+    # before doing work when the effective profile version has no positive value.
+    required_minutes = time_fit_mod.required_target(conn, for_date)
     resolver_enabled = False
     if use_resolver is not False:
         resolver_enabled = resolver_settings.ResolverSettings.load(conn, for_date).enabled
@@ -189,15 +196,7 @@ def build_prescription(
         minimum_session = True
         minimum_accessories_only = True
         if minimum_target_minutes is None:
-            profile = queries.athlete_profile(conn) or {}
-            configured = profile.get("max_session_minutes")
-            if configured is not None:
-                minimum_target_minutes = max(1, int(configured))
-            else:
-                threshold_cfg = thresholds or config_mod.Thresholds.load()
-                minimum_target_minutes = max(
-                    1, int(round(threshold_cfg.session_time_cap_s / 60)),
-                )
+            minimum_target_minutes = required_minutes
     if resolver_enabled:
         from strength_coach.prescribe import resolver
         from strength_coach.prescribe.evaluator import EvaluationInputs
@@ -396,21 +395,21 @@ def build_prescription(
         # false and would hide the only readiness statement for the day (DEC-READINESS-17).
         tail = (
             "manual override applied; no numeric score"
-            if assessment.overrides else "fatigue modifier not applied"
+            if assessment.override else "fatigue modifier not applied"
         )
         warnings.append(f"readiness unknown for {for_date}; {tail}")
     elif assessment.status == "insufficient":
         tail = (
             "manual override applied; no numeric score"
-            if assessment.overrides else "score not applied"
+            if assessment.override else "score not applied"
         )
         warnings.append(
             f"readiness insufficient for {for_date}: {assessment.basis}; {tail}"
         )
 
-    vbt_cal = vbt
-    if vbt_cal is None and not context.sets.empty:
-        vbt_cal = vbt_calibration.calibrate(context.sets)
+    vbt_cal = (
+        vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
+    )
     (items, readiness_level, readiness_warnings, readiness_factors, lift_readiness,
      readiness_sets_reduced) = _apply_readiness_score(
         conn, context, tuple(items), for_date, assessment, injury, trigger, thresholds,
@@ -493,7 +492,7 @@ def build_prescription(
             post_flare_primary_rir,
             primary_item.rir_target,
         )
-        profile = queries.athlete_profile(conn) or {}
+        profile = queries.athlete_profile(conn, as_of=for_date) or {}
         # The resolver policy is only needed when the structure is actually requested.
         # Off keeps the fixed path independent of resolver configuration and avoids loading
         # a policy during synthetic-template engine tests.
@@ -562,7 +561,8 @@ def build_prescription(
         warnings.extend(compensation_warnings)
 
     items, calibration_ids, vbt_note = _attach_vbt_targets(
-        conn, context, tuple(items), for_date, fallback_level, calibration=vbt_cal
+        conn, context, tuple(items), for_date, fallback_level,
+        calibration=vbt_cal, vbt_settings=resolved.vbt,
     )
 
     # A readiness set cut is a safety valve, so the under-MEV progression must not re-add the
@@ -574,7 +574,7 @@ def build_prescription(
     warnings.extend(under_warnings)
     # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
     # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=for_date) or {}
     items, exposure_warnings, exposure_note = _apply_exposure_trim(
         context, tuple(items), for_date, conn=conn,
         enabled=bool(profile.get("exposure_trim_enabled")),
@@ -625,7 +625,7 @@ def build_prescription(
     # Constraint evaluation is needed before the optional minimum-session tier: a hard veto
     # must refuse volume reduction rather than hide it behind a non-executable prescription.
     constraint_report = constraints_mod.evaluate(
-        conn, [item.exercise_id for item in items]
+        conn, [item.exercise_id for item in items], as_of=for_date
     )
     # A hard constraint on a secondary lift removes that lift, not the session. The primary
     # lift is the scheduling identity; if it is vetoed the session stays non-executable.
@@ -641,7 +641,7 @@ def build_prescription(
         if omitted:
             items = keep
             constraint_report = constraints_mod.evaluate(
-                conn, [item.exercise_id for item in items]
+                conn, [item.exercise_id for item in items], as_of=for_date
             )
             warnings.append(
                 "CONSTRAINT_OMITTED: " + ", ".join(
@@ -707,6 +707,56 @@ def build_prescription(
             warnings.append(deload_warning)
         if deload_note is not None:
             fallback_level = deload_level
+
+    planned_minutes = required_minutes
+    time_cap_s = planned_minutes * 60
+    if constraint_report.vetoes:
+        time_fit_note = {
+            "target_minutes": planned_minutes,
+            "target_source": "athlete_profile.max_session_minutes",
+            "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "applied": False,
+            "target_met": False,
+            "status": "unavailable",
+            "reason": "a hard constraint vetoes an item in this session",
+            "removed_sets": 0,
+            "trimmed_accessory_sets": 0,
+            "trimmed_essential_sets": 0,
+            "removed_exercises": [],
+            "main_lifts_preserved": True,
+            "main_lift_sets_reduced": False,
+        }
+        if time_fit_note["before_minutes"] > planned_minutes:
+            warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
+    else:
+        fit = time_fit_mod.apply(tuple(items), target_minutes=planned_minutes)
+        items = list(fit["items"])
+        time_fit_note = {key: value for key, value in fit.items() if key != "items"}
+        time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
+        if fit["status"] == "applied":
+            removed = []
+            if fit["trimmed_accessory_sets"]:
+                removed.append(f"{fit['trimmed_accessory_sets']} accessory set(s)")
+            if fit["trimmed_essential_sets"]:
+                removed.append(f"{fit['trimmed_essential_sets']} main-lift set(s)")
+            if fit["removed_exercises"]:
+                removed.append(
+                    "removed " + ", ".join(fit["removed_exercises"])
+                )
+            warning = (
+                f"MOD-TIME-001: {fit['reason']}; "
+                + ("removed " + " and ".join(removed) + "; " if removed else "")
+                + "load and RIR unchanged"
+            )
+            warnings.append(warning)
+        elif fit["status"] == "partial":
+            warnings.append(
+                f"MOD-TIME-001: {fit['reason']}; main lifts preserved, every set left is "
+                "at its floor; load and RIR unchanged"
+            )
+        elif fit["status"] == "unavailable":
+            warnings.append(f"MOD-TIME-001 not applied: {fit['reason']}")
 
     items, top_resize_warnings = _resize_top_set_groups(
         tuple(items), protect=resolver_cfg.top_set_protect_top_set
@@ -781,28 +831,15 @@ def build_prescription(
         stress, tuple(item.exercise_id for item in items)
     ))
 
-    # The session time is a target, not a silent set cut or a hard ceiling. The configured
-    # default comes from thresholds; an athlete value may raise or lower it without changing
-    # sets, loads or exercise selection.
-    profile = queries.athlete_profile(conn) or {}
-    configured = profile.get("max_session_minutes")
-    default_minutes = max(1, int(round(thresholds.session_time_cap_s / 60)))
-    planned_minutes = (
-        max(1, int(configured)) if configured is not None else default_minutes
-    )
-    time_cap_s = planned_minutes * 60
+    # The target is required from the profile. MOD-TIME-001 has already fitted the items;
+    # a partial fit is the only case that can still be over target.
     estimated_minutes = minimum_session_mod.estimate_minutes(tuple(items))
-    if estimated_minutes > planned_minutes:
-        warnings.append(
-            f"session time: estimated {estimated_minutes:g} min exceeds the planned "
-            f"{planned_minutes} min target; use the minimum-session option or shorten it"
-        )
     session_time = {
         "planned_minutes": planned_minutes,
-        "default_minutes": default_minutes,
         "estimated_minutes": estimated_minutes,
         "over_planned": estimated_minutes > planned_minutes,
-        "configured_max_minutes": configured,
+        "configured_max_minutes": required_minutes,
+        "time_fit_status": time_fit_note["status"],
     }
 
     spine_rule = document.rule("PRG-SPINE-001")
@@ -824,6 +861,13 @@ def build_prescription(
             conn, for_date, tuple(items), config=budget_config, session_type=session_type,
             projected_items=projected_items, projected_sessions=projected_sessions,
         )
+    if deload_diagnostics is not None and deload_diagnostics.get("status") == "failed":
+        failures = deload_diagnostics.get("failures") or []
+        detail = "; ".join(
+            str(item.get("error") or item.get("trigger") or "unknown")
+            for item in failures
+        ) or "the reactive trigger could not be evaluated"
+        warnings.append(f"DELOAD-EVAL-FAILED: {detail}")
     return Prescription(
         for_date=for_date,
         session_type=session_type,
@@ -884,6 +928,7 @@ def build_prescription(
             "drop": drop_plan.get("note") if drop_applied else None,
             "drop_confirmed": bool(drop_confirmed),
             "minimum_session": minimum_note,
+            "time_fit": time_fit_note,
             "top_set": top_set_note,
             "technique_throttle": technique_note,
             "load_stack": load_stack,
@@ -891,6 +936,10 @@ def build_prescription(
         "spinal_cap": spinal_cap,
         "spinal_trim": spine_note,
         **({"deload": deload_note} if deload_note is not None else {}),
+        **(
+            {"deload_evaluation": dict(deload_diagnostics)}
+            if deload_diagnostics is not None else {}
+        ),
             "selection": {
                 "requested": bool(apply_selection),
                 "applied": any(row.get("applied") for row in selection_notes),
@@ -1281,23 +1330,36 @@ def _apply_spinal_trim(
 
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,
                      items: tuple[PrescriptionItem, ...]) -> list[str]:
-    """Name the prescribed lifts that load a currently flaring region.
+    """Name the prescribed lifts that load a flaring or monitored region.
 
     Low back is excluded because MOD-BACK-001 already reports it; naming it twice would bury
-    the modifier's own warning. Advisory only — it never vetoes or edits a load.
+    the modifier's own warning. Advisory only — it never vetoes or edits a load. A monitored
+    region says the load is unchanged on purpose: monitoring lost its ceiling, so the warning
+    is the only place it stays visible (DEC-INJURY-04 amendment).
     """
     warnings: list[str] = []
     for region in signal.regions:
-        if region.status != injury_signal_mod.STATUS_ACTIVE or region.region == "low_back":
+        if region.region == "low_back":
+            continue
+        if region.status not in (
+            injury_signal_mod.STATUS_ACTIVE, injury_signal_mod.STATUS_MONITORING,
+        ):
             continue
         hits = sorted({
             item.exercise_id for item in items
             if item.exercise_id in region.linked_exercises
         })
-        if hits:
+        if not hits:
+            continue
+        if region.status == injury_signal_mod.STATUS_ACTIVE:
             warnings.append(
                 f"injury signal: {region.label} is flaring; this session loads it via "
                 f"{', '.join(hits)} (advisory; the athlete decides)"
+            )
+        else:
+            warnings.append(
+                f"injury signal: {region.label} is being monitored; this session loads it "
+                f"via {', '.join(hits)} — load unchanged (advisory)"
             )
     return warnings
 
@@ -1363,8 +1425,6 @@ def _apply_readiness_score(
     factors: dict[str, float] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        category = readiness_score.category_for(item.exercise_id, entity)
-        scope = f"category:{category}" if category else None
         factor = 1.0
         rir_bump = 0
         score = None
@@ -1382,9 +1442,9 @@ def _apply_readiness_score(
                 if factor < previous:
                     lift_reduced.append(item.exercise_id)
                 scored = True
-        elif scope in assessment.overrides or "global" in assessment.overrides:
-            # Only the covered categories take the override. The prepared tuple is still
-            # capped by the injury ceiling, so an override can never lift a flaring region.
+        elif assessment.override is not None:
+            # The day's override takes effect. The prepared tuple is still capped by the
+            # injury ceiling, so an override can never lift a flaring region.
             score, factor, rir_bump, ceiling = prepared[item.exercise_id]
             if factor < 1.0:
                 override_used = True
@@ -1412,8 +1472,7 @@ def _apply_readiness_score(
             refs += (f"readiness_score:{score:.3f}",)
         if ceiling < 1.0:
             capped = True
-        override = assessment.overrides.get(scope) if scope else None
-        override = override or assessment.overrides.get("global")
+        override = assessment.override
         if override is not None:
             refs += (f"readiness_override:{override['override_id']}",)
         new_rir = (
@@ -1650,6 +1709,146 @@ def _apply_continuity(
             factors_out)
 
 
+def _target_values(target, item) -> tuple[float, float | None, float | None, str]:
+    """The target at the item's prescribed load and RIR, or the median band as fallback.
+
+    A load-conditioned target is only issued inside the fitted load range. Outside it the
+    line would be an extrapolation, so the historical median band is used instead and the
+    provenance says `median`.
+    """
+    # Say when the flat median came from outside the target RIR band: it is then a number for
+    # a different effort, not an equally trustworthy 2-3 target.
+    fallback_basis = (
+        "median" if getattr(target, "median_rir_matched", True) else "median_off_band"
+    )
+    fallback = (target.velocity_median, target.velocity_low, target.velocity_high, fallback_basis)
+    method = str(target.fit_method or "median")
+    if method not in ("line", "pooled"):
+        return fallback
+    if target.velocity_slope is None or target.velocity_intercept is None or item.load_kg is None:
+        return fallback
+    load = float(item.load_kg)
+    reps = int(target.rep_count)
+    rir = item.rir_target if item.rir_target is not None else sum(target.rir_band) / 2
+    if not 0 <= float(rir) <= 4:
+        return fallback
+    value = (
+        float(target.velocity_intercept)
+        + float(target.velocity_slope) * load
+        + float(target.velocity_rir_coef or 0.0) * float(rir)
+        + float(target.velocity_rep_coef or 0.0) * reps
+    )
+    if not np.isfinite(value) or value <= 0:
+        return fallback
+    half = 2.0 * float(target.velocity_residual_mad or 0.0)
+    if half <= 0:
+        half = max(0.02, value * 0.05)
+    if method == "pooled":
+        # The rep-count term makes any rep count printable; say when it is an extrapolation
+        # rather than quietly presenting it as measured. No bound is imposed on purpose.
+        extrapolated = False
+        if target.reps_min is not None and target.reps_max is not None:
+            extrapolated = not (int(target.reps_min) <= reps <= int(target.reps_max))
+        if target.load_min is not None and target.load_max is not None:
+            extrapolated = extrapolated or not (
+                float(target.load_min) <= load <= float(target.load_max)
+            )
+        basis = "pooled_extrapolated" if extrapolated else "pooled"
+        return (round(value, 4), round(value - half, 4), round(value + half, 4), basis)
+    if target.load_min is None or target.load_max is None:
+        return fallback
+    if not (float(target.load_min) <= load <= float(target.load_max)):
+        return fallback
+    return (round(value, 4), round(value - half, 4), round(value + half, 4), "line")
+
+
+def _pooled_covers(target, item) -> bool:
+    """Whether the issued target already resolves every prescribed rep count.
+
+    A pooled target carries an explicit rep term fitted over a range of rep counts, so it
+    is evaluated at whatever rep count the set used rather than being frozen at one.
+    """
+    if str(target.fit_method or "").split("_")[0] != "pooled":
+        return False
+    if target.velocity_rep_coef is None:
+        return False
+    if target.reps_min is None or target.reps_max is None:
+        return False
+    return int(target.reps_min) <= int(item.reps_low) and int(item.reps_high) <= int(target.reps_max)
+
+
+def _rep_targets(
+    conn, result, item, primary, for_date: str, ids: list[str],
+    *, policy: Mapping[str, Any] | None = None,
+):
+    """Freeze the calibration target for every other rep count the prescription allows.
+
+    Targets are issued at the item's first prescribed rep count, so a 3-5 prescription used
+    to carry only the rep-3 target and every 4- or 5-rep set was excluded as a rep mismatch
+    even where the calibration had measured that rep count directly (DEC-VBT-11). Each rep
+    count is resolved through the same ladder as the primary target, so nothing is
+    extrapolated here: a rep count with no target of its own has no entry, and the
+    comparison reports that rather than inventing a number. A pooled model already covers
+    the range through its rep term and needs no vector.
+    """
+    low, high = int(item.reps_low), int(item.reps_high)
+    if high <= low or _pooled_covers(primary, item):
+        return ()
+    entries = []
+    for reps in range(low, high + 1):
+        if reps == int(primary.rep_count):
+            continue
+        target = result.lookup(item.exercise_id, reps)
+        if target is None:
+            continue
+        value, entry_low, entry_high, basis = _target_values(target, item)
+        calibration_id = _persist_calibration(conn, target, for_date)
+        ids.append(calibration_id)
+        entries.append(VbtTarget(
+            target_mps=float(value),
+            low_mps=entry_low,
+            high_mps=entry_high,
+            rep_count=int(target.rep_count),
+            rir_low=int(target.rir_band[0]),
+            rir_high=int(target.rir_band[1]),
+            scope=str(target.scope),
+            family=target.vbt_family,
+            n_sets=int(target.n_sets),
+            n_sessions=int(target.n_sessions),
+            method_version=str(target.method_version),
+            calibration_id=calibration_id,
+            source=str(target.source),
+            fit_method=basis,
+            velocity_slope=target.velocity_slope,
+            velocity_intercept=target.velocity_intercept,
+            velocity_rir_coef=target.velocity_rir_coef,
+            velocity_residual_mad=target.velocity_residual_mad,
+            velocity_rep_coef=target.velocity_rep_coef,
+            reps_min=target.reps_min,
+            reps_max=target.reps_max,
+            load_min=target.load_min,
+            load_max=target.load_max,
+            velocity_r2=target.velocity_r2,
+            fit_quality=target.fit_quality,
+            median_rir_matched=target.median_rir_matched,
+            median_mps=target.velocity_median,
+            median_low_mps=target.velocity_low,
+            median_high_mps=target.velocity_high,
+            policy=dict(policy or {}),
+        ).as_dict())
+    return tuple(entries)
+
+
+def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings):
+    """Calibrate on the recent window with the profile's gates (DEC-VBT-15)."""
+    return vbt_calibration.calibrate_recent(
+        context.sets,
+        for_date,
+        window_days=settings.window_days,
+        params=settings.calibration_params(),
+    )
+
+
 def _attach_vbt_targets(
     conn,
     context: RuleContext,
@@ -1658,6 +1857,7 @@ def _attach_vbt_targets(
     fallback_level: str,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    vbt_settings: VbtSettings | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict[str, Any]]:
     """Attach velocity targets from the per-lift calibration, when it is trustworthy.
 
@@ -1665,11 +1865,15 @@ def _attach_vbt_targets(
     the current export that is often unavailable, and the honest answer is "no target" rather
     than a plausible velocity.
 
-    A session amended by a safety rule keeps its targets. The target is conditional on rep count
-    and RIR band, never on load, so a lighter set at the same effort is still comparable; when the
-    amendment moved the prescribed effort outside the band, the per-set rules exclude that set
-    rather than the whole workout. Only a plan item that no longer carries the lift, rep count or
-    set group loses its target.
+    A session amended by a safety rule keeps its targets. A line or pooled target is evaluated
+    at the prescribed load, RIR and reps, so a lighter set at the same effort is still
+    comparable; the comparison uses the load actually used, and a set whose effort left the band
+    or whose load/rep count left the fitted range is excluded rather than the whole workout. Only
+    a plan item that no longer carries the lift, rep count or set group loses its target.
+
+    A prescription with a rep range freezes one target per rep count in that range, so a 5-rep
+    set is compared with the rep-5 target instead of being discarded against the rep-3 one
+    (DEC-VBT-11). The frozen plan therefore records every target it can be judged against.
     """
     modified = bool(fallback_level != "full" or context.symptom_flare)
     if context.sets.empty:
@@ -1679,7 +1883,9 @@ def _attach_vbt_targets(
             "session_modified": modified,
         }
 
-    result = calibration or vbt_calibration.calibrate(context.sets)
+    settings = vbt_settings or VbtSettings()
+    policy = settings.policy()
+    result = calibration or _calibration_for(context, for_date, settings)
     if not result.targets:
         return items, (), {
             "status": "unavailable",
@@ -1703,17 +1909,23 @@ def _attach_vbt_targets(
         if target is None:
             out.append(item)
             continue
+        value, low, high, basis = _target_values(target, item)
         calibration_id = _persist_calibration(conn, target, for_date)
         ids.append(calibration_id)
+        per_rep = _rep_targets(
+            conn, result, item, target, for_date, ids, policy=policy
+        )
         out.append(
             replace(
                 item,
-                velocity_target=target.velocity_median,
-                vbt_basis=f"{target.scope} · {target.n_sets} sets/{target.n_sessions} sessions",
+                velocity_target=value,
+                vbt_basis=(
+                    f"{target.scope} · {target.n_sets} sets/{target.n_sessions} sessions · {basis}"
+                ),
                 vbt=VbtTarget(
-                    target_mps=float(target.velocity_median),
-                    low_mps=target.velocity_low,
-                    high_mps=target.velocity_high,
+                    target_mps=float(value),
+                    low_mps=low,
+                    high_mps=high,
                     rep_count=int(target.rep_count),
                     rir_low=int(target.rir_band[0]),
                     rir_high=int(target.rir_band[1]),
@@ -1724,6 +1936,24 @@ def _attach_vbt_targets(
                     method_version=str(target.method_version),
                     calibration_id=calibration_id,
                     source=str(target.source),
+                    fit_method=basis,
+                    velocity_slope=target.velocity_slope,
+                    velocity_intercept=target.velocity_intercept,
+                    velocity_rir_coef=target.velocity_rir_coef,
+                    velocity_residual_mad=target.velocity_residual_mad,
+                    velocity_rep_coef=target.velocity_rep_coef,
+                    reps_min=target.reps_min,
+                    reps_max=target.reps_max,
+                    load_min=target.load_min,
+                    load_max=target.load_max,
+                    velocity_r2=target.velocity_r2,
+                    fit_quality=target.fit_quality,
+                    median_rir_matched=target.median_rir_matched,
+                    median_mps=target.velocity_median,
+                    median_low_mps=target.velocity_low,
+                    median_high_mps=target.velocity_high,
+                    policy=dict(policy),
+                    per_rep=per_rep,
                 ),
             )
         )
@@ -1733,6 +1963,7 @@ def _attach_vbt_targets(
         "status": "available" if ids else "unavailable",
         "targets": len(ids),
         "session_modified": modified,
+        "window_days": int(settings.window_days),
         "calibration_ids": list(unique_ids),
         "withheld": sorted(set(withheld)),
         "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/VBT-CALIBRATION.md)",
@@ -1757,7 +1988,10 @@ def _persist_calibration(conn, target, for_date: str) -> str:
         f"{target.velocity_median}|{target.velocity_low}|{target.velocity_high}|"
         f"{target.n_sets}|{target.n_sessions}|{target.velocity_mad}|"
         f"{target.method_version}|{target.vbt_family}|{target.source}|"
-        f"{params_hash}|{for_date}"
+        f"{target.velocity_slope}|{target.velocity_intercept}|{target.velocity_rir_coef}|"
+        f"{target.velocity_residual_mad}|{target.load_min}|{target.load_max}|"
+        f"{target.fit_method}|{target.velocity_rep_coef}|{target.reps_min}|{target.reps_max}|"
+        f"{target.window_start}|{params_hash}|{for_date}"
     )
     calibration_id = "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
     existing = conn.execute(
@@ -1780,8 +2014,19 @@ def _persist_calibration(conn, target, for_date: str) -> str:
             n_sessions=target.n_sessions,
             method_version=target.method_version,
             params=target.params,
+            window_start=target.window_start,
             window_end=for_date,
             source=str(target.source),
+            velocity_slope=target.velocity_slope,
+            velocity_intercept=target.velocity_intercept,
+            velocity_rir_coef=target.velocity_rir_coef,
+            velocity_residual_mad=target.velocity_residual_mad,
+            load_min=target.load_min,
+            load_max=target.load_max,
+            fit_method=target.fit_method,
+            velocity_rep_coef=target.velocity_rep_coef,
+            reps_min=target.reps_min,
+            reps_max=target.reps_max,
         )
     return calibration_id
 
@@ -2383,7 +2628,9 @@ def resolve_replacement(
     items, _ = _apply_back_flare_dose(items, context, resolved.thresholds)
     item = warmup.attach(items, config=resolved.warmup)[0]
     items, _, vbt_note = _attach_vbt_targets(
-        conn, context, (item,), for_date, "full"
+        conn, context, (item,), for_date, "full",
+        calibration=_calibration_for(context, for_date, resolved.vbt),
+        vbt_settings=resolved.vbt,
     )
     return items[0], warnings, vbt_note
 

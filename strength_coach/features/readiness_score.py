@@ -1,4 +1,4 @@
-"""Global and per-category readiness scores, with manual overrides.
+"""Global readiness score, with a manual override.
 
 This is the shadow-first implementation of docs/READINESS-SCORE.md:
 
@@ -8,7 +8,7 @@ This is the shadow-first implementation of docs/READINESS-SCORE.md:
 * legacy squat/bench/deadlift readiness are labels, never inputs;
 * grip is capacity, never a daily score input;
 * a score needs at least three core fields and sleep or energy;
-* category overrides win over global overrides, which win over the computed score;
+* one manual override per day wins over the computed score;
 * an explicit override is still used when no numeric score can be formed, while the status
   stays insufficient/unknown;
 * the injury signal is a ceiling, not an average.
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import statistics
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,15 +33,11 @@ CORE_FIELDS = readiness_utils.CORE_SCORE_FIELDS
 MIN_CORE_FIELDS = 3
 FACTOR_BANDS = ((0.80, 1.00, 0), (0.60, 0.95, 1), (0.40, 0.90, 1), (0.00, 0.85, 2))
 
-# Movement/muscle categories. The category is the training unit; the region is evidence.
-# The vocabulary lives in utils because the store validates override scopes with it and may
-# not import features (layering); re-exported here so the score keeps one public name.
-CATEGORY_PATTERNS: Mapping[str, tuple[str, ...]] = readiness_utils.CATEGORY_PATTERNS
-PATTERN_TO_CATEGORY = readiness_utils.PATTERN_TO_CATEGORY
-
 
 @dataclass(frozen=True)
 class Component:
+    """One readiness-score component with its value, weight, and source."""
+
     field: str
     value: float
     normalised: float
@@ -50,14 +46,14 @@ class Component:
 
 @dataclass(frozen=True)
 class ReadinessAssessment:
+    """Composite readiness score, component evidence, and interpretation metadata."""
+
     on_date: str
     status: str                 # ready | insufficient | unknown
     score: float | None
     components: tuple[Component, ...]
     basis: str
-    overrides: Mapping[str, dict]
-    category_scores: Mapping[str, float]
-    category_factors: Mapping[str, tuple[float, int]]
+    override: Mapping[str, dict] | None
     context_flags: tuple[str, ...] = ()
     device_suppressed: bool = False
 
@@ -72,10 +68,6 @@ class ReadinessAssessment:
                  "weight": c.weight}
                 for c in self.components
             ],
-            "overrides": {k: dict(v) for k, v in self.overrides.items()},
-            "category_scores": dict(self.category_scores),
-            "category_factors": {k: {"factor": v[0], "rir_bump": v[1]}
-                                 for k, v in self.category_factors.items()},
             "context_flags": list(self.context_flags),
             "device_suppressed": self.device_suppressed,
         }
@@ -88,17 +80,6 @@ def factor_for(score: float | None) -> tuple[float, int]:
         if score >= low:
             return factor, rir
     return 0.85, 2
-
-
-def category_for(exercise_id: str, entity: Mapping[str, Any] | None = None) -> str | None:
-    props = entity or {}
-    pattern = props.get("pattern")
-    if pattern:
-        pattern = str(pattern)
-        if pattern.startswith("pattern:"):
-            pattern = pattern.split(":", 1)[1]
-        return PATTERN_TO_CATEGORY.get(pattern)
-    return None
 
 
 def _core_values(
@@ -144,7 +125,9 @@ _DEVICE_LABELS = {"hrv_ms": "HRV", "rhr_bpm": "RHR"}
 def _device_components(conn, data: Mapping[str, Any], on_date: str,
                        config: readiness_config.ReadinessConfig,
                        context_flags: tuple[str, ...],
-                       registry: readiness_registry.Registry):
+                       registry: readiness_registry.Registry,
+                       *,
+                       baseline_rows: Mapping[str, Mapping[str, Any]] | None = None):
     """Baseline-relative device components, with an explicit missing-baseline note."""
     if any(flag in config.device_suppression_flags for flag in context_flags):
         return [], ["HRV/RHR suppressed by readiness context flag"]
@@ -158,7 +141,17 @@ def _device_components(conn, data: Mapping[str, Any], on_date: str,
             value = float(data.get(field))
         except (TypeError, ValueError):
             continue
-        history = queries.readiness_history(conn, on_date, metric.baseline_days)
+        if baseline_rows is None:
+            history = queries.readiness_history(conn, on_date, metric.baseline_days)
+        else:
+            boundary = dt.date.fromisoformat(str(on_date))
+            start = (boundary - dt.timedelta(days=int(metric.baseline_days))).isoformat()
+            end = (boundary - dt.timedelta(days=1)).isoformat()
+            history = [
+                baseline_rows[day]
+                for day in sorted(baseline_rows)
+                if start <= day <= end
+            ]
         values = []
         for row in history:
             try:
@@ -219,33 +212,11 @@ def _basis(components: tuple[Component, ...], notes: list[str],
     return "; ".join(parts)
 
 
-def _partial_basis(reason: str, overrides: Mapping[str, dict]) -> str:
+def _partial_basis(reason: str, override: Mapping[str, dict] | None) -> str:
     """Say that an override is the only readiness statement when no score can be formed."""
-    if not overrides:
+    if not override:
         return reason
     return f"{reason}; manual readiness override (no numeric score)"
-
-
-def _override_categories(
-    overrides: Mapping[str, dict],
-) -> tuple[dict[str, float], dict[str, tuple[float, int]]]:
-    """Category values for a day that cannot form a numeric score.
-
-    Only an explicit override can produce a value here, so the assessment status stays
-    `insufficient` or `unknown`: the override is a dated athlete statement, not a computed
-    score. Category wins over global, exactly as it does when a score exists.
-    """
-    scores: dict[str, float] = {}
-    factors: dict[str, tuple[float, int]] = {}
-    global_override = overrides.get("global")
-    for category in CATEGORY_PATTERNS:
-        row = overrides.get(f"category:{category}") or global_override
-        if row is None:
-            continue
-        value = float(row["value"])
-        scores[category] = value
-        factors[category] = factor_for(value)
-    return scores, factors
 
 
 class ReadinessRequired(ValueError):
@@ -284,43 +255,83 @@ def require_ready(
     return assessment
 
 
-def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None) -> ReadinessAssessment:
+def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None, *,
+            baseline_rows: Mapping[str, Mapping[str, Any]] | None = None,
+            registry: readiness_registry.Registry | None = None,
+            definitions: dict[str, dict] | None = None,
+            day_rows: Mapping[str, Mapping[str, Any]] | None = None,
+            field_names: set[str] | None = None,
+            contexts: Mapping[str, Sequence[str]] | None = None,
+            overrides: Mapping[str, Mapping[str, Any]] | None = None,
+            ) -> ReadinessAssessment:
+    """Score one day from the canonical readiness inputs.
+
+    baseline_rows and registry are optional prefetches used by compute_series; when omitted the
+    function reads them itself, so every existing caller is unchanged.
+    """
     config = config or readiness_config.ReadinessConfig.load()
-    registry = readiness_registry.load(conn, on_date)
+    if registry is None:
+        registry = readiness_registry.load(conn, on_date, definitions=definitions)
     if registry is None:
         raise RuntimeError("readiness registry is missing; run the migrations")
-    data = queries.readiness_day(conn, on_date)
-    context_flags = tuple(queries.readiness_context(conn, on_date))
+    if day_rows is None:
+        data = queries.readiness_day(conn, on_date)
+    else:
+        merged = day_rows.get(str(on_date))
+        names = field_names or set()
+        data = (
+            dict(merged)
+            if merged is not None and any(merged.get(field) is not None for field in names)
+            else None
+        )
+    context_flags = (
+        tuple(contexts.get(str(on_date), ()))
+        if contexts is not None
+        else tuple(queries.readiness_context(conn, on_date))
+    )
     components = _core_values(data, registry)
-    overrides = queries.readiness_overrides(conn, on_date)
+    override = (
+        dict(overrides[str(on_date)])
+        if overrides is not None and str(on_date) in overrides
+        else (None if overrides is not None else queries.readiness_override(conn, on_date))
+    )
     present = {c.field for c in components}
+    # min_core_fields counts only the metrics the registry declares as counting core fields:
+    # a metric with counts_as_core = false may still contribute to the score, but it cannot
+    # satisfy the minimum required-field gate. The registry parser validates min_core_fields
+    # against the same set, so the gate and the validation cannot disagree.
+    core_by_key = {metric.key: metric for metric in registry.core if metric.enabled}
+    counting_fields = {
+        component.field
+        for component in components
+        if core_by_key.get(component.field) is not None
+        and core_by_key[component.field].counts_as_core
+    }
     # A day without a numeric score still honours an explicit override (READINESS-SCORE §2.2a):
     # the athlete's dated statement is not a fabrication, and the status says no score formed.
-    override_scores, override_factors = _override_categories(overrides)
     if data is None:
         return ReadinessAssessment(
-            on_date, "unknown", None, (), _partial_basis("no readiness entry", overrides),
-            overrides, override_scores, override_factors,
-            context_flags=context_flags,
+            on_date, "unknown", None, (), _partial_basis("no readiness entry", override),
+            override, context_flags=context_flags,
         )
     required = list(registry.require_any_of)
     required_text = (
         required[0] if len(required) == 1
         else ", ".join(required[:-1]) + " or " + required[-1]
     )
-    if len(components) < registry.min_core_fields or not (set(required) & present):
+    if len(counting_fields) < registry.min_core_fields or not (set(required) & present):
         return ReadinessAssessment(
             on_date, "insufficient", None, tuple(components),
             _partial_basis(
-                f"{len(components)} core field(s); need {registry.min_core_fields} "
+                f"{len(counting_fields)} core field(s); need {registry.min_core_fields} "
                 f"and {required_text}",
-                overrides,
+                override,
             ),
-            overrides, override_scores, override_factors, context_flags=context_flags,
+            override, context_flags=context_flags,
         )
 
     device_components, device_notes = _device_components(
-        conn, data, on_date, config, context_flags, registry
+        conn, data, on_date, config, context_flags, registry, baseline_rows=baseline_rows
     )
     suppressed = any(flag in config.device_suppression_flags for flag in context_flags)
     components.extend(device_components)
@@ -336,19 +347,8 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
                  + wearable.normalised * registry.wearable_weight)
     score = _clamp(score)
 
-    global_override = overrides.get("global")
-    if global_override is not None:
-        score = float(global_override["value"])
-
-    categories: dict[str, float] = {}
-    factors: dict[str, tuple[float, int]] = {}
-    for category in CATEGORY_PATTERNS:
-        value = score
-        override = overrides.get(f"category:{category}")
-        if override is not None:
-            value = float(override["value"])
-        categories[category] = value
-        factors[category] = factor_for(value)
+    if override is not None:
+        score = float(override["value"])
 
     return ReadinessAssessment(
         on_date=on_date,
@@ -356,19 +356,88 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         score=score,
         components=tuple(components),
         basis=_basis(components, device_notes, registry),
-        overrides=overrides,
-        category_scores=categories,
-        category_factors=factors,
+        override=override,
         context_flags=context_flags,
         device_suppressed=suppressed,
     )
 
 
+def compute_series(
+    conn,
+    days: Sequence[str],
+    config: readiness_config.ReadinessConfig | None = None,
+) -> list[ReadinessAssessment]:
+    """Score several days with one merged baseline read.
+
+    The canonical merge is per-day independent, so slicing a wider prefetch yields exactly the
+    rows each day's baseline window needs; the result is bit-exact with calling compute per day.
+    The registry is loaded once per day but reused by that day's computation.
+    """
+    ordered = [str(day) for day in days]
+    if not ordered:
+        return []
+    config = config or readiness_config.ReadinessConfig.load()
+    definitions = queries.metric_definitions(conn)
+    first, last = min(ordered), max(ordered)
+    field_names = queries.readiness_field_names(conn, last)
+    day_rows = queries.readiness_rows(conn, first, last)
+    contexts = queries.readiness_contexts(conn, first, last)
+    overrides = queries.readiness_overrides(conn, first, last)
+    registry_rows = queries.readiness_registry_rows(conn, last)
+    registries: dict[str, readiness_registry.Registry] = {}
+    parsed_by_id: dict[int, readiness_registry.Registry] = {}
+    max_baseline = 0
+    for day in ordered:
+        effective = next(
+            (row for row in reversed(registry_rows) if str(row["effective_from"]) <= day),
+            None,
+        )
+        if effective is None:
+            raise RuntimeError("readiness registry is missing; run the migrations")
+        registry_id = int(effective["registry_id"])
+        registry = parsed_by_id.get(registry_id)
+        if registry is None:
+            registry = readiness_registry.load_row(
+                conn, effective, definitions=definitions
+            )
+            parsed_by_id[registry_id] = registry
+        registries[day] = registry
+        for metric in registry.device:
+            if metric.enabled:
+                max_baseline = max(max_baseline, int(metric.baseline_days or 0))
+    baseline_rows: Mapping[str, Mapping[str, Any]] = {}
+    if max_baseline:
+        start = (
+            dt.date.fromisoformat(min(ordered)) - dt.timedelta(days=max_baseline)
+        ).isoformat()
+        end = (dt.date.fromisoformat(max(ordered)) - dt.timedelta(days=1)).isoformat()
+        baseline_rows = queries.readiness_rows(conn, start, end)
+    return [
+        compute(
+            conn, day, config,
+            baseline_rows=baseline_rows,
+            registry=registries[day],
+            definitions=definitions,
+            day_rows=day_rows,
+            field_names=field_names,
+            contexts=contexts,
+            overrides=overrides,
+        )
+        for day in ordered
+    ]
+
+
 def _ceiling(status: str, weight: int) -> float:
+    """Load ceiling for one region's status; only an active flare reduces load.
+
+    `monitoring` used to cap at 80/85%, which meant a clean reading lowered every linked lift
+    for up to 28 days: honest logging was punished, and a region with no flare history was
+    treated as though it were recovering from one. Monitoring is advisory now (amendment to
+    DEC-INJURY-04): the cap tracks whether a flare is still being reported, never how long ago
+    the last one was.
+    """
     if status == injury_signal.STATUS_ACTIVE:
         return 0.50 if weight >= injury_signal.WEIGHT_DIRECT else 0.60
-    if status == injury_signal.STATUS_MONITORING:
-        return 0.80 if weight >= injury_signal.WEIGHT_DIRECT else 0.85
     return 1.0
 
 
@@ -406,16 +475,9 @@ def effective(assessment: ReadinessAssessment, conn, exercise_id: str,
               *, signal: injury_signal.InjurySignal | None = None,
               config: injury_signal.InjuryConfig | None = None):
     """Return (score, factor, rir_bump, ceiling) for one exercise."""
-    category = category_for(exercise_id, entity)
-    base = assessment.score if category is None else assessment.category_scores.get(
-        category, assessment.score
-    )
-    if base is None:
-        # No computed score today: only an explicit global override can supply a base, so an
-        # unclassified exercise is not left without the athlete's own statement.
-        global_override = assessment.overrides.get("global")
-        if global_override is not None:
-            base = float(global_override["value"])
+    base = assessment.score
+    if base is None and assessment.override is not None:
+        base = float(assessment.override["value"])
     ceiling = injury_ceiling(conn, assessment.on_date, exercise_id, entity,
                              signal=signal, config=config)
     score = min(base if base is not None else 1.0, ceiling)

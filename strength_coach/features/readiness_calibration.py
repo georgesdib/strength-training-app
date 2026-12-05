@@ -13,7 +13,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from strength_coach.features import readiness_score
 from strength_coach.utils import exercises
 
 LABELS = {
@@ -29,6 +28,8 @@ FEATURES = tuple(f"readiness_{f}" for f in READINESS_FIELDS) + LOAD_FEATURES
 
 @dataclass(frozen=True)
 class CalibrationRow:
+    """One readiness observation paired with its observed training outcome."""
+
     on_date: str
     label: float
     features: tuple[float, ...]
@@ -36,8 +37,10 @@ class CalibrationRow:
 
 @dataclass(frozen=True)
 class LabelReport:
+    """Calibration summary for readiness labels and their observed outcomes."""
+
     label: str
-    category: str
+    pattern: str
     n_train: int
     n_test: int
     mae_readiness: float
@@ -64,14 +67,17 @@ def _load_sets(conn) -> list[dict]:
     out = []
     for row in rows:
         entity = taxonomy.entities.get(str(row["exercise_id"]), {})
-        category = readiness_score.category_for(str(row["exercise_id"]), entity)
-        if category is None:
+        pattern = exercises.pattern_of(entity)
+        if pattern is None:
             continue
         reps = int(row["reps"] or 0)
         load = float(row["load_kg"] or 0)
         out.append({
             "date": str(row["occurred_on"])[:10],
-            "category": category,
+            "pattern": pattern,
+            # Same family normalisation as regime change: a unilateral, ballistic or bodyweight
+            # variant trains the base pattern, so its sets belong in that load history.
+            "family": exercises.pattern_family(pattern),
             "sets": 1,
             "tonnage": load * reps if load > 0 else 0.0,
             "load": load,
@@ -79,11 +85,12 @@ def _load_sets(conn) -> list[dict]:
     return out
 
 
-def _features(day: str, category: str, readiness: dict, sets: Iterable[dict]) -> list[float]:
+def _features(day: str, pattern: str, readiness: dict, sets: Iterable[dict]) -> list[float]:
     d = _date(day)
     window7 = (d - dt.timedelta(days=7)).isoformat()
     window28 = (d - dt.timedelta(days=28)).isoformat()
-    relevant = [s for s in sets if s["category"] == category and s["date"] < day]
+    family = exercises.pattern_family(pattern)
+    relevant = [s for s in sets if s["family"] == family and s["date"] < day]
     sets7 = [s for s in relevant if s["date"] >= window7]
     sets28 = [s for s in relevant if s["date"] >= window28]
     last = relevant[-1] if relevant else None
@@ -139,7 +146,7 @@ def report(conn, *, minimum: int = 20) -> str:
         f"{'baseline':>10}{'rank r':>8}",
     ]
     reports: list[LabelReport] = []
-    for label, category in LABELS.items():
+    for label, pattern in LABELS.items():
         data = []
         for row in rows:
             value = row[label]
@@ -148,7 +155,7 @@ def report(conn, *, minimum: int = 20) -> str:
             data.append(CalibrationRow(
                 on_date=str(row["on_date"]),
                 label=float(value) / 5.0,
-                features=tuple(_features(str(row["on_date"]), category, dict(row), sets)),
+                features=tuple(_features(str(row["on_date"]), pattern, dict(row), sets)),
             ))
         if len(data) < minimum:
             continue
@@ -179,7 +186,7 @@ def report(conn, *, minimum: int = 20) -> str:
         if len(y_test) > 2 and np.std(pred_all) > 0:
             rank_r = float(np.corrcoef(_rank(y_test), _rank(pred_all))[0, 1])
         reports.append(LabelReport(
-            label=label, category=category, n_train=len(train), n_test=len(test),
+            label=label, pattern=pattern, n_train=len(train), n_test=len(test),
             mae_readiness=_mae(y_test, pred_ready),
             mae_with_load=_mae(y_test, pred_all),
             baseline_mae=_mae(y_test, np.full(len(y_test), baseline)),

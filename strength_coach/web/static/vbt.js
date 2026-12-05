@@ -2,7 +2,10 @@
  *
  * The server owns calibration and comparison arithmetic. This module only formats target
  * provenance and renders the server's applicability/comparison result. A target is conditional
- * on rep count and RIR band; it is never presented as a load-specific target or a success score.
+ * on rep count and, for a fitted or pooled target, on the prescribed load and RIR; the
+ * comparison uses the load actually used. A prescription with a rep range carries one target
+ * per allowed rep count, so a set is judged against the target for the reps it used. It is
+ * never presented as a success score.
  */
 
 var VBT_REASON_TEXT = {
@@ -15,13 +18,18 @@ var VBT_REASON_TEXT = {
   missing_velocity: "No actual mean velocity was recorded.",
   invalid_velocity: "The actual mean velocity is not positive and finite.",
   warm_up: "Warm-up sets are not target comparisons.",
-  rep_mismatch: "The actual rep count differs from the target's calibration rep count.",
-  group_rep_mismatch: "The selected set group's rep count differs from the target's calibration rep count.",
+  rep_mismatch: "No calibrated target exists at the rep count this set used.",
+  rep_outside_prescription: "The set's rep count is outside the range the prescription allowed.",
+  group_rep_mismatch: "The selected set group's rep range is not covered by the target.",
+  rep_outside_fitted_range: "The rep count used is outside the range the pooled model was fitted on, so the comparison would be an extrapolation.",
   ambiguous_group: "The set group could not be resolved from the plan order.",
   actual_rir_missing: "Actual RIR is missing, so effort comparability cannot be established.",
   actual_rir_outside_band: "Actual RIR is outside the target's calibration band.",
   load_basis_unknown: "The prescribed load basis is unknown or not comparable.",
   time_based: "Time-based movements are not scored against a velocity target.",
+  load_outside_fitted_range: "The load used is outside the calibrated load range, so the comparison would be an extrapolation.",
+  load_extrapolated: "The load is slightly outside the fitted range; the band is widened for the extrapolation.",
+  median_fallback: "The load is outside the fitted range; the rep-count median band is used instead.",
 };
 
 function vbtReason(code) {
@@ -50,7 +58,7 @@ function vbtPlanTargetNoteHtml(note) {
 function vbtSessionModifiedHtml(note) {
   if (!note || !note.session_modified) return "";
   return "<p class='muted'>The session was modified by a safety rule. Targets are still " +
-    "issued; a set whose actual effort left the calibrated RIR band is marked not comparable " +
+    "issued; a set whose actual effort cannot be compared at its RIR is marked not comparable " +
     "instead.</p>";
 }
 
@@ -59,7 +67,26 @@ function vbtTargetInline(target) {
   var band = target.low_mps != null && target.high_mps != null
     ? " (" + fmt(target.low_mps, 2) + "–" + fmt(target.high_mps, 2) + " m/s)"
     : "";
-  return fmt(target.target_mps, 2) + " m/s" + band + " @ " + target.rep_count + " reps";
+  var fitted = target.fit_method === "line" && target.load_min != null && target.load_max != null
+    ? " · load-conditioned " + fmt(target.load_min, 0) + "–" + fmt(target.load_max, 0) + " kg"
+    : "";
+  return fmt(target.target_mps, 2) + " m/s" + band + " @ " + target.rep_count + " reps" + fitted;
+}
+
+/* Filter the calibration status rows by lift text and rep count.
+ *
+ * The status table is an inventory; 150+ rows is normal. This is display-only and
+ * deliberately simple: a case-insensitive substring over the display name and id.
+ */
+function vbtFilterTargets(rows, liftQuery, repValue) {
+  var query = String(liftQuery == null ? "" : liftQuery).trim().toLowerCase();
+  var rep = repValue == null || repValue === "" ? null : String(repValue);
+  return (rows || []).filter(function (row) {
+    if (rep != null && String(row.rep_count) !== rep) return false;
+    if (!query) return true;
+    return String(row.display || "").toLowerCase().indexOf(query) >= 0 ||
+      String(row.exercise_id || "").toLowerCase().indexOf(query) >= 0;
+  });
 }
 
 function vbtTargetDetails(item) {
@@ -79,6 +106,11 @@ function vbtTargetDetails(item) {
     ? "not recorded" : "RIR " + target.rir_low + "–" + target.rir_high;
   var sample = (target.n_sets == null ? "—" : target.n_sets) + " sets / " +
     (target.n_sessions == null ? "—" : target.n_sessions) + " sessions";
+  var covered = (target.per_rep && target.per_rep.length)
+    ? " Also frozen for " + target.per_rep.map(function (entry) {
+        return String(entry.rep_count);
+      }).join(", ") + " reps, each from its own calibration."
+    : "";
   return "<details class='vbt-details'><summary>VBT " + vbtTargetInline(target) +
     "</summary><p class='muted'>Band: " +
     (target.low_mps == null || target.high_mps == null
@@ -88,8 +120,9 @@ function vbtTargetDetails(item) {
     " · method " + esc(target.method_version || "—") +
     (target.calibration_id ? " · id " + esc(target.calibration_id) : "") +
     (target.source ? " · source " + esc(target.source) : "") +
-    "</p><p class='muted'>The target is conditional on rep count and RIR band; load is " +
-    "context, not a target input.</p></details>";
+    "</p><p class='muted'>A fitted or pooled target is evaluated at the prescribed load, RIR " +
+    "and reps; the comparison uses the load actually used. The median fallback is flat." +
+    esc(covered) + "</p></details>";
 }
 
 function vbtGroupForOrdinal(item, ordinal) {
@@ -102,6 +135,55 @@ function vbtGroupForOrdinal(item, ordinal) {
     if (target <= cumulative) return groups[index];
   }
   return groups[groups.length - 1];
+}
+
+/* The target that applies at one rep count: its own per-rep entry, the frozen target, or a
+ * pooled model evaluated there. This mirrors the server rule so the logger does not invite a
+ * set the comparison would then reject; the server still owns the comparison itself.
+ */
+function vbtRepTarget(target, reps) {
+  if (!target || reps === "" || reps == null) return null;
+  var count = Number(reps);
+  var entries = target.per_rep || [];
+  for (var index = 0; index < entries.length; index += 1) {
+    if (Number(entries[index].rep_count) === count) return entries[index];
+  }
+  if (target.rep_count != null && Number(target.rep_count) === count) return target;
+  if (String(target.fit_method || "").split("_")[0] === "pooled" &&
+      target.velocity_rep_coef != null &&
+      target.reps_min != null && target.reps_max != null &&
+      count >= Number(target.reps_min) && count <= Number(target.reps_max)) {
+    return target;
+  }
+  return null;
+}
+
+function vbtCoversSpan(target, span) {
+  if (!span || span.reps_low == null || span.reps_high == null) return true;
+  for (var reps = Number(span.reps_low); reps <= Number(span.reps_high); reps += 1) {
+    if (vbtRepTarget(target, reps)) return true;
+  }
+  return false;
+}
+
+var VBT_INTERPOLATED_RIR_HIGH = 4;
+
+/* Whether this set's RIR can be compared with the target.
+ *
+ * The target band (normally 2-3) is the issued effort. A fitted target carrying an RIR
+ * coefficient interpolates up to the fit ceiling of 4; RIR 5+ is outside the fitted range.
+ * A flat median has no RIR term to adjust with, so anything outside its band stays excluded
+ * (DEC-VBT-12). This mirrors the server so the logger does not invite a set the comparison
+ * would reject.
+ */
+function vbtRirComparable(target, rir) {
+  if (!target || target.rir_low == null || target.rir_high == null) return true;
+  var value = Number(rir);
+  if (value > VBT_INTERPOLATED_RIR_HIGH) return false;
+  if (value < Number(target.rir_low)) return false;
+  if (value <= Number(target.rir_high)) return true;
+  var method = String(target.fit_method || "median").split("_")[0];
+  return (method === "line" || method === "pooled") && target.velocity_rir_coef != null;
 }
 
 function vbtApplicability(item, ordinal, reps, rir) {
@@ -117,17 +199,25 @@ function vbtApplicability(item, ordinal, reps, rir) {
   if (groups.length && !group) {
     return {status: "not_applicable", reason: "ambiguous_group", target: target};
   }
-  if (group && Number(group.reps_low) !== Number(target.rep_count)) {
+  if (group && !vbtCoversSpan(target, group)) {
     return {status: "not_applicable", reason: "group_rep_mismatch", target: target, group: group};
   }
-  if (reps !== "" && reps != null && Number(reps) !== Number(target.rep_count)) {
-    return {status: "not_applicable", reason: "rep_mismatch", target: target, group: group};
+  if (reps !== "" && reps != null) {
+    if (item.reps_low != null && item.reps_high != null &&
+        (Number(reps) < Number(item.reps_low) || Number(reps) > Number(item.reps_high))) {
+      return {status: "not_applicable", reason: "rep_outside_prescription",
+        target: target, group: group};
+    }
+    var selected = vbtRepTarget(target, reps);
+    if (!selected) {
+      return {status: "not_applicable", reason: "rep_mismatch", target: target, group: group};
+    }
+    target = selected;
   }
   if (rir === "" || rir == null) {
     return {status: "effort_unknown", reason: "actual_rir_missing", target: target, group: group};
   }
-  if (target.rir_low != null && target.rir_high != null &&
-      (Number(rir) < Number(target.rir_low) || Number(rir) > Number(target.rir_high))) {
+  if (!vbtRirComparable(target, rir)) {
     return {status: "effort_outside_band", reason: "actual_rir_outside_band",
       target: target, group: group};
   }
@@ -170,13 +260,19 @@ function vbtFeedbackHtml(comparison) {
     return "<span class='muted'>Actual velocity " + fmt(actual, 2) +
       " m/s stored without a target comparison.</span>";
   }
-  var text = "Target " + fmt(target, 2) + " m/s · actual " + fmt(actual, 2) +
+  var text = (comparison.expected_mps != null
+      ? "Planned " + fmt(target, 2) + " m/s · expected " + fmt(comparison.expected_mps, 2) +
+        " at " + fmt(comparison.load_kg, 1) + " kg"
+      : "Target " + fmt(target, 2) + " m/s") +
+    " · actual " + fmt(actual, 2) +
     " m/s · Δ " + (comparison.delta_mps > 0 ? "+" : "") + fmt(comparison.delta_mps, 2) +
     " m/s" + (comparison.delta_pct == null ? "" :
       " (" + (comparison.delta_pct > 0 ? "+" : "") + fmt(comparison.delta_pct, 1) + "%)");
   if (comparison.within_calibration_band === true) text += " · within calibration band";
   else if (comparison.within_calibration_band === false) text += " · outside calibration band";
   else text += " · calibration band unavailable";
+  if (comparison.extrapolated) text += " · load extrapolated";
+  if (comparison.comparison_basis === "median_fallback") text += " · median fallback";
   if (comparison.comparable) {
     return "<span class='vbt-feedback-valid'>" + esc(text) + "</span>";
   }
@@ -269,6 +365,9 @@ function vbtSectionHtml(vbt) {
         (row.load_kg == null ? "—" : fmt(row.load_kg, 1) + " kg") + "<br><span class='muted'>" +
         esc(row.load_basis || "—") + "</span></td><td>" + esc(rir) + "</td><td>" +
         (row.target_mps == null ? "—" : fmt(row.target_mps, 2) +
+          (row.expected_mps == null ? "" :
+            " <span class='muted'>→ " + fmt(row.expected_mps, 2) + " at " +
+            fmt(row.load_kg, 1) + " kg</span>") +
           (row.low_mps == null || row.high_mps == null ? "" :
             " <span class='muted'>(" + fmt(row.low_mps, 2) + "–" +
             fmt(row.high_mps, 2) + ")</span>")) + "</td><td>" +

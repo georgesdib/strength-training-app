@@ -21,6 +21,8 @@ CONFIG_NAME = "derived-structure.v1.yaml"
 
 @dataclass(frozen=True)
 class StructureConfig:
+    """Rules for deriving structured training sessions from recorded activity."""
+
     version: int = 1
     load_tolerance_increments: int = 1
     rir_tolerance: int = 1

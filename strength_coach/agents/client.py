@@ -28,6 +28,8 @@ class LLMUnavailable(LLMError):
 
 @dataclass(frozen=True)
 class LLMResponse:
+    """Provider response content and usage metadata returned to the caller."""
+
     text: str
     model: str
     tokens: int | None = None
@@ -44,11 +46,15 @@ class LLMClient(Protocol):
     model: str
 
     @property
-    def available(self) -> bool: ...
+    def available(self) -> bool:
+        """Whether the provider is configured and can accept model requests."""
+        ...
 
     def complete_with_tools(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> dict[str, Any]:
+        """Complete a conversation with tool definitions and return content and tool calls."""
+        ...
         payload = {
             "model": self.model,
             "messages": messages,
@@ -73,7 +79,11 @@ class LLMClient(Protocol):
             "tokens": (json.loads(body).get("usage") or {}).get("total_tokens"),
         }
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse: ...
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse:
+        """Complete a prompt and return the provider response and usage metadata."""
+        ...
 
 
 class NullLLM:
@@ -83,9 +93,13 @@ class NullLLM:
 
     @property
     def available(self) -> bool:
+        """Whether a configured provider is available for completion requests."""
         return False
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse:
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse:
+        """Raise LLMUnavailable because the no-provider client cannot complete prompts."""
         raise LLMUnavailable("no LLM is configured (NullLLM)")
 
 
@@ -119,9 +133,13 @@ class OpenAICompatibleClient:
 
     @property
     def available(self) -> bool:
+        """Whether required endpoint, model, and credential settings are present."""
         return True
 
-    def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse:
+    def complete(
+        self, prompt: str, *, system: str | None = None, max_tokens: int | None = None
+    ) -> LLMResponse:
+        """Send a bounded chat-completions request to the configured endpoint."""
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -131,7 +149,7 @@ class OpenAICompatibleClient:
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
+            "max_tokens": self.max_tokens if max_tokens is None else int(max_tokens),
         }
         headers = {"Content-Type": "application/json"}
         if self.api_key:

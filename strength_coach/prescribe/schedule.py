@@ -11,8 +11,10 @@ how three consecutive squat sessions were produced.
 
 from __future__ import annotations
 
+import datetime as dt
 import threading
 from collections import Counter, OrderedDict
+from collections.abc import Mapping
 from typing import Any
 
 from strength_coach.features import training_day
@@ -23,6 +25,80 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 TARGETS = ("squat", "hinge", "bench")
 TARGET_COUNTS = {"squat": 2, "hinge": 2, "bench": 2}
 WINDOW = 6
+
+#: Owner-facing recovery options when no session identity is available. One list keeps the
+#: synchronous 409 and the asynchronous plan-request failure saying the same thing.
+NO_SESSION_SUGGESTIONS = (
+    "log a current symptom reading for the blocking region",
+    "request a minimum session with an explicit session type",
+    "train accessories only",
+)
+
+
+class NoSessionAvailable(ValueError):
+    """No scheduled identity has an automatically eligible candidate set.
+
+    Subclasses ValueError so existing generic handlers keep working, while callers that care
+    can surface the per-session reasons and let the athlete choose an explicit fallback.
+    """
+
+    def __init__(self, for_date: str, reasons: Mapping[str, str] | None = None):
+        self.for_date = str(for_date)
+        self.reasons = dict(reasons or {})
+        detail = "; ".join(
+            f"{name}: {reason}"
+            for name, reason in sorted(self.reasons.items())
+            if reason
+        )
+        message = f"no session type is available on {self.for_date}"
+        if detail:
+            message = f"{message} — {detail}"
+        super().__init__(message)
+
+
+def _availability_detail(
+    conn, before: str | None = None
+) -> dict[str, tuple[bool, str]]:
+    """Availability with the first blocking reason, from the same authoritative checks."""
+    from strength_coach.prescribe import constraints as constraints_mod
+    from strength_coach.prescribe import generator, resolver_settings, templates
+
+    day = str(before or dt.date.today().isoformat())
+    if before is not None and resolver_settings.ResolverSettings.load(conn, day).enabled:
+        return generator.session_availability(conn, day)
+    out: dict[str, tuple[bool, str]] = {}
+    for session_type in SESSION_TYPES:
+        primary = templates.SessionTemplate.load(session_type).primary_exercise
+        if not primary:
+            out[session_type] = (True, "")
+            continue
+        report = constraints_mod.evaluate(conn, [primary], as_of=day)
+        reason = "; ".join(text for _exercise, text in report.vetoes)
+        out[session_type] = (not report.vetoes, reason)
+    return out
+
+
+def availability(conn, before: str | None = None) -> dict[str, dict[str, Any]]:
+    """Read-only per-identity availability, blocking reason and main-lift fallback."""
+    detail = _availability_detail(conn, before)
+    mains: dict[str, bool] = {}
+    if any(not available for available, _reason in detail.values()):
+        from strength_coach.prescribe import generator
+
+        mains = generator.main_lift_availability(
+            conn, str(before or dt.date.today().isoformat())
+        )
+    return {
+        session_type: {
+            "available": available,
+            "reason": reason or None,
+            "main_lift_available": mains.get(session_type),
+            "modified_possible": bool(
+                not available and mains.get(session_type)
+            ),
+        }
+        for session_type, (available, reason) in detail.items()
+    }
 
 
 def _availability(conn, before: str | None = None) -> dict[str, bool]:
@@ -39,7 +115,9 @@ def _availability(conn, before: str | None = None) -> dict[str, bool]:
         if not primary:
             out[session_type] = True
             continue
-        out[session_type] = not constraints_mod.evaluate(conn, [primary]).vetoes
+        out[session_type] = not constraints_mod.evaluate(
+            conn, [primary], as_of=before
+        ).vetoes
     return out
 
 
@@ -207,6 +285,24 @@ def _next_session_type_uncached(conn, before: str, *, prior_types=()) -> str:
         if any(availability.get(session_type) for session_type in SESSION_TYPES
                if _family(session_type) == family)
     }
+    if not available_families:
+        # No identity covers every required pattern. Keep the lower-body session the athlete
+        # can still train: any family whose main lift is eligible may proceed with the blocked
+        # support slots omitted (the resolver records that as injury_modified). Only when no
+        # main lift at all is eligible does scheduling fail.
+        from strength_coach.prescribe import generator
+
+        mains = generator.main_lift_availability(conn, before)
+        available_families = {
+            family for family in TARGETS
+            if any(mains.get(session_type) for session_type in SESSION_TYPES
+                   if _family(session_type) == family)
+        }
+        if not available_families:
+            detail = _availability_detail(conn, before)
+            raise NoSessionAvailable(
+                before, {name: reason for name, (_ok, reason) in detail.items()}
+            )
     targets = _targets(available_families)
     family = _choose_family(recent, targets)
     if family == "bench":

@@ -33,7 +33,7 @@ from conftest import make_readiness, make_training  # noqa: E402
 
 from strength_coach.domain import e1rm as e1rm_mod  # noqa: E402
 from strength_coach.prescribe import build_prescription, loads  # noqa: E402
-from strength_coach.store import db, importer  # noqa: E402
+from strength_coach.store import db, importer, repositories  # noqa: E402
 from strength_coach.utils import exercises, paths  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "workout_generation_example.yaml"
@@ -64,6 +64,12 @@ def _store(rows: list[dict], readiness_rows: list[dict]):
             training_sha256=importer.sha256_frame(training),
             readiness_sha256=importer.sha256_frame(readiness),
         )
+        repositories.append_athlete_profile(
+            store.connection,
+            effective_from="2000-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=90,
+        )
         yield store.connection
     finally:
         store.close()
@@ -91,6 +97,7 @@ def source_digest(fixture: dict | None = None) -> str:
         paths.readiness_yaml(),
         paths.volume_yaml(),
         paths.config_dir("warmup.v1.yaml"),
+        paths.config_dir("minimum-session.v1.yaml"),
     )
     digest = hashlib.sha256()
     for path in sources:
@@ -245,10 +252,23 @@ def render(fixture: dict | None = None) -> str:
     spinal = normal.notes.get("spinal_cap") or {}
     lines.append("")
     if normal.time_cap_s is not None:
+        fit = normal.notes.get("time_fit") or {}
+        status = fit.get("status")
+        if status == "already_within":
+            outcome = "already within target, so no time-fit trim."
+        elif status == "applied":
+            outcome = (
+                "time fit removed "
+                f"**{fit.get('removed_sets', 0)}** set(s) to reach it."
+            )
+        elif status == "partial":
+            outcome = "partial: the set floors were reached first."
+        else:
+            outcome = "the target could not be applied."
         lines.append(
-            f"Time cap: **{normal.time_cap_s:,} s** ({normal.time_cap_s // 60} min). "
-            f"Engine estimate: **{session_time.get('estimated_minutes', 'unknown')} min**. "
-            "The cap is a planning ceiling, not a measured duration."
+            f"Required target: **{normal.time_cap_s // 60} min** from Athlete → Profile. "
+            f"Engine estimate: **{session_time.get('estimated_minutes', 'unknown')} min**; "
+            f"{outcome} The target is a planning ceiling, not a measured duration."
         )
     if spinal:
         lines.append(

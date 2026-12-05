@@ -22,7 +22,26 @@ import pandas as pd
 from strength_coach.domain import rir as rir_mod
 from strength_coach.utils import exercises, stats
 
-METHOD_VERSION = "1.0.0"
+METHOD_VERSION = "2.3.0"
+
+# The primary fit uses the last 12 weeks; a lift or rep count that falls below its gates in
+# that window falls back to the full history (DEC-VBT-14). Recent data tracks strength change;
+# the fallback keeps a sparse lift from silently losing its target.
+RECENCY_WINDOW_DAYS = 84
+
+# The fit accepts RIR 0-4 (DEC-RIR-06). The *target* band stays the per-lift 2-3 band; the
+# wider fit band exists because load and RIR move together and the regression carries RIR.
+# The flat median fallback, however, is computed from the target band only: a median that
+# mixes maximal and easier sets describes another effort, not the band the target is labelled
+# with. A group with no set in the target band keeps the wide-band median but says so
+# (`median_rir_matched = False`), rather than presenting it as an equal target.
+FIT_RIR_BAND: tuple[int, int] = (0, 4)
+
+# A fitted line is still issued below this explained-variance threshold; the label is what
+# changes. The residual band already widens with the misfit, and refusing a line would silently
+# drop a target the lift has data for. 0.5 is a descriptive floor ("the line explains less
+# than half the variance"), not a policy cutoff.
+MIN_FIT_R2 = 0.5
 
 
 @dataclass(frozen=True)
@@ -39,6 +58,11 @@ class CalibrationParams:
     # A warm-up-range load has no informative velocity target, so a set must be at least this
     # fraction of the lift's estimated maximum to calibrate from.
     min_load_fraction: float = 0.60
+    # A load-velocity line needs load variation, not just enough sets.
+    min_distinct_loads: int = 3
+    min_load_span: float = 0.10
+    # A pooled fit needs at least two rep counts to estimate the rep term.
+    min_distinct_reps: int = 2
 
     def as_dict(self) -> dict:
         return {
@@ -50,6 +74,9 @@ class CalibrationParams:
             "min_sessions_lift": self.min_sessions_lift,
             "min_sets_family": self.min_sets_family,
             "min_load_fraction": self.min_load_fraction,
+            "min_distinct_loads": self.min_distinct_loads,
+            "min_load_span": self.min_load_span,
+            "min_distinct_reps": self.min_distinct_reps,
         }
 
 
@@ -71,6 +98,26 @@ class CalibrationTarget:
     source: str = "computed"
     method_version: str = METHOD_VERSION
     params: dict = field(default_factory=dict)
+    velocity_slope: float | None = None
+    velocity_intercept: float | None = None
+    velocity_rir_coef: float | None = None
+    velocity_residual_mad: float | None = None
+    load_min: float | None = None
+    load_max: float | None = None
+    fit_method: str = "median"
+    velocity_rep_coef: float | None = None
+    reps_min: int | None = None
+    reps_max: int | None = None
+    # Explained variance of a fitted line/pooled model, and its honest label (`ok`/`weak`).
+    # None for a flat median target, which is not a fit.
+    velocity_r2: float | None = None
+    fit_quality: str | None = None
+    # False when no set actually sat in the target RIR band, so the flat median came from the
+    # wider fit band and is not a same-effort target. Always True for a median drawn in-band.
+    median_rir_matched: bool = True
+    # First date of the sets behind this target. It shows whether the recent window or the
+    # all-history fallback produced it (DEC-VBT-14); None for legacy rows.
+    window_start: str | None = None
 
     @property
     def is_available(self) -> bool:
@@ -79,6 +126,8 @@ class CalibrationTarget:
 
 @dataclass
 class CalibrationResult:
+    """Fitted velocity profile and quality diagnostics for a lift."""
+
     targets: list[CalibrationTarget]
     excluded: dict[str, int]          # exclusion criterion -> rows removed
     params: dict
@@ -93,6 +142,31 @@ class CalibrationResult:
             return None
         order = {"lift": 0, "family": 1, "lift_pooled": 2, "family_pooled": 3}
         return sorted(candidates, key=lambda t: order.get(t.scope, 9))[0]
+
+
+class RecentCalibration:
+    """A recent-window calibration with an all-history fallback per lookup.
+
+    The window is the primary source because it tracks current strength. When a lift or rep
+    count has no target in the window (too few sets, sessions or loads), the full history is
+    used instead of dropping the target. The target's window_start records which frame
+    produced it, so a fallback is visible rather than silent (DEC-VBT-14).
+    """
+
+    def __init__(
+        self, recent: CalibrationResult, full: CalibrationResult, window_days: int
+    ) -> None:
+        self.recent = recent
+        self.full = full
+        self.window_days = window_days
+        self.targets = [*recent.targets, *full.targets]
+        self.excluded = recent.excluded
+        self.params = recent.params
+
+    def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
+        return self.recent.lookup(exercise_id, rep_count) or self.full.lookup(
+            exercise_id, rep_count
+        )
 
 
 @lru_cache(maxsize=1)
@@ -132,6 +206,34 @@ def calibrate(sets: pd.DataFrame, *, params: CalibrationParams | None = None) ->
     return result
 
 
+def calibrate_recent(
+    sets: pd.DataFrame,
+    for_date: str,
+    *,
+    window_days: int = RECENCY_WINDOW_DAYS,
+    params: CalibrationParams | None = None,
+) -> CalibrationResult | RecentCalibration:
+    """Calibrate on the recent window, with the full history as a per-lookup fallback.
+
+    Recent sets track a changing strength level. A lift or rep count with no target in the
+    window falls back to all history instead of losing the target; the target's window_start
+    records which frame produced it (DEC-VBT-14). `params` carries the profile's calibration
+    gates (DEC-VBT-15).
+    """
+    if sets.empty:
+        return CalibrationResult(
+            targets=[], excluded={}, params=(params or default_params()).as_dict()
+        )
+    full = calibrate(sets, params=params)
+    if "date" not in sets:
+        return full
+    cutoff = pd.Timestamp(for_date) - pd.Timedelta(days=window_days)
+    recent = sets[sets["date"] >= cutoff]
+    if recent.empty or len(recent) == len(sets):
+        return full
+    return RecentCalibration(calibrate(recent, params=params), full, window_days)
+
+
 def _calibrate_uncached(
     sets: pd.DataFrame, *, params: CalibrationParams | None = None,
 ) -> CalibrationResult:
@@ -163,12 +265,12 @@ def _calibrate_uncached(
     drop(~frame["is_working_set"], "warmup")                     # DEC-RIR-01
     drop(~frame["rir_class"].eq("effort"), "no_effort_rating")
 
-    # Each lift has its own effort window, so window membership is computed per row.
-    in_window = [
-        rir_mod.within_window(rir, *rir_mod.target_for(str(eid)))
-        for rir, eid in zip(frame["rir"], frame["exercise_id"], strict=True)
+    # The fit band is wider than the target band: RIR is a covariate, not a filter, so the
+    # line can use the full legal range while the issued target stays at the 2-3 band.
+    in_band = [
+        rir_mod.within_window(rir, *FIT_RIR_BAND) for rir in frame["rir"]
     ]
-    frame = frame[pd.Series(in_window, index=frame.index, dtype=bool)].copy()
+    frame = frame[pd.Series(in_band, index=frame.index, dtype=bool)].copy()
 
     drop(~frame["reps"].between(params.reps_min, params.reps_max), "reps_out_of_range")
     drop(frame["load_basis"].eq("unknown"), "load_basis_unknown")
@@ -212,6 +314,26 @@ def _calibrate_uncached(
             if target:
                 targets.append(target)
 
+    # Pooled rep-count fallback: only for a rep count no line or family target covers.
+    covered = {(t.exercise_id, t.rep_count) for t in targets}
+    for exercise_id, group in frame.groupby("exercise_id"):
+        pooled, _status, _reason = pooled_fit(group, params)
+        if pooled is None:
+            continue
+        for rep in range(max(1, params.reps_min), params.reps_max + 1):
+            if (str(exercise_id), rep) in covered:
+                continue
+            target = _pooled_target(
+                exercise_id=str(exercise_id),
+                rep=rep,
+                pooled=pooled,
+                rir_band=rir_mod.target_for(str(exercise_id)),
+                vbt_family=family_of.get(str(exercise_id)),
+                params=params,
+            )
+            if target is not None:
+                targets.append(target)
+
     return CalibrationResult(targets=targets, excluded=excluded, params=params.as_dict())
 
 
@@ -224,7 +346,15 @@ def _target_from_group(
     params: CalibrationParams,
     vbt_family: str | None = None,
 ) -> CalibrationTarget | None:
-    velocities = group["velocity_mps"].to_numpy(dtype="float64")
+    band = rir_mod.target_for(exercise_id)
+    # The target is labelled with `band`; its flat fallback must describe that effort. The
+    # regression may use the wider fit band, but a median of maximal and easier sets is not a
+    # 2-3 RIR target. When the group has no set in the band there is nothing better to draw
+    # from, so the wide median is kept and marked as unmatched rather than silently passing.
+    in_band = group[group["rir"].map(lambda value: rir_mod.within_window(value, *band))]
+    matched = not in_band.empty
+    sample = in_band if matched else group
+    velocities = sample["velocity_mps"].to_numpy(dtype="float64")
     if velocities.size == 0:
         return None
     median = stats.median(velocities)
@@ -234,11 +364,18 @@ def _target_from_group(
     )
     if not np.isfinite(median):
         return None
+    line = _line_fit(group, params)
+    r2 = None
+    quality = None
+    if line is not None:
+        if np.isfinite(line["r2"]):
+            r2 = round(float(line["r2"]), 4)
+        quality = "ok" if r2 is not None and r2 >= MIN_FIT_R2 else "weak"
     return CalibrationTarget(
         exercise_id=exercise_id,
         scope=scope,
         rep_count=reps,
-        rir_band=rir_mod.target_for(exercise_id),
+        rir_band=band,
         velocity_median=round(float(median), 4),
         velocity_low=round(float(low), 4),
         velocity_high=round(float(high), 4),
@@ -247,7 +384,60 @@ def _target_from_group(
         velocity_mad=round(float(spread), 4) if np.isfinite(spread) else None,
         vbt_family=vbt_family,
         params=params.as_dict(),
+        velocity_slope=round(float(line["slope"]), 6) if line else None,
+        velocity_intercept=round(float(line["intercept"]), 4) if line else None,
+        velocity_rir_coef=(
+            round(float(line["rir_coef"]), 4) if line and line["rir_coef"] is not None else None
+        ),
+        velocity_residual_mad=(
+            round(float(line["residual_mad"]), 4) if line else None
+        ),
+        load_min=round(float(line["load_min"]), 2) if line else None,
+        load_max=round(float(line["load_max"]), 2) if line else None,
+        fit_method="line" if line else "median",
+        velocity_r2=r2,
+        fit_quality=quality,
+        median_rir_matched=matched,
+        window_start=str(pd.Timestamp(group["date"].min()).date()),
     )
+
+
+def _line_fit(group: pd.DataFrame, params: CalibrationParams) -> dict | None:
+    """Fit `mean velocity ~ load + RIR` when the group has enough load variation.
+
+    The line is only worth issuing where load actually varies; a single-load block would
+    produce a slope of zero and a confident-looking target that is just the median again.
+    """
+    loads = group["load_kg"].to_numpy(dtype="float64")
+    velocities = group["velocity_mps"].to_numpy(dtype="float64")
+    rirs = group["rir"].to_numpy(dtype="float64")
+    if loads.size < params.min_sets_lift:
+        return None
+    if np.unique(loads).size < params.min_distinct_loads:
+        return None
+    top = float(loads.max())
+    if top <= 0 or (top - float(loads.min())) / top < params.min_load_span:
+        return None
+    if np.ptp(rirs) > 0:
+        design = np.column_stack([np.ones_like(loads), loads, rirs])
+    else:
+        design = np.column_stack([np.ones_like(loads), loads])
+    beta, *_ = np.linalg.lstsq(design, velocities, rcond=None)
+    slope = float(beta[1])
+    if not np.isfinite(slope) or slope >= 0:
+        return None
+    predicted = design @ beta
+    residual = velocities - predicted
+    total = float(np.sum((velocities - velocities.mean()) ** 2))
+    return {
+        "slope": slope,
+        "intercept": float(beta[0]),
+        "rir_coef": float(beta[2]) if design.shape[1] == 3 else None,
+        "residual_mad": stats.mad(residual),
+        "r2": 1.0 - float(np.sum(residual ** 2)) / total if total > 0 else float("nan"),
+        "load_min": float(loads.min()),
+        "load_max": top,
+    }
 
 
 def _drop_velocity_outliers(frame: pd.DataFrame, *, k: float) -> pd.DataFrame:
@@ -271,6 +461,165 @@ def _drop_velocity_outliers(frame: pd.DataFrame, *, k: float) -> pd.DataFrame:
             break
         out = out[keep]
     return out
+
+
+def pooled_fit(
+    group: pd.DataFrame, params: CalibrationParams
+) -> tuple[dict | None, str, str | None]:
+    """Two-stage pooled fit across the lift's rep counts.
+
+    Stage 1 estimates a shared load/RIR slope with a categorical intercept per rep count.
+    Stage 2 fits a weighted straight line through those intercepts against rep number: that
+    is the rep effect used to reach a rep count with no set of its own.
+
+    Estimating the rep trend from the between-rep intercepts matters. A single raw regression
+    of velocity on load + reps lets the load/reps correlation (heavy sets have few reps) flip
+    the sign of the rep term; on the reference data it comes out positive and the fit would be
+    refused. The two-stage form keeps the load slope identified within rep counts and reads
+    the rep effect from where the rep counts actually differ.
+
+    A non-negative rep coefficient, a non-negative load slope or fewer than two rep counts
+    with at least three sets is refused rather than issued.
+    """
+    if group.empty:
+        return None, "no_data", "no stored sets"
+    counts = group["reps"].astype(int).value_counts()
+    kept_reps = counts[counts >= 3].index
+    frame = group[group["reps"].astype(int).isin(kept_reps)]
+    rep_values = (
+        np.unique(frame["reps"].to_numpy(dtype=float))
+        if not frame.empty else np.array([], dtype=float)
+    )
+    if rep_values.size < max(2, params.min_distinct_reps):
+        return None, "insufficient", "fewer than 2 rep counts with at least 3 sets"
+    loads = frame["load_kg"].to_numpy(dtype="float64")
+    velocities = frame["velocity_mps"].to_numpy(dtype="float64")
+    reps = frame["reps"].to_numpy(dtype="float64")
+    rirs = frame["rir"].to_numpy(dtype="float64")
+    if loads.size < params.min_sets_lift:
+        return None, "insufficient", f"fewer than {params.min_sets_lift} clean sets"
+    if np.unique(loads).size < params.min_distinct_loads:
+        return None, "insufficient", "fewer than 3 distinct loads"
+    top = float(loads.max())
+    if top <= 0 or (top - float(loads.min())) / top < params.min_load_span:
+        return None, "insufficient", "load range too narrow for a slope"
+
+    base = float(rep_values[0])
+    columns = [np.ones_like(loads), loads]
+    has_rir = np.ptp(rirs) > 0
+    if has_rir:
+        columns.append(rirs)
+    columns.extend([(reps == rep).astype(float) for rep in rep_values[1:]])
+    design = np.column_stack(columns)
+    beta, *_ = np.linalg.lstsq(design, velocities, rcond=None)
+    slope = float(beta[1])
+    if not np.isfinite(slope) or slope >= 0:
+        return None, "insufficient", "no usable load trend"
+    index = 2
+    rir_coef: float | None = None
+    if has_rir:
+        rir_coef = float(beta[index])
+        index += 1
+    per_rep = {base: float(beta[0])}
+    for offset, rep in enumerate(rep_values[1:]):
+        per_rep[float(rep)] = float(beta[0] + beta[index + offset])
+
+    weights = np.array([float(counts[int(rep)]) for rep in rep_values])
+    xs = rep_values.astype(float)
+    ys = np.array([per_rep[float(rep)] for rep in rep_values])
+    total_weight = float(weights.sum())
+    x_bar = float((weights * xs).sum() / total_weight)
+    y_bar = float((weights * ys).sum() / total_weight)
+    denominator = float((weights * (xs - x_bar) ** 2).sum())
+    if denominator <= 0:
+        return None, "insufficient", "rep counts do not vary"
+    rep_coef = float((weights * (xs - x_bar) * (ys - y_bar)).sum() / denominator)
+    if not np.isfinite(rep_coef) or rep_coef >= 0:
+        return None, "insufficient", "no usable reps trend"
+    intercept = y_bar - rep_coef * x_bar
+
+    predicted = intercept + rep_coef * reps + slope * loads + (rir_coef or 0.0) * rirs
+    residual = velocities - predicted
+    spread = float(stats.mad(residual))
+    if not np.isfinite(spread):
+        return None, "insufficient", "no usable residual spread"
+    total = float(np.sum((velocities - velocities.mean()) ** 2))
+    return (
+        {
+            "slope": slope,
+            "intercept": intercept,
+            "rep_coef": rep_coef,
+            "rir_coef": rir_coef,
+            "residual_mad": spread,
+            "r2": 1.0 - float(np.sum(residual ** 2)) / total if total > 0 else float("nan"),
+            "load_min": float(loads.min()),
+            "load_max": top,
+            "reps_min": int(xs.min()),
+            "reps_max": int(xs.max()),
+            "reference_load": float(np.median(loads)),
+            "n_sets": int(loads.size),
+            "n_sessions": int(frame["date"].nunique()),
+            "window_start": str(pd.Timestamp(frame["date"].min()).date()),
+        },
+        "fitted",
+        None,
+    )
+
+
+def _pooled_target(
+    *,
+    exercise_id: str,
+    rep: int,
+    pooled: dict,
+    rir_band: tuple[int, int],
+    vbt_family: str | None,
+    params: CalibrationParams,
+) -> CalibrationTarget | None:
+    rir_mid = (rir_band[0] + rir_band[1]) / 2
+    value = (
+        pooled["intercept"]
+        + pooled["slope"] * pooled["reference_load"]
+        + pooled["rep_coef"] * rep
+        + (pooled["rir_coef"] or 0.0) * rir_mid
+    )
+    if not np.isfinite(value) or value <= 0:
+        return None
+    half = 2.0 * pooled["residual_mad"] if pooled["residual_mad"] > 0 else max(0.02, value * 0.05)
+    r2 = pooled.get("r2")
+    r2 = round(float(r2), 4) if r2 is not None and np.isfinite(r2) else None
+    # A pooled model reaches the target band through its RIR coefficient. Without one (every
+    # fitted set shared the same RIR) the value is not band-adjusted, so it is labelled that way.
+    adjusted = pooled.get("rir_coef") is not None
+    return CalibrationTarget(
+        exercise_id=exercise_id,
+        scope="lift",
+        rep_count=rep,
+        rir_band=rir_band,
+        velocity_median=round(float(value), 4),
+        velocity_low=round(float(value - half), 4),
+        velocity_high=round(float(value + half), 4),
+        n_sets=pooled["n_sets"],
+        n_sessions=pooled["n_sessions"],
+        velocity_mad=round(float(pooled["residual_mad"]), 4),
+        vbt_family=vbt_family,
+        params=params.as_dict(),
+        velocity_slope=round(float(pooled["slope"]), 6),
+        velocity_intercept=round(float(pooled["intercept"]), 4),
+        velocity_rir_coef=(
+            round(float(pooled["rir_coef"]), 4) if pooled["rir_coef"] is not None else None
+        ),
+        velocity_residual_mad=round(float(pooled["residual_mad"]), 4),
+        load_min=round(float(pooled["load_min"]), 2),
+        load_max=round(float(pooled["load_max"]), 2),
+        fit_method="pooled",
+        velocity_rep_coef=round(float(pooled["rep_coef"]), 6),
+        reps_min=int(pooled["reps_min"]),
+        reps_max=int(pooled["reps_max"]),
+        velocity_r2=r2,
+        fit_quality=("ok" if r2 is not None and r2 >= MIN_FIT_R2 else "weak"),
+        median_rir_matched=adjusted,
+        window_start=pooled.get("window_start"),
+    )
 
 
 def summarize(result: CalibrationResult) -> pd.DataFrame:

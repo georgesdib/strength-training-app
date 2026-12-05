@@ -60,6 +60,7 @@ class EvaluationInputs:
     technique_throttle: bool = False
     technique_throttle_pattern: str | Sequence[str] | None = None
     deload_decision: Any = None
+    deload_diagnostics: Any = None
     drop_confirmed: bool = False
     top_set_intent: str | None = None
     projected_items: tuple[Mapping[str, Any], ...] = ()
@@ -91,6 +92,7 @@ class EvaluationInputs:
             "technique_throttle": self.technique_throttle,
             "technique_throttle_pattern": self.technique_throttle_pattern,
             "deload_decision": self.deload_decision,
+            "deload_diagnostics": self.deload_diagnostics,
             "drop_confirmed": self.drop_confirmed,
             "top_set_intent": self.top_set_intent,
             "projected_items": self.projected_items,

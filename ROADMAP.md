@@ -7,7 +7,7 @@ this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md); work that was retired or decided against lives in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
-Last updated: 2026-11-25 · forward work only. The v1.x releases, the resolver structure
+Last updated: 2026-12-05 · forward work only. The v1.x releases, the resolver structure
 WP0–WP9, the read-only Training Intelligence layer and AFC-2–AFC-4 are recorded in
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md); withdrawn or retired work is in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md).
@@ -46,11 +46,9 @@ Only open and future work is listed. Released versions and completed phases are 
 |---|---|---|---|---|
 | Phase 5A | Prospective validation | **active; 2026-10-30 to 2027-01-22** | review gate 2027-01-22; monitored instruments stay frozen | §2A |
 | Phase 5B | Evidence-driven implementation | **gated; not approved** | starts only after the Phase 5A gate and explicit approval | §2A |
-| — | Per-lift readiness validation | **open, unscheduled** | validate before any load-policy change | §4.9.6 |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 waits for iOS 27.3; aggregate evidence producers deferred; T-3a optional; multi-tool orchestration deferred** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
@@ -140,27 +138,6 @@ or explicitly decided against is recorded with its reason in
 
 ## 4. Forward work (open items)
 
-### 4.9 Readiness score — open follow-up
-
-The readiness score, its closed follow-ups and the 2026-11-25 metric registry are in
-ROADMAP-DONE.md §4.9. The only open item is the validation below.
-
-#### 4.9.6 Per-lift readiness validation — open, unscheduled
-
-The per-lift score is implemented and downward-only (`DEC-LIFT-READY-01`): global base plus the
-previous session's e1RM trend, mean RIR and VBT, with weights 0.20/0.15/0.15 (`ASSUMPTION-25`).
-It is not a validated instrument: it is retrospective, RIR is imprecise, VBT is sparse and
-load-dependent, there is no lift-specific pre-session soreness/pain input, and no prospective
-test shows that lowering a lift's load on this score improves outcomes. It can only lower a
-load and never replaces the global readiness score; see [`docs/LIFT-READINESS.md`](docs/LIFT-READINESS.md)
-§5 and `LIM-62`.
-
-**Follow-up, when prioritized:** add a lift-specific pre-session 1–5 soreness/readiness rating,
-define a standardised velocity check at a fixed load, collect measured e1RM tests for a better
-trend, then test prospectively whether a low per-lift score predicts a missed rep or a worse
-session. Do not change the load policy from this score until that validation exists. Not
-scheduled; it is not part of any current release.
-
 ### 4.19 Open next actions
 
 | priority | action | status |
@@ -236,26 +213,11 @@ The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.33; the canonical plan is the
 [AFC plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md).
 
-### 4.34a Training Intelligence — remaining work
-
-Delivered: INT-1 to INT-8, INT-10, INT-11 and INT-13; their implementation and operational
-record is in [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.34. The retired parts — the constrained
-proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) — are in
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.24.
-
-Still open:
-
-- **INT-9** (Siri, Shortcuts, HomeKit and Action button surfaces) waits for iOS 27.3.
-- **Aggregate evidence producers** for the aggregate capabilities remain deferred.
-- **T-3a** (optional further session-details latency work) is not started; the T-3 first pass
-  is closed.
-- **Multi-tool orchestration** is deferred by owner decision.
-
 ## 5. Known gaps and risks
 
 This section keeps **no list**. Every accepted limitation is registered with an id, a status and
 a "revisit when" in [`docs/LIMITATIONS-REGISTER.md`](docs/LIMITATIONS-REGISTER.md); forward-looking
-work lives in §4.19 and the open items in §4.33a and §4.34a. The table that used to sit here was folded into
+work lives in §4.19 and the open items in §4.33a. The table that used to sit here was folded into
 that register on 2026-10-26 — `LIM-45`–`LIM-49` are its new rows, and the rest already existed
 (`LIM-07`/`LIM-10` duration and timestamps, `LIM-14` spinal cost, `LIM-24`/`LIM-43` e1RM bias).
 Two rows that described *planned work* were not limitations and did not move: calibration
@@ -267,14 +229,9 @@ comparability is tracked in ROADMAP-RETIRED.md §4.14, and the cardio impulse (R
 Recorded so genuinely open ideas are not lost; these are explicitly **not** commitments.
 Delivered and rejected ideas are recorded in `ROADMAP-DONE.md` and `ROADMAP-RETIRED.md`.
 
-- Personalised volume-response model — **closed as a controller** (2026-11-24): no rule was
-  built, and the retrospective mechanism analysis stopped. A future attempt is unapproved and
-  must satisfy a strict trigger: roughly 25–30 eligible app workouts with stored velocity
-  targets, and a prospective design (alternating blocks or a pre-registered N-of-1). Fixed
-  budget and safety guards remain authoritative. See
-  [`docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md`](docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md).
-- Athlete Feedback & Coaching (AFC) — the remaining AFC-5 work is in §4.33a; the delivered
-  AFC-2 to AFC-4 work is in `ROADMAP-DONE.md` §4.33.
+No idea is currently recorded. The personalised volume-response model was closed as a controller
+and moved to [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md); AFC-5 is a gated phase in §4.33a, not
+a backlog item.
 
 ## 7. How to change this roadmap
 

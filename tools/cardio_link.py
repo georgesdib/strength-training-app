@@ -44,6 +44,8 @@ STRENGTH_TYPES = (
 
 @dataclass(frozen=True)
 class Candidate:
+    """One candidate strength session considered for linking to a cardio workout."""
+
     workout_id: str
     workout_key: str
     session_id: str
@@ -53,6 +55,8 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Deferred:
+    """A cardio-to-session link deferred until additional matching evidence exists."""
+
     workout_id: str
     workout_key: str
     reason: str

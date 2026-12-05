@@ -7,7 +7,13 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach.features import vbt_performance
-from strength_coach.intelligence.capabilities._common import envelope, parse_window, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    parse_window,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -21,7 +27,7 @@ from strength_coach.intelligence.registry import (
 from strength_coach.intelligence.service import ExecutionContext
 
 CAPABILITY_NAME = "get_vbt_analysis"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WINDOW_DAYS = 84
 MIN_WINDOW_DAYS = 28
 MAX_WINDOW_DAYS = 365
@@ -40,6 +46,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class VbtRequest(CapabilityRequest):
+    """Validated lift and date arguments for a velocity-based-training request."""
+
     start: dt.date
     end: dt.date
     exercise_id: str | None
@@ -144,6 +152,25 @@ def vbt_analysis(
         ),
     }
 
+    evidence = (
+        evidence_item(
+            source="vbt.target_comparison",
+            source_ids=[
+                row.get("set_id")
+                for row in (report.get("sets") or [])
+                if row.get("set_id") is not None
+            ],
+            start=start,
+            end=end,
+            value=summary,
+            rows=report.get("sets") or [],
+            n=int(summary.get("comparable_sets") or 0),
+            gate=_gate(summary),
+            limitations=LIMITATIONS,
+        ),
+    )
+    facts["summary"] = with_evidence(facts["summary"], evidence)
+
     return envelope(
         capability=CAPABILITY_NAME,
         version=CAPABILITY_VERSION,
@@ -151,6 +178,7 @@ def vbt_analysis(
         as_of=end,
         period=window_period(start, end, days, None, execution.timezone),
         facts=facts,
+        evidence=evidence,
         coverage={
             "window_days": days,
             "target_sets": int(summary.get("target_sets") or 0),

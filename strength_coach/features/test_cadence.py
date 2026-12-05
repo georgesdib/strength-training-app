@@ -18,6 +18,8 @@ from strength_coach.utils import paths
 
 @dataclass(frozen=True)
 class CadenceConfig:
+    """Expected test cadence and freshness settings for strength observations."""
+
     enabled: bool = True
     every_weeks: int = 10
     schemes: tuple[str, ...] = ("3RM", "5RM")

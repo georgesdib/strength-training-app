@@ -1,7 +1,8 @@
 """Small descriptive progress dashboard.
 
 This is monitoring, not inference: it reports coverage, a lagged performance ratio, weekly
-hard-set volume and the latest back symptom. Nothing here changes a prescription.
+hard-set volume, the latest back symptom and the current non-zero symptom reading per region.
+Nothing here changes a prescription.
 """
 
 from __future__ import annotations
@@ -11,9 +12,49 @@ import statistics
 from collections import defaultdict
 
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain import symptom_vocabulary
 from strength_coach.features import attendance as attendance_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.store import queries
+
+SYMPTOM_LIST_LIMIT = 10
+
+
+def _recent_symptoms(conn) -> list[dict]:
+    """The current non-zero symptom reading per region, newest first, with display labels.
+
+    A region is listed only while its latest reading is above "none". Level 0 records that
+    the athlete cleared the symptom, so it retires the region instead of joining the list:
+    this is a current picture, not a history, and it agrees with the readiness, back and
+    deload rules, which already read the latest reading for a region. Severity labels are
+    the configured display bands over the same 0-3 scale, never a threshold.
+    """
+    # symptom_entries returns ascending (logged_on, log_id), so the last row seen for a
+    # region is its latest reading; two readings on one day are decided by append order.
+    latest: dict[str, dict] = {}
+    for row in queries.symptom_entries(conn):
+        latest[str(row["region"])] = row
+    current = sorted(
+        (row for row in latest.values() if int(row.get("level") or 0) >= 1),
+        key=lambda row: (str(row["logged_on"]), int(row["log_id"])),
+        reverse=True,
+    )[:SYMPTOM_LIST_LIMIT]
+    bands = {
+        band.level: band.label
+        for band in symptom_vocabulary.SymptomVocabulary.load().severity_bands
+    }
+    return [
+        {
+            "log_id": int(row["log_id"]),
+            "date": row["logged_on"],
+            "region": row["region"],
+            "region_label": str(row["region"]).replace("_", " ").title(),
+            "level": int(row["level"]),
+            "severity": bands.get(int(row["level"]), str(row["level"])),
+            "timing": row["timing"],
+        }
+        for row in current
+    ]
 
 
 def _session_lift_e1rms(conn) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
@@ -77,12 +118,14 @@ def performance_points(conn, on_date: str, *, lookback_days: int = 56) -> list[d
                 "date": dates[sid],
                 "ratio": round(statistics.median(ratios), 3),
                 "lifts": len(ratios),
+                "session_id": sid,
             })
     points.sort(key=lambda row: row["date"])
     return points
 
 
-def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
+def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
+              include_session_ids: bool = False) -> dict:
     day = on_date or dt.date.today().isoformat()
     sessions = conn.execute(
         "SELECT COUNT(*) AS n FROM session WHERE occurred_on <= ? AND voided = 0", (day,)
@@ -112,6 +155,7 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
     end = dt.date.fromisoformat(day)
     attendance = attendance_feature.summary(
         conn, start=end - dt.timedelta(days=7 * weeks - 1), end=end, weeks=weeks,
+        include_session_ids=include_session_ids,
     )
     return {
         "on_date": day,
@@ -131,10 +175,12 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
              "status": row["status"], "mrv": row["mrv"]}
             for row in volume["patterns"]
         ],
+        "volume_sessions": volume.get("source_sessions") or [],
         "back": {
             "level": symptom["level"] if symptom else None,
             "date": symptom["logged_on"] if symptom else None,
         },
+        "symptoms": _recent_symptoms(conn),
         "attendance": attendance,
         "note": "Descriptive monitoring only; no prescription change.",
     }

@@ -18,6 +18,8 @@ from strength_coach.utils import exercises, paths
 
 @dataclass(frozen=True)
 class HeavySpinalConfig:
+    """Configuration for identifying and summarizing heavy spinal exposures."""
+
     window_weeks: int = 4
     rir_max: int = 1
     source_path: Path = Path()

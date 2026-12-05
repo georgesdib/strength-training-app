@@ -78,6 +78,8 @@ def _scale(raw: Mapping[str, Any], key: str, *, tolerance: float = 0.0) -> Class
 
 @dataclass(frozen=True)
 class RoleQualityConfig:
+    """Thresholds and mappings for evaluating exercise-role quality."""
+
     role_priority: tuple[str, ...]
     criteria: Mapping[str, tuple[str, ...]]
     specificity: Mapping[str, int]
@@ -603,6 +605,8 @@ def _stimulus_to_fatigue_class(
 
 @dataclass(frozen=True)
 class RoleQualitySnapshot:
+    """Resolved role-quality state and evidence for a prescription date."""
+
     roles: Mapping[str, tuple[dict[str, Any], ...]]
     vector: tuple[Any, ...]
     limitations: tuple[str, ...] = ()
@@ -629,7 +633,7 @@ def snapshot(
     """Build the role-quality vector for one complete finalist."""
     config = RoleQualityConfig.load()
     taxonomy = exercises.taxonomy().entities
-    suitability = queries.exercise_suitability(conn)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
     tax_config = selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
     previous = _previous_choices(

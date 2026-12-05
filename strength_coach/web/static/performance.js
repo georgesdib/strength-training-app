@@ -107,11 +107,20 @@ function performanceSvg(points, chartTitle) {
   });
 }
 
-function renderPerformanceE1rm(data) {
+function renderPerformanceE1rm(data, vbt) {
   var target = document.getElementById("performance-e1rm");
   if (!target) return;
   var summary = data.summary || {};
   var points = data.points || [];
+  var chart = "";
+  if (vbt && (vbt.e1rm_series || []).length >= 2) {
+    // Same weekly chart as the Exercises panel, so the two views cannot diverge.
+    chart = renderE1rmSeries(
+      vbt.e1rm_series, vbt.rir_e1rm_series, vbt.pooled_e1rm_series
+    );
+  } else {
+    chart = performanceSvg(points);
+  }
   var rows = points.map(function (point) {
     return "<tr><td>" + esc(point.date) + "</td><td>" + fmt(point.kg) +
       "</td><td>" + fmt(point.rolling_median_kg) + "</td><td>" + point.n_window + "</td></tr>";
@@ -123,7 +132,7 @@ function renderPerformanceE1rm(data) {
     " · Observations: " + (summary.n == null ? "Unavailable" : summary.n) + "</p>" +
     "<p class='muted'>" + esc(summary.status || "unavailable") +
     " · Basis: raw_formula_epley_rir; decay and calibration not applied.</p>" +
-    performanceSvg(points) +
+    chart +
     (rows ? "<div class='table-scroll'><table><thead><tr><th>Date</th><th>e1RM kg</th><th>Rolling median</th><th>Window n</th></tr></thead><tbody>" + rows + "</tbody></table></div>" : "<p class='empty'>No eligible observations in this range.</p>") +
     ((data.breaks || []).length ? "<p class='muted'>Series breaks: " + data.breaks.map(function (item) { return esc(item.date + " — " + item.reason); }).join("; ") + "</p>" : "") +
     ((data.break_detection && data.break_detection.equipment === false)
@@ -534,8 +543,10 @@ async function loadPerformanceData() {
         "&to=" + encodeURIComponent(to.value || today()) + "&group_by=session"),
       api("/api/performance/ratios?from=" + encodeURIComponent(from.value || "") +
         "&to=" + encodeURIComponent(to.value || today())),
+      api("/api/exercises/" + encodeURIComponent(exercise.value) + "/vbt-profile")
+        .catch(function () { return null; }),
     ]);
-    renderPerformanceE1rm(results[0]);
+    renderPerformanceE1rm(results[0], results[3]);
     renderPerformanceDose(results[1]);
     renderPerformanceRatios(results[2]);
   } catch (error) {
@@ -802,6 +813,8 @@ function vbtPerformanceSetTable(rows) {
       (row.target_rir_low == null ? "" :
         " (band " + row.target_rir_low + "–" + row.target_rir_high + ")");
     var target = row.target_mps == null ? "—" : fmt(row.target_mps, 2) +
+      (row.expected_mps == null ? "" :
+        " → " + fmt(row.expected_mps, 2) + " at " + fmt(row.load_kg, 1) + " kg") +
       (row.low_mps == null || row.high_mps == null ? "" :
         " (" + fmt(row.low_mps, 2) + "–" + fmt(row.high_mps, 2) + ")");
     return "<tr><td>" + esc(row.workout_date || "—") + "</td><td>" +
@@ -833,13 +846,17 @@ function vbtPerformanceCohortDetails(cohort, rows) {
       String(row.target_rir_low == null ? "" : row.target_rir_low) ===
         String(cohort.target_rir_low == null ? "" : cohort.target_rir_low) &&
       String(row.target_rir_high == null ? "" : row.target_rir_high) ===
-        String(cohort.target_rir_high == null ? "" : cohort.target_rir_high);
+        String(cohort.target_rir_high == null ? "" : cohort.target_rir_high) &&
+      (cohort.fit_method === "line"
+        ? String(row.comparison_basis || "").indexOf("line") === 0
+        : String(row.comparison_basis || "").indexOf("line") !== 0);
   });
   return "<details class='vbt-performance-cohort'><summary><strong>" +
     esc(cohort.exercise_name || cohort.exercise_id) + "</strong> · " +
     esc(vbtPerformanceCohortLabel(cohort)) + " · " + cohort.n + " comparable</summary>" +
     "<p class='muted'>Target " + (cohort.target && cohort.target.target_mps != null
       ? esc(vbtTargetInline(cohort.target)) : "—") +
+    " · comparison " + esc(cohort.fit_method === "line" ? "line at actual load" : "median target") +
     " · method " + esc((cohort.method_versions || []).join(", ") || "—") +
     " · calibration id " + esc((cohort.calibration_ids || []).join(", ") || "—") +
     " · sources " + esc((cohort.target_sources || []).join(", ") || "—") + "</p>" +

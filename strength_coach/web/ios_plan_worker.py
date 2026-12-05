@@ -26,6 +26,7 @@ from strength_coach.features import deload as deload_feature
 from strength_coach.prescribe import build_prescription, catalogue
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import schedule as schedule_mod
+from strength_coach.prescribe.time_fit import SessionTargetRequired
 from strength_coach.store import db, ios_workflow
 
 LOGGER = logging.getLogger(__name__)
@@ -45,6 +46,19 @@ def wake() -> None:
         dispatcher.wake.set()
 
 
+class PlanNotExecutable(Exception):
+    """A recorded constraint forbids part of the session that would be built.
+
+    Raised instead of publishing: a plan the athlete cannot start must not be issued as
+    `ready`. The client gets a `constraint_veto` failure naming the items, at the moment it
+    asked, rather than a plan plus a refusal later (DEC-STATE-04).
+    """
+
+    def __init__(self, vetoes: tuple[str, ...]):
+        self.vetoes = vetoes
+        super().__init__(", ".join(vetoes))
+
+
 def _serialize_plan(prescription) -> dict:
     """Use the one serialiser the web UI and the Phase 2 route already share.
 
@@ -62,6 +76,12 @@ def _decision_from(data: Any):
         reason=str(data.get("reason") or ""),
         trigger=str(data.get("trigger") or ""),
         block_week=data.get("block_week"),
+        event_id=data.get("event_id"),
+        schedule_anchor=data.get("schedule_anchor"),
+        window_starts_on=data.get("window_starts_on"),
+        window_ends_on=data.get("window_ends_on"),
+        owner_decision=data.get("owner_decision"),
+        owner_decision_id=data.get("owner_decision_id"),
     )
 
 
@@ -76,18 +96,23 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         if requested in ("", "auto") else requested
     )
 
-    # The deload decisions are date-based, so re-deriving them a few seconds after the request
-    # is the same decision the handler validated. The client's confirmations are stored in
-    # build_inputs_json rather than re-asked.
+    # Reactive decisions remain automatic and are re-evaluated. Scheduled decisions are frozen
+    # into the request so a later owner choice cannot change a plan already being built.
     resolved = settings_profile.feature_settings(conn, for_date)
-    reactive = deload_feature.reactive_decision(conn, for_date, config=resolved.deload)
-    scheduled = deload_feature.scheduled_decision(conn, for_date, config=resolved.deload)
-    deload_decision = reactive
-    if deload_decision is None and scheduled is not None and inputs.get("deload_confirmed"):
-        deload_decision = scheduled
-    scheduled_suggestion = (
-        scheduled if scheduled is not None and deload_decision is None else None
+    deload_diagnostics: dict[str, Any] = {}
+    reactive = deload_feature.reactive_decision(
+        conn, for_date, config=resolved.deload, diagnostics=deload_diagnostics
     )
+    scheduled_snapshot = inputs.get("scheduled_deload")
+    scheduled = _decision_from(scheduled_snapshot)
+    deload_decision = reactive
+    if (
+        deload_decision is None
+        and scheduled is not None
+        and scheduled.owner_decision == "accepted"
+    ):
+        deload_decision = scheduled
+    scheduled_suggestion = None
 
     target_minutes = settings.get("minimum_target_minutes")
     prescription = build_prescription(
@@ -99,6 +124,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
             int(target_minutes) if target_minutes not in (None, "") else None
         ),
         deload_decision=deload_decision,
+        deload_diagnostics=deload_diagnostics,
         drop_confirmed=bool(inputs.get("drop_confirmed", False)),
         top_set_intent=settings.get("top_set_intent"),
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone
@@ -107,6 +133,11 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     )
     if scheduled_suggestion is not None:
         prescription = deload_mod.suggest(prescription, scheduled_suggestion)
+    if prescription.constraint_vetoes:
+        # The engine already refuses to route around a vetoed primary lift, and the scheduler
+        # avoids vetoed families for an automatic request. Reaching here means the athlete
+        # asked for this session type and a stored constraint forbids its main lift.
+        raise PlanNotExecutable(prescription.constraint_vetoes)
     plan = _serialize_plan(prescription)
     resolved_type = str(plan["session_type"])
     try:
@@ -199,10 +230,12 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
                 plan_json, resolved_type, load_catalogue = build_plan(conn, current)
             except Exception as exc:  # boundary: record a safe code, never a traceback
                 code, message = _build_failure(exc)
+                details = _build_failure_details(exc)
                 LOGGER.warning("iOS plan request %s failed: %s", issued_plan_id, code)
                 ios_workflow.fail_request(
                     conn, issued_plan_id, at_iso=ios_workflow.now_iso(),
                     error_code=code, error_message=message,
+                    error_details=details,
                 )
                 return True
 
@@ -229,8 +262,30 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
             semaphore.release()
 
 
+def _build_failure_details(exc: Exception) -> dict:
+    """Structured recovery facts for a failed build; empty when the failure has none.
+
+    The polling client receives the persisted code and message after the worker exits, so the
+    per-session reasons and suggestions must be stored with the row, not left in the thread.
+    """
+    if isinstance(exc, schedule_mod.NoSessionAvailable):
+        return {
+            "reasons": {str(name): str(reason) for name, reason in exc.reasons.items()},
+            "suggestions": list(schedule_mod.NO_SESSION_SUGGESTIONS),
+        }
+    return {}
+
+
 def _build_failure(exc: Exception) -> tuple[str, str]:
     """Map a build failure to an owner-safe code and message (no paths or tracebacks)."""
+    if isinstance(exc, schedule_mod.NoSessionAvailable):
+        return "no_session_available", str(exc)[:200]
+    if isinstance(exc, SessionTargetRequired):
+        return "max_session_minutes_required", str(exc)[:200]
+    if isinstance(exc, PlanNotExecutable):
+        return "constraint_veto", (
+            "a recorded constraint forbids this session: " + str(exc)
+        )[:200]
     try:
         from strength_coach.prescribe.resolver import ResolverBuildError
 

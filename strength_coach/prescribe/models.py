@@ -127,7 +127,8 @@ def validate_plan_items(items: Any, *, where: str = "plan") -> None:
 class VbtTarget:
     """Structured provenance for one issued velocity target.
 
-    The target is conditional on a rep count and an RIR band. The calibration id links to the
+    The target is conditional on a rep count and, for a fitted or pooled target, on the
+    prescribed load and RIR. The calibration id links to the
     append-only vbt_calibration row, so a historical prescription can explain the exact target
     it was issued with even after later recalibration. Values are never reconstructed from a
     current calibration.
@@ -146,6 +147,38 @@ class VbtTarget:
     method_version: str
     calibration_id: str | None = None
     source: str = "computed"
+    fit_method: str = "median"
+    velocity_slope: float | None = None
+    velocity_intercept: float | None = None
+    velocity_rir_coef: float | None = None
+    velocity_residual_mad: float | None = None
+    velocity_rep_coef: float | None = None
+    reps_min: int | None = None
+    reps_max: int | None = None
+    load_min: float | None = None
+    load_max: float | None = None
+    # Explained variance of the fitted line/pooled model and its descriptive label
+    # (`ok`/`weak`); None for a flat median target, which is not a fit. `median_rir_matched`
+    # is false when the flat median was drawn outside the target RIR band, so a reader can see
+    # the number describes a different effort rather than treating it as an equal target.
+    velocity_r2: float | None = None
+    fit_quality: str | None = None
+    median_rir_matched: bool = True
+    # The flat median band at the same rep count and target RIR band, frozen alongside a
+    # fitted target. It is the load-agnostic fallback when the actual load lies beyond the
+    # fitted range and beyond the bounded extrapolation zone (DEC-VBT-13).
+    median_mps: float | None = None
+    median_low_mps: float | None = None
+    median_high_mps: float | None = None
+    # Analysis-only policy frozen with the target so a later settings change cannot move an
+    # old set's verdict: extrapolation margin, median fallback margin, band cap, RIR ceiling
+    # (DEC-VBT-15). Empty for legacy targets; analysis falls back to the code defaults.
+    policy: dict[str, Any] = field(default_factory=dict)
+    # The same target frozen for every other rep count the prescription allows, when the
+    # calibration measured that rep count separately. A 3-5 prescription would otherwise
+    # carry only the rep-3 target, and a 5-rep set would have nothing to be compared with
+    # (DEC-VBT-11). Empty for a single-rep prescription.
+    per_rep: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -162,11 +195,31 @@ class VbtTarget:
             "method_version": self.method_version,
             "calibration_id": self.calibration_id,
             "source": self.source,
+            "fit_method": self.fit_method,
+            "velocity_slope": self.velocity_slope,
+            "velocity_intercept": self.velocity_intercept,
+            "velocity_rir_coef": self.velocity_rir_coef,
+            "velocity_residual_mad": self.velocity_residual_mad,
+            "velocity_rep_coef": self.velocity_rep_coef,
+            "reps_min": self.reps_min,
+            "reps_max": self.reps_max,
+            "load_min": self.load_min,
+            "load_max": self.load_max,
+            "velocity_r2": self.velocity_r2,
+            "fit_quality": self.fit_quality,
+            "median_rir_matched": self.median_rir_matched,
+            "median_mps": self.median_mps,
+            "median_low_mps": self.median_low_mps,
+            "median_high_mps": self.median_high_mps,
+            "policy": dict(self.policy),
+            "per_rep": [dict(entry) for entry in self.per_rep],
         }
 
 
 @dataclass(frozen=True)
 class PrescriptionItem:
+    """One prescribed exercise, including its load, effort, and decision provenance."""
+
     order_index: int
     exercise_id: str
     sets: int
@@ -217,6 +270,8 @@ class PrescriptionItem:
 
 @dataclass(frozen=True)
 class Prescription:
+    """Complete deterministic session prescription and any blocking issues."""
+
     for_date: str
     session_type: str
     fallback_level: str
@@ -235,7 +290,22 @@ class Prescription:
             item.load_kg is not None and item.unknown_load_reason is None for item in self.items
         )
 
+    @property
+    def constraint_vetoes(self) -> tuple[str, ...]:
+        """The exercise ids a stored constraint refused, read back out of `issues`.
+
+        Derived rather than stored: the issue list is already the one place a veto is
+        recorded, and a second field could disagree with it (DEC-STATE-04).
+        """
+        prefix = "CONSTRAINT_VETO:"
+        return tuple(
+            issue[len(prefix):].split(":", 1)[0]
+            for issue in self.issues
+            if issue.startswith(prefix)
+        )
+
     def item(self, order_index: int) -> PrescriptionItem:
+        """Return the item at its zero-based position in the prescribed session."""
         return self.items[order_index]
 
     def as_rows(self) -> list[dict]:

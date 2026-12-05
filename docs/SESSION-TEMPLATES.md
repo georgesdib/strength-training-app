@@ -128,6 +128,7 @@ not test code.
 
 ## Related
 
+- **Amending the programme:** [AMENDING-THE-PROGRAMME.md](AMENDING-THE-PROGRAMME.md) — user-facing steps, accessory reductions and the resolver/volume consequences
 - **UI surface:** [UI-MAP.md](UI-MAP.md)
 - **Exercise variants:** [EXERCISE-VARIANTS.md](EXERCISE-VARIANTS.md)
 - **Decisions:** [DECISIONS.md](DECISIONS.md)

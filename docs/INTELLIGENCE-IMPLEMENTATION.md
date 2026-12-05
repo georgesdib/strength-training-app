@@ -3,8 +3,9 @@
 **Status:** INT-1 foundation, INT-1b MCP transport, the audit remediation, INT-2 catalogue, INT-3
 weekly review (closed 2026-11-15), INT-4 native model surface, INT-5 server narration and INT-6
 server/web chat (closed 2026-11-15) are implemented. Read-only, provider-neutral, independently
-runnable. Evidence producers for the aggregate capabilities remain deferred; INT-6 model tool calling
-and streaming are deferred by owner decision. INT-11 (local docs/code Explain) is implemented and
+runnable. Aggregate evidence producers and INT-6b (up to two on-demand fetches through structured
+JSON) were implemented on 2026-12-05; the model tool-call protocol is not used and streaming is
+closed by decision. INT-11 (local docs/code Explain) is implemented and
 closed with documented limitations; INT-12 (web search/RAG) was withdrawn on 2026-11-24. Programme-block archive
 context, missing outcome evidence for reactive trigger counts and iOS physical acceptance remain.
 **Scope owner:** the canonical plan is the portfolio
@@ -30,6 +31,7 @@ them: delivered work is marked delivered, and later phases are not advanced by t
 | Automated tests (envelope, registry, config, auth, execution, boundaries) | implemented |
 | MCP server, tools, resources (INT-1b) | implemented |
 | `get_session_details` (INT-1b) | implemented |
+| `get_session_review_facts` (written session review) | implemented |
 | Dedicated MCP client tokens and CLI (INT-1b) | implemented |
 | Strict tool-argument checking at the MCP boundary (INT-1b) | implemented |
 | Synthetic performance baseline for `get_training_overview` (INT-1b) | recorded |
@@ -45,10 +47,10 @@ them: delivered work is marked delivered, and later phases are not advanced by t
 | `GET /api/ios/v1/intelligence/weekly-review` (INT-3) | implemented; INT-3 closed 2026-11-15 |
 | iOS weekly-review screen and adapter (INT-3) | implemented 2026-11-15 |
 | Baseline context package (shared compact context) | implemented for narration as the envelope fact projection; no separate package |
-| Evidence producers for the aggregate capabilities | **deferred** — owners do not emit evidence items for these aggregates; `get_session_details` returns the real evidence |
+| Evidence producers for the aggregate capabilities | **implemented 2026-12-05** — every aggregate capability emits owner-sourced evidence items; `get_session_details` keeps the completed-workout report's evidence |
 | Native model surface (five capabilities, `Tool` adapters) | implemented — INT-4 |
 | Model providers and narration | implemented — INT-4 on-device and INT-5 server |
-| Server/web chat and dossier (INT-6) | implemented and closed 2026-11-15; tool calling and streaming deferred |
+| Server/web chat and dossier (INT-6) | implemented and closed 2026-11-15; INT-6b adds up to two fetches (2026-12-05); streaming closed |
 
 The plan's INT-1 originally bundled the MCP skeleton and two tools. The approved implementation
 prompt narrowed INT-1 to the foundation and deferred the transport, so that scope moved to
@@ -56,8 +58,9 @@ prompt narrowed INT-1 to the foundation and deferred the transport, so that scop
 remaining read-only catalogue and its two resources on 2026-11-14, and **INT-3** delivered the
 weekly review, its REST route and the iOS read surface on 2026-11-15. INT-4, INT-5 and INT-6 then
 delivered the native model surface, server narration and server/web chat. Everything marked above is
-implemented. The remaining deferred items are evidence producers for the aggregate capabilities,
-INT-6 model tool calling and streaming; none of those is claimed here.
+implemented. INT-6b closes the multi-tool gap as adopted: up to two on-demand fetches through
+structured JSON, never the tool-call protocol, and no chaining beyond two. General multi-tool
+orchestration was retired on 2026-12-05 at the owner's request.
 
 ## 2. Package layout
 
@@ -74,6 +77,7 @@ INT-6 model tool calling and streaming; none of those is claimed here.
 | `capabilities/overview.py` | the reference capability |
 | `capabilities/__init__.py` | import-time registration (no discovery) |
 | `capabilities/session.py` | `get_session_details` (INT-1b) |
+| `capabilities/session_review_facts.py` | `get_session_review_facts` (web review, health-class) |
 | `capabilities/_common.py` | INT-2 envelope/window helpers (no analytics) |
 | `capabilities/progression.py` | `get_exercise_progression` (INT-2) |
 | `capabilities/readiness.py` | `get_readiness_history` (INT-2) |
@@ -239,8 +243,9 @@ Commands:
   least one active client token exists.
 - **The catalogue is two tools and one resource.** Progression, adherence, VBT, prescription,
   comparison, programme block and weekly review are INT-2/INT-3.
-- **No evidence items are emitted** by `get_training_overview`: the owning services do not produce
-  them for these aggregates. The envelope supports and validates them; INT-2 adds the producers.
+- **Aggregate evidence is claim-level.** Items are built from the owner's payload and the source ids
+  it returns; policy-only facts (deload, programme header, settings) emit no item. The claim is not a
+  row-by-row audit of every contributing set.
 - **No baseline context package.** `provenance.context_hash` covers the request context (capability,
   arguments, database and config revisions) under builder version `context.v1`. INT-2 replaces the
   argument component with the baseline package without changing the field.
@@ -599,13 +604,15 @@ Re-measured on a fresh copy of the production database (378 sessions, 8,003 sets
 
 The three main targets fell below 500 ms p95. `get_session_details` remains very_slow (5.7 s p95,
 within the accepted 7 s budget but not fast); its dominant remaining cost is `workout.summary`'s
-load-base/rule work. This is a documented follow-up, not a blocker for the full catalogue.
+load-base/rule work. That follow-up (T-3a) was later closed as not needed; it was never a
+blocker for the full catalogue.
 
 **Status (2026-11-14): T-3 first pass closed.** The three targeted optimisations are implemented,
-remeasured over real MCP HTTP and reflected in the latency metadata. Follow-up **T-3a** (optional,
-not started): reduce session details below the slow band by profiling the remaining
-`workout.summary` load-base path; it is not required for the accepted full-catalogue rollout and
-must not be described as complete until remeasured.
+remeasured over real MCP HTTP and reflected in the latency metadata. Follow-up **T-3a** (reduce
+session details below the slow band by profiling the remaining `workout.summary` load-base path)
+was **closed as not needed on 2026-11-29**; the 5,684 ms p95 stands and is accepted inside the
+7 s budget, and no remeasurement is planned (see [`ROADMAP-RETIRED.md`](../ROADMAP-RETIRED.md)
+§4.34a).
 
 ## 19. Structured audit record (remediation)
 
@@ -684,9 +691,10 @@ caller. Session notes, symptoms, form ratings, injury constraints and body measu
 from every capability; where a count of withheld items is reported (profile constraints), it is
 deliberate and visible.
 
-**Evidence.** No INT-2 owner emits evidence items for these aggregates, so `evidence` is empty and
-`coverage`, `n`, `gate` and `limitations` carry the caveats. `get_session_details` remains
-the path that returns real evidence, from the completed-workout report.
+**Evidence.** Every aggregate capability emits owner-sourced evidence items (2026-12-05): each
+fact references the item whose value came from its owning service, and `coverage`, `n`, `gate`
+and `limitations` still carry the caveats. `get_session_details` remains the completed-workout
+report's evidence path.
 
 **Development-machine timings** (synthetic 131 sessions / 781 sets / 260 readiness days, macOS
 arm64, read-only connection, median of 3): progression 120 ms, readiness score series over 108
@@ -708,7 +716,7 @@ the plan §8.2 from their owners and adds no calculation beyond presentation lab
 | sessions | `history.list_sessions` |
 | progression | `strength_trend.observations` + `summarize` over 84 days for main lifts, ordered by recency then evidence; at most eight, with omissions counted |
 | volume | `volume.compute` over the configured rolling window, with declared-break weeks excluded and reported in coverage |
-| readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a category average or an invented threshold) |
+| readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a second metric's average or an invented threshold) |
 | programme | `deload.decision`, `regime_change.detect`, `breaks.active_on`; the top two regime findings keep lift, drop and substitutes, and the deload label is the policy state on the Sunday |
 | observations | `observations.analyse(..., persist=False)`, at most two |
 
@@ -729,7 +737,7 @@ may name raw readiness fields, while the MCP dispatch keeps its separate gate. V
 **Tests.** `tests/test_intelligence_weekly.py`: golden fixture
 (`tests/fixtures/intelligence/weekly_review.ok.json`), Monday/Sunday boundary, default week, empty
 week, imported-only quality flags, observation opt-out, read-only counts, MCP/service parity, the
-canonical-score direction (category mean diverging from the composite, no magnitude threshold), and
+canonical-score direction (no magnitude threshold), and
 the live route (200, 401, 400, capability advertisement).
 
 **iOS (2026-11-15).** `StrengthCore/Intelligence/IntelligenceEnvelope.swift` decodes the envelope
@@ -766,6 +774,7 @@ asserts the session count is unchanged after a call.
 |---|---|---|
 | `get_training_overview` | training totals, ratios, volume, readiness *coverage* | readiness values, notes, symptoms |
 | `get_session_details` | sets, adherence, VBT, effort, quality flags | notes, form ratings, symptoms |
+| `get_session_review_facts` | sets, adherence, VBT, effort, notes, form ratings, session-day symptoms | nothing (health-class; only the web review consent surface, never MCP) |
 | `get_exercise_progression` | e1RM observations and summary | — (training only) |
 | `get_readiness_history` | readiness *score* series and coverage | raw readiness fields over MCP |
 | `get_adherence_analysis` | aggregated set completion | free text |
@@ -790,11 +799,7 @@ tests cover current partial, last completed, empty, and Monday/Sunday boundaries
 **Delivered.** A default-off Intelligence setting with the on-device consent copy; an availability
 check with the three model-unavailable reasons; three narrative detail presets; a compact facts
 projection built from the envelope (no evidence arrays or provenance); a Foundation Models
-`@Generable` narrative with a fixed acceptance prompt; a grounding validator that rejects any
-number (digit or common number word) not present in the facts and enforces the detail limits; a
-deterministic fallback that leaves the review unchanged when the model is unavailable, refuses,
-overflows the context or produces ungrounded text; and an explicit “Explain this week” / “Explain
-the last four weeks” action on the weekly review and Progress.
+`@Generable` narrative with a fixed acceptance prompt; a grounding validator that rejects any number (digit or common number word) not present in the facts and enforces the detail limits; a deterministic fallback that leaves the review unchanged when the model is unavailable, refuses, overflows the context or produces ungrounded text; and an explicit “Explain this week” / “Explain the last four weeks” action on the weekly review and Progress.
 
 **Boundary.** The model runs on the iPhone. No network call is made from the narrative path, no
 transcript is persisted, and the readiness values the app already receives may be included in the
@@ -989,7 +994,9 @@ strength_coach/intelligence/model/eval.py runs through the real capability layer
 with a fake client; normal tests make no model call. MCP parity is covered by the existing
 cross-transport test comparing MCP structured content with the in-process envelope.
 
-**Scope.** Multi-tool orchestration is deferred to INT-6; INT-5 stays one capability per call. Web
+**Scope.** Multi-tool orchestration was deferred to INT-6 and was later delivered as INT-6b (up to
+two fetches, structured JSON); INT-5 itself stays one capability per call. Wider orchestration was
+retired on 2026-12-05 at the owner's request. Web
 access and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS: there is no
 browsing, URL fetch, web tool or vector retrieval; the model sees structured capability facts only. The server also
 needs `config/llm.local.toml` with a provider key before `narrate` can call a model.
@@ -997,7 +1004,7 @@ needs `config/llm.local.toml` with a provider key before `narrate` can call a mo
 ## 30. INT-6 — server/web chat (closed 2026-11-15)
 
 **Delivered.** `POST /api/intelligence/chat` and a Programme Intelligence **Chat** view. The
-client sends up to 20 user/assistant turns; the server executes a fresh six-capability fact dossier
+client sends up to 20 user/assistant turns; the server executes a fresh seven-capability fact dossier
 (weekly review, overview, adherence, programme, prescription, readiness, plus the latest session
 duration) and asks the configured model for one answer. The answer carries advisory number warnings, the
 source capability names and tokens; the run trace records the input and token result without storing prose.
@@ -1007,9 +1014,45 @@ changes; the server splits a `Suggestions (not applied)` section into its own UI
 uses the last ten messages and caps the dossier at roughly 18k characters, dropping lower-priority
 blocks first. The daily token budget applies.
 
+**Prompt projection (2026-12-05).** The seven envelopes behind the dossier total roughly 90,000
+characters on the owner's database (adherence alone is 58,000), against an 18,000-character cap, so
+the truncation loop kept two or three blocks and dropped readiness, adherence, the programme summary
+and longevity from every turn. `intelligence/model/prompt_facts.py` now projects each envelope into
+a 2,400-character block: fact keys keep a declared priority, an oversized value loses its tail rows
+or entries (an unaffordable row is skipped, not fatal), and a `compacted` marker names what was cut.
+The envelopes, MCP, the iOS facade and the panels are untouched; only the prompt sees the
+projection. Measured on the ODROID against the live database: seven blocks and 15,448 characters,
+no truncation, 13 ms of projection time. The weekly review used to keep its activity block alone —
+a single ~1.5k volume entry could consume the whole budget and sat second in the priority list, so a
+2,400-character block kept less than a 2,000-character one. Volume is last now and the same budget
+keeps activity, adherence, sessions and readiness.
+
+**Narration (2026-12-05).** `narrate` uses the same projection at a 16,000-character budget —
+one capability is the whole subject, so it keeps far more than a dossier block. Before this,
+`get_adherence_analysis` (58,000 characters against the 48,000 limit) was refused with "the
+capability facts are too large to narrate safely", so Explain could not narrate adherence at all.
+The 48,000 limit remains as the guard behind the projection.
+
+**Dossier reuse (2026-12-05).** The seven executions cost 2.1 s warm and 5.9 s after a restart, per
+turn. The dossier is now cached under the stamp the schedule cache already uses — database
+identity, the revision another connection's write bumps, and this connection's write count — so an
+unchanged snapshot is reused and any write rebuilds. In-memory databases are never cached. Measured
+on the ODROID against the live database: first turn 5.9 s, every later turn 0.065 s. The weekly
+review that builds one of the blocks also stopped scoring each day separately (one readiness call
+for the week): 0.81 s to 0.55 s, 228 queries to 176.
+
+**Read-path write (fixed 2026-12-05).** `get_longevity_assessment` reached a cardio summary that
+rebuilt `cardio_classification` when the cache was stale, so a "read-only" capability could write.
+A summary now serves a fresh cache or classifies from source in memory, and the cache is rebuilt by
+the heart-rate ingestion request that changed the corpus. A read never writes. The dossier cache
+still stores under its post-build stamp as a guard, so a future write in a build cannot invalidate
+the dossier it just produced.
+
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
-collapsed **Show raw data** disclosure at the end of each answer. It is session-only browser memory;
+collapsed **Show raw data** disclosure at the end of each answer. A turn that fetched records those
+calls as a list under `raw.fetch`, so the disclosure never shows one request beside a token count
+that covers several. It is session-only browser memory;
 the run trace still records only the model and token count, and the captured request body excludes
 headers, so no credential is exposed.
 
@@ -1017,8 +1060,36 @@ headers, so no credential is exposed.
 `tests/test_intelligence_chat_eval.py` runs a four-case multi-turn matrix (one turn, multi-turn,
 long thread, injection). No real model call in CI.
 
-**Limitation.** Model-driven tool selection is **not implemented**. The provider stalled on tool
-calls, so the model receives the fixed dossier above; answers cannot query a capability outside it.
+**One fetch per turn (2026-12-05).** The answer call may return
+`{"fetch": {"capability": NAME, "payload": {...}}}` instead of an answer. The server validates it
+against a five-capability menu (`get_weekly_review`, `get_session_details`, `get_prescription`,
+`get_readiness_history`, `get_adherence_analysis`), executes up to **two** (a repeat of the same
+capability and payload is answered rather than re-executed, and the menu is withdrawn at the cap),
+replaces each capability's compacted block and asks again. This is structured JSON, not the
+tool-call protocol that stalled. A refused or failed request still answers from the dossier in the same turn; both
+calls are charged to `run.llm_tokens`; a 12-row session index supplies the ids a drill-down needs.
+Measured on the ODROID against the live database: an ordinary turn is one call; a drill-down 2–3
+calls and 12–21k tokens with the fetched blocks present. A second fetch of the same capability with
+a different payload keeps both blocks and labels each with its request, because two readiness
+windows are a comparison, not a replacement. The menu and index add ~2.7k characters to every turn.
+
+**Live check (2026-12-05).** Run against `deepseek-chat`. With the fetch offered only in the user
+prompt, the model answered "the facts do not cover it" to **0 of 3** drill-down questions: the
+system prompt told it to say so. It now has its own chat system prompt that names the fetch as the
+right reply when an allowed capability would cover the question, and it fetched **3 of 3**
+drill-downs while fetching on **none of 5** ordinary questions. Two defects showed up only here: the
+second call still offered the menu, so the model requested a second capability and the turn
+answered with request JSON; and a fetched block went through the dossier's 2,400-character budget,
+so the prescription fetch reported seven items and none of them. The menu is withdrawn once a fetch
+is spent, an unspent request becomes a plain sentence, and a fetched block gets 8,000 characters at
+the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a fetched one.
+
+**Limitation.** There is no chaining beyond two fetches and no write, so an answer that would need
+three unprepared capabilities is still out of reach. Menu widening is closed: the fixed
+five-capability menu is the adopted scope, and reopening it needs a real failing question and a new
+decision. The two cheap weekly-review query wins
+(1,023 → 541 ms direct), the readiness per-day prefetch (119 → 79 queries per review) and the
+conclusion that no further readiness query work is planned are recorded there.
 
 **Closed/deferred.** Streaming is not planned; transcript policy is session-only. Chat tokens are
 persisted and count against the daily budget.
@@ -1146,6 +1217,99 @@ the endpoint returns 400 and the palette reports it.
 **Tests.** `tests/test_ui_locate.py`: known path accepted, invented place and link rejected,
 document allow-list, prompt grounding, endpoint round trip with the budget, validation and the
 disabled-model path.
+
+## 37. Labelled model estimates — WP-A (2026-11-30)
+
+**Delivered (server + web).** `POST /api/intelligence/narrate` and `/chat` now return an additive
+`estimates` array. Each entry carries `field`, `label`, `value`, `unit`, `basis`, server-filled
+`model` and `generated_at`, optional `limitations`, and a server-resolved `authoritative` value
+when the field is one of `e1rm_kg`, `readiness.score` or `load_kg` and the fact path resolves to
+exactly one value.
+
+Chat asks the model for the JSON envelope `{answer, suggestions, estimates}` and keeps the
+prose/suggestions fallback when the provider does not return valid JSON. Narration adds `estimates`
+to its existing JSON object. A prose number that is not in the facts or in `estimates` remains an
+**Unverified numbers** warning rather than a hard failure; it is not shown as an estimate. No rule,
+prescription or write reads the array.
+
+The web UI renders a labelled **Model estimates — not used for your plan** block in Narrate and Chat,
+showing the authoritative value first where one exists, and a per-browser opt-out in
+Settings → Appearance. The API and the shared contract document the additive shape. No migration,
+new table or training-rule change. WP-B (iOS on-device and rendering) shipped on the client the same
+day and applies the same envelope and rules locally; no backend code changed for it. Client record:
+`StrengthApp/docs/MODEL-ESTIMATES.md` §3.2.
+
+**Tests.** `tests/test_intelligence_estimates.py`, the narrative/chat model suites, the web
+routes, and the UI wiring check.
+
+## 38. Written session review (2026-12-03)
+
+**Delivered.** A health-class capability `get_session_review_facts` (the training envelope plus
+free-text notes, form ratings and session-day symptoms), a `POST /api/intelligence/review` route
+that turns it into one written review, and a facts-only iOS route
+`GET /api/ios/v1/intelligence/session-review-facts`. The web **Review** page carries the panel;
+the phone can fetch the same envelope and decides locally whether to send it onward.
+
+**Not the rubric.** `DEC-EVAL-09` still stands: the review is narrative over stored facts, nothing
+is scored, no `critique`/`rubric_*` row is written, and the output is never applied. The review
+JSON is appended to the run trace as one `artifact` event keyed by `run_id`; no migration.
+
+**Guardrails.** The capability is `narratable=False` (its envelope is larger than the generic
+narrate fact budget), it has no MCP tool (`latency.NO_MCP_TOOL` records why), and the route
+requires `health_consent` before any fact leaves the server. The review prompt allows a free-text
+assessment — no verdict enum — while keeping the no-prescription, no-medical-advice and
+number-grounding rules: an invented digit is an `Unverified numbers` warning, never a silent claim.
+The review gets a 2,500-token output budget against a 200k-character facts cap (today's largest
+session is ~120k characters).
+
+**Follow-up chat (additive).** `POST /api/intelligence/review/chat` answers one question about a
+stored review. The dossier is that session's `get_session_review_facts` envelope plus the review
+text, `review_run_id` must be a `session_review` artifact for the same session, and
+`health_consent` is required. It reuses the chat answer parser, estimates block and
+unverified-number warnings; the review text is labelled the model's own earlier output, not a new
+fact source. Each turn writes `input`/`llm_output` events; the conversation stays in the browser.
+
+**Tests.** `tests/test_intelligence_review.py` covers the capability composition, the health/privacy
+field set, the free-text schema, the output budget, the consent gate, the run artifact and the
+follow-up chat (consent, unknown run, stored-review grounding); the iOS route is covered in
+`tests/test_intelligence_ios_routes.py`.
+
+## 39. Aggregate evidence producers (2026-12-05)
+
+**Delivered.** Every aggregate capability now emits evidence items: overview, progression,
+readiness, adherence, prescription, VBT, programme block, period comparison, weekly review and
+longevity. The envelope, validator, MCP transport and clients already supported evidence; this
+change supplies the producers, so no contract, schema or migration changed.
+
+**Design.** The capability copies the owner's value and source identity; it computes nothing. A
+shared helper in `capabilities/_common.py` builds one `EvidenceItem` per fact from the owner
+payload, the owner-returned source ids and the contributing rows, and attaches its
+`evidence_id` to the fact. Three owner payloads gained additive source ids only:
+`attendance.summary` returns `session_ids`, `progress.performance_points` returns each point's
+`session_id`, and `volume.compute` returns `source_sessions`. `progress.dashboard` projects
+`volume_sessions` for the overview. No threshold, model, prescription or owner calculation
+changed.
+
+**Gates and limits.** An owner's existing gate is reused where it exists; otherwise the item is
+`signal` above one observation and `insufficient` at zero, per the agreed policy. Policy-only
+facts (deload, settings, programme header/regime/breaks) emit no item. The evidence is
+claim-level: it cites the owner's returned source ids, not a row-by-row audit, and the
+limitations repeat the fact's existing caveats.
+
+**Versions.** Each changed capability is `1.1.0`; `intelligence_version`, `schema_version` and
+`evidence_version` are unchanged because the change is additive.
+
+**Tests.** `tests/test_intelligence_overview.py` asserts non-empty, deterministic evidence that
+copies the owner's value; `tests/test_intelligence_int2.py` asserts every fact's `evidence_ids`
+resolves and the read-only catalogue still leaves the database untouched; the weekly golden
+fixture records the new section evidence ids and the weekly evidence value strips generated
+session identifiers so the id stays stable.
+
+**Latency.** Deployment-host measurement (2026-12-05, production database, in-process, 12 runs):
+overview p50 516 / p95 528 ms, weekly 987 / 1,023 ms, readiness 284 / 288 ms after the baseline
+batching, and every other aggregate at or below 164 ms. Capability time is within a few
+milliseconds of the owning service's time, so the added evidence construction is not measurable
+in the T-1 budget.
 
 ## Related
 

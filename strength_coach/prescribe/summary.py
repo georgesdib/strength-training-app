@@ -54,6 +54,8 @@ class SummaryError(ValueError):
 
 @dataclass(frozen=True)
 class SessionRow:
+    """Normalized session record used when producing prescription summaries."""
+
     session_type: str
     work: list[str]
     sets: int

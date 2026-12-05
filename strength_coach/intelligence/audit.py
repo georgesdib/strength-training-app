@@ -42,6 +42,8 @@ def error_code(message: str) -> str:
 
 @dataclass
 class PendingCall:
+    """Validated request awaiting audit persistence and capability execution."""
+
     kind: str
     name: str
     client_id: str

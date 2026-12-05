@@ -35,6 +35,8 @@ WEEKDAYS_BY_FREQUENCY = {
 
 @dataclass(frozen=True)
 class ProgrammeEntry:
+    """One dated programme assignment with its session type and source."""
+
     on_date: str
     prescription: object
     session_type: str
@@ -91,27 +93,36 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
                      for name in templates.SESSION_TYPES}
     # No history means no calibration to reuse; `calibrate` expects enriched columns that an
     # empty frame does not have, and the engine already reports VBT as unavailable.
-    vbt = vbt_calibration.calibrate(history.sets) if not history.sets.empty else None
+    first_settings = settings_profile.feature_settings(conn, dates[0].isoformat())
+    vbt = (
+        vbt_calibration.calibrate_recent(
+            history.sets,
+            dates[0].isoformat(),
+            window_days=first_settings.vbt.window_days,
+            params=first_settings.vbt.calibration_params(),
+        )
+        if not history.sets.empty else None
+    )
     out: list[ProgrammeEntry] = []
     current_type = start_type
     projected_items: dict[str, list[dict]] = {}
     projected_dates: dict[str, set[str]] = {}
-    for index, date in enumerate(dates):
+    for date in dates:
         week_start, _week_end = volume_budget_mod.week_bounds(date.isoformat())
         prior_items = projected_items.get(week_start, [])
         prior_sessions = len(projected_dates.get(week_start, set()))
         # Resolve per date: a profile version effective mid-forecast changes later entries.
         resolved = settings_profile.feature_settings(conn, date.isoformat())
-        # Reactive triggers are automatic and are evaluated once against current state.
+        # Reactive triggers are re-evaluated for every projected date against the same
+        # historical evidence: an active flare is a fact about the athlete, not a one-day
+        # intervention, so it must not silently clear on the second projected session. The
+        # date-specific settings come from the profile version in force on that date.
         # A scheduled deload is only a suggestion in the forecast; it is never applied here.
         reactive = None
         scheduled = None
         if apply_deload:
-            reactive = (
-                deload_feature.reactive_decision(
-                    conn, date.isoformat(), history=history, config=resolved.deload,
-                )
-                if index == 0 else None
+            reactive = deload_feature.reactive_decision(
+                conn, date.isoformat(), history=history, config=resolved.deload,
             )
             scheduled = deload_feature.scheduled_decision(
                 conn, date.isoformat(), config=resolved.deload,
@@ -134,12 +145,19 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
             projected_items=tuple(prior_items),
             projected_sessions=prior_sessions,
         )
-        if reactive is None and scheduled is not None:
+        # A deferral is not presentable here: this forecast is not a prescription request, so
+        # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
+        suggests_deload = (
+            reactive is None
+            and scheduled is not None
+            and scheduled.owner_decision is None
+        )
+        if suggests_deload:
             prescription = deload_mod.suggest(prescription, scheduled)
         out.append(ProgrammeEntry(
             date.isoformat(), prescription, prescription.session_type,
             reactive.reason if reactive else None,
-            deload_suggestion=scheduled.reason if scheduled and reactive is None else None,
+            deload_suggestion=scheduled.reason if suggests_deload else None,
             deload_applied=reactive is not None,
         ))
         for item in prescription.items:
@@ -168,7 +186,7 @@ def header(
     from strength_coach.rules.context import trained_week_index
     from strength_coach.store import queries
 
-    profile = queries.athlete_profile(conn) or {}
+    profile = queries.athlete_profile(conn, as_of=on_date) or {}
     anchor_raw = profile.get("block_start_date")
     resolved = settings_profile.feature_settings(conn, on_date)
 
@@ -202,11 +220,14 @@ def header(
                 "accessory_scheme": schemes.get("accessory"),
             }
 
+    # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
+    # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
+    reactive_diagnostics: dict[str, Any] = {}
     reactive = deload_feature.reactive_decision(
-        conn, on_date, config=resolved.deload
+        conn, on_date, config=resolved.deload, diagnostics=reactive_diagnostics
     )
     scheduled = deload_feature.scheduled_decision(
-        conn, on_date, config=resolved.deload
+        conn, on_date, config=resolved.deload, include_deferred=True
     )
     live_notes = (live_plan or {}).get("notes") or {}
     live_deload = live_notes.get("deload") if isinstance(live_notes, Mapping) else None
@@ -218,10 +239,17 @@ def header(
         status = "active"
         trigger = live_deload.get("trigger")
         reason = live_deload.get("reason")
-    elif scheduled is not None:
-        status = "suggested"
+    elif scheduled is not None and scheduled.owner_decision == "accepted":
+        status = "active"
         trigger = scheduled.trigger
         reason = scheduled.reason
+    elif scheduled is not None:
+        # One rule with issuance and the nudge: a deferral is not an actionable suggestion while
+        # it is in force; the next prescription issuance presents it again.
+        suggested = scheduled.owner_decision is None
+        status = "suggested" if suggested else "none"
+        trigger = scheduled.trigger if suggested else None
+        reason = scheduled.reason if suggested else None
     else:
         status = "none"
         trigger = None
@@ -240,6 +268,16 @@ def header(
         "status": status,
         "trigger": trigger,
         "reason": reason,
+        "event_id": scheduled.event_id if scheduled is not None else None,
+        "decision": (
+            scheduled.owner_decision if scheduled is not None else None
+        ),
+        # "none" alone cannot tell a clean evaluation from one that never ran. Readers that
+        # depend on the safety check (the coaching cue, the reports) can now tell them apart.
+        "evaluation": {
+            "status": reactive_diagnostics.get("status"),
+            "failures": list(reactive_diagnostics.get("failures") or []),
+        },
     }
 
     competition_raw = profile.get("competition_date")

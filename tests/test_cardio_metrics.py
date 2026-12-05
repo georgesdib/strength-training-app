@@ -93,7 +93,9 @@ def test_profile_maximum_reclassifies_cached_cardio_history(conn):
     assert changed["policy"]["max_hr_bpm"] == 250
     assert changed["weeks"][-1]["light_minutes"] == 30
     assert changed["weeks"][-1]["moderate_minutes"] == 0
-    assert metrics.cache_is_stale(conn, max_hr=250) is False
+    # The new maximum is answered from source; the cache itself is only rebuilt by ingestion, so a
+    # read leaves it stale rather than writing on a read-only handle.
+    assert metrics.cache_is_stale(conn, max_hr=250) is True
 
 
 @pytest.mark.parametrize("value", (119, 251))
@@ -480,7 +482,7 @@ def test_recovery_tail_does_not_change_the_workout_classification(conn):
     assert after["tier"] == before["tier"] == "hr"
 
 
-def test_new_heart_rate_samples_invalidate_the_classification_cache(conn, monkeypatch):
+def test_new_heart_rate_samples_invalidate_the_cache_without_a_read_write(conn, monkeypatch):
     workout = _workout(conn, "2026-11-10T08:00:00+00:00", 40)
     calls = []
     original = metrics.rebuild_classification
@@ -495,7 +497,8 @@ def test_new_heart_rate_samples_invalidate_the_classification_cache(conn, monkey
     week_key = "2026-W46"
     first_week = next(row for row in first["weeks"] if row["iso_week"] == week_key)
     assert first_week["unclassified_minutes"] == 40.0
-    assert len(calls) == 1
+    # A read classifies from source when the cache is stale; it never writes the cache.
+    assert calls == []
 
     for offset in range(0, 601, 10):
         _hr_sample(conn, workout, offset, 150)
@@ -504,7 +507,8 @@ def test_new_heart_rate_samples_invalidate_the_classification_cache(conn, monkey
     second_week = next(row for row in second["weeks"] if row["iso_week"] == week_key)
     assert second_week["unclassified_minutes"] == 0.0
     assert second_week["moderate_minutes"] == 40.0
-    assert len(calls) == 2
+    # Still no read-time rebuild: the samples changed the answer, not the cache.
+    assert calls == []
 
     # Re-importing the same samples is a no-op, so the cache must not be rebuilt again.
     for offset in range(0, 601, 10):
@@ -512,7 +516,7 @@ def test_new_heart_rate_samples_invalidate_the_classification_cache(conn, monkey
     third = metrics.activity_summary(conn, weeks=2, as_of=TODAY)
     third_week = next(row for row in third["weeks"] if row["iso_week"] == week_key)
     assert third_week["moderate_minutes"] == 40.0
-    assert len(calls) == 2
+    assert calls == []
 
 
 # --- Elapsed-time time in zone ------------------------------------------------

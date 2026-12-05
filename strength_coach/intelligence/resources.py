@@ -95,8 +95,8 @@ def athlete_profile(
     with read_snapshot(conn):
         today = (clock.today() if clock is not None else dt.date.today()).isoformat()
         execution = execution_context(conn, config, clock=clock)
-        profile = queries.athlete_profile(conn)
-        rows = queries.athlete_constraints(conn)
+        profile = queries.athlete_profile(conn, as_of=today)
+        rows = queries.athlete_constraints(conn, as_of=today)
         constraints, excluded_injuries = _constraints(rows)
 
         missing: list[str] = []
@@ -193,7 +193,8 @@ def programme_current(
         today = (clock.today() if clock is not None else dt.date.today()).isoformat()
         execution = execution_context(conn, config, clock=clock)
         state = settings_profile.state(conn, today)
-        decision = deload.decision(conn, today)
+        deload_diagnostics: dict[str, object] = {}
+        decision = deload.decision(conn, today, diagnostics=deload_diagnostics)
         header = programme.header(conn, today)
         regime = regime_change.detect(conn, on_date=today)
         active = breaks.as_dict(breaks.active_on(conn, today))
@@ -231,6 +232,12 @@ def programme_current(
                     "reason": header["deload"]["reason"],
                     "trigger": header["deload"]["trigger"],
                     "block_week": getattr(decision, "block_week", None),
+                    **(
+                        {"evaluation": deload_diagnostics}
+                        if deload_diagnostics.get("status") == "failed"
+                        or deload_diagnostics.get("failures")
+                        else {}
+                    ),
                 },
                 basis="derived",
                 method="strength_coach.features.programme.header",

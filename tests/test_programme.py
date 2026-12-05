@@ -9,6 +9,7 @@ import pytest
 from conftest import make_readiness, make_training
 
 from strength_coach import cli
+from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import programme
 from strength_coach.prescribe import deload as deload_mod
@@ -117,9 +118,16 @@ def test_two_flaring_sessions_trigger_a_reactive_deload():
             conn, start="2024-01-04", weeks=1, per_week=3, start_session_type="squat",
         )
 
-    assert entries[0].deload_reason is not None
-    assert entries[0].prescription.fallback_level == "fatigue_reduced"
-    assert "reactive deload" in " ".join(entries[0].prescription.warnings)
+    # An active flare is a fact about the athlete, not a first-day intervention: every
+    # projected date carries the reactive deload until the evidence says it cleared.
+    assert all(entry.deload_reason is not None for entry in entries)
+    assert all(entry.deload_applied for entry in entries)
+    assert all(
+        entry.prescription.fallback_level == "fatigue_reduced" for entry in entries
+    )
+    assert all(
+        "reactive deload" in " ".join(entry.prescription.warnings) for entry in entries
+    )
 
 
 @pytest.mark.slow
@@ -261,6 +269,249 @@ def test_scheduled_deload_can_be_applied_after_confirmation():
     assert any("MOD-DELOAD-001" in warning for warning in applied.warnings)
     squat = next(item for item in applied.items if item.exercise_id == "ssb_squat")
     assert squat.sets == 3
+
+
+def test_legacy_postponement_records_keep_the_historical_schedule_anchor():
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01",
+            block_start_date="2024-01-01",
+        )
+        conn.execute(
+            "INSERT INTO scheduled_deload_postponement "
+            "(operation_id, recorded_on, postponed_until) VALUES (?, ?, ?)",
+            ("legacy-operation", "2024-02-05", "2024-04-01"),
+        )
+        old_due_week = deload_feature.scheduled_reason(conn, "2024-03-18")
+        window_start = deload_feature.scheduled_reason(conn, "2024-04-01")
+        window_end = deload_feature.scheduled_reason(conn, "2024-04-07")
+        after_window = deload_feature.scheduled_reason(conn, "2024-04-08")
+        shifted_next = deload_feature.scheduled_reason(conn, "2024-05-13")
+
+    assert old_due_week is None
+    assert window_start is not None
+    assert "postponed window starting 2024-04-01" in window_start
+    assert window_end is not None
+    assert after_window is None
+    assert shifted_next is not None
+
+
+def test_declared_break_supersedes_a_postponed_schedule():
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01",
+            block_start_date="2024-01-01",
+        )
+        conn.execute(
+            "INSERT INTO scheduled_deload_postponement "
+            "(operation_id, recorded_on, postponed_until) VALUES (?, ?, ?)",
+            ("legacy-break", "2024-02-05", "2024-03-01"),
+        )
+        breaks_feature.record(
+            conn,
+            starts_on="2024-02-12",
+            ends_on="2024-02-16",
+            reason="holiday",
+        )
+        during_break = deload_feature.scheduled_reason(conn, "2024-02-13")
+        after_break = deload_feature.scheduled_reason(conn, "2024-03-01")
+        reset_window = deload_feature.scheduled_reason(conn, "2024-03-23")
+
+    assert during_break is None
+    assert after_break is None
+    assert reset_window is not None
+
+
+def test_scheduled_deload_decisions_are_persistent_and_event_scoped():
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01",
+            block_start_date="2024-01-01",
+        )
+        due = deload_feature.scheduled_decision(conn, "2024-02-05")
+        assert due is not None
+        assert due.event_id == "scheduled:2024-01-01:2024-02-05"
+        deferred_id = deload_feature.record_scheduled_decision(
+            conn,
+            event=due,
+            decision="defer",
+            expected_decision_id=None,
+            operation_id="defer-once",
+            issuance_id="issuance-1",
+            decided_at="2024-02-05T12:00:00Z",
+        )
+        duplicate_id = deload_feature.record_scheduled_decision(
+            conn,
+            event=due,
+            decision="defer",
+            expected_decision_id=None,
+            operation_id="defer-once",
+            issuance_id="issuance-1",
+            decided_at="2024-02-05T12:00:00Z",
+        )
+        reconsidered = deload_feature.scheduled_decision(
+            conn, "2024-02-12", include_deferred=True
+        )
+        assert reconsidered is not None
+        assert reconsidered.event_id == due.event_id
+        assert reconsidered.owner_decision == "deferred"
+        assert reconsidered.owner_decision_id == deferred_id
+        # A deferral is never an actionable suggestion: the header stays quiet and the next
+        # prescription issuance is what presents the choice again (see the rule test below).
+        for day in ("2024-02-05", "2024-02-06"):
+            header = programme.header(conn, day)["deload"]
+            assert header["status"] == "none"
+            assert header["decision"] == "deferred"
+        # The deferred event is still the newest block, so it is re-presented after its window.
+        after_window = deload_feature.scheduled_decision(
+            conn, "2024-03-01", include_deferred=True
+        )
+        assert after_window is not None
+        assert after_window.event_id == due.event_id
+        next_block_due = deload_feature.scheduled_decision(
+            conn, "2024-03-18", include_deferred=True
+        )
+        assert next_block_due is not None
+        assert next_block_due.event_id == "scheduled:2024-01-01:2024-03-18"
+        assert next_block_due.owner_decision is None
+
+        accepted_id = deload_feature.record_scheduled_decision(
+            conn,
+            event=reconsidered,
+            decision="accept",
+            expected_decision_id=deferred_id,
+            operation_id="accept-next",
+            issuance_id="issuance-2",
+            decided_at="2024-02-12T12:00:00Z",
+        )
+        later_block = deload_feature.scheduled_decision(conn, "2024-03-18")
+        assert later_block is not None
+        assert later_block.event_id != due.event_id
+        dismissed_id = deload_feature.record_scheduled_decision(
+            conn,
+            event=later_block,
+            decision="dismiss",
+            expected_decision_id=None,
+            operation_id="dismiss-next-block",
+            issuance_id="issuance-3",
+            decided_at="2024-03-18T12:00:00Z",
+        )
+        assert programme.header(conn, "2024-03-18")["deload"]["status"] == "none"
+        assert duplicate_id == deferred_id
+        assert accepted_id > deferred_id
+        assert dismissed_id > accepted_id
+        assert conn.execute(
+            "SELECT COUNT(*) FROM scheduled_deload_decision"
+        ).fetchone()[0] == 3
+
+
+def test_deferral_eligibility_is_decided_by_issuance_not_by_the_calendar():
+    """One rule for issuance, header and nudge: the deferring issuance is not asked again."""
+    deferred = deload_feature.DeloadDecision(
+        reason="scheduled deload", trigger="scheduled",
+        owner_decision="deferred", owner_reconsider_after="issuance-1",
+    )
+    # The issuance that recorded the deferral already answered it.
+    assert deload_feature.deferral_reconsiderable(
+        deferred, issuance_id="issuance-1"
+    ) is False
+    # Any later issuance is the next eligible issuance.
+    assert deload_feature.deferral_reconsiderable(
+        deferred, issuance_id="issuance-2"
+    ) is True
+    # The header and the nudge have no issuance, so the deferral is still in force for them.
+    assert deload_feature.deferral_reconsiderable(deferred) is False
+    for owner_decision in (None, "accepted", "dismissed"):
+        other = deload_feature.DeloadDecision(
+            reason="scheduled deload", trigger="scheduled",
+            owner_decision=owner_decision,
+        )
+        assert deload_feature.deferral_reconsiderable(
+            other, issuance_id="issuance-2"
+        ) is False
+    assert deload_feature.deferral_reconsiderable(None, issuance_id="x") is False
+
+
+def test_a_new_block_retires_an_unresolved_deferral_from_an_older_block():
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01",
+            block_start_date="2024-01-01",
+        )
+        first = deload_feature.scheduled_decision(conn, "2024-02-05")
+        assert first is not None
+        deload_feature.record_scheduled_decision(
+            conn,
+            event=first,
+            decision="defer",
+            expected_decision_id=None,
+            operation_id="defer-first-block",
+            issuance_id="issuance-1",
+            decided_at="2024-02-05T12:00:00Z",
+        )
+
+        # The next block comes due and is dismissed; the older deferral must not survive it.
+        second = deload_feature.scheduled_decision(conn, "2024-03-18")
+        assert second is not None
+        assert second.event_id == "scheduled:2024-01-01:2024-03-18"
+        deload_feature.record_scheduled_decision(
+            conn,
+            event=second,
+            decision="dismiss",
+            expected_decision_id=None,
+            operation_id="dismiss-second-block",
+            issuance_id="issuance-2",
+            decided_at="2024-03-18T12:00:00Z",
+        )
+
+        after_second_window = deload_feature.scheduled_decision(
+            conn, "2024-04-10", include_deferred=True
+        )
+        next_block = deload_feature.scheduled_decision(
+            conn, "2024-04-29", include_deferred=True
+        )
+        # Between blocks nothing is presented: the first block is retired, not re-offered.
+        assert after_second_window is None
+        assert next_block is not None
+        assert next_block.event_id == "scheduled:2024-01-01:2024-04-29"
+        assert next_block.owner_decision is None
+
+        # The historical decision is preserved even though its block can no longer be presented.
+        assert conn.execute(
+            "SELECT COUNT(*) FROM scheduled_deload_decision WHERE event_id = ?",
+            (first.event_id,),
+        ).fetchone()[0] == 1
+
+
+def test_a_deferral_is_retired_once_its_block_is_skipped_entirely():
+    """A later block that was never answered still supersedes the older deferral."""
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01",
+            block_start_date="2024-01-01",
+        )
+        first = deload_feature.scheduled_decision(conn, "2024-02-05")
+        assert first is not None
+        deload_feature.record_scheduled_decision(
+            conn,
+            event=first,
+            decision="defer",
+            expected_decision_id=None,
+            operation_id="defer-skipped-block",
+            issuance_id="issuance-1",
+            decided_at="2024-02-05T12:00:00Z",
+        )
+        # No prescription was ever requested during the second block's window.
+        after_skipped_block = deload_feature.scheduled_decision(
+            conn, "2024-04-10", include_deferred=True
+        )
+        assert after_skipped_block is None
+
 
 def test_four_and_five_day_programmes_use_spaced_weekdays():
     four = programme._dates(dt.date(2024, 1, 1), 1, 4)

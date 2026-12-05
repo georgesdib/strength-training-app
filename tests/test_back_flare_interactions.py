@@ -29,6 +29,8 @@ SQUAT_ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Back Extension", "Weight_Used": "5",
      "RIR": "2", "Reps_Done": "12"},
     {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",
@@ -41,6 +43,8 @@ SQUAT_ROWS = [
 
 HINGE_ROWS = [
     {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
     {"Date": "2024-01-01", "Exercise": "Sumo Deadlift", "Weight_Used": "120",
      "RIR": "2", "Reps_Done": "5"},
@@ -102,7 +106,7 @@ def test_low_readiness_flare_never_increases_main_load():
 
     # DEC-BACK-03: the effort hold must run after readiness, so the final load is solved for
     # the RIR that is actually shown.
-    for exercise_id in ("ssb_squat", "bench_press"):
+    for exercise_id in ("ssb_squat", "bench_press_narrow"):
         assert item(after, exercise_id).load_kg <= item(before, exercise_id).load_kg
 
 

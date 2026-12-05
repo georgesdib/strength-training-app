@@ -28,6 +28,8 @@ _LEVEL_RANK = {"none": 0, "low": 1, "moderate": 2, "high": 3}
 
 @dataclass(frozen=True)
 class Suggestion:
+    """One fatigue-related exercise substitution suggestion and its rationale."""
+
     session_type: str
     slot_id: str
     current: str
@@ -56,6 +58,8 @@ class Suggestion:
 
 @dataclass(frozen=True)
 class SubstitutionReport:
+    """Substitution suggestions and diagnostics for fatigue-aware selection."""
+
     on_date: str
     session_type: str
     signal: str
