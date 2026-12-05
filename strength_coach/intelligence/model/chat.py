@@ -113,6 +113,109 @@ def _dossier_key(service: IntelligenceService, today: dt.date) -> tuple[Any, ...
     return (database, data_version, changes, config_stamp, today.isoformat())
 
 
+#: Capabilities a chat turn may ask for, with the one line the model is shown. Deliberately narrow
+#: for the first slice: each entry closes a gap the 2,400-character blocks cannot. Four capabilities
+#: already in the dossier are absent on purpose — refetching them would duplicate facts and cost.
+#: An empty mapping is the kill switch: the prompt stops offering fetches and the turn is single-call.
+FETCH_CAPABILITIES: dict[str, str] = {
+    "get_session_details": (
+        "one session's sets, loads, RPE and notes; payload needs workout_id or session_id "
+        "taken from RECENT SESSIONS"
+    ),
+    "get_prescription": (
+        "one day's prescription items, modifiers and rule references; payload may set for_date "
+        "(YYYY-MM-DD, defaults to today)"
+    ),
+    "get_readiness_history": (
+        "readiness scores for a window; payload takes from and to (YYYY-MM-DD) and "
+        "fields: [\"score\"]"
+    ),
+    "get_adherence_analysis": (
+        "prescription adherence over a window; payload may set weeks (1-52) or from and to"
+    ),
+}
+
+#: Rows of the session index handed to the model so a drill-down can name a real id. It never
+#: enters the answer facts; it exists only so the request can be constructed.
+SESSION_INDEX_LIMIT = 15
+
+def _fit_blocks(blocks: list[dict[str, Any]], *, limit: int = 18_000) -> list[dict[str, Any]]:
+    """Apply the dossier cap to a copy, dropping the lowest-priority blocks and saying so."""
+    fitted = list(blocks)
+    truncated = False
+    while len(json.dumps(fitted, ensure_ascii=False, default=str)) > limit and len(fitted) > 1:
+        fitted.pop()
+        truncated = True
+    if truncated:
+        fitted.append({"note": "dossier truncated; ask about a narrower window for more detail"})
+    return fitted
+
+
+def _session_index(service: IntelligenceService) -> list[dict[str, Any]]:
+    """Recent sessions the model may reference by id when it asks for a drill-down."""
+    try:
+        rows = service.connection.execute(
+            "SELECT session_id, workout_id, occurred_on, session_type, duration_min, workout_label "
+            "FROM session WHERE voided = 0 "
+            "ORDER BY occurred_on DESC, created_at DESC LIMIT ?",
+            (SESSION_INDEX_LIMIT,),
+        ).fetchall()
+    except Exception:
+        return []
+    keys = ("session_id", "workout_id", "occurred_on", "session_type", "duration_min", "workout_label")
+    return [
+        {key: row[key] for key in keys if row[key] is not None}
+        for row in rows
+    ]
+
+
+def _answer_prompt(
+    history: str, blocks: list[dict[str, Any]], sessions: list[dict[str, Any]]
+) -> str:
+    """The answer prompt, with the optional one-fetch instruction the model may answer with."""
+    instructions = [
+        "Answer the latest athlete message using only these facts. If the facts do not cover it, "
+        "say so. Return the JSON envelope with answer, suggestions and estimates."
+    ]
+    if FETCH_CAPABILITIES:
+        offered = "\n".join(f"- {name}: {line}" for name, line in FETCH_CAPABILITIES.items())
+        instructions.append(
+            "\nIf — and only if — the facts above do not cover the question, you may request one "
+            'capability instead of answering: reply with exactly {"fetch": {"capability": NAME, '
+            '"payload": {...}}} and nothing else. Allowed capabilities:\n' + offered
+        )
+        if sessions:
+            instructions.append(
+                "\nRECENT SESSIONS (use these ids; never invent one):\n"
+                + json.dumps(sessions, ensure_ascii=False, default=str)
+            )
+    facts = json.dumps(blocks, ensure_ascii=False, default=str)
+    return "\n".join(instructions) + "\n\nCONVERSATION:\n" + history + "\n\nFACTS:\n" + facts
+
+
+def _parse_fetch(text: str) -> tuple[str, dict[str, Any]] | None:
+    """A validated fetch request, or None when the model answered instead.
+
+    Anything that does not name an offered capability with an object payload is refused here; the
+    turn then falls back to the dossier answer rather than executing an invented request.
+    """
+    data = _json_object(text)
+    if data is None:
+        return None
+    request = data.get("fetch")
+    if not isinstance(request, dict):
+        return None
+    name = request.get("capability")
+    payload = request.get("payload", {})
+    if not isinstance(name, str) or name not in FETCH_CAPABILITIES:
+        return None
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return None
+    return name, payload
+
+
 def _build_dossier(
     service: IntelligenceService, today: dt.date, start: str
 ) -> tuple[list[dict[str, Any]], list[Any], list[str], tuple[str, ...]]:
@@ -208,25 +311,50 @@ def run_chat(
                 while len(_DOSSIER_CACHE) > _DOSSIER_CACHE_MAX:
                     _DOSSIER_CACHE.popitem(last=False)
     blocks, envelopes, tools, duration_numbers = dossier
-    # The truncation below pops from the list; the cached copy has to stay whole.
-    blocks = list(blocks)
-    truncated = False
-    while len(json.dumps(blocks, ensure_ascii=False, default=str)) > 18_000 and len(blocks) > 1:
-        blocks.pop()
-        truncated = True
-    if truncated:
-        blocks.append({"note": "dossier truncated; ask about a narrower window for more detail"})
-    facts = json.dumps(blocks, ensure_ascii=False, default=str)
+    # The truncation pops from a copy; the cached list has to stay whole.
+    blocks = _fit_blocks(blocks)
     history = "\n".join(
         f"{message['role']}: {message['content']}" for message in messages[-10:]
     )
-    prompt = (
-        "Answer the latest athlete message using only these facts. If the facts do not cover it, "
-        "say so. Return the JSON envelope with answer, suggestions and estimates.\n\n"
-        + "CONVERSATION:\n" + history + "\n\nFACTS:\n" + facts
-    )
+    sessions = _session_index(service)
+    prompt = _answer_prompt(history, blocks, sessions)
     response = client.complete(prompt, system=SYSTEM_PROMPT)
-    return _result(client, response, envelopes, tools, prompt, duration_numbers)
+
+    # At most one fetch per turn: the model may ask for facts the dossier does not carry, and
+    # Python validates and executes the request. A refused or failed fetch still gets an answer
+    # from the dossier, so the extra round trip never costs the athlete the answer.
+    spent_before_answer = 0
+    fetch = _parse_fetch(response.text)
+    if fetch is not None:
+        spent_before_answer = response.tokens or 0
+        name, payload = fetch
+        result = service.execute(INTERNAL_PRINCIPAL, name, payload)
+        if result.ok:
+            envelope = result.envelope
+            envelopes.append(envelope)
+            if name not in tools:
+                tools.append(name)
+            # A fetched capability replaces its compacted block rather than joining it: two
+            # versions of one capability in the same prompt is how a model contradicts itself.
+            blocks = _fit_blocks(
+                [
+                    block
+                    for block in blocks
+                    if block.get("capability") != name
+                ]
+                + [prompt_facts(envelope)]
+            )
+        prompt = _answer_prompt(history, blocks, sessions)
+        response = client.complete(prompt, system=SYSTEM_PROMPT)
+    return _result(
+        client,
+        response,
+        envelopes,
+        tools,
+        prompt,
+        duration_numbers,
+        prior_tokens=spent_before_answer,
+    )
 
 
 REVIEW_CHAT_SYSTEM_PROMPT = SYSTEM_PROMPT + (
@@ -287,6 +415,7 @@ def _result(
     tools: list[str],
     prompt: str,
     extra_numbers: tuple[str, ...] = (),
+    prior_tokens: int = 0,
 ) -> ChatResult:
     structured = _parse_answer(response.text)
     if structured is None:
@@ -313,7 +442,7 @@ def _result(
     }
     return ChatResult(
         answer,
-        response.tokens,
+        prior_tokens + (response.tokens or 0),
         tools,
         number_warnings(answer, envelopes, tuple(extra_numbers) + estimate_values(estimates)),
         suggestions,
@@ -326,10 +455,8 @@ def _result(
     )
 
 
-def _parse_answer(
-    text: str,
-) -> tuple[str, list[str], list[Any]] | None:
-    """Parse the JSON envelope; None means use the prose/suggestions fallback."""
+def _json_object(text: str) -> dict[str, Any] | None:
+    """The first JSON object in a model reply, or None when there is not one."""
     start = text.find("{")
     end = text.rfind("}")
     if start < 0 or end <= start:
@@ -338,7 +465,15 @@ def _parse_answer(
         data = json.loads(text[start : end + 1])
     except json.JSONDecodeError:
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def _parse_answer(
+    text: str,
+) -> tuple[str, list[str], list[Any]] | None:
+    """Parse the JSON envelope; None means use the prose/suggestions fallback."""
+    data = _json_object(text)
+    if data is None:
         return None
     answer = data.get("answer")
     if not isinstance(answer, str) or not answer.strip():
