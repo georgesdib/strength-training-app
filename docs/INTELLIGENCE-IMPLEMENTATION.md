@@ -1085,9 +1085,10 @@ is spent, an unspent request becomes a plain sentence, and a fetched block gets 
 the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a fetched one.
 
 **Limitation.** There is no chaining beyond two fetches and no write, so an answer that would need
-three unprepared capabilities is still out of reach. The open follow-ups — menu widening from
-evidence and the readiness per-day reads — are listed on INT-6b in the portfolio plan. The two
-cheap weekly-review query wins were delivered 2026-12-05 (weekly review 1,023 → 541 ms direct).
+three unprepared capabilities is still out of reach. The open follow-up — menu widening from
+evidence — is listed on INT-6b in the portfolio plan. The two cheap weekly-review query wins
+(1,023 → 541 ms direct), the readiness per-day prefetch (119 → 79 queries per review) and the
+	extit{no further readiness query work} conclusion are recorded there.
 
 **Closed/deferred.** Streaming is not planned; transcript policy is session-only. Chat tokens are
 persisted and count against the daily budget.
