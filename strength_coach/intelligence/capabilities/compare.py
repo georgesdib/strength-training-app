@@ -146,7 +146,10 @@ def _weeks(start: dt.date, end: dt.date) -> int:
 def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[str, object]:
     metric = request.metric
     if metric == "attendance":
-        report = attendance.summary(conn, start=start, end=end, weeks=_weeks(start, end))
+        report = attendance.summary(
+            conn, start=start, end=end, weeks=_weeks(start, end),
+            include_session_ids=True,
+        )
         return {
             "primary": report.get("completed"),
             "source_ids": report.get("session_ids") or [],

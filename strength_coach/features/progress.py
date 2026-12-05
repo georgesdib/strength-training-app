@@ -83,7 +83,8 @@ def performance_points(conn, on_date: str, *, lookback_days: int = 56) -> list[d
     return points
 
 
-def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
+def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
+              include_session_ids: bool = False) -> dict:
     day = on_date or dt.date.today().isoformat()
     sessions = conn.execute(
         "SELECT COUNT(*) AS n FROM session WHERE occurred_on <= ? AND voided = 0", (day,)
@@ -113,6 +114,7 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8) -> dict:
     end = dt.date.fromisoformat(day)
     attendance = attendance_feature.summary(
         conn, start=end - dt.timedelta(days=7 * weeks - 1), end=end, weeks=weeks,
+        include_session_ids=include_session_ids,
     )
     return {
         "on_date": day,

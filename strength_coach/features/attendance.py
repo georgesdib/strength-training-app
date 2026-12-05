@@ -26,7 +26,8 @@ def _family(session_type: str) -> str | None:
 
 
 def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
-            target_per_week: int | None = None, as_of: str | None = None) -> dict:
+            target_per_week: int | None = None, as_of: str | None = None,
+            include_session_ids: bool = False) -> dict:
     days = training_day.group(
         conn, start=start.isoformat(), end=end.isoformat(), with_exercises=False
     )
@@ -75,7 +76,7 @@ def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
             cursor = week_end + dt.timedelta(days=1)
         injury_free = free_weeks
 
-    return {
+    result = {
         "weeks": weeks,
         "from": start.isoformat(),
         "to": end.isoformat(),
@@ -97,11 +98,13 @@ def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
         },
         "symptom_weeks_logged": len(logged_week_labels),
         "injury_free_weeks": injury_free,
-        "session_ids": sorted({
+        "note": "target-based attendance, not a stored plan; no prescription effect",
+    }
+    if include_session_ids:
+        result["session_ids"] = sorted({
             str(fragment["session_id"])
             for day in days
             for fragment in (day.get("fragments") or ())
             if fragment.get("session_id")
-        }),
-        "note": "target-based attendance, not a stored plan; no prescription effect",
-    }
+        })
+    return result

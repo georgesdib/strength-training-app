@@ -148,7 +148,7 @@ def overview(
     days = 7 * weeks
     start = (request.as_of - dt.timedelta(days=days - 1)).isoformat()
 
-    dashboard = progress.dashboard(conn, day, weeks=weeks)
+    dashboard = progress.dashboard(conn, day, weeks=weeks, include_session_ids=True)
     deload_diagnostics: dict[str, object] = {}
     deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)
     readiness_days = queries.readiness_series(

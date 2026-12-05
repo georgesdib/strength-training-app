@@ -135,7 +135,8 @@ def programme_block(
     regime = regime_change.detect(conn, on_date=day)
     declared = breaks.as_dict(breaks.all_breaks(conn))[:MAX_BREAKS]
     attendance_value = attendance.summary(
-        conn, start=start, end=end, weeks=request.block_weeks
+        conn, start=start, end=end, weeks=request.block_weeks,
+        include_session_ids=True,
     )
 
     facts = {
