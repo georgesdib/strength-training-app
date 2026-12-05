@@ -49,7 +49,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers implemented 2026-12-05; T-3a closed 2026-11-29 as not needed; multi-tool orchestration deferred** | see §4.34a | §4.34a |
+| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers implemented 2026-12-05; INT-6b bounded two-fetch chaining delivered 2026-12-05; T-3a closed 2026-11-29 as not needed; general multi-tool orchestration deferred** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
