@@ -129,6 +129,11 @@ FETCH_CAPABILITIES: dict[str, str] = {
 #: enters the answer facts; it exists only so the request can be constructed.
 SESSION_INDEX_LIMIT = 12
 
+#: A fetched capability is what the athlete asked about, so it gets a larger block than the
+#: prefetched dossier: at the dossier budget its detail was compacted away and the model reported
+#: counts instead of the items it had just fetched.
+FETCH_BLOCK_CHARS = 8_000
+
 def _fit_blocks(blocks: list[dict[str, Any]], *, limit: int = 18_000) -> list[dict[str, Any]]:
     """Apply the dossier cap to a copy, dropping the lowest-priority blocks and saying so."""
     fitted = list(blocks)
@@ -356,13 +361,11 @@ def run_chat(
                 tools.append(name)
             # A fetched capability replaces its compacted block rather than joining it: two
             # versions of one capability in the same prompt is how a model contradicts itself.
+            # It goes first so the dossier cap trims the least-relevant prefetched blocks, never
+            # the facts the question was about.
             blocks = _fit_blocks(
-                [
-                    block
-                    for block in blocks
-                    if block.get("capability") != name
-                ]
-                + [prompt_facts(envelope)]
+                [prompt_facts(envelope, budget=FETCH_BLOCK_CHARS)]
+                + [block for block in blocks if block.get("capability") != name]
             )
         prompt = _answer_prompt(history, blocks, sessions, allow_fetch=False)
         response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
