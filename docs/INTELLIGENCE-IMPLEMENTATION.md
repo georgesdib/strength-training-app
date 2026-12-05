@@ -1036,10 +1036,12 @@ on the ODROID against the live database: first turn 5.9 s, every later turn 0.06
 review that builds one of the blocks also stopped scoring each day separately (one readiness call
 for the week): 0.81 s to 0.55 s, 228 queries to 176.
 
-**Read-path write.** `get_longevity_assessment` rebuilds `cardio_classification` once when the cache
-is stale, so a "read-only" capability can write. It degrades safely on a read-only connection, but
-it is why the cached dossier is stored under its post-build stamp. Moving the rebuild out of the
-read path is not done.
+**Read-path write (fixed 2026-12-05).** `get_longevity_assessment` reached a cardio summary that
+rebuilt `cardio_classification` when the cache was stale, so a "read-only" capability could write.
+A summary now serves a fresh cache or classifies from source in memory, and the cache is rebuilt by
+the heart-rate ingestion request that changed the corpus. A read never writes. The dossier cache
+still stores under its post-build stamp as a guard, so a future write in a build cannot invalidate
+the dossier it just produced.
 
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
