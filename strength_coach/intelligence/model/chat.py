@@ -30,14 +30,29 @@ class ChatClient(Protocol):
     def complete(self, prompt: str, **kwargs: Any) -> Any: ...
 
 
-SYSTEM_PROMPT = (
+_BASE_PROMPT = (
     "You are a training assistant. Answer only from the supplied training facts. Never prescribe "
-    "a load or plan or give medical advice. Return JSON only with keys answer (string), "
-    "suggestions (array of 0-6 strings) and estimates (array of 0-6 objects with field, label, "
-    "value, unit and optional basis). Every digit in answer must appear in the facts or in "
-    "estimates. field is one of e1rm_kg, readiness.score or load_kg when it applies; otherwise "
+    "a load or plan or give medical advice. Every digit in answer must appear in the facts or in "
+    "estimates; field is one of e1rm_kg, readiness.score or load_kg when it applies, otherwise "
     "omit field and use a label. Any number you compute that is not in the facts belongs in "
     "estimates. Keep answer under 200 words. Suggestions are proposals and are never applied."
+)
+
+SYSTEM_PROMPT = _BASE_PROMPT + (
+    " Return JSON only with keys answer (string), suggestions (array of 0-6 strings) and "
+    "estimates (array of 0-6 objects with field, label, value, unit and optional basis)."
+)
+
+#: Chat may answer *or* ask for one capability. The alternative is stated in the system prompt
+#: because the model follows it there: with only the user prompt offering a fetch, the live model
+#: answered "the facts do not cover it" every time and never requested one.
+CHAT_SYSTEM_PROMPT = _BASE_PROMPT + (
+    " Return JSON with keys answer (string), suggestions (array of 0-6 strings) and estimates "
+    "(array of 0-6 objects with field, label, value, unit and optional basis). If the supplied "
+    "facts do not answer the question, instead return exactly one key, fetch, whose value is "
+    '{"capability": NAME, "payload": {...}} using only the capabilities listed in the request: '
+    "requesting is the right answer when an allowed capability would cover the question, and "
+    "saying the facts do not cover it is the fallback when none would."
 )
 
 @dataclass
@@ -163,8 +178,9 @@ def _answer_prompt(
 ) -> str:
     """The answer prompt, with the optional one-fetch instruction the model may answer with."""
     instructions = [
-        "Answer the latest athlete message using only these facts. If the facts do not cover it, "
-        "say so. Return the JSON envelope with answer, suggestions and estimates."
+        "Answer the latest athlete message using only these facts. If they do not cover it, "
+        "request one of the allowed capabilities below instead of answering; say it is not "
+        "covered only when none of them would."
     ]
     if FETCH_CAPABILITIES:
         offered = "\n".join(f"- {name}: {line}" for name, line in FETCH_CAPABILITIES.items())
@@ -306,7 +322,7 @@ def run_chat(
     sessions = _session_index(service)
     prompt = _answer_prompt(history, blocks, sessions)
     first_prompt = prompt
-    response = client.complete(prompt, system=SYSTEM_PROMPT)
+    response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
 
     # At most one fetch per turn: the model may ask for facts the dossier does not carry, and
     # Python validates and executes the request. A refused or failed fetch still gets an answer
@@ -316,7 +332,7 @@ def run_chat(
     fetch = _parse_fetch(response.text)
     if fetch is not None:
         spent_before_answer = response.tokens or 0
-        fetch_exchange = _exchange(client, response, first_prompt)
+        fetch_exchange = _exchange(client, response, first_prompt, CHAT_SYSTEM_PROMPT)
         name, payload = fetch
         result = service.execute(INTERNAL_PRINCIPAL, name, payload)
         if result.ok:
@@ -335,7 +351,7 @@ def run_chat(
                 + [prompt_facts(envelope)]
             )
         prompt = _answer_prompt(history, blocks, sessions)
-        response = client.complete(prompt, system=SYSTEM_PROMPT)
+        response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
     return _result(
         client,
         response,
@@ -345,6 +361,7 @@ def run_chat(
         duration_numbers,
         prior_tokens=spent_before_answer,
         fetch_exchange=fetch_exchange,
+        system_prompt=CHAT_SYSTEM_PROMPT,
     )
 
 
@@ -408,6 +425,7 @@ def _result(
     extra_numbers: tuple[str, ...] = (),
     prior_tokens: int = 0,
     fetch_exchange: dict[str, Any] | None = None,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> ChatResult:
     structured = _parse_answer(response.text)
     if structured is None:
@@ -420,7 +438,7 @@ def _result(
         model=response.model or client.model,
         facts=[envelope.as_dict() for envelope in envelopes],
     )
-    exchange = _exchange(client, response, prompt)
+    exchange = _exchange(client, response, prompt, system_prompt)
     raw: dict[str, Any] = {
         "model": getattr(response, "model", getattr(client, "model", None)),
         **exchange,
@@ -441,11 +459,13 @@ def _result(
     )
 
 
-def _exchange(client: ChatClient, response: Any, prompt: str) -> dict[str, Any]:
+def _exchange(
+    client: ChatClient, response: Any, prompt: str, system_prompt: str = SYSTEM_PROMPT
+) -> dict[str, Any]:
     """One model call as the raw disclosure shows it: request beside response."""
     request_messages: list[dict[str, Any]] = []
-    if SYSTEM_PROMPT:
-        request_messages.append({"role": "system", "content": SYSTEM_PROMPT})
+    if system_prompt:
+        request_messages.append({"role": "system", "content": system_prompt})
     request_messages.append({"role": "user", "content": prompt})
     return {
         "request": getattr(response, "request", None)
