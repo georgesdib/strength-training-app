@@ -8,13 +8,32 @@ that committed before the check prevents publication, and a mutation cannot comm
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import datetime as dt
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from strength_coach.analytics.families import FamilySpec, spec_for
 from strength_coach.analytics.revision import current_revision, family_revision
 from strength_coach.store import db
+
+#: Per-scope readiness memo, set by read-only report builds. A build does not write, so one
+#: answer per family is exact for the scope; the context is what keeps it from outliving the read.
+_READY_CACHE: contextvars.ContextVar[dict[tuple[int, str], bool] | None] = (
+    contextvars.ContextVar("analytics_ready_cache", default=None)
+)
+
+
+@contextlib.contextmanager
+def ready_cache() -> Iterator[None]:
+    """Memoise is_ready for one read-only scope (a weekly-review composition)."""
+    token = _READY_CACHE.set({})
+    try:
+        yield
+    finally:
+        _READY_CACHE.reset(token)
+
 
 Handler = Callable[[sqlite3.Connection, sqlite3.Row], None]
 Backfill = Callable[[sqlite3.Connection, str | None, int], tuple[str | None, bool]]
@@ -129,11 +148,20 @@ def _state(conn: sqlite3.Connection, row: sqlite3.Row, spec: FamilySpec | None) 
 
 
 def is_ready(conn: sqlite3.Connection, spec: FamilySpec) -> bool:
-    """True only for a published family whose revision and dependencies are current."""
+    """True only for a published family whose revision and dependencies are current.
+
+    Inside ready_cache() the answer is memoised by connection and family. That scope is for
+    read-only compositions; a writer must not reuse it across a mutation.
+    """
+    cache = _READY_CACHE.get()
+    key = (id(conn), spec.family)
+    if cache is not None and key in cache:
+        return cache[key]
     row = _row(conn, spec.family)
-    if row is None:
-        return False
-    return bool(_state(conn, row, spec)["ready"])
+    ready = False if row is None else bool(_state(conn, row, spec)["ready"])
+    if cache is not None:
+        cache[key] = ready
+    return ready
 
 
 def family_state(conn: sqlite3.Connection, spec: FamilySpec) -> dict | None:

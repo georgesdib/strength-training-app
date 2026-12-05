@@ -468,3 +468,23 @@ def test_compute_series_is_bit_exact_with_per_day_compute():
         fields = {component.field for component in readiness_score.compute(conn, days[-1]).components}
         assert {"hrv_ms", "rhr_bpm"} & fields
 
+
+
+def test_compute_series_reads_metric_definition_once():
+    """A series loads metric_definition once, not once per day."""
+    base = dt.date.fromisoformat(TODAY) - dt.timedelta(days=6)
+    readiness_rows = [
+        {"Date": (base + dt.timedelta(days=offset)).isoformat(),
+         "Sleep": "4", "Soreness": "2", "Stress": "2", "HRV": "60", "RHR": "50"}
+        for offset in range(7)
+    ]
+    days = [(base + dt.timedelta(days=offset)).isoformat() for offset in range(7)]
+    with store_with(readiness_rows=readiness_rows) as store:
+        seen = []
+        store.connection.set_trace_callback(seen.append)
+        try:
+            readiness_score.compute_series(store.connection, days)
+        finally:
+            store.connection.set_trace_callback(None)
+    assert sum("FROM metric_definition" in statement for statement in seen) == 1
+

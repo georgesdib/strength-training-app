@@ -257,7 +257,8 @@ def require_ready(
 
 def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None, *,
             baseline_rows: Mapping[str, Mapping[str, Any]] | None = None,
-            registry: readiness_registry.Registry | None = None) -> ReadinessAssessment:
+            registry: readiness_registry.Registry | None = None,
+            definitions: dict[str, dict] | None = None) -> ReadinessAssessment:
     """Score one day from the canonical readiness inputs.
 
     baseline_rows and registry are optional prefetches used by compute_series; when omitted the
@@ -265,7 +266,7 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
     """
     config = config or readiness_config.ReadinessConfig.load()
     if registry is None:
-        registry = readiness_registry.load(conn, on_date)
+        registry = readiness_registry.load(conn, on_date, definitions=definitions)
     if registry is None:
         raise RuntimeError("readiness registry is missing; run the migrations")
     data = queries.readiness_day(conn, on_date)
@@ -354,10 +355,11 @@ def compute_series(
     if not ordered:
         return []
     config = config or readiness_config.ReadinessConfig.load()
+    definitions = queries.metric_definitions(conn)
     registries: dict[str, readiness_registry.Registry] = {}
     max_baseline = 0
     for day in ordered:
-        registry = readiness_registry.load(conn, day)
+        registry = readiness_registry.load(conn, day, definitions=definitions)
         if registry is None:
             raise RuntimeError("readiness registry is missing; run the migrations")
         registries[day] = registry
@@ -372,7 +374,12 @@ def compute_series(
         end = (dt.date.fromisoformat(max(ordered)) - dt.timedelta(days=1)).isoformat()
         baseline_rows = queries.readiness_rows(conn, start, end)
     return [
-        compute(conn, day, config, baseline_rows=baseline_rows, registry=registries[day])
+        compute(
+            conn, day, config,
+            baseline_rows=baseline_rows,
+            registry=registries[day],
+            definitions=definitions,
+        )
         for day in ordered
     ]
 

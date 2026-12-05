@@ -381,13 +381,20 @@ def _canonical_date(value: str, field: str = "date") -> str:
         ) from exc
 
 
-def load(conn, on_date: str) -> Registry | None:
-    """Effective registry for a date, with metric_definition metadata attached."""
+def load(conn, on_date: str, *, definitions: dict[str, dict] | None = None) -> Registry | None:
+    """Effective registry for a date, with metric_definition metadata attached.
+
+    Callers that walk several days may pass metric_definition once instead of re-reading it
+    per day; the default keeps every existing caller unchanged.
+    """
     on_date = _canonical_date(on_date, "on_date")
     row = queries.readiness_registry_row(conn, on_date)
     if row is None:
         return None
-    registry = parse(row["payload_json"], queries.metric_definitions(conn))
+    registry = parse(
+        row["payload_json"],
+        definitions if definitions is not None else queries.metric_definitions(conn),
+    )
     return replace(
         registry,
         registry_id=int(row["registry_id"]),

@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from strength_coach import history
+from strength_coach.analytics import coordinator as analytics_coordinator
 from strength_coach.features import (
     adherence_analytics,
     attendance,
@@ -272,6 +273,20 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
 
 
 def build(
+    conn, *, week_end: dt.date, include_observations: bool = True,
+    today: dt.date | None = None,
+) -> WeeklyReview:
+    """Build the weekly review inside one read-only readiness memo scope."""
+    with analytics_coordinator.ready_cache():
+        return _build_uncached(
+            conn,
+            week_end=week_end,
+            include_observations=include_observations,
+            today=today,
+        )
+
+
+def _build_uncached(
     conn, *, week_end: dt.date, include_observations: bool = True,
     today: dt.date | None = None,
 ) -> WeeklyReview:
