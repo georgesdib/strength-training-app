@@ -174,15 +174,29 @@ def _session_index(service: IntelligenceService) -> list[dict[str, Any]]:
 
 
 def _answer_prompt(
-    history: str, blocks: list[dict[str, Any]], sessions: list[dict[str, Any]]
+    history: str,
+    blocks: list[dict[str, Any]],
+    sessions: list[dict[str, Any]],
+    *,
+    allow_fetch: bool = True,
 ) -> str:
     """The answer prompt, with the optional one-fetch instruction the model may answer with."""
-    instructions = [
-        "Answer the latest athlete message using only these facts. If they do not cover it, "
-        "request one of the allowed capabilities below instead of answering; say it is not "
-        "covered only when none of them would."
-    ]
-    if FETCH_CAPABILITIES:
+    if allow_fetch:
+        opening = (
+            "Answer the latest athlete message using only these facts. If they do not cover it, "
+            "request one of the allowed capabilities below instead of answering; say it is not "
+            "covered only when none of them would."
+        )
+    else:
+        # The one fetch is spent. Offering it again made the live model request a second
+        # capability and answer with the request text instead of an answer at all.
+        opening = (
+            "Answer the latest athlete message using only these facts. Do not request another "
+            "capability: one has already been fetched for this turn, and the answer must come "
+            "from the facts above."
+        )
+    instructions = [opening]
+    if allow_fetch and FETCH_CAPABILITIES:
         offered = "\n".join(f"- {name}: {line}" for name, line in FETCH_CAPABILITIES.items())
         instructions.append(
             "\nIf — and only if — the facts above do not cover the question, you may request one "
@@ -350,7 +364,7 @@ def run_chat(
                 ]
                 + [prompt_facts(envelope)]
             )
-        prompt = _answer_prompt(history, blocks, sessions)
+        prompt = _answer_prompt(history, blocks, sessions, allow_fetch=False)
         response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
     return _result(
         client,
@@ -429,7 +443,16 @@ def _result(
 ) -> ChatResult:
     structured = _parse_answer(response.text)
     if structured is None:
-        answer, suggestions = _split_suggestions(response.text)
+        if _parse_fetch(response.text) is not None:
+            # A request where an answer was required. Showing the JSON to the athlete is worse
+            # than saying plainly that the facts did not settle it.
+            answer, suggestions = (
+                "I could not answer that from the facts available. Try asking about a narrower "
+                "period or a specific session.",
+                [],
+            )
+        else:
+            answer, suggestions = _split_suggestions(response.text)
         raw_estimates: list[Any] = []
     else:
         answer, suggestions, raw_estimates = structured

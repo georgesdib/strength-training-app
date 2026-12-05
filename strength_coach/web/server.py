@@ -440,6 +440,9 @@ def prescription_dict(prescription) -> dict:
         "issues": list(prescription.issues),
         # Frozen top-set outcome: {status, reason_code, reason} plus the applied loads.
         "top_set": prescription.notes.get("top_set"),
+        # A plan the resolver had to shorten for an active constraint. Clients show this as a
+        # banner; the omitted slots and patterns are in the note.
+        "injury_modified": prescription.notes.get("injury_modified"),
         "notes": prescription.notes,
         "template_digest": (prescription.notes.get("resolver") or {}).get("template_digest"),
         "policy_digest": (prescription.notes.get("resolver") or {}).get("policy_digest"),
@@ -1054,15 +1057,18 @@ class Handler(BaseHTTPRequestHandler):
     def _no_session_available(self, exc: Exception) -> None:
         """409 with the per-identity reasons and the explicit fallbacks the client can offer."""
         reasons = dict(getattr(exc, "reasons", {}) or {})
+        suggestions = [
+            "log a current symptom reading for the blocking region",
+            "request a minimum session with an explicit session type",
+            "train accessories only",
+        ]
         self._json(409, {
             "error": str(exc),
             "code": "no_session_available",
             "reasons": reasons,
-            "suggestions": [
-                "log a current symptom reading for the blocking region",
-                "request a minimum session with an explicit session type",
-                "train accessories only",
-            ],
+            "suggestions": suggestions,
+            # The iOS error envelope reads details; keep the same facts in both shapes.
+            "details": {"reasons": reasons, "suggestions": suggestions},
         })
 
     def _error(

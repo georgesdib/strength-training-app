@@ -129,11 +129,12 @@ def test_a_second_fetch_is_never_executed():
         )
         result = _turn(store, client)
 
-        # Two calls, one fetch: the second request is refused and its text becomes the answer,
-        # and the fetched block replaced the compacted one instead of duplicating it.
+        # Two calls, one fetch. The answer prompt no longer offers the menu, so a request there
+        # becomes a plain fallback sentence rather than JSON shown to the athlete.
         assert client.calls == 2
         assert result.tools.count("get_prescription") == 1
-        assert result.answer.startswith('{"fetch"')
+        assert result.answer.startswith("I could not answer that")
+        assert "Allowed capabilities" not in client.prompts[1]
     finally:
         store.close()
 

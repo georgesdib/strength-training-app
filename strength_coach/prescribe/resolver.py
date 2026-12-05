@@ -791,6 +791,14 @@ def _build_resolved(
         notes["minimum_session"] = note
     notes["resolver"] = metadata
     warnings = tuple(best.prescription.warnings)
+    applied_modification = notes.get("injury_modified")
+    if isinstance(applied_modification, Mapping) and applied_modification.get("applied"):
+        omitted = ", ".join(
+            str(item.get("slot"))
+            for item in applied_modification.get("omitted_slots") or ()
+            if isinstance(item, Mapping)
+        )
+        warnings += (f"injury-modified session: omitted {omitted}",)
     if (
         shape is not None
         and shape.note.get("accessories_only")
