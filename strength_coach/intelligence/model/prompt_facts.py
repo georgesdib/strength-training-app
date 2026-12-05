@@ -26,7 +26,11 @@ PER_BLOCK_CHARS = 2_400
 #: away: they are what makes an incomplete answer honest.
 MAX_LIST_ITEMS = 3
 MAX_LIST_CHARS = 200
-MAX_EVIDENCE_IDS = 12
+MAX_EVIDENCE_IDS = 6
+
+#: Characters reserved for the compacted marker: it only appears when something was cut, and it
+#: grows with the number of cut keys, so the budget is kept honest by reserving room up front.
+_MARKER_RESERVE = 220
 
 #: Headline aggregates first, row-level detail last. Order is the compaction order: a key that
 #: does not fit is dropped, and the tail of an array is omitted before the array itself is.
@@ -73,6 +77,46 @@ FACT_PRIORITY: dict[str, tuple[str, ...]] = {
 def _size(value: object) -> int:
     """Serialised length of one value, the same measure the dossier cap uses."""
     return len(json.dumps(value, default=str, ensure_ascii=False))
+
+
+def _fit(value: object, room: int) -> tuple[Any | None, int, int]:
+    """Trim one value to a character room, keeping the order the capability produced.
+
+    Args:
+        value: A fact value; only a list or a mapping can be trimmed.
+        room: Characters available for the trimmed value, brackets included.
+
+    Returns:
+        The trimmed value or None when not even one row fits, the characters used, and how
+        many rows or entries were left out.
+    """
+    if room <= 2:
+        return None, 0, 0
+    if isinstance(value, list):
+        rows: list[Any] = []
+        used = 2
+        for item in value:
+            size = _size(item) + 2
+            if used + size > room:
+                break
+            rows.append(item)
+            used += size
+        if not rows:
+            return None, 0, 0
+        return rows, used, len(value) - len(rows)
+    if isinstance(value, dict):
+        entries: dict[str, Any] = {}
+        used = 2
+        for name, item in value.items():
+            size = _size({name: item}) + 2
+            if used + size > room:
+                break
+            entries[name] = item
+            used += size
+        if not entries:
+            return None, 0, 0
+        return entries, used, len(value) - len(entries)
+    return None, 0, 0
 
 
 def prompt_facts(envelope: Envelope, *, budget: int = PER_BLOCK_CHARS) -> dict[str, Any]:
@@ -130,7 +174,7 @@ def prompt_facts(envelope: Envelope, *, budget: int = PER_BLOCK_CHARS) -> dict[s
             }
         return block
 
-    def _shrink(key: str) -> None:
+    def _shrink(key: str) -> bool:
         """Shorten one value by its last row or entry, keeping the produced order."""
         value = kept.get(key)
         if isinstance(value, list) and value:
@@ -138,29 +182,37 @@ def prompt_facts(envelope: Envelope, *, budget: int = PER_BLOCK_CHARS) -> dict[s
         elif isinstance(value, dict) and value:
             kept[key] = dict(list(value.items())[:-1])
         else:
-            return
+            return False
         omitted[key] = omitted.get(key, 0) + 1
         if not kept[key]:
             kept.pop(key, None)
             omitted.pop(key, None)
             if key not in dropped:
                 dropped.append(key)
+        return True
 
-    # Greedy in priority order, measuring the whole block each time: a list or a mapping is
-    # shortened until it fits, and only a value that cannot fit at all is dropped. The final
-    # trim keeps the budget exact after the marker is added, because the marker costs
-    # characters of its own and grows as keys are cut.
+    # Budget accounting is incremental: each value is measured once, and only the value being
+    # fitted is walked. Measuring the whole block per row would cost seconds on a real database
+    # because the dossier carries ~90k characters before projection.
+    overhead = _size(head) + _size(
+        {"missing": missing, "limitations": limitations, "evidence_ids": evidence_ids}
+    )
+    remaining = budget - overhead - _MARKER_RESERVE
+
     for key in ordered:
-        kept[key] = facts[key]
-        while _size(_block()) > budget:
-            if key in kept and isinstance(kept[key], (list, dict)) and kept[key]:
-                _shrink(key)
-                continue
-            kept.pop(key, None)
-            omitted.pop(key, None)
-            if key not in dropped:
-                dropped.append(key)
-            break
+        value = facts[key]
+        size = _size(value)
+        if size <= remaining:
+            kept[key] = value
+            remaining -= size
+            continue
+        cut_value, used, cut = _fit(value, remaining)
+        if cut_value is None:
+            dropped.append(key)
+            continue
+        kept[key] = cut_value
+        remaining -= used
+        omitted[key] = cut
 
     while _size(_block()) > budget:
         shrinkable = next(
