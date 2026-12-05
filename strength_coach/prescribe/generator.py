@@ -773,6 +773,36 @@ def session_availability(
     return out
 
 
+def main_lift_availability(
+    conn,
+    for_date: str,
+    *,
+    policy: resolver_policy.ResolverPolicy | None = None,
+) -> dict[str, bool]:
+    """Whether each identity's main slot has at least one automatically eligible lift."""
+    policy = policy or resolver_policy.ResolverPolicy.load()
+    settings = ResolverSettings.load(conn, for_date)
+    out: dict[str, bool] = {}
+    for session_type in templates.SESSION_TYPES:
+        try:
+            pools = candidate_pools(
+                conn,
+                for_date=for_date,
+                session_type=session_type,
+                policy=policy,
+                settings=settings,
+                allow_empty_slots=True,
+            )
+        except Exception:
+            out[session_type] = False
+            continue
+        main_slot = pools.main_slot
+        out[session_type] = bool(
+            main_slot is not None and pools.pools.get(main_slot.id)
+        )
+    return out
+
+
 def available_session_types(
     conn,
     for_date: str,

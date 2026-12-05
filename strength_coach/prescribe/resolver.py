@@ -17,12 +17,19 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from decimal import Decimal
 from pathlib import PurePath
 from types import MappingProxyType
+from typing import Any
 
 from strength_coach import settings_profile
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import beam as beam_mod
 from strength_coach.prescribe import generated as generated_snapshot
-from strength_coach.prescribe import generator, minimum_session, resolver_policy, role_quality
+from strength_coach.prescribe import (
+    generator,
+    minimum_session,
+    resolver_policy,
+    role_quality,
+    templates,
+)
 from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
@@ -65,6 +72,66 @@ def _minimum_required_patterns(
                 f"minimum-session shape cannot cover required pattern {pattern!r}",
             )
     return kept, dropped, retained_patterns, omitted_patterns
+
+
+def _prune_empty_slots(
+    pools: generator.CandidatePools,
+    template: templates.SessionTemplate,
+    policy: resolver_policy.ResolverPolicy,
+    session_type: str,
+) -> tuple[templates.SessionTemplate, resolver_policy.ResolverPolicy, dict[str, Any]] | None:
+    """Drop slots with no eligible candidate (never the main) and relax their patterns.
+
+    This is the injury-modified fallback: the athlete keeps the main lift and every safe slot.
+    It is recorded in the prescription note so the omission is never silent.
+    """
+    main_slot = pools.main_slot
+    main_id = main_slot.id if main_slot is not None else None
+    kept: list[templates.Slot] = []
+    omitted: list[templates.Slot] = []
+    for slot in template.slots:
+        if not (pools.pools.get(slot.id) or ()) and slot.id != main_id:
+            omitted.append(slot)
+            continue
+        kept.append(slot)
+    if not omitted:
+        return None
+    taxonomy = exercises.taxonomy().entities
+    patterns_view = {
+        slot_id: dict(patterns)
+        for slot_id, patterns in pools.candidate_patterns.items()
+    }
+    for slot in omitted:
+        bucket = patterns_view.setdefault(slot.id, {})
+        for exercise_id in slot.exercises:
+            pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
+            if pattern:
+                bucket[exercise_id] = pattern
+    retained_ids = {slot.id for slot in kept}
+    omitted_ids = {slot.id for slot in pools.template.slots} - retained_ids
+    kept_patterns, dropped, _retained, _omitted = _minimum_required_patterns(
+        dict(policy.required_patterns), session_type, retained_ids, omitted_ids,
+        patterns_view,
+    )
+    new_policy = replace(
+        policy,
+        required_patterns=MappingProxyType({
+            **policy.required_patterns,
+            session_type: tuple(kept_patterns),
+        }),
+    )
+    note = {
+        "applied": True,
+        "omitted_slots": [
+            {
+                "slot": slot.id,
+                "reason": "no eligible candidate under the current constraints",
+            }
+            for slot in omitted
+        ],
+        "omitted_required_patterns": sorted(dropped),
+    }
+    return replace(template, slots=tuple(kept)), new_policy, note
 
 
 def _stage_evaluator(
@@ -391,6 +458,7 @@ def _build_resolved(
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
     shape = None
+    modification_note: dict[str, Any] | None = None
     requested_inputs = inputs
     if inputs.minimum_session:
         try:
@@ -501,10 +569,54 @@ def _build_resolved(
             template=shape.template if shape else None,
         )
     except Exception as exc:
-        raise ResolverBuildError(
-            "pool_generation", f"candidate pool generation failed: {exc}", cause=exc,
-            details={"for_date": for_date, "session_type": session_type},
-        ) from exc
+        # A blocked support slot must not discard an otherwise trainable session. Keep the
+        # main lift and every safe slot, and record the omission in the prescription note.
+        base_template = (
+            shape.template if shape is not None
+            else templates.SessionTemplate.load(session_type)
+        )
+        try:
+            detail = generator.candidate_pools(
+                conn,
+                for_date=for_date,
+                session_type=session_type,
+                policy=policy,
+                settings=settings,
+                template=base_template,
+                allow_empty_slots=True,
+            )
+        except Exception:
+            raise ResolverBuildError(
+                "pool_generation", f"candidate pool generation failed: {exc}",
+                cause=exc,
+                details={"for_date": for_date, "session_type": session_type},
+            ) from exc
+        pruned = _prune_empty_slots(detail, base_template, policy, session_type)
+        if pruned is None:
+            raise ResolverBuildError(
+                "pool_generation", f"candidate pool generation failed: {exc}",
+                cause=exc,
+                details={"for_date": for_date, "session_type": session_type},
+            ) from exc
+        pruned_template, policy, modification_note = pruned
+        # The evaluator validates against inputs.resolver_policy, not the local variable.
+        inputs = replace(inputs, resolver_policy=policy)
+        try:
+            pools = generator.candidate_pools(
+                conn,
+                for_date=for_date,
+                session_type=session_type,
+                policy=policy,
+                settings=settings,
+                template=pruned_template,
+            )
+        except Exception as retry:
+            raise ResolverBuildError(
+                "pool_generation",
+                f"candidate pool generation failed after an injury-modified shape: {retry}",
+                cause=retry,
+                details={"for_date": for_date, "session_type": session_type},
+            ) from retry
     # The beam evaluates four complete assignments over the same past. Loading the enriched
     # history once and handing it to every evaluation replaces four independent queries plus
     # four re-enrichments of the same frame; the engine slices it to `for_date` itself.
@@ -657,6 +769,14 @@ def _build_resolved(
         "generated_session": generated_session,
     }
     notes = dict(best.prescription.notes)
+    if modification_note is not None:
+        notes["injury_modified"] = modification_note
+    elif shape is not None and shape.note.get("injury_modified"):
+        notes["injury_modified"] = {
+            "applied": True,
+            "omitted_slots": shape.note.get("omitted_slots") or [],
+            "omitted_required_patterns": shape.note.get("omitted_required_patterns") or [],
+        }
     if shape is not None:
         note = dict(shape.note)
         after = minimum_session.estimate_minutes(best.prescription.items)

@@ -291,14 +291,18 @@ new date-based postponement requests are retired.
 
 ### No scheduled session type available
 
-When the resolver finds no automatically eligible session (for example an active injury
-excluding every bench-support lift), the session-selecting endpoints return `409` with
+An automatic request keeps the session the athlete can still train: when no identity covers
+every required pattern but a family's **main lift** is eligible, the scheduler selects that
+family and the resolver omits only the slots with no eligible candidate. The prescription is
+labelled `injury_modified` (omitted slots and required patterns included) and keeps full sets.
+A requested bench family with no eligible main lift still fails.
+
+Only when **no main lift** is eligible does the scheduler return `409` with
 `{"code": "no_session_available", "reasons": {<session_type>: <reason>}, "suggestions": [...]}`
-instead of a generic `400`. This covers the resolver preview and apply routes and the
-iOS plan request; the iOS request ends `error` with `error.code = no_session_available`.
-Clients can offer the explicit fallbacks named in `suggestions`: log a current symptom
-reading, request a minimum session with an explicit session type, or train accessories only.
-The same condition is available read-only as `schedule.availability(conn, date)`.
+instead of a generic `400`. This covers the resolver preview and apply routes and the iOS
+plan request; the iOS request ends `error` with `error.code = no_session_available`.
+`schedule.availability(conn, date)` reports `available`, `reason`, `main_lift_available` and
+`modified_possible` read-only.
 
 ### Coaching nudges (AFC-4)
 

@@ -128,6 +128,12 @@ requested a minimum session; the automatic scheduler never does it.
 - The athlete still chooses the session type explicitly (for example squat) and sees the
   modified plan before starting.
 
+The same omission also applies without the minimum-session tick when the athlete makes an
+**automatic** session request: if the chosen family's main lift is eligible, the scheduler
+selects it and the resolver drops only the blocked slots, keeping full sets. The plan carries
+the same `injury_modified` note. A requested bench family whose main lift is blocked still
+fails; there is no substitution between families.
+
 ## 4. Time estimate
 
 The target is checked against an explicit planning estimate:

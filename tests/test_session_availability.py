@@ -31,7 +31,7 @@ BLOCKED = (
 )
 
 
-def _seed(conn) -> None:
+def _seed(conn, *, block_mains: bool = False) -> None:
     training = make_training(ROWS)
     readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
@@ -46,9 +46,12 @@ def _seed(conn) -> None:
         conn, set_values={"resolver.enabled": True},
         resolver_enable_confirmed=True, effective_from="2024-01-01",
     )
+    patterns = list(BLOCKED)
+    if block_mains:
+        patterns += ["squat", "hinge"]
     repositories.append_athlete_constraint(
         conn, kind="contraindication", region="shoulder", severity="hard_exclude",
-        forbidden_patterns=list(BLOCKED), since="2024-01-01",
+        forbidden_patterns=patterns, since="2024-01-01",
     )
 
 
@@ -67,12 +70,25 @@ def test_availability_reports_each_blocked_session(conn):
     assert set(detail) == set(schedule.SESSION_TYPES)
     assert not any(entry["available"] for entry in detail.values())
     assert all(entry["reason"] for entry in detail.values())
-    with pytest.raises(schedule.NoSessionAvailable) as raised:
-        schedule.next_session_type(conn, DAY)
-    assert "no session type is available" in str(raised.value)
-    assert raised.value.reasons == {
-        name: detail[name]["reason"] for name in schedule.SESSION_TYPES
-    }
+    # The lower-body mains are still eligible, so the scheduler falls back to them.
+    assert detail["squat"]["main_lift_available"] is True
+    assert detail["squat"]["modified_possible"] is True
+    assert detail["bench_squat"]["main_lift_available"] is False
+    assert schedule.next_session_type(conn, DAY) in {"squat", "hinge"}
+
+
+def test_no_main_lift_still_raises_the_typed_error():
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, block_mains=True)
+        detail = schedule.availability(store.connection, DAY)
+        assert all(entry["main_lift_available"] is False for entry in detail.values())
+        with pytest.raises(schedule.NoSessionAvailable) as raised:
+            schedule.next_session_type(store.connection, DAY)
+        assert "no session type is available" in str(raised.value)
+        assert raised.value.reasons
+    finally:
+        store.close()
 
 
 def test_minimum_session_omits_the_blocked_support_slot(conn):
@@ -91,9 +107,24 @@ def test_minimum_session_omits_the_blocked_support_slot(conn):
     }
 
 
-def test_full_session_still_fails_without_the_explicit_opt_in(conn):
+def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(conn):
+    from strength_coach.utils import exercises
+
+    prescription = build_prescription(conn, for_date=DAY, session_type="squat")
+    note = prescription.notes["injury_modified"]
+    assert note["applied"] is True
+    assert "bench_support" in {item["slot"] for item in note["omitted_slots"]}
+    taxonomy = exercises.taxonomy().entities
+    patterns = {
+        (taxonomy.get(item.exercise_id) or {}).get("pattern")
+        for item in prescription.items
+    }
+    assert "squat" in patterns
+
+
+def test_requested_bench_session_still_fails(conn):
     with pytest.raises(resolver.ResolverBuildError):
-        build_prescription(conn, for_date=DAY, session_type="squat")
+        build_prescription(conn, for_date=DAY, session_type="bench_squat")
 
 
 def test_worker_maps_the_failure_to_a_named_code():
@@ -106,7 +137,7 @@ def test_worker_maps_the_failure_to_a_named_code():
 def test_resolver_preview_returns_409_with_reasons(tmp_path):
     path = tmp_path / "coach.db"
     store = db.Store(path)
-    _seed(store.connection)
+    _seed(store.connection, block_mains=True)
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)

@@ -71,10 +71,25 @@ def _availability_detail(
 
 
 def availability(conn, before: str | None = None) -> dict[str, dict[str, Any]]:
-    """Read-only per-identity availability with its blocking reason."""
+    """Read-only per-identity availability, blocking reason and main-lift fallback."""
+    detail = _availability_detail(conn, before)
+    mains: dict[str, bool] = {}
+    if any(not available for available, _reason in detail.values()):
+        from strength_coach.prescribe import generator
+
+        mains = generator.main_lift_availability(
+            conn, str(before or dt.date.today().isoformat())
+        )
     return {
-        session_type: {"available": available, "reason": reason or None}
-        for session_type, (available, reason) in _availability_detail(conn, before).items()
+        session_type: {
+            "available": available,
+            "reason": reason or None,
+            "main_lift_available": mains.get(session_type),
+            "modified_possible": bool(
+                not available and mains.get(session_type)
+            ),
+        }
+        for session_type, (available, reason) in detail.items()
     }
 
 
@@ -263,10 +278,23 @@ def _next_session_type_uncached(conn, before: str, *, prior_types=()) -> str:
                if _family(session_type) == family)
     }
     if not available_families:
-        detail = _availability_detail(conn, before)
-        raise NoSessionAvailable(
-            before, {name: reason for name, (_ok, reason) in detail.items()}
-        )
+        # No identity covers every required pattern. Keep the lower-body session the athlete
+        # can still train: any family whose main lift is eligible may proceed with the blocked
+        # support slots omitted (the resolver records that as injury_modified). Only when no
+        # main lift at all is eligible does scheduling fail.
+        from strength_coach.prescribe import generator
+
+        mains = generator.main_lift_availability(conn, before)
+        available_families = {
+            family for family in TARGETS
+            if any(mains.get(session_type) for session_type in SESSION_TYPES
+                   if _family(session_type) == family)
+        }
+        if not available_families:
+            detail = _availability_detail(conn, before)
+            raise NoSessionAvailable(
+                before, {name: reason for name, (_ok, reason) in detail.items()}
+            )
     targets = _targets(available_families)
     family = _choose_family(recent, targets)
     if family == "bench":
