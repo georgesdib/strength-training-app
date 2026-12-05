@@ -157,6 +157,28 @@ def test_two_different_fetches_run_in_one_turn():
         store.close()
 
 
+def test_two_windows_of_one_capability_keep_both_blocks():
+    """Two fetches of one capability are two questions about it, not a replacement."""
+    store = seed_store()
+    try:
+        client = _ScriptedClient(
+            _fetch("get_readiness_history", {"from": "2026-10-01", "to": "2026-10-14"}),
+            _fetch("get_readiness_history", {"from": "2026-10-15", "to": "2026-10-28"}),
+            _answer("Compared."),
+        )
+        result = _turn(store, client)
+
+        assert client.calls == 3
+        assert result.tools.count("get_readiness_history") == 1
+        second = json.loads(client.prompts[2].split("FACTS:", 1)[1].strip())
+        readiness = [b for b in second if b.get("capability") == "get_readiness_history"]
+        assert len(readiness) == 2
+        windows = {json.dumps(b.get("request"), sort_keys=True) for b in readiness}
+        assert len(windows) == 2
+    finally:
+        store.close()
+
+
 def test_a_third_request_is_ignored():
     store = seed_store()
     try:

@@ -359,6 +359,7 @@ def run_chat(
     # each request. Two fetches is the bound: a chain longer than that costs another full prompt
     # (~6.7k tokens) per step and has not been needed. A refused, failed or repeated request still
     # gets an answer from the facts at hand, so the round trips never cost the athlete the answer.
+    prefetched = {block.get("capability") for block in blocks}
     spent_before_answer = 0
     fetch_exchanges: list[dict[str, Any]] = []
     requested: set[tuple[str, str]] = set()
@@ -383,14 +384,28 @@ def run_chat(
             envelopes.append(envelope)
             if name not in tools:
                 tools.append(name)
-            # A fetched capability replaces its compacted block rather than joining it: two
-            # versions of one capability in the same prompt is how a model contradicts itself.
-            # It goes first so the dossier cap trims the least-relevant prefetched blocks, never
-            # the facts the question was about.
-            blocks = _fit_blocks(
-                [prompt_facts(envelope, budget=FETCH_BLOCK_CHARS)]
-                + [block for block in blocks if block.get("capability") != name]
-            )
+            # A fetched capability replaces its compacted dossier block rather than joining it:
+            # two versions of one capability in the same prompt is how a model contradicts itself.
+            # A second fetch of the same capability is a different question about it (two windows,
+            # two days), so it is kept beside the first and carries the request that produced it.
+            fetched_block = {
+                **prompt_facts(envelope, budget=FETCH_BLOCK_CHARS),
+                "request": payload,
+            }
+            kept: list[dict[str, Any]] = []
+            replaced = False
+            for block in blocks:
+                if (
+                    not replaced
+                    and block.get("capability") == name
+                    and "request" not in block
+                ):
+                    replaced = True
+                    continue
+                kept.append(block)
+            # Fetched facts go first so the dossier cap trims the least-relevant prefetched
+            # blocks, never the facts the question was about.
+            blocks = _fit_blocks([fetched_block, *kept])
         allow = len(fetch_exchanges) < MAX_FETCHES
         prompt = _answer_prompt(history, blocks, sessions, allow_fetch=allow)
         response = client.complete(prompt, system=CHAT_SYSTEM_PROMPT)
