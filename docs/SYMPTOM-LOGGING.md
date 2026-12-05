@@ -187,10 +187,12 @@ on its own (`DEC-SYMPTOM-05`).
 applicable, so a midline symptom is not forced into left or right). It is description too.
 
 **Where regions are still collapsed on purpose.** Two reporting summaries aggregate across
-regions: attendance's "injury-free weeks" takes the worst reading of a day, and the readiness
-feedback's flare flag is true when *any* region flared in its window. Both are descriptive
-reporting, labelled as such, and neither feeds a rule. The velocity report reads `low_back`
-pre-session explicitly and now says so in its correlation label.
+regions: attendance's "injury-free weeks" keeps the latest reading per region (in log order), treats
+a day as flared when *any* region's latest level is 2 or more, and counts only complete
+Monday-Sunday weeks inside the requested range; the readiness feedback's flare flag is true when
+*any* region flared in its window. Both are descriptive reporting, labelled as such, and neither
+feeds a rule. The velocity report reads `low_back` pre-session explicitly and now says so in its
+correlation label.
 
 **The local reactive deload.** Two consecutive *relevant* flaring exposures of a region
 (weighted working sets reaching its `min_session_load`) can reduce one set, 10% load and +1

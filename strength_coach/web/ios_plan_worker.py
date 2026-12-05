@@ -230,10 +230,12 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
                 plan_json, resolved_type, load_catalogue = build_plan(conn, current)
             except Exception as exc:  # boundary: record a safe code, never a traceback
                 code, message = _build_failure(exc)
+                details = _build_failure_details(exc)
                 LOGGER.warning("iOS plan request %s failed: %s", issued_plan_id, code)
                 ios_workflow.fail_request(
                     conn, issued_plan_id, at_iso=ios_workflow.now_iso(),
                     error_code=code, error_message=message,
+                    error_details=details,
                 )
                 return True
 
@@ -258,6 +260,20 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
             return True
         finally:
             semaphore.release()
+
+
+def _build_failure_details(exc: Exception) -> dict:
+    """Structured recovery facts for a failed build; empty when the failure has none.
+
+    The polling client receives the persisted code and message after the worker exits, so the
+    per-session reasons and suggestions must be stored with the row, not left in the thread.
+    """
+    if isinstance(exc, schedule_mod.NoSessionAvailable):
+        return {
+            "reasons": {str(name): str(reason) for name, reason in exc.reasons.items()},
+            "suggestions": list(schedule_mod.NO_SESSION_SUGGESTIONS),
+        }
+    return {}
 
 
 def _build_failure(exc: Exception) -> tuple[str, str]:

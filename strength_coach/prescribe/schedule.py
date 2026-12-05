@@ -26,6 +26,14 @@ TARGETS = ("squat", "hinge", "bench")
 TARGET_COUNTS = {"squat": 2, "hinge": 2, "bench": 2}
 WINDOW = 6
 
+#: Owner-facing recovery options when no session identity is available. One list keeps the
+#: synchronous 409 and the asynchronous plan-request failure saying the same thing.
+NO_SESSION_SUGGESTIONS = (
+    "log a current symptom reading for the blocking region",
+    "request a minimum session with an explicit session type",
+    "train accessories only",
+)
+
 
 class NoSessionAvailable(ValueError):
     """No scheduled identity has an automatically eligible candidate set.

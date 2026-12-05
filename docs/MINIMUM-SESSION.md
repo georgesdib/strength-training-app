@@ -112,7 +112,7 @@ maximum: accessory sets/exercises first, then essential/main-lift sets down to 2
 a main lift and can trim further than the explicit minimum tier; see
 [SESSION-TIME.md](SESSION-TIME.md).
 
-### Injury-modified minimum session (2026-12-05)
+### Modified minimum session (2026-12-05)
 
 An explicit minimum session may also omit a slot the athlete can no longer do. When the
 resolver finds **no eligible candidate** for a slot (for example an active upper-body injury
@@ -121,9 +121,10 @@ making the whole session family unavailable. This applies only when the athlete 
 requested a minimum session; the automatic scheduler never does it.
 
 - The main lift is never dropped. If the main slot has no candidate, the build fails.
-- The omission is recorded in the prescription's `minimum_session` note as
-  `injury_modified: true`, `omitted_slots: [{slot, reason}]` and
-  `omitted_required_patterns`.
+- The omission is recorded in the prescription's `minimum_session` note as `modification`
+  (`applied`, `label`, `cause`), `omitted_slots: [{slot, cause, reason, excluded}]` and
+  `omitted_required_patterns`. The same facts are mirrored at the top level: `injury_modified`
+  only when an active injury link caused an omission, otherwise `modified_session`.
 - Loads, RIR and the retained slots are unchanged; only the blocked slot is removed.
 - The athlete still chooses the session type explicitly (for example squat) and sees the
   modified plan before starting.
@@ -131,7 +132,10 @@ requested a minimum session; the automatic scheduler never does it.
 The same omission also applies without the minimum-session tick when the athlete makes an
 **automatic** session request: if the chosen family's main lift is eligible, the scheduler
 selects it and the resolver drops only the blocked slots, keeping full sets. The plan carries
-the same `injury_modified` note. A requested bench family whose main lift is blocked still
+the same modification note, named `injury_modified` only when an active injury is the cause and
+`modified_session` otherwise. A hard constraint, a permitted-pattern limit, an unrated/can-do
+policy or a will-do/feels-bad preference keeps its own neutral label: an empty candidate pool is
+not by itself evidence of an injury. A requested bench family whose main lift is blocked still
 fails; there is no substitution between families.
 
 ## 4. Time estimate

@@ -170,6 +170,10 @@ def test_worker_maps_the_failure_to_a_named_code():
     code, message = ios_plan_worker._build_failure(exc)
     assert code == "no_session_available"
     assert "no session type is available" in message
+    details = ios_plan_worker._build_failure_details(exc)
+    assert details["reasons"] == {"squat": "slot 'bench_support'"}
+    assert details["suggestions"] == list(schedule.NO_SESSION_SUGGESTIONS)
+    assert ios_plan_worker._build_failure_details(RuntimeError("boom")) == {}
 
 
 def test_resolver_preview_returns_409_with_reasons(tmp_path):

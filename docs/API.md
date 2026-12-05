@@ -293,14 +293,19 @@ new date-based postponement requests are retired.
 
 An automatic request keeps the session the athlete can still train: when no identity covers
 every required pattern but a family's **main lift** is eligible, the scheduler selects that
-family and the resolver omits only the slots with no eligible candidate. The prescription is
-labelled `injury_modified` (omitted slots and required patterns included) and keeps full sets.
-A requested bench family with no eligible main lift still fails.
+family and the resolver omits only the slots with no eligible candidate. The omission keeps full
+sets and records each slot's actual `cause` (`injury`, `constraint`, `preference`, `suitability`,
+`pattern`, `no_candidates` or `mixed`), `reason` and counted exclusions. The note is
+`injury_modified` only when an active injury link caused an omission; every other empty-pool
+fallback is the neutral `modified_session` note with the same shape. A requested bench family with
+no eligible main lift still fails.
 
 Only when **no main lift** is eligible does the scheduler return `409` with
 `{"code": "no_session_available", "reasons": {<session_type>: <reason>}, "suggestions": [...]}`
 instead of a generic `400`. This covers the resolver preview and apply routes and the iOS
-plan request; the iOS request ends `error` with `error.code = no_session_available`.
+plan request. The asynchronous iOS request ends `error` with `error.code = no_session_available`;
+the same `reasons` and `suggestions` are persisted with the row and returned inside the plan-state
+`error` object, so a later poll still has the recovery facts.
 `schedule.availability(conn, date)` reports `available`, `reason`, `main_lift_available` and
 `modified_possible` read-only.
 

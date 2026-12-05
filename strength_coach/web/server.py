@@ -1059,11 +1059,7 @@ class Handler(BaseHTTPRequestHandler):
     def _no_session_available(self, exc: Exception) -> None:
         """409 with the per-identity reasons and the explicit fallbacks the client can offer."""
         reasons = dict(getattr(exc, "reasons", {}) or {})
-        suggestions = [
-            "log a current symptom reading for the blocking region",
-            "request a minimum session with an explicit session type",
-            "train accessories only",
-        ]
+        suggestions = list(schedule_mod.NO_SESSION_SUGGESTIONS)
         self._json(409, {
             "error": str(exc),
             "code": "no_session_available",
@@ -3034,11 +3030,29 @@ class Handler(BaseHTTPRequestHandler):
                 "warnings": list(plan.get("warnings") or []),
             })
         elif status == "error":
-            payload["error"] = {
+            error = dict(self._ios_failure_details(row))
+            error.update({
                 "code": row["error_code"] or "build_failed",
                 "message": row["error_message"] or "the plan could not be built",
-            }
+            })
+            payload["error"] = error
         return payload
+
+    @staticmethod
+    def _ios_failure_details(row) -> dict[str, Any]:
+        """The structured recovery facts persisted with a failed request, if any.
+
+        A malformed value is ignored rather than turning a plan-state read into a 500; the
+        code and message remain the contract, and details are additive.
+        """
+        raw = row["error_details_json"]
+        if not raw:
+            return {}
+        try:
+            details = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return details if isinstance(details, dict) else {}
 
     def _ios_start(self, conn, device: dict, body: dict) -> dict:
         # Either device of the pairing may start (S5); the watch's execution writes are the
@@ -3074,6 +3088,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 410, "plan_failed", "the plan could not be generated",
                 details={
+                    **self._ios_failure_details(row),
                     "code": row["error_code"],
                     "message": row["error_message"],
                 },
