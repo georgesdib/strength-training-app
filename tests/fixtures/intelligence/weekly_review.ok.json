@@ -1,7 +1,6 @@
 {
   "coverage": {
     "days_with_readiness": 4,
-    "planned_sessions": "not_tracked",
     "sessions_considered": 2,
     "tracked_lifts": 2,
     "tracked_lifts_omitted": 0,
@@ -175,7 +174,7 @@
       "basis": "derived",
       "comparability": null,
       "evidence_ids": [
-        "ev:47984225172d5326e02d4d75"
+        "ev:0b2338992db641b081598196"
       ],
       "gate": "signal",
       "method": "strength_coach.features.volume.compute",
@@ -216,7 +215,7 @@
             ]
           }
         ],
-        "status": "mixed",
+        "status": "below_budget",
         "window_weeks": 4
       }
     }

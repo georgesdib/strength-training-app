@@ -166,6 +166,36 @@ def _progression(conn, week_end: str) -> tuple[list[dict], int]:
     return tracked, max(0, len(candidates) - len(tracked))
 
 
+#: Pattern statuses that are inside the exposed MEV-MRV target range. `high` is above the
+#: optimal band but still below MRV, so it is not a budget breach.
+_VOLUME_IN_BAND = {"within", "optimal", "high"}
+
+
+def _volume_label(statuses: list[str]) -> str:
+    """The one-line budget summary over the judged (landmark-backed) patterns.
+
+    A pattern with no landmark cannot be under or over anything, and a window containing a
+    missed week is not a budget judgement; both stay on their own rows instead of turning an
+    otherwise in-band window into "mixed". "mixed" therefore means a real disagreement:
+    nothing is over, but some judged patterns are below range and some are inside it.
+    """
+    judged = [
+        status for status in statuses
+        if status not in {"untargeted", "insufficient_training"}
+    ]
+    if not statuses:
+        return "no_data"
+    if not judged:
+        return "untargeted"
+    if "over" in judged:
+        return "above_budget"
+    if all(status in _VOLUME_IN_BAND for status in judged):
+        return "within_budget"
+    if all(status == "under" for status in judged):
+        return "below_budget"
+    return "mixed"
+
+
 def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
     # The engine judges a rolling window, not a single week. Give it the full configured
     # window plus the declared-break weeks, or it would average one observed week and call
@@ -194,15 +224,7 @@ def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
         }
         for row in (report.get("patterns") or [])[:MAX_PATTERNS]
     ]
-    statuses = {str(row.get("status")) for row in patterns}
-    if not patterns:
-        label = "no_data"
-    elif "over" in statuses:
-        label = "above_budget"
-    elif statuses and statuses <= {"within", "optimal"}:
-        label = "within_budget"
-    else:
-        label = "mixed"
+    label = _volume_label([str(row.get("status")) for row in patterns])
     return Section(
         value={
             "status": label,
@@ -405,7 +427,6 @@ def _build_uncached(
         "days_with_readiness": len(readiness_meta["scores"]),
         "tracked_lifts": len(tracked),
         "tracked_lifts_omitted": omitted,
-        "planned_sessions": "not_tracked",
         "week_complete": int(complete),
         "week_partial": int(not complete),
     }

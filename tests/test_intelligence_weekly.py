@@ -362,6 +362,19 @@ def test_volume_uses_the_full_rolling_window_and_breaks(conn):
     assert coverage["denominator"] == config.window_weeks - 1
 
 
+def test_volume_summary_judges_only_landmark_backed_patterns():
+    from strength_coach.intelligence.reports.weekly_review import _volume_label
+
+    assert _volume_label([]) == "no_data"
+    assert _volume_label(["untargeted", "untargeted"]) == "untargeted"
+    assert _volume_label(["within", "untargeted"]) == "within_budget"
+    assert _volume_label(["high", "untargeted"]) == "within_budget"
+    assert _volume_label(["under", "untargeted"]) == "below_budget"
+    assert _volume_label(["under", "within"]) == "mixed"
+    assert _volume_label(["over", "under"]) == "above_budget"
+    assert _volume_label(["insufficient_training", "untargeted"]) == "untargeted"
+
+
 def test_progression_rows_expose_the_median_and_omission_count(conn):
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error
