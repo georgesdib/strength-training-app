@@ -51,8 +51,10 @@ CHAT_SYSTEM_PROMPT = _BASE_PROMPT + (
     "(array of 0-6 objects with field, label, value, unit and optional basis). If the supplied "
     "facts do not answer the question, instead return exactly one key, fetch, whose value is "
     '{"capability": NAME, "payload": {...}} using only the capabilities listed in the request: '
-    "requesting is the right answer when an allowed capability would cover the question, and "
-    "saying the facts do not cover it is the fallback when none would."
+    "requesting is the right answer when an allowed capability would cover the question. A fact "
+    "block carrying a compacted marker was cut for size, so its facts are incomplete: request "
+    "that capability rather than reporting what the marker says was dropped. Saying the facts do "
+    "not cover the question is the fallback when no allowed capability would."
 )
 
 @dataclass
@@ -193,8 +195,10 @@ def _answer_prompt(
     """The answer prompt, with the optional one-fetch instruction the model may answer with."""
     if allow_fetch:
         opening = (
-            "Answer the latest athlete message using only these facts. If they do not cover it, "
-            "request one of the allowed capabilities below instead of answering; say it is not "
+            "Answer the latest athlete message using only these facts. If a block carries a "
+            "compacted marker, its rows were cut for size and the capability can be fetched in "
+            "full: request it instead of explaining what is missing. If the facts do not cover "
+            "the question at all, request one of the allowed capabilities below; say it is not "
             "covered only when none of them would."
         )
     else:
