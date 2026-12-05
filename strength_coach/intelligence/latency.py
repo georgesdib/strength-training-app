@@ -1,8 +1,9 @@
 """Measured latency metadata for the MCP tool catalogue.
 
-The values come from the extended HTTP benchmark on the ODROID (2026-11-14): a copied production
-database of 377 sessions / 7,978 clean sets, 30 measured requests and 5 warm-ups per capability,
-real Streamable HTTP transport. They are historical measurements, not runtime guarantees.
+The values come from the extended HTTP benchmark on the ODROID (2026-12-05): the production
+database (384 sessions / 8,119 sets / 1,018 readiness days), 12 measured requests and 3 warm-ups
+per capability, real Streamable HTTP transport against a temporary high-rate-limit instance.
+They are historical measurements, not runtime guarantees.
 
 This module is the single source for the numbers used in tool descriptions. Update it only with a
 new measured run; never copy the values into another component.
@@ -10,42 +11,47 @@ new measured run; never copy the values into another component.
 
 from __future__ import annotations
 
-MEASURED_ON = "2026-11-14"
+MEASURED_ON = "2026-12-05"
 SOURCE = (
-    "ODROID, copied production database (377-378 sessions, ~8,000 clean sets), "
-    "real MCP HTTP, 30 measured requests and 5 warm-ups; weekly review measured 2026-11-15"
+    "ODROID, production database (384 sessions, 8,119 sets, 1,018 readiness days), "
+    "real MCP HTTP, 12 measured requests and 3 warm-ups per capability"
 )
 
 #: capability name -> (p95 in milliseconds over the transport named below, classification)
 MEASURED: dict[str, tuple[int, str]] = {
-    "get_exercise_progression": (45, "fast"),
-    "get_prescription": (46, "fast"),
-    "get_vbt_analysis": (69, "fast"),
-    "get_adherence_analysis": (145, "fast"),
-    "compare_training_periods": (189, "fast"),
-    "get_readiness_history": (377, "fast"),
-    "get_programme_block_summary": (278, "fast"),
-    "get_training_overview": (672, "slow"),
-    "get_session_details": (5684, "very_slow"),
-    # Added after the ODROID run: measured over real MCP HTTP on the development Mac
-    # (221-session synthetic database, 12 measured requests) and provisional until the next
-    # ODROID HTTP benchmark.
-    "get_weekly_review": (571, "slow"),
-    # Measured 2026-11-18 on the ODROID in direct (in-process) mode — see DIRECT. Slower than the
-    # HTTP figures above because each call also reads the monthly volume budget.
-    "get_longevity_assessment": (437, "slow"),
+    "get_exercise_progression": (44, "fast"),
+    "get_prescription": (41, "fast"),
+    "get_vbt_analysis": (119, "fast"),
+    "get_adherence_analysis": (221, "fast"),
+    "compare_training_periods": (88, "fast"),
+    "get_readiness_history": (421, "fast"),
+    "get_programme_block_summary": (130, "fast"),
+    "get_training_overview": (536, "slow"),
+    "get_session_details": (5439, "very_slow"),
+    "get_weekly_review": (623, "slow"),
+    "get_longevity_assessment": (382, "slow"),
 }
 
 #: Capabilities whose figure comes from a different run than SOURCE.
 PROVISIONAL: dict[str, str] = {}
 
+#: Registered capabilities deliberately not exposed as MCP tools. They have no measured MCP
+#: latency because they cannot be called over that transport; the reason is recorded so the
+#: omission is a decision rather than a forgotten wrapper.
+NO_MCP_TOOL: dict[str, str] = {
+    "get_session_review_facts": (
+        "health-class session review facts; the web review endpoint owns the explicit consent "
+        "surface, so the capability is not offered over MCP"
+    ),
+}
+
 #: Entries measured outside the HTTP benchmark: name -> (date, how it was measured).
 #: Kept separate so the tool description never calls an in-process figure an HTTP one.
 DIRECT: dict[str, tuple[str, str]] = {
     "get_longevity_assessment": (
-        "2026-11-18",
+        "2026-12-05",
         "in-process capability service on the ODROID, production database "
-        "(379 sessions, 231 MB), 30 measured requests after 5 warm-ups; not an MCP HTTP measurement",
+        "(384 sessions, 231 MB), 12 measured requests after 3 warm-ups; not an MCP HTTP measurement",
     ),
 }
 

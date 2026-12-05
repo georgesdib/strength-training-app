@@ -9,6 +9,7 @@ import pytest
 from intelligence_support import service
 
 from strength_coach.intelligence import INTERNAL_PRINCIPAL
+from strength_coach.intelligence.capabilities import longevity as longevity_capability
 from strength_coach.store import cardio, db
 
 TODAY = dt.date(2026, 11, 14)  # shared test clock; completed week is 2026-11-02..08
@@ -134,6 +135,31 @@ def test_optional_blocks_follow_the_request(store):
 
     without_patterns = _call(conn, include_patterns=False).envelope
     assert "patterns" not in without_patterns.facts
+
+
+def test_budget_read_failure_degrades_to_unknown(store, monkeypatch):
+    """A vetoed schedule family must not take the cardio capability down.
+
+    The web longevity block has always omitted the patterns block when the budget read raises;
+    the capability did not, so one unsatisfiable constraint turned every longevity call — and
+    every chat dossier — into an `internal` failure. The gap is now reported in `missing`.
+    """
+    conn = store.connection
+    _workout(conn, "2026-11-03T08:00:00+00:00", 60, mets=4.0)
+
+    def _no_family(*args, **kwargs):
+        raise ValueError("no schedule family is available under the stored constraints")
+
+    monkeypatch.setattr(longevity_capability.volume_budget, "headroom", _no_family)
+
+    result = _call(conn)
+    assert result.ok, result.error
+    env = result.envelope
+    assert env.status == "ok"
+    assert "patterns" not in env.facts
+    assert any(
+        "movement-pattern headroom is unavailable" in item for item in env.missing
+    ), env.missing
 
 
 def test_above_the_band_is_its_own_relation(store):

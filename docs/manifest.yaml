@@ -11,7 +11,7 @@ categories:
 - key: features
   label: Features and evidence
 - key: plans
-  label: Active plans
+  label: Plans — active and gated
 - key: evidence
   label: Registers and evidence
 - key: decisions
@@ -129,6 +129,15 @@ documents:
   status: development
   audience: public
   nav: true
+- id: amending-the-programme
+  path: docs/AMENDING-THE-PROGRAMME.md
+  title: Amending the programme — user guide
+  description: 'how to change session templates, accessories, volume targets and resolver policy safely, including validation,
+    backups, required patterns and previews'
+  category: methodology
+  status: canonical
+  audience: public
+  nav: true
 - id: core-training
   path: docs/CORE-TRAINING.md
   title: CORE TRAINING — is the programme doing enough?
@@ -239,6 +248,14 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: session-time
+  path: docs/SESSION-TIME.md
+  title: SESSION TIME — required maximum and MOD-TIME-001
+  description: 'required Max session minutes, automatic accessory-first and main-lift-floor fit, partial state, failure and no fallback'
+  category: methodology
+  status: canonical
+  audience: public
+  nav: true
 - id: spinal-cost
   path: docs/SPINAL-COST.md
   title: SPINAL COST — what the ordinal actually rests on
@@ -328,6 +345,14 @@ documents:
   status: evidence
   audience: public
   nav: true
+- id: injury-config
+  path: docs/INJURY-CONFIG.md
+  title: INJURY CONFIG — changing which lifts load a region
+  description: 'how to edit config/injuries.v1.yaml — patterns, flags, exercise ids, direct and indirect weight, per-region policy, validation and verification'
+  category: readiness
+  status: canonical
+  audience: public
+  nav: true
 - id: injury-signal
   path: docs/INJURY-SIGNAL.md
   title: INJURY SIGNAL — from a symptom number to a decision the athlete can inspect
@@ -354,8 +379,8 @@ documents:
   nav: true
 - id: readiness-score
   path: docs/READINESS-SCORE.md
-  title: READINESS SCORE — global, category and calibration
-  description: implemented global, category and per-lift readiness scoring; evidence, phases, overrides and limits
+  title: READINESS SCORE — global and calibration
+  description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
   category: readiness
   status: canonical
   audience: public
@@ -605,6 +630,14 @@ documents:
   status: evidence
   audience: public
   nav: true
+- id: vbt-load-velocity
+  path: docs/VBT-LOAD-VELOCITY.md
+  title: VBT LOAD–VELOCITY METHODOLOGY
+  description: per-rep-count lines, pooled rep-count fallback, target issuance and the display-only e1RM
+  category: features
+  status: canonical
+  audience: public
+  nav: true
 - id: weakness-injury-selection
   path: docs/WEAKNESS-INJURY-SELECTION.md
   title: WEAKNESS / INJURY-TARGETED SELECTION — evidence and decision
@@ -650,7 +683,7 @@ documents:
   path: docs/LLM-INTEGRATION-PLAN.md
   title: LLM INTEGRATION — FUTURE ARCHITECTURE AND PHASED PLAN
   description: 'superseded as a forward plan 2026-11-14 by the portfolio Training Intelligence plan; retained for the
-    outbound-data inventory, evaluation gates, selector retirement and the deferred constrained proposer; historical
+    outbound-data inventory, evaluation gates, selector retirement and the withdrawn constrained proposer; historical
     record of the Iteration 1/Iteration 2 boundary; plan only'
   category: plans
   status: plan
@@ -1103,6 +1136,22 @@ documents:
   path: CHANGELOG.md
   title: Changelog
   description: Released and unreleased user-facing changes.
+  category: development
+  status: development
+  audience: maintainer
+  nav: false
+- id: python-api
+  path: docs/PYTHON-API.md
+  title: Python API reference
+  description: Generate a Sphinx reference from docstrings across production Python modules.
+  category: development
+  status: development
+  audience: maintainer
+  nav: false
+- id: vbt-plan-repair
+  path: docs/VBT-PLAN-REPAIR.md
+  title: VBT PLAN REPAIR
+  description: audited one-off backfill of missing per-rep targets in a frozen plan, and what it cannot fix
   category: development
   status: development
   audience: maintainer

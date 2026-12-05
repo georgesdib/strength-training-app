@@ -251,6 +251,70 @@ def test_feature_settings_apply_profile_values_including_the_dup_table():
     assert resolved.thresholds.e1rm_window_days == 63
 
 
+def test_feature_settings_apply_vbt_policy():
+    store = _store()
+    try:
+        conn = store.connection
+        settings_profile.save(
+            conn,
+            set_values={
+                "vbt.window_days": 56,
+                "vbt.min_sets_lift": 10,
+                "vbt.min_load_span": 0.20,
+                "vbt.load_extrapolation_fraction": 0.20,
+                "vbt.load_median_fallback_fraction": 0.40,
+                "vbt.max_extrapolated_band_mps": 0.10,
+                "vbt.interpolated_rir_high": 3,
+            },
+            effective_from="2026-10-26",
+            reason="test policy",
+        )
+        resolved = settings_profile.feature_settings(conn, "2026-10-26")
+    finally:
+        store.close()
+    assert resolved.vbt.window_days == 56
+    assert resolved.vbt.min_sets_lift == 10
+    assert resolved.vbt.min_load_span == pytest.approx(0.20)
+    assert resolved.vbt.calibration_params().min_sets_lift == 10
+    assert resolved.vbt.calibration_params().min_load_span == pytest.approx(0.20)
+    assert resolved.vbt.load_extrapolation_fraction == pytest.approx(0.20)
+    assert resolved.vbt.load_median_fallback_fraction == pytest.approx(0.40)
+    assert resolved.vbt.max_extrapolated_band_mps == pytest.approx(0.10)
+    assert resolved.vbt.interpolated_rir_high == 3
+    assert resolved.vbt.policy()["interpolated_rir_high"] == 3
+
+
+def test_vbt_policy_requires_a_reason():
+    store = _store()
+    try:
+        with pytest.raises(ValueError, match="VBT policy changes require a reason"):
+            settings_profile.save(
+                store.connection,
+                set_values={"vbt.window_days": 56},
+                effective_from="2026-10-26",
+            )
+    finally:
+        store.close()
+
+
+def test_vbt_policy_rejects_a_fallback_zone_below_the_extrapolation_zone():
+    store = _store()
+    try:
+        conn = store.connection
+        with pytest.raises(ValueError):
+            settings_profile.save(
+                conn,
+                set_values={
+                    "vbt.load_extrapolation_fraction": 0.30,
+                    "vbt.load_median_fallback_fraction": 0.20,
+                },
+                effective_from="2026-10-26",
+                reason="test policy",
+            )
+    finally:
+        store.close()
+
+
 def test_guarded_settings_require_confirmation_and_reason():
     store = _store()
     try:

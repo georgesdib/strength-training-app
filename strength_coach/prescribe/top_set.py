@@ -23,6 +23,8 @@ BACK_OFF = "back_off"
 
 @dataclass(frozen=True)
 class TopSetPlan:
+    """Top-set and back-off prescription details for one eligible exercise."""
+
     applied: bool
     status: str
     reason_code: str

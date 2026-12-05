@@ -1,5 +1,6 @@
 # Generated build output, not source.
 dist/
+/docs/api/generated/
 
 # Python
 .venv/

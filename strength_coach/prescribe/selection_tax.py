@@ -16,6 +16,8 @@ from strength_coach.utils import paths
 
 @dataclass(frozen=True)
 class Tax:
+    """Selection-tax components explaining an exercise's ranking adjustment."""
+
     axial: int
     systemic: int
     skill: int
@@ -39,6 +41,8 @@ class Tax:
 
 @dataclass(frozen=True)
 class TaxConfig:
+    """Settings for computing and presenting exercise-selection taxes."""
+
     exercises: dict[str, Tax]
     source_path: Path = Path()
 

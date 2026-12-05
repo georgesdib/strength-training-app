@@ -20,6 +20,8 @@ EXPANSIONS = {
 
 @dataclass(frozen=True)
 class RetrievedChunk:
+    """Ranked source passage returned by knowledge retrieval."""
+
     chunk_id: str
     source: str
     path: str

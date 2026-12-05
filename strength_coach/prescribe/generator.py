@@ -60,6 +60,8 @@ class GenerationError(ValueError):
 
 @dataclass(frozen=True)
 class GeneratedSlot:
+    """Generated exercise choice and prescription data for one template slot."""
+
     slot_id: str
     exercise_id: str
     pattern: str | None
@@ -71,6 +73,8 @@ class GeneratedSlot:
 
 @dataclass(frozen=True)
 class GeneratedSession:
+    """Complete generated session with its selected slots and diagnostics."""
+
     for_date: str
     session_type: str
     template: templates.SessionTemplate
@@ -100,6 +104,9 @@ class CandidatePools:
         default_factory=dict
     )
     suggestions: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Why an empty pool is empty, once per omitted slot: `cause`, a human `reason` and the
+    #: counted exclusion codes. Present only for slots the caller asked to keep even when empty.
+    omission: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
 
 
@@ -160,7 +167,7 @@ def generate(
     injury = injury_signal.compute(conn, for_date, ramp_week=context.block_week_index)
     stress_config = recent_stress.StressConfig.load()
     stress = recent_stress.compute(context.sets, for_date, config=stress_config)
-    suitability = queries.exercise_suitability(conn)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
     active_linked = {
         exercise_id
         for region in injury.regions
@@ -181,7 +188,9 @@ def generate(
         candidates = _candidate_ids(session_type, slot, policy, catalogue)
         pools[slot.id] = candidates
         all_candidates.update(candidates)
-    veto_report = constraints_mod.evaluate(conn, sorted(all_candidates))
+    veto_report = constraints_mod.evaluate(
+        conn, sorted(all_candidates), as_of=for_date
+    )
     vetoed = {exercise_id for exercise_id, _reason in veto_report.vetoes}
 
     selected: dict[str, str] = {}
@@ -197,7 +206,7 @@ def generate(
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
         default_id = _default_id(slot)
         last_id, _sessions_since_change = _last_choice(history, index)
-        auto, slot_suggestions = _classify_candidates(
+        auto, slot_suggestions, _exclusions = _classify_candidates(
             pool, permitted, vetoed, active_linked, suitability, settings, taxonomy
         )
         for candidate in slot_suggestions:
@@ -209,7 +218,7 @@ def generate(
                 session_type=session_type,
                 slot_id=slot.id,
             )
-        default_state = _candidate_class(
+        default_state, _default_reason = _candidate_class(
             default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy
         )
         unrated_suggestions = [item for item in slot_suggestions if item not in suitability]
@@ -453,6 +462,7 @@ def candidate_pools(
     context: RuleContext | None = None,
     template: templates.SessionTemplate | None = None,
     dwell_variant: str = "full",
+    allow_empty_slots: bool = False,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
@@ -485,7 +495,7 @@ def candidate_pools(
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
     injury = injury_signal.compute(conn, for_date, ramp_week=context.block_week_index)
-    suitability = queries.exercise_suitability(conn)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
     active_linked = {
         term
         for region in injury.regions
@@ -506,7 +516,7 @@ def candidate_pools(
     vetoed = {
         exercise_id
         for exercise_id, _reason in constraints_mod.evaluate(
-            conn, sorted(all_candidates)
+            conn, sorted(all_candidates), as_of=for_date
         ).vetoes
     }
 
@@ -514,16 +524,18 @@ def candidate_pools(
         template, policy, main_slot, raw_pools, vetoed, active_linked,
         suitability, dwell_counts, settings, taxonomy,
     )
-    if not available:
+    if not available and not allow_empty_slots:
         raise GenerationError(
             f"{session_type}: {reason}", session_type=session_type
         )
 
     ordered: dict[str, tuple[str, ...]] = {}
     suggestions_by_slot: dict[str, tuple[str, ...]] = {}
+    omission: dict[str, Mapping[str, Any]] = {}
     for index, slot in enumerate(template.slots):
         auto = list(auto_by_slot[slot.id])
         role = _slot_role(slot, main_slot)
+        permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
         hint, _sessions_since_change = _last_choice(choice_history, index)
         ordered[slot.id] = tuple(_dwell_ordered_pool(
             auto,
@@ -540,9 +552,9 @@ def candidate_pools(
             last_choice_hint=hint,
             variant=dwell_variant,
         ))
-        _auto_check, suggestions = _classify_candidates(
+        _auto_check, suggestions, exclusions = _classify_candidates(
             raw_pools[slot.id],
-            _permitted_patterns(slot, role, policy, main_slot, taxonomy),
+            permitted,
             vetoed,
             active_linked,
             suitability,
@@ -550,6 +562,11 @@ def candidate_pools(
             taxonomy,
         )
         suggestions_by_slot[slot.id] = tuple(suggestions)
+        if not ordered[slot.id]:
+            omission[slot.id] = _omission_diagnostic(
+                raw_pools[slot.id], permitted, vetoed, active_linked, suitability,
+                settings, taxonomy, exclusions,
+            )
 
     return CandidatePools(
         template=template,
@@ -566,6 +583,7 @@ def candidate_pools(
             for slot in template.slots
         },
         suggestions=suggestions_by_slot,
+        omission=omission,
     )
 
 
@@ -618,10 +636,11 @@ def _structure_check(
 ) -> tuple[bool, str, dict[str, list[str]]]:
     """One authoritative automatic-candidate and slot-pattern feasibility check."""
     auto_by_slot: dict[str, list[str]] = {}
+    empty_slot: str | None = None
     for slot in template.slots:
         role = _slot_role(slot, main_slot)
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
-        auto, suggestions = _classify_candidates(
+        auto, suggestions, _exclusions = _classify_candidates(
             pools[slot.id], permitted, vetoed, active_injury, suitability, settings,
             taxonomy,
         )
@@ -631,13 +650,24 @@ def _structure_check(
         if not auto:
             auto = [item for item in suggestions if item not in suitability]
         if not auto:
-            return False, f"slot {slot.id!r}: no automatically eligible candidate", {}
+            # Keep evaluating the remaining slots: a caller that explicitly allows a
+            # minimum session needs to know every slot that has no eligible candidate.
+            auto_by_slot[slot.id] = []
+            if empty_slot is None:
+                empty_slot = slot.id
+            continue
         if not slot.power:
             auto, _fallback = _apply_dwell_exclusion(
                 auto, dwell_counts, settings.dwell_target
             )
         auto_by_slot[slot.id] = auto
 
+    if empty_slot is not None:
+        return (
+            False,
+            f"slot {empty_slot!r}: no automatically eligible candidate",
+            auto_by_slot,
+        )
     patterns_by_slot = {
         slot_id: {
             key
@@ -657,7 +687,7 @@ def _structure_check(
         return (
             False,
             f"required patterns cannot be assigned to distinct slots{detail}",
-            {},
+            auto_by_slot,
         )
     return True, "", auto_by_slot
 
@@ -697,13 +727,13 @@ def required_pattern_violations(
     return ("required patterns cannot be assigned to distinct slots",)
 
 
-def available_session_types(
+def session_availability(
     conn,
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
-) -> dict[str, bool]:
-    """Pool-aware availability for the four identities. Read-only.
+) -> dict[str, tuple[bool, str]]:
+    """Pool-aware availability and the first blocking reason, per identity. Read-only.
 
     A session is available only when every slot has an automatically eligible candidate and the
     required patterns can be assigned to distinct permitted slots. Suggestions, unrated
@@ -721,7 +751,7 @@ def available_session_types(
         spinal_cap=runtime.spinal_cap,
         spinal_costs=runtime.spinal_costs,
     )
-    suitability = queries.exercise_suitability(conn)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
     injury = injury_signal.compute(
         conn, for_date, ramp_week=context.block_week_index
     )
@@ -732,26 +762,71 @@ def available_session_types(
         for term in region.linked_exercises
     }
     dwell_counts = dwell_feature.counts(conn)
-    out: dict[str, bool] = {}
+    out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
         template = templates.SessionTemplate.load(session_type)
         main_slot = _main_slot(template, taxonomy)
         if main_slot is None:
-            out[session_type] = False
+            out[session_type] = (False, "no main slot is defined")
             continue
         pools = {
             slot.id: _candidate_ids(session_type, slot, policy, catalogue)
             for slot in template.slots
         }
         all_candidates = sorted({item for ids in pools.values() for item in ids})
-        report = constraints_mod.evaluate(conn, all_candidates)
+        report = constraints_mod.evaluate(conn, all_candidates, as_of=for_date)
         vetoed = {exercise_id for exercise_id, _reason in report.vetoes}
-        available, _reason, _auto = _structure_check(
+        available, reason, _auto = _structure_check(
             template, policy, main_slot, pools, vetoed, active_injury,
             suitability, dwell_counts, settings, taxonomy,
         )
-        out[session_type] = available
+        out[session_type] = (available, "" if available else (reason or "unavailable"))
     return out
+
+
+def main_lift_availability(
+    conn,
+    for_date: str,
+    *,
+    policy: resolver_policy.ResolverPolicy | None = None,
+) -> dict[str, bool]:
+    """Whether each identity's main slot has at least one automatically eligible lift."""
+    policy = policy or resolver_policy.ResolverPolicy.load()
+    settings = ResolverSettings.load(conn, for_date)
+    out: dict[str, bool] = {}
+    for session_type in templates.SESSION_TYPES:
+        try:
+            pools = candidate_pools(
+                conn,
+                for_date=for_date,
+                session_type=session_type,
+                policy=policy,
+                settings=settings,
+                allow_empty_slots=True,
+            )
+        except Exception:
+            out[session_type] = False
+            continue
+        main_slot = pools.main_slot
+        out[session_type] = bool(
+            main_slot is not None and pools.pools.get(main_slot.id)
+        )
+    return out
+
+
+def available_session_types(
+    conn,
+    for_date: str,
+    *,
+    policy: resolver_policy.ResolverPolicy | None = None,
+) -> dict[str, bool]:
+    """Boolean view of session_availability for callers that need only the flag."""
+    return {
+        session_type: available
+        for session_type, (available, _reason) in session_availability(
+            conn, for_date, policy=policy
+        ).items()
+    }
 
 
 def _main_slot(
@@ -1048,32 +1123,42 @@ def _candidate_class(
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
-) -> str:
-    """Classify a candidate as automatic, suggestion-only or excluded.
+) -> tuple[str, str]:
+    """Classify one candidate and name the first rule that decided it.
 
     Hard constraints and active injury links always exclude. Unrated behaviour is controlled
     by require_can_do and unrated_mode. will_do=0 and feels_bad=1 are never automatic; the
     corresponding Step 1 flags decide whether they remain suggestion-only or are hidden.
+    The reason code is what lets an omitted slot say *why* its pool was empty instead of
+    assuming an injury.
     """
     if not _pattern_allowed(exercise_id, permitted, taxonomy):
-        return EXCLUDED
-    if exercise_id in vetoed or _injury_excludes(exercise_id, active_injury, taxonomy):
-        return EXCLUDED
+        return EXCLUDED, "pattern_not_permitted"
+    if exercise_id in vetoed:
+        return EXCLUDED, "constraint_veto"
+    if _injury_excludes(exercise_id, active_injury, taxonomy):
+        return EXCLUDED, "active_injury"
     rating = suitability.get(exercise_id)
     if rating is None:
         # unrated_mode is the policy for the requirement-on case; when can_do is not
         # required the candidate is admissible automatically.
         if settings.require_can_do:
-            return SUGGESTION if settings.unrated_mode == "confirm" else EXCLUDED
-        return AUTO
+            if settings.unrated_mode == "confirm":
+                return SUGGESTION, "unrated_pending_confirmation"
+            return EXCLUDED, "unrated_excluded"
+        return AUTO, "eligible"
     flags = suitability_values(rating)
     if not flags["can_do"]:
-        return EXCLUDED
+        return EXCLUDED, "cannot_do"
     if not flags["will_do"]:
-        return SUGGESTION if settings.will_do_blocks else EXCLUDED
+        if settings.will_do_blocks:
+            return SUGGESTION, "will_do_preference"
+        return EXCLUDED, "will_do_preference"
     if flags["feels_bad"]:
-        return SUGGESTION if settings.feels_bad_blocks else EXCLUDED
-    return AUTO
+        if settings.feels_bad_blocks:
+            return SUGGESTION, "feels_bad_preference"
+        return EXCLUDED, "feels_bad_preference"
+    return AUTO, "eligible"
 
 
 def _classify_candidates(
@@ -1084,18 +1169,97 @@ def _classify_candidates(
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], dict[str, int]]:
     auto: list[str] = []
     suggestions: list[str] = []
+    reasons: dict[str, int] = {}
     for exercise_id in pool:
-        state = _candidate_class(
+        state, reason = _candidate_class(
             exercise_id, permitted, vetoed, active_injury, suitability, settings, taxonomy
         )
+        reasons[reason] = reasons.get(reason, 0) + 1
         if state == AUTO:
             auto.append(exercise_id)
         elif state == SUGGESTION:
             suggestions.append(exercise_id)
-    return auto, suggestions
+    return auto, suggestions, reasons
+
+
+#: A candidate exclusion reason maps to the one cause the athlete should read. Hard constraints
+#: (a recorded contraindication) and preference/suitability choices are deliberately not folded
+#: into `injury`: only an active injury link may produce the injury-modified label.
+_OMISSION_CAUSE = {
+    "active_injury": "injury",
+    "constraint_veto": "constraint",
+    "will_do_preference": "preference",
+    "feels_bad_preference": "preference",
+    "unrated_pending_confirmation": "suitability",
+    "unrated_excluded": "suitability",
+    "cannot_do": "suitability",
+    "pattern_not_permitted": "pattern",
+}
+
+_OMISSION_REASON = {
+    "injury": "an active injury link excludes every otherwise eligible candidate",
+    "constraint": "a recorded hard constraint excludes every candidate",
+    "preference": "will-do/feels-bad preferences exclude every candidate",
+    "suitability": "no candidate is rated can-do (or the unrated policy excludes them)",
+    "pattern": "no candidate matches this slot's permitted patterns",
+    "no_candidates": "no exercise is configured for this slot",
+    "mixed": "no eligible candidate under the current constraints and preferences",
+}
+
+
+def _omission_diagnostic(
+    pool: Sequence[str],
+    permitted: set[str],
+    vetoed: set[str],
+    active_injury: set[str],
+    suitability: Mapping[str, Mapping[str, Any]],
+    settings: ResolverSettings,
+    taxonomy: Mapping[str, Mapping[str, Any]],
+    reasons: Mapping[str, int],
+) -> dict[str, Any]:
+    """Explain one empty slot without over-attributing it to an active injury.
+
+    Injury is causal only when at least one candidate that the injury excludes would be
+    admissible with that exclusion removed. A pool can be empty for hard constraints,
+    permitted patterns, ratings or preferences, and those causes keep their own label.
+    """
+    if not pool:
+        return {
+            "cause": "no_candidates",
+            "reason": _OMISSION_REASON["no_candidates"],
+            "excluded": {},
+        }
+    injury_causal = False
+    for exercise_id in pool:
+        if not _injury_excludes(exercise_id, active_injury, taxonomy):
+            continue
+        state, _reason = _candidate_class(
+            exercise_id, permitted, vetoed, set(), suitability, settings, taxonomy
+        )
+        if state == AUTO or (state == SUGGESTION and exercise_id not in suitability):
+            injury_causal = True
+            break
+    if injury_causal:
+        cause = "injury"
+    else:
+        groups = {
+            _OMISSION_CAUSE[code]
+            for code, count in reasons.items()
+            if count and code != "eligible" and code in _OMISSION_CAUSE
+        }
+        cause = groups.pop() if len(groups) == 1 else "mixed"
+    return {
+        "cause": cause,
+        "reason": _OMISSION_REASON[cause],
+        "excluded": {
+            code: count
+            for code, count in sorted(reasons.items())
+            if count and code != "eligible"
+        },
+    }
 
 
 def _clamp(value: float) -> float:
@@ -1112,13 +1276,7 @@ def _readiness_component(
     score, _factor, _rir, ceiling = readiness_score.effective(
         assessment, conn, exercise_id, entity, signal=injury
     )
-    category = readiness_score.category_for(exercise_id, entity)
-    base = (
-        assessment.score
-        if category is None
-        else assessment.category_scores.get(category, assessment.score)
-    )
-    if base is None and not assessment.overrides:
+    if assessment.score is None and assessment.override is None:
         value = READINESS_MISSING
         if ceiling is not None:
             value = min(value, float(ceiling))
@@ -1509,7 +1667,7 @@ def _repair_required(
             permitted = _permitted_patterns(
                 slot, "accessory", policy, main_slot, taxonomy
             )
-            auto, _slot_suggestions = _classify_candidates(
+            auto, _slot_suggestions, _exclusions = _classify_candidates(
                 pools[slot.id], permitted, vetoed, active_linked, suitability, settings,
                 taxonomy,
             )
@@ -1529,7 +1687,7 @@ def _repair_required(
                     and _candidate_class(
                         default_id, permitted, vetoed, active_linked, suitability, settings,
                         taxonomy,
-                    )
+                    )[0]
                     == AUTO
                     and _pattern_key(default_id, taxonomy) in missing
                 ):

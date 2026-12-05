@@ -53,6 +53,7 @@ class Rule:
 
     @property
     def fail_code(self) -> str:
+        """Return the configured failure code, defaulting to ``UNSPECIFIED``."""
         return str(self.on_fail.get("code", "UNSPECIFIED"))
 
     @property
@@ -79,6 +80,7 @@ class RuleDocument:
     path: Path = field(repr=False, default=Path())
 
     def rule(self, rule_id: str) -> Rule:
+        """Return a rule by id or raise KeyError when the document lacks it."""
         for candidate in self.rules:
             if candidate.id == rule_id:
                 return candidate
@@ -86,6 +88,7 @@ class RuleDocument:
 
     @property
     def rule_ids(self) -> tuple[str, ...]:
+        """Return all rule ids in their source-document order."""
         return tuple(rule.id for rule in self.rules)
 
     def collection(self, name: str) -> tuple[str, ...]:

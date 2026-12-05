@@ -229,16 +229,17 @@ written into `readiness_day` or `readiness_entry`. No raw HealthKit time series 
 |---|---|
 | override_id PK | opaque id |
 | effective_on | the day the override applies to |
-| scope | `global` or `category:<name>` |
+| scope | `global` only since migration 0089 |
 | value | 0.00–1.00, same scale as the computed score |
 | reason | required |
 | source | user |
 | created_at | when entered |
 
-The latest row per (date, scope) wins. A category override wins over global, which wins over
-the computed score; the winning value goes through the load-factor table, but never bypasses a
-constraint or injury ceiling. The legacy `squat_readiness`/`bench_readiness`/`deadlift_readiness`
-columns are calibration labels, not manual inputs.
+The latest row for a date wins; it replaces the computed score, and the value goes through the
+load-factor table but never bypasses a constraint or injury ceiling. Migration 0089 narrowed
+`scope` to `global` and deleted the non-global rows (none existed), so there is no per-pattern
+override. The legacy `squat_readiness`/`bench_readiness`/`deadlift_readiness` columns are
+calibration labels, not manual inputs.
 
 The full derivation — sentinels, merge, storage, and what actually moves a load — is
 [`docs/READINESS.md`](READINESS.md). Which fields drive MOD-FAT-001, the threshold and the merge
@@ -279,8 +280,12 @@ The former per-athlete overlay is retained for history only; nothing reads or wr
 | scope | `lift` \| `family` \| `global_prior` |
 | rep_count | target applies at this rep count |
 | rir_low / rir_high | the window bounds, e.g. 2 and 3 (stored as two columns so SQL can compare) |
-| velocity_median, velocity_mad | m/s |
+| velocity_median, velocity_mad | m/s; the median fallback |
 | velocity_low, velocity_high | robust band with relative floor |
+| velocity_slope, velocity_intercept, velocity_rir_coef | fitted line of mean velocity on load and RIR; null on a median-only row |
+| velocity_residual_mad, load_min, load_max | fitted spread and the range a load-conditioned target may use |
+| velocity_rep_coef, reps_min, reps_max | pooled rep-count fallback: the rep term and the observed rep range (migration 0084) |
+| fit_method | `line`, `pooled` or `median` (null on pre-0083 rows) |
 | n_sets, n_sessions, window_start, window_end | provenance |
 | method_version | calibration algorithm version |
 | params_json | k, floor, exclusions — hashed |
@@ -402,7 +407,7 @@ a behaviour the system did not have (`DEC-STATE-02`).
 | effective_from | state changes; a new row amends the previous state and old prescriptions must still explain themselves. The row's end is the next row's `effective_from`, so no `effective_to` is stored |
 | competition_date | nullable |
 | sessions_per_week_target | the *intended* frequency used by attendance/outcomes and the volume-budget projection; it does not schedule the programme |
-| max_session_minutes | planned session-time target; may be raised or lowered by the athlete |
+| max_session_minutes | required positive planning ceiling for every time-dependent build; may be raised or lowered by the athlete. The column stays nullable for legacy rows, but a missing/NULL value at build time fails with a field error (DEC-TIME-01) |
 | block_start_date | week 1 of the **erector ramp**, as the athlete declared it; it does not bound the programme (DEC-PROGRAMME-01). Resetting means a new profile row, never an edit (DEC-RAMP-01/02) |
 | volume_budget_enabled | master switch for the weekly volume budget; 0 default. With it off the main-lift policy is ignored. With it on, the budget trims/tops up accessories and the main-lift policy controls main-lift treatment (DEC-VOLUME-06/08) |
 | main_lift_policy | `preserve` (default) leaves main lifts at template sets; `reduce` trims a filled group's main lift to `main_lift_floor`; `drop` removes it and relabels the session as `volume_fill_<original>`/`technique` (9c) |
@@ -439,13 +444,42 @@ Stored as `athlete_constraint`: `constraint` is a reserved SQL keyword (`DEC-STA
 | severity | `hard_exclude` \| `caution` \| `monitor` |
 | forbidden_patterns | JSON, e.g. `["loaded_spinal_flexion"]` |
 | forbidden_exercises | JSON list of exercise ids |
-| rom_limit | nullable, e.g. depth constraint |
-| since / settled_on | dates; drives the "has it settled in 24-48h" logic |
+| rom_limit | nullable, e.g. depth constraint. **Captured only**: stored so the athlete's words are not lost, not read by any rule |
+| since / settled_on | `YYYY-MM-DD` or `YYYY-MM`; a row applies to a day when `since <= day` and (`settled_on IS NULL OR settled_on > day`). Unstated onset means "always in force" |
 | evidence | free text from the user, kept verbatim |
 | source | `user` \| `clinician` |
+| supersedes_constraint_id | the row this one replaces; NULL for an original (migration 0088) |
+| retired | 1 marks a tombstone: this row supersedes a parent and contributes no rule |
 
 `severity: hard_exclude` is evaluated by the policy engine with **veto** severity and is
-never overridable by an agent.
+never overridable by an agent. `caution` and `monitor` are **stored only**: they are recorded
+for the athlete and no rule, ceiling or deload reads them, so they must not be presented as if
+they changed a prescription.
+
+#### Supersession and retirement (`DEC-STATE-04`)
+
+The table stays append-only; a rule that changed or an injury that resolved is a **new row**.
+
+- A replacement is a new row naming `supersedes_constraint_id`. A retirement is a tombstone:
+  `retired = 1` plus the same pointer, because a resolved injury has no successor to name.
+- A row is *current on a day* when that day falls inside its declared interval and its
+  successor had not yet taken effect. Every pre-0088 row is an unsuperseded leaf, so nothing
+  changed meaning on migration.
+- The chain is linear by construction: a partial unique index on `supersedes_constraint_id`
+  refuses a second successor, and the repository refuses to supersede a retired row.
+- Read-time resolution uses the athlete's dates (`since`, `settled_on`). A row applies from its
+  `since` and stops at the earlier of its `settled_on` and the day its successor takes effect.
+  A replacement takes effect on its own `since`; when it declares none it is read as always in
+  force, which ends its predecessor everywhere. A constraint recorded today that says
+  `since: 2026-11-28` therefore leaves an earlier date alone, and one with no `since` is read as
+  always in force, because an unstated onset is missing information rather than permission.
+- A retirement is an act, not a condition: its tombstone copies the parent's declared dates, so
+  the day the tombstone was recorded is the day the rule ends. That is the one place where the
+  write date is the answer, and it is used only to bound the predecessor, never to state an
+  onset.
+- A historical evaluation therefore sees the rule that governed that day: a hard exclusion
+  replaced in June still vetoes a May prescription, and a retirement today leaves every earlier
+  day alone.
 
 ### 11.3 `exercise_suitability` — living per-exercise rating
 
@@ -503,7 +537,7 @@ and rollback are in [DWELL-AND-ROTATION.md](DWELL-AND-ROTATION.md).
 
 | column | notes |
 |---|---|
-| metric_key PK | e.g. `vo2max`, `grip_strength_kg` |
+| metric_key PK | e.g. `vo2max`, `grip_strength_right_kg` |
 | label | human name |
 | scale_min / scale_max | bounds |
 | higher_is_better | **0/1 — mandatory.** The documented trap (stress 5 = good) is exactly this field |
@@ -515,6 +549,16 @@ and rollback are in [DWELL-AND-ROTATION.md](DWELL-AND-ROTATION.md).
 It is consumed by the periodic **measurement** path (`features/measurements.py`,
 `DEC-MEASURE-01`): a measurement whose key has no row, or whose direction changes, is
 refused rather than reinterpreted.
+
+A metric that is split after rows exist (grip into hands, `DEC-GRIP-02`) keeps those rows
+under their old key, because `measurement` is append-only. `legacy_aliases` in
+`config/measurements.v1.yaml` names the metric that now owns them, and reads map the key
+before filtering, so a request for the new key returns the historical rows. An alias may not
+also be a configured metric, and its target must exist; the stored row keeps its original key.
+
+`compare_with` is a catalogue-only display link: it puts two metrics on one web chart
+(grip right/left) as independent series. It is not stored in `metric_definition`, never merges
+the values, and the config refuses a self-link, a chain or a pair with different units.
 
 **It is not the live readiness-score driver.** The score reads the `readiness_registry`
 (documented above); `metric_definition` supplies only the metric's label, scale and direction.
@@ -570,9 +614,10 @@ view shows both kinds in one append-only ledger; the CLI exposes `e1rm withdraw`
 |---|---|
 | logged_on | |
 | timing | `pre_session` \| `post_session` \| `next_morning` |
-| region | `low_back` \| `biceps` \| `knee` \| … — one reading per region; the configured regions live in `config/injuries.v1.yaml` |
-| level | 0–3 agreed scale (see INFO-REQUESTS §6) |
+| region | one of the 11 configured regions (`low_back`, `biceps`, `knee`, `shoulder`, …); the list lives in `config/injuries.v1.yaml`, not in the schema |
+| level | 0–3 agreed scale (see INFO-REQUESTS §6); unchanged |
 | settled_within_48h | nullable boolean |
+| side | nullable; `left` \| `right` \| `bilateral` \| `central`. Validated at the write boundary against `config/symptoms.v1.yaml` |
 | note | |
 | attributed_session_id | nullable; one completed `session` row; validated in code, not a foreign key |
 | attributed_exercise_id | nullable; at most one lift actually performed in that session |
@@ -580,22 +625,51 @@ view shows both kinds in one append-only ledger; the CLI exposes `e1rm withdraw`
 | attribution_confidence | nullable; `possible` \| `likely` \| `strong` |
 
 v0.1 recorded **one pre-session number for the whole back** (`DEC-SYMPTOM-01`). Since
-2026-10-19 the same 0-3 scale is recorded **per region** (`DEC-SYMPTOM-03`): `low_back`,
-`biceps`, `knee`, and any region added to the injuries config. The column already existed, so
-no migration is needed — but the region is now load-bearing, not decorative. Every back rule
+2026-10-19 the same 0-3 scale is recorded **per region** (`DEC-SYMPTOM-03`): eleven training
+groupings are configured, and the scale itself never changed. The region is load-bearing, not
+decorative. Every back rule
 reads `low_back` only, so a knee reading cannot trigger `MOD-BACK-001` or reset the back
 signal. Multiple entries per day are allowed and the latest wins (migration 0005), so a
 correction is an insert. A reading is a **flare** at level >= 2, or at level 1 that did not
 settle within 48 hours (`DEC-SYMPTOM-02`); a level-1 reading with no recorded settlement
 counts as not settled (`DEC-SYMPTOM-04`). No reading is `unknown`, never "no flare".
 
-Migration 0047 adds the four nullable attribution columns. They are optional and display-only:
-the shared validator enforces the cross-field rules (a session implies onset and confidence;
-the lift must have been performed in that session; the session is within the 7-day
-`attribution_lookback_days`; a `pre_session` reading cannot point at a session on its onset
-date). Historical rows stay `NULL` and are never rewritten. Attribution never feeds the
-injury signal, suitability, selection, load or any prescription. See
-[`INJURY-ATTRIBUTION-PLAN.md`](INJURY-ATTRIBUTION-PLAN.md).
+Migration 0047 adds the four nullable attribution columns. They are optional and display-only
+apart from one consumer: the local reactive deload may narrow its scope to the attributed lift
+(`DEC-PROGRAMME-15`). The shared validator enforces the cross-field rules (a session implies
+onset and confidence; the lift must have been performed in that session; the session is within
+the 7-day `attribution_lookback_days`; a `pre_session` reading cannot point at a session on its
+onset date). Historical rows stay `NULL` and are never rewritten. Attribution never feeds the
+injury signal, suitability, selection or load; the deload scope is the only prescription path
+that reads it. See [`INJURY-ATTRIBUTION-PLAN.md`](INJURY-ATTRIBUTION-PLAN.md).
+
+### 11.6 `symptom_character` — description attached to one reading
+
+Migration `0086` adds `symptom_log.side` and a child table:
+
+| column | notes |
+|---|---|
+| log_id | references `symptom_log(log_id)`; no orphan labels |
+| character_id | one of the ids in `config/symptoms.v1.yaml` (`pain`, `stiffness`, `mechanical`, …) |
+| created_at | when the label was appended |
+
+Primary key `(log_id, character_id)`: one label appears once per reading, and any number of
+labels can attach to it. No-update and no-delete triggers make the child rows append-only like
+their parent, so a correction is a new reading, not an edit.
+
+Nothing reads a character. It does not enter the flare definition, the injury signal, exercise
+selection or a prescription (`DEC-SYMPTOM-05`). Severity remains the 0-3 scale, so no
+historical value needed converting and no scale marker was introduced.
+
+### 11.7 Region policy
+
+Each region carries `policy: {signal, deload}` in `config/injuries.v1.yaml`, and all eleven
+ship with both on. The flags exist so one consumer can be removed for one region without a code
+change (`DEC-SYMPTOM-06`): `signal: false` keeps the logs and the deload but removes the flare
+ceiling, selection penalty and review certificate; `deload: false` keeps the signal but never
+eases a prescription. The flags are read where the signal is built
+(`features/injury_signal.py`), not at the storage layer: every configured region stays
+selectable in the CLI and the web form.
 
 The per-region signal built from this table is documented in
 [`INJURY-SIGNAL.md`](INJURY-SIGNAL.md); how to log an episode, and what to record when it
@@ -831,6 +905,47 @@ intervals. Reads: the trained-week index subtracts every week that contains a br
 DUP cycle and the erector ramp freeze for that week (`DEC-CONTINUITY-04`, `docs/CONTINUITY.md`).
 Nothing else reads this table — no load, RIR or set depends on it.
 
+### Scheduled-deload decisions (migration `0087_scheduled_deload_decisions.sql`)
+
+`scheduled_deload_decision` is the backend's append-only, event-scoped decision log. The stable
+event identity includes the effective schedule anchor and the seven-day window start; decisions
+are therefore independent across scheduled blocks.
+
+| column | notes |
+|---|---|
+| decision_id | append-only decision identity; latest row for an event is authoritative |
+| event_id | stable scheduled event identity |
+| schedule_anchor / window_starts_on / window_ends_on | event boundaries used when the choice was recorded |
+| decision | `accepted`, `deferred` or `dismissed` |
+| decided_at | decision timestamp |
+| operation_id | unique request operation identity for idempotent writes |
+| consumed_by_issuance_id | prescription issuance that consumed the decision; for defer, that issuance proceeds without the deload |
+| reconsider_after_issuance_id | the issuance the deferral already answered; eligibility is "any other issuance", so this column is what decides re-presentation |
+
+No-update/no-delete triggers preserve every decision. Re-presentation is decided by this table, not
+by the clock: a deferral is presentable only to an issuance other than
+`reconsider_after_issuance_id`, so the request that recorded it is not asked again and every later
+request is. Because issuance forces an answer, an unresolved deferral means no later issuance
+occurred, which is why `programme.header` reports it as `none` while it is in force rather than as
+an actionable suggestion.
+
+An unresolved deferral is also retired when the schedule produces a newer block: the window start
+of the newest occurrence is the lower bound for a pending deferral, so an older block's deferral is
+never presented again. Its row is kept and stays readable; only its eligibility ends. This holds
+even when the intervening block was skipped without any prescription request, so a stale suggestion
+cannot resurface two blocks later.
+
+Acceptance applies the scheduled deload from the consuming prescription on, for the rest of that
+scheduled deload week. Dismissal suppresses that event, and a later scheduled block has a new event
+id. Reactive deloads remain automatic, do not wait for scheduled confirmation, and take precedence.
+`build_inputs_json` freezes the scheduled event and decision for the asynchronous iOS worker; the
+worker does not re-read a changed scheduled decision.
+
+Migration `0085_deload_schedule_postponement.sql` and its append-only
+`scheduled_deload_postponement` rows are retained as historical schedule re-anchors. New
+date-based postponement requests are retired; those legacy rows remain part of effective schedule
+anchor calculation for backwards compatibility.
+
 ## 19. `ios_device` / `ios_pairing_code` — iPhone credentials
 
 Migration `0052_ios_device` adds the Phase 1 credential boundary. Both tables are additive and
@@ -899,6 +1014,7 @@ ios_issued_plan:
 | workout_id | references workout_session after start |
 | execution_id | uuid4; the workout the plan will become, minted at issue (migration 0076) so an offline start can name it before it reaches the server |
 | load_catalogue_json | the resolver's own load output for every taxonomy exercise (migration 0077), shipped so an offline substitution applies a server decision; null on older rows |
+| error_details_json | structured recovery facts for a failed build (per-session `reasons` and `suggestions`), written by the worker (migration 0090) and returned inside the plan-state `error`; null when the failure has none |
 
 A partial unique index permits one live, unstarted plan per device, and a unique index on
 `execution_id` permits one plan per execution. `for_date` may now be today or yesterday at start,

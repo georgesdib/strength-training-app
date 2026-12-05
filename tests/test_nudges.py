@@ -137,6 +137,77 @@ def test_deload_nudge_precedes_the_competition_nudge(conn):
     assert nudge["key"] == "nudge:programme:deload"
 
 
+def _deload_and_competition(conn):
+    """A due scheduled deload and an active competition peak on the same day."""
+    _programme_profile(conn, anchor="2024-01-01", competition="2024-01-20")
+    settings_profile.save(
+        conn,
+        set_values={"deload.scheduled.every_weeks": 2},
+        effective_from="2024-01-01",
+    )
+
+
+def test_visible_lists_every_unsuppressed_candidate(conn):
+    _deload_and_competition(conn)
+    rows = nudges.visible(conn, on_date="2024-01-08")
+    assert [row["key"] for row in rows] == [
+        "nudge:programme:deload",
+        "nudge:programme:competition",
+    ]
+
+
+def test_decide_returns_the_remaining_list(conn):
+    _deload_and_competition(conn)
+    rows = nudges.decide(
+        conn, key="nudge:programme:deload", action="snooze", on_date="2024-01-08"
+    )
+    assert [row["key"] for row in rows] == ["nudge:programme:competition"]
+
+
+def test_dismissing_the_deload_does_not_hide_the_competition_window(conn):
+    _deload_and_competition(conn)
+    deload = nudges.current(conn, on_date="2024-01-08")
+    assert deload["key"] == "nudge:programme:deload"
+    nudges.record(
+        conn,
+        key=deload["key"],
+        action="dismiss",
+        on_date="2024-01-08",
+        evidence_id=deload["evidence_id"],
+    )
+
+    competition = nudges.current(conn, on_date="2024-01-08")
+    assert competition is not None
+    assert competition["key"] == "nudge:programme:competition"
+    assert "peak" in competition["statement"]
+
+
+def test_snoozing_the_deload_does_not_hide_the_competition_window(conn):
+    _deload_and_competition(conn)
+    deload = nudges.current(conn, on_date="2024-01-08")
+    nudges.record(conn, key=deload["key"], action="snooze", on_date="2024-01-08")
+
+    competition = nudges.current(conn, on_date="2024-01-08")
+    assert competition is not None
+    assert competition["key"] == "nudge:programme:competition"
+
+
+def test_suppressing_both_programme_candidates_falls_through(conn):
+    _deload_and_competition(conn)
+    deload = nudges.current(conn, on_date="2024-01-08")
+    nudges.record(
+        conn, key=deload["key"], action="dismiss", on_date="2024-01-08",
+        evidence_id=deload["evidence_id"],
+    )
+    competition = nudges.current(conn, on_date="2024-01-08")
+    nudges.record(
+        conn, key=competition["key"], action="dismiss", on_date="2024-01-08",
+        evidence_id=competition["evidence_id"],
+    )
+
+    assert nudges.current(conn, on_date="2024-01-08") is None
+
+
 def test_programme_nudge_dismissal_covers_its_state(conn):
     _programme_profile(conn, anchor="2024-01-01")
     settings_profile.save(

@@ -41,6 +41,8 @@ ABSTAIN_REASONS = (
 
 @dataclass(frozen=True)
 class ExposureConfig:
+    """Configuration for grouping and evaluating recent training exposures."""
+
     acute_days: int = 7
     chronic_days: int = 28
     effort_max_rir: int = 4
@@ -78,6 +80,8 @@ class ExposureConfig:
 
 @dataclass(frozen=True)
 class GroupExposure:
+    """Exposure totals and timing for one exercise or movement group."""
+
     group: str
     acute_hard_sets: int
     chronic_hard_sets: int
@@ -98,6 +102,8 @@ class GroupExposure:
 
 @dataclass(frozen=True)
 class ExposureReport:
+    """Complete exposure summary for a requested athlete and date range."""
+
     on_date: str
     acute_start: str
     acute_end: str

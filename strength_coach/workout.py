@@ -42,6 +42,7 @@ from strength_coach.features import relative_strength as relative_strength_featu
 from strength_coach.features import session_feedback as session_feedback_feature
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
 from strength_coach.prescribe import config as prescribe_config
+from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import session_identity
 from strength_coach.prescribe.models import validate_plan_items
@@ -171,7 +172,39 @@ def start(
         raise ValueError(
             "rate the suggested exercise(s) before starting: " + ", ".join(map(str, pending))
         )
+    # A stored constraint that refuses an item is not advice to weigh up: the session would
+    # train around a rule the athlete recorded (DEC-STATE-04).
+    blocked = [
+        str(issue)
+        for issue in ((plan.get("issues") if isinstance(plan, dict) else None) or [])
+        if str(issue).startswith("CONSTRAINT_VETO:")
+    ]
+    if blocked:
+        refused = sorted({issue.split(":", 2)[1] for issue in blocked})
+        raise ValueError(
+            "a recorded constraint blocks this session: " + ", ".join(refused)
+        )
     plan_data = _plan(plan, allow_empty=session_identity.is_technique(resolved_type))
+    # The frozen issue list is what the engine knew when the plan was built. A constraint
+    # recorded after that build is not in it, so the shared server-side start re-evaluates the
+    # recorded rules for every route, web as well as iOS. A stale plan is refused rather than
+    # silently rebuilt: the issued prescription stays the record of what was planned.
+    # Only constraints and suitability are re-checked here. `executable == false` is *not* a
+    # start blocker: an unresolved load is deliberately permitted by the resolver policy.
+    report = constraints_mod.evaluate(
+        conn,
+        [
+            str(item.get("exercise_id"))
+            for item in plan_data.get("items") or []
+            if isinstance(item, dict) and item.get("exercise_id")
+        ],
+        as_of=for_date,
+    )
+    if report.vetoes:
+        refused = sorted({exercise_id for exercise_id, _reason in report.vetoes})
+        raise ValueError(
+            "a recorded constraint blocks this session: " + ", ".join(refused)
+        )
     readiness_data = validate_readiness(
         readiness, allow_partial=allow_partial_readiness
     )
@@ -663,7 +696,8 @@ def _summary_evidence(
                     str(code) for code in (quality.get("reasons") or {})
                 ),
                 limitations=(
-                    "targets are conditional on rep count and RIR band; not a success score",
+                    "targets are evaluated at the prescribed load, reps and RIR; the median fallback is "
+                    "flat; not a success score",
                 ),
             ).as_dict()
         )

@@ -19,6 +19,8 @@ from strength_coach.utils import exercises
 
 @dataclass(frozen=True)
 class RawObservation:
+    """One source observation used to estimate a strength trend."""
+
     exercise_id: str
     session_id: str
     date: str
@@ -29,6 +31,8 @@ class RawObservation:
 
 @dataclass(frozen=True)
 class TrendPoint:
+    """Smoothed strength estimate at a point in the requested date range."""
+
     date: str
     kg: float
     rolling_median_kg: float
@@ -37,6 +41,8 @@ class TrendPoint:
 
 @dataclass(frozen=True)
 class Break:
+    """A detected break separating adjacent blocks of training observations."""
+
     date: str
     reason: str
 

@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from strength_coach import history
+from strength_coach.analytics import coordinator as analytics_coordinator
 from strength_coach.features import (
     adherence_analytics,
     attendance,
@@ -46,6 +47,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class Section:
+    """One titled weekly-review section with its evidence-backed content."""
+
     value: object
     method: str
     basis: str = "derived"
@@ -55,6 +58,8 @@ class Section:
 
 @dataclass
 class WeeklyReview:
+    """Complete weekly review, including sections, sources, and review period."""
+
     week_start: str
     week_end: str
     status: str
@@ -87,13 +92,16 @@ def _readiness_section(conn, start: str, end: str) -> tuple[Section, dict]:
         conn, start, end, tuple(readiness_utils.READINESS_FIELDS)
     )
     scores = []
-    for point in observed:
-        payload = readiness_score.compute(conn, point["date"]).as_dict()
-        # The canonical composite is the owner's answer. Averaging category scores here would
-        # re-derive the metric and diverge whenever category overrides make them uneven.
-        score = payload.get("score")
+    days = [point["date"] for point in observed]
+    # One baseline read for the whole week instead of one per day: compute_series is documented as
+    # bit-exact with calling compute per day, and the per-day loop re-read the same merged baseline
+    # seven times on every weekly review (measured at 22 readiness queries for one week).
+    for date, assessment in zip(days, readiness_score.compute_series(conn, days), strict=True):
+        # The canonical composite is the owner's answer. Re-deriving the direction from any
+        # other metric would diverge from the score the prescription actually used.
+        score = assessment.as_dict().get("score")
         if score is not None:
-            scores.append({"date": point["date"], "score": float(score)})
+            scores.append({"date": date, "score": float(score)})
     direction = "unknown"
     if len(scores) >= 2:
         # Presentation rule: the sign of the canonical score change across the week. No
@@ -158,6 +166,36 @@ def _progression(conn, week_end: str) -> tuple[list[dict], int]:
     return tracked, max(0, len(candidates) - len(tracked))
 
 
+#: Pattern statuses that are inside the exposed MEV-MRV target range. `high` is above the
+#: optimal band but still below MRV, so it is not a budget breach.
+_VOLUME_IN_BAND = {"within", "optimal", "high"}
+
+
+def _volume_label(statuses: list[str]) -> str:
+    """The one-line budget summary over the judged (landmark-backed) patterns.
+
+    A pattern with no landmark cannot be under or over anything, and a window containing a
+    missed week is not a budget judgement; both stay on their own rows instead of turning an
+    otherwise in-band window into "mixed". "mixed" therefore means a real disagreement:
+    nothing is over, but some judged patterns are below range and some are inside it.
+    """
+    judged = [
+        status for status in statuses
+        if status not in {"untargeted", "insufficient_training"}
+    ]
+    if not statuses:
+        return "no_data"
+    if not judged:
+        return "untargeted"
+    if "over" in judged:
+        return "above_budget"
+    if all(status in _VOLUME_IN_BAND for status in judged):
+        return "within_budget"
+    if all(status == "under" for status in judged):
+        return "below_budget"
+    return "mixed"
+
+
 def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
     # The engine judges a rolling window, not a single week. Give it the full configured
     # window plus the declared-break weeks, or it would average one observed week and call
@@ -186,15 +224,7 @@ def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
         }
         for row in (report.get("patterns") or [])[:MAX_PATTERNS]
     ]
-    statuses = {str(row.get("status")) for row in patterns}
-    if not patterns:
-        label = "no_data"
-    elif "over" in statuses:
-        label = "above_budget"
-    elif statuses and statuses <= {"within", "optimal"}:
-        label = "within_budget"
-    else:
-        label = "mixed"
+    label = _volume_label([str(row.get("status")) for row in patterns])
     return Section(
         value={
             "status": label,
@@ -209,7 +239,8 @@ def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
 
 
 def _programme_section(conn, end: str) -> tuple[Section, dict]:
-    decision = deload.decision(conn, end)
+    deload_diagnostics: dict[str, object] = {}
+    decision = deload.decision(conn, end, diagnostics=deload_diagnostics)
     header = programme.header(conn, end)
     regime = regime_change.detect(conn, on_date=end)
     findings = list(regime.get("findings") or [])
@@ -220,7 +251,7 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
     detail = [
         {
             "main_lift": row.get("main_lift"),
-            "category": row.get("category"),
+            "pattern": row.get("pattern"),
             "kind": row.get("kind"),
             "drop_pct": row.get("drop_pct"),
             "baseline_sets": row.get("baseline_sets"),
@@ -235,10 +266,16 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
         }
         for row in findings[:MAX_FINDINGS]
     ]
+    evaluation_status = str(deload_diagnostics.get("status") or "")
+    deload_label = (
+        "evaluation_failed"
+        if evaluation_status == "failed"
+        else ("active" if decision is not None else "none_scheduled")
+    )
     value = {
         # Policy state on the report's Sunday, not evidence that a deload was performed.
-        "deload": "active" if decision is not None else "none_scheduled",
-        "deload_policy": "active" if decision is not None else "none_scheduled",
+        "deload": deload_label,
+        "deload_policy": deload_label,
         "deload_reason": getattr(decision, "reason", None),
         "deload_trigger": getattr(decision, "trigger", None),
         "deload_status": header["deload"]["status"],
@@ -251,11 +288,27 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
         "regime_findings_detail": detail,
         "breaks": active,
     }
+    if evaluation_status == "failed":
+        value["deload_evaluation"] = deload_diagnostics
     return Section(value=value, method="strength_coach.features.programme.header",
                    n=len(findings)), {"findings": len(findings)}
 
 
 def build(
+    conn, *, week_end: dt.date, include_observations: bool = True,
+    today: dt.date | None = None,
+) -> WeeklyReview:
+    """Build the weekly review inside one read-only readiness memo scope."""
+    with analytics_coordinator.ready_cache():
+        return _build_uncached(
+            conn,
+            week_end=week_end,
+            include_observations=include_observations,
+            today=today,
+        )
+
+
+def _build_uncached(
     conn, *, week_end: dt.date, include_observations: bool = True,
     today: dt.date | None = None,
 ) -> WeeklyReview:
@@ -374,7 +427,6 @@ def build(
         "days_with_readiness": len(readiness_meta["scores"]),
         "tracked_lifts": len(tracked),
         "tracked_lifts_omitted": omitted,
-        "planned_sessions": "not_tracked",
         "week_complete": int(complete),
         "week_partial": int(not complete),
     }

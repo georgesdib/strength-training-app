@@ -137,7 +137,6 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
         .replace("    per_pattern:\n      squat: 8", "    per_pattern:\n      squat: 7")
         .replace("  tolerance: 0.10", "  tolerance: 0.20")
         .replace("  warmup_estimate_minutes: 5", "  warmup_estimate_minutes: 4")
-        .replace("  session_time_cap_minutes: 90", "  session_time_cap_minutes: 70")
     )
     path = tmp_path / "all.yaml"
     path.write_text(changed, encoding="utf-8")
@@ -153,7 +152,6 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
     assert config.session_cap_pattern["squat"] == 7
     assert config.tolerance == 0.20
     assert config.warmup_estimate_minutes == 4
-    assert config.session_time_cap_minutes == 70
 
 
 def test_iso_week_is_monday_to_sunday():

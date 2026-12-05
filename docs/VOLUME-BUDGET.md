@@ -51,9 +51,10 @@ Changing weekly targets, session caps, the MRV cap or landmarks also requires ty
 | trim above target / top up below target | enable each direction of the budget |
 | seconds per set, warm-up allowance | planning-time estimate inputs |
 
-The **session time target** is not edited in this panel. It comes from the Athlete
-`max_session_minutes`; when unset, the 90-minute fallback applies. The panel shows the effective
-Athlete value rather than exposing a second competing cap.
+The **session time target** is not edited in this panel. It is the required Athlete
+`max_session_minutes`; there is no fallback. The panel shows the effective Athlete value rather
+than exposing a second competing cap, and the engine's MOD-TIME-001 fit enforces it on the final
+prescription.
 
 The weekly and effective totals shown above the table are **derived** from the rows; they are
 not separate editable values. The server rejects a total that no longer equals the sum of its

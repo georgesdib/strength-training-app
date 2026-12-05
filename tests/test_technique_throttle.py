@@ -23,6 +23,8 @@ ROWS = [
      "RIR": "2", "Reps_Done": "5"},
     {"Date": TODAY, "Exercise": "Competition Bench Press", "Weight_Used": "80",
      "RIR": "2", "Reps_Done": "5"},
+    {"Date": TODAY, "Exercise": "Bench Press (narrow grip)", "Weight_Used": "80",
+     "RIR": "2", "Reps_Done": "5"},
 ]
 
 

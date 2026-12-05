@@ -76,6 +76,8 @@ class IntelligenceConfigError(ValueError):
 
 @dataclass(frozen=True)
 class IntelligenceConfig:
+    """Validated runtime settings for the read-only training-intelligence service."""
+
     enabled: bool = DEFAULT_ENABLED
     max_window_days: int = DEFAULT_MAX_WINDOW_DAYS
     max_sessions_per_page: int = DEFAULT_MAX_SESSIONS_PER_PAGE
@@ -91,6 +93,7 @@ class IntelligenceConfig:
     allow_sensitive_readiness: bool = DEFAULT_ALLOW_SENSITIVE_READINESS
 
     def as_mapping(self) -> dict[str, object]:
+        """Return a stable mapping of all validated settings for provenance hashing."""
         return {
             "version": VERSION,
             "enabled": self.enabled,
@@ -245,6 +248,7 @@ def parse_config(data: object) -> IntelligenceConfig:
 
 
 def load_config(path: str | Path | None = None) -> IntelligenceConfig:
+    """Load, validate, and return the read-only intelligence service configuration."""
     target = config_path(path)
     try:
         data = yaml.safe_load(target.read_text(encoding="utf-8")) or {}

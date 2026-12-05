@@ -39,8 +39,8 @@ AREA_TESTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
         ("config/templates/", "config/rules/"),
         ("tests/test_generator.py", "tests/test_prescribe.py", "tests/test_resolver_policy.py",
-         "tests/test_rules_policy.py", "tests/test_programme_summary.py",
-         "tests/test_workout_generation_doc.py"),
+         "tests/test_rules_loader.py", "tests/test_rules_policy.py",
+         "tests/test_programme_summary.py", "tests/test_workout_generation_doc.py"),
     ),
     (("docs/",), ("tests/test_docs_consistency.py", "tests/test_ui_docs.py",
                   "tests/test_docs_manifest.py")),
@@ -85,7 +85,12 @@ def _changed_paths() -> list[str]:
 
 
 def _exists(relative: str) -> bool:
-    return (ROOT / relative).is_file()
+    path = ROOT / relative
+    if not path.is_file():
+        return False
+    # macOS is case-insensitive, so `tests/test_OUTCOMES.py` resolves to `test_outcomes.py`;
+    # pytest then collects nothing for the wrong spelling. Match the directory entry exactly.
+    return path.name in {child.name for child in path.parent.iterdir()}
 
 
 def tests_for(paths: list[str]) -> list[str]:

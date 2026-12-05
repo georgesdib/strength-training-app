@@ -586,15 +586,6 @@ def _prescription_group() -> dict[str, Any]:
         raw=thresholds_raw,
     )
     add(
-        "prescription.session_time_cap_s",
-        "Session-time target",
-        thresholds.session_time_cap_s,
-        "prescription.session_time_cap_s",
-        "seconds",
-        source=threshold_path,
-        raw=thresholds_raw,
-    )
-    add(
         "prescription.testing.min_interval_days",
         "Minimum test interval",
         thresholds.test_min_interval_days,

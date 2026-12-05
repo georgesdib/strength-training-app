@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pandas as pd
 import pytest
 
@@ -14,6 +16,7 @@ from tools.performance_carryover import (
     analyse_h3,
     decide,
     fingerprint,
+    load_stored_targets,
     main,
     make_pairs,
     mark_constant_load,
@@ -32,6 +35,65 @@ def test_modified_treats_sql_null_and_nan_as_unknown():
     assert _modified('{"fallback_level": "full"}', None) is False
     assert _modified('{"fallback_level": "fatigue_reduced"}', None) is True
     assert _modified('{"fallback_level": "full"}', '{"items": []}') is True
+
+
+# --- stored targets ----------------------------------------------------------
+
+def _carryover_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE workout_session (
+            workout_id TEXT, prescription_id TEXT, for_date TEXT, status TEXT,
+            plan_json TEXT, plan_modified_json TEXT
+        );
+        CREATE TABLE workout_set (
+            set_id INTEGER PRIMARY KEY, workout_id TEXT, exercise_id TEXT,
+            load_kg REAL, reps INTEGER, rir INTEGER, velocity REAL,
+            set_index INTEGER, prescription_item_index INTEGER
+        );
+        CREATE TABLE prescription_item (
+            prescription_id TEXT, order_index INTEGER, exercise_id TEXT,
+            velocity_target REAL, load_basis TEXT
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO workout_session VALUES "
+        "('w-1', 'p-1', '2026-01-05', 'completed', '{}', NULL)"
+    )
+    conn.execute(
+        "INSERT INTO prescription_item VALUES ('p-1', 0, 'bench_press', 0.42, 'external')"
+    )
+    # Plan slot 0 is the bench press: this set may be compared with the stored target.
+    conn.execute(
+        "INSERT INTO workout_set VALUES (1, 'w-1', 'bench_press', 100, 3, 2, 0.40, 1, 0)"
+    )
+    # A substitution keeps the slot index but runs another exercise; the bench target must
+    # not be attached to it.
+    conn.execute(
+        "INSERT INTO workout_set VALUES "
+        "(2, 'w-1', 'dumbbell_press', 30, 8, 2, 0.60, 2, 0)"
+    )
+    # An addition has no plan slot at all.
+    conn.execute(
+        "INSERT INTO workout_set VALUES (3, 'w-1', 'bench_press', 60, 10, 3, 0.70, 3, NULL)"
+    )
+    return conn
+
+
+def test_stored_targets_require_the_performed_exercise_to_match_the_slot():
+    """A substituted exercise must not inherit the original exercise's target."""
+    conn = _carryover_db()
+    try:
+        frame = load_stored_targets(conn)
+    finally:
+        conn.close()
+
+    assert list(frame["set_id"]) == [1]
+    assert set(frame["exercise_id"]) == {"bench_press"}
+    assert frame["velocity_target"].iloc[0] == pytest.approx(0.42)
 
 
 # --- expected velocity -------------------------------------------------------
@@ -236,3 +298,19 @@ def test_tool_refuses_to_write_outside_private(tmp_path, capsys):
               "--json", str(tmp_path / "out.json")])
     capsys.readouterr()
     assert not (tmp_path / "out.md").exists()
+
+
+
+def test_writable_check_is_containment_not_a_path_name(tmp_path, monkeypatch):
+    """`/private/var/...` satisfied a substring test, so the guard never fired on macOS."""
+    from strength_coach.utils import paths
+    from tools.performance_carryover import assert_writable
+
+    monkeypatch.setattr(paths, "repo_root", lambda: tmp_path / "repo")
+    assert_writable(str(tmp_path / "repo" / "private" / "docs" / "out.md"), force=False)
+
+    with pytest.raises(SystemExit, match="private"):
+        assert_writable(str(tmp_path / "private" / "var" / "out.md"), force=False)
+
+    # --force is the documented escape hatch and still works.
+    assert_writable(str(tmp_path / "var" / "out.md"), force=True)

@@ -136,6 +136,8 @@ class IOSConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class IOSConfig:
+    """Validated settings for the server-owned iOS API and workflow."""
+
     mutations_enabled: bool
     issued_plan_ttl_seconds: int
     receipt_retention_days: int

@@ -22,6 +22,8 @@ EVAL_WEEKS = 8
 
 @dataclass(frozen=True)
 class LiftResidual:
+    """Observed-versus-predicted performance residuals for one lift."""
+
     exercise_id: str
     reps: int
     load_basis: str
@@ -50,6 +52,8 @@ class LiftResidual:
 
 @dataclass(frozen=True)
 class ResidualReport:
+    """Summary of performance residuals and their aggregate diagnostics."""
+
     on_date: str
     window_days: int
     lifts: tuple[LiftResidual, ...]

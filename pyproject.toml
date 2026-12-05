@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "strength-coach"
-version = "2.0.0"
+version = "2.1.0"
 description = "Evidence-based, rules-driven strength coaching: deterministic Python core with a small, auditable LLM layer"
 requires-python = ">=3.11"
 dependencies = [
@@ -30,6 +30,11 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.6",
 ]
+docs = [
+    "Sphinx>=8,<9",
+    "mcp>=2,<3",
+    "pytest>=8.0",
+]
 
 [project.scripts]
 strength-coach = "strength_coach.cli:main"
@@ -46,6 +51,7 @@ markers = [
     "golden: snapshot/regression evidence against docs/EVIDENCE.md numbers",
     "regression: non-obvious invariant that caught a real bug (cheap; runs in the default lane since 2026-11-22)",
     "slow: expensive core forecast/web/portability test (optional; release/on request only)",
+    "real_session_target: use the real required max_session_minutes guard instead of the test default",
 ]
 filterwarnings = [
     "error::FutureWarning",

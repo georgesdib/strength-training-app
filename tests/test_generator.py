@@ -729,7 +729,7 @@ def test_pattern_level_injury_exclusions_match_candidates() -> None:
     assert not generator._injury_excludes(
         "box_jump", {"pattern:squat"}, taxonomy
     )
-    auto, suggestions = generator._classify_candidates(
+    auto, suggestions, _reasons = generator._classify_candidates(
         ["box_jump"],
         {"power_jump"},
         set(),
@@ -966,7 +966,7 @@ def test_hard_constraint_makes_candidate_pools_and_scheduler_agree() -> None:
 
 def test_active_injury_excludes_only_the_linked_pattern() -> None:
     taxonomy = exercises.taxonomy().entities
-    auto, suggestions = generator._classify_candidates(
+    auto, suggestions, _reasons = generator._classify_candidates(
         ["ssb_squat", "bench_press"],
         {"squat", "horizontal_push"},
         set(),

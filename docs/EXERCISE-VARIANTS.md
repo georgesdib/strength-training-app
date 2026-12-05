@@ -41,7 +41,7 @@ never be re-added: it makes the next edit look intentional when it is only a dum
 | property | why it matters |
 |---|---|
 | `log_names` | exact names resolved at import; add every spelling |
-| `pattern` | readiness category, selection family, injury links |
+| `pattern` | selection family, injury links, regime-change grouping |
 | `day_roles` | derived read-only from the session templates: the canonical session types (`squat`, `hinge`, `bench_squat`, `bench_hinge`) where the lift is programmed; not stored in taxonomy or overrides, and not used by scheduling (`DEC-SESSION-01`) |
 | `primary_compound` | applies `PRG-RIR-001` |
 | `bodyweight_type` | `load 0` is a real bodyweight load |
@@ -111,8 +111,9 @@ A stale exception fails the check, so the file cannot rot.
   carries no `rir`; the stop rule is persisted on the item and shown instead of an RIR target
   (`DEC-POWER-02`).
 
-The engine still chooses the most recently trained variant. The shadow selection panel ranks
-all configured variants but does not change the prescription.
+The engine still chooses the most recently trained variant unless an explicit Apply selection
+request is made. `select` and `GET /api/selection` rank all configured variants; only the
+explicit apply path changes the prescription.
 
 ## 3. History caveat
 
@@ -166,9 +167,9 @@ A pre-migration database backup was made at `data/coach.db.pre-variant-20261020`
 [`config/variants.v1.yaml`](../config/variants.v1.yaml) lists the squat/bench/pull variants as
 selection candidates. Its top-level keys are the four session types — `squat`, `hinge`,
 `bench_squat`, `bench_hinge`; the older `A`/`B`/`C` keys were removed on 2026-11-01. The
-template still decides the default prescription; ticking **Apply selection** in Prescribe (or
-`run --apply-selection`) applies at most one substitution per slot and re-solves the load from
-the selected lift (`MOD-SELECT-001`).
+template still decides the default prescription; ticking **Apply selection** in the Workflow
+preview (or `run --apply-selection`) applies at most one substitution per slot and re-solves the
+load from the selected lift (`MOD-SELECT-001`).
 
 ## 4a. Ratios are not weakness
 

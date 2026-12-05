@@ -23,6 +23,8 @@ Section numbers are preserved so older references still resolve.
   (`DEC-LLM-09`); PCC (INT-4c) withdrawn 2026-11-24; web search/RAG and the vector store
   (INT-12) withdrawn 2026-11-24. Any revival needs a new decision. See §4.24 and the retired
   iterations below.
+- **MCP session-details latency follow-up (T-3a)** — closed 2026-11-29 as not needed;
+  `get_session_details` remains `very_slow` inside the accepted 7 s budget. See §4.34a.
 - **Parent-variant repeated-pair e1RM profile** — closed 2026-11-25. The descriptive display
   remains; the repeated-pair profile with an uncertainty band is not pursued. See §4.20.2.
 - **Main-lift upward-revision ratchet** — closed 2026-11-24. It was rejected as a controller in
@@ -33,6 +35,9 @@ Section numbers are preserved so older references still resolve.
   measurement. See §6.1.
 - **Learned readiness weights** — evaluated and closed; the fixed weights remain. See
   `ROADMAP-DONE.md` §4.9.
+- **Per-lift readiness validation** — closed 2026-11-25 as a design choice (`LIM-62`,
+  `DEC-LIFT-READY-01`): the downward-only score is accepted as a second opinion behind the global
+  score, not a validation target. See §4.9.6.
 - **Continuity calibrated factor** — rejected; the fixed fallback remains. See
   `ROADMAP-DONE.md` §4.12.
 - **Strength fitness-fatigue model adoption** — retrospective validation rejected; the model
@@ -71,6 +76,19 @@ Video capture and vision-model commentary are not planned. The post-lift form as
 CSV is imported in-workout. No additional adapter registry is needed. Unknown exercise names are
 still reported/quarantined, and extra raw columns remain in `raw_row`; neither justifies a second
 mapping layer.
+
+### 4.9.6 Per-lift readiness validation  (closed 2026-11-25 — accepted as a design choice; moved 2026-11-26)
+
+**Status: closed, not planned.** The per-lift score is implemented and downward-only
+(`DEC-LIFT-READY-01`). On 2026-11-25 it was accepted as a transparent second opinion behind the
+global score and the category overrides, not a validated instrument, and `LIM-62` closed as a
+design choice. Validation is therefore **not planned**: a lift-specific pre-session rating, a
+fixed-load velocity check, more measured e1RM tests and a prospective outcome test would all be
+needed, and [`docs/LIFT-READINESS.md`](docs/LIFT-READINESS.md) §6 records them as an explicit option
+rather than a schedule. Reopening needs a new owner decision, not a revived roadmap item.
+
+The policy is unchanged: the score can only lower a lift's load, never raise it, and never replaces
+the global readiness score or a category override.
 
 ### 4.14 Labelled calibration set  (retired 2026-11-13; `DEC-EVAL-09`)
 
@@ -459,6 +477,26 @@ changes require explicit approval.
 **Exit gates:** Iteration 1 as above; Iteration 2 phase 6 owner disposition; phase 7 measured
 benefit and no regression. No phase claims that prose quality or acceptance rate proves better
 coaching.
+
+### 4.34a General multi-tool orchestration  (retired 2026-12-05 — not needed)
+
+**Status: retired 2026-12-05 at the owner's request; not planned.** The deferred idea was a
+model-driven loop that could choose any capability and chain an unbounded number of calls. INT-6b
+delivered the adopted scope instead: a fixed five-capability menu, structured JSON fetch output, at
+most two sequential fetches, no cross-turn memory and no writes. The owner judged the bounded chain
+sufficient; wider orchestration would add token cost, latency and validation surface without a
+demonstrated question that needs it. Reopening it needs a new owner decision and a new gated plan,
+not a revived backlog item.
+
+### 4.34a MCP session-details latency follow-up (T-3a)  (closed 2026-11-29 — not needed)
+
+**Status: closed 2026-11-29 by owner decision; no work was done.** T-3a was the optional
+follow-up to the 2026-11-14 T-3 first pass: profile the remaining `workout.summary` load-base
+path and try to bring `get_session_details` below the slow band. After the first pass it measured
+5,684 ms HTTP p95 and remained the only `very_slow` tool, inside the accepted T-1 budget
+(slow/very_slow ≤ 7 s p95, 20 s tool timeout). The remaining cost is accepted as-is: no latency,
+metric, evidence or API change was made or is planned. Reopening it needs a new owner decision,
+not a revived plan.
 
 ### Closed items from §4.19 (moved 2026-11-25)
 

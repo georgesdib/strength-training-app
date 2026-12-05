@@ -28,6 +28,8 @@ from strength_coach.utils import paths, yaml_files
 
 @dataclass(frozen=True)
 class CalibrationConfig:
+    """Observation-window and fit settings for continuity calibration."""
+
     enabled: bool = True
     apply: bool = True
     min_returns_per_band: int = 5
@@ -91,6 +93,8 @@ def save_allow_relax_fixed(value: bool, path: str | Path | None = None) -> Calib
 
 @dataclass(frozen=True)
 class BandEstimate:
+    """Estimated calibration values and uncertainty for one continuity band."""
+
     band: str
     n: int
     median: float | None
@@ -119,6 +123,8 @@ class BandEstimate:
 
 @dataclass(frozen=True)
 class Calibration:
+    """Continuity calibration results and evidence for the configured bands."""
+
     bands: Mapping[str, BandEstimate]
     n_total: int
     applied: bool

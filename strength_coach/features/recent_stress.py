@@ -21,6 +21,8 @@ STATUSES = ("high", "normal", "low")
 
 @dataclass(frozen=True)
 class StressConfig:
+    """Window and weighting settings for recent training-stress summaries."""
+
     half_life_hours: float
     window_days: int
     high_decayed_sets: float
@@ -46,6 +48,8 @@ class StressConfig:
 
 @dataclass(frozen=True)
 class StressEntry:
+    """One dated stress observation contributing to a recent-stress summary."""
+
     exercise_id: str
     status: str                 # high | normal | low
     decayed_sets: float

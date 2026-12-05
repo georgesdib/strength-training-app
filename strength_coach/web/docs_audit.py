@@ -17,6 +17,8 @@ from strength_coach.web import markdown
 
 @dataclass(frozen=True)
 class Finding:
+    """One documentation-audit result identifying a surface and its linked guidance."""
+
     kind: str
     where: str
     detail: str

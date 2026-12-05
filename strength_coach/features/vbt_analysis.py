@@ -5,8 +5,13 @@ applies explicit comparability rules, computes per-set residuals and aggregates 
 exercise. It never writes, never changes a prescription and never combines exercises into a
 single score.
 
-The target is conditional on rep count and RIR band, not on load. Actual load and load basis are
-reported as context; only a known/compatible load basis enters the comparability decision.
+A frozen target is either a per-rep line or pooled model evaluated at the prescribed load,
+reps and RIR, or a flat median band. A prescription with a rep range freezes one target per
+allowed rep count, so the comparison picks the target measured at the reps actually used
+(DEC-VBT-11); the frozen vector is plan provenance and is not repeated in the per-set result.
+The comparison evaluates the line/pooled model at the load actually used; an actual load or rep
+count outside the fitted range is an extrapolation and not comparable, and a known/compatible
+load basis still gates comparability.
 """
 
 from __future__ import annotations
@@ -29,8 +34,9 @@ _REASON_TEXT = {
     "missing_velocity": "No actual mean velocity was recorded.",
     "invalid_velocity": "The actual mean velocity is not positive and finite.",
     "warm_up": "Warm-up sets are not target comparisons.",
-    "rep_mismatch": "The actual rep count differs from the target's calibration rep count.",
-    "group_rep_mismatch": "The selected set group's rep count differs from the target's rep count.",
+    "rep_mismatch": "No calibrated target exists at the rep count this set used.",
+    "rep_outside_prescription": "The set's rep count is outside the range the prescription allowed.",
+    "group_rep_mismatch": "The selected set group's rep range is not covered by the target.",
     "ambiguous_group": "The set group could not be resolved from the plan's order.",
     "actual_rir_missing": "Actual RIR is missing, so effort comparability cannot be established.",
     "actual_rir_outside_band": "Actual RIR is outside the target's calibration band.",
@@ -38,14 +44,35 @@ _REASON_TEXT = {
     "load_basis_mismatch": "The actual and prescribed load bases are not comparable.",
     "time_based": "Time-based movements are not scored against a velocity target.",
     "data_quality_flag": "The set is flagged for a data-quality problem.",
+    "load_outside_fitted_range": "The actual load is outside the calibrated load range; the line would be an extrapolation.",
+    "load_extrapolated": "The actual load is slightly outside the fitted range; the band is widened for the extrapolation.",
+    "median_fallback": "The actual load is outside the fitted range; the rep-count median band is used instead.",
+    "rep_outside_fitted_range": "The actual rep count is outside the rep range the pooled model was fitted on; the target is an extrapolation.",
 }
 
 _HARD_REASONS = {
     "legacy_target", "unattributed_set", "exercise_mismatch", "missing_velocity",
-    "invalid_velocity", "warm_up", "rep_mismatch", "group_rep_mismatch",
+    "invalid_velocity", "warm_up", "rep_mismatch", "rep_outside_prescription",
+    "group_rep_mismatch",
     "ambiguous_group", "actual_rir_missing", "actual_rir_outside_band",
     "load_basis_unknown", "load_basis_mismatch", "time_based", "data_quality_flag",
+    "load_outside_fitted_range", "rep_outside_fitted_range",
 }
+
+# The calibration fit accepts RIR 0-4 (DEC-RIR-06). The target is issued for the per-lift
+# 2-3 band, but a line or pooled target carries an RIR coefficient, so a set at RIR 4 is an
+# interpolation inside the fitted range rather than an extrapolation (DEC-VBT-12). RIR 5+
+# and RIR below the target band stay non-comparable.
+INTERPOLATED_RIR_HIGH = 4
+
+# A fitted load line is evidence only inside the loads it measured. A set slightly outside
+# that range is still useful if the band widens with distance; beyond the zone the flat
+# median band at the same rep count is the load-agnostic fallback. These are policy numbers,
+# recorded in DEC-VBT-13: 10 % of the boundary load may be extrapolated, 25 % may fall back
+# to the median, and the widened half-band is capped so a weak fit cannot accept anything.
+LOAD_EXTRAPOLATION_FRACTION = 0.10
+LOAD_MEDIAN_FALLBACK_FRACTION = 0.25
+MAX_EXTRAPOLATED_BAND_MPS = 0.15
 
 
 def _number(value: Any) -> float | None:
@@ -101,28 +128,93 @@ def _load_basis_compatible(actual: str, prescribed: str) -> bool:
     return actual in {"external", "added"} and prescribed in {"external", "added"}
 
 
+_POLICY_KEYS = (
+    "load_extrapolation_fraction",
+    "load_median_fallback_fraction",
+    "max_extrapolated_band_mps",
+    "interpolated_rir_high",
+)
+
+
+def _policy(raw: Any) -> dict[str, float]:
+    """The analysis policy frozen with a target; empty for legacy plans."""
+    if not isinstance(raw, Mapping):
+        return {}
+    policy: dict[str, float] = {}
+    for key in _POLICY_KEYS:
+        value = _number(raw.get(key))
+        if value is not None:
+            policy[key] = value
+    return policy
+
+
+def _policy_number(
+    target: Mapping[str, Any], key: str, default: float
+) -> float:
+    policy = target.get("policy")
+    if isinstance(policy, Mapping):
+        value = _number(policy.get(key))
+        if value is not None:
+            return value
+    return default
+
+
+def _structured_target(raw: Mapping[str, Any]) -> dict[str, Any] | None:
+    """One frozen target, normalised. None when it carries no usable velocity."""
+    target = _number(raw.get("target_mps"))
+    if target is None or target <= 0:
+        return None
+    return {
+        "target_mps": target,
+        "low_mps": _number(raw.get("low_mps")),
+        "high_mps": _number(raw.get("high_mps")),
+        "rep_count": _integer(raw.get("rep_count")),
+        "rir_low": _integer(raw.get("rir_low")),
+        "rir_high": _integer(raw.get("rir_high")),
+        "scope": raw.get("scope"),
+        "family": raw.get("family"),
+        "n_sets": _integer(raw.get("n_sets")),
+        "n_sessions": _integer(raw.get("n_sessions")),
+        "method_version": raw.get("method_version"),
+        "calibration_id": raw.get("calibration_id"),
+        "source": raw.get("source"),
+        "fit_method": raw.get("fit_method") or "median",
+        "velocity_slope": _number(raw.get("velocity_slope")),
+        "velocity_intercept": _number(raw.get("velocity_intercept")),
+        "velocity_rir_coef": _number(raw.get("velocity_rir_coef")),
+        "velocity_residual_mad": _number(raw.get("velocity_residual_mad")),
+        "velocity_rep_coef": _number(raw.get("velocity_rep_coef")),
+        "reps_min": _integer(raw.get("reps_min")),
+        "reps_max": _integer(raw.get("reps_max")),
+        "load_min": _number(raw.get("load_min")),
+        "load_max": _number(raw.get("load_max")),
+        "median_mps": _number(raw.get("median_mps")),
+        "median_low_mps": _number(raw.get("median_low_mps")),
+        "median_high_mps": _number(raw.get("median_high_mps")),
+        "policy": _policy(raw.get("policy")),
+        "metadata": "complete",
+    }
+
+
 def _target_for_item(item: Mapping[str, Any]) -> dict[str, Any] | None:
     vbt = item.get("vbt")
     if isinstance(vbt, Mapping):
-        target = _number(vbt.get("target_mps"))
-        if target is None or target <= 0:
+        target = _structured_target(vbt)
+        if target is None:
             return None
-        return {
-            "target_mps": target,
-            "low_mps": _number(vbt.get("low_mps")),
-            "high_mps": _number(vbt.get("high_mps")),
-            "rep_count": _integer(vbt.get("rep_count")),
-            "rir_low": _integer(vbt.get("rir_low")),
-            "rir_high": _integer(vbt.get("rir_high")),
-            "scope": vbt.get("scope"),
-            "family": vbt.get("family"),
-            "n_sets": _integer(vbt.get("n_sets")),
-            "n_sessions": _integer(vbt.get("n_sessions")),
-            "method_version": vbt.get("method_version"),
-            "calibration_id": vbt.get("calibration_id"),
-            "source": vbt.get("source"),
-            "metadata": "complete",
-        }
+        # The frozen plan also carries the target for the other rep counts the prescription
+        # allowed, each resolved from its own calibration (DEC-VBT-11). A broken entry is
+        # dropped rather than repaired: a comparison needs a number that was actually issued.
+        entries = vbt.get("per_rep")
+        per_rep: list[dict[str, Any]] = []
+        if isinstance(entries, Sequence) and not isinstance(entries, (str, bytes)):
+            for raw in entries:
+                if isinstance(raw, Mapping):
+                    entry = _structured_target(raw)
+                    if entry is not None:
+                        per_rep.append(entry)
+        target["per_rep"] = tuple(per_rep)
+        return target
     legacy = _number(item.get("velocity_target"))
     if legacy is not None and legacy > 0:
         return {
@@ -139,6 +231,20 @@ def _target_for_item(item: Mapping[str, Any]) -> dict[str, Any] | None:
             "method_version": None,
             "calibration_id": None,
             "source": "legacy",
+            "fit_method": "median",
+            "velocity_slope": None,
+            "velocity_intercept": None,
+            "velocity_rir_coef": None,
+            "velocity_residual_mad": None,
+            "velocity_rep_coef": None,
+            "reps_min": None,
+            "reps_max": None,
+            "load_min": None,
+            "load_max": None,
+            "median_mps": None,
+            "median_low_mps": None,
+            "median_high_mps": None,
+            "policy": {},
             "metadata": "legacy",
         }
     return None
@@ -169,6 +275,9 @@ def _base_result(
     extra_set: bool = False,
     flags: Sequence[str] = (),
     prescribed_rir: int | None = None,
+    expected: float | None = None,
+    basis: str = "planned",
+    extrapolated: bool = False,
 ) -> dict[str, Any]:
     target = target or {}
     return {
@@ -185,6 +294,10 @@ def _base_result(
         "target_mps": target.get("target_mps"),
         "low_mps": target.get("low_mps"),
         "high_mps": target.get("high_mps"),
+        "expected_mps": expected,
+        "comparison_basis": basis,
+        "load_conditional": expected is not None,
+        "extrapolated": extrapolated,
         "delta_mps": delta,
         "delta_pct": delta_pct,
         "abs_error_mps": None if delta is None else round(abs(delta), 3),
@@ -206,12 +319,116 @@ def _base_result(
         "target_source": target_source,
         "extra_set": extra_set,
         "flags": sorted(set(flags)),
-        "target": dict(target) if target else None,
+        "target": (
+            {key: value for key, value in target.items() if key != "per_rep"}
+            if target else None
+        ),
     }
 
 
 def _missing_result(row: Mapping[str, Any], reasons: Sequence[str], target_source: str | None = None) -> dict[str, Any]:
     return _base_result(row, reasons=reasons, target_source=target_source)
+
+
+def _reevaluable_at(target: Mapping[str, Any], reps: int) -> bool:
+    """A pooled target carries a rep term, so it can be evaluated at another fitted rep count.
+
+    A line and a median band were fitted at one rep count and have no rep term; evaluating
+    either at another rep count would be a guess, so they stay specific to their own count.
+    """
+    if str(target.get("fit_method") or "").split("_")[0] != "pooled":
+        return False
+    if target.get("velocity_rep_coef") is None:
+        return False
+    low, high = target.get("reps_min"), target.get("reps_max")
+    if low is None or high is None:
+        return False
+    return int(low) <= int(reps) <= int(high)
+
+
+def _target_for_rep(
+    target: Mapping[str, Any] | None, reps: int
+) -> Mapping[str, Any] | None:
+    """The target that applies at one rep count: its own entry, the frozen target, or a
+    pooled model evaluated there."""
+    if target is None:
+        return None
+    for entry in target.get("per_rep") or ():
+        if entry.get("rep_count") == reps:
+            return entry
+    if target.get("rep_count") == reps:
+        return target
+    if _reevaluable_at(target, reps):
+        return target
+    return None
+
+
+def _covers_span(target: Mapping[str, Any] | None, span: Mapping[str, Any]) -> bool:
+    """Whether the target resolves at least one rep count the span prescribes."""
+    low = _integer(span.get("reps_low"))
+    high = _integer(span.get("reps_high"))
+    if low is None or high is None:
+        return True
+    return any(_target_for_rep(target, reps) is not None for reps in range(low, high + 1))
+
+
+def _target_for_reps(
+    item: Mapping[str, Any],
+    target: Mapping[str, Any] | None,
+    reps: int | None,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Resolve the target for the rep count this set actually used.
+
+    A prescription with a rep range freezes one target per rep count, so a 5-rep set is
+    judged against the rep-5 target rather than discarded against the rep-3 one
+    (DEC-VBT-11). A rep count outside the prescribed range, or one with no target of its
+    own, is reported instead of being compared with a different rep count's number.
+    """
+    if target is None:
+        return target, None
+    if reps is None:
+        return target, "rep_mismatch"
+    low = _integer(item.get("reps_low"))
+    high = _integer(item.get("reps_high"))
+    if low is not None and high is not None and not low <= reps <= high:
+        return target, "rep_outside_prescription"
+    selected = _target_for_rep(target, reps)
+    if selected is None:
+        return target, "rep_mismatch"
+    return selected, None
+
+
+def _rir_comparable(target: Mapping[str, Any], actual_rir: int) -> bool:
+    """Whether this set's actual RIR can be compared with this target.
+
+    The target band (normally 2-3) is the issued effort. A fitted target carrying an RIR
+    term may interpolate up to the fit ceiling of 4, because the regression measured that
+    effort; RIR 5+ is outside the fitted range. A flat median has no RIR term to adjust
+    with, so anything outside its band stays excluded (DEC-VBT-12).
+    """
+    low = _integer(target.get("rir_low"))
+    high = _integer(target.get("rir_high"))
+    if low is None or high is None:
+        return True
+    ceiling = int(
+        _policy_number(target, "interpolated_rir_high", INTERPOLATED_RIR_HIGH)
+    )
+    if actual_rir > ceiling:
+        return False
+    if actual_rir < low:
+        return False
+    if actual_rir <= high:
+        return True
+    method = str(target.get("fit_method") or "median").split("_")[0]
+    return method in ("line", "pooled") and target.get("velocity_rir_coef") is not None
+
+
+def _base_half(target: Mapping[str, Any], candidate: float) -> float:
+    """The in-range half-band: 2 x residual MAD, with the same relative floor as before."""
+    spread = _number(target.get("velocity_residual_mad"))
+    if spread is not None and spread > 0:
+        return 2.0 * spread
+    return max(0.02, candidate * 0.05)
 
 
 def _compare_item(
@@ -270,46 +487,168 @@ def _compare_item(
     if target.get("metadata") == "legacy":
         reasons.append("legacy_target")
     reps = _integer(row.get("reps"))
-    if reps is None or (target.get("rep_count") is not None and reps != target["rep_count"]):
-        reasons.append("rep_mismatch")
+    frozen = target
+    target, rep_reason = _target_for_reps(item, frozen, reps)
+    if rep_reason is not None:
+        reasons.append(rep_reason)
     group, group_error = _group_for_set(item, ordinal)
     if group_error:
         reasons.append(group_error)
-    elif (
-        group is not None
-        and target.get("rep_count") is not None
-        and _integer(group.get("reps_low")) != target["rep_count"]
-    ):
+    elif group is not None and not _covers_span(frozen, group):
         reasons.append("group_rep_mismatch")
     prescribed_rir = _integer((group if group is not None else item).get("rir_target"))
-    if actual_rir is None:
-        reasons.append("actual_rir_missing")
-    elif (
-        target.get("rir_low") is not None
-        and target.get("rir_high") is not None
-        and not int(target["rir_low"]) <= actual_rir <= int(target["rir_high"])
-    ):
-        reasons.append("actual_rir_outside_band")
-    delta = None if actual is None else round(actual - target["target_mps"], 3)
-    delta_pct = (
-        round((actual - target["target_mps"]) / target["target_mps"] * 100, 2)
-        if actual is not None and target["target_mps"] > 0 else None
-    )
+    # The effort band belongs to the target measured at the reps this set used. When the rep
+    # gate already failed, the resolved target is the frozen one from a different rep count, so
+    # its band cannot judge this set's effort (DEC-VBT-11): the rep reason already explains the
+    # exclusion, and adding "outside the target's band" would describe a target that does not
+    # apply. Actual RIR is still reported.
+    effort_comparable = actual_rir is not None and _rir_comparable(target, actual_rir)
+    if rep_reason is None:
+        if actual_rir is None:
+            reasons.append("actual_rir_missing")
+        elif not effort_comparable:
+            reasons.append("actual_rir_outside_band")
+    # A line target is evaluated at the load and RIR actually used; the frozen planned
+    # target stays visible as target_mps. Outside the fitted range it is an extrapolation,
+    # so the set is reported but not comparable.
+    load = _number(row.get("load_kg"))
+    expected: float | None = None
+    basis = "planned"
+    extrapolated = False
     low, high = target.get("low_mps"), target.get("high_mps")
-    within = bool(low <= actual <= high) if actual is not None and low is not None and high is not None else None
+    # A frozen "pooled_extrapolated"/"line_extrapolated" basis names the same model, not
+    # another one: the coefficients are unchanged, so the evaluation still uses the actual
+    # load and RIR and re-decides the fitted ranges for this set.
+    method = str(target.get("fit_method") or "median").split("_")[0]
+    if (
+        method in ("line", "pooled")
+        and target.get("velocity_slope") is not None
+        and target.get("velocity_intercept") is not None
+        and load is not None
+    ):
+        rir_for_line = actual_rir if actual_rir is not None else prescribed_rir
+        if rir_for_line is None and target.get("rir_low") is not None:
+            high_rir = target.get("rir_high")
+            rir_for_line = (
+                int(target["rir_low"]) if high_rir is None
+                else (int(target["rir_low"]) + int(high_rir)) / 2
+            )
+        reps_for_line = _integer(row.get("reps"))
+        if reps_for_line is None:
+            reps_for_line = target.get("rep_count")
+        if (
+            rir_for_line is not None
+            and 0 <= float(rir_for_line) <= INTERPOLATED_RIR_HIGH
+            and reps_for_line is not None
+        ):
+            candidate = (
+                float(target["velocity_intercept"])
+                + float(target["velocity_slope"]) * load
+                + float(target.get("velocity_rir_coef") or 0.0) * float(rir_for_line)
+                + float(target.get("velocity_rep_coef") or 0.0) * float(reps_for_line)
+            )
+            if candidate > 0:
+                expected = round(candidate, 3)
+                rep_outside = False
+                if method == "pooled":
+                    reps_min, reps_max = target.get("reps_min"), target.get("reps_max")
+                    if (
+                        reps_min is not None and reps_max is not None
+                        and not (int(reps_min) <= int(reps_for_line) <= int(reps_max))
+                    ):
+                        rep_outside = True
+                        extrapolated = True
+                        reasons.append("rep_outside_fitted_range")
+                half = _base_half(target, candidate)
+                basis = ("pooled" if method == "pooled" else "line") + (
+                    "_extrapolated" if rep_outside else ""
+                )
+                load_min, load_max = target.get("load_min"), target.get("load_max")
+                if load_min is not None and load_max is not None and not (
+                    float(load_min) <= load <= float(load_max)
+                ):
+                    load_min, load_max = float(load_min), float(load_max)
+                    span = load_max - load_min
+                    overshoot = max(0.0, load - load_max, load_min - load)
+                    boundary = max(abs(load_min), abs(load_max))
+                    extrapolation_fraction = _policy_number(
+                        target, "load_extrapolation_fraction",
+                        LOAD_EXTRAPOLATION_FRACTION,
+                    )
+                    median_fraction = _policy_number(
+                        target, "load_median_fallback_fraction",
+                        LOAD_MEDIAN_FALLBACK_FRACTION,
+                    )
+                    max_band = _policy_number(
+                        target, "max_extrapolated_band_mps",
+                        MAX_EXTRAPOLATED_BAND_MPS,
+                    )
+                    if span > 0 and overshoot <= boundary * extrapolation_fraction:
+                        extrapolated = True
+                        reasons.append("load_extrapolated")
+                        half = min(
+                            half * (1.0 + 2.0 * overshoot / span),
+                            max_band,
+                        )
+                        if not basis.endswith("_extrapolated"):
+                            basis += "_extrapolated"
+                    elif (
+                        not rep_outside
+                        and actual_rir is not None
+                        and target.get("rir_low") is not None
+                        and target.get("rir_high") is not None
+                        and int(target["rir_low"]) <= actual_rir <= int(target["rir_high"])
+                        and overshoot <= boundary * median_fraction
+                        and target.get("median_mps") is not None
+                        and target.get("median_low_mps") is not None
+                        and target.get("median_high_mps") is not None
+                    ):
+                        expected = round(float(target["median_mps"]), 3)
+                        low = float(target["median_low_mps"])
+                        high = float(target["median_high_mps"])
+                        basis = "median_fallback"
+                        reasons.append("median_fallback")
+                    else:
+                        extrapolated = True
+                        reasons.append("load_outside_fitted_range")
+                        if not basis.endswith("_extrapolated"):
+                            basis += "_extrapolated"
+                if basis != "median_fallback":
+                    low, high = round(expected - half, 3), round(expected + half, 3)
+    reference = expected if expected is not None else target["target_mps"]
+    delta = None if actual is None else round(actual - reference, 3)
+    delta_pct = (
+        round((actual - reference) / reference * 100, 2)
+        if actual is not None and reference > 0 else None
+    )
+    # A rep- or effort-gated set has no applicable band, so it gets no within/outside
+    # verdict even though the issued target's band remains visible as provenance.
+    within = (
+        bool(low <= actual <= high)
+        if rep_reason is None and effort_comparable
+        and "load_outside_fitted_range" not in reasons
+        and "rep_outside_fitted_range" not in reasons
+        and actual is not None and low is not None and high is not None
+        else None
+    )
     extra_set = bool(
         _integer(row.get("set_index")) is not None
         and _integer(item.get("sets")) is not None
         and int(row["set_index"]) > int(item["sets"])
     )
     comparable = not any(reason in _HARD_REASONS for reason in reasons)
+    shown = dict(target)
+    if expected is not None:
+        shown["low_mps"], shown["high_mps"] = low, high
+        shown["expected_mps"] = expected
     return _base_result(
-        row, reasons=reasons, target=target, target_source=target_source,
+        row, reasons=reasons, target=shown, target_source=target_source,
         actual_velocity=actual, velocity_source=velocity_source,
         actual_load_basis=actual_basis, prescribed_load_basis=prescribed_basis,
         actual_rir=actual_rir, delta=delta, delta_pct=delta_pct, within=within,
         comparable=comparable, extra_set=extra_set, flags=flags,
-        prescribed_rir=prescribed_rir,
+        prescribed_rir=prescribed_rir, expected=expected, basis=basis,
+        extrapolated=extrapolated,
     )
 
 

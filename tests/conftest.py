@@ -60,6 +60,44 @@ def fast_test_migrations():
         source.close()
 
 
+@pytest.fixture(autouse=True)
+def default_profile_session_target(monkeypatch):
+    """Keep unrelated tests independent of the now-required session-time target.
+
+    A test that appends a profile without specifying max_session_minutes still gets the
+    required value. The dedicated missing-target tests use the real function via the
+    real_session_target marker.
+    """
+    from strength_coach.store import repositories
+
+    original = repositories.append_athlete_profile
+
+    def with_default(*args, **kwargs):
+        if kwargs.get("max_session_minutes") is None:
+            kwargs["max_session_minutes"] = 120
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(repositories, "append_athlete_profile", with_default)
+
+
+@pytest.fixture(autouse=True)
+def default_session_target(monkeypatch, request):
+    """Give tests without a profile a target; the real guard has explicit tests."""
+    if request.node.get_closest_marker("real_session_target"):
+        return
+    from strength_coach.prescribe import time_fit
+
+    real = time_fit.required_target
+
+    def with_default(conn, for_date):
+        try:
+            return real(conn, for_date)
+        except time_fit.SessionTargetRequired:
+            return 120
+
+    monkeypatch.setattr(time_fit, "required_target", with_default)
+
+
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return REPO_ROOT

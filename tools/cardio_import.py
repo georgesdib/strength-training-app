@@ -43,6 +43,8 @@ EXPORT_MEMBER = "export.xml"
 
 @dataclass
 class WorkoutRow:
+    """Normalized cardio-workout row prepared for database import."""
+
     activity: str
     started_at: str
     ended_at: str

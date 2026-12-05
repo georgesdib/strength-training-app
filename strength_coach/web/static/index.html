@@ -50,13 +50,20 @@
           <button data-view="longevity">Longevity overview</button>
           <button data-view="cardio">Cardio</button>
           <button data-view="measures">Measures</button>
-          <button data-view="readiness">Readiness settings</button>
         </div>
       </details>
       <details class="nav-group">
         <summary>Programme Intelligence</summary>
         <div class="nav-group-items">
-          <button data-view="prescribe">Prescribe</button>
+          <details class="nav-subgroup">
+            <summary>Prescribe</summary>
+            <div class="nav-subgroup-items">
+              <button data-view="prescribe">Continuity</button>
+              <button data-view="prescribe-volume">Volume</button>
+              <button data-view="prescribe-fatigue">Fatigue &amp; load</button>
+              <button data-view="prescribe-validation">Validation</button>
+            </div>
+          </details>
           <button data-view="programme">Programme</button>
           <button data-view="review">Review</button>
           <button data-view="narrate">Narrate</button>
@@ -67,11 +74,39 @@
       <details class="nav-group">
         <summary>Administration</summary>
         <div class="nav-group-items">
-          <button data-view="state">Athlete</button>
+          <details class="nav-subgroup">
+            <summary>Athlete</summary>
+            <div class="nav-subgroup-items">
+              <button data-view="state">Overview</button>
+              <button data-view="state-symptoms">Symptoms &amp; injury</button>
+              <button data-view="state-limits">Constraints &amp; suitability</button>
+              <button data-view="state-profile">Profile</button>
+              <button data-view="state-metrics">e1RM &amp; tests</button>
+              <button data-view="state-vbt">VBT</button>
+              <button data-view="state-events">Breaks &amp; block start</button>
+            </div>
+          </details>
+          <details class="nav-subgroup">
+            <summary>Settings</summary>
+            <div class="nav-subgroup-items">
+              <button data-view="settings">General</button>
+              <button data-view="settings-ios">iOS</button>
+              <button data-view="settings-training">Training defaults</button>
+              <button data-view="settings-resolver">Resolver</button>
+              <button data-view="settings-reports">Monitoring &amp; reports</button>
+              <button data-view="settings-profile">Profile &amp; cache</button>
+              <button data-view="readiness">Readiness</button>
+              <button data-view="settings-panels">Panels</button>
+            </div>
+          </details>
           <button data-view="import">Import</button>
-          <button data-view="settings">Settings</button>
           <button data-view="logs">Logs</button>
-          <button data-view="docs">Docs</button>
+          <details class="nav-subgroup" id="docs-nav-group">
+            <summary>Docs</summary>
+            <div class="nav-subgroup-items" id="docs-nav-items">
+              <button data-view="docs">Docs</button>
+            </div>
+          </details>
         </div>
       </details>
     </nav>
@@ -391,11 +426,12 @@
     </section>
 
     <section id="view-prescribe" class="view">
-      <div class="panel">
-        <div class="panel-head"><h2>Prescription analysis</h2><span class="muted">preview lives in Workflow</span></div>
-        <p class="section-help"><span>Readiness, preview, start and end are now one guided workflow.</span> <a class="doc-link" href="#docs?doc=docs/UI-MAP.md">UI documentation map</a></p>
-        <p class="muted">The prescription form and Start button are in the <a href="#workout" data-view-link="workout">Workout workflow</a>. This page keeps continuity, volume, regime, fatigue and validation analysis.</p>
-      </div>
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel" id="continuity-panel">
         <div class="panel-head"><h2>Continuity calibration</h2>
           <span class="muted" id="continuity-status">loading…</span></div>
@@ -411,6 +447,15 @@
         </div>
         <div id="continuity-model"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-volume" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Weekly volume</h2>
           <span class="muted">advisory hard-set ledger</span></div>
@@ -432,6 +477,15 @@
           the effective target, not the session cap. This panel changes no prescription.</p>
         <div id="volume-budget"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-fatigue" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exposure ratio</h2>
           <span class="muted" id="exposure-signal">loading…</span></div>
@@ -457,18 +511,6 @@
         <div id="shadow-report"></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
-        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/REGIME-CHANGE.md">Regime change</a></p>
-        <p class="muted">Checks whether a main lift's working volume fell sharply while a
-          same-category substitute rose. This is a prompt to ask what changed, not proof of
-          avoidance and not a prescription change.</p>
-        <div class="form-row">
-          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
-          <span class="muted" id="regime-msg"></span>
-        </div>
-        <div id="regime-result"><p class="empty">No regime check run.</p></div>
-      </div>
-      <div class="panel">
         <div class="panel-head"><h2>Strength fatigue diagnostic</h2>
           <span class="badge bad">rejected as predictor</span></div>
         <p class="section-help"><span>Rejected as a predictor; the table is descriptive state only and no load reads it.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">Fatigue-fitness evidence</a></p>
@@ -485,20 +527,26 @@
         </div>
         <div id="fatigue-model"></div>
       </div>
+    </section>
+
+    <section id="view-prescribe-validation" class="view">
+      <nav class="subnav" aria-label="Prescribe sections">
+        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
+        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
+        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+      </nav>
       <div class="panel">
-        <div class="panel-head"><h2>Exercise selection</h2>
-          <span class="muted">preview; applies only when ticked above</span></div>
-        <p class="section-help"><span>Ranks variants for a slot; applying one is explicit and the load is re-solved.</span> <a class="doc-link" href="#docs?doc=docs/SELECTION-COMPARABILITY.md">Selection comparability</a></p>
-        <p class="muted">Ranks the configured variants for each slot using readiness, recent
-          stress, rotation and preference. Tick <strong>Apply selection</strong> above to let the
-          chosen candidates replace the slot exercise; the load is then re-solved from the
-          selected lift's own history. Selection is deterministic.</p>
+        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
+        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/REGIME-CHANGE.md">Regime change</a></p>
+        <p class="muted">Checks whether a main lift's working volume fell sharply while a
+          same-category substitute rose. This is a prompt to ask what changed, not proof of
+          avoidance and not a prescription change.</p>
         <div class="form-row">
-          <label><input type="checkbox" id="selection-include-different"> show different lifts (C)</label>
-          <button class="ghost" id="selection-run">Check selection</button>
+          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
+          <span class="muted" id="regime-msg"></span>
         </div>
-        <div id="selection-result"></div>
-        <div id="selection-fatigue" class="selection-fatigue"></div>
+        <div id="regime-result"><p class="empty">No regime check run.</p></div>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Retrospective validation</h2>
@@ -554,33 +602,20 @@
         </form>
         </div>
         <div id="readiness-result"></div>
-        <div id="readiness-score"></div>
-        <div class="panel" id="readiness-override-panel">
-          <div class="panel-head"><h2>Override the score</h2><span class="muted">0.00–1.00, same as the score</span></div>
-          <p class="section-help"><span>Applies to <strong id="override-date-label">this date</strong> only, global or per pattern; it changes the load but never bypasses an injury ceiling or constraint.</span> <a class="doc-link" href="#docs?doc=docs/READINESS-SCORE.md">Readiness score</a></p>
-          <form id="override-form" class="form-row">
-            <label>Scope
-              <select id="override-scope">
-                <option value="global">global</option>
-                <option value="category:hinge">category: hinge</option>
-                <option value="category:squat">category: squat</option>
-                <option value="category:horizontal_push">category: horizontal push</option>
-                <option value="category:vertical_push">category: vertical push</option>
-                <option value="category:horizontal_pull">category: horizontal pull</option>
-                <option value="category:vertical_pull">category: vertical pull</option>
-                <option value="category:elbow_flexion">category: elbow flexion</option>
-                <option value="category:knee_extension">category: knee extension</option>
-                <option value="category:knee_flexion">category: knee flexion</option>
-                <option value="category:dorsiflexion">category: dorsiflexion</option>
-                <option value="category:spinal_extension">category: spinal extension</option>
-                <option value="category:core_carry">category: core / carry</option>
-              </select>
-            </label>
-            <label>Value <input type="number" id="override-value" min="0" max="1" step="0.01" required></label>
-            <label class="grow">Reason <input type="text" id="override-reason" required></label>
-            <button class="primary" type="submit">Override</button>
-          </form>
-          <p class="muted">A category override wins over global; both expire with the date, so re-enter for another day. Current overrides and per-category scores are listed above.</p>
+        <div class="panel" id="readiness-score">
+          <div class="panel-head"><h2>Computed readiness</h2>
+            <span class="badge" id="readiness-score-badge"></span></div>
+          <p class="section-help"><span>One bounded score from the day's inputs; the override below replaces it but never bypasses an injury ceiling or constraint.</span> <a class="doc-link" href="#docs?doc=docs/READINESS-SCORE.md">Readiness score</a></p>
+          <div class="readiness-head">
+            <div id="readiness-score-value"></div>
+            <form id="override-form" class="form-row override-form">
+              <label>Override <input type="number" id="override-value" min="0" max="1" step="0.01" required></label>
+              <label class="grow">Reason <input type="text" id="override-reason" required></label>
+              <button class="primary" type="submit">Apply</button>
+            </form>
+          </div>
+          <div id="readiness-score-body"></div>
+          <p class="muted">One correction for <strong id="override-date-label">this date</strong>; 0.00–1.00 on the score's scale. It changes the load but never bypasses an injury ceiling or constraint.</p>
         </div>
       </div>
       <div class="workflow-step-block locked" id="workflow-preview">
@@ -595,6 +630,11 @@
 <div class="panel">
         <div class="panel-head"><h2>Prescribe a session</h2></div>
         <p class="section-help"><span>Builds the deterministic prescription with hard constraints, fallback and provenance.</span> <a class="doc-link" href="#docs?doc=docs/WORKOUT-GENERATION.md">How this workout is built</a></p>
+        <div class="warnbox" id="workflow-session-target-blocker" hidden>
+          <strong>Max session minutes is required.</strong>
+          Set it in <a href="#state-profile" data-view-link="state-profile">Athlete → Profile</a>
+          before building a prescription.
+        </div>
         <form id="prescribe-form" class="form-row">
           <label>Date <input type="date" id="prescribe-date" required></label>
           <label>Session
@@ -791,6 +831,7 @@
       <div class="panel">
         <div class="panel-head"><h2>Programme forecast</h2><span class="muted">forecast only; rebuilt on the day</span></div>
         <p class="section-help"><span>Read-only projected sessions rebuilt on the day; no stored programme change.</span> <a class="doc-link" href="#docs?doc=docs/TRAINING-DYNAMICS.md">Training dynamics</a></p>
+        <div id="programme-deload-banner"></div>
         <form id="programme-form" class="form-row">
           <label>Weeks <input id="programme-weeks" type="number" min="1" max="26" value="4" required></label>
           <label><input id="programme-remaining" type="checkbox"> from today</label>
@@ -823,10 +864,17 @@
           <label>Session <select id="review-session"></select></label>
           <button type="submit">Load sheet</button>
         </form>
-        <p class="muted">The rubric calibration loop is dormant (DEC-EVAL-09). Sessions completed after
-          the retirement have no critique and show no items.</p>
       </div>
       <div id="review-result"></div>
+      <div class="panel" id="review-ai">
+        <div class="panel-head"><h2>Written review</h2><span class="muted">model-written · advisory</span></div>
+        <p class="section-help"><span>Reviews the session selected above against its frozen plan, using the stored sets, effort, form ratings, notes and symptoms. Nothing is scored, stored as a critique or applied.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Review documentation</a></p>
+        <p class="muted">This sends the session's training facts, notes, form ratings and symptoms to <span id="review-model">the configured model</span>.</p>
+        <label class="check"><input type="checkbox" id="review-consent"> I understand and want to send this session's health facts.</label>
+        <div class="form-row"><button type="button" id="review-run" disabled>Write review</button></div>
+        <p id="review-status" class="muted" role="status"></p>
+        <div id="review-ai-result"></div>
+      </div>
     </section>
 
     <section id="view-narrate" class="view">
@@ -842,7 +890,6 @@
                 <option value="get_longevity_assessment" data-health="true">Longevity assessment</option>
                 <option value="get_exercise_progression">Exercise progression</option>
                 <option value="get_readiness_history" data-health="true">Readiness history</option>
-                <option value="get_session_details">Session details</option>
                 <option value="get_prescription">Prescription</option>
                 <option value="get_programme_block_summary">Programme block</option>
                 <option value="get_adherence_analysis">Adherence</option>
@@ -913,6 +960,16 @@
     </section>
 
     <section id="view-readiness" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel">
         <p class="section-help"><span>The daily log is in the guided workflow; this page keeps baseline and policy settings.</span> <a class="doc-link" href="#workout" data-view-link="workout">Workout workflow</a></p>
 
@@ -1078,9 +1135,6 @@
           <li><strong>Check the report above.</strong> New raw rows/sessions are the history that
             was added; <em>overlapping</em> means it was already loaded. A high
             <em>quarantined</em> count means dates or exercise names need attention.</li>
-          <li><strong>No review step.</strong> The rubric calibration loop is retired
-            (<code>DEC-EVAL-09</code>): no marks are requested and the Review page shows stored
-            engine scores read-only.</li>
         </ol>
         <button class="ghost" data-view-link="review">Go to Review</button>
       </div>
@@ -1111,31 +1165,89 @@
         <button class="ghost" id="template-restore" type="button">Restore last backup</button>
       </div>
 
-      <div class="panel" id="exercise-e1rm-panel" hidden>
-        <div class="panel-head"><h2>e1RM override</h2>
-          <span class="muted" id="exercise-e1rm-current"></span>
-          <button class="ghost" id="exercise-e1rm-close" type="button">Close</button></div>
-        <p class="section-help"><span>Appends a manual override for this lift; the latest applicable row wins and the prescription cites it. A manual value does not feed the measured/formula calibration — record a real 3RM or 5RM as a test (post-workout panel or Athlete page) for that.</span>
-          <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">How the load base works</a></p>
-        <form id="exercise-e1rm-form" class="grid-fields">
-          <label>Exercise<input id="exercise-e1rm-id" readonly></label>
-          <label>e1RM kg<input id="exercise-e1rm-kg" type="number" step="0.5" min="0.5" required></label>
-          <label>Effective from<input id="exercise-e1rm-date" type="date"></label>
-          <label class="grow">Reason<input id="exercise-e1rm-reason" placeholder="test, coach call, correction"></label>
-          <button class="primary" type="submit">Append e1RM</button>
-        </form>
-        <div id="exercise-e1rm-msg" class="muted"></div>
-      </div>
-
     </section>
 
     <section id="view-state" class="view">
-      <div class="panel">
-        <div class="panel-head"><h2>Athlete state</h2><span class="muted">stored in the database, not prompt text</span></div>
-        <p class="section-help"><span>Stores constraints, suitability and symptoms as state, not prompt text. The e1RM override ledger is append-only: <strong>Withdraw</strong> records a dated tombstone for that lift and keeps the row.</span> <a class="doc-link" href="#docs?doc=docs/DATA-MODEL.md&amp;anchor=11-athlete-state-constraints-suitability-metric-definitions-symptoms">Athlete state</a></p>
-        <div id="state-result" class="state-grid" role="status" aria-live="polite"></div>
-        <div id="state-forms" class="state-grid" style="margin-top:16px"></div>
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" id="state-result" role="status" aria-live="polite"></div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>Injury signal</h2><span class="muted">observational, not a diagnosis</span></div>
+        <p class="section-help"><span>Constraints, suitability and symptoms are stored state, not prompt text. A log-only region is recorded and reviewed but does not drive a prescription until its policy is switched on.</span> <a class="doc-link" href="#docs?doc=docs/INJURY-SIGNAL.md">Injury signal</a></p>
+        <div id="state-summary"><p class="empty">Loading…</p></div>
       </div>
+    </section>
+
+    <section id="view-state-symptoms" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" role="status" aria-live="polite"></div>
+      <div id="state-forms-symptoms"></div>
+      <div class="panel state-wide" id="state-symptom-panel">
+        <div class="panel-head"><h2>Raw symptom history</h2>
+          <span class="muted">read-only; latest 10</span></div>
+        <p class="section-help">Raw symptom entries are evidence, not a diagnosis. A character is a description you chose; no rule reads it. <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
+        <div id="state-symptom-history"><p class="empty">Loading…</p></div>
+      </div>
+    </section>
+
+    <section id="view-state-limits" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" role="status" aria-live="polite"></div>
+      <div id="state-forms-limits"></div>
+      <div id="state-limits-summary"></div>
+    </section>
+
+    <section id="view-state-profile" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" role="status" aria-live="polite"></div>
+      <div id="state-forms-profile"></div>
+      <div id="state-profile-summary"></div>
+    </section>
+
+    <section id="view-state-metrics" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" role="status" aria-live="polite"></div>
+      <div id="state-forms-metrics"></div>
+      <div id="state-metrics-summary"></div>
       <div class="panel state-wide" id="state-report-windows">
         <div class="panel-head"><h2>Report window previews</h2>
           <span class="muted">read-only; active calibration unchanged</span></div>
@@ -1148,12 +1260,6 @@
         </div>
         <div id="state-e1rm-preview"></div>
       </div>
-      <div class="panel state-wide" id="state-symptom-panel">
-        <div class="panel-head"><h2>Raw symptom history</h2>
-          <span class="muted">read-only; latest 10</span></div>
-        <p class="section-help">Raw symptom entries are evidence, not a diagnosis. <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
-        <div id="state-symptom-history"><p class="empty">Loading…</p></div>
-      </div>
       <div class="panel state-wide" id="state-test-cadence-panel">
         <div class="panel-head"><h2>Strength-test cadence</h2>
           <span class="muted">read-only</span></div>
@@ -1162,7 +1268,88 @@
       </div>
     </section>
 
+    <section id="view-state-events" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" role="status" aria-live="polite"></div>
+      <div id="state-forms-events"></div>
+    </section>
+
+    <section id="view-state-vbt" class="view">
+      <nav class="subnav" aria-label="Athlete sections">
+        <a href="#state" data-view-link="state">Overview</a>
+        <a href="#state-symptoms" data-view-link="state-symptoms">Symptoms &amp; injury</a>
+        <a href="#state-limits" data-view-link="state-limits">Constraints</a>
+        <a href="#state-profile" data-view-link="state-profile">Profile</a>
+        <a href="#state-metrics" data-view-link="state-metrics">e1RM &amp; tests</a>
+        <a href="#state-events" data-view-link="state-events">Events</a>
+        <a href="#state-vbt" data-view-link="state-vbt">VBT</a>
+      </nav>
+      <div class="state-result" id="vbt-result" role="status" aria-live="polite"></div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>VBT calibration status</h2><span class="muted">read-only</span></div>
+        <p class="section-help"><span>What the current window and its full-history fallback resolve. Targets are issued at the next prescription; this page does not change a target.</span> <a class="doc-link" href="#docs?doc=docs/VBT-CALIBRATION.md">VBT calibration</a></p>
+        <div class="form-row" id="vbt-filters">
+          <label>Lift <input type="text" id="vbt-filter-lift" placeholder="name or id" autocomplete="off"></label>
+          <label>Reps <select id="vbt-filter-rep"><option value="">All reps</option></select></label>
+        </div>
+        <div id="vbt-status"><p class="empty">Loading…</p></div>
+      </div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>VBT policy</h2><span class="muted">effective-dated profile</span></div>
+        <p class="section-help"><span>Changes apply to new prescriptions only. A frozen plan keeps the policy it was issued with.</span> <a class="doc-link" href="#docs?doc=docs/VBT-CALIBRATION.md">Policy settings</a></p>
+        <div id="vbt-policy"><p class="empty">Loading…</p></div>
+        <div class="muted" id="vbt-policy-diff">No changes.</div>
+        <div class="form-row">
+          <label>Effective from <input type="date" id="vbt-effective-from"></label>
+          <label>Reason <input type="text" id="vbt-reason" placeholder="why this change"></label>
+          <button class="primary" type="button" id="vbt-policy-save">Save policy</button>
+        </div>
+        <p class="muted" id="vbt-policy-msg"></p>
+      </div>
+      <div class="panel state-wide">
+        <div class="panel-head"><h2>Method internals</h2><span class="muted">code-defined; read-only</span></div>
+        <p class="section-help"><span>Fit constants and the shared target RIR band. Changing them is a code decision, not a profile edit.</span> <a class="doc-link" href="#docs?doc=docs/VBT-LOAD-VELOCITY.md">Load–velocity method</a></p>
+        <div id="vbt-method"><p class="empty">Loading…</p></div>
+      </div>
+    </section>
+
+    <section id="view-settings-panels" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
+      <div class="panel">
+        <div class="panel-head"><h2>Panel index</h2><span class="muted">generated from the search index</span></div>
+        <p class="section-help"><span>Every panel the search palette can find, grouped by area and page. Choosing one opens the page and scrolls to the panel; the list is built from the same index, so it cannot drift from the UI. Panels a script renders appear once their page has been opened.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI and API</a></p>
+        <div id="panels-index"><p class="empty">Loading panels…</p></div>
+      </div>
+    </section>
+
     <section id="view-settings" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Appearance</h2><span class="muted">this browser</span></div>
         <p class="section-help"><span>Stores the theme in this browser only.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI</a></p>
@@ -1175,6 +1362,9 @@
         </label>
         <p class="muted">System follows your operating system. The choice is stored in this browser
           and has no effect on training data.</p>
+        <label><input type="checkbox" id="settings-model-estimates"> Show model estimates in narration and chat</label>
+        <p class="muted">Model estimates are labelled, never applied and stored only in this browser.
+          Turning them off leaves the authoritative values unchanged.</p>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Language model</h2>
@@ -1211,6 +1401,30 @@
           the file; if they do, the status says so.</p>
       </div>
 
+      <div class="panel">
+        <div class="panel-head"><h2>App</h2><span class="muted">local only</span></div>
+        <p class="section-help"><span>Shows local-only runtime and storage facts; no hosted service.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI</a></p>
+        <p>Version <code id="settings-version">—</code></p>
+        <p>Database <code id="settings-database">—</code></p>
+        <p>LLM file <code id="settings-config-path">—</code></p>
+        <p class="muted">The server binds to <code>0.0.0.0</code> and has no authentication. Use it
+          only on the trusted home network; never expose it to the internet. Raw exports and the
+          database stay git-ignored.</p>
+      </div>
+    
+    </section>
+
+    <section id="view-settings-ios" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel" id="settings-ios-panel">
         <div class="panel-head"><h2>iOS settings</h2>
           <span class="badge" id="settings-ios-status">loading…</span></div>
@@ -1232,6 +1446,19 @@
         </form>
       </div>
 
+    </section>
+
+    <section id="view-settings-training" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Prescribe defaults</h2><span class="muted">browser-only preferences</span></div>
         <p class="section-help"><span>Browser-only form preferences; they do not change server rules.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI</a></p>
@@ -1243,11 +1470,10 @@
               <option value="60">60 min</option>
             </select>
           </label>
-          <label><input type="checkbox" id="settings-default-class-c"> Show different lifts (C) by default</label>
           <button class="ghost" type="button" id="settings-defaults-save">Save defaults</button>
           <span class="muted" id="settings-defaults-msg"></span>
         </div>
-        <p class="muted">These only pre-fill the Prescribe page; they do not change the engine.</p>
+        <p class="muted">These only pre-fill the prescription form; they do not change the engine.</p>
       </div>
 
       <div class="panel" id="settings-volume-panel">
@@ -1269,30 +1495,25 @@
         </form>
       </div>
 
-      <div class="panel" id="settings-monitoring-panel">
-        <div class="panel-head"><h2>Monitoring &amp; reports</h2>
-          <span class="badge" id="settings-monitoring-meta">loading…</span></div>
-        <p class="section-help"><span>Read-only inventory of effective monitoring, calibration, prescription and volume parameters. Visible on the home network; no values are editable here.</span> <a class="doc-link" href="#docs?doc=docs/MONITORING-ANALYSIS.md">Configuration reference</a></p>
-        <details id="settings-monitoring-disclosure">
-          <summary id="settings-monitoring-summary">Show inventory</summary>
-          <p class="muted" id="settings-monitoring-phase"></p>
-          <div class="form-row">
-            <label class="grow">Search <input id="settings-monitoring-search" placeholder="parameter, value or source"></label>
-            <label>Group
-              <select id="settings-monitoring-group"><option value="">All groups</option></select>
-            </label>
-          </div>
-          <div id="settings-monitoring-groups"><p class="empty">Loading inventory…</p></div>
-          <p class="empty" id="settings-monitoring-empty" hidden>No matching parameters.</p>
-        </details>
-      </div>
-
       <div class="panel">
         <div class="panel-head"><h2>Modules</h2><span class="muted">metadata over existing flags</span></div>
         <p class="section-help"><span>Classes, dependencies and factor references; toggles delegate to the existing setting. Hard-safety entries are read-only; guarded changes need confirmation and a reason; selection is per session.</span> <a class="doc-link" href="#docs?doc=docs/archive/VOLUME-MODULATION-PLAN.md&amp;anchor=9-ui-cli-api">Modality controls</a></p>
         <div id="settings-modalities"></div>
       </div>
 
+    </section>
+
+    <section id="view-settings-resolver" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel" id="settings-resolver-panel">
         <div class="panel-head"><h2>Resolver</h2>
           <span class="badge" id="resolver-status">loading…</span></div>
@@ -1373,6 +1594,50 @@
         </div>
       </div>
 
+    </section>
+
+    <section id="view-settings-reports" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
+      <div class="panel" id="settings-monitoring-panel">
+        <div class="panel-head"><h2>Monitoring &amp; reports</h2>
+          <span class="badge" id="settings-monitoring-meta">loading…</span></div>
+        <p class="section-help"><span>Read-only inventory of effective monitoring, calibration, prescription and volume parameters. Visible on the home network; no values are editable here.</span> <a class="doc-link" href="#docs?doc=docs/MONITORING-ANALYSIS.md">Configuration reference</a></p>
+        <details id="settings-monitoring-disclosure">
+          <summary id="settings-monitoring-summary">Show inventory</summary>
+          <p class="muted" id="settings-monitoring-phase"></p>
+          <div class="form-row">
+            <label class="grow">Search <input id="settings-monitoring-search" placeholder="parameter, value or source"></label>
+            <label>Group
+              <select id="settings-monitoring-group"><option value="">All groups</option></select>
+            </label>
+          </div>
+          <div id="settings-monitoring-groups"><p class="empty">Loading inventory…</p></div>
+          <p class="empty" id="settings-monitoring-empty" hidden>No matching parameters.</p>
+        </details>
+      </div>
+
+    </section>
+
+    <section id="view-settings-profile" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#readiness" data-view-link="readiness">Readiness</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Settings profile</h2>
           <span class="badge" id="settings-profile-meta">loading…</span></div>
@@ -1405,16 +1670,6 @@
           are not touched.</p>
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><h2>App</h2><span class="muted">local only</span></div>
-        <p class="section-help"><span>Shows local-only runtime and storage facts; no hosted service.</span> <a class="doc-link" href="#docs?doc=docs/WEB-UI.md">Web UI</a></p>
-        <p>Version <code id="settings-version">—</code></p>
-        <p>Database <code id="settings-database">—</code></p>
-        <p>LLM file <code id="settings-config-path">—</code></p>
-        <p class="muted">The server binds to <code>0.0.0.0</code> and has no authentication. Use it
-          only on the trusted home network; never expose it to the internet. Raw exports and the
-          database stay git-ignored.</p>
-      </div>
     </section>
 
     <section id="view-logs" class="view">
@@ -1428,8 +1683,9 @@
     </section>
 
     <section id="view-docs" class="view">
+      <nav class="subnav" id="docs-subnav" aria-label="Docs sections"></nav>
       <div class="docs-layout">
-        <aside class="panel docs-list"><div class="panel-head"><h2>Docs</h2></div>
+        <aside class="panel docs-list"><div class="panel-head"><h2 id="docs-category-title">Docs</h2></div>
         <p class="section-help"><span>Browses the local design record; each panel links to its detailed notes.</span> <a class="doc-link" href="#docs?doc=docs/UI-MAP.md">UI documentation map</a></p>
           <div id="docs-list"></div></aside>
         <article class="panel doc" id="doc-body"><p class="muted">Choose a document.</p></article>
@@ -1522,6 +1778,16 @@
           <span id="exercise-details-msg" class="muted" role="status" aria-live="polite"></span>
         </div>
       </form>
+      <section class="exercise-trends" aria-labelledby="exercise-vbt-title">
+        <div class="panel-head"><h3 id="exercise-vbt-title">VBT load–velocity profile</h3>
+          <span id="exercise-vbt-status" class="muted" role="status" aria-live="polite"></span></div>
+        <p class="section-help"><span>Display only: a fit of stored mean concentric velocity against load, with a display-only implied 1RM. It never changes a prescription.</span> <a class="doc-link" href="#docs?doc=docs/VBT-LOAD-VELOCITY.md">Read more</a></p>
+        <div class="form-row">
+          <label>Rep count <select id="exercise-vbt-reps"></select></label>
+          <span id="exercise-vbt-e1rm" class="muted"></span>
+        </div>
+        <div id="exercise-vbt-chart"></div>
+      </section>
       <section class="exercise-trends" aria-labelledby="exercise-trends-title">
         <div class="panel-head"><h3 id="exercise-trends-title">Historical observations</h3>
           <span id="exercise-history-status" class="muted" role="status" aria-live="polite"></span></div>
@@ -1549,6 +1815,22 @@
             <span id="exercise-history-page-status" class="muted" role="status" aria-live="polite"></span></div>
         </details>
       </section>
+    </dialog>
+
+    <dialog id="exercise-e1rm-dialog" class="app-dialog" aria-labelledby="exercise-e1rm-title">
+      <div class="panel-head"><h2 id="exercise-e1rm-title">e1RM override</h2>
+        <span class="muted" id="exercise-e1rm-current"></span>
+        <button class="ghost" id="exercise-e1rm-close" type="button">Close</button></div>
+      <p class="section-help"><span>Appends a manual override for this lift; the latest applicable row wins and the prescription cites it. A manual value does not feed the measured/formula calibration — record a real 3RM or 5RM as a test (post-workout panel or Athlete page) for that.</span>
+        <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">How the load base works</a></p>
+      <form id="exercise-e1rm-form" class="grid-fields">
+        <label>Exercise<input id="exercise-e1rm-id" readonly></label>
+        <label>e1RM kg<input id="exercise-e1rm-kg" type="number" step="0.5" min="0.5" required></label>
+        <label>Effective from<input id="exercise-e1rm-date" type="date"></label>
+        <label class="grow">Reason<input id="exercise-e1rm-reason" placeholder="test, coach call, correction"></label>
+        <button class="primary" type="submit">Append e1RM</button>
+      </form>
+      <div id="exercise-e1rm-msg" class="muted"></div>
     </dialog>
 
     <dialog id="chart-dialog" class="app-dialog wide chart-dialog" aria-labelledby="chart-dialog-title">
@@ -1611,6 +1893,7 @@
   <script src="/static/analytics-charts.js"></script>
   <script src="/static/progress.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/vbt-profile.js"></script>
   <script src="/static/exercises.js"></script>
   <script src="/static/history.js"></script>
   <script src="/static/workout.js"></script>

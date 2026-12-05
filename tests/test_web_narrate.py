@@ -104,6 +104,38 @@ def test_narrate_route_returns_narrative_and_traces(web):
         store.close()
 
 
+def test_narrate_returns_labelled_estimates(web, monkeypatch):
+    class EstimateClient:
+        model = "fake-model"
+
+        @property
+        def available(self):
+            return True
+
+        def complete(self, prompt, *, system=None):
+            return LLMResponse(
+                text=json.dumps({
+                    "headline": "Estimated 110 kg",
+                    "observations": ["The estimate is 110."],
+                    "limitations": [],
+                    "estimates": [{
+                        "field": "e1rm_kg", "label": "Bench e1RM",
+                        "value": 110, "unit": "kg",
+                    }],
+                }),
+                model=self.model,
+                tokens=5,
+            )
+
+    monkeypatch.setattr(server, "build_client", lambda settings=None: EstimateClient())
+    base, _ = web
+    status, body = _post(base, {"capability": "get_training_overview", "payload": {}})
+    assert status == 200, body
+    assert body["estimates"][0]["label"] == "Bench e1RM"
+    assert body["estimates"][0]["model"] == "fake-model"
+    assert body["warnings"] == []
+
+
 def test_narrate_rejects_non_object_payload(web):
     base, _ = web
     status, body = _post(base, {"capability": "get_weekly_review", "payload": []})

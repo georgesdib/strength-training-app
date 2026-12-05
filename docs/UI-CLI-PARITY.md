@@ -45,12 +45,14 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Readiness feedback | `readiness feedback` | Outcomes panel | same report; workout snapshots included |
 | Measurements | `measure` | Measures page | same metric service |
 | Exercise catalogue | `exercise list/set` | Exercises page | same catalogue/admin |
-| Athlete profile/constraints/suitability | `state` | Athlete forms | individual edits only; see gaps |
+| Athlete profile/constraints/suitability | `state` | Athlete → Profile / Constraints sub-pages | individual edits only; see gaps |
 | e1RM set/list/withdraw | `e1rm set/list/withdraw` | Athlete page ledger and override form, Exercises tab, post-workout panel | same overrides; withdrawal is the dated append-only tombstone, never a delete |
 | Strength test recording | `test` | Athlete page, post-workout panel | same exposure/test path |
-| Symptom logging | `symptom` | Athlete page | same region validation |
+| Symptom logging | `symptom` | Athlete → Symptoms & injury sub-page | same region, character and side validation; the form hides characters under *More details*, the CLI repeats `--char` |
+| Injury region policy and mappings | `injury [--region] [--show]` | Athlete → Overview (signal, policies) | same config; the CLI prints mapped-lift counts and ids, the UI shows the signal per region |
+| Deload state | `deload status` | Today card, Programme banner, prescription warnings | same decision objects: scheduled suggestion, full reactive, per-region local, with the narrowed attribution scope named where it applies |
 | Exposure logging/status | `exposure ...` | Athlete page | same guard |
-| Exercise selection | `select` | Prescribe panel | same selection engine |
+| Exercise selection | `select` | Workflow preview **Apply selection** (fixed-template only; disabled under resolver mode) | same selection engine; dry-run ranking is CLI-only |
 | Retrospective validation | `validate` | Prescribe panel | same report |
 | Fatigue model | `fatigue` | Prescribe panel | same shadow report |
 | High-intensity exposure | `exposure` | Athlete page | same service |
@@ -75,7 +77,7 @@ These are known and intentional or still open.
 | Resolver policy/preview (step 5) | `resolver validate`; `resolver policy show/save/restore`; `resolver preview [--allow-unknown-readiness]`; `settings profile ... --resolver-enable-confirm` | Settings **Resolver** panel; `GET/POST /api/resolver/policy`, preview and suitability endpoints; profile POST accepts `resolver_enable_confirmed`; both read the same generated-session snapshot/provenance | full |
 | Modalities (5b/5c) | `settings modalities list/show/set` with guard flags | Settings **Modules**; `GET/POST /api/modalities`; profile factor editor | full |
 | `exposure ratio` | Prescribe **Exposure ratio** panel (same `compute`) | full |
-| `select --fatigue` | Exercise selection panel **Fatigue-informed suggestion** block | full |
+| `select --fatigue` | CLI only; the web selection preview panel was removed | intentional |
 | `exercise demands set/clear` | Exercises details `Demand profile` rating form | full |
 | `residual` | Prescribe **Performance residual** panel (same `compute`) | full |
 | `shadow` | Prescribe **Shadow review** panel (same `report`) | full |

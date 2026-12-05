@@ -17,6 +17,8 @@ from strength_coach.utils import paths, yaml_files
 
 @dataclass(frozen=True)
 class WarmupConfig:
+    """Settings for generating warm-up ramps for prescribed working loads."""
+
     enabled: bool = True
     percents: tuple[float, ...] = (0.50, 0.70, 0.85)
     reps: tuple[int, ...] = (5, 3, 2)

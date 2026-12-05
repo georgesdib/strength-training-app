@@ -172,8 +172,9 @@ Do not put the token on the command line or in shell history.
 
 After the T-3 first pass, real MCP HTTP p95 on a copied production database was: overview 672 ms,
 programme 278 ms, readiness 377 ms, session details 5,684 ms; fast tools 45-189 ms. Session details
-is the only very_slow tool and is optional follow-up T-3a. These are 2026-11-14 measurements, not
-guarantees; re-run the HTTP benchmark after deployment.
+is the only very_slow tool; its optional follow-up T-3a was closed as not needed on 2026-11-29 and
+the figure is accepted within the 7 s budget. These are 2026-11-14 measurements, not guarantees;
+re-run the HTTP benchmark after deployment.
 
 C-1 is installed and active: the timer last ran successfully on 2026-11-15 08:15 and the web unit
 carries the `ExecStartPost` hook. The MCP service is installed, enabled and active from the same

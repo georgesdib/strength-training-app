@@ -1,9 +1,11 @@
 """AFC-4 coaching nudges: at most one review category, suppressed by human action.
 
-A nudge is an AFC-3 observation promoted to Today. It never changes a prescription, never
-carries a causal claim, and is never stacked: `current()` returns one nudge or none. Display
-and suppression reuse the append-only `maintenance_review` pattern (DEC-AFC-05): a dismissal is
-a completed review of that evidence window, and a snooze hides the key for 14 days.
+A nudge is an AFC-3 observation promoted to Today. It never changes a prescription and never
+carries a causal claim. `visible()` returns every unsuppressed candidate in review order, at
+most one row per key; candidates are evaluated and suppressed independently, so a dismissed
+deload does not hide a competition window (DEC-AFC-11). Display and suppression reuse the append-only `maintenance_review` pattern
+(DEC-AFC-05): a dismissal is a completed review of that evidence window, and a snooze hides the
+key for 14 days.
 """
 
 from __future__ import annotations
@@ -23,36 +25,46 @@ ACTIONS = ("dismiss", "snooze")
 NUDGE_FAMILIES = (*observations.FAMILIES, "programme")
 
 
-def current(conn, *, on_date: str) -> dict[str, Any] | None:
-    """The one nudge that may be shown today, or None.
+def visible(conn, *, on_date: str) -> list[dict[str, Any]]:
+    """Every nudge the athlete should see today, in review order.
 
-    A time-sensitive programme fact (a scheduled deload, an active competition window) is
-    promoted before an AFC-3 observation; a suppressed programme nudge falls through to the
-    observation list (DEC-RESOLVER-26).
+    Programme context comes first (a scheduled deload, then an active competition window),
+    then AFC-3 observations. Each candidate carries its own evidence identity and is suppressed
+    by its own append-only decision, so one dismissal cannot hide another (DEC-AFC-11).
     """
-    programme_nudge = _programme_nudge(conn, on_date=on_date)
-    if programme_nudge is not None and not _suppressed(
-        conn, programme_nudge["key"], programme_nudge, on_date
-    ):
-        return programme_nudge
+    candidates = list(_programme_candidates(conn, on_date=on_date))
     payload = observations.analyse(conn, as_of=on_date, persist=True)
-    for observation in payload["observations"]:
-        key = _key(observation)
-        if _suppressed(conn, key, observation, on_date):
+    candidates.extend(
+        _nudge(observation, _key(observation))
+        for observation in payload["observations"]
+    )
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = candidate["key"]
+        # One row per key: a family that reports the same scope twice must not become two cards.
+        if key in seen or _suppressed(conn, key, candidate, on_date):
             continue
-        return _nudge(observation, key)
-    return None
+        seen.add(key)
+        rows.append(candidate)
+    return rows
 
 
-def record(
+def current(conn, *, on_date: str) -> dict[str, Any] | None:
+    """The first nudge in review order, or None. The list form is visible()."""
+    rows = visible(conn, on_date=on_date)
+    return rows[0] if rows else None
+
+
+def decide(
     conn,
     *,
     key: str,
     action: str,
     on_date: str,
     evidence_id: str | None = None,
-) -> dict[str, Any]:
-    """Append a dismissal or a 14-day snooze for `key`, then return today's nudge."""
+) -> list[dict[str, Any]]:
+    """Append a dismissal or a 14-day snooze for `key`, then return every remaining nudge."""
     key = str(key).strip()
     _validate_key(key)
     action = str(action).strip().lower()
@@ -78,7 +90,22 @@ def record(
             reviewed_on=on_date,
             snoozed_until=until.isoformat(),
         )
-    return current(conn, on_date=on_date)
+    return visible(conn, on_date=on_date)
+
+
+def record(
+    conn,
+    *,
+    key: str,
+    action: str,
+    on_date: str,
+    evidence_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Compatibility wrapper: append the decision, then return the first remaining nudge."""
+    remaining = decide(
+        conn, key=key, action=action, on_date=on_date, evidence_id=evidence_id
+    )
+    return remaining[0] if remaining else None
 
 
 def _nudge(observation: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -97,23 +124,32 @@ def _nudge(observation: Mapping[str, Any], key: str) -> dict[str, Any]:
     }
 
 
-def _programme_nudge(conn, *, on_date: str) -> dict[str, Any] | None:
-    """A scheduled deload or an active competition window, or None.
+def _programme_candidates(conn, *, on_date: str) -> list[dict[str, Any]]:
+    """Every programme-context candidate for today, in review order.
 
     This is context, not a new training decision: the deload policy and the competition window
-    already own the verdict. The nudge only asks the athlete to review it.
+    already own the verdict, and the nudge only asks the athlete to review it. One header read
+    serves both candidates, and each carries its own evidence identity, so suppression of one
+    never silences the other (DEC-AFC-11).
     """
     header = programme.header(conn, on_date)
+    candidates: list[dict[str, Any]] = []
+
     deload = header.get("deload") or {}
     if deload.get("status") == "suggested":
         week = deload.get("calendar_week")
-        evidence_id = f"programme:deload:{week if week is not None else 'unknown'}"
+        event_id = deload.get("event_id")
+        evidence_id = (
+            f"programme:deload:{event_id}"
+            if event_id else
+            f"programme:deload:{week if week is not None else 'unknown'}"
+        )
         statement = (
             f"A scheduled deload is due (block week {week}). Review whether to take it."
             if week is not None
             else "A scheduled deload is due. Review whether to take it."
         )
-        return _programme_payload(
+        candidates.append(_programme_payload(
             key="nudge:programme:deload",
             statement=statement,
             evidence_id=evidence_id,
@@ -122,9 +158,11 @@ def _programme_nudge(conn, *, on_date: str) -> dict[str, Any] | None:
                 "calendar_week": week,
                 "trigger": deload.get("trigger"),
                 "reason": deload.get("reason"),
+                "event_id": event_id,
             },
             limitations=("A policy suggestion, not a measured requirement.",),
-        )
+        ))
+
     competition = header.get("competition") or {}
     if competition.get("window") in ("peak", "taper"):
         date = str(competition.get("date") or "")
@@ -135,15 +173,15 @@ def _programme_nudge(conn, *, on_date: str) -> dict[str, Any] | None:
         statement = (
             f"Competition on {date} is {when}; the {window} window is active."
         )
-        return _programme_payload(
+        candidates.append(_programme_payload(
             key="nudge:programme:competition",
             statement=statement,
             evidence_id=evidence_id,
             on_date=on_date,
             value={"date": date, "days_until": days, "window": window},
             limitations=("Context for the existing competition policy; it changes no plan.",),
-        )
-    return None
+        ))
+    return candidates
 
 
 def _programme_payload(

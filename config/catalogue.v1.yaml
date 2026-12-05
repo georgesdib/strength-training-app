@@ -24,7 +24,6 @@ pools:
   - squat_w_chains
   - squat_w_bands
   bench_support:
-  - bench_press
   - bench_press_narrow
   - bench_press_pause
   - bench_press_from_pins
@@ -75,7 +74,7 @@ pools:
   core_flexion:
   - hanging_leg_raise
   bench_main:
-  - bench_press_narrow
+  - bench_press
   - bench_press_pause
 slots:
   squat:
@@ -90,7 +89,7 @@ slots:
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
   hinge:
-    bench_main: bench_main
+    bench_support: bench_support
     accessory_pull_up: accessory_pull_up
     accessory_row: accessory_row
     erector: erector
@@ -100,7 +99,7 @@ slots:
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
   bench_squat:
-    bench_main: bench_support
+    bench_main: bench_main
     squat_support: squat_main
     accessory_row: accessory_row
     accessory_pull_up: accessory_pull_up
@@ -110,7 +109,7 @@ slots:
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
   bench_hinge:
-    bench_main: bench_support
+    bench_main: bench_main
     accessory_row: accessory_row
     accessory_pull_up: accessory_pull_up
     erector: erector

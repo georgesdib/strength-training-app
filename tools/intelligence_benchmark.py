@@ -201,7 +201,7 @@ def build_arguments(
             arguments[name] = {"as_of": as_of, "weeks": 8}
         elif name == "get_prescription":
             arguments[name] = {"for_date": as_of}
-        elif name == "get_session_details":
+        elif name in ("get_session_details", "get_session_review_facts"):
             if not session_id:
                 unsupported[name] = "benchmark database has no completed session"
             else:

@@ -98,13 +98,45 @@ and ranked last. A pattern is retained at most once. Accessory slots are capped 
 final pass re-applies the cap after readiness, volume and top-up modifiers, so later modifiers
 may trim but cannot leave an accessory above the cap. Selecting the `accessory` session type
 **always** enables the time-shaped accessory mode, even when the “Minimum session” box is not
-ticked. Without a minimum target, the session uses `athlete_profile.max_session_minutes` (or
-the configured fallback when the profile is unset); the explicit 30/45/60 minimum target
-overrides it for that build. A profile target of 30 minutes therefore produces a 30-minute
-accessory session without a hidden separate default. The target is a fill/cap goal, and the
+ticked. Without a minimum target, the session uses the required
+`athlete_profile.max_session_minutes`; a missing/NULL value fails the build. The explicit
+30/45/60 minimum target overrides it for that build, and the automatic MOD-TIME-001 fit then
+enforces the profile ceiling if it is lower. A profile target of 30 minutes therefore produces a
+30-minute accessory session without a hidden separate default. The target is a fill/cap goal, and the
 final estimate may be under it when readiness or volume limits remove sets. A readiness-reduced
 item is not directly re-added; the existing under-MEV skip list preserves that item-level rule,
 though another eligible accessory may still be topped up by the separate progression rule.
+
+After MOD-MIN-001 and deload, the automatic **MOD-TIME-001** fit enforces the required profile
+maximum: accessory sets/exercises first, then essential/main-lift sets down to 2. It never removes
+a main lift and can trim further than the explicit minimum tier; see
+[SESSION-TIME.md](SESSION-TIME.md).
+
+### Modified minimum session (2026-12-05)
+
+An explicit minimum session may also omit a slot the athlete can no longer do. When the
+resolver finds **no eligible candidate** for a slot (for example an active upper-body injury
+excluding every bench-support lift), that slot and its required pattern are dropped instead of
+making the whole session family unavailable. This applies only when the athlete explicitly
+requested a minimum session; the automatic scheduler never does it.
+
+- The main lift is never dropped. If the main slot has no candidate, the build fails.
+- The omission is recorded in the prescription's `minimum_session` note as `modification`
+  (`applied`, `label`, `cause`), `omitted_slots: [{slot, cause, reason, excluded}]` and
+  `omitted_required_patterns`. The same facts are mirrored at the top level: `injury_modified`
+  only when an active injury link caused an omission, otherwise `modified_session`.
+- Loads, RIR and the retained slots are unchanged; only the blocked slot is removed.
+- The athlete still chooses the session type explicitly (for example squat) and sees the
+  modified plan before starting.
+
+The same omission also applies without the minimum-session tick when the athlete makes an
+**automatic** session request: if the chosen family's main lift is eligible, the scheduler
+selects it and the resolver drops only the blocked slots, keeping full sets. The plan carries
+the same modification note, named `injury_modified` only when an active injury is the cause and
+`modified_session` otherwise. A hard constraint, a permitted-pattern limit, an unrated/can-do
+policy or a will-do/feels-bad preference keeps its own neutral label: an empty candidate pool is
+not by itself evidence of an injury. A requested bench family whose main lift is blocked still
+fails; there is no substitution between families.
 
 ## 4. Time estimate
 

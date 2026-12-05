@@ -20,6 +20,8 @@ class KnowledgeConfigError(ValueError):
 
 @dataclass(frozen=True)
 class SourceRule:
+    """Allowlist rule controlling which paths may be read from a knowledge source."""
+
     name: str
     root: Path
     include: tuple[re.Pattern[str], ...]
@@ -36,6 +38,8 @@ class SourceRule:
 
 @dataclass(frozen=True)
 class KnowledgeConfig:
+    """Validated knowledge-source allowlist and retrieval configuration."""
+
     path: Path
     index_path: Path
     max_file_bytes: int
@@ -133,6 +137,8 @@ def load_config(path: str | Path | None = None) -> KnowledgeConfig:
 
 @dataclass(frozen=True)
 class Candidate:
+    """One candidate knowledge passage before ranking and citation checks."""
+
     source: str
     relative: str
     path: Path
@@ -141,6 +147,8 @@ class Candidate:
 
 @dataclass(frozen=True)
 class ScanResult:
+    """Files and diagnostics produced by a bounded knowledge-source scan."""
+
     included: tuple[Candidate, ...]
     excluded: tuple[Candidate, ...]
 

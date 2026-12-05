@@ -96,6 +96,8 @@ class ExerciseLink:
 
 @dataclass(frozen=True)
 class RegionRule:
+    """Configured relationship between an anatomical region and affected lifts."""
+
     region: str
     label: str
     direct: ExerciseLink
@@ -109,6 +111,11 @@ class RegionRule:
     max_entry_age_days: int
     verify_within_days: int
     min_session_load: int
+    # Per-region policy. A region can be logged without joining the injury signal or the local
+    # reactive deload. Adding a region to the configuration must not, by itself, start
+    # suppressing exercises or easing prescriptions (DEC-SYMPTOM-06).
+    signal_enabled: bool = True
+    deload_enabled: bool = True
 
     def weight(self, exercise_id: str, props: Mapping[str, Any]) -> int:
         if self.direct.matches(exercise_id, props):
@@ -133,6 +140,8 @@ class RegionRule:
 
 @dataclass(frozen=True)
 class InjuryConfig:
+    """Validated symptom-region mappings and signal aggregation settings."""
+
     regions: Mapping[str, RegionRule]
     source_path: Path = Path()
 
@@ -153,7 +162,7 @@ class InjuryConfig:
     def _from_raw(cls, source: Path, raw: Mapping[str, Any]) -> InjuryConfig:
         defaults = raw.get("defaults") or {}
         taxonomy = exercises.taxonomy()
-        known_patterns, known_flags, known_muscles = _taxonomy_vocabulary(taxonomy)
+        known_patterns, known_flags, known_muscles, known_ids = _taxonomy_vocabulary(taxonomy)
 
         regions: dict[str, RegionRule] = {}
         for name, body in (raw.get("regions") or {}).items():
@@ -164,13 +173,14 @@ class InjuryConfig:
                 raise InjuryConfigError("a region name cannot be empty")
             body = body or {}
             links = body.get("links") or {}
+            policy = body.get("policy") or {}
             rule = RegionRule(
                 region=region,
                 label=str(body.get("label", region.replace("_", " ").title())),
                 direct=_link(links.get("direct") or {}, region, known_patterns,
-                             known_flags, known_muscles),
+                             known_flags, known_muscles, known_ids),
                 indirect=_link(links.get("indirect") or {}, region, known_patterns,
-                               known_flags, known_muscles),
+                               known_flags, known_muscles, known_ids),
                 base_symptom_free_days=_value(
                     body, defaults, "base_symptom_free_days", 28
                 ),
@@ -188,6 +198,8 @@ class InjuryConfig:
                 max_entry_age_days=_value(body, defaults, "max_entry_age_days", 14),
                 verify_within_days=_value(body, defaults, "verify_within_days", 7),
                 min_session_load=_value(body, defaults, "min_session_load", 2),
+                signal_enabled=bool(policy.get("signal", True)),
+                deload_enabled=bool(policy.get("deload", True)),
             )
             _validate_rule(rule)
             regions[region] = rule
@@ -213,7 +225,8 @@ def _value(body: Mapping[str, Any], defaults: Mapping[str, Any], key: str,
 
 
 def _link(raw: Mapping[str, Any], region: str, known_patterns: set[str],
-          known_flags: set[str], known_muscles: set[str]) -> ExerciseLink:
+          known_flags: set[str], known_muscles: set[str],
+          known_ids: set[str]) -> ExerciseLink:
     patterns = tuple(str(p) for p in (raw.get("patterns") or ()))
     flags = tuple(str(f) for f in (raw.get("flags") or ()))
     muscles = tuple(str(m) for m in (raw.get("muscles") or ()))
@@ -228,6 +241,11 @@ def _link(raw: Mapping[str, Any], region: str, known_patterns: set[str],
     unknown = [m for m in muscles if m not in known_muscles]
     if unknown:
         raise InjuryConfigError(f"{region}: unknown muscles {unknown}")
+    # An id that names nothing would make the region load nothing, which reads as "no
+    # exposure" rather than as the typo it is.
+    unknown = [e for e in ids if e not in known_ids]
+    if unknown:
+        raise InjuryConfigError(f"{region}: unknown exercises {unknown}")
     return ExerciseLink(patterns=patterns, muscles=muscles, flags=flags, exercises=ids)
 
 
@@ -255,13 +273,27 @@ def _validate_rule(rule: RegionRule) -> None:
         raise InjuryConfigError(
             f"{rule.region}: max_min_tolerated_sessions is below the base"
         )
-    if not (rule.direct.patterns or rule.direct.muscles or rule.direct.flags
-            or rule.direct.exercises):
-        raise InjuryConfigError(f"{rule.region}: no direct loading links; it can never load")
+    # A region with both consumers switched off never loads anything: it is not in the signal
+    # and cannot trigger a deload. Requiring links for it would force an exposure model before
+    # there is evidence to build one on.
+    needs_links = rule.signal_enabled or rule.deload_enabled
+    # Exposure is direct or indirect (weight 2 or 1); an indirect-only region is loadable and
+    # must not be rejected just because it has no direct link.
+    has_links = bool(
+        rule.direct.patterns or rule.direct.muscles
+        or rule.direct.flags or rule.direct.exercises
+        or rule.indirect.patterns or rule.indirect.muscles
+        or rule.indirect.flags or rule.indirect.exercises
+    )
+    if needs_links and not has_links:
+        raise InjuryConfigError(
+            f"{rule.region}: no direct or indirect loading links; it can never load"
+        )
 
 
-def _taxonomy_vocabulary(taxonomy: exercises.Taxonomy) -> tuple[set[str], set[str],
-                                                                set[str]]:
+def _taxonomy_vocabulary(
+    taxonomy: exercises.Taxonomy,
+) -> tuple[set[str], set[str], set[str], set[str]]:
     patterns: set[str] = set()
     flags: set[str] = set()
     muscles: set[str] = set()
@@ -275,7 +307,7 @@ def _taxonomy_vocabulary(taxonomy: exercises.Taxonomy) -> tuple[set[str], set[st
         synthetic = rule.get("synthetic") or {}
         if synthetic.get("pattern"):
             patterns.add(str(synthetic["pattern"]))
-    return patterns, flags, muscles
+    return patterns, flags, muscles, set(taxonomy.entities)
 
 
 # ---------------------------------------------------------------------------
@@ -283,6 +315,8 @@ def _taxonomy_vocabulary(taxonomy: exercises.Taxonomy) -> tuple[set[str], set[st
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class RegionSignal:
+    """Aggregated symptom signal for one anatomical region."""
+
     region: str
     label: str
     status: str
@@ -325,6 +359,8 @@ class RegionSignal:
 
 @dataclass(frozen=True)
 class InjurySignal:
+    """Combined injury-related signals and affected-lift context for an athlete."""
+
     status: str
     summary: str
     regions: tuple[RegionSignal, ...] = ()
@@ -397,6 +433,7 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     signals = tuple(
         _region_signal(conn, rule, entries, on_date, taxonomy)
         for rule in cfg.regions.values()
+        if rule.signal_enabled
     )
     return InjurySignal(
         status=_aggregate_status(signals),
@@ -467,7 +504,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         streak_summary = f"{streak} days since the last flare (or first clean entry)"
 
     start = last_flare or str(region_entries[0]["logged_on"])
-    loaded = _loaded_dates(conn, rule, start, on_date, taxonomy)
+    loaded = loaded_dates_for(conn, rule, start, on_date, taxonomy)
     states = {day: _exposure_state(rule, region_entries, day) for day in loaded}
     tolerated = sum(1 for state in states.values() if state == "tolerated")
     flared = sum(1 for state in states.values() if state == "flared")
@@ -521,9 +558,14 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
     )
 
 
-def _loaded_dates(conn, rule: RegionRule, start: str, on_date: str,
-                  taxonomy: exercises.Taxonomy) -> dict[str, int]:
-    """Region load per training date: sum of (working sets x exercise weight)."""
+def loaded_dates_for(conn, rule: RegionRule, start: str, on_date: str,
+                     taxonomy: exercises.Taxonomy) -> dict[str, int]:
+    """Region load per training date: sum of (working sets x exercise weight).
+
+    Public because the local deload policy needs the same exposure model: a session counts as
+    an exposure for a region only when the weighted working sets reach ``min_session_load``.
+    Two implementations of "which session loaded this region" would eventually disagree.
+    """
     rows = conn.execute(
         "SELECT occurred_on, exercise_id, COUNT(*) AS n FROM clean_set "
         "WHERE occurred_on >= ? AND occurred_on <= ? AND is_working_set = 1 "

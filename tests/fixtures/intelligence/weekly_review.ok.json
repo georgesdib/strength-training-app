@@ -1,7 +1,6 @@
 {
   "coverage": {
     "days_with_readiness": 4,
-    "planned_sessions": "not_tracked",
     "sessions_considered": 2,
     "tracked_lifts": 2,
     "tracked_lifts_omitted": 0,
@@ -13,7 +12,9 @@
     "activity": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:ee3f9b37423184a0c6d58053"
+      ],
       "gate": "signal",
       "method": "strength_coach.features.attendance.summary",
       "n": 2,
@@ -33,7 +34,9 @@
     "adherence": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:d450f77c3e6ca57cc46b6ea7"
+      ],
       "gate": "signal",
       "method": "strength_coach.features.adherence_analytics.analytics",
       "n": 2,
@@ -53,7 +56,9 @@
     "programme": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:0d971856b43636d2fb5b2146"
+      ],
       "gate": null,
       "method": "strength_coach.features.programme.header",
       "n": 0,
@@ -79,7 +84,9 @@
     "progression": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:09a95914c5f8561b7e08f300"
+      ],
       "gate": "signal",
       "method": "strength_coach.features.strength_trend.summarize",
       "n": 2,
@@ -112,7 +119,9 @@
     "readiness": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:1f4733fbe7e4d9b361aec2d9"
+      ],
       "gate": "signal",
       "method": "strength_coach.features.readiness_score.compute",
       "n": 4,
@@ -129,7 +138,9 @@
     "sessions": {
       "basis": "observed",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:e63d6873661b0551e4e4aafc"
+      ],
       "gate": null,
       "method": "strength_coach.history.list_sessions",
       "n": 2,
@@ -162,7 +173,9 @@
     "volume": {
       "basis": "derived",
       "comparability": null,
-      "evidence_ids": [],
+      "evidence_ids": [
+        "ev:0b2338992db641b081598196"
+      ],
       "gate": "signal",
       "method": "strength_coach.features.volume.compute",
       "n": 2,
@@ -202,7 +215,7 @@
             ]
           }
         ],
-        "status": "mixed",
+        "status": "below_budget",
         "window_weeks": 4
       }
     }

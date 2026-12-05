@@ -293,10 +293,9 @@ def test_weekly_review_via_mcp_matches_the_service(tmp_path):
 
 
 class _FakeAssessment:
-    def __init__(self, score, category_scores):
+    def __init__(self, score):
         self._payload = {
             "score": score,
-            "category_scores": category_scores,
             "status": "ready",
             "basis": "test",
         }
@@ -308,12 +307,11 @@ class _FakeAssessment:
 def _direction_with(conn, monkeypatch, scores):
     from strength_coach.features import readiness_score
 
-    mapping = {
-        day: _FakeAssessment(score, {"a": mirror, "b": mirror})
-        for day, (score, mirror) in scores.items()
-    }
+    mapping = {day: _FakeAssessment(score) for day, (score, _mirror) in scores.items()}
+    # The review scores the week in one call; the intent is unchanged, the canonical score still
+    # decides the direction.
     monkeypatch.setattr(
-        readiness_score, "compute", lambda _conn, day: mapping[day]
+        readiness_score, "compute_series", lambda _conn, days, *_a, **_k: [mapping[day] for day in days]
     )
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error
@@ -321,7 +319,7 @@ def _direction_with(conn, monkeypatch, scores):
 
 
 def test_readiness_direction_uses_the_canonical_score(conn, monkeypatch):
-    # The category mean rises (0.4 -> 0.7) while the canonical score falls (0.8 -> 0.6).
+    # The canonical score falls (0.8 -> 0.6); direction comes from it, not a second metric.
     fact = _direction_with(conn, monkeypatch, {
         "2026-11-02": (0.80, 0.4),
         "2026-11-04": (0.75, 0.5),
@@ -364,6 +362,19 @@ def test_volume_uses_the_full_rolling_window_and_breaks(conn):
     assert coverage["denominator"] == config.window_weeks - 1
 
 
+def test_volume_summary_judges_only_landmark_backed_patterns():
+    from strength_coach.intelligence.reports.weekly_review import _volume_label
+
+    assert _volume_label([]) == "no_data"
+    assert _volume_label(["untargeted", "untargeted"]) == "untargeted"
+    assert _volume_label(["within", "untargeted"]) == "within_budget"
+    assert _volume_label(["high", "untargeted"]) == "within_budget"
+    assert _volume_label(["under", "untargeted"]) == "below_budget"
+    assert _volume_label(["under", "within"]) == "mixed"
+    assert _volume_label(["over", "under"]) == "above_budget"
+    assert _volume_label(["insufficient_training", "untargeted"]) == "untargeted"
+
+
 def test_progression_rows_expose_the_median_and_omission_count(conn):
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error
@@ -381,6 +392,21 @@ def test_programme_surfaces_findings_and_the_policy_label(conn):
     assert value["deload_policy"] == "none_scheduled"
     assert value["deload"] == "none_scheduled"
     assert isinstance(value["regime_findings_detail"], list)
+
+
+def test_programme_surfaces_a_failed_deload_evaluation(conn, monkeypatch):
+    from strength_coach.features import deload
+    from strength_coach.rules import RuleDocumentError
+
+    def broken(*args, **kwargs):
+        raise RuleDocumentError("missing rule document")
+
+    monkeypatch.setattr(deload, "evaluate", broken)
+    result = _run(conn, week_end=WEEK_END)
+    assert result.ok, result.error
+    value = result.envelope.facts["programme"].value
+    assert value["deload"] == "evaluation_failed"
+    assert value["deload_evaluation"]["status"] == "failed"
 
 
 def test_partial_week_is_flagged(conn):

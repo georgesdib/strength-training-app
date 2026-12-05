@@ -14,7 +14,9 @@ from strength_coach.features import readiness_score
 from strength_coach.intelligence.capabilities._common import (
     HEALTH_PRIVACY,
     envelope,
+    evidence_item,
     window_period,
+    with_evidence,
 )
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
@@ -31,7 +33,7 @@ from strength_coach.store import queries
 from strength_coach.utils import readiness as readiness_utils
 
 CAPABILITY_NAME = "get_readiness_history"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 MAX_RANGE_DAYS = 366
 MAX_SCORE_DAYS = 120
 
@@ -49,6 +51,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ReadinessRequest(CapabilityRequest):
+    """Validated date and exercise scope for a readiness capability request."""
+
     start: dt.date
     end: dt.date
     fields: tuple[str, ...]
@@ -149,11 +153,11 @@ def readiness_history(
         selected = observed_days[-MAX_SCORE_DAYS:]
         truncated = len(observed_days) > MAX_SCORE_DAYS
         scores = []
-        for day in selected:
-            assessment = readiness_score.compute(conn, day)
+        assessments = readiness_score.compute_series(conn, selected)
+        for assessment in assessments:
             payload = assessment.as_dict()
             scores.append({
-                "date": day,
+                "date": assessment.on_date,
                 "score": payload.get("score"),
                 "status": payload.get("status"),
                 "basis": payload.get("basis"),
@@ -173,6 +177,37 @@ def readiness_history(
     else:
         scores_note = None
 
+    evidence: list[dict[str, object]] = []
+    if raw_fields:
+        raw_points = facts["readiness"].value
+        item = evidence_item(
+            source="readiness.series",
+            source_ids=[point["date"] for point in raw_points],
+            start=start,
+            end=end,
+            value=raw_points,
+            rows=raw_points,
+            n=len(raw_points),
+            gate="signal" if raw_points else "insufficient",
+            limitations=LIMITATIONS,
+        )
+        evidence.append(item)
+        facts["readiness"] = with_evidence(facts["readiness"], [item])
+    if "score" in request.fields:
+        item = evidence_item(
+            source="readiness.score",
+            source_ids=[point["date"] for point in scores],
+            start=start,
+            end=end,
+            value=scores,
+            rows=scores,
+            n=score_days,
+            gate="signal" if score_days else "insufficient",
+            limitations=LIMITATIONS,
+        )
+        evidence.append(item)
+        facts["score_series"] = with_evidence(facts["score_series"], [item])
+
     missing: list[str] = []
     if not observed_days:
         missing.append("no readiness entries in the window")
@@ -186,6 +221,7 @@ def readiness_history(
         as_of=end,
         period=window_period(start, end, window_days, None, execution.timezone),
         facts=facts,
+        evidence=tuple(evidence),
         coverage={
             "window_days": window_days,
             "observed_days": len(observed_days),

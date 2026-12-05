@@ -7,7 +7,12 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach.features import exercise_history, strength_trend
-from strength_coach.intelligence.capabilities._common import envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -23,7 +28,7 @@ from strength_coach.intelligence.service import ExecutionContext
 from strength_coach.utils import exercises
 
 CAPABILITY_NAME = "get_exercise_progression"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WINDOW_DAYS = 84
 MIN_WINDOW_DAYS = 28
 MAX_WINDOW_DAYS = 365
@@ -44,6 +49,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class ProgressionRequest(CapabilityRequest):
+    """Validated arguments for retrieving an exercise's progression history."""
+
     exercise_id: str
     as_of: dt.date
     window_days: int
@@ -179,6 +186,26 @@ def progression(
         ),
     }
 
+    evidence = (
+        evidence_item(
+            source="strength_trend.e1rm",
+            source_ids=[point.session_id for point in points],
+            start=start,
+            end=end,
+            value=summary,
+            rows=[
+                {"date": point.date, "kg": point.estimate.kg, "session_id": point.session_id}
+                for point in points
+            ],
+            n=len(points),
+            unit="kg",
+            gate=_gate(len(points)),
+            limitations=LIMITATIONS,
+        ),
+    )
+    facts["series"] = with_evidence(facts["series"], evidence)
+    facts["summary"] = with_evidence(facts["summary"], evidence)
+
     missing: list[str] = []
     if not points:
         missing.append("no eligible e1RM observations in the window")
@@ -207,6 +234,7 @@ def progression(
         as_of=end,
         period=window_period(start, end, request.window_days, None, execution.timezone),
         facts=facts,
+        evidence=evidence,
         coverage={
             "window_days": request.window_days,
             "observations": len(points),

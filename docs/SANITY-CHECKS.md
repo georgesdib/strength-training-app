@@ -106,10 +106,6 @@ without conditioning on provenance penalises the athlete for following the presc
   design choices, not findings; the cut-points and injury caps are approved for the plan.
 - **ASSUMPTION-15** — three core subjective fields are the minimum for a numeric score; a
   design choice, not a finding.
-- **ASSUMPTION-16** — the injury attention tiers are descriptive, not probabilistic, and do not
-  predict a new injury.
-- **ASSUMPTION-17** — the attention indicator is grouped by movement/muscle category; regions
-  remain the evidence unit, and the category list/links are config.
 - **ASSUMPTION-18** — the old per-lift readiness values are a black-box reference, not ground
   truth; calibration measures mimicry, not validity.
 - **ASSUMPTION-19** — overrides are bounded by constraints and injury ceilings; "override wins"
@@ -197,6 +193,8 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-56** — the Part B sufficiency gates (≥ 5 comparable observations for a signal; ≥ 20 per lift over ≥ 8 weeks on two lifts, with an estimated residual spread, for evaluation) and the 84-day comparison window are precision guards, not validated thresholds. Nothing may use a residual until the evaluation gate is met (`DEC-RESIDUAL-01`).
 
 - **ASSUMPTION-55** — the Part D advisory thresholds (low exposure below 0.7 for two weeks; a positive residual above its own spread) are display heuristics and never change a prescription.
+
+- **ASSUMPTION-58** — the VBT load–velocity profile's minimal-velocity anchors (family table, default 0.20 m/s) are literature-typical display values, not estimates from this athlete's data. They place the display-only "VBT e1RM" marker; no load, target or rule reads them (`DEC-VBT-08`).
 
 - **ASSUMPTION-59** — the persistence follow-up gates (β ≥ 0.3 with a 95 % interval lower bound > 0; ≥ 50 pairs; ≥ 20 distinct current sessions; ≥ 4 exercises with ≥ 3 pairs; P2 estimated only at ≥ 20 triplets) are usefulness and precision bars fixed before the run, not measured cut-points. One look; a positive authorises a descriptive sentence only. Pre-registered in `docs/PERFORMANCE-PERSISTENCE-PLAN.md`.
 

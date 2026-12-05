@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
 import pandas as pd
 
@@ -177,7 +178,23 @@ def _clean_sets_query(
     sql = (
         "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id, s.raw_exercise,"
         " s.load_kg, s.load_basis, s.external_load_kg, s.reps, s.reps_unit, s.rir,"
-        " s.rir_source, s.velocity_mps, s.velocity_present, s.rom_mm, s.tut_s,"
+        " s.rir_source, s.velocity_mps AS stored_velocity, s.velocity_present, s.rom_mm, s.tut_s,"
+        " (SELECT o.velocity_mps FROM vbt_override o"
+        "   WHERE o.set_id = s.set_id AND o.rep_index IS NULL"
+        "   AND NOT EXISTS (SELECT 1 FROM vbt_override c WHERE c.supersedes_id = o.override_id)"
+        "   ORDER BY o.override_id DESC LIMIT 1) AS override_velocity,"
+        " (SELECT AVG(v) FROM ("
+        "   SELECT v FROM ("
+        "     SELECT r.rep_index AS idx, r.velocity_mps AS v, 0 AS pri"
+        "       FROM clean_rep r WHERE r.clean_set_id = s.set_id"
+        "     UNION ALL"
+        "     SELECT o.rep_index AS idx, o.velocity_mps AS v, 1 AS pri"
+        "       FROM vbt_override o"
+        "       WHERE o.set_id = s.set_id AND o.rep_index IS NOT NULL"
+        "         AND NOT EXISTS (SELECT 1 FROM vbt_override c"
+        "                         WHERE c.supersedes_id = o.override_id)"
+        "   ) GROUP BY idx HAVING pri = MAX(pri)"
+        " )) AS rep_velocity,"
         " s.form_score, s.tonnage_kg, s.is_working_set, s.flags, r.source_row"
         " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
         " JOIN session sess ON sess.session_id = s.session_id"
@@ -209,11 +226,39 @@ def _clean_sets_query(
     frame["date"] = pd.to_datetime(frame["date"])
     frame["set_id"] = frame["set_id"].astype(int)
     frame["is_working_set"] = frame["is_working_set"].astype(bool)
-    frame["velocity_present"] = frame["velocity_present"].astype(bool)
+    frame = _effective_velocity(frame)
     frame["rir_class"] = frame["rir"].map(lambda value: rir_mod.classify(value).klass)
     frame["total_load_kg"] = frame["load_kg"]
     frame["flags"] = frame["flags"].map(_flags_to_ingest_form)
     frame["source_row"] = frame["source_row"].astype(int)
+    return frame
+
+
+def _effective_velocity(frame: pd.DataFrame) -> pd.DataFrame:
+    """One velocity truth per set: override > stored mean > mean of the per-rep rows.
+
+    A set whose only velocity is a per-rep series used to read as "no velocity" because
+    `velocity_present` was derived from the set mean alone. The per-rep mean is the same
+    quantity the device exports, so deriving it here keeps those sets in calibration and in
+    the descriptive features without mutating `clean_set` (which is append-only).
+    """
+    stored = pd.to_numeric(frame.get("stored_velocity"), errors="coerce")
+    override = pd.to_numeric(frame.get("override_velocity"), errors="coerce")
+    rep_mean = pd.to_numeric(frame.get("rep_velocity"), errors="coerce")
+    stored = stored.where(stored > 0)
+    velocity = override.where(override.notna(), stored)
+    source = pd.Series(
+        ["override" if pd.notna(value) else None for value in override], index=frame.index
+    )
+    source = source.where(source.notna(),
+                          pd.Series(["stored" if pd.notna(v) else None for v in stored],
+                                    index=frame.index))
+    derived = velocity.isna() & rep_mean.notna()
+    velocity = velocity.where(velocity.notna(), rep_mean)
+    source = source.where(~derived, "rep_mean")
+    frame["velocity_mps"] = velocity
+    frame["velocity_source"] = source
+    frame["velocity_present"] = velocity.notna() & (velocity > 0)
     return frame
 
 
@@ -334,11 +379,95 @@ def athlete_profile(conn, *, as_of: str | None = None) -> dict | None:
     return dict(row) if row is not None else None
 
 
-def athlete_constraints(conn) -> list[dict]:
-    return [
+# A row with no declared onset is read as having always applied ("missing is not pass").
+# A supersession chain compares these day strings, so the sentinel must sort before any real
+# date: a successor without a `since` therefore ends its predecessor everywhere.
+_ALWAYS_IN_FORCE = "0000-01-01"
+
+
+def _constraint_start(row: Mapping[str, Any]) -> str:
+    """The day a row's rule takes effect.
+
+    A retirement is an act, not a condition: its tombstone copies the parent's declared
+    dates, so the only record of *when* the athlete ended the rule is the day the tombstone
+    was appended. Every other row uses its own declared `since`.
+    """
+    if row.get("retired"):
+        created = row.get("created_at")
+        return str(created)[:10] if created else _ALWAYS_IN_FORCE
+    since = row.get("since")
+    return _ALWAYS_IN_FORCE if since is None else str(since)
+
+
+def athlete_constraints(conn, *, as_of: str | None = None) -> list[dict]:
+    """The constraints in force on `as_of`, one per supersession chain.
+
+    `as_of` is the day being judged, and a row applies when the athlete's own dates say so:
+    `since` is not later than that day, and `settled_on` is not earlier. Those are declared
+    dates, not write timestamps, for the same reason a suitability rating is bounded by
+    `rated_on`: the date the athlete means is the one that governs the answer. A constraint
+    that states it began after the day in question therefore cannot veto or permit it.
+
+    So `since: 2026-11-28` recorded today leaves 2026-06-01 alone; a row with no `since` is
+    in force wherever it is read, which is the conservative reading of an unstated onset
+    (missing is not pass).
+
+    Supersession is resolved as of the same day. A replacement ends its predecessor from the
+    replacement's own `since`; with no declared onset it is read as always in force, which
+    ends the predecessor everywhere, exactly as an original row with no onset applies
+    everywhere. A tombstone contributes no rule and has no onset of its own, so it ends its
+    predecessor from the day the retirement was recorded. A historical evaluation therefore
+    sees the rule that actually governed that day: a hard exclusion replaced in June still
+    vetoes a May prescription, and a retirement today leaves every earlier day alone.
+
+    Without `as_of` the answer is "in force today".
+    """
+    day = str(as_of or dt.date.today().isoformat())
+    rows = [
         dict(row)
         for row in conn.execute(
             "SELECT * FROM athlete_constraint ORDER BY constraint_id"
+        )
+    ]
+    # The chain is linear (migration 0088's unique index), so each parent has at most one
+    # successor. Map parent -> the row that ends it.
+    successor = {
+        int(row["supersedes_constraint_id"]): row
+        for row in rows
+        if row.get("supersedes_constraint_id") is not None
+    }
+
+    def end_of(row: Mapping[str, Any]) -> str | None:
+        """The first day the row no longer applies; None when nothing ends it."""
+        ends: list[str] = []
+        settled = row.get("settled_on")
+        if settled is not None:
+            ends.append(str(settled))
+        child = successor.get(int(row["constraint_id"]))
+        if child is not None:
+            ends.append(_constraint_start(child))
+        return min(ends) if ends else None
+
+    current: list[dict] = []
+    for row in rows:
+        if row.get("retired"):
+            continue
+        start = _constraint_start(row)
+        end = end_of(row)
+        if start > day:
+            continue
+        if end is not None and day >= end:
+            continue
+        current.append(row)
+    return current
+
+
+def athlete_constraint_history(conn) -> list[dict]:
+    """Every constraint row, newest first, with the chain each tombstone or replacement ends."""
+    return [
+        dict(row)
+        for row in conn.execute(
+            "SELECT * FROM athlete_constraint ORDER BY constraint_id DESC"
         )
     ]
 
@@ -435,6 +564,93 @@ def declared_breaks(conn) -> list[dict]:
     ]
 
 
+def latest_scheduled_deload_postponement(
+    conn, *, as_of: str | None = None,
+) -> dict | None:
+    if as_of is None:
+        row = conn.execute(
+            "SELECT * FROM scheduled_deload_postponement "
+            "ORDER BY postponement_id DESC LIMIT 1"
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT * FROM scheduled_deload_postponement WHERE recorded_on <= ? "
+            "ORDER BY postponement_id DESC LIMIT 1",
+            (str(as_of),),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def scheduled_deload_postponement_by_operation(conn, operation_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM scheduled_deload_postponement WHERE operation_id = ?",
+        (operation_id,),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def latest_region_symptom(conn, on_or_before: str, *, region: str) -> dict | None:
+    """The most recent entry for a region at or before a date, at **any** timing.
+
+    The regional deload policy reads this: a flare logged after a session is still an active
+    flare, so looking only at pre-session rows would let a post-session or next-morning
+    reading go unseen. The back rules keep their stricter pre-session reading
+    (``latest_symptom``); this is deliberately a second, wider question, not a replacement.
+    """
+    row = conn.execute(
+        """
+        SELECT * FROM symptom_log
+         WHERE logged_on <= ? AND region = ?
+         ORDER BY logged_on DESC, log_id DESC LIMIT 1
+        """,
+        (str(on_or_before), region),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def latest_scheduled_deload_decision(conn, event_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM scheduled_deload_decision WHERE event_id = ? "
+        "ORDER BY decision_id DESC LIMIT 1",
+        (str(event_id),),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def latest_pending_scheduled_deload_deferral(
+    conn, *, not_before_window: str | None = None,
+) -> dict | None:
+    """The newest deferred event with no later decision for that event.
+
+    `not_before_window` retires an older block: once the schedule has produced a newer
+    occurrence, its window start is later than the deferred event's, so that deferral is no
+    longer pending. The historical row is kept and stays readable; only its eligibility ends.
+    """
+    sql = (
+        "SELECT decision.* FROM scheduled_deload_decision AS decision "
+        "WHERE decision.decision = 'deferred' AND NOT EXISTS ("
+        "SELECT 1 FROM scheduled_deload_decision AS later "
+        "WHERE later.event_id = decision.event_id "
+        "AND later.decision_id > decision.decision_id"
+        ")"
+    )
+    params: list[object] = []
+    if not_before_window is not None:
+        sql += " AND decision.window_starts_on >= ?"
+        params.append(str(not_before_window))
+    sql += " ORDER BY decision.decision_id DESC LIMIT 1"
+    row = conn.execute(sql, params).fetchone()
+    return dict(row) if row is not None else None
+
+
+def scheduled_deload_decision_by_operation(conn, operation_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM scheduled_deload_decision WHERE operation_id = ?",
+        (str(operation_id),),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def symptom_entries(conn, *, since: str | None = None,
                     region: str | None = None) -> list[dict]:
     clauses: list[str] = []
@@ -453,7 +669,28 @@ def symptom_entries(conn, *, since: str | None = None,
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY l.logged_on, l.log_id"
-    return [dict(row) for row in conn.execute(sql, params)]
+    rows = [dict(row) for row in conn.execute(sql, params)]
+    # Characters are a child table, so one extra query serves every row. The list keeps the
+    # order the athlete chose; a reading with none gets an empty list, never a null.
+    characters = _symptom_characters(conn, [int(row["log_id"]) for row in rows])
+    for row in rows:
+        row["characters"] = characters.get(int(row["log_id"]), [])
+    return rows
+
+
+def _symptom_characters(conn, log_ids: list[int]) -> dict[int, list[str]]:
+    found: dict[int, list[str]] = {}
+    # Chunked because SQLite caps bound parameters; the history view can ask for everything.
+    for start in range(0, len(log_ids), 900):
+        chunk = log_ids[start:start + 900]
+        placeholders = ",".join("?" for _ in chunk)
+        for row in conn.execute(
+            "SELECT log_id, character_id FROM symptom_character "
+            f"WHERE log_id IN ({placeholders}) ORDER BY log_id, rowid",
+            chunk,
+        ):
+            found.setdefault(int(row["log_id"]), []).append(str(row["character_id"]))
+    return found
 
 
 def latest_rubric_marks(conn) -> list[dict]:
@@ -679,6 +916,56 @@ def readiness_history(conn, before: str, days: int = 28) -> list[dict]:
     return [rows[day] for day in sorted(rows)]
 
 
+def readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
+    """Effective merged readiness rows for an inclusive window.
+
+    A thin public wrapper over the canonical merge, used when a caller needs the whole row for
+    several dates and must not re-read the window once per date.
+    """
+    return _effective_readiness_rows(conn, str(start), str(end))
+
+
+def readiness_contexts(conn, start: str, end: str) -> dict[str, list[str]]:
+    """Current context flags per date in one read, latest occurrence first."""
+    rows = conn.execute(
+        "SELECT on_date, flag FROM readiness_context "
+        "WHERE on_date BETWEEN ? AND ? "
+        "ORDER BY on_date, created_at DESC, context_id DESC",
+        (str(start), str(end)),
+    ).fetchall()
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        day = str(row["on_date"])
+        flags = out.setdefault(day, [])
+        flag = str(row["flag"])
+        if flag not in flags:
+            flags.append(flag)
+    return out
+
+
+def readiness_overrides(conn, start: str, end: str) -> dict[str, dict]:
+    """The latest readiness override per date in one read."""
+    rows = conn.execute(
+        "SELECT * FROM readiness_override WHERE effective_on BETWEEN ? AND ? "
+        "ORDER BY effective_on, created_at DESC, rowid DESC",
+        (str(start), str(end)),
+    ).fetchall()
+    out: dict[str, dict] = {}
+    for row in rows:
+        out.setdefault(str(row["effective_on"]), dict(row))
+    return out
+
+
+def readiness_registry_rows(conn, before: str) -> list[dict]:
+    """Registry rows effective on or before a date, oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM readiness_registry WHERE effective_from <= ? "
+        "ORDER BY effective_from, registry_id",
+        (str(before),),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def readiness_dates(conn, start: str, end: str) -> list[str]:
     """Dates with at least one effective readiness value in the inclusive window."""
     rows = _effective_readiness_rows(conn, str(start), str(end))
@@ -689,20 +976,18 @@ def readiness_dates(conn, start: str, end: str) -> list[str]:
     ]
 
 
-def readiness_overrides(conn, on_date: str) -> dict[str, dict]:
-    """Latest readiness override per scope for a date; scopes are global/category:*."""
-    rows = conn.execute(
+def readiness_override(conn, on_date: str) -> dict | None:
+    """The readiness override in force for a date (the latest row), or None."""
+    row = conn.execute(
         """
         SELECT * FROM readiness_override
          WHERE effective_on = ?
-         ORDER BY created_at, rowid
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 1
         """,
         (str(on_date),),
-    ).fetchall()
-    latest: dict[str, dict] = {}
-    for row in rows:
-        latest[str(row["scope"])] = dict(row)
-    return latest
+    ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def sessions(conn, *, start: str | None = None, end: str | None = None,

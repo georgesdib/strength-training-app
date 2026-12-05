@@ -60,12 +60,15 @@ from strength_coach.analytics import status_snapshot as analytics_status_snapsho
 from strength_coach.critique import UnknownSessionError, build_facts
 from strength_coach.domain import athlete_state
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain import rir as rir_mod
+from strength_coach.domain.symptom_vocabulary import SymptomVocabulary
 from strength_coach.features import (
     adherence_analytics,
     cardio_metrics,
     config_inventory,
     continuity_calibration,
     heavy_spinal,
+    hr_recovery,
     injury_signal,
     monitoring,
     readiness_baseline,
@@ -75,8 +78,10 @@ from strength_coach.features import (
     readiness_score,
     rep_velocity,
     retrospective_validation,
+    vbt_calibration,
 )
 from strength_coach.features import breaks as breaks_feature
+from strength_coach.features import coaching as coaching_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import derived as derived_feature
@@ -104,6 +109,7 @@ from strength_coach.features import shadow_report as shadow_report_feature
 from strength_coach.features import strength_trend as strength_trend_feature
 from strength_coach.features import test_cadence as test_cadence_feature
 from strength_coach.features import vbt_performance as vbt_performance_feature
+from strength_coach.features import vbt_profile as vbt_profile_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features import weekly as weekly_feature
 from strength_coach.features.readiness_score import ReadinessRequired
@@ -124,6 +130,7 @@ from strength_coach.prescribe import persistence as prescription_persistence
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import summary as programme_summary
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.evaluator import EvaluationInputs
@@ -433,6 +440,11 @@ def prescription_dict(prescription) -> dict:
         "issues": list(prescription.issues),
         # Frozen top-set outcome: {status, reason_code, reason} plus the applied loads.
         "top_set": prescription.notes.get("top_set"),
+        # A plan the resolver had to shorten. `injury_modified` is used only when an active
+        # injury link caused an omission; every other empty-pool fallback is `modified_session`.
+        # Clients show the matching banner; the omitted slots and their causes are in the note.
+        "injury_modified": prescription.notes.get("injury_modified"),
+        "modified_session": prescription.notes.get("modified_session"),
         "notes": prescription.notes,
         "template_digest": (prescription.notes.get("resolver") or {}).get("template_digest"),
         "policy_digest": (prescription.notes.get("resolver") or {}).get("policy_digest"),
@@ -447,8 +459,7 @@ def _session_rows(conn, limit: int = 20) -> list[dict]:
     rows = conn.execute(
         """
         SELECT s.session_id, s.occurred_on, s.session_type, s.set_count, s.working_set_count,
-               s.main_lifts, s.tonnage_kg, s.needs_review, s.edited_at,
-               (SELECT COUNT(*) FROM rubric_mark m WHERE m.session_id = s.session_id) AS marks
+               s.main_lifts, s.tonnage_kg, s.needs_review, s.edited_at
           FROM session s
          WHERE s.voided = 0
          ORDER BY s.occurred_on DESC
@@ -867,9 +878,15 @@ def _run_resolver_preview_job(job_id: str, db_path, body: dict) -> None:
             if job_id in _RESOLVER_PREVIEW_JOBS:
                 _RESOLVER_PREVIEW_JOBS[job_id].update(status="done", result=result)
     except Exception as exc:
+        extra = (
+            {"code": "no_session_available", "reasons": exc.reasons}
+            if isinstance(exc, schedule_mod.NoSessionAvailable) else {}
+        )
         with _RESOLVER_PREVIEW_JOBS_LOCK:
             if job_id in _RESOLVER_PREVIEW_JOBS:
-                _RESOLVER_PREVIEW_JOBS[job_id].update(status="error", error=str(exc))
+                _RESOLVER_PREVIEW_JOBS[job_id].update(
+                    status="error", error=str(exc), **extra
+                )
     finally:
         _CPU_JOB_SLOTS.release()
 
@@ -943,9 +960,15 @@ def _run_prescribe_job(job_id: str, db_path, body: dict) -> None:
             if job_id in _PRESCRIBE_JOBS:
                 _PRESCRIBE_JOBS[job_id].update(status="done", result=result)
     except Exception as exc:
+        extra = (
+            {"code": "no_session_available", "reasons": exc.reasons}
+            if isinstance(exc, schedule_mod.NoSessionAvailable) else {}
+        )
         with _PRESCRIBE_JOBS_LOCK:
             if job_id in _PRESCRIBE_JOBS:
-                _PRESCRIBE_JOBS[job_id].update(status="error", error=str(exc))
+                _PRESCRIBE_JOBS[job_id].update(
+                    status="error", error=str(exc), **extra
+                )
     finally:
         _CPU_JOB_SLOTS.release()
 
@@ -1001,6 +1024,8 @@ def analysis_readonly_connection(db_path: str | Path) -> sqlite3.Connection:
 
 
 class Handler(BaseHTTPRequestHandler):
+    """HTTP request handler that delegates operations to the shared server services."""
+
     db_path: str | Path | None = None
     server_version = "strength-coach-web"
 
@@ -1030,6 +1055,19 @@ class Handler(BaseHTTPRequestHandler):
               headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, default=_json_default).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8", headers=headers)
+
+    def _no_session_available(self, exc: Exception) -> None:
+        """409 with the per-identity reasons and the explicit fallbacks the client can offer."""
+        reasons = dict(getattr(exc, "reasons", {}) or {})
+        suggestions = list(schedule_mod.NO_SESSION_SUGGESTIONS)
+        self._json(409, {
+            "error": str(exc),
+            "code": "no_session_available",
+            "reasons": reasons,
+            "suggestions": suggestions,
+            # The iOS error envelope reads details; keep the same facts in both shapes.
+            "details": {"reasons": reasons, "suggestions": suggestions},
+        })
 
     def _error(
         self, status: int, message: str, fields: dict[str, str] | None = None,
@@ -1148,6 +1186,10 @@ class Handler(BaseHTTPRequestHandler):
                     payload = intelligence_api.readiness(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/session-details":
                     payload = intelligence_api.session_details(self.db_path, device, self.path)
+                elif path == "/api/ios/v1/intelligence/session-review-facts":
+                    payload = intelligence_api.session_review_facts(
+                        self.db_path, device, self.path
+                    )
                 elif path == "/api/ios/v1/intelligence/prescription":
                     payload = intelligence_api.prescription(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/programme-summary":
@@ -1196,18 +1238,30 @@ class Handler(BaseHTTPRequestHandler):
                             live_plan = json.loads(plan_row["plan_json"])
                         except (TypeError, ValueError):
                             live_plan = None
+                    active_workout = workout.active_workout(conn)
+                    programme_context = programme_feature.header(
+                        conn, clock["server_date"], live_plan=live_plan
+                    )
                     payload = {
                         "date": clock["server_date"],
                         "readiness": readiness,
                         "readiness_score": readiness["score"],
-                        "active_workout": workout.active_workout(conn),
+                        "active_workout": active_workout,
                         # R7: lets a cold launch render the plan area in one round trip.
                         # The client still reconciles against plans/current, which is the
                         # authoritative read (contract §6).
                         "plan": plan_payload,
                         # WP4: read-only programme context, additive.
-                        "programme_header": programme_feature.header(
-                            conn, clock["server_date"], live_plan=live_plan
+                        "programme_header": programme_context,
+                        # One server-chosen coaching cue for Today and the daily reminder.
+                        # Additive and optional: old clients ignore it.
+                        "coaching": coaching_feature.daily(
+                            conn,
+                            on_date=clock["server_date"],
+                            readiness=readiness,
+                            plan=plan_payload.get("plan"),
+                            programme=programme_context,
+                            active_session=active_workout is not None,
                         ),
                     }
                 elif path == "/api/ios/v1/plans/current":
@@ -1328,6 +1382,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(exc.status, exc.message)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -1542,6 +1598,8 @@ class Handler(BaseHTTPRequestHandler):
             self._ios_workflow_error(exc)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -1904,6 +1962,7 @@ class Handler(BaseHTTPRequestHandler):
             raise FieldError(f"at most {self.IOS_ACTIVITY_MAX_SAMPLES} samples per request")
         created = existing = rejected = 0
         rejected_keys: list[str] = []
+        heart_rate_written = False
         for item in items:
             if not isinstance(item, dict):
                 raise FieldError("each sample must be an object")
@@ -1936,6 +1995,17 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             created += int(new)
             existing += int(not new)
+            if new and str(item.get("kind") or "") == "heart_rate":
+                heart_rate_written = True
+        if heart_rate_written:
+            # The classification cache is warmed here, in the write path, not on the next read:
+            # a summary must never need a write to answer (features.cardio_metrics.summary).
+            from strength_coach.features import cardio_metrics
+
+            cardio_metrics.ensure_classification(
+                conn,
+                max_hr=cardio_metrics.configured_max_hr(conn, on_date=datetime.date.today().isoformat()),
+            )
         payload = {
             "samples": len(items),
             "created": created,
@@ -2487,7 +2557,10 @@ class Handler(BaseHTTPRequestHandler):
     def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
         config = self._ios_require_mutations()
         self._ios_closed_fields(
-            body, {"readiness_ack", "confirmations", "settings"}
+            body, {
+                "readiness_ack", "confirmations", "scheduled_deload_decision",
+                "settings",
+            }
         )
         settings = self._ios_request_settings(body)
         # The plan belongs to the pairing: a phone is its own pairing; a watch uses the phone
@@ -2505,7 +2578,7 @@ class Handler(BaseHTTPRequestHandler):
                 400, "validation_failed", "confirmations must be an object",
                 fields={"confirmations": "must be an object"},
             )
-        unknown = sorted(set(confirmations) - {"deload", "drop"})
+        unknown = sorted(set(confirmations) - {"drop"})
         if unknown:
             raise ios_workflow.IOSWorkflowError(
                 400, "unknown_field",
@@ -2545,19 +2618,118 @@ class Handler(BaseHTTPRequestHandler):
                 },
             ) from exc
 
-        # Only the scheduled deload needs an owner confirmation. A reactive deload is applied
-        # automatically by the builder and reported in the plan's warnings, so it needs no gate
-        # here — and the builder re-derives both decisions from the same date when it runs.
+        decision_request = body.get("scheduled_deload_decision")
+        if decision_request is not None:
+            if not isinstance(decision_request, dict):
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed",
+                    "scheduled_deload_decision must be an object",
+                    fields={"scheduled_deload_decision": "must be an object"},
+                )
+            unknown_decision_fields = sorted(
+                set(decision_request) - {
+                    "event_id", "decision", "expected_decision_id",
+                }
+            )
+            if unknown_decision_fields:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "unknown_field",
+                    "unknown scheduled-deload decision field(s): "
+                    + ", ".join(unknown_decision_fields),
+                    fields={key: "not accepted" for key in unknown_decision_fields},
+                )
+            required_decision_fields = {
+                "event_id", "decision", "expected_decision_id",
+            }
+            missing_decision_fields = sorted(
+                required_decision_fields - set(decision_request)
+            )
+            if missing_decision_fields:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed",
+                    "scheduled-deload decision is missing required fields",
+                    fields={key: "required" for key in missing_decision_fields},
+                )
+            if not isinstance(decision_request.get("event_id"), str) \
+                    or not decision_request["event_id"].strip():
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", "event_id must be a non-empty string",
+                    fields={"event_id": "must be a non-empty string"},
+                )
+            if not isinstance(decision_request.get("decision"), str) \
+                    or decision_request["decision"] not in {
+                        "accept", "defer", "dismiss",
+                    }:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed",
+                    "decision must be accept, defer, or dismiss",
+                    fields={"decision": "must be accept, defer, or dismiss"},
+                )
+            expected_id = decision_request.get("expected_decision_id")
+            if expected_id is not None and (
+                isinstance(expected_id, bool) or not isinstance(expected_id, int)
+            ):
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed",
+                    "expected_decision_id must be an integer or null",
+                    fields={"expected_decision_id": "must be an integer or null"},
+                )
         resolved = settings_profile.feature_settings(conn, today)
-        scheduled = deload_feature.scheduled_decision(
+        reactive = deload_feature.reactive_decision(
             conn, today, config=resolved.deload
         )
+        scheduled = deload_feature.scheduled_decision(
+            conn, today, config=resolved.deload, include_deferred=True
+        )
         pending: dict[str, Any] = {}
-        if scheduled is not None and "deload" not in confirmations:
-            pending["deload"] = {
-                "reason": scheduled.reason,
-                "scheduled": True,
-            }
+        if scheduled is None and decision_request is not None:
+            raise ios_workflow.IOSWorkflowError(
+                409, "deload_event_changed",
+                "there is no scheduled deload event to decide",
+            )
+        if scheduled is not None and decision_request is not None \
+                and scheduled.owner_decision in {"accepted", "dismissed"}:
+            raise ios_workflow.IOSWorkflowError(
+                409, "decision_already_final",
+                "this scheduled deload already has a final decision",
+            )
+        issued_plan_id = uuid.uuid4().hex
+        # This request is a new issuance, so a deferral from an earlier one asks again; the
+        # deferring issuance itself already answered. Same rule as the header and the nudge.
+        ask_again = (
+            scheduled is not None
+            and (
+                scheduled.owner_decision is None
+                or deload_feature.deferral_reconsiderable(
+                    scheduled, issuance_id=issued_plan_id
+                )
+            )
+        )
+        if scheduled is not None and ask_again:
+            if decision_request is None:
+                # A reactive deload already applies automatically, so asking about the
+                # scheduled one would only delay a decision the athlete cannot change.
+                if reactive is None:
+                    pending["scheduled_deload"] = {
+                        "reason": scheduled.reason,
+                        "event_id": scheduled.event_id,
+                        "decision_id": scheduled.owner_decision_id,
+                        "window_starts_on": scheduled.window_starts_on,
+                        "window_ends_on": scheduled.window_ends_on,
+                        "scheduled": True,
+                    }
+            elif decision_request.get("event_id") != scheduled.event_id:
+                raise ios_workflow.IOSWorkflowError(
+                    409, "deload_event_changed",
+                    "the scheduled deload event changed; refresh and try again",
+                    details={"event_id": scheduled.event_id},
+                )
+            elif decision_request.get("expected_decision_id") != scheduled.owner_decision_id:
+                raise ios_workflow.IOSWorkflowError(
+                    409, "decision_changed",
+                    "the scheduled-deload decision changed; refresh and try again",
+                    details={"decision_id": scheduled.owner_decision_id},
+                )
         drop_window = self._drop_confirmation_window(conn, today)
         if drop_window["applies"] and "drop" not in confirmations:
             pending["drop"] = drop_window
@@ -2568,9 +2740,61 @@ class Handler(BaseHTTPRequestHandler):
                 details=pending,
             )
 
-        # The gates above decided; the build runs in the dispatcher. The deload/drop inputs are
-        # date-based, so re-deriving them seconds later is the same decision; only the owner's
-        # confirmations need freezing, and they go into build_inputs_json.
+        operation_id = ios_workflow.normalize_operation_id(
+            self.headers.get("Idempotency-Key", "")
+        )
+        if scheduled is not None and decision_request is not None:
+            try:
+                decision_id = deload_feature.record_scheduled_decision(
+                    conn,
+                    event=scheduled,
+                    decision=decision_request.get("decision"),
+                    expected_decision_id=decision_request.get(
+                        "expected_decision_id"
+                    ),
+                    operation_id=operation_id,
+                    issuance_id=issued_plan_id,
+                    decided_at=ios_workflow.iso(ios_workflow.now()),
+                )
+            except deload_feature.ScheduledDeloadDecisionError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    exc.status, exc.code, str(exc)
+                ) from exc
+            selected_decision = str(decision_request.get("decision") or "")
+            owner_decision = {
+                "accept": "accepted",
+                "defer": "deferred",
+                "dismiss": "dismissed",
+            }.get(selected_decision)
+            scheduled_snapshot = {
+                "reason": scheduled.reason,
+                "trigger": scheduled.trigger,
+                "block_week": scheduled.block_week,
+                "event_id": scheduled.event_id,
+                "schedule_anchor": scheduled.schedule_anchor,
+                "window_starts_on": scheduled.window_starts_on,
+                "window_ends_on": scheduled.window_ends_on,
+                "owner_decision": owner_decision,
+                "owner_decision_id": decision_id,
+            }
+        elif scheduled is not None:
+            scheduled_snapshot = {
+                "reason": scheduled.reason,
+                "trigger": scheduled.trigger,
+                "block_week": scheduled.block_week,
+                "event_id": scheduled.event_id,
+                "schedule_anchor": scheduled.schedule_anchor,
+                "window_starts_on": scheduled.window_starts_on,
+                "window_ends_on": scheduled.window_ends_on,
+                "owner_decision": scheduled.owner_decision,
+                "owner_decision_id": scheduled.owner_decision_id,
+                "decision_label": deload_feature.owner_decision_label(
+                    scheduled.owner_decision
+                ),
+            }
+        else:
+            scheduled_snapshot = None
+
         day = queries.readiness_day(conn, today) or {}
         readiness_values = {
             field: day[field]
@@ -2585,7 +2809,6 @@ class Handler(BaseHTTPRequestHandler):
         request_expires_at = ios_workflow.iso(
             created + datetime.timedelta(seconds=config.plan_request_ttl_seconds)
         )
-        issued_plan_id = uuid.uuid4().hex
         # The execution the athlete will start offline. Minted here, not at start, so both
         # devices can name it before either of them reaches the server (D1, WP0 section 5).
         execution_id = str(uuid.uuid4())
@@ -2599,7 +2822,7 @@ class Handler(BaseHTTPRequestHandler):
             requested_session_type=str(settings["session_type"]),
             settings=settings,
             build_inputs={
-                "deload_confirmed": confirmations.get("deload") is True,
+                "scheduled_deload": scheduled_snapshot,
                 "drop_confirmed": confirmations.get("drop") is True,
                 "readiness_ack": acknowledge,
             },
@@ -2631,6 +2854,44 @@ class Handler(BaseHTTPRequestHandler):
         if status == "building":
             return 2000
         return 0
+
+    def _ios_assert_executable(self, conn, plan: dict, row) -> None:
+        """Refuse a plan a constraint recorded *after* it was issued now forbids (DEC-STATE-04).
+
+        This is the stale-plan guard, not the primary refusal: a veto the engine already knew
+        about fails the build with `constraint_veto` and is never published (`ios_plan_worker`).
+        What remains is drift — an injury recorded between build and start — and frozen history
+        must not be silently rebuilt, so the plan keeps its identity and the start is refused.
+        Re-evaluation uses the plan's own `for_date`, so a constraint that began later cannot
+        retro-invalidate an earlier plan.
+        """
+        from strength_coach.prescribe import constraints as constraints_mod
+
+        issues = [str(issue) for issue in plan.get("issues") or []]
+        blockers = [issue for issue in issues if issue.startswith("CONSTRAINT_VETO:")]
+        exercise_ids = [
+            str(item["exercise_id"])
+            for item in plan.get("items") or []
+            if isinstance(item, dict) and item.get("exercise_id")
+        ]
+        report = constraints_mod.evaluate(
+            conn, exercise_ids, as_of=str(row["for_date"])
+        )
+        blockers.extend(
+            f"CONSTRAINT_VETO:{exercise_id}:{reason}"
+            for exercise_id, reason in report.vetoes
+        )
+        unique = list(dict.fromkeys(blockers))
+        if not unique:
+            return
+        raise ios_workflow.IOSWorkflowError(
+            409, "plan_not_executable",
+            "a constraint recorded since this plan was issued forbids part of it",
+            details={
+                "issues": unique,
+                "exercise_ids": [issue.split(":", 2)[1] for issue in unique],
+            },
+        )
 
     def _ios_bind_execution_id(self, conn, row, body: dict) -> str:
         """The execution this start becomes: the plan's own id (D1).
@@ -2763,17 +3024,35 @@ class Handler(BaseHTTPRequestHandler):
                     "status": assessment.status,
                     "score": assessment.score,
                     "basis": assessment.basis,
-                    "overrides": assessment.overrides,
+                    "override": assessment.override,
                     "context_flags": list(assessment.context_flags),
                 },
                 "warnings": list(plan.get("warnings") or []),
             })
         elif status == "error":
-            payload["error"] = {
+            error = dict(self._ios_failure_details(row))
+            error.update({
                 "code": row["error_code"] or "build_failed",
                 "message": row["error_message"] or "the plan could not be built",
-            }
+            })
+            payload["error"] = error
         return payload
+
+    @staticmethod
+    def _ios_failure_details(row) -> dict[str, Any]:
+        """The structured recovery facts persisted with a failed request, if any.
+
+        A malformed value is ignored rather than turning a plan-state read into a 500; the
+        code and message remain the contract, and details are additive.
+        """
+        raw = row["error_details_json"]
+        if not raw:
+            return {}
+        try:
+            details = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return details if isinstance(details, dict) else {}
 
     def _ios_start(self, conn, device: dict, body: dict) -> dict:
         # Either device of the pairing may start (S5); the watch's execution writes are the
@@ -2809,6 +3088,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 410, "plan_failed", "the plan could not be generated",
                 details={
+                    **self._ios_failure_details(row),
                     "code": row["error_code"],
                     "message": row["error_message"],
                 },
@@ -2852,6 +3132,7 @@ class Handler(BaseHTTPRequestHandler):
         recorded_start = self._ios_check_bind_window(row, body.get("started_at"))
         self._ios_idle_sweep(conn)
         plan = json.loads(row["plan_json"])
+        self._ios_assert_executable(conn, plan, row)
         readiness = json.loads(row["readiness_json"])
         try:
             with db.transaction(conn):
@@ -3641,6 +3922,18 @@ class Handler(BaseHTTPRequestHandler):
                     start=query.get("start", [None])[0],
                     end=query.get("end", [None])[0],
                 )))
+            elif path.startswith("/api/history/") and path.endswith("/hr"):
+                session_id = path[len("/api/history/"):-len("/hr")].strip("/")
+                if not session_id:
+                    self._error(404, "not found")
+                    return
+                payload = self._with_conn(
+                    lambda c: hr_recovery.history_heart_rate(c, session_id)
+                )
+                if payload is None:
+                    self._error(404, "not found")
+                else:
+                    self._json(200, payload)
             elif path.startswith("/api/history/") and path.endswith("/execution"):
                 session_id = path[len("/api/history/"):-len("/execution")].strip("/")
                 if not session_id:
@@ -3698,8 +3991,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: {"text": readiness_calibration.report(c)}
                 ))
+            elif path == "/api/vbt/status":
+                query = parse_qs(urlparse(self.path).query)
+                day = query.get("date", [datetime.date.today().isoformat()])[0]
+                try:
+                    datetime.date.fromisoformat(day)
+                except ValueError as exc:
+                    raise ValueError("date must be YYYY-MM-DD") from exc
+                self._json(200, self._with_conn(lambda c: self._vbt_status(c, day)))
             elif path == "/api/state":
                 self._json(200, self._with_conn(self._state))
+            elif path == "/api/state/e1rm":
+                # One lift's override ledger only; the Exercises dialog does not need the
+                # calibration report that makes /api/state slow.
+                query = parse_qs(urlparse(self.path).query)
+                exercise_id = validation.exercise_id(
+                    (query.get("exercise_id") or [""])[0]
+                )
+                self._json(200, self._with_conn(
+                    lambda c: self._e1rm_overrides(c, exercise_id)
+                ))
             elif path == "/api/cardio":
                 self._error(410, "manual cardio logging was retired; use /api/cardio/summary")
             elif path == "/api/cardio/workouts":
@@ -3896,8 +4207,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/nudge":
                 query = parse_qs(urlparse(self.path).query)
                 day = query.get("date", [datetime.date.today().isoformat()])[0]
-                nudge = self._with_conn(lambda c: nudges_feature.current(c, on_date=day))
-                self._json(200, {"on_date": day, "nudge": nudge})
+                rows = self._with_conn(lambda c: nudges_feature.visible(c, on_date=day))
+                # The array is the contract; the scalar stays for clients that predate it.
+                self._json(200, {
+                    "on_date": day,
+                    "nudge": rows[0] if rows else None,
+                    "nudges": rows,
+                })
             elif path == "/api/analytics/status":
                 self._json(200, self._with_conn(
                     lambda c: analytics_status_snapshot(
@@ -4011,6 +4327,25 @@ class Handler(BaseHTTPRequestHandler):
                     ],
                 }
                 self._json(200, payload)
+            elif path.startswith("/api/exercises/") and path.endswith("/vbt-profile"):
+                exercise_id = path[len("/api/exercises/"):-len("/vbt-profile")].strip("/")
+                if not exercise_id:
+                    raise ValueError("exercise id is required")
+                query = parse_qs(urlparse(self.path).query)
+                rep_raw = (query.get("rep", [""])[0] or "").strip()
+                rep_count = None
+                if rep_raw:
+                    try:
+                        rep_count = int(rep_raw)
+                    except ValueError as exc:
+                        raise ValueError("rep must be an integer") from exc
+                    if not 1 <= rep_count <= 8:
+                        raise ValueError("rep must be between 1 and 8")
+                self._json(200, self._with_conn(
+                    lambda c: vbt_profile_feature.build_for(
+                        c, exercise_id, rep_count=rep_count
+                    ).as_dict()
+                ))
             elif path == "/api/exercises":
                 self._json(200, [
                     {"id": key, "display": str(value.get("display") or key),
@@ -4041,6 +4376,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _docs())
             elif path.startswith("/api/docs/"):
                 self._json(200, self._doc(path[len("/api/docs/"):]))
+            elif path == "/api/panels":
+                from strength_coach.web import search as ui_search
+                self._json(200, ui_search.panels_index())
             elif path == "/api/search":
                 query = parse_qs(urlparse(self.path).query)
                 limit = max(1, min(50, int(query.get("limit", ["20"])[0] or 20)))
@@ -4088,6 +4426,10 @@ class Handler(BaseHTTPRequestHandler):
             self._error(409, str(exc))
         except UnknownSessionError as exc:
             self._error(404, str(exc))
+        except time_fit_mod.SessionTargetRequired as exc:
+            self._error(400, str(exc), {"max_session_minutes": "required"})
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -4212,6 +4554,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._test_llm())
             elif path == "/api/intelligence/narrate":
                 self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
+            elif path == "/api/intelligence/review":
+                self._json(200, self._with_conn(lambda c: self._review(c, body)))
+            elif path == "/api/intelligence/review/chat":
+                self._json(200, self._with_conn(lambda c: self._review_chat(c, body)))
             elif path == "/api/intelligence/chat":
                 self._json(200, self._with_conn(lambda c: self._chat(c, body)))
             elif path == "/api/intelligence/locate":
@@ -4343,6 +4689,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(lambda c: self._save_profile(c, body)))
             elif path == "/api/state/constraint":
                 self._json(200, self._with_conn(lambda c: self._save_constraint(c, body)))
+            elif path == "/api/state/constraint/retire":
+                self._json(200, self._with_conn(lambda c: self._retire_constraint(c, body)))
             elif path == "/api/state/suitability":
                 self._json(200, self._with_conn(lambda c: self._save_suitability(c, body)))
             elif path == "/api/state/e1rm":
@@ -4359,10 +4707,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(lambda c: self._cancel_break(c, body)))
             elif path == "/api/nudge":
                 day = str(body.get("date") or datetime.date.today().isoformat())
-                self._json(200, self._with_conn(lambda c: {"nudge": nudges_feature.record(
-                    c, key=str(body.get("key") or ""), action=str(body.get("action") or ""),
-                    on_date=day, evidence_id=body.get("evidence_id"),
-                )}))
+
+                def decide(c):
+                    rows = nudges_feature.decide(
+                        c, key=str(body.get("key") or ""),
+                        action=str(body.get("action") or ""),
+                        on_date=day, evidence_id=body.get("evidence_id"),
+                    )
+                    return {
+                        "nudge": rows[0] if rows else None,
+                        "nudges": rows,
+                    }
+
+                self._json(200, self._with_conn(decide))
             elif path == "/api/state/test":
                 self._json(200, self._with_conn(lambda c: self._save_test(c, body)))
             else:
@@ -4377,6 +4734,10 @@ class Handler(BaseHTTPRequestHandler):
             self._error(exc.status, exc.message, code=exc.code)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except time_fit_mod.SessionTargetRequired as exc:
+            self._error(400, str(exc), {"max_session_minutes": "required"})
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -4430,7 +4791,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drop_confirmation_window(self, conn, day: str) -> dict:
         """The single server-side answer for whether the Prescribe checkbox applies."""
-        profile = dict(queries.athlete_profile(conn) or {})
+        profile = dict(queries.athlete_profile(conn, as_of=day) or {})
         cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)
         active = volume_budget_mod.drop_mode_active(profile, cfg)
         window = volume_budget_mod.drop_competition_window(
@@ -4464,7 +4825,7 @@ class Handler(BaseHTTPRequestHandler):
             key: value for key, value in state["overrides"].items()
             if key.startswith("volume.")
         }
-        athlete = dict(queries.athlete_profile(conn) or {})
+        athlete = dict(queries.athlete_profile(conn, as_of=day) or {})
         overlay = paths.config_dir("volume.v1.yaml").with_name("volume.local.yaml")
         budget_overrides = settings_profile.budget_overrides(conn, day)
         if budget_overrides or policy_overrides:
@@ -4780,14 +5141,7 @@ class Handler(BaseHTTPRequestHandler):
             "index_commit": (state.get("meta") or {}).get("commit:backend"),
         }
 
-    def _chat(self, conn, body: dict) -> dict:
-        import hashlib
-
-        from strength_coach.intelligence.config import load_config
-        from strength_coach.intelligence.model import ensure_daily_budget, run_chat
-        from strength_coach.intelligence.service import IntelligenceService
-        from strength_coach.trace.run import RunTrace
-
+    def _clean_chat_messages(self, body: dict) -> list[dict]:
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages or len(messages) > 20:
             raise FieldError("messages must be one to twenty turns", {"messages": "1-20 turns"})
@@ -4803,7 +5157,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise FieldError("a message is too long", {"messages": "max 4000 characters"})
             clean.append({"role": role, "content": content.strip()})
         # Keep context bounded; the UI may hold 20 turns but only the recent window is sent.
-        clean = clean[-10:]
+        return clean[-10:]
+
+    def _chat(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import ensure_daily_budget, run_chat
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        clean = self._clean_chat_messages(body)
 
         settings = load_settings()
         if not settings.enabled:
@@ -4835,6 +5199,7 @@ class Handler(BaseHTTPRequestHandler):
             "warnings": result.warnings,
             "tools": result.tools,
             "suggestions": result.suggestions,
+            "estimates": result.estimates,
             "tokens": result.tokens,
             "model": client.model,
             "raw": result.raw,
@@ -4924,11 +5289,208 @@ class Handler(BaseHTTPRequestHandler):
             "max_answer_words": config.max_answer_words,
         }
 
+    def _review(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.agents.client import LLMError
+        from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import (
+            NarrativeBudgetError,
+            ensure_daily_budget,
+            narrative_facts,
+        )
+        from strength_coach.intelligence.model.review import (
+            ReviewValidationError,
+            run_review,
+        )
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        session_id = body.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise FieldError("session_id is required", {"session_id": "choose a session"})
+        session_id = session_id.strip()
+        # The facts include notes, form ratings and symptoms, so the disclosure is mandatory
+        # here rather than inferred from the envelope's privacy class.
+        if not _truth(body.get("health_consent")):
+            raise FieldError(
+                "health-data consent is required before sending these facts to the model",
+                {"health_consent": "explicit consent is required for a session review"},
+            )
+        settings = load_settings()
+        if not settings.enabled:
+            raise ValueError("LLM is disabled or incomplete; configure it in Settings")
+        client = build_client(settings)
+        service = IntelligenceService(conn, config=load_config())
+        result = service.execute(
+            INTERNAL_PRINCIPAL, "get_session_review_facts", {"session_id": session_id}
+        )
+        if not result.ok:
+            error = result.error
+            raise ValueError(f"{error.code}: {error.message}")
+        envelope = result.envelope
+        try:
+            ensure_daily_budget(conn, settings.daily_tokens)
+        except NarrativeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
+        trace = RunTrace.start(
+            conn,
+            input_hash=hashlib.sha256(session_id.encode("utf-8")).hexdigest(),
+            llm_model=client.model,
+        )
+        trace.event(
+            "input", {"capability": envelope.capability, "session_id": session_id}
+        )
+        try:
+            review = run_review(client, envelope, trace)
+        except (LLMError, ReviewValidationError):
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        except Exception:
+            # A trace must never be left claiming "running" after an unexpected failure.
+            trace.finish(status="error")
+            conn.commit()
+            raise
+        # The review is append-only history: the run event is the durable artifact until a
+        # dedicated table earns its migration. "artifact" is the existing run_event kind.
+        trace.event(
+            "artifact", {"type": "session_review", "session_id": session_id, **review}
+        )
+        trace.finish(status="ok")
+        conn.commit()
+        return {
+            "review": review,
+            "warnings": review.get("warnings", []),
+            "raw": json.dumps(narrative_facts(envelope), indent=2, ensure_ascii=False),
+            "model": client.model,
+            "tokens": review.get("tokens"),
+            "run_id": trace.run_id,
+        }
+
+    def _stored_review(self, conn, session_id: str, run_id: str) -> dict:
+        row = conn.execute(
+            "SELECT payload FROM run_event WHERE run_id = ? AND kind = 'artifact' "
+            "ORDER BY seq DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            raise FieldError(
+                "no stored review for that run", {"review_run_id": "generate a review first"}
+            )
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "the stored review is not readable", {"review_run_id": "invalid review"}
+            ) from exc
+        if not isinstance(payload, dict) or payload.get("type") != "session_review":
+            raise FieldError(
+                "that run is not a session review", {"review_run_id": "not a review"}
+            )
+        # The review text becomes part of the prompt. Refuse a run that belongs to another
+        # session so a caller cannot inject arbitrary text as "the review".
+        if payload.get("session_id") != session_id:
+            raise FieldError(
+                "the stored review does not belong to this session",
+                {"review_run_id": "session mismatch"},
+            )
+        return {
+            key: value
+            for key, value in payload.items()
+            if key not in ("type", "session_id")
+        }
+
+    def _review_chat(self, conn, body: dict) -> dict:
+        import hashlib
+
+        from strength_coach.agents.client import LLMError
+        from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
+        from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.model import (
+            NarrativeBudgetError,
+            ensure_daily_budget,
+        )
+        from strength_coach.intelligence.model.chat import run_review_chat
+        from strength_coach.intelligence.model.review import ReviewValidationError
+        from strength_coach.intelligence.service import IntelligenceService
+        from strength_coach.trace.run import RunTrace
+
+        session_id = body.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise FieldError("session_id is required", {"session_id": "choose a session"})
+        session_id = session_id.strip()
+        run_id = body.get("review_run_id")
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise FieldError(
+                "review_run_id is required", {"review_run_id": "generate a review first"}
+            )
+        run_id = run_id.strip()
+        clean = self._clean_chat_messages(body)
+        if not _truth(body.get("health_consent")):
+            raise FieldError(
+                "health-data consent is required before sending these facts to the model",
+                {"health_consent": "explicit consent is required for a session review"},
+            )
+        settings = load_settings()
+        if not settings.enabled:
+            raise ValueError("LLM is disabled or incomplete; configure it in Settings")
+        client = build_client(settings)
+        review = self._stored_review(conn, session_id, run_id)
+        service = IntelligenceService(conn, config=load_config())
+        result = service.execute(
+            INTERNAL_PRINCIPAL, "get_session_review_facts", {"session_id": session_id}
+        )
+        if not result.ok:
+            error = result.error
+            raise ValueError(f"{error.code}: {error.message}")
+        envelope = result.envelope
+        try:
+            ensure_daily_budget(conn, settings.daily_tokens)
+        except NarrativeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
+        trace = RunTrace.start(
+            conn,
+            input_hash=hashlib.sha256(
+                json.dumps([session_id, run_id, clean], sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+            llm_model=client.model,
+        )
+        trace.event(
+            "input",
+            {"session_id": session_id, "review_run_id": run_id, "turns": len(clean)},
+        )
+        try:
+            answer = run_review_chat(client, clean, envelope, review)
+        except (LLMError, ReviewValidationError):
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        except Exception:
+            trace.finish(status="error")
+            conn.commit()
+            raise
+        trace.event("llm_output", {"tools": answer.tools, "tokens": answer.tokens})
+        trace.add_tokens(answer.tokens or 0)
+        trace.finish(status="ok")
+        conn.commit()
+        return {
+            "answer": answer.answer,
+            "warnings": answer.warnings,
+            "suggestions": answer.suggestions,
+            "estimates": answer.estimates,
+            "tools": answer.tools,
+            "tokens": answer.tokens,
+            "model": client.model,
+        }
+
     def _narrate(self, conn, body: dict) -> dict:
         import hashlib
 
         from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
         from strength_coach.intelligence.config import load_config
+        from strength_coach.intelligence.errors import IntelligenceError
         from strength_coach.intelligence.model import (
             NarrativeBudgetError,
             NarrativeValidationError,
@@ -4936,6 +5498,7 @@ class Handler(BaseHTTPRequestHandler):
             narrate_envelope,
             narrative_facts,
         )
+        from strength_coach.intelligence.registry import CAPABILITIES
         from strength_coach.intelligence.service import IntelligenceService
         from strength_coach.trace.run import RunTrace
 
@@ -4947,6 +5510,16 @@ class Handler(BaseHTTPRequestHandler):
             raise FieldError("capability is required", {"capability": "choose one"})
         if not isinstance(payload, dict):
             raise FieldError("payload must be a JSON object", {"payload": "JSON object"})
+        try:
+            spec = CAPABILITIES.get(capability)
+        except IntelligenceError:
+            spec = None  # let execute() report the unknown capability as before
+        if spec is not None and not spec.narratable:
+            raise FieldError(
+                f"{capability} is not available on the narrate path; use the dedicated "
+                "session review",
+                {"capability": "choose a narratable capability"},
+            )
         health_consent = _truth(body.get("health_consent"))
         settings = load_settings()
         if not settings.enabled:
@@ -4992,6 +5565,7 @@ class Handler(BaseHTTPRequestHandler):
             "observations": list(narrative.observations),
             "limitations": list(narrative.limitations),
             "warnings": list(narrative.warnings),
+            "estimates": list(narrative.estimates),
             "raw": json.dumps(narrative_facts(envelope), indent=2, ensure_ascii=False),
             "tokens": narrative.tokens,
             "model": client.model,
@@ -5043,7 +5617,7 @@ class Handler(BaseHTTPRequestHandler):
     # --- data -------------------------------------------------------------
     def _overview(self, conn) -> dict:
         today = datetime.date.today().isoformat()
-        profile = queries.athlete_profile(conn)
+        profile = queries.athlete_profile(conn, as_of=today)
         context = RuleContext.from_store(conn, end=today)
         readiness = queries.readiness_day(conn, today)
         signal = injury_signal.compute(
@@ -5064,6 +5638,10 @@ class Handler(BaseHTTPRequestHandler):
             "readiness_score": readiness_score.compute(conn, today).as_dict(),
             "cardio": cardio,
             "injury_signal": signal,
+            "local_deloads": deload_feature.local_deloads(
+                conn, today, diagnostics=(local_deload_diagnostics := {})
+            ),
+            "local_deload_evaluation": local_deload_diagnostics,
             "sessions": _session_rows(conn, 12),
             "form_evaluation": form_assessment_feature.followup(conn, as_of=today),
         }
@@ -5184,6 +5762,32 @@ class Handler(BaseHTTPRequestHandler):
             "summary": strength_trend_feature.summarize(points),
         }
 
+    def _vbt_e1rm_columns(self, conn, rows: list[dict]) -> list[dict]:
+        """Attach the display-only per-rep and pooled VBT e1RM to calibration rows."""
+        if not rows:
+            return rows
+        from strength_coach.features import derived, vbt_profile
+        from strength_coach.store import queries
+        from strength_coach.utils import exercises
+
+        raw = queries.clean_sets(conn)
+        sets = derived.enrich(raw) if not raw.empty else raw
+        entities = exercises.taxonomy().entities
+        out: list[dict] = []
+        for row in rows:
+            item = dict(row)
+            exercise_id = str(item.get("exercise_id") or "")
+            family = (entities.get(exercise_id) or {}).get("vbt_family")
+            profile = vbt_profile.build(
+                sets, exercise_id, family=family, include_series=False
+            )
+            item["vbt_per_rep_e1rm"] = profile.e1rm_kg
+            item["vbt_per_rep_note"] = profile.e1rm_note
+            item["vbt_pooled_e1rm"] = profile.pooled_e1rm_kg
+            item["vbt_pooled_note"] = profile.pooled_e1rm_note
+            out.append(item)
+        return out
+
     def _e1rm_calibration_response(self, conn, window_days: int) -> dict:
         preview = e1rm_calibration_feature.build(conn, window_days=window_days)
         active = e1rm_calibration_feature.build(conn)
@@ -5192,7 +5796,9 @@ class Handler(BaseHTTPRequestHandler):
             "preview": True,
             "active_window_days": e1rm_calibration_feature.DEFAULT_WINDOW_DAYS,
             "active_calibration": e1rm_calibration_feature.as_dict(active),
-            "calibration": e1rm_calibration_feature.as_dict(preview),
+            "calibration": self._vbt_e1rm_columns(
+                conn, e1rm_calibration_feature.as_dict(preview)
+            ),
             "note": "Preview only; the active calibration factor is unchanged.",
         }
 
@@ -5653,18 +6259,21 @@ class Handler(BaseHTTPRequestHandler):
                 {"top_set_intent": "must be off, preferred or required"},
             )
         resolved_settings = settings_profile.feature_settings(conn, for_date)
+        deload_diagnostics: dict[str, Any] = {}
         reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved_settings.deload
+            conn, for_date, config=resolved_settings.deload,
+            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(
-            conn, for_date, config=resolved_settings.deload
+            conn, for_date, config=resolved_settings.deload,
+            include_deferred=True,
         )
         deload_decision = reactive
         scheduled_suggestion = None
         if reactive is None and scheduled is not None:
-            if _truth(body.get("deload_confirmed")):
+            if scheduled.owner_decision == "accepted":
                 deload_decision = scheduled
-            else:
+            elif scheduled.owner_decision in (None, "deferred"):
                 scheduled_suggestion = scheduled
         options = EvaluationInputs(
             minimum_session=minimum_session,
@@ -5673,6 +6282,7 @@ class Handler(BaseHTTPRequestHandler):
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             deload_decision=deload_decision,
+            deload_diagnostics=deload_diagnostics,
             drop_confirmed=_truth(body.get("drop_confirmed")),
             top_set_intent=top_set_intent,
         )
@@ -5802,20 +6412,87 @@ class Handler(BaseHTTPRequestHandler):
         # Resolve deload before building: it must run before minimum session and final
         # validation, not after validation.
         resolved = settings_profile.feature_settings(conn, for_date)
+        deload_diagnostics: dict[str, Any] = {}
         reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved.deload
+            conn, for_date, config=resolved.deload,
+            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(
-            conn, for_date, config=resolved.deload
+            conn, for_date, config=resolved.deload, include_deferred=True
         )
         deload_decision = None
         scheduled_suggestion = None
+        decision_request = body.get("scheduled_deload_decision")
+        decision_id = scheduled.owner_decision_id if scheduled is not None else None
+        # One identity per build: this request is a distinct issuance, which is what makes a
+        # deferral from an earlier one ask again.
+        request_issuance_id = uuid.uuid4().hex
+        pending_decision_write = None
+        if decision_request is not None and not isinstance(decision_request, dict):
+            raise FieldError(
+                "scheduled_deload_decision must be an object",
+                {"scheduled_deload_decision": "must be an object"},
+            )
+        if decision_request is not None:
+            required = {
+                "event_id", "decision", "expected_decision_id", "operation_id",
+            }
+            unknown = set(decision_request) - required
+            missing = required - set(decision_request)
+            if unknown or missing:
+                details = {
+                    key: "not accepted" for key in sorted(unknown)
+                }
+                details.update({key: "required" for key in sorted(missing)})
+                raise FieldError(
+                    "invalid scheduled-deload decision fields",
+                    details,
+                )
+            if scheduled is None or decision_request["event_id"] != scheduled.event_id:
+                raise FieldError(
+                    "scheduled deload event changed; refresh and try again",
+                    {"event_id": "does not match the current scheduled event"},
+                )
+            expected_id = decision_request["expected_decision_id"]
+            if expected_id is not None and (
+                isinstance(expected_id, bool) or not isinstance(expected_id, int)
+            ):
+                raise FieldError(
+                    "expected_decision_id must be an integer or null",
+                    {"expected_decision_id": "must be an integer or null"},
+                )
+            if not isinstance(decision_request["decision"], str) \
+                    or decision_request["decision"] not in {
+                        "accept", "defer", "dismiss",
+                    }:
+                raise FieldError(
+                    "decision must be accept, defer, or dismiss",
+                    {"decision": "must be accept, defer, or dismiss"},
+                )
+            pending_decision_write = (request_issuance_id, decision_request)
+            owner_decision = {
+                "accept": "accepted",
+                "defer": "deferred",
+                "dismiss": "dismissed",
+            }.get(decision_request["decision"])
+        else:
+            owner_decision = (
+                scheduled.owner_decision if scheduled is not None else None
+            )
         if reactive is not None:
             deload_decision = reactive
         elif scheduled is not None:
-            if _truth(body.get("deload_confirmed")):
+            # This build is a fresh issuance (minted above), so a deferral asks again here;
+            # the same rule the programme header and the nudge use.
+            asks_again = decision_request is None and (
+                owner_decision is None
+                or deload_feature.deferral_reconsiderable(
+                    scheduled, issuance_id=request_issuance_id
+                )
+            )
+            if owner_decision == "accepted":
                 deload_decision = scheduled
-            else:
+            elif asks_again:
                 scheduled_suggestion = scheduled
         prescription = build_prescription(
             conn, for_date=for_date, session_type=session_type,
@@ -5826,6 +6503,7 @@ class Handler(BaseHTTPRequestHandler):
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
             deload_decision=deload_decision,
+            deload_diagnostics=deload_diagnostics,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             drop_confirmed=_truth(body.get("drop_confirmed")),
@@ -5833,7 +6511,33 @@ class Handler(BaseHTTPRequestHandler):
         )
         if scheduled_suggestion is not None:
             prescription = deload_mod.suggest(prescription, scheduled_suggestion)
-        return prescription_dict(prescription)
+        if pending_decision_write is not None and scheduled is not None:
+            issue_id, request = pending_decision_write
+            try:
+                decision_id = deload_feature.record_scheduled_decision(
+                    conn,
+                    event=scheduled,
+                    decision=request["decision"],
+                    expected_decision_id=request["expected_decision_id"],
+                    operation_id=request["operation_id"],
+                    issuance_id=issue_id,
+                    decided_at=datetime.datetime.now(datetime.UTC).isoformat(),
+                )
+            except deload_feature.ScheduledDeloadDecisionError as exc:
+                raise FieldError(str(exc), {"decision": str(exc)}) from exc
+        payload = prescription_dict(prescription)
+        payload["scheduled_deload"] = (
+            {
+                "event_id": scheduled.event_id,
+                "decision_id": decision_id,
+                "reason": scheduled.reason,
+                "window_starts_on": scheduled.window_starts_on,
+                "window_ends_on": scheduled.window_ends_on,
+                "owner_decision": owner_decision,
+            }
+            if scheduled is not None else None
+        )
+        return payload
 
     def _review_sheet(self, conn, session: str) -> dict:
         """Read-only historical rubric sheet.
@@ -5977,7 +6681,9 @@ class Handler(BaseHTTPRequestHandler):
         data.pop("grip_strength_kg", None)
         registry = readiness_registry.load(conn, day)
         data["registry_version"] = None if registry is None else registry.registry_id
-        data["score"] = readiness_score.compute(conn, day).as_dict()
+        assessment = readiness_score.compute(conn, day)
+        data["score"] = assessment.as_dict()
+        data["override"] = dict(assessment.override) if assessment.override else None
         data["context_flags"] = queries.readiness_context(conn, day)
         data["presets"] = readiness_feature.presets()
         cfg = settings_profile.feature_settings(conn, day).readiness
@@ -6120,16 +6826,131 @@ class Handler(BaseHTTPRequestHandler):
         return self._readiness(conn, day)
 
     def _set_readiness_override(self, conn, body: dict) -> dict:
+        if "scope" in body:
+            raise FieldError(
+                "the readiness override is global; scope is not accepted",
+                {"scope": "not accepted"},
+            )
         day = str(body.get("date") or datetime.date.today().isoformat())
-        scope = str(body.get("scope") or "global")
+        try:
+            datetime.date.fromisoformat(day)
+        except ValueError as exc:
+            raise FieldError(
+                "date must be YYYY-MM-DD", {"date": "must be YYYY-MM-DD"}
+            ) from exc
         value = body.get("value")
-        reason = str(body.get("reason") or "").strip()
         if value is None:
-            raise ValueError("value is required")
+            raise FieldError("value is required", {"value": "required"})
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "value must be a number from 0 to 1", {"value": "must be a number"}
+            ) from exc
+        reason = str(body.get("reason") or "").strip()
+        if not reason:
+            raise FieldError("reason is required", {"reason": "required"})
         repositories.append_readiness_override(
-            conn, effective_on=day, scope=scope, value=float(value), reason=reason,
+            conn, effective_on=day, value=number, reason=reason,
         )
         return self._readiness(conn, day)
+
+    def _e1rm_overrides(self, conn, exercise_id: str) -> dict:
+        """One lift's override ledger with status; the full state build is not needed here.
+
+        Withdrawals are tombstone rows, so the dialog needs the ledger status rather than the
+        raw override rows: a withdrawn override must not read as the override in force.
+        """
+        today = datetime.date.today().isoformat()
+        return {
+            "exercise_id": exercise_id,
+            "e1rm_overrides": [
+                row.as_dict()
+                for row in e1rm_override_ledger_feature.build(conn, on_date=today)
+                if row.exercise_id == exercise_id
+            ],
+        }
+
+    def _vbt_status(self, conn, on_date: str | None = None) -> dict:
+        """Read-only current VBT calibration, window coverage and policy status."""
+        from strength_coach.prescribe.engine import VBT_UNRELIABLE
+        from strength_coach.utils import exercises
+
+        day = on_date or datetime.date.today().isoformat()
+        context = RuleContext.from_store(conn, end=day)
+        resolved = settings_profile.feature_settings(conn, day)
+        settings = resolved.vbt
+        result = vbt_calibration.calibrate_recent(
+            context.sets,
+            day,
+            window_days=settings.window_days,
+            params=settings.calibration_params(),
+        )
+        cutoff = (
+            datetime.date.fromisoformat(day)
+            - datetime.timedelta(days=settings.window_days)
+        ).isoformat()
+        recent_sets = (
+            int((context.sets["date"] >= pd.Timestamp(cutoff)).sum())
+            if not context.sets.empty else 0
+        )
+        taxonomy = exercises.taxonomy()
+        rows = []
+        for exercise_id, rep in sorted(
+            {(str(t.exercise_id), int(t.rep_count)) for t in result.targets}
+        ):
+            target = result.lookup(exercise_id, rep)
+            if target is None:
+                continue
+            start = target.window_start
+            rows.append({
+                "exercise_id": exercise_id,
+                "display": taxonomy.entities.get(exercise_id, {}).get("display", exercise_id),
+                "rep_count": rep,
+                "scope": target.scope,
+                "fit_method": target.fit_method,
+                "n_sets": target.n_sets,
+                "n_sessions": target.n_sessions,
+                "window_start": start,
+                "fallback": bool(start and start < cutoff),
+                "median_mps": target.velocity_median,
+                "low_mps": target.velocity_low,
+                "high_mps": target.velocity_high,
+                "load_min": target.load_min,
+                "load_max": target.load_max,
+                "rir_low": target.rir_band[0],
+                "rir_high": target.rir_band[1],
+            })
+        params = settings.calibration_params()
+        row = settings_profile.latest(conn, day)
+        return {
+            "date": day,
+            "window_days": settings.window_days,
+            "effective_from": row["effective_from"] if row else None,
+            "profile_id": row["profile_id"] if row else None,
+            "recent_sets": recent_sets,
+            "total_sets": int(len(context.sets)),
+            "policy": settings.policy(),
+            "targets": rows,
+            "method": {
+                "version": vbt_calibration.METHOD_VERSION,
+                "k": params.k,
+                "min_relative_spread": params.min_relative_spread,
+                "reps_min": params.reps_min,
+                "reps_max": params.reps_max,
+                "min_distinct_reps": params.min_distinct_reps,
+                "fit_rir_low": vbt_calibration.FIT_RIR_BAND[0],
+                "fit_rir_high": vbt_calibration.FIT_RIR_BAND[1],
+                "min_fit_r2": vbt_calibration.MIN_FIT_R2,
+                "default_rir_low": rir_mod.DEFAULT_RIR_TARGET[0],
+                "default_rir_high": rir_mod.DEFAULT_RIR_TARGET[1],
+                "per_exercise_rir": {
+                    key: list(value)
+                    for key, value in rir_mod.PER_EXERCISE_RIR_TARGET.items()
+                },
+                "unreliable": sorted(VBT_UNRELIABLE),
+            },
+        }
 
     def _state(self, conn) -> dict:
         # One calibration build feeds both tables: the report and the tests-needed coverage.
@@ -6146,11 +6967,22 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     data[key] = []
             constraints.append(data)
+        # Ended chains stay visible: the athlete can see what they replaced, not a silent gap.
+        current_ids = {row["constraint_id"] for row in constraints}
+        ended_constraints = [
+            {key: row[key] for key in (
+                "constraint_id", "kind", "region", "severity", "since", "settled_on",
+                "evidence", "supersedes_constraint_id", "retired", "created_at",
+            )}
+            for row in queries.athlete_constraint_history(conn)
+            if row["constraint_id"] not in current_ids
+        ]
         profile = dict(queries.athlete_profile(conn) or {}) or None
         symptoms = queries.symptom_entries(conn)
         return {
             "profile": profile,
             "constraints": constraints,
+            "ended_constraints": ended_constraints,
             "suitability": queries.exercise_suitability(conn),
             "symptoms": symptoms[-10:],
             "attributed_symptoms": [
@@ -6170,6 +7002,12 @@ class Handler(BaseHTTPRequestHandler):
             "injury_signal": injury_signal.compute(
                 conn, today, ramp_week=context.block_week_index
             ).as_dict(),
+            # Symptom-driven regional deloads that are active today. Dormant unless a region
+            # sets policy.deload in config/injuries.v1.yaml (DEC-SYMPTOM-06).
+            "local_deloads": deload_feature.local_deloads(
+                conn, today, diagnostics=(local_deload_diagnostics := {})
+            ),
+            "local_deload_evaluation": local_deload_diagnostics,
             # Canonical choices for the athlete forms. The browser must not own these lists.
             "options": options_mod.canonical_options(),
         }
@@ -6462,13 +7300,28 @@ class Handler(BaseHTTPRequestHandler):
             )
         except ValueError as exc:
             raise FieldError(str(exc), {"main_lift_policy": str(exc)}) from exc
+        raw_max_minutes = body.get(
+            "max_session_minutes", current.get("max_session_minutes")
+        )
+        try:
+            max_session_minutes = _int_or_none(raw_max_minutes)
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "max session minutes must be a positive integer",
+                {"max_session_minutes": "must be a positive integer"},
+            ) from exc
+        if max_session_minutes is None or max_session_minutes <= 0:
+            raise FieldError(
+                "max session minutes is required",
+                {"max_session_minutes": "set a positive number of minutes"},
+            )
         block_start = body.get("block_start_date", current.get("block_start_date"))
         repositories.append_athlete_profile(
             conn,
             effective_from=str(body.get("effective_from") or datetime.date.today().isoformat()),
             competition_date=body.get("competition_date") or None,
             sessions_per_week_target=_int_or_none(body.get("sessions_per_week_target")),
-            max_session_minutes=_int_or_none(body.get("max_session_minutes")),
+            max_session_minutes=max_session_minutes,
             block_start_date=block_start or None,
             volume_budget_enabled=_truth(
                 body.get("volume_budget_enabled", current.get("volume_budget_enabled", 0))
@@ -6507,32 +7360,67 @@ class Handler(BaseHTTPRequestHandler):
         }
 
     def _save_constraint(self, conn, body: dict) -> dict:
-        repositories.append_athlete_constraint(
-            conn,
-            kind=_field_call(
-                validation.choice, "kind",
-                body.get("kind"), athlete_state.CONSTRAINT_KINDS, "kind",
-            ),
-            region=_field_call(validation.region, "region", body.get("region")),
-            severity=_field_call(
-                validation.choice, "severity",
-                body.get("severity") or "monitor", athlete_state.SEVERITIES, "severity",
-            ),
-            forbidden_patterns=_field_call(
-                validation.list_choice, "forbidden_patterns",
-                _list(body.get("forbidden_patterns")),
-                exercises.canonical_patterns(),
-                "forbidden_patterns",
-            ),
-            forbidden_exercises=_field_call(
-                validation.exercise_ids, "forbidden_exercises",
-                _list(body.get("forbidden_exercises")), "forbidden_exercises",
-            ),
-            rom_limit=body.get("rom_limit") or None,
-            since=body.get("since") or None,
-            settled_on=body.get("settled_on") or None,
-            evidence=body.get("evidence") or None,
+        supersedes = body.get("supersedes_constraint_id")
+        if supersedes in ("", None):
+            supersedes = None
+        else:
+            try:
+                supersedes = int(supersedes)
+            except (TypeError, ValueError) as exc:
+                raise FieldError(
+                    "supersedes_constraint_id must be a constraint id",
+                    {"supersedes_constraint_id": "must be a constraint id"},
+                ) from exc
+        kind = _field_call(
+            validation.choice, "kind",
+            body.get("kind"), athlete_state.CONSTRAINT_KINDS, "kind",
         )
+        region = _field_call(validation.region, "region", body.get("region"))
+        severity = _field_call(
+            validation.choice, "severity",
+            body.get("severity") or "monitor", athlete_state.SEVERITIES, "severity",
+        )
+        forbidden_patterns = _field_call(
+            validation.list_choice, "forbidden_patterns",
+            _list(body.get("forbidden_patterns")),
+            exercises.canonical_patterns(),
+            "forbidden_patterns",
+        )
+        forbidden_exercises = _field_call(
+            validation.exercise_ids, "forbidden_exercises",
+            _list(body.get("forbidden_exercises")), "forbidden_exercises",
+        )
+        try:
+            repositories.append_athlete_constraint(
+                conn,
+                kind=kind,
+                region=region,
+                severity=severity,
+                forbidden_patterns=forbidden_patterns,
+                forbidden_exercises=forbidden_exercises,
+                rom_limit=body.get("rom_limit") or None,
+                since=body.get("since") or None,
+                settled_on=body.get("settled_on") or None,
+                evidence=body.get("evidence") or None,
+                supersedes=supersedes,
+            )
+        except ValueError as exc:
+            raise FieldError(str(exc), {"supersedes_constraint_id": str(exc)}) from exc
+        return self._state(conn)
+
+    def _retire_constraint(self, conn, body: dict) -> dict:
+        try:
+            constraint_id = int(body.get("constraint_id"))
+        except (TypeError, ValueError) as exc:
+            raise FieldError(
+                "constraint_id is required", {"constraint_id": "required"}
+            ) from exc
+        try:
+            repositories.retire_athlete_constraint(
+                conn, constraint_id, evidence=body.get("evidence") or None
+            )
+        except ValueError as exc:
+            raise FieldError(str(exc), {"constraint_id": str(exc)}) from exc
         return self._state(conn)
 
     def _resolver_dwell(self, conn) -> dict:
@@ -6681,7 +7569,9 @@ class Handler(BaseHTTPRequestHandler):
             expires_on=body.get("expires_on") or None,
             reason=body.get("reason") or None,
         )
-        return self._state(conn)
+        # The append response only needs the lift's refreshed rows: building the whole
+        # state here made "Append e1RM" wait seconds for data the dialog never reads.
+        return self._e1rm_overrides(conn, exercise_id)
 
     def _withdraw_e1rm(self, conn, body: dict) -> dict:
         """Append a dated tombstone; the override row itself is never deleted."""
@@ -6728,6 +7618,21 @@ class Handler(BaseHTTPRequestHandler):
         timing = str(body.get("timing") or "pre_session")
         if timing not in symptom_attribution.TIMINGS:
             raise FieldError("invalid symptom timing", {"timing": "invalid timing"})
+        # Description only: a character never decides anything (DEC-SYMPTOM-05). The list is
+        # accepted as a JSON array or the UI's comma form, and validated against the one
+        # vocabulary the CLI reads too.
+        raw_characters = body.get("characters") or ()
+        if isinstance(raw_characters, str):
+            raw_characters = [part for part in raw_characters.split(",") if part.strip()]
+        vocabulary = SymptomVocabulary.load()
+        try:
+            characters = vocabulary.validate_characters(raw_characters)
+        except ValueError as exc:
+            raise FieldError(str(exc), {"characters": str(exc)}) from exc
+        try:
+            side = vocabulary.validate_side(body.get("side"))
+        except ValueError as exc:
+            raise FieldError(str(exc), {"side": str(exc)}) from exc
         try:
             repositories.append_symptom(
                 conn,
@@ -6751,9 +7656,14 @@ class Handler(BaseHTTPRequestHandler):
                 attribution_confidence=(
                     body.get("attribution_confidence") or body.get("confidence")
                 ),
+                side=side,
+                characters=characters,
             )
         except symptom_attribution.AttributionError as exc:
             raise FieldError(str(exc), {exc.field: str(exc)}) from exc
+        except ValueError as exc:
+            # Vocabulary failures are input problems; do not surface them as a 500.
+            raise FieldError(str(exc), {"characters": str(exc)}) from exc
         return self._state(conn)
 
     def _save_test(self, conn, body: dict) -> dict:

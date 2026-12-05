@@ -10,7 +10,7 @@ global readiness score, not a validated instrument, and is not a validation targ
 
 The global score answers "how ready is the athlete today". A session is not uniform: the
 squat may feel fine while the hinge is still fatigued from two days ago. The app already has
-**category** overrides (squat, hinge, horizontal push, …), but no per-exercise estimate.
+a global override, but no per-exercise estimate.
 
 This implementation exists to make the available signals explicit. It does **not** claim that
 the composite is valid; the evidence for per-lift readiness is weak.
@@ -32,7 +32,7 @@ finding. That is why the score can only *lower* a load.
 ## 3. The score
 
 ```
-base   = global readiness score (or category override), capped by the injury ceiling
+base   = global readiness score (or the day's override), capped by the injury ceiling
 score  = base
        + 0.20 * (e1rm_score   - 0.5)
        + 0.15 * (rir_score    - 0.5)
@@ -55,7 +55,7 @@ Status bands: `ready ≥ 0.75`, `monitor ≥ 0.50`, `low < 0.50`.
 
 - The per-lift score is computed for the exercises actually prescribed, from history **up to**
   the prescription date.
-- If the per-lift score is **lower** than the global/category score, the readiness factor is
+- If the per-lift score is **lower** than the global score (or the day's override), the readiness factor is
   recomputed from the lower score (load −5%, RIR +1 at the same bands). The injury ceiling still
   applies.
 - If it is **higher**, it is ignored: the engine never uses an unvalidated composite to make a

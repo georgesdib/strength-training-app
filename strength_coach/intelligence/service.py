@@ -45,9 +45,11 @@ class Clock:
     """The two time facts a capability may use, injectable for deterministic tests."""
 
     def today(self) -> dt.date:
+        """Return the host's current local calendar date."""
         return dt.date.today()
 
     def now_utc(self) -> dt.datetime:
+        """Return the current timezone-aware UTC timestamp."""
         return dt.datetime.now(dt.UTC)
 
 
@@ -88,6 +90,8 @@ def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
 
 @dataclass(frozen=True)
 class ExecutionContext:
+    """Dependencies and validated request context supplied to a capability."""
+
     config: IntelligenceConfig
     stamp: context_mod.ContextStamp
     generated_at: str
@@ -101,6 +105,7 @@ class ExecutionContext:
         arguments: Mapping[str, object],
         modules: Sequence[str],
     ) -> Provenance:
+        """Build version and context provenance for a capability result."""
         return Provenance(
             services=tuple((module, strength_coach.__version__) for module in modules),
             config_revision=self.stamp.config_revision,
@@ -130,6 +135,8 @@ def execution_context(
 
 @dataclass(frozen=True)
 class CapabilityResult:
+    """Structured output and provenance returned by a read-only capability."""
+
     envelope: Envelope | None = None
     error: IntelligenceError | None = None
 
@@ -139,17 +146,21 @@ class CapabilityResult:
 
     @property
     def ok(self) -> bool:
+        """Whether the result contains a successful envelope rather than an error."""
         return self.error is None
 
     @classmethod
     def success(cls, envelope: Envelope) -> CapabilityResult:
+        """Wrap a validated capability envelope as a successful result."""
         return cls(envelope=envelope)
 
     @classmethod
     def failure(cls, error: IntelligenceError) -> CapabilityResult:
+        """Wrap an expected intelligence error as a failed result."""
         return cls(error=error)
 
     def as_public(self) -> dict[str, object]:
+        """Serialize this result using the stable transport-facing response shape."""
         if self.envelope is not None:
             return {"ok": True, "envelope": self.envelope.as_dict()}
         assert self.error is not None
@@ -178,6 +189,7 @@ class IntelligenceService:
 
     @property
     def config(self) -> IntelligenceConfig:
+        """Return the validated service configuration."""
         return self._config
 
     @property
@@ -186,11 +198,13 @@ class IntelligenceService:
         return self._conn
 
     def describe(self) -> list[dict[str, object]]:
+        """Describe registered capabilities without executing them."""
         return self._registry.describe()
 
     def execute(
         self, principal: Principal, name: str, payload: object
     ) -> CapabilityResult:
+        """Validate, execute, and audit one capability as the authenticated principal."""
         if not isinstance(principal, Principal):
             raise TypeError("execute() needs an authenticated Principal")
 

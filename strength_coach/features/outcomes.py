@@ -14,7 +14,7 @@ import pandas as pd
 
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import attendance as attendance_feature
-from strength_coach.features import cardio_metrics, readiness_score, strength_trend, training_day
+from strength_coach.features import cardio_metrics, readiness_score, strength_trend, training_day, volume
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.rules import RuleContext, evaluate, load_document
 from strength_coach.store import queries
@@ -57,7 +57,7 @@ def _cardio_context(conn, weeks: int, end: dt.date) -> dict:
     }
 MEASUREMENT_KEYS = (
     "steps_per_day", "sitting_hours_per_day", "bodyweight_kg", "body_fat_pct",
-    "grip_strength_kg", "vo2max", "sit_to_stand_5_s",
+    "grip_strength_right_kg", "grip_strength_left_kg", "vo2max", "sit_to_stand_5_s",
 )
 
 
@@ -148,30 +148,50 @@ def _strength(conn, sets: pd.DataFrame, start: dt.date, end: dt.date) -> dict:
 
 
 def _weekly_pattern_volume(frame: pd.DataFrame, start: dt.date, end: dt.date) -> list[dict]:
+    """Hard-set volume by the volume ledger's landmark key, with the exact patterns inside it.
+
+    The raw taxonomy pattern is the wrong unit for a volume review: it splits a lift from its
+    variants even where the ledger's MEV/MRV landmarks combine them. `volume_target_key` is the
+    same mapping the weekly ledger and volume budget use, so the two views agree. The exact
+    patterns stay in the row for drill-down.
+
+    `average_per_week` divides by the weeks that had any training (the ledger's `unknown`
+    coverage convention), not by the whole report window, and `weeks_observed` states that
+    denominator so a week without training is not read as a volume collapse.
+    """
     if frame.empty:
         return []
     taxonomy = exercises.taxonomy().entities
     work = frame.copy()
     work["pattern"] = work["exercise_id"].map(
-        lambda value: (taxonomy.get(str(value), {}) or {}).get("pattern")
+        lambda value: exercises.pattern_of(taxonomy.get(str(value)))
     )
     work = work[work["pattern"].notna()]
+    if work.empty:
+        return []
+    work["group"] = work["pattern"].map(volume.volume_target_key)
     work["date"] = pd.to_datetime(work["date"])
     work["week"] = work["date"].dt.strftime("%G-W%V")
-    grouped = work.groupby(["week", "pattern"]).size().reset_index(name="sets")
-    patterns = sorted(work["pattern"].unique())
     weeks = sorted(work["week"].unique())
+    per_week = work.groupby(["week", "group"]).size().reset_index(name="sets")
+    per_pattern = work.groupby(["group", "pattern"]).size().reset_index(name="sets")
     out = []
-    for pattern in patterns:
-        rows = grouped[grouped["pattern"] == pattern]
+    for group in sorted(work["group"].unique()):
+        rows = per_week[per_week["group"] == group]
+        patterns = per_pattern[per_pattern["group"] == group]
         total = int(rows["sets"].sum())
         out.append({
-            "pattern": pattern,
+            "group": str(group),
             "total_sets": total,
             "weeks_present": int(rows["week"].nunique()),
+            "weeks_observed": len(weeks),
             "average_per_week": round(total / len(weeks), 2) if weeks else None,
+            "patterns": {
+                str(row.pattern): int(row.sets)
+                for row in patterns.itertuples(index=False)
+            },
         })
-    return sorted(out, key=lambda row: row["pattern"])
+    return out
 
 
 def _attendance(conn, start: dt.date, end: dt.date, weeks: int) -> dict:

@@ -130,6 +130,15 @@ def main() -> int:
                 "readiness read-back failed",
             )
 
+            # DEC-TIME-01 makes the session limit required before any time-dependent build.
+            status, _ = _request(
+                base,
+                "/api/state/profile",
+                method="POST",
+                body={"max_session_minutes": 90},
+            )
+            _assert(status == 200, "profile save failed")
+
             status, prescribed = _request(
                 base,
                 "/api/prescribe",

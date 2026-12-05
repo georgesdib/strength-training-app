@@ -1,10 +1,15 @@
-# READINESS SCORE — global, category and calibration
+# READINESS SCORE — global and calibration
 
-**Status: implemented (2026-10-19; HRV/RHR + wearable 2026-10-20)** for the global/category
-score, overrides, the readiness-required gate, the 20% combined cap, the calibration report,
+**Status: implemented (2026-10-19; HRV/RHR + wearable 2026-10-20)** for the global score, the
+one override, the readiness-required gate, the 20% combined cap, the calibration report,
 baseline-relative HRV/RHR, the optional device-computed wearable score, per-athlete baseline
 settings and the shadow baseline report. Learned weight adoption was evaluated and closed
 on 2026-10-20; see [`READINESS-WEIGHT-EVIDENCE.md`](READINESS-WEIGHT-EVIDENCE.md).
+
+The per-movement-category score and its `category:<name>` override scope were removed on
+2026-11-28 (`DEC-READINESS-23`): every category was a copy of the global score, and only a
+manual override could ever differ. What remains is one global score and one optional override
+per day.
 
 The score replaces the old sleep/energy-only trigger, but the old trigger remains as a safety
 floor. The three legacy per-lift values are calibration labels, never inputs.
@@ -86,10 +91,13 @@ global = sum(weight_i * normalised_i) / sum(weight_i)   over present, eligible f
 
 Defaults live in the **readiness registry**, not in code: weight 1 for the five subjective
 fields; weight 0.5 for HRV and RHR when a baseline exists; a 28-day / 7-reading baseline; no
-score with fewer than **three** core fields (report "insufficient", not a number) and sleep or
-energy must be one of them. Missing fields are excluded, never zero. If a wearable score is
-present, the final score is `(1 - w) * subjective/device score + w * wearable/100`, with `w`
-the registry blend (0.10 by default).
+score with fewer than **three** *counting* core fields (report "insufficient", not a number)
+and sleep or energy must be one of them. A core metric with `counts_as_core: false` may still
+contribute to the score, but it does not satisfy the minimum-field gate; the registry validation
+and the score use the same set, so a metric excluded from the count cannot quietly fill it.
+Missing fields are excluded, never zero. If a wearable score is present, the final score is
+`(1 - w) * subjective/device score + w * wearable/100`, with `w` the registry blend (0.10 by
+default).
 
 **The registry is the single source.** For a date it is the latest `readiness_registry` version
 with `effective_from <= date`; the seed reproduces the pre-registry score exactly. Inputs,
@@ -188,7 +196,7 @@ A device such as Bevel can supply its own readiness score (0-100). The app treat
 - absent: no effect;
 - present: `score = 0.90 * computed_score + 0.10 * wearable/100`;
 - 0 is valid (worst), blank is missing; the device threshold is not reinterpreted;
-- global and category overrides still win; the injury ceiling still caps the result;
+- a global override still wins; the injury ceiling still caps the result;
 - the UI and score report label it `wearable_score` and show the 10% weight.
 
 Why only 10%: the algorithm is proprietary and cannot be audited; it may double-count sleep,
@@ -202,28 +210,34 @@ replace the athlete's own report for an individual session
 ### 2.2 Per-lift readiness
 
 ```
-lift_readiness = min(global_readiness,
-                     category_override_if_present,
+lift_readiness = min(global_readiness_or_override,
                      injury_ceiling_if_linked)
 ```
 
 - The old `squat_readiness` / `bench_readiness` / `deadlift_readiness` fields are **labels, not
   inputs** (section 2.8). They are not read here.
-- A **category override** is the manual per-lift input: the athlete may set `category:hinge`,
-  `category:squat`, etc. for the day. This is how the score stays overridable without keeping
-  the old fields in the form.
+- The day's one override (§2.9) replaces the global score before this ceiling. A per-pattern
+  override, and the category vocabulary behind it, were removed on 2026-11-28
+  (`DEC-READINESS-23`).
 - `injury_ceiling` comes from the injury signal for the region linked to that exercise; direct
   loading uses the table below, indirect loading adds one step less severe.
 
 | injury status | direct ceiling | indirect ceiling |
 |---|---|---|
 | active flare | 0.50 | 0.60 |
-| monitoring | 0.80 | 0.85 |
+| monitoring | 1.00 (no cap, advisory warning) | 1.00 |
 | review | 1.00 (no cap) | 1.00 |
 | insufficient / unknown | 1.00, with a warning | 1.00 |
 
-These numbers are **assumptions** (`ASSUMPTION-13`). A high readiness score can never lift an
+The numbers are **assumptions** (`ASSUMPTION-13`). A high readiness score can never lift an
 item above its injury ceiling, and an injury signal can never *increase* readiness.
+
+**Only a flaring region caps load.** `monitoring` used to cap at 0.80/0.85, which meant that
+logging a clean reading lowered every linked lift for up to 28 days: honest logging was
+punished, and a region with no flare history was treated as though it were recovering from one.
+Monitoring is advisory now (amendment to `DEC-INJURY-04`): it still appears in the prescription
+warning and the Athlete signal, but the ceiling tracks whether a flare is still reported, never
+how long ago the last one was.
 
 The ceiling is computed **whether or not a numeric readiness score exists** (`DEC-INJURY-04`).
 With no score and no override the effective value is the ceiling itself, never a fabricated
@@ -239,14 +253,12 @@ readiness-driven load change, require at least one of **sleep or energy** to be 
 otherwise the score can be displayed but does not move a load. The existing sleep/energy floor
 still applies independently.
 
-For a lift with no global score: use its **category override** if present, or a **global
-override**, capped by the injury ceiling; otherwise no readiness factor. The assessment still
-reports `insufficient`/`unknown` with `score = null` — the override is a dated athlete
-statement, not a computed value, so no numeric score is invented. The readiness gate and the
-minimum-data rule are unchanged, and set reduction still keys on the global score or the
-sleep/energy floor, not on an override-only value. An override scope that names an unknown
-category is rejected when written, never stored and silently ignored (`DEC-READINESS-17`).
-This is `ASSUMPTION-15`; it prevents a two-field day from masquerading as a full score.
+For a lift with no global score: use the **global override** if present, capped by the injury
+ceiling; otherwise no readiness factor. The assessment still reports `insufficient`/`unknown`
+with `score = null` — the override is a dated athlete statement, not a computed value, so no
+numeric score is invented. The readiness gate and the minimum-data rule are unchanged, and set
+reduction still keys on the global score or the sleep/energy floor, not on an override-only
+value. This is `ASSUMPTION-15`; it prevents a two-field day from masquerading as a full score.
 
 ### 2.3 From score to load
 
@@ -316,44 +328,18 @@ term; that would be a separate decision.
 
 ---
 
-## 2.6 Injury attention by movement/muscle category
+## 2.6 Retired: injury attention by movement/muscle category
 
-**Decision: the attention indicator is per movement/muscle category, not only per injury
-region.** Regions remain the evidence unit (a flare is a low-back flare); the category is the
-training unit the athlete actually chooses between.
+A per-category "attention" indicator was proposed here — a display-only high/medium/low tier
+built from linked-region status, recent load and days since the category was trained. It was
+never implemented: no code, config, endpoint or UI ever existed for it, and its grouping
+depended on the readiness category vocabulary. Both were removed on 2026-11-28
+(`DEC-READINESS-23`).
 
-A category is configuration, for example:
-
-| category | matches | typically linked regions |
-|---|---|---|
-| hinge | patterns `hinge`, `hinge_unilateral`, `hinge_ballistic`; glutes/hamstrings/erectors | low back (direct), knee (indirect) |
-| squat | `squat`, `squat_unilateral`; quads/glutes | knee (direct), low back (indirect) |
-| horizontal push | `horizontal_push`, `horizontal_push_bw`; chest/triceps/front delts | none configured by default |
-| vertical push | `vertical_push`; delts/triceps | none configured by default |
-| horizontal pull | `horizontal_pull`; lats/rhomboids/biceps | biceps (direct) |
-| vertical pull | `vertical_pull`; lats/biceps | biceps (direct) |
-| elbow flexion | `elbow_flexion`; biceps/brachialis | biceps (direct) |
-| knee extension | `knee_extension`; quads | knee (direct) |
-| dorsiflexion | `dorsiflexion`; tibialis anterior | ankle/shin (if configured) |
-| knee flexion | `knee_flexion`, `hamstring_eccentric`; hamstrings | knee (direct) |
-| spinal extension | `erector_extension`; erectors | low back (direct) |
-| core / carry | core patterns or `carry` | low back (indirect), knee (indirect) |
-
-The exact list is config; patterns and muscles must exist in the taxonomy or the config is
-rejected. An exercise can match a category by pattern **or** primary muscle; a category can also
-list explicit exercise ids. A category may be **muscle-only** (for example elbow flexors:
-biceps/brachialis) when no single movement pattern captures it.
-
-For each category:
-
-1. collect the configured regions linked to its patterns/muscles;
-2. take the **worst** region status (active > review > monitoring > insufficient/unknown);
-3. show the drivers: region, direct/indirect, latest level, prior flares, tolerated/unverified
-   sessions;
-4. if no region is linked, say *"no injury configured for this category"* — unknown, not fine.
-
-No probability, no load effect, no second penalty. A category's attention is display and
-education only; the injury signal and constraints remain the decision layer.
+Injury handling is region-scoped: the exposure map (`config/injuries.v1.yaml`), the injury
+signal and the load ceiling in §2.2. The athlete's optional symptom attribution points at a
+completed session and one lift, not a pattern. If an attention indicator is revived, it should
+group by exercise `pattern` directly and remain display-only.
 
 ## 2.7 Injury risk indicator (why it is not a probability)
 
@@ -374,19 +360,14 @@ transparent **attention indicator**, not individual prediction.
 - Wellness/readiness as an injury predictor is case-level and observational, not validated
   ([Herr 2026](https://doi.org/10.4085/1062-6050-0619.25)).
 
-### Proposed indicator
+### Current status
 
-For each **movement/muscle category**, produce an attention tier with drivers, not a percentage:
-
-| tier | drivers (examples) |
-|---|---|
-| high attention | active flare, or ≥3 prior flares with recent unverified/un tolerated loading |
-| medium attention | monitoring, 1-2 prior flares, or a sudden load increase without follow-up readings |
-| low attention | review status, no recent flare, tolerated loading |
-
-It is **display and education only** in the first phase. It does not change a load, substitute a
-lift, or clear a constraint. It must not feed back into the readiness score as a second penalty.
-A future probability model is out of scope until prospective, calibrated validation exists.
+No attention tier and no injury-probability number is implemented. The evidence above is why:
+the available signals support a cautious, transparent display at most, not an individual
+prediction. Any future indicator must remain display-only, must not feed back into the readiness
+score as a second penalty, and should group by exercise `pattern` rather than the removed
+readiness category. A probability model is out of scope until prospective, calibrated
+validation exists.
 
 ### Current calibration report (2026-10-19)
 
@@ -426,7 +407,7 @@ Plan:
    the old app, not whether it is physiologically correct. That distinction is stated wherever
    the calibration is reported.
 4. If the old labels depend on training-load features, include those features in calibration
-   (recent acute/chronic load, category-specific sets/tonnage, days since the category was
+   (recent acute/chronic load, pattern-specific sets/tonnage, days since the pattern was
    trained). We cannot recover the black-box formula; we can only fit an approximation.
 
 ### Main-lift load features
@@ -445,20 +426,24 @@ session** (no leakage from the session being predicted):
 - last session's RIR and mean velocity for that lift, when present;
 - missingness indicators, so "no data" is not silently zero.
 
+Pattern features use the shared `exercises.pattern_family` normalisation: a `_unilateral`,
+`_ballistic` or `_bw` variant (split squat, single-leg RDL, bodyweight press) contributes to its
+base pattern's load history, while a different base pattern is never mixed in.
+
 Keep the feature set small and pre-specified; 306 labelled days will overfit quickly. Use a
 date split and ridge/linear regression, not a black box. Report the global-only baseline next to
 the load-feature model, and per-label MAE/rank correlation.
 
 ### Calibration shape
 
-One shared global component plus three category adjustments, fitted against the three labels:
+One shared global component plus three pattern adjustments, fitted against the three labels:
 
 ```
-label_category ~ f(global readiness inputs,
-                   recent training load,
-                   category-specific load,
-                   days since category trained)
-                   + category adjustment
+label_pattern ~ f(global readiness inputs,
+                  recent training load,
+                  pattern-specific load,
+                  days since pattern trained)
+                  + pattern adjustment
 ```
 
 - fit on a **date split** (earlier dates train, later dates test), not a random split;
@@ -467,22 +452,20 @@ label_category ~ f(global readiness inputs,
 - only 306 labelled days exist, so start simple (linear/ridge); no deep model, no black box;
 - the fitted weights are proposals, never auto-applied; the athlete adopts them.
 
-Only squat, bench and deadlift have labels. Other movement categories have no calibration
+Only squat, bench and deadlift have labels. Other movement patterns have no calibration
 target until the athlete provides one.
 
 ## 2.9 Readiness overrides
 
-Computed readiness is a model output, so the athlete must be able to correct it. Overrides are
-append-only, dated and reasoned. In the app they sit beside the computed score on the Workflow
-readiness step, so the date being overridden is visible; the panel names that date explicitly.
+Computed readiness is a model output, so the athlete must be able to correct it. An override is
+append-only, dated and reasoned. In the app it sits inside the **Computed readiness** panel
+beside the value it corrects, and the panel names the date it writes.
 
-- **Scopes:** `global` and `category:<name>` (for example `category:hinge`).
+- **Scope:** one global value per day. There is no per-pattern or per-lift override scope.
 - **Value:** 0.00-1.00, the same scale as the computed score (higher = more ready). No separate
   1-5 override scale.
-- **Precedence:** a category override wins over the global override, which wins over the
-  computed score.
-- **Effect:** the winning score goes through the same load-factor table, so an override **does
-  change the prescribed load**.
+- **Effect:** the override replaces the computed score before the load-factor table, so it
+  **does change the prescribed load**.
 - **Safety ceiling:** an override may raise or lower readiness, but it **cannot** raise a lift
   above an injury ceiling or bypass a hard constraint/back-flare rule. Those remain the veto
   layer. This is the one place where "override wins" does not mean "override everything".
@@ -509,7 +492,7 @@ Delivered on 2026-10-19:
 
 - global score from sleep, energy, mood, stress, soreness; 3-field minimum and sleep/energy
   requirement;
-- category scores and overrides at global/category scope, 0.00–1.00, reason required;
+- one global override per day at 0.00–1.00, reason required;
 - injury ceiling per item, applied before the factor;
 - load factor table and the old sleep/energy floor;
 - 20% combined readiness + continuity cap, with a warning when it bites;
@@ -556,9 +539,18 @@ Core normalisation is `value / scale_max` (the min-max formula was not adopted; 
 Amended 2026-10-26 (`DEC-READINESS-17`):
 
 - an override is used even when no numeric score can be formed: the status stays
-  `insufficient`/`unknown`, it supplies only the load factor, and the injury ceiling caps it;
-- a misspelt `category:<name>` scope is refused at write time instead of being stored and
-  silently ignored.
+  `insufficient`/`unknown`, it supplies only the load factor, and the injury ceiling caps it.
+
+Amended 2026-11-28 (`DEC-READINESS-23`):
+
+- the per-category score map and the `category:<name>` override scope were removed; every
+  category was a copy of the global score and only a manual override could differ, and no
+  override had been recorded;
+- `GET /api/readiness/<date>` returns one top-level `override` (or null); the score document
+  no longer carries `overrides`, `category_scores` or `category_factors`;
+- `POST /api/readiness/override` takes `{date, value, reason}` and rejects a `scope` field;
+- migration `0089` narrows `readiness_override.scope` to `global`; non-global rows were
+  deleted (none existed) rather than preserved.
 
 Closed:
 
@@ -578,29 +570,24 @@ Decided:
   registry, an explicit-weight change is a deliberate edit rather than tuning, and learned
   weights remain not adopted; the sleep/energy floor stays.
 - **Cut-points and injury caps accepted.**
-- **Per-lift mapping accepted**: squat → `squat`/`squat_unilateral`, bench →
-  `horizontal_push`/`horizontal_push_bw`, deadlift → `hinge`; unmapped lifts inherit global.
 - **Minimum data**: three core subjective fields, with sleep or energy for a load effect.
   The guided workflow may proceed with an explicit unknown/partial acknowledgement; it then
   applies no score-based modifier and stores missing fields as unknown, not guessed.
 - **Grip is capacity only**, never a daily score input.
-- **Injury attention is per movement/muscle category**, not only per region; display only.
 - **The three old per-lift fields are black-box labels**, kept read-only for calibration and
   removed from new input surfaces.
-- **Overrides cover global and category scores**, win over computed readiness, change the load,
-  but never bypass constraints or injury ceilings.
+- **One global override per day** wins over computed readiness, changes the load, but never
+  bypasses constraints or injury ceilings.
 
 Closed 2026-11-25:
 
 1. **Soreness direction** — kept as stored: 1–5 with higher = less sore, consistent with the other
    readiness inputs; no UI label inversion.
-2. **Category list and exercise-to-category mapping** — not an open design question: the list is
-   configuration (patterns, primary muscles or explicit exercise ids) validated against the
-   taxonomy, and per-lift mapping is accepted (§2.6, `ASSUMPTION-17`).
+2. **Category list and exercise-to-category mapping** — retired 2026-11-28 with the category
+   model (`DEC-READINESS-23`). The score is global; per-lift readiness is computed from the
+   lift's own history.
 3. **Calibration regularisation/feature weighting** — closed as not applicable: learned weights
    are not adopted (`DEC-READINESS-10`), fixed transparent weights remain and no fit is planned.
-4. **Category with no linked injury** — display `unknown` ("no injury configured for this
-   category"); never "not configured".
 
 Decided: overrides use 0.00–1.00 like the score and require a reason; the combined readiness +
 continuity cap is 20%, applying to loads only.
@@ -616,10 +603,6 @@ continuity cap is 20%, applying to loads only.
   choices; the cut-points and injury caps are approved for the plan.
 - `ASSUMPTION-15` — three core fields are the minimum for a numeric score; this is a design
   choice, not a finding.
-- `ASSUMPTION-16` — the injury attention tiers are descriptive, not probabilistic; they do not
-  predict a new injury.
-- `ASSUMPTION-17` — the attention indicator is grouped by movement/muscle category, with the
-  region as the underlying evidence unit; the category list and links are config, not science.
 - `ASSUMPTION-18` — the old per-lift readiness values are a black-box reference, not ground
   truth; calibration measures mimicry, not validity.
 - `ASSUMPTION-19` — readiness overrides are bounded by constraints and injury ceilings; "override

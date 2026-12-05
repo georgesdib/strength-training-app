@@ -23,6 +23,8 @@ from strength_coach.utils import exercises, paths, yaml_files
 
 @dataclass(frozen=True)
 class ModelConfig:
+    """Configuration for the fatigue-fitness model and its observation windows."""
+
     enabled: bool
     fitness_half_life_days: float
     fatigue_half_life_days: float
@@ -52,6 +54,8 @@ class ModelConfig:
 
 @dataclass(frozen=True)
 class LiftModel:
+    """Fitted fatigue-fitness state and diagnostics for one lift."""
+
     exercise_id: str
     family: str | None
     status: str                 # ok | weak fit | insufficient | unstable

@@ -19,6 +19,8 @@ from strength_coach.store import queries
 
 @dataclass(frozen=True)
 class CalibrationObservation:
+    """One labeled observation used to calibrate a model or decision rule."""
+
     observation_id: str
     source_override_id: int
     exercise_id: str

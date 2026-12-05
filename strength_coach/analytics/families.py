@@ -19,6 +19,8 @@ _FAMILY_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 @dataclass(frozen=True)
 class FamilySpec:
+    """Definition of one analytics family and the fields used to build it."""
+
     family: str
     method_version: str
     dependencies: Mapping[str, str] = field(default_factory=dict)
@@ -30,6 +32,7 @@ class FamilySpec:
             raise ValueError("method_version must not be empty")
 
     def fingerprint(self) -> str:
+        """Return a stable hash of the dependencies that determine this family."""
         payload = json.dumps(
             dict(sorted(self.dependencies.items())), separators=(",", ":"), sort_keys=True
         )
@@ -42,4 +45,5 @@ REGISTRY: dict[str, FamilySpec] = {}
 
 
 def spec_for(family: str) -> FamilySpec | None:
+    """Return the registered production specification for a family, if any."""
     return REGISTRY.get(family)

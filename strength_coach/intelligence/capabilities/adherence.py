@@ -7,7 +7,12 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach.features import adherence_analytics
-from strength_coach.intelligence.capabilities._common import envelope, window_period
+from strength_coach.intelligence.capabilities._common import (
+    envelope,
+    evidence_item,
+    window_period,
+    with_evidence,
+)
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock
 from strength_coach.intelligence.errors import IntelligenceError
@@ -22,7 +27,7 @@ from strength_coach.intelligence.registry import (
 from strength_coach.intelligence.service import ExecutionContext
 
 CAPABILITY_NAME = "get_adherence_analysis"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 MAX_PERIODS = 60
 MAX_EXERCISES = 40
 MAX_WORKOUTS = 20
@@ -40,6 +45,8 @@ LIMITATIONS = (
 
 @dataclass(frozen=True)
 class AdherenceRequest(CapabilityRequest):
+    """Validated date-range inputs for an adherence capability request."""
+
     as_of: dt.date
     weeks: int | None
     start: dt.date | None
@@ -219,6 +226,25 @@ def adherence_analysis(
             note=f"at most {MAX_WORKOUTS} workouts are returned",
         )
 
+    evidence = (
+        evidence_item(
+            source="adherence.set_completion",
+            source_ids=[
+                row.get("workout_id")
+                for row in (report.get("workouts") or [])
+                if row.get("workout_id") is not None
+            ],
+            start=str((report.get("range") or {}).get("from") or execution.generated_at[:10]),
+            end=str((report.get("range") or {}).get("to") or execution.generated_at[:10]),
+            value=facts["totals"].value,
+            rows=workouts,
+            n=int(planned.get("prescribed_sets") or 0),
+            gate="insufficient" if planned.get("small_sample") else "signal",
+            limitations=LIMITATIONS,
+        ),
+    )
+    facts["totals"] = with_evidence(facts["totals"], evidence)
+
     missing: list[str] = []
     if status != "available":
         missing.append(f"adherence is unavailable: {report.get('reason') or 'unknown reason'}")
@@ -239,6 +265,7 @@ def adherence_analysis(
             start, end, days, window.get("weeks"), execution.timezone
         ),
         facts=facts,
+        evidence=evidence,
         coverage={
             "workouts": int(planned.get("workouts") or 0),
             "periods_returned": len(periods),

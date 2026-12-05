@@ -9,10 +9,10 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 
 | route | purpose |
 |---|---|
-| `GET /api/overview` | dashboard data, including the read-only `programme_header` |
-| `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`) |
+| `GET /api/overview` | dashboard data, including the read-only `programme_header` and `local_deloads` rows (`scope_source`, `attribution`, `attribution_notes`) |
+| `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`); `symptoms` lists one current reading per region — that region's latest reading when it is non-zero, newest first, at most 10, with region and severity labels; a later `none` reading retires the region (empty when no region is active) |
 | `GET /api/adherence/analytics?date=&weeks=&from=&to=&exercise_id=&session_type=&group_by=week\|month` | summed prescription-adherence totals, periods, exercise comparison and completed-workout drill-down; app-tracked completed workouts only |
-| `GET /api/outcomes?weeks=&date=` | read-only strength, volume, attendance, readiness, cardio, measurement and symptom summaries |
+| `GET /api/outcomes?weeks=&date=` | read-only strength, volume grouped by the volume-ledger landmark key (with the exact-pattern breakdown), attendance, readiness, cardio, measurement and symptom summaries |
 | `GET /api/performance/e1rm?exercise_id=&from=&to=` | raw e1RM observations, rolling median, breaks and descriptive summary |
 | `GET /api/performance/dose?from=&to=&group_by=session` | descriptive session dose |
 | `GET /api/performance/ratios?relationship_id=&from=&to=` | configured ratio current value and paired history |
@@ -23,8 +23,8 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/monitoring-analysis?as_of=` | read-only dose, lagged associations, coverage and calibration transparency; no path disclosure |
 | `GET /api/settings/monitoring` | read-only monitoring/config inventory, canonical/local/default/code provenance, Phase 5A period and lock, complete effective-inventory revision; no paths or athlete data |
 | `POST /api/import` | `{training: {name, text}, readiness: {name, text}}` -> import report |
-| `POST /api/prescribe` | `{date, session_type?, apply_selection?, selection_confirmed?, minimum_session?, target_minutes?, minimum_include_main?, allow_unknown_readiness?}` -> prescription; `session_type=auto` uses the rolling rule; unknown readiness requires the explicit flag; with `minimum_session`, `target_minutes` must be one of the configured targets (30/45/60) and is a 400 otherwise |
-| `POST /api/workout/start` | `{date, plan, readiness, readiness_ack?, note?}` -> live workout; a score-ready assessment or explicit acknowledgement is required; partial readiness stays partial |
+| `POST /api/prescribe` | `{date, session_type?, scheduled_deload_decision?, apply_selection?, selection_confirmed?, minimum_session?, target_minutes?, minimum_include_main?, allow_unknown_readiness?}` -> prescription; `scheduled_deload_decision` is `{event_id, decision: accept|defer|dismiss, expected_decision_id, operation_id}`; unknown readiness requires the explicit flag; with `minimum_session`, `target_minutes` must be one of the configured targets (30/45/60) and is a 400 otherwise |
+| `POST /api/workout/start` | `{date, plan, readiness, readiness_ack?, note?}` -> live workout; a score-ready assessment or explicit acknowledgement is required; partial readiness stays partial; a plan carrying a `CONSTRAINT_VETO:` issue is refused (`400`) until the constraint is replaced or retired (`DEC-STATE-04`); the recorded hard constraints and suitability are re-evaluated for the plan's date on every route, so a plan issued before a constraint was recorded is also refused (`400`) and the issued plan is never silently rebuilt |
 | `GET /api/workout/active` | active workout, or `{workout: null}` |
 | `GET /api/workout/<id>` | workout detail |
 | `GET /api/workout/<id>/summary` | completed-workout descriptive summary: adherence, VBT, dose, strength, feedback, data-quality flags, reproducible evidence ids and at most one deterministic observation; 404 unknown, 409 in progress |
@@ -39,7 +39,8 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/history?limit=&offset=&start=&end=` | paginated session-fragment history |
 | `GET /api/history/days?limit=&offset=&start=&end=` | paginated training days with their fragments; each fragment carries `final_set` (final-set heart-rate recovery, or null) so the list row can show how the session ended without opening it |
 | `GET /api/exercise-history?exercise_id=&limit=&offset=&on_or_before=` | read-only completed-session history for one exercise, grouped by session; limit counts sessions and defaults to 5 |
-| `GET /api/history/<id>` | current session sets, feedback and completed-workout prescription adherence; `heart_rate` carries Apple's `avg_bpm`/`max_bpm` from the workout currently linked to the session, or `null` when none is linked (never a zero); each set carries `hrr60_bpm` (heart-rate drop 60 s after the set, or null) and the session carries `hr_recovery` with the measured-set count, its caveat, and `final_set` (`hr_end_bpm`, `hrr60_bpm`, `hrr120_bpm`, anchored to the last set's completion rather than the finish tap). All display-only and excluded from adherence, readiness and prescriptions |
+| `GET /api/history/<id>/hr` | read-only heart-rate trace for the workout currently linked to the session: `series` of `{at, bpm}` samples at the stored cadence inside the workout interval, and `blocks` in performed order with `{exercise_id, label, start, end, avg_bpm, max_bpm, samples}`; no values are interpolated. `reason` is `no_linked_workout` or `no_samples` when there is nothing to plot. Display-only; no prescription, readiness or adherence input |
+| `GET /api/history/<id>` | current session sets, feedback and completed-workout prescription adherence; `heart_rate` carries Apple's `avg_bpm`/`max_bpm` from the workout currently linked to the session, or `null` when none is linked (never a zero); `exercise_heart_rates` carries per-exercise `{exercise_id, avg_bpm, max_bpm, samples}` aggregated from the same samples over the exercise's start/completion block (empty when no workout, samples or execution events); each set carries `hrr60_bpm` (heart-rate drop 60 s after the set, or null) and the session carries `hr_recovery` with the measured-set count, its caveat, and `final_set` (`hr_end_bpm`, `hrr60_bpm`, `hrr120_bpm`, anchored to the last set's completion rather than the finish tap). All display-only and excluded from adherence, readiness and prescriptions |
 | `POST /api/history/<id>/edit` | append-only correction of sets and session metadata; accepts `session_rpe`, `duration_min`, `productivity` (1-5), `notes` and `reason`, and returns the corrected session with merged feedback |
 | `POST /api/history/<id>/vbt` | set/rep VBT overrides (also accepted inside `/edit`) |
 | `POST /api/history/<id>/void` | void or unvoid a whole session |
@@ -47,7 +48,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/rep-velocity/analysis?weeks=&date=` | stratified cross-session descriptive report |
 | `POST /api/workout/<id>/abandon` | abandon the active workout |
 | `GET /api/review/<session>` | read-only historical rubric sheet: stored `rubric_score` rows and `rubric_mark` marks; nothing is re-scored | session detail |
-| `GET /api/readiness/<date>` | merged readiness; `registry_version` names the effective readiness registry |
+| `GET /api/readiness/<date>` | merged readiness; `registry_version` names the effective readiness registry and `override` is the day's single manual correction (or `null`) |
 | `GET /api/readiness/schema?date=` | effective readiness registry: version, metrics with label/scale/direction, min fields, require-any-of and wearable weight; the contract forms render from |
 | `GET /api/readiness/registry/history` | append-only registry versions, newest first |
 | `POST /api/readiness/registry` | `{payload, note?}` -> validate and append a version effective today; never updates history |
@@ -55,12 +56,13 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/readiness/registry/preview` | `{payload, date?}` -> validate a draft and list its changes against the effective version |
 | `GET /api/readiness/history?from=&to=&fields=` | inclusive observed readiness/bodyweight series with per-field sources; requires date bounds, merges manual-over-import per field, no fill |
 | `POST /api/readiness` | `{date, values, note}` -> merged readiness + score |
-| `POST /api/readiness/override` | `{date, scope, value, reason}` -> merged readiness + score |
+| `POST /api/readiness/override` | `{date, value, reason}` -> merged readiness + score; one global override per day, a `scope` field is rejected |
 | `GET /api/readiness/calibrate` | calibration report text (no auto-apply) |
 | `GET /api/logs?limit=N` | recent in-memory application/HTTP log records (max 500; cleared on restart) |
-| `GET /api/state` | profile, constraints, suitability, e1RM overrides, the combined `e1rm_override_ledger` (overrides and dated withdrawals with status), symptoms, attributed symptoms, injury signal |
+| `GET /api/state` | profile, current constraints, `ended_constraints` (replaced or retired chains, kept visible and never deleted), suitability, e1RM overrides, the combined `e1rm_override_ledger` (overrides and dated withdrawals with status), symptoms, attributed symptoms, injury signal, active `local_deloads` |
 | `GET /api/symptoms/attribution-options?onset=&timing=` | completed sessions and performed lifts available for an attributed symptom |
 | `GET /api/exercises` | canonical exercise catalogue for the pickers: `id`, `display`, `pattern` and `time_based` (the client labels a time-based movement in seconds rather than reps) |
+| `GET /api/exercises/<id>/vbt-profile` | display-only load–velocity profile for one exercise: fitted coefficients, residual spread, points, per-rep and pooled implied 1RMs (`e1rm_kg`, `pooled_e1rm_kg`), the point-in-time weekly series (`e1rm_series`, `pooled_e1rm_series`) and the computed Epley+RIR overlay (`rir_e1rm_series`); optional `?rep=N` (1–8). No prescription reads it |
 | `POST /api/programme/key` | request body -> `{cache_key}` covering version, request, resolved profile, database revision and relevant config hashes |
 | `POST /api/programme/jobs` | starts a background build; returns `202` with `job_id` and status |
 | `GET /api/programme/jobs/<id>` | `running` / `done` with entries / `error`; has a one-hour in-memory TTL and is capped at 20 jobs |
@@ -77,11 +79,11 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `GET /api/residual?date=N&window_days=84` | VBT execution residual grouped by lift/reps/load basis, lift-scoped only, with the signal/evaluation gates and abstention reasons (shadow) |
 | `GET /api/exposure?date=N` | rolling hard-set exposure ratio with windows, coverage, abstention reasons, per-group ratios and Part D advisories (read-only; `DEC-EXPOSURE-02`) |
 | `GET /api/volume/budget?date=N` | read-only weekly volume budget: target, exemptions, completed, projection, session cap, feasibility and per-group status/persistent/top-up capacity |
-| `GET /api/outcomes?weeks=N&date=N` | read-only 4/8/12-week strength, longevity and coverage review |
+| `GET /api/outcomes?weeks=N&date=N` | read-only 4/8/12-week strength, grouped volume, longevity and coverage review |
 | `GET /api/prospective?weeks=N&date=N` | W5 read-only prospective summary: statuses, attendance, work, RIR, duration, flags |
 | `GET /api/observations?date=N&weeks=N` | AFC-3 longitudinal observations over the AFC-2 evidence contract: repeated RIR deviation, repeated incomplete work, VBT residual deviation; abstentions carry their reason. Persists new observations append-only (idempotent on the evidence id) |
-| `GET /api/nudge?date=N` | at most one AFC-4 review-category nudge from the current AFC-3 observation, or `null` when suppressed or unsupported |
-| `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the next nudge; dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
+| `GET /api/nudge?date=N` | the unsuppressed AFC-4 review candidates in order — programme context (deload, then competition window) before AFC-3 observations — as the additive `nudges` array; `nudge` repeats the first for older clients, and both are empty/null when every candidate is suppressed or unsupported |
+| `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the remaining list (`nudges`, with `nudge` = first); dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
 | `GET /api/regime?weeks=N&date=N` | informational-only, read-only main-lift/substitute regime check |
 | `GET /api/settings` | masked LLM settings, drop settings, config/database paths and app version |
 | `GET /api/settings/ios` | effective `ios.v1.yaml` values, defaults, ranges, labels, descriptions, path/source and per-request reload semantics |
@@ -102,9 +104,11 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/intelligence/explain` | `{question}` -> project-grounded explanation, citations, warnings, `grounded`, sources and tokens; no transcript |
 | `GET/POST /api/intelligence/knowledge/settings` | current/save Explain retrieval bounds (`top_k`, `max_context_chars`, `max_answer_words`); persisted in the git-ignored `config/knowledge.local.yaml` |
 | `GET /api/intelligence/knowledge/status` | index readiness, file/chunk counts and per-source commit metadata |
-| `POST /api/intelligence/chat` | `{messages: [{role, content}]}` -> read-only multi-turn answer from a fresh six-capability fact dossier, `answer`, `suggestions`, source capability names, advisory warnings, tokens, and `raw` (the exact model request and provider response shown by the web UI raw-data disclosure; neither is stored); max 20 turns; writes a run trace |
+| `POST /api/intelligence/chat` | `{messages: [{role, content}]}` -> read-only multi-turn answer from a fresh seven-capability fact dossier, `answer`, `suggestions`, `estimates` (labelled model estimates; never applied), source capability names, advisory warnings, tokens, and `raw` (the exact model request and provider response shown by the web UI raw-data disclosure; neither is stored); the model returns the JSON envelope `{answer, suggestions, estimates}` or, when the dossier does not cover the question, `{"fetch": {"capability", "payload"}}` for up to two capabilities from a five-entry menu, which the server validates and executes before asking again (each such call appears in `raw.fetch`); a prose fallback omits estimates; an unverified prose number is a warning, not a failure; max 20 turns; writes a run trace |
 | `POST /api/intelligence/locate` | `{query}` -> "where in the UI" answer from the configured model over the top eight `GET /api/search` results and any retrieved project sources; returns `answer`, `verified` (false when the prose names a place outside the results), `warning`, the same `results` shape as `/api/search`, `sources` (path, heading, line range) and `tokens`; 400 when the LLM is disabled or the daily budget is spent; writes a run trace, never the prompt or answer |
-| `POST /api/intelligence/narrate` | `{capability, payload}` -> run one read-only capability and return its narrative (headline, observations, limitations, warnings, raw facts, model, tokens); unverified numbers are warnings, not errors; writes a run trace; 400 when the LLM is disabled |
+| `POST /api/intelligence/narrate` | `{capability, payload}` -> run one read-only capability and return its narrative (headline, observations, limitations, warnings, `estimates`, raw facts, model, tokens); estimates are labelled model output and are never applied; unverified prose numbers are warnings, not errors; writes a run trace; 400 when the LLM is disabled; capabilities marked non-narratable are rejected |
+| `POST /api/intelligence/review` | `{session_id, health_consent}` -> one written review of a completed session: free-text `assessment`, `findings`, `strengths`, `concerns`, `questions`, warnings, labelled `estimates`, raw facts, model, tokens and `run_id`; the facts include notes, form ratings and session-day symptoms, so `health_consent` is required (400 without it); the review is written to the run trace as an `artifact` event and is never scored or applied; 400 when the LLM is disabled |
+| `POST /api/intelligence/review/chat` | `{session_id, review_run_id, messages, health_consent}` -> one follow-up answer about that review: `answer`, `warnings`, `suggestions`, labelled `estimates`, `tools`, model and tokens; the dossier is the session facts plus the stored review text, and `review_run_id` must be a `session_review` artifact for the same session; `health_consent` is required; one to twenty turns, the last ten sent; each turn writes a run trace and the conversation is not stored |
 | `GET /api/exposures?date=N` | recent high-intensity exposures and recovery guard |
 | `POST /api/exposures` | log a manual max/competition/unplanned exposure; tests use the test endpoint |
 | `POST /api/continuity/settings` | `{allow_relax_fixed}` -> update the calibration policy |
@@ -122,9 +126,12 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/exercises` | create/update an entity in `config/exercises/overrides.v1.yaml`; unknown new patterns/muscles are rejected, legacy values are preserved |
 | `GET /api/measurements?metric_key=&from=&to=&limit=&offset=` | metric catalogue, summary and newest-first exact-record pages; offset walks older, entries stay date-ascending, date bounds are inclusive |
 | `POST /api/measurements` | `{metric, value, date, method, note}` -> summary |
-| `POST /api/state/profile` / `constraint` / `suitability` / `e1rm` / `test` / `symptom` / `block` | append-only state writes; profile includes `volume_budget_enabled` and `main_lift_policy`; goals, constraint kinds/regions, forbidden patterns/exercises and exercise ids are validated against the canonical vocabulary; `symptom` accepts optional `timing`, `attributed_session_id`, `attributed_exercise_id`, `onset_on` and `attribution_confidence`, plus the short aliases the UI uses |
+| `POST /api/state/profile` / `constraint` / `suitability` / `e1rm` / `test` / `symptom` / `block` | append-only state writes; profile requires a positive `max_session_minutes` (a missing/NULL value is a 400; omitting it preserves a valid current value) and includes `volume_budget_enabled` and `main_lift_policy`; `constraint` accepts `supersedes_constraint_id` to append a replacement instead of editing history (a row is current on a day when the day is inside its declared interval and no successor had yet taken effect, `DEC-STATE-04`/`DEC-STATE-05`); goals, constraint kinds/regions, forbidden patterns/exercises and exercise ids are validated against the canonical vocabulary; `symptom` accepts optional `timing`, `side`, `characters` (JSON array or comma string, validated against `config/symptoms.v1.yaml`), `attributed_session_id`, `attributed_exercise_id`, `onset_on` and `attribution_confidence`, plus the short aliases the UI uses |
+| `POST /api/state/constraint/retire` | `{constraint_id, evidence?}` -> refreshed state; appends a retired tombstone (`retired = 1`) for that constraint instead of editing or deleting it, so the chain ends and contributes no rule; unknown or already-retired id is a `400` |
+| `GET /api/state/e1rm?exercise_id=X` | that lift's override/withdrawal ledger rows with status, not the full athlete state; the Exercises override dialog reads this instead of the calibration build |
 | `POST /api/state/e1rm/withdraw` | `{exercise_id, effective_from?, reason}` -> appended withdrawal tombstone and refreshed state; `reason` is required and the override row is never deleted |
 | `GET /api/docs` / `GET /api/docs/<name>` | doc list and rendered doc from `docs/manifest.yaml`; public entries only, grouped by category; `private/` and maintainer-only design docs are never served |
+| `GET /api/panels` | every indexed panel grouped by sidebar area and page, in sidebar order: `groups[].label`, `views[].view`/`label`, `panels[].title`/`target`/`body`, plus `panel_count`; built from the same index as `/api/search`; read-only |
 | `GET /api/search?q=&limit=` | ranked navigation results over the view/panel map, the profile settings and public doc headings; kinds `view`, `panel`, `setting`, `doc` with a DOM id or doc anchor target; `limit` 1–50 (default 20); a query is 1–120 characters (400 otherwise); read-only, no persistence |
 
 ### Prescription adherence
@@ -244,15 +251,76 @@ prescribed slots, and VBT cohorts whose residuals fall outside their calibration
 - It computes no metric: values come from `adherence` and `vbt_performance` and are rendered,
   not recalculated.
 
+### Scheduled-deload decisions
+
+The scheduled trigger remains the existing seven-day block window and is independent of the
+reactive trigger. If there is no decision for that scheduled event, prescription issuance asks for
+confirmation. `accept` applies the scheduled deload from the issuing prescription on, for the rest
+of that scheduled deload week. `defer` proceeds without it for the issuing prescription and asks
+again on the next distinct eligible issuance, and `dismiss` suppresses the same event for the rest
+of its scheduled block. A new block has a new event identity.
+
+The next eligible issuance is a new prescription operation after the deferral's consuming
+issuance; replaying the same idempotency key returns the original plan and is not another
+issuance. An unresolved deferral belongs to its own block: once the schedule produces a newer
+block, the older deferral is retired - the row is kept as history but is never presented again -
+even when the intervening block was skipped without a prescription request. There is no
+calendar-day or arbitrary snooze interval.
+
+One rule decides presentation, and it is keyed on issuance identity, never on elapsed time:
+`features/deload.py:deferral_reconsiderable(scheduled, issuance_id=...)` returns true when the
+issuance asking is not the one recorded in `reconsider_after_issuance_id`. Prescription issuance
+always asks again, because every request is a new issuance; `programme.header` and the nudge
+describe state rather than a request and pass no issuance, so a deferral in force reports
+`status: none` and is not an actionable suggestion. The two views therefore agree: the header
+stops suggesting while the deferral is in force, and the next request is exactly what ends it.
+Reactive triggers remain automatic and take precedence over accepted, deferred or dismissed
+scheduled state. When a reactive trigger is present, issuance does not wait for scheduled-deload
+confirmation.
+
+`POST /api/ios/v1/prescriptions` sends
+`scheduled_deload_decision: {event_id, decision, expected_decision_id}`; the idempotency header is
+the operation identity. The synchronous web `POST /api/prescribe` accepts the same event/decision
+fields plus `operation_id` in that object. The iOS route returns
+`409 confirmation_required` with `details.scheduled_deload` when a choice is needed; an independent
+volume-drop choice is represented only by `confirmations.drop`. The server validates the event and
+expected latest decision id, appends the choice to `scheduled_deload_decision` (migration 0087),
+and freezes the decision in `build_inputs_json` before queueing. Repeated operations cannot append
+a second decision. Migration-0085 date postponements remain historical schedule re-anchors, but
+new date-based postponement requests are retired.
+
+### No scheduled session type available
+
+An automatic request keeps the session the athlete can still train: when no identity covers
+every required pattern but a family's **main lift** is eligible, the scheduler selects that
+family and the resolver omits only the slots with no eligible candidate. The omission keeps full
+sets and records each slot's actual `cause` (`injury`, `constraint`, `preference`, `suitability`,
+`pattern`, `no_candidates` or `mixed`), `reason` and counted exclusions. The note is
+`injury_modified` only when an active injury link caused an omission; every other empty-pool
+fallback is the neutral `modified_session` note with the same shape. A requested bench family with
+no eligible main lift still fails.
+
+Only when **no main lift** is eligible does the scheduler return `409` with
+`{"code": "no_session_available", "reasons": {<session_type>: <reason>}, "suggestions": [...]}`
+instead of a generic `400`. This covers the resolver preview and apply routes and the iOS
+plan request. The asynchronous iOS request ends `error` with `error.code = no_session_available`;
+the same `reasons` and `suggestions` are persisted with the row and returned inside the plan-state
+`error` object, so a later poll still has the recovery facts.
+`schedule.availability(conn, date)` reports `available`, `reason`, `main_lift_available` and
+`modified_possible` read-only.
+
 ### Coaching nudges (AFC-4)
 
-`GET /api/nudge` promotes at most one Today review category: a time-sensitive programme fact
-(a scheduled deload suggestion or an active competition peak/taper window) first, otherwise an
-AFC-3 observation. A nudge carries its family, statement, gate, `n`, `evidence_id` and the
+`GET /api/nudge` returns the Today review categories as an ordered list: time-sensitive
+programme facts (a scheduled deload suggestion or an active competition peak/taper window) first,
+then AFC-3 observations. A nudge carries its family, statement, gate, `n`, `evidence_id` and the
 full evidence envelope; it has no notification channel and never changes a prescription.
 Programme nudges carry `family: "programme"` and the programme header's method; the evidence id
 is the programme state (deload block week, or competition date/window). The iPhone Today reads
-this route too, so the same one card appears on the phone and the web.
+this route too, so the same cards appear on the phone and the web. Candidates are suppressed
+independently (`DEC-AFC-11`): dismissing or snoozing the deload does not hide an active
+competition window, and every remaining candidate stays visible. `nudges` is the contract;
+`nudge` repeats the first element for clients that predate the list.
 
 Suppression is append-only (`maintenance_review`): `POST /api/nudge` with `action: dismiss`
 records a completed review (`not_applicable`) whose note is the observation/evidence identity, so
@@ -261,6 +329,12 @@ The expiry date is inclusive: a snooze issued on 1 March stays hidden through 15
 on 16 March.
 A new evidence id produces a new nudge. Attendance, volume and other signals are deliberately not
 nudge sources; programme context is limited to the two facts above.
+
+Scheduled-deload decision state is separate from nudge visibility. Accepted events are active;
+deferred and dismissed events are not immediate programme suggestions. A deferred event is
+presented again by prescription issuance at the next distinct eligible request. Nudge dismissal or
+the 14-day snooze changes only the notification/review surface and never accepts, defers or
+dismisses a scheduled deload.
 
 ### VBT target metadata
 
@@ -283,11 +357,58 @@ An issued VBT target now carries an optional `vbt` object on each plan item:
   "family": "squat",
   "n_sets": 18,
   "n_sessions": 3,
-  "method_version": "1.0.0",
+  "method_version": "2.2.0",
   "calibration_id": "vbt-...",
-  "source": "computed"
+  "source": "computed",
+  "fit_method": "line",
+  "median_mps": 0.43,
+  "median_low_mps": 0.40,
+  "median_high_mps": 0.46,
+  "policy": {
+    "load_extrapolation_fraction": 0.10,
+    "load_median_fallback_fraction": 0.25,
+    "max_extrapolated_band_mps": 0.15,
+    "interpolated_rir_high": 4
+  },
+  "velocity_slope": -0.0045,
+  "velocity_intercept": 1.05,
+  "velocity_rir_coef": 0.0,
+  "velocity_residual_mad": 0.01,
+  "velocity_rep_coef": null,
+  "reps_min": null,
+  "reps_max": null,
+  "load_min": 80,
+  "load_max": 125
 }
 ```
+
+`fit_method` is `line` when the target was evaluated at the item's prescribed load and RIR,
+`pooled` when the per-lift `velocity ~ load + reps + RIR` fallback was used because no line
+existed at that rep count, and `median` when the flat band was issued. A pooled target carries
+`velocity_rep_coef` and the observed `reps_min`/`reps_max`; a prediction outside them is
+labelled `pooled_extrapolated` and is not counted as comparable. The coefficients and ranges
+are frozen with the target; a per-set comparison evaluates the model at the load, RIR and reps
+actually used and reports `expected_mps`, `comparison_basis`, `load_conditional` and
+`extrapolated`. A load up to 10 % outside a line's fitted range is a bounded extrapolation
+(`comparison_basis: "line_extrapolated"`, widened band, comparable); beyond that the frozen
+`median_mps`/`median_low_mps`/`median_high_mps` band is used (`comparison_basis:
+"median_fallback"`) up to 25 %. Beyond both, or with no median band, the set is
+`load_outside_fitted_range` and not comparable. Rep-count extrapolation remains
+`rep_outside_fitted_range`. The plan's `notes.vbt.window_days` records the recency
+window (`DEC-VBT-14`); a target's `vbt_calibration.window_start` shows whether the recent
+window or the full-history fallback produced it. The `policy` block is frozen at issuance
+(`DEC-VBT-15`); `/api/settings` exposes the editable VBT keys and their defaults, and a
+profile change applies only to new prescriptions.
+
+`GET /api/vbt/status?date=YYYY-MM-DD` is the read-only Athlete → VBT feed: it returns the
+window days, recent/total set counts, the effective target per lift and rep count (scope, fit
+method, sample counts, window start, recent vs full-history fallback, median band, fitted load
+range, target RIR band), and the code-defined method internals (version, k, relative-spread
+floor, rep range, distinct-rep gate, fit RIR band, minimum fit R², default/per-exercise target
+RIR band, withheld lifts). It never writes. Save policy changes through
+`/api/settings/profile`; the VBT group is edited on Athlete → VBT, not in the generic Settings
+profile list. A write that changes a `vbt.*` key requires a `reason` and returns a validation
+error without one.
 
 The legacy `velocity_target` and `vbt_basis` fields remain. The structured object is frozen
 into `workout_session.plan_json` at workout start, so a later recalibration cannot rewrite the
@@ -354,9 +475,13 @@ modified-session line when targets were issued anyway. When no plan note was rec
 rows, voided sessions) the field is `null`.
 
 A comparison is marked `comparable: false` with explicit reasons when the set is warm-up,
-unattributed, attributed to another exercise, missing/invalid velocity, a different rep count,
-a different set-group rep count, has unknown/incompatible load basis, is time-based, carries a
-data-quality flag, or has missing/out-of-band actual RIR. The delta may still be present as
+unattributed, attributed to another exercise, missing/invalid velocity, at a rep count with no
+target or outside the prescribed rep range, in a set group the target does not cover, has
+unknown/incompatible load basis, is time-based, carries a data-quality flag, or has
+missing/out-of-band actual RIR. A prescription with a rep range freezes one target per allowed
+rep count in `vbt.per_rep`, and a set is compared with the entry for the reps it used; the
+per-set `target_rep_count` is the rep count of that entry, while the frozen vector itself stays
+plan provenance and is not repeated per set. The delta may still be present as
 context, but it is not a valid target observation. Imported sessions report
 `no_prescription_snapshot`; voided sessions report `session_voided`. No cross-exercise
 composite score is produced.
@@ -411,8 +536,12 @@ The 95% bootstrap interval is deterministic from the residual vector and is desc
 prediction interval or a measurement-error bound. Cohort `within_calibration_band` uses
 comparable sets; `band_evidence` counts all target rows with a recorded band, including
 excluded rows. Band counts are descriptive threshold evidence, not success/failure labels.
-Actual RIR is shown even when it falls outside the target band; such sets remain excluded from
-comparable residual statistics.
+Actual RIR is shown even when it falls outside the target band. A flat median target excludes
+every out-of-band effort; a fitted line or pooled target compares RIR 4 through its RIR
+coefficient, while RIR 5+ and RIR below the band stay excluded from comparable residual
+statistics (`DEC-VBT-12`). Cohorts also split by comparison basis, so bounded load
+extrapolations and median fallbacks are not pooled with measured-range line residuals
+(`DEC-VBT-13`).
 
 ### iOS facade — Phase 1 reads and Phase 2 workflow
 
@@ -435,7 +564,7 @@ in the StrengthApp repository.
 |---|---|---|
 | `POST /api/ios/v1/pair` | none | `{code, label?}` -> `{api_version, device, token, server_date, server_time, utc_offset_minutes, server_timezone}`; the token is shown once |
 | `GET /api/ios/v1/bootstrap` | bearer | `{api_version, server_date, server_time, utc_offset_minutes, server_timezone, capabilities}`; Phase 2 adds `readiness_write`, `prescription` and `workout_write`; Phase 3A adds `healthkit_readiness` (false when mutations are disabled); INT-3 adds `intelligence_read` |
-| `GET /api/ios/v1/today` | bearer | `{date, readiness, readiness_score, active_workout, plan, programme_header}`; `readiness` is the existing `/api/readiness/<date>` payload; `active_workout` is null or the live workout detail; `programme_header` is the read-only `{trained_week, dup?, deload, competition?}` context |
+| `GET /api/ios/v1/today` | bearer | `{date, readiness, readiness_score, active_workout, plan, programme_header, coaching}`; `readiness` is the existing `/api/readiness/<date>` payload; `active_workout` is null or the live workout detail; `programme_header` is the read-only `{trained_week, dup?, deload, competition?}` context; deload adds stable `event_id`, persisted `decision` (`accepted`, `deferred`, `dismissed`, or null) and `evaluation: {status, failures}` for the reactive check (`active`, `not_activated`, `failed`, `disabled`) to `{calendar_week, status, trigger, reason}`; `coaching` is the one server-chosen cue `{reason_code, title, body, valid_until}` or null, where `valid_until` is the last day the exact wording stays true (ADR-INT-023) |
 | `GET /api/ios/v1/history?limit=&offset=&start=&end=` | bearer | exactly `history.list_sessions`; limit 1-100, default 50; offset >= 0, default 0 |
 | `GET /api/ios/v1/history/<id>` | bearer | exactly `history.detail`; session outline, measured/manual duration, sets and feedback; unknown id 404 |
 | `GET /api/ios/v1/workouts/<id>/summary` | bearer | `{"summary": ...}` — the same completed-workout summary payload as the web route (adherence, VBT, feedback, quality flags and evidence), plus `reconciliation: {state: none|open|closed, pending_devices, closes_at}` so a client can show that a device's events are still expected and that the totals may still grow; `ratios` is always an empty list here because relative-strength ratios walk the whole lift history and the native report does not render them, so the mobile request stays inside its timeout; unknown id 404, in-progress 409 |
@@ -446,6 +575,7 @@ in the StrengthApp repository.
 | `GET /api/ios/v1/intelligence/exercises/<id>/progression?as_of=&window_days=&include_sessions=&limit_sessions=` | bearer | exactly the `get_exercise_progression` envelope; window 28-365, default 84; unknown exercise 404 |
 | `GET /api/ios/v1/intelligence/readiness?from=&to=&fields=` | bearer | exactly the `get_readiness_history` envelope; `fields` is a comma-separated list, default `score`; the paired app may name raw fields |
 | `GET /api/ios/v1/intelligence/session-details?workout_id=&session_id=&include_ratios=` | bearer | exactly the `get_session_details` envelope; exactly one identifier required |
+| `GET /api/ios/v1/intelligence/session-review-facts?workout_id=&session_id=&include_ratios=` | bearer | exactly the `get_session_review_facts` envelope: the session-details facts plus free-text notes, form ratings and session-day symptoms; `privacy.class` is `health`; facts only, never a model call; exactly one identifier required |
 | `GET /api/ios/v1/intelligence/prescription?prescription_id=&for_date=&include_provenance=` | bearer | exactly the `get_prescription` envelope; at most one of `prescription_id` or `for_date`; no identifier returns the current persisted prescription |
 | `GET /api/ios/v1/intelligence/programme-summary?as_of=&block_weeks=` | bearer | exactly the `get_programme_block_summary` envelope; `block_weeks` is 4, 6 or 8 |
 | `GET /api/ios/v1/intelligence/adherence?as_of=&weeks=&from=&to=&group_by=&exercise_id=&session_type=` | bearer | exactly the `get_adherence_analysis` envelope; `from` and `to` travel together |
@@ -455,9 +585,9 @@ in the StrengthApp repository.
 | `POST /api/ios/v1/healthkit/samples` | bearer + Idempotency-Key | `{samples:[{key, workout_key, kind, sampled_at, value, unit, association, source_name?}], metrics?:[{key, kind, measured_at, value, method}]}` -> `{samples, created, existing, rejected, rejected_keys, metrics?}`; samples land beside their workout (uploaded first), metrics in `measurement`; `kind` is `vo2max`, `steps_per_day` or `sitting_hours_per_day`; the two windowed metrics arrive already averaged by the phone (one row per window, `measured_at` is the window's last day, key is the window digest, `source` is `device`, replay of the same key is a no-op) and an implausible value is skipped, not fatal; per-item tolerance, a bad row is counted, its key returned and skipped |
 | `GET /api/ios/v1/healthkit/activity/summary?weeks=N` | bearer | `{summary, recent}` — the same computation the browser panel uses, authenticated for the phone |
 | `POST /api/ios/v1/healthkit/readiness` | bearer + Idempotency-Key | `{date, samples:[{field, value, sample_id, sample_at, source_name, source_bundle_id?, source_class, source_model?, source_manufacturer?}]}` -> the canonical readiness payload plus `healthkit` provenance; one to three samples (HRV, RHR, bodyweight), server-local today for the import, sample identity deduplicated; see Phase 3A contract |
-| `POST /api/ios/v1/prescriptions` | bearer + Idempotency-Key | `{readiness_ack?, confirmations?: {deload?, drop?}, settings?: {session_type?, minimum_session?, minimum_target_minutes?, top_set_intent?, technique_throttle?}}` `minimum_target_minutes` must be one of 30, 45 or 60 when `minimum_session` is true (400 `validation_failed` otherwise) and is ignored when it is false; `top_set_intent` is `off`, `preferred` or `required` (omitted follows the profile) and `technique_throttle` (boolean) applies MOD-TECH-001 to main work at build time -> `202 {issued_plan_id, execution_id, status, for_date, request_expires_at, plan_expires_at, retry_after_ms, settings}`; `execution_id` is the workout this plan will become, minted at issue so an offline start can name it; the request is built in the background (R7) |
-| `GET /api/ios/v1/plans/current` | bearer | the pairing's authoritative plan-request state: `{status: queued|building|ready|error|none, issued_plan_id, execution_id, elapsed_seconds, settings, plan?, load_catalogue?, readiness?, warnings?, error?}`; `load_catalogue` is the `load-catalogue/v1` object (one entry per taxonomy exercise with `load_source`, `base_load_kg`, `accessory_load_kg`, `increment_kg`, `bodyweight`, `power`) the phone uses to prefill an offline substitution; null for a plan built before it existed; `none` is a normal answer, not a 404 |
-| `POST /api/ios/v1/workouts` | bearer + Idempotency-Key, **either pairing device**; a watch token may start (execution writes after start remain phone-only) | `{issued_plan_id, execution_id?, started_at?}` -> the existing workout detail; any non-revoked device of the plan's pairing starts by id only and binds `execution_id` (the plan's own; a different value is `409 execution_id_mismatch`); `started_at` is the athlete's recorded start, which must fall inside the plan's issue window and whose `for_date` must be today or yesterday (`410 plan_expired` otherwise); identity and state decide a start, never elapsed time: the same `execution_id` returns the running session, and a different execution may start beside an open one (`409 workout_active` is no longer returned by this route); a superseded or consumed plan is `410` |
+| `POST /api/ios/v1/prescriptions` | bearer + Idempotency-Key | `{readiness_ack?, confirmations?: {drop?}, scheduled_deload_decision?: {event_id, decision: accept\|defer\|dismiss, expected_decision_id}, settings?: {session_type?, minimum_session?, minimum_target_minutes?, top_set_intent?, technique_throttle?}}`; `minimum_target_minutes` must be one of 30, 45 or 60 when `minimum_session` is true (400 `validation_failed` otherwise) and is ignored when it is false; `top_set_intent` is `off`, `preferred` or `required` (omitted follows the profile) and `technique_throttle` (boolean) applies MOD-TECH-001 to main work at build time -> `202 {issued_plan_id, execution_id, status, for_date, request_expires_at, plan_expires_at, retry_after_ms, settings}`; `execution_id` is minted at issue; scheduled-decision `operation_id` is the idempotency header; the request is built in the background (R7); a session a stored constraint forbids is never published, so the request ends `error` with `error.code = constraint_veto` naming the blocked lifts; a missing/NULL `max_session_minutes` ends `error` with `error.code = max_session_minutes_required` |
+| `GET /api/ios/v1/plans/current` | bearer | the pairing's authoritative plan-request state: `{status: queued|building|ready|error|none, issued_plan_id, execution_id, elapsed_seconds, settings, plan?, load_catalogue?, readiness?, warnings?, error?}`; `load_catalogue` is the `load-catalogue/v1` object (one entry per taxonomy exercise with `load_source`, `base_load_kg`, `accessory_load_kg`, `increment_kg`, `bodyweight`, `power`) the phone uses to prefill an offline substitution; null for a plan built before it existed; `error` is `{code, message}`, where `code` is `constraint_veto`, `stale_date`, `resolver_build_failed` or `expired`; `none` is a normal answer, not a 404 |
+| `POST /api/ios/v1/workouts` | bearer + Idempotency-Key, **either pairing device**; a watch token may start (execution writes after start remain phone-only) | `{issued_plan_id, execution_id?, started_at?}` -> the existing workout detail; any non-revoked device of the plan's pairing starts by id only and binds `execution_id` (the plan's own; a different value is `409 execution_id_mismatch`); `started_at` is the athlete's recorded start, which must fall inside the plan's issue window and whose `for_date` must be today or yesterday (`410 plan_expired` otherwise); identity and state decide a start, never elapsed time: the same `execution_id` returns the running session, and a different execution may start beside an open one (`409 workout_active` is no longer returned by this route); a superseded or consumed plan is `410`; re-evaluated as of the plan's `for_date`, a constraint recorded since the plan was issued that now forbids part of it is `409 plan_not_executable`, and the frozen plan keeps its identity |
 | `POST /api/ios/v1/workouts/<id>/sets` | bearer + Idempotency-Key, **phone token only**; a watch commits through the phone (`403 watch_read_only`). The same rule applies to `update-set`, `remove-set`, `execution`, `execution-events`, `form`, `complete` and `reconciliation`; `abandon` stays open to any device as the safety valve | `{exercise_id, load_kg?, reps, rir?, velocity_mps?, set_index?, plan_item_index?, substitutes_plan_item_index?, rep_velocities?, performed_at?, origin_device_id?}` -> workout detail; `plan_item_index` is the stable plan-item identity (not the display position); `substitutes_plan_item_index` annotates a set that replaced that slot (the performed exercise must differ, and both stored columns then hold the slot); a stale index with no annotation is kept as extra work with no attribution; `set_index` defaults to the next index for that exercise, allocated inside the same write transaction as the insert; when supplied, it is the set's identity with the exercise: a replay must match the complete immutable payload (exercise, index, load, reps, RIR, mean and per-rep velocity, source, both plan attributions, `origin_device_id`, and `performed_at` when supplied, compared as an instant so equivalent ISO-8601 offsets replay) and a different payload is `400 set_index_conflict`; `velocity_mps` is optional manual mean and `rep_velocities` is optional `[{rep_index, velocity_mps}]`; values must be positive and reps are required; `origin_device_id` is the capturing device and must belong to the workout's pairing |
 | `POST /api/ios/v1/workouts/<id>/update-set` | bearer + Idempotency-Key | `{set_id, load_kg?, reps?, rir?, velocity_mps?}` -> workout detail; appends one correction event, so the set keeps its `set_id` and `set_index`; inside an open reconciliation window a completed session accepts a late correction, which appends a superseding `clean_set` row and refreshes the totals; a correction of a removed set is `409 late_event_rejected` and is preserved, never resurrected |
 | `POST /api/ios/v1/workouts/<id>/remove-set` | bearer + Idempotency-Key | `{set_id}` -> workout detail; removes a performed set; unknown/invalid set id is 400/404; idempotent replay supported; inside an open reconciliation window a completed session accepts a late removal, which appends a tombstone to `clean_set` (supersedes the row, is itself voided) and refreshes the session totals, and after the window it is preserved as `late_rejected` with `409 reconciliation_window_closed`. A late correction of a removed set is refused with `409 late_event_rejected` (reason `set_removed`) and preserved; it never resurrects the set |
@@ -517,17 +647,21 @@ unattributed set has both as null.
   and returns `reps_detail`/`rep_summary`. This is descriptive detail; it does not change load,
   RIR, prescriptions or scoring. The existing web import/API contract remains authoritative.
 - **Issued plans.** POST /api/ios/v1/prescriptions persists the normal prescription and returns a
-  single-use issued plan with a 60-minute TTL. Either device of the pairing starts it by id only;
-  plan content never comes from the phone. One live plan is allowed per pairing; a newer issue
-  supersedes the older one. A watch resolves the plan through its parent phone.
+  single-use issued plan with a configured TTL (`issued_plan_ttl_seconds`, default 14 400 s = 4 h).
+  Either device of the pairing starts it by id only; plan content never comes from the phone. One
+  live plan is allowed per pairing; a newer issue supersedes the older one. A watch resolves the
+  plan through its parent phone.
 - **Asynchronous issue (R7).** The resolver build outlives the client's 10-second timeout, so the
   request is queued and built by one bounded dispatcher: `202` plus a database-backed request row,
   and `GET /api/ios/v1/plans/current` as the authoritative read for launch, foreground and polling.
   Two deadlines are separate: `request_expires_at` (`plan_request_ttl_seconds`, default 900)
-  bounds the build, and `plan_expires_at` (`issued_plan_ttl_seconds`, default 3600) bounds starting
+  bounds the build, and `plan_expires_at` (`issued_plan_ttl_seconds`, default 14400) bounds starting
   a ready plan. Prescription rows are written in the start transaction, so an unstarted ready plan
   is a preview and not a prescription. Starting a `queued`/`building` plan is `409 plan_not_ready`;
-  a failed build is `410 plan_failed`. Legacy Phase 2 rows are preserved by migration `0056` and
+  a failed build is `410 plan_failed`, and a session a stored constraint refuses is recorded as
+  `error_code = constraint_veto` and never published. Starting also re-evaluates constraints as of
+  the plan's `for_date`, so a constraint recorded after issue returns `409 plan_not_executable`
+  rather than rewriting the frozen plan. Legacy Phase 2 rows are preserved by migration `0056` and
   keep their original prescription id. Replacing or revoking a watch leaves the pairing's live plan
   intact; revoking the phone retires it. `plans/current` is the same answer for both devices.
 - **Mutation switch.** Set mutations_enabled: false in config/ios.v1.yaml to return every Phase 2

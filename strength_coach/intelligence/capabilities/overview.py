@@ -11,8 +11,7 @@ does not invent a second one.
 What this capability does not do, by design:
 
 * it does not return per-lift progression, VBT analysis or adherence detail (INT-2);
-* it does not emit evidence items, because the owning services do not yet produce them for these
-  aggregates; the envelope supports them and validates them, and INT-2 adds the producers;
+* it emits claim-level evidence items built from the owning services' payloads and source ids;
 * it does not read symptom, injury or body-measurement values. Those fields are projected out of
   the dashboard payload even when present.
 """
@@ -25,6 +24,7 @@ from dataclasses import dataclass
 
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import progress
+from strength_coach.intelligence.capabilities._common import evidence_item, with_evidence
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import (
     Envelope,
@@ -47,7 +47,7 @@ from strength_coach.store import queries
 from strength_coach.utils import readiness as readiness_utils
 
 CAPABILITY_NAME = "get_training_overview"
-CAPABILITY_VERSION = "1.0.0"
+CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WINDOW_WEEKS = 4
 MAX_WINDOW_WEEKS = 52
 
@@ -66,12 +66,14 @@ LIMITATIONS = (
     "The performance ratio is derived from formula e1RM, not a measured maximum (LIM-24).",
     "Readiness contributes an observed-day count only; readiness values are excluded here.",
     "Per-lift progression and VBT analysis are separate capabilities (INT-2).",
-    "No evidence items are emitted by this capability yet; INT-2 adds the producers.",
+    "Evidence is claim-level: source ids come from the owning services, not a row-by-row audit.",
 )
 
 
 @dataclass(frozen=True)
 class OverviewRequest(CapabilityRequest):
+    """Validated date and scope arguments for an athlete overview request."""
+
     as_of: dt.date
     window_weeks: int
 
@@ -122,15 +124,20 @@ def _attendance_value(attendance: dict) -> dict[str, object]:
     }
 
 
-def _deload_value(decision: object) -> dict[str, object]:
-    if decision is None:
-        return {"active": False, "reason": None, "trigger": None, "block_week": None}
-    return {
-        "active": True,
+def _deload_value(
+    decision: object, diagnostics: dict[str, object] | None = None,
+) -> dict[str, object]:
+    value = {
+        "active": decision is not None,
         "reason": getattr(decision, "reason", None),
         "trigger": getattr(decision, "trigger", None),
         "block_week": getattr(decision, "block_week", None),
     }
+    if diagnostics and (
+        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    ):
+        value["evaluation"] = diagnostics
+    return value
 
 
 def overview(
@@ -141,8 +148,9 @@ def overview(
     days = 7 * weeks
     start = (request.as_of - dt.timedelta(days=days - 1)).isoformat()
 
-    dashboard = progress.dashboard(conn, day, weeks=weeks)
-    deload = deload_feature.decision(conn, day)
+    dashboard = progress.dashboard(conn, day, weeks=weeks, include_session_ids=True)
+    deload_diagnostics: dict[str, object] = {}
+    deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)
     readiness_days = queries.readiness_series(
         conn, start, day, tuple(readiness_utils.READINESS_FIELDS)
     )
@@ -151,6 +159,7 @@ def overview(
     coverage = dashboard["coverage"]
     performance = dashboard["performance"]
     volume = dashboard["volume"]
+    volume_sessions = dashboard.get("volume_sessions") or []
 
     completed = int(attendance.get("completed") or 0)
     observed = len(readiness_days)
@@ -204,12 +213,87 @@ def overview(
             note="Counts only; readiness values are not returned.",
         ),
         "deload": FactBlock(
-            value=_deload_value(deload),
+            value=_deload_value(deload, deload_diagnostics),
             basis="derived",
             method="strength_coach.features.deload.decision",
             note="Scheduled and reactive triggers combined by the owning policy.",
         ),
     }
+
+    attendance_item = evidence_item(
+        source="attendance.summary",
+        source_ids=attendance.get("session_ids") or (),
+        start=start,
+        end=day,
+        value=facts["attendance"].value,
+        rows=[
+            {"session_id": identifier}
+            for identifier in attendance.get("session_ids") or ()
+        ],
+        n=completed,
+        limitations=LIMITATIONS,
+    )
+    coverage_item = evidence_item(
+        source="progress.feedback_coverage",
+        source_ids=(),
+        start=start,
+        end=day,
+        value=facts["feedback_coverage"].value,
+        rows=coverage,
+        n=int(coverage.get("sessions") or 0),
+        limitations=LIMITATIONS,
+    )
+    trend_item = evidence_item(
+        source="strength_trend.e1rm",
+        source_ids=[
+            point.get("session_id")
+            for point in performance.get("points") or []
+            if point.get("session_id")
+        ],
+        start=start,
+        end=day,
+        value=facts["strength_trend"].value,
+        rows=performance.get("points") or [],
+        n=points,
+        gate=facts["strength_trend"].gate,
+        limitations=LIMITATIONS,
+    )
+    volume_item = evidence_item(
+        source="volume.patterns",
+        source_ids=volume_sessions,
+        start=start,
+        end=day,
+        value=facts["volume"].value,
+        rows=volume,
+        n=len(volume),
+        limitations=LIMITATIONS,
+    )
+    readiness_item = evidence_item(
+        source="readiness.coverage",
+        source_ids=[point["date"] for point in readiness_days],
+        start=start,
+        end=day,
+        value=facts["readiness_coverage"].value,
+        rows=readiness_days,
+        n=observed,
+        limitations=LIMITATIONS,
+    )
+    evidence = (
+        attendance_item,
+        coverage_item,
+        trend_item,
+        volume_item,
+        readiness_item,
+    )
+    facts["attendance"] = with_evidence(facts["attendance"], [attendance_item])
+    facts["feedback_coverage"] = with_evidence(
+        facts["feedback_coverage"], [coverage_item]
+    )
+    facts["strength_trend"] = with_evidence(facts["strength_trend"], [trend_item])
+    facts["volume"] = with_evidence(facts["volume"], [volume_item])
+    facts["readiness_coverage"] = with_evidence(
+        facts["readiness_coverage"], [readiness_item]
+    )
 
     missing: list[str] = []
     if completed == 0:
@@ -231,7 +315,7 @@ def overview(
         period=Period(start=start, end=day, days=days, weeks=weeks, timezone=execution.timezone),
         units=UNITS,
         facts=facts,
-        evidence=(),
+        evidence=evidence,
         observations=(),
         coverage={
             "weeks": weeks,

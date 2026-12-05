@@ -278,14 +278,23 @@ def fail_request(
     at_iso: str,
     error_code: str,
     error_message: str,
+    error_details: dict[str, Any] | None = None,
     status: str = STATUS_ERROR,
 ) -> int:
-    """Terminalise a queued or building request with a reason. Never overwrites a ready row."""
+    """Terminalise a queued or building request with a reason. Never overwrites a ready row.
+
+    `error_details` carries structured, owner-safe recovery facts (per-session reasons and
+    suggestions) so the polling client can offer a real next step instead of only a message.
+    """
     cursor = conn.execute(
         "UPDATE ios_issued_plan SET status = ?, error_code = ?, error_message = ?, "
-        "       finished_at = ? "
+        "       error_details_json = ?, finished_at = ? "
         "WHERE issued_plan_id = ? AND status IN ('queued', 'building')",
-        (status, error_code, error_message, at_iso, str(issued_plan_id)),
+        (
+            status, error_code, error_message,
+            _json(error_details) if error_details else None,
+            at_iso, str(issued_plan_id),
+        ),
     )
     return int(cursor.rowcount)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from intelligence_support import seed_store, service
 
 from strength_coach.agents.client import LLMResponse
@@ -46,6 +48,41 @@ def test_chat_uses_the_capability_tool_then_answers():
         assert result.raw["response"]["choices"][0]["message"]["content"].startswith(
             "Two sessions this week."
         )
+    finally:
+        store.close()
+
+
+class JsonEstimateClient:
+    model = "fake-chat"
+
+    def complete(self, prompt, *, system=None):
+        self.prompt = prompt
+        return LLMResponse(
+            text=json.dumps(
+                {
+                    "answer": "The estimate is 105 kg.",
+                    "suggestions": ["Keep the bench slot."],
+                    "estimates": [
+                        {"field": "e1rm_kg", "label": "Bench e1RM", "value": 105, "unit": "kg"}
+                    ],
+                }
+            ),
+            model=self.model,
+            tokens=11,
+        )
+
+
+def test_chat_parses_the_json_envelope_and_estimates():
+    store = seed_store()
+    try:
+        client = JsonEstimateClient()
+        result = run_chat(service(store.connection), client, [{"role": "user", "content": "Estimate?"}])
+        assert result.answer == "The estimate is 105 kg."
+        assert result.suggestions == ["Keep the bench slot."]
+        assert len(result.estimates) == 1
+        assert result.estimates[0]["label"] == "Bench e1RM"
+        assert result.estimates[0]["model"] == "fake-chat"
+        assert result.warnings == []
     finally:
         store.close()
 

@@ -31,7 +31,8 @@ GET /api/outcomes?weeks=8&date=YYYY-MM-DD
 - eligible raw formula main-lift e1RM first/last/change and best, with observation count; one
   best eligible observation is retained per exact exercise and training day (including
   same-date fragments), matching the Performance trend semantics;
-- weekly hard-set volume by movement pattern;
+- weekly hard-set volume grouped by the volume ledger's landmark key, with the exact taxonomy
+  patterns inside each group;
 - target-based attendance (`sessions_per_week_target` × weeks), with shortfall, family
   exposures, session types, duration and observed symptom coverage;
 - average sRPE and duration where recorded;
@@ -39,6 +40,13 @@ GET /api/outcomes?weeks=8&date=YYYY-MM-DD
 - low-back and other-region symptom entries and flares;
 - weeks at or above the spinal cap;
 - deload modifiers from `prescription_modifier`.
+
+Volume groups use `features.volume.volume_target_key`, the same mapping the weekly ledger uses for
+MEV/MRV and the volume budget: `squat_unilateral` counts under `squat`, `horizontal_push_bw`
+under `horizontal_push`, eccentric hamstrings under `knee_flexion`, and a power throw under
+`power_jump`, while `hinge_unilateral` keeps its own configured landmark. Each row carries the
+exact-pattern breakdown and `weeks_observed`; `average_per_week` divides by the weeks with any
+training, not the whole report window, so a week without training does not dilute the average.
 
 ## 3. Longevity section
 

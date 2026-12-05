@@ -151,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
                        help="append a new version even if state is already recorded")
     state.add_argument("--rate", metavar="EXERCISE", default=None,
                        help="record a suitability rating for one exercise")
+    state.add_argument("--retire", metavar="CONSTRAINT_ID", type=int, default=None,
+                       help="end a recorded constraint with no replacement")
+    state.add_argument("--evidence", default=None,
+                       help="why the constraint was retired (with --retire)")
     state.add_argument("--can-do", choices=("yes", "no"), default="yes")
     state.add_argument("--will-do", choices=("yes", "no"), default="yes")
     state.add_argument("--feels-bad", choices=("yes", "no"), default="no")
@@ -294,6 +298,11 @@ def main(argv: list[str] | None = None) -> int:
     symptom.add_argument("--settled", choices=("yes", "no", "unknown"), default=None,
                          help="settled within 48 hours? yes clears a level-1 reading; "
                               "no and unknown both count as not settled")
+    symptom.add_argument("--char", action="append", default=None, dest="characters",
+                         help="character descriptor; repeatable (pain, stiffness, "
+                              "muscle_soreness, ... — see config/symptoms.v1.yaml)")
+    symptom.add_argument("--side", default=None,
+                         help="left, right, bilateral or central (optional)")
     symptom.add_argument("--note", default=None)
     symptom.add_argument("--timing", choices=symptom_attribution.TIMINGS,
                          default="pre_session", help="reading timing (default: pre_session)")
@@ -381,8 +390,6 @@ def main(argv: list[str] | None = None) -> int:
     readiness.add_argument("--wearable-score", dest="wearable_score", type=float,
                            default=None, help="third-party readiness score, 0-100")
     readiness.add_argument("--note", default=None)
-    readiness.add_argument("--scope", default="global",
-                           help="override scope: global or category:<name>")
     readiness.add_argument("--value", type=float, default=None,
                            help="override value 0.00-1.00 (same scale as the score)")
     readiness.add_argument("--reason", default=None,
@@ -532,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
 
     measure = sub.add_parser("measure", help="log or show periodic measurements")
     measure.add_argument("--metric", default=None,
-                         help="e.g. vo2max, grip_strength_kg, sit_to_stand_5_s, steps_per_day")
+                         help="e.g. vo2max, grip_strength_right_kg, sit_to_stand_5_s, "
+                              "steps_per_day")
     measure.add_argument("--value", type=float, default=None)
     measure.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
     measure.add_argument("--method", default=None,
@@ -634,6 +642,19 @@ def main(argv: list[str] | None = None) -> int:
                      help="cancel a recorded break by id (appends, never edits)")
     brk.add_argument("--show", action="store_true", help="list recorded breaks")
 
+    injury_cmd = sub.add_parser(
+        "injury", help="list injury regions, their policy and the lifts each one loads"
+    )
+    injury_cmd.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
+    injury_cmd.add_argument("--region", default=None, help="one region")
+    injury_cmd.add_argument("--show", action="store_true", help="list the linked exercise ids")
+
+    deload_cmd = sub.add_parser(
+        "deload", help="show deload state: scheduled, full reactive and per-region"
+    )
+    deload_cmd.add_argument("action", nargs="?", choices=("status",), default="status")
+    deload_cmd.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
+
     args = parser.parse_args(argv)
     handlers = {
         "import": _cmd_import,
@@ -645,6 +666,8 @@ def main(argv: list[str] | None = None) -> int:
         "e1rm": _cmd_e1rm,
         "test": _cmd_test,
         "symptom": _cmd_symptom,
+        "injury": _cmd_injury,
+        "deload": _cmd_deload,
         "measure": _cmd_measure,
         "volume": _cmd_volume,
         "continuity": _cmd_continuity,
@@ -1050,6 +1073,18 @@ def _cmd_state(args) -> int:
         if args.import_file and args.rate:
             print("use either --import or --rate, not both")
             return 2
+        if args.retire is not None:
+            try:
+                tombstone = repositories.retire_athlete_constraint(
+                    conn, args.retire, evidence=args.evidence
+                )
+            except ValueError as exc:
+                print(f"cannot retire: {exc}")
+                return 2
+            print(f"retired constraint {args.retire} (tombstone {tombstone}); "
+                  "its history is unchanged")
+            _print_state(conn)
+            return 0
         if (args.volume_budget is not None or args.main_lift_policy is not None
                 or args.exposure_trim is not None):
             current = queries.athlete_profile(conn)
@@ -1355,13 +1390,13 @@ def _cmd_readiness(args) -> int:
                 return 2
             try:
                 repositories.append_readiness_override(
-                    conn, effective_on=args.date, scope=args.scope,
+                    conn, effective_on=args.date,
                     value=args.value, reason=args.reason,
                 )
             except ValueError as exc:
                 print(f"readiness override: {exc}")
                 return 2
-            print(f"readiness override {args.scope} = {args.value:.2f} on {args.date}")
+            print(f"readiness override = {args.value:.2f} on {args.date}")
             _print_readiness_score(readiness_score.compute(conn, args.date))
             return 0
 
@@ -1397,12 +1432,11 @@ def _print_readiness_score(assessment) -> None:
         print(f"  global {assessment.score:.2f} — {assessment.basis}")
     for component in assessment.components:
         print(f"  {component.field:<12} {component.value:g} -> {component.normalised:.2f}")
-    for scope, row in sorted(assessment.overrides.items()):
-        print(f"  override {scope:<18} {row['value']:.2f} ({row['reason']})")
-    if assessment.category_scores:
-        print("  categories " + ", ".join(
-            f"{name}={value:.2f}" for name, value in assessment.category_scores.items()
-        ))
+    if assessment.override is not None:
+        print(
+            f"  override {assessment.override['value']:.2f} "
+            f"({assessment.override['reason']})"
+        )
 
 
 def _cmd_programme(args) -> int:
@@ -1646,6 +1680,7 @@ def _cmd_intelligence_narrate(args) -> int:
     from strength_coach.agents.config import build_client
     from strength_coach.intelligence.auth import INTERNAL_PRINCIPAL
     from strength_coach.intelligence.config import load_config
+    from strength_coach.intelligence.errors import IntelligenceError
     from strength_coach.intelligence.model import (
         NarrativeBudgetError,
         NarrativeValidationError,
@@ -1653,6 +1688,7 @@ def _cmd_intelligence_narrate(args) -> int:
         narrate_envelope,
         narrative_facts,
     )
+    from strength_coach.intelligence.registry import CAPABILITIES
     from strength_coach.intelligence.service import IntelligenceService
     from strength_coach.store import db
     from strength_coach.trace.run import RunTrace
@@ -1664,6 +1700,13 @@ def _cmd_intelligence_narrate(args) -> int:
         return 2
     if not isinstance(payload, dict):
         print("narrate: --payload must be a JSON object")
+        return 2
+    try:
+        spec = CAPABILITIES.get(args.capability)
+    except IntelligenceError:
+        spec = None
+    if spec is not None and not spec.narratable:
+        print(f"narrate: {args.capability} is not available on the narrate path")
         return 2
 
     from strength_coach.agents.config import load_settings
@@ -2025,11 +2068,22 @@ def _cmd_symptom(args) -> int:
                 attributed_exercise_id=args.exercise,
                 onset_on=args.onset,
                 attribution_confidence=args.confidence,
+                side=args.side,
+                characters=args.characters or (),
             )
         except symptom_attribution.AttributionError as exc:
             print(f"{exc.field}: {exc}")
             return 2
-        print(f"logged {region} symptom {args.level}/3 on {on_date} ({args.timing})")
+        except ValueError as exc:
+            # Vocabulary errors (unknown character or side) are input problems, not crashes.
+            print(f"{exc}")
+            return 2
+        detail = ""
+        if args.characters:
+            detail += " · characters: " + ", ".join(args.characters)
+        if args.side:
+            detail += f" · side {args.side}"
+        print(f"logged {region} symptom {args.level}/3 on {on_date} ({args.timing}){detail}")
         if args.session:
             print(f"attributed to session {args.session} · onset {args.onset} · "
                   f"confidence {args.confidence}")
@@ -2060,7 +2114,7 @@ def _print_symptoms(conn, *, region: str | None = None) -> None:
         print(f"no symptom entries logged{where}; injury signals stay unknown until one exists")
         return
     print(f"{'date':<12}{'region':<12}{'timing':<14}{'level':>6}  "
-          f"{'settled<48h':<11} attribution / note")
+          f"{'settled<48h':<11} attribution / characters / note")
     for row in entries[-20:]:
         settled = "-" if row["settled_within_48h"] is None else (
             "yes" if row["settled_within_48h"] else "no"
@@ -2073,10 +2127,112 @@ def _print_symptoms(conn, *, region: str | None = None) -> None:
                 f"session {row.get('attributed_session_on') or row.get('attributed_session_id')} "
                 f"· onset {row.get('onset_on')}"
             )
+        parts = [part for part in (attribution, row["note"] or "") if part]
+        if row.get("characters"):
+            parts.append(", ".join(row["characters"]))
+        if row.get("side"):
+            parts.append(f"side {row['side']}")
         print(f"{row['logged_on']:<12}{row['region']:<12}{row['timing']:<14}"
-              f"{row['level']:>6}  {settled:<8} "
-              f"{attribution + (' · ' if attribution and row['note'] else '')}"
-              f"{row['note'] or ''}")
+              f"{row['level']:>6}  {settled:<8} " + " · ".join(parts))
+
+
+def _cmd_injury(args) -> int:
+    """List configured regions: policy, current status and how many lifts each one loads."""
+    store = db.Store(args.db)
+    try:
+        conn = store.connection
+        on_date = args.date or datetime.date.today().isoformat()
+        config = injury_signal_mod.InjuryConfig.load()
+        signal = injury_signal_mod.compute(conn, on_date, config=config)
+        rules = [
+            rule for rule in sorted(config.regions.values(), key=lambda item: item.region)
+            if not args.region or rule.region == str(args.region).strip().lower()
+        ]
+        if not rules:
+            known = ", ".join(sorted(config.regions))
+            print(f"unknown region {args.region!r}; configured: {known}")
+            return 2
+        print(f"injury regions on {on_date} ({len(config.regions)} configured)")
+        print(f"{'region':<12}{'signal':<8}{'status':<14}{'deload':<8}{'lifts':>6}  label")
+        for rule in rules:
+            region = signal.region(rule.region)
+            status = region.status if region is not None else "not signalled"
+            linked = injury_signal_mod.linked_exercises(rule)
+            print(
+                f"{rule.region:<12}{'on' if rule.signal_enabled else 'off':<8}"
+                f"{status:<14}{'on' if rule.deload_enabled else 'off':<8}"
+                f"{len(linked):>6}  {rule.label}"
+            )
+        if args.show:
+            for rule in rules:
+                print(f"\n{rule.region} loads ({len(injury_signal_mod.linked_exercises(rule))}):")
+                for exercise_id in injury_signal_mod.linked_exercises(rule):
+                    print(f"  {exercise_id}")
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_deload(args) -> int:
+    store = db.Store(args.db)
+    try:
+        conn = store.connection
+        on_date = args.date or datetime.date.today().isoformat()
+        config = deload_feature.DeloadConfig.load()
+        print(f"deload state on {on_date}")
+        if not config.enabled:
+            print("  deload policy is disabled (config/deload.v1.yaml)")
+            return 0
+
+        injury = injury_signal_mod.InjuryConfig.load()
+        enabled = [rule.label for rule in injury.regions.values() if rule.deload_enabled]
+        local = deload_feature.local_deloads(conn, on_date, config=config)
+        if local:
+            print("  local reactive deloads:")
+            for item in local:
+                exposures = ", ".join(
+                    f"{entry['exposure_on']} level {entry['level']}"
+                    for entry in reversed(item["exposures"])
+                )
+                print(f"    {item['label']}: {exposures}")
+                if item["scope_source"] == "attributed":
+                    labels = ", ".join(
+                        f"{row['label']} ({row['confidence']})"
+                        for row in item["attribution"]
+                    )
+                    print(
+                        f"      scope: {len(item['exercise_ids'])} attributed exercise(s): "
+                        f"{labels}"
+                    )
+                else:
+                    print(
+                        f"      scope: {len(item['exercise_ids'])} mapped exercises; "
+                        f"patterns: {', '.join(item['patterns'])}"
+                    )
+                for note in item["attribution_notes"]:
+                    label = deload_feature.ATTRIBUTION_NOTE_LABELS.get(
+                        note["reason"], note["reason"]
+                    )
+                    print(f"      attribution not used ({label}): {note['exposure_on']}")
+                if item["stale"]:
+                    print("      evidence is stale; the deload stays until a reading arrives")
+                print(
+                    "      clears with a level 0 reading, or a level 1 recorded as settled "
+                    "within 48 h"
+                )
+        else:
+            print(f"  local reactive deloads: none ({len(enabled)} region(s) enabled)")
+
+        reactive = deload_feature.reactive_decision(conn, on_date, config=config)
+        if reactive is not None and reactive.scope == "full":
+            print(f"  reactive (full session): {reactive.reason}")
+        scheduled = deload_feature.scheduled_decision(conn, on_date, config=config)
+        if scheduled is not None:
+            print(f"  scheduled: {scheduled.reason} (suggestion only)")
+            print(f"    decision: {deload_feature.owner_decision_label(scheduled.owner_decision)}")
+        return 0
+    finally:
+        store.close()
 
 
 def _cmd_exercise_demands(args) -> int:
@@ -3020,19 +3176,24 @@ def _import_state(conn, path: Path, *, force: bool) -> int:
 
     constraints = raw.get("constraints") or []
     for entry in constraints:
-        repositories.append_athlete_constraint(
-            conn,
-            kind=str(entry["kind"]),
-            region=str(entry["region"]),
-            severity=str(entry["severity"]),
-            forbidden_patterns=entry.get("forbidden_patterns") or [],
-            forbidden_exercises=entry.get("forbidden_exercises") or [],
-            rom_limit=entry.get("rom_limit"),
-            since=entry.get("since"),
-            settled_on=entry.get("settled_on"),
-            evidence=entry.get("evidence"),
-            source=str(entry.get("source", "user")),
-        )
+        try:
+            repositories.append_athlete_constraint(
+                conn,
+                kind=str(entry["kind"]),
+                region=str(entry["region"]),
+                severity=str(entry["severity"]),
+                forbidden_patterns=entry.get("forbidden_patterns") or [],
+                forbidden_exercises=entry.get("forbidden_exercises") or [],
+                rom_limit=entry.get("rom_limit"),
+                since=entry.get("since"),
+                settled_on=entry.get("settled_on"),
+                evidence=entry.get("evidence"),
+                source=str(entry.get("source", "user")),
+                supersedes=entry.get("supersedes"),
+            )
+        except ValueError as exc:
+            print(f"constraint {entry.get('region')}: {exc}")
+            return 2
 
     suitability = raw.get("suitability") or {}
     rated_on = str(suitability.get("rated_on") or datetime.date.today().isoformat())
@@ -3121,10 +3282,22 @@ def _print_state(conn) -> None:
     print(f"  main-lift policy    {profile.get('main_lift_policy', 'preserve')}")
 
     constraints = queries.athlete_constraints(conn)
-    print(f"\nconstraints ({len(constraints)})")
+    print(f"\nconstraints ({len(constraints)} in force)")
     for rule in constraints:
-        print(f"  {rule['severity']:<12} {rule['kind']:<14} {rule['region']:<10} "
-              f"since {rule['since'] or '?'}  settled {rule['settled_on'] or '?'}")
+        print(f"  #{rule['constraint_id']:<3} {rule['severity']:<12} {rule['kind']:<14} "
+              f"{rule['region']:<10} since {rule['since'] or '?'}  "
+              f"settled {rule['settled_on'] or '?'}")
+    history = queries.athlete_constraint_history(conn)
+    ended = [row for row in history if row["retired"]]
+    if ended:
+        print(f"  superseded or retired ({(len(history) - len(constraints))}): "
+              + ", ".join(
+                  f"#{row['constraint_id']}" for row in reversed(history)
+                  if row["constraint_id"] not in {r["constraint_id"] for r in constraints}
+              ))
+    if constraints:
+        print("  'state --retire ID' ends one with no replacement; a replacement is "
+              "recorded with 'supersedes: ID' in the state file")
 
     ratings = queries.exercise_suitability(conn)
     blocked = [e for e, r in ratings.items() if not r["can_do"]]
@@ -3226,8 +3399,20 @@ def _print_prescription(prescription) -> None:
           f"({session_identity.label(prescription.session_type)}, {prescription.fallback_level})")
     session_time = (prescription.notes or {}).get("session_time") or {}
     if session_time.get("estimated_minutes") is not None:
-        print(f"  estimated time: ~{session_time['estimated_minutes']:g} min "
-              "(planning estimate; excludes transitions and idle time)")
+        target = session_time.get("planned_minutes")
+        target_text = f" (target {target:g} min)" if target is not None else ""
+        print(f"  estimated time: ~{session_time['estimated_minutes']:g} min"
+              f"{target_text} (planning estimate; excludes transitions and idle time)")
+    time_fit = (prescription.notes or {}).get("time_fit") or {}
+    if time_fit.get("status") in {"applied", "partial"}:
+        removed = []
+        if time_fit.get("trimmed_accessory_sets"):
+            removed.append(f"{time_fit['trimmed_accessory_sets']} accessory set(s)")
+        if time_fit.get("trimmed_essential_sets"):
+            removed.append(f"{time_fit['trimmed_essential_sets']} main-lift set(s)")
+        suffix = "; removed " + " and ".join(removed) if removed else ""
+        print(f"  time fit: {time_fit.get('status')} — {time_fit.get('reason')}"
+              f"{suffix}; load and RIR unchanged")
     show_velocity = any(item.velocity_target is not None for item in prescription.items)
     header = (f"  {'exercise':<24}{'sets':>5}{'reps':>8}{'load':>9}{'rir':>5}"
               + (f"{'vel':>7}" if show_velocity else "") + "  refs")

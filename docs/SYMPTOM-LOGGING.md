@@ -1,6 +1,6 @@
 # SYMPTOM LOGGING — the 0–3 reading, and what to log when it settles
 
-One number per region, logged **before** the session. Three consumers read the same rows, and
+One number per region. Pre-session is the habit; when pain happens during a session, log it post-session — the regional signal and the local deload read every timing, while the back rules read pre-session only. Three consumers read the same rows, and
 they read different things from them:
 
 | consumer | reads | so it needs |
@@ -17,6 +17,9 @@ triggers), and multiple rows per day are allowed with the latest winning.
 
 `0`–`3` is the athlete's own agreed scale, with anchors in `private/docs/INFO-REQUESTS.md` §6.
 The app does not reinterpret the anchors; it applies the flare definition to the number.
+
+Display bands used by the UI are 0 none, 1 mild, 2 moderate, 3 severe. They are vocabulary
+for the same scale, not a threshold: `flare_from` alone decides what a flare is.
 
 ## 2. What counts as a flare
 
@@ -46,7 +49,7 @@ given the dose in `notes["back_flare_review"]`.
 
 ## 3. Logging an episode
 
-1. **Onset.** Log the level you have, before the session:
+1. **Onset.** Log the level you have, before the session (for pain during a session, log it on that date with `--timing post_session`):
 
    ```bash
    strength-coach symptom --level 2 --note "sharp on flexion"
@@ -108,10 +111,13 @@ Worked example:
 - **Do not log 0 to "clear" a flare you still have.** It makes the safety gate pass by
   assertion, which is the failure mode the flare definition exists to prevent.
 - **Do not expect `--settled yes` to excuse a level 2.** Severity decides.
-- **Do not log post-session and expect the rules to see it.** Only `pre_session` rows drive
-  `latest_symptom`; other timings are stored for context.
+- **Do not log post-session and expect the low-back rules to see it.** Only `pre_session` rows
+  drive `latest_symptom`. The regional injury signal and the local deload read every timing, so
+  post-session is the correct row for pain that happened during a session.
 - **Do not back-date a clean reading to before a session you already trained.** The row is
   dated, and the date is the evidence.
+- **Do not treat a character as a diagnosis.** "Clicking" or "tingling" is a description you
+  chose. Nothing reads it, and it cannot trigger anything on its own (`DEC-SYMPTOM-05`).
 
 ## 6. Why an unanswered settle question is a flare
 
@@ -124,8 +130,10 @@ session is the cost, and the remedy is one word — record `--settled yes` when 
 
 A reading may optionally name one completed session, at most one lift actually performed in
 that session, a required onset date and a required confidence label
-(`possible`/`likely`/`strong`). It is display and review only: no effect on the flare rule, the
-injury signal, suitability, selection or load, and not a predictor input.
+(`possible`/`likely`/`strong`). It is display and review only, with one exception: the local
+reactive deload's scope may narrow to the attributed lift (`DEC-PROGRAMME-15`, below). It has no
+effect on the flare rule, the injury signal, suitability, selection or load, and is not a
+predictor input.
 
 How to record it:
 
@@ -145,11 +153,76 @@ context in the note. The session picker does not infer causation; the label is
 
 See [`INJURY-ATTRIBUTION-PLAN.md`](INJURY-ATTRIBUTION-PLAN.md) and `DEC-INJURY-06`.
 
+## 8. Regions, characters and sides
+
+The reading is still **one number per region**. What expanded is where it can be recorded and
+what else can be attached to it.
+
+**Regions.** Eleven training-relevant groupings are configured in
+`config/injuries.v1.yaml`: shoulder, biceps (shown as *Elbow / upper arm*), forearm, upper
+back, low back, core, hip / groin, quadriceps, knee, hamstring and lower leg. They are training
+groupings, not clinical diagnoses. The three original ids — `low_back`, `biceps`, `knee` — are
+unchanged; `biceps` keeps its id and widens only its label, because history, the CLI and the
+API already use the id (`DEC-SYMPTOM-03`).
+
+**Per-region policy.** Every region is in the injury signal and in the local deload. A region
+can be taken out of either consumer with `policy: {signal: false, deload: false}` in the
+config — a config change, never a code change (`DEC-SYMPTOM-06`). `signal: false` keeps the
+logs and the deload but removes the load ceiling; `deload: false` keeps the signal but never
+eases a prescription. Nothing else about the region changes.
+
+The signal caps load **only while a flare is being reported**. `monitoring` is advisory: a
+clean reading raises no ceiling, because a rule that lowers training whenever you log honestly
+is a rule that teaches you not to log (amendment to `DEC-INJURY-04`).
+
+**Characters.** Any number of descriptors can attach to one reading: `pain`, `sharp_pain`,
+`stiffness`, `tenderness`, `muscle_soreness`, `weakness`, `reduced_rom`, `swelling`,
+`instability`, `numbness`, `tingling`, `cramping`, `mechanical` (clicking / catching / locking).
+They live in `config/symptoms.v1.yaml` and are stored in `symptom_character` (migration `0086`).
+Nothing reads them: no rule, no signal, no deload trigger. Muscle soreness stays separate from
+pain, weakness stays separate from pain, and a "mechanical" label cannot change a prescription
+on its own (`DEC-SYMPTOM-05`).
+
+**Side** is one optional value: `left`, `right`, `bilateral`, or `central` (central / not
+applicable, so a midline symptom is not forced into left or right). It is description too.
+
+**Where regions are still collapsed on purpose.** Two reporting summaries aggregate across
+regions: attendance's "injury-free weeks" keeps the latest reading per region (in log order), treats
+a day as flared when *any* region's latest level is 2 or more, and counts only complete
+Monday-Sunday weeks inside the requested range; the readiness feedback's flare flag is true when
+*any* region flared in its window. Both are descriptive reporting, labelled as such, and neither
+feeds a rule. The velocity report reads `low_back` pre-session explicitly and now says so in its
+correlation label.
+
+**The local reactive deload.** Two consecutive *relevant* flaring exposures of a region
+(weighted working sets reaching its `min_session_load`) can reduce one set, 10% load and +1
+RIR on just the exercises that region loads. It runs for every region with `policy.deload:
+true`, which is every region in the shipped config. Full-session triggers run first and win,
+and the reducer compares against the factor already applied, so a flaring region's ceiling and
+the deload cannot multiply into a double load cut. An exposure with no reading is skipped, a
+clear reading resets the sequence, and the deload ends when a later non-flare reading arrives —
+never because time passed. With `reactive.local.scope: attributed` (the default) the scope
+narrows to the lift(s) recorded on the qualifying readings when the attribution is
+`likely`/`strong`, the lift is in the region map and the evidence is fresh; otherwise the
+mapped scope applies, and the low back always keeps the map (`DEC-PROGRAMME-15`,
+INJURY-SIGNAL §4.7).
+
+**What is deliberately absent.** No 0–10 scale in this release, no trend field, no
+character-to-diagnosis mapping and no character-driven rule. A finer scale needs a table
+rebuild and a re-derived flare threshold, and nothing yet justifies either; the bands above
+give the vocabulary without changing what the number means.
+
+```bash
+strength-coach symptom --region shoulder --level 2 \
+  --char pain --char stiffness --side left --note "overhead press"
+```
+
 ## Related
 
 - **Decisions:** [DECISIONS.md](DECISIONS.md) — `DEC-SYMPTOM-01` (one number, now per region),
   `DEC-SYMPTOM-02` (the flare definition), `DEC-SYMPTOM-03` (regions stay separate),
-  `DEC-SYMPTOM-04` (an unrecorded settlement is not a settlement), `DEC-INJURY-05`
+  `DEC-SYMPTOM-04` (an unrecorded settlement is not a settlement), `DEC-SYMPTOM-05`
+  (characters are description), `DEC-SYMPTOM-06` (per-region policy), `DEC-INJURY-05`
   (verification correction), `DEC-INJURY-06` (optional attribution).
 - **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) — Q25, closed by `DEC-SYMPTOM-04`.
 - **Roadmap:** [ROADMAP.md](../ROADMAP.md) §3.3 (symptom input) and §4.7 (injury signal).

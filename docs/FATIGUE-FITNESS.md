@@ -52,7 +52,7 @@ prescription remains deterministic and shadow-free.
 
 | mechanism | what it does | what it does **not** do |
 |---|---|---|
-| readiness score | global 0–1 from sleep/energy/mood/stress/soreness (plus HRV/RHR baseline and optional wearable blend); category overrides | no per-lift readiness; no post-session fatigue |
+| readiness score | global 0–1 from sleep/energy/mood/stress/soreness (plus HRV/RHR baseline and optional wearable blend); one daily override | no per-lift readiness; no post-session fatigue |
 | `MOD-FAT-001` | reduces load up to 5% and raises RIR when readiness is low | does not know what you lifted yesterday |
 | e1RM | the selected Epley+RIR estimate in the **84-day** window — a 28-day median by default, `best_usable` or `most_recent` by config (`DEC-E1RM-SOURCE-01`) — or a measured override | does not decay the estimate after a hard session |
 | gap rules | 14/28/56-day bands reduce load and step back the erector ramp | a 48-hour turnaround is "no gap" |
@@ -271,8 +271,8 @@ main lift; variant slots (e.g. `bench_press_narrow` / `bench_press_pause`, `pull
 veto or warn. Readiness changes the **load and RIR** of the selected lift, not which lift is
 selected.
 
-**Readiness is global plus categories, with an advisory per-lift score.** The global score and
-**category** overrides (`squat`, `hinge`, `horizontal_push`, …) remain the base. A per-lift
+**Readiness is global, with an advisory per-lift score.** The global score (or the day's one
+override) remains the base. A per-lift
 score (`docs/LIFT-READINESS.md`, `DEC-LIFT-READY-01`) adds e1RM trend, RIR and VBT deviations;
 it can only lower a load. There is still no validated per-lift readiness questionnaire, so this
 is an assumption, not a measurement. The old `squat_readiness` / `bench_readiness` /

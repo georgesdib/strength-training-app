@@ -62,6 +62,10 @@ def apply_items(
     changed_loads = 0
     capped_rir = 0
     for item in items:
+        # Scope first: a local decision leaves every item it does not name byte-identical.
+        if not decision.applies_to(item.exercise_id):
+            out.append(item)
+            continue
         if item.essential and not cfg.include_essential:
             out.append(item)
             continue
@@ -118,16 +122,46 @@ def apply_items(
             load_factor=item.load_factor * applied_ratio,
         ))
     label = "reactive deload: " if "reactive" in decision.trigger else ""
-    warning = (
-        f"MOD-DELOAD-001: {label}{decision.reason}; "
-        f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
-        f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
-        f"RIR +{cfg.rir_add}"
-    )
+    if decision.scope == "local":
+        # The warning is the whole safety story for an automatic scoped change: which region,
+        # which evidence, what it did, and the one action that clears it.
+        if decision.scope_source == "attributed":
+            scope_label = f"{len(decision.exercise_ids)} attributed exercise(s)"
+            unchanged = "items outside the scope unchanged"
+        elif decision.scope_source == "mixed":
+            scope_label = f"{len(decision.exercise_ids)} exercises"
+            unchanged = "attribution used where recorded; items outside the scope unchanged"
+        else:
+            scope_label = f"{len(decision.exercise_ids)} mapped exercises"
+            unchanged = "unrelated patterns unchanged"
+        warning = (
+            f"MOD-DELOAD-001: {decision.reason}; "
+            f"in scope: {scope_label} "
+            f"({', '.join(decision.regions)}); "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}; {unchanged}. "
+            f"Clears with a level 0 reading, or a level 1 recorded as settled "
+            f"within 48 h."
+        )
+    else:
+        warning = (
+            f"MOD-DELOAD-001: {label}{decision.reason}; "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}"
+        )
     note = {
         "trigger": decision.trigger,
         "reason": decision.reason,
         "block_week": decision.block_week,
+        "scope": decision.scope,
+        "scope_source": decision.scope_source,
+        "attribution": list(decision.attribution),
+        "regions": list(decision.regions),
+        "patterns": list(decision.patterns),
+        "evidence": list(decision.evidence),
+        "policy": decision.policy,
         "set_reduction": cfg.set_reduction,
         "minimum_sets": cfg.minimum_sets,
         "load_multiplier": cfg.load_multiplier,

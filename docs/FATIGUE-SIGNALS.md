@@ -9,8 +9,8 @@ implemented as `MOD-EXP-001` (constitution 1.20.0), switched by
 `athlete_profile.exposure_trim_enabled`, default **off**; `shadow_decision` exists and is
 append-only, but the engine does not yet write shadow rows (they land with the Phase 6 review,
 so forecast builds never pollute the table). With the flag off nothing changes. **Phase 4 done
-2026-10-28**: Part C suggestions are implemented in `prescribe/fatigue_selection.py`, shown
-under the Exercise-selection panel, `GET /api/substitution` and `select --fatigue`; at most one
+2026-10-28**: Part C suggestions are implemented in `prescribe/fatigue_selection.py`,
+available through `GET /api/substitution` and `select --fatigue`; at most one
 accessory suggestion, A/B comparability, stimulus coverage, rated-and-strictly-lower demand,
 and no suggestion when the trim (or any other action) already fired. Nothing is applied
 automatically. **Phase 5 done 2026-10-28**: `features/residual.py` computes the VBT execution
@@ -135,10 +135,10 @@ explicitly approved for substitution) **and** every candidate requirement holds:
 7. no substitution in a group where Part A already trimmed that session (same signal, one
    action).
 
-Abstain and record why when no candidate qualifies. Suggestions display in the existing
-Exercise-selection panel with the dimension comparison and the reason; applying one stays the
-existing explicit action, which rebuilds the item from the candidate's own history. No load is
-ever transferred.
+Abstain and record why when no candidate qualifies. Suggestions are available through
+`GET /api/substitution` and `select --fatigue` with the dimension comparison and the reason;
+applying a substitution stays the existing explicit Workflow action, which rebuilds the item
+from the candidate's own history. No load is ever transferred.
 
 Priority when several signals qualify: injury/constraint > readiness > exposure > substitution.
 Hard exclusions and safety rules always win.

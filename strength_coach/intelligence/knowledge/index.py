@@ -21,6 +21,8 @@ from strength_coach.intelligence.knowledge.sources import git_state
 
 @dataclass(frozen=True)
 class BuildStats:
+    """Counts and timestamps summarizing a knowledge-index build."""
+
     included_files: int
     chunks: int
     skipped: int

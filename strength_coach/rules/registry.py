@@ -40,6 +40,8 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Evaluation:
+    """Resolved rule evaluation with its verdict and supporting evidence."""
+
     verdict: str
     code: str | None = None
     evidence: tuple[Evidence, ...] = ()

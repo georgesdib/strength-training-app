@@ -48,6 +48,7 @@ class ImportReport:
 
     @property
     def wrote_anything(self) -> bool:
+        """Whether the import inserted any raw rows or cleaned training sets."""
         return self.raw_rows_inserted > 0 or self.clean_sets_inserted > 0
 
 

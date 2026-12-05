@@ -206,9 +206,19 @@ Useful CLI commands:
 .venv/bin/strength-coach readiness calibrate
 .venv/bin/strength-coach readiness shadow
 .venv/bin/strength-coach programme --weeks 4 --remaining
+.venv/bin/strength-coach injury              # regions, policy and how many lifts each loads
+.venv/bin/strength-coach deload status       # scheduled, full and per-region deload state
 ```
 
 The reports do not automatically retune readiness weights, calibration thresholds, or training rules.
+
+### Amending the programme
+
+To change the programme itself — which exercises fill a session, how many accessory sets they
+receive, the weekly volume targets or the resolver policy — use the template and volume panels
+rather than editing the database. See [Amending the programme](docs/AMENDING-THE-PROGRAMME.md)
+for the UI route, validation and backups, and the resolver and volume-budget consequences.
+Completed prescriptions and started workouts are not rewritten.
 
 ## 6. Understanding what you see
 
@@ -222,11 +232,17 @@ An e1RM is an estimate, not a measured current maximum. Loads are calculated by 
 
 ### Volume and deloads
 
-The volume ledger compares recent working sets with configurable pattern-level MEV/MAV/MRV landmarks. These are broad guardrails, not measured personal biological limits. The MRV cap trims non-essential work first; it does not silently remove essential work to force a number under the cap. Deload policy is separate from the volume ledger.
+The volume ledger compares recent working sets with configurable pattern-level MEV/MAV/MRV
+landmarks. These are broad guardrails, not measured personal biological limits. The MRV cap trims
+non-essential work first; it does not silently remove essential work to force a number under the
+cap. Deload policy is separate from the volume ledger. When the web prescription shows a
+scheduled deload due today, you can apply it, train as planned, or choose **Postpone schedule** and
+select a future date. That date begins a one-week deload window and shifts future scheduled weeks.
+Reactive deloads stay automatic; declared breaks retain precedence and reset the schedule.
 
 ### Injury signal and constraints
 
-The symptom/injury signal summarises recorded symptoms and loading history. It is not a diagnosis and does not certify recovery. A `review` status does not automatically make an exercise suitable or remove a constraint. Missing symptom data means unknown, not symptom-free. A symptom may optionally be attributed to one completed session (and at most one lift performed there) with an onset date and an ordinal confidence; this is the athlete's suspicion, shown for review only, and never changes the signal, suitability, selection or prescription.
+The symptom/injury signal summarises recorded symptoms and loading history. It is not a diagnosis and does not certify recovery. A `review` status does not automatically make an exercise suitable or remove a constraint. Missing symptom data means unknown, not symptom-free. A symptom may optionally be attributed to one completed session (and at most one lift performed there) with an onset date and an ordinal confidence; this is the athlete's suspicion, shown for review only, and never changes the signal, suitability or selection. The one exception is the regional deload, which may narrow its scope to the attributed lift (`DEC-PROGRAMME-15`); all other prescription behaviour ignores attribution. A reading can also carry character labels (pain, stiffness, soreness, weakness, …) and a side; they describe the reading and are never read by a rule. Some regions are log-only: recorded and reviewable, but not yet part of the signal or a deload.
 
 ### Dynamic template resolver (optional)
 
@@ -307,6 +323,7 @@ personal training values from screenshots or pasted logs before sharing.
 - [How workout generation works](docs/WORKOUT-GENERATION.md) — plain-English explanation of the prescription pipeline.
 - [Methodology](docs/METHODOLOGY.md) — canonical decision flow and non-negotiable boundaries.
 - [Web UI](docs/WEB-UI.md) — UI behaviour, pages and deployment details.
+- [Amending the programme](docs/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
 - [Session templates](docs/SESSION-TEMPLATES.md) — template configuration and validation.
 - [Readiness score](docs/READINESS-SCORE.md) — score inputs, assumptions and limitations.
 - [Injury signal](docs/INJURY-SIGNAL.md) — symptom signal design and caveats.

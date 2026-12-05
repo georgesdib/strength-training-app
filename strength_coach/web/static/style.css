@@ -82,6 +82,7 @@ tr:last-child td { border-bottom: 0; }
 .list { margin: 0; padding-left: 18px; }
 .list li { margin: 5px 0; }
 .warnbox { border-left: 3px solid var(--accent-2); background: var(--warn-bg); padding: 10px 13px; border-radius: 0 10px 10px 0; margin: 10px 0; }
+.estimate-box { border-left: 3px solid var(--accent); background: var(--soft); padding: 10px 13px; border-radius: 0 10px 10px 0; margin: 10px 0; }
 .attention { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 #constraint-form label.grow { grid-column: 1 / -1; min-width: 0; }
 #constraint-form label.grow input { width: 100%; min-width: 0; }
@@ -95,6 +96,13 @@ pre { background: var(--code-bg); padding: 13px; border-radius: 10px; overflow: 
 .state-grid .panel { margin: 0; min-width: 0; }
 .state-wide { grid-column: 1 / -1; }
 .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* Computed readiness: the day's one override sits beside the computed value. */
+.readiness-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
+  justify-content: space-between; }
+.readiness-head #readiness-score-value { flex: 1 1 220px; }
+.readiness-value { margin: 0; font-size: 18px; }
+.override-form { margin: 0; flex: 1 1 320px; justify-content: flex-end; }
 .e1rm-table { min-width: 900px; }
 .injury-table { min-width: 660px; }
 .signal-summary { max-width: 90ch; }
@@ -102,6 +110,7 @@ pre { background: var(--code-bg); padding: 13px; border-radius: 10px; overflow: 
 .docs-list { position: sticky; top: 86px; max-height: calc(100vh - 110px); overflow: auto; }
 .docs-list a { display: block; padding: 7px 8px; border-radius: 8px; text-decoration: none; color: var(--ink); font-size: 14px; }
 .docs-list a:hover { background: var(--soft); }
+.docs-list a.active { background: var(--accent); color: var(--on-accent); }
 .doc { min-height: 300px; }
 .doc h1 { font-size: 28px; } .doc h2 { margin-top: 24px; } .doc h3 { margin-top: 18px; }
 .doc table { margin: 10px 0; } .doc blockquote { border-left: 3px solid var(--line); margin: 10px 0; padding-left: 12px; color: var(--muted); }
@@ -187,7 +196,7 @@ details summary { cursor: pointer; color: var(--muted); }
 }
 
 /* Panels with wide generated tables scroll inside the card instead of pushing the page. */
-#recent, #continuity-model, #volume-ledger, #fatigue-model, #selection-result,
+#recent, #continuity-model, #volume-ledger, #fatigue-model,
 #prescribe-result, #outcomes-result, #prospective-result, #form-trend-result,
 #readiness-feedback-result {
   min-width: 0;
@@ -196,13 +205,12 @@ details summary { cursor: pointer; color: var(--muted); }
   scrollbar-gutter: stable;
 }
 #recent table, #continuity-model table, #volume-ledger table,
-#fatigue-model table, #selection-result table, #prescribe-result table,
+#fatigue-model table, #prescribe-result table,
 #outcomes-result table, #prospective-result table, #form-trend-result table,
 #readiness-feedback-result table {
   min-width: 620px;
 }
-#selection-result table, #prescribe-result table, #outcomes-result table, #readiness-feedback-result table { min-width: 760px; }
-#selection-result td { overflow-wrap: anywhere; }
+#prescribe-result table, #outcomes-result table, #readiness-feedback-result table { min-width: 760px; }
 
 /* Outcomes form trend: five compact columns; only the numeric cells stay on one line. */
 .form-trend-table td:nth-child(2), .form-trend-table td:nth-child(3),
@@ -212,7 +220,7 @@ details summary { cursor: pointer; color: var(--muted); }
 .form-trend-table .form-trend-down { color: var(--warn); }
 
 @media (max-width: 760px) {
-  #recent, #continuity-model, #volume-ledger, #fatigue-model, #selection-result,
+  #recent, #continuity-model, #volume-ledger, #fatigue-model,
   #prescribe-result, #outcomes-result, #prospective-result, #form-trend-result,
   #readiness-feedback-result {
     margin-right: -6px;
@@ -600,10 +608,25 @@ body.menu-open { overflow: hidden; }
 .search-select select { min-width: 0; width: 100%; }
 
 /* Performance and monitoring charts: responsive SVG, never zero-height. */
+
+.history-hr-chart { margin: 8px 0 18px; }
+.hr-chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.hr-chart-controls .muted { margin-left: 4px; }
+.hr-chart { width: 100%; height: auto; touch-action: none; cursor: grab; user-select: none; }
+.hr-chart.dragging { cursor: grabbing; }
+.performance-chart .hr-exercise-band { fill: var(--accent); opacity: .075; }
+.performance-chart .hr-exercise-band.alt { fill: var(--accent-2); opacity: .09; }
+.hr-band-label { fill: var(--muted); font-size: 10px; pointer-events: none; }
+.performance-chart .hr-line { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.performance-chart .hr-point { fill: var(--accent); opacity: .55; }
+.hr-avg { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.hr-avg-label { fill: var(--muted); font-size: 10px; }
 .performance-chart { display: block; width: 100%; height: auto; min-height: 140px; overflow: visible; }
 .performance-chart polyline { stroke: var(--ink); }
 .performance-chart .chart-series-raw { stroke: var(--accent); }
 .performance-chart .chart-series-median { stroke: var(--accent-2); stroke-dasharray: 7 4; }
+.performance-chart .chart-series-vbt { stroke: #2f6f4f; }
+.performance-chart .chart-series-pooled { stroke: #b45309; stroke-dasharray: 5 4; }
 .performance-chart .chart-reference { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1.5; }
 .performance-chart circle { fill: var(--accent); }
 .chart-frame { border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: zoom-in;
@@ -748,3 +771,44 @@ body.menu-open { overflow: hidden; }
 /* Keep a revealed target clear of the sticky topbar. */
 .view, .panel, [id^="profile-"] { scroll-margin-top: 72px; }
 
+/* e1RM calibration preview: keep the wider table inside the panel and scroll it. */
+#state-e1rm-preview { max-width: 100%; min-width: 0; }
+#state-e1rm-preview .table-scroll { max-width: 100%; overflow-x: auto; }
+.e1rm-calibration-table { min-width: 920px; }
+
+/* VBT load-velocity profile (Exercises dialog). Display only. */
+.vbt-chart { width: 100%; max-width: 760px; height: auto; display: block; margin: 4px 0 8px; }
+.vbt-grid { stroke: rgba(0, 0, 0, 0.08); stroke-width: 1; }
+.vbt-axis { stroke: rgba(0, 0, 0, 0.35); stroke-width: 1; }
+.vbt-tick { fill: #667; font-size: 10px; }
+.vbt-dot { fill: #2f6f4f; opacity: 0.72; }
+.vbt-line { stroke: #2f6f4f; stroke-width: 2; }
+.vbt-e1rm-line { stroke: #b45309; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.vbt-e1rm-label { fill: #b45309; font-size: 11px; }
+.vbt-series-title { margin: 12px 0 2px; font-size: 13px; }
+.vbt-line-pooled { stroke-dasharray: 5 4; }
+.vbt-pooled { max-width: 760px; }
+.vbt-legend { font-size: 11px; margin: 2px 0 4px; }
+.vbt-series { max-width: 760px; }
+
+
+/* Athlete sub-navigation: one row of section links, shared by the six Athlete views. */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; }
+.subnav a { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line);
+  text-decoration: none; color: var(--muted); font-size: 13px; }
+.subnav a:hover { background: var(--soft); color: var(--ink); }
+.subnav a.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* A form result is silent until it has something to say. */
+.state-result:empty { display: none; }
+.field-block { grid-column: 1 / -1; }
+
+/* Nested nav: Administration holds Athlete and Settings as submenus. */
+.nav-subgroup { margin-top: 2px; }
+.nav-subgroup > summary { list-style: none; cursor: pointer; padding: 8px 10px; border-radius: 9px;
+  color: var(--muted); font-size: 13px; font-weight: 600; }
+.nav-subgroup > summary::-webkit-details-marker { display: none; }
+.nav-subgroup > summary::after { content: "+"; float: right; font-size: 13px; line-height: 1.3; }
+.nav-subgroup[open] > summary::after { content: "−"; }
+.nav-subgroup > summary:hover, .nav-subgroup[open] > summary { background: var(--soft); color: var(--ink); }
+.nav-subgroup > summary[aria-current="location"] { color: var(--accent); }
+.nav-subgroup-items { display: grid; gap: 2px; padding: 2px 0 4px 14px; }

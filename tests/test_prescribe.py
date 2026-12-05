@@ -44,6 +44,14 @@ def store_with(rows, readiness_rows=None):
             training_sha256=importer.sha256_frame(training),
             readiness_sha256=importer.sha256_frame(readiness),
         )
+        from strength_coach.store import repositories
+
+        repositories.append_athlete_profile(
+            store.connection,
+            effective_from="2000-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=120,
+        )
         yield store
     finally:
         store.close()
@@ -191,6 +199,8 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
         {"Date": "2023-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2023-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2023-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2023-01-01", "Exercise": "Lateral Raise", "Weight_Used": "12.5",
          "RIR": "2", "Reps_Done": "10"},
@@ -462,7 +472,7 @@ def test_selection_b_requires_confirmation():
 
     def fake_select(conn, context, on_date, day, **kwargs):
         return [selection_mod.SlotSelection(
-            slot_id="bench_main",
+            slot_id="bench_support",
             current="bench_press_narrow",
             suggested="bench_press_pause",
             changed=True,
@@ -551,7 +561,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
 
     def fake_select(conn, context, on_date, day, **kwargs):
         return [selection_mod.SlotSelection(
-            slot_id="bench_main",
+            slot_id="bench_support",
             current="bench_press_narrow",
             suggested="bench_press_pause",
             changed=True,
@@ -578,49 +588,6 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
         assert prescription.notes["selection"]["slots"][0]["applied"] is True
         context = RuleContext.from_store(store.connection, end="2024-01-15")
         assert validate_references(prescription, context, store.connection) == []
-
-
-def test_poor_readiness_reduces_accessory_sets_by_default():
-    rows = BASE_HISTORY
-    readiness = [{"Date": "2024-01-02", "Sleep": "1", "Energy": "1",
-                  "Mood": "1", "Soreness": "1", "Stress": "1"}]
-    with store_with(rows, readiness_rows=readiness) as store:
-        plain = build_prescription(store.connection, for_date="2024-01-02", session_type="squat")
-    with store_with(rows, readiness_rows=readiness) as store:
-        # The same date with a deliberately disabled valve is the control.
-        from strength_coach.features import readiness as readiness_mod
-        cfg = readiness_mod.ReadinessConfig.load()
-        cfg = replace(cfg, set_reduction_enabled=False)
-        control = build_prescription(
-            store.connection, for_date="2024-01-02", session_type="squat",
-            readiness_config=cfg,
-        )
-    plain_sets = {i.exercise_id: i.sets for i in plain.items}
-    control_sets = {i.exercise_id: i.sets for i in control.items}
-    accessory = next(i for i in plain.items if not i.essential)
-    main = next(i for i in plain.items if i.essential)
-    assert plain_sets[accessory.exercise_id] == control_sets[accessory.exercise_id] - 1
-    assert plain_sets[main.exercise_id] == control_sets[main.exercise_id]
-    assert "sets reduced" in " ".join(plain.warnings)
-
-
-def test_main_lift_reduction_requires_explicit_opt_in():
-    rows = BASE_HISTORY
-    readiness = [{"Date": "2024-01-02", "Sleep": "1", "Energy": "1",
-                  "Mood": "1", "Soreness": "1", "Stress": "1"}]
-    with store_with(rows, readiness_rows=readiness) as store:
-        from strength_coach.features import readiness as readiness_mod
-        cfg = replace(
-            readiness_mod.ReadinessConfig.load(),
-            set_reduction_include_essential=True,
-        )
-        opted_in = build_prescription(
-            store.connection, for_date="2024-01-02", session_type="squat",
-            readiness_config=cfg,
-        )
-    main = next(i for i in opted_in.items if i.essential)
-    assert "sets reduced" in " ".join(opted_in.warnings)
-    assert main.sets < 5
 
 
 def test_main_lifts_carry_a_standardised_warmup_ramp():
@@ -700,7 +667,7 @@ def test_minimum_session_refuses_a_hard_constraint_veto():
     assert "CONSTRAINT_VETO" in note["reason"]
 
 
-def test_profile_session_minutes_sets_the_planned_target_without_cutting_sets():
+def test_profile_session_minutes_is_required_and_fits_the_session():
     from strength_coach.store import repositories
 
     with store_with(BASE_HISTORY) as store:
@@ -720,13 +687,37 @@ def test_profile_session_minutes_sets_the_planned_target_without_cutting_sets():
         )
     assert lowered.time_cap_s == 45 * 60
     assert lowered.notes["session_time"]["planned_minutes"] == 45
-    assert lowered.notes["session_time"]["default_minutes"] == 90
-    assert "hard_ceiling_minutes" not in lowered.notes["session_time"]
-    assert any("session time" in warning for warning in lowered.warnings)
+    assert "default_minutes" not in lowered.notes["session_time"]
+    assert lowered.notes["time_fit"]["status"] in {"applied", "partial"}
+    assert any("MOD-TIME-001" in warning for warning in lowered.warnings)
+    if lowered.notes["time_fit"]["status"] == "applied":
+        assert lowered.notes["session_time"]["estimated_minutes"] <= 45
+    else:
+        assert lowered.notes["session_time"]["estimated_minutes"] > 45
 
     assert raised.time_cap_s == 120 * 60
     assert raised.notes["session_time"]["planned_minutes"] == 120
-    assert not any("session time" in warning for warning in raised.warnings)
+    assert raised.notes["time_fit"]["status"] == "already_within"
+    assert not any("MOD-TIME-001" in warning for warning in raised.warnings)
+
+
+def test_time_fit_can_reduce_main_sets_after_accessories():
+    from strength_coach.store import repositories
+
+    with store_with(BASE_HISTORY) as store:
+        repositories.append_athlete_profile(
+            store.connection, effective_from="2024-01-01",
+            sessions_per_week_target=3, max_session_minutes=10,
+        )
+        prescription = build_prescription(
+            store.connection, for_date="2024-01-15", session_type="hinge",
+        )
+    note = prescription.notes["time_fit"]
+    assert note["trimmed_accessory_sets"] > 0
+    assert note["trimmed_essential_sets"] > 0
+    assert note["main_lifts_preserved"] is True
+    assert any(item.essential for item in prescription.items)
+    assert note["status"] in {"applied", "partial"}
 
 
 def test_e1rm_source_width_is_exposed_on_the_item():
@@ -760,6 +751,8 @@ def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
         {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "120",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},

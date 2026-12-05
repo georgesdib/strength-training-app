@@ -2,6 +2,88 @@
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-05
+
+Version 2.1.0 aligns the portfolio, backend and iOS repositories on one release line: the same
+code is tagged `v2.1` in the portfolio and the client, and `v2.1.0` here to match
+`pyproject.toml`. The only schema change, migration 0090, is additive (one nullable column), and
+no existing field changes shape.
+
+Release-defining changes since 2.0.0:
+
+- **A no-session plan request keeps the reasons it failed.** The issued-plan row stores the
+  per-session reasons and recovery suggestions (`error_details_json`, migration 0090) and the
+  current-plan error object returns them for `no_session_available`; a client that predates the
+  fields still reads code and message.
+- **Progress reports the current symptom reading per region.** The dashboard lists each region's
+  latest reading and retires a region whose latest reading is "none", so clearing a symptom no
+  longer leaves a superseded severity on screen.
+- **The resolver reports non-injury omissions and can fall back to a lower-body session.** A build
+  that loses a support slot now says why and can still issue a session; injury-modified minimum
+  sessions and their no-session errors are reported rather than silently absent.
+- **Regional reactive deloads follow the athlete's attribution.** With `reactive.local.scope:
+  attributed` the deload narrows to the attributed lift and falls back to the region map
+  (`DEC-PROGRAMME-15`).
+- **Training intelligence goes deeper without new authority.** A chat turn can request one
+  capability, fetch the weekly review, chain a bounded second fetch, and every dossier block is
+  condensed to a prompt budget; model-computed numbers stay inside the labelled estimate block.
+
+### Added
+
+- **Labelled model estimates on the web intelligence surfaces.** `POST /api/intelligence/narrate`
+  and `/chat` return an additive `estimates[]`: the model may state a number it computed, but only
+  inside that channel, with the server filling `model` and `generated_at` and, for `e1rm_kg`,
+  `readiness.score` and `load_kg`, resolving the authoritative value when the facts agree.
+  Narrate and Chat render a labelled **Model estimates — not used for your plan** block with the
+  authoritative value first and a per-browser opt-out under Settings → Appearance. No rule,
+  prescription, write or API field reads the array; no migration or new table. (`ADR-INT-025`)
+
+### Changed
+
+- **An ungrounded prose number in narration is a warning, not a failure.** The narration answer is
+  returned with an **Unverified numbers** warning and the number is excluded from the estimate block;
+  previously the whole narrative was rejected. Chat keeps the same warn-and-display behaviour.
+  (`ADR-INT-025`)
+
+### Fixed
+
+- **A rep-count gate no longer also reports an effort-band failure.** When a set's rep count
+  had no target of its own, the comparison still tested its actual RIR against the frozen
+  target band from another rep count, so one set could read "Actual RIR is outside the
+  target's calibration band" and "No calibrated target exists at the rep count this set used"
+  at once. The effort check now runs only against the target resolved at the reps actually
+  used; the raw RIR is still reported, and a rep-gated set gets no within/outside-band verdict.
+  (`DEC-VBT-11`)
+
+### Changed
+
+- **RIR 4 now counts as a comparable effort for fitted targets.** The target is still issued
+  for the 2–3 band, but a line or pooled target carrying an RIR coefficient compares a set at
+  RIR 4 through that coefficient, because the calibration fit spans RIR 0–4. RIR 5+ and RIR
+  below the band stay excluded, and a flat median target stays limited to its band.
+  (`DEC-VBT-12`)
+- **A load slightly outside the fitted range is now a bounded extrapolation.** Up to 10 % past
+  a line's fitted range the prediction is comparable with a distance-widened band
+  (`line_extrapolated`, capped at 0.15 m/s). Between 10 % and 25 % the frozen rep-count median
+  band is the fallback (`median_fallback`); beyond both, or with no median band, the set stays
+  `load_outside_fitted_range`. Extrapolated and median-fallback sets form separate evidence
+  cohorts. (`DEC-VBT-13`)
+- **Athlete → VBT now shows calibration status and edits the policy.** The new read-only
+  `GET /api/vbt/status` reports window coverage, effective targets and method internals; the
+  page edits the profile-backed VBT keys with an effective date and a required reason, marks
+  overridden keys, previews the before → after diff, and filters the status table by lift and
+  rep count. The VBT group is excluded from the generic Settings profile
+  editor so there is one editor.
+- **VBT policy is now profile-backed and frozen per plan.** The recency window, sample/load
+  gates, bounded-extrapolation margins and the RIR interpolation ceiling are settings-profile
+  keys with the previous code values as defaults (method 2.3.0). The analysis policy is frozen
+  into each target, so a later settings change cannot move an old verdict. (`DEC-VBT-15`)
+- **Calibration now uses the last 84 days, with all history as a per-lookup fallback.** The
+  recent window tracks a changing strength level; a lift or rep count with no target there
+  falls back to the full history rather than losing the target. The target's
+  `vbt_calibration.window_start` records which frame produced it, the plan note records
+  `window_days`, and the calibration method is 2.2.0. (`DEC-VBT-14`)
+
 ## [2.0.0] — 2026-11-25
 
 Version 2.0.0 aligns the portfolio, backend and iOS repositories on one release line. This

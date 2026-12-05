@@ -55,6 +55,8 @@ class RegistryError(ValueError):
 
 @dataclass(frozen=True)
 class RegistryMetric:
+    """Definition and metadata for one metric in the readiness registry."""
+
     key: str
     role: str
     enabled: bool
@@ -91,6 +93,8 @@ class RegistryMetric:
 
 @dataclass(frozen=True)
 class Registry:
+    """Validated registry of readiness metrics and their configured sources."""
+
     registry_id: int | None
     effective_from: str | None
     schema_version: int
@@ -377,13 +381,31 @@ def _canonical_date(value: str, field: str = "date") -> str:
         ) from exc
 
 
-def load(conn, on_date: str) -> Registry | None:
-    """Effective registry for a date, with metric_definition metadata attached."""
+def load(conn, on_date: str, *, definitions: dict[str, dict] | None = None) -> Registry | None:
+    """Effective registry for a date, with metric_definition metadata attached.
+
+    Callers that walk several days may pass metric_definition once instead of re-reading it
+    per day; the default keeps every existing caller unchanged.
+    """
     on_date = _canonical_date(on_date, "on_date")
     row = queries.readiness_registry_row(conn, on_date)
     if row is None:
         return None
-    registry = parse(row["payload_json"], queries.metric_definitions(conn))
+    return load_row(
+        conn,
+        row,
+        definitions=definitions,
+    )
+
+
+def load_row(
+    conn, row, *, definitions: dict[str, dict] | None = None
+) -> Registry:
+    """Parse one already-fetched registry row, reusing a metric_definition mapping."""
+    registry = parse(
+        row["payload_json"],
+        definitions if definitions is not None else queries.metric_definitions(conn),
+    )
     return replace(
         registry,
         registry_id=int(row["registry_id"]),
