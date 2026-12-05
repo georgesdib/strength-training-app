@@ -137,7 +137,7 @@ FETCH_CAPABILITIES: dict[str, str] = {
 
 #: Rows of the session index handed to the model so a drill-down can name a real id. It never
 #: enters the answer facts; it exists only so the request can be constructed.
-SESSION_INDEX_LIMIT = 15
+SESSION_INDEX_LIMIT = 12
 
 def _fit_blocks(blocks: list[dict[str, Any]], *, limit: int = 18_000) -> list[dict[str, Any]]:
     """Apply the dossier cap to a copy, dropping the lowest-priority blocks and saying so."""
@@ -162,11 +162,25 @@ def _session_index(service: IntelligenceService) -> list[dict[str, Any]]:
         ).fetchall()
     except Exception:
         return []
-    keys = ("session_id", "workout_id", "occurred_on", "session_type", "duration_min", "workout_label")
-    return [
-        {key: row[key] for key in keys if row[key] is not None}
-        for row in rows
-    ]
+    # Only what a request needs: ids, the date and type to recognise the session, and a short
+    # label. The full workout id is dropped when it repeats the session id, and the duration is
+    # rounded, because every character here is paid on every turn.
+    index: list[dict[str, Any]] = []
+    for row in rows:
+        item: dict[str, Any] = {
+            "session_id": row["session_id"],
+            "occurred_on": row["occurred_on"],
+        }
+        if row["workout_id"] and row["workout_id"] != row["session_id"]:
+            item["workout_id"] = row["workout_id"]
+        if row["session_type"]:
+            item["session_type"] = row["session_type"]
+        if row["duration_min"] is not None:
+            item["duration_min"] = round(float(row["duration_min"]), 1)
+        if row["workout_label"]:
+            item["workout_label"] = str(row["workout_label"])[:60]
+        index.append(item)
+    return index
 
 
 def _answer_prompt(
