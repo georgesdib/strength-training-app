@@ -1,7 +1,7 @@
 """Small descriptive progress dashboard.
 
 This is monitoring, not inference: it reports coverage, a lagged performance ratio, weekly
-hard-set volume, the latest back symptom and the recent symptom readings across every region.
+hard-set volume, the latest back symptom and the current non-zero symptom reading per region.
 Nothing here changes a prescription.
 """
 
@@ -21,16 +21,24 @@ SYMPTOM_LIST_LIMIT = 10
 
 
 def _recent_symptoms(conn) -> list[dict]:
-    """The most recent non-zero symptom readings, newest first, with display labels.
+    """The current non-zero symptom reading per region, newest first, with display labels.
 
-    Level 0 means the athlete recorded "none": it is a clean reading, not a symptom, so it
-    stays out of the list and an empty list honestly says no symptom was reported. Severity
-    labels are the configured display bands over the same 0-3 scale, never a threshold.
+    A region is listed only while its latest reading is above "none". Level 0 records that
+    the athlete cleared the symptom, so it retires the region instead of joining the list:
+    this is a current picture, not a history, and it agrees with the readiness, back and
+    deload rules, which already read the latest reading for a region. Severity labels are
+    the configured display bands over the same 0-3 scale, never a threshold.
     """
-    entries = [
-        row for row in queries.symptom_entries(conn)
-        if int(row.get("level") or 0) >= 1
-    ][-SYMPTOM_LIST_LIMIT:]
+    # symptom_entries returns ascending (logged_on, log_id), so the last row seen for a
+    # region is its latest reading; two readings on one day are decided by append order.
+    latest: dict[str, dict] = {}
+    for row in queries.symptom_entries(conn):
+        latest[str(row["region"])] = row
+    current = sorted(
+        (row for row in latest.values() if int(row.get("level") or 0) >= 1),
+        key=lambda row: (str(row["logged_on"]), int(row["log_id"])),
+        reverse=True,
+    )[:SYMPTOM_LIST_LIMIT]
     bands = {
         band.level: band.label
         for band in symptom_vocabulary.SymptomVocabulary.load().severity_bands
@@ -45,7 +53,7 @@ def _recent_symptoms(conn) -> list[dict]:
             "severity": bands.get(int(row["level"]), str(row["level"])),
             "timing": row["timing"],
         }
-        for row in reversed(entries)
+        for row in current
     ]
 
 

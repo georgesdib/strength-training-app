@@ -10,7 +10,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | route | purpose |
 |---|---|
 | `GET /api/overview` | dashboard data, including the read-only `programme_header` and `local_deloads` rows (`scope_source`, `attribution`, `attribution_notes`) |
-| `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`); `symptoms` lists the last 10 non-zero readings across every region, newest first, with region and severity labels (empty when none) |
+| `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`); `symptoms` lists one current reading per region — that region's latest reading when it is non-zero, newest first, at most 10, with region and severity labels; a later `none` reading retires the region (empty when no region is active) |
 | `GET /api/adherence/analytics?date=&weeks=&from=&to=&exercise_id=&session_type=&group_by=week\|month` | summed prescription-adherence totals, periods, exercise comparison and completed-workout drill-down; app-tracked completed workouts only |
 | `GET /api/outcomes?weeks=&date=` | read-only strength, volume grouped by the volume-ledger landmark key (with the exact-pattern breakdown), attendance, readiness, cardio, measurement and symptom summaries |
 | `GET /api/performance/e1rm?exercise_id=&from=&to=` | raw e1RM observations, rolling median, breaks and descriptive summary |
