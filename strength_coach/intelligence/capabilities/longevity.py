@@ -133,9 +133,18 @@ def longevity_assessment(
     conn: sqlite3.Connection, request: LongevityRequest, execution: ExecutionContext
 ) -> Envelope:
     day = request.as_of
-    headroom = (
-        volume_budget.headroom(conn, day.isoformat()) if request.include_patterns else None
-    )
+    headroom: dict[str, Any] | None = None
+    # A programme-side budget read must not take the cardio capability down. When the stored
+    # constraints veto every schedule family, volume_budget.headroom raises and the patterns
+    # block is unknown rather than empty. The web longevity block has always degraded this way
+    # (web/server.py, _longevity_block); the capability now matches it and names the gap in
+    # missing, so the abstention reaches the model instead of surfacing as an internal failure.
+    patterns_unavailable: str | None = None
+    if request.include_patterns:
+        try:
+            headroom = volume_budget.headroom(conn, day.isoformat())
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            patterns_unavailable = str(exc) or type(exc).__name__
     result = cardio_metrics.assessment(
         conn,
         as_of=day.isoformat(),
@@ -243,6 +252,8 @@ def longevity_assessment(
     missing = list(result["missing"])
     if vo2max.get("status") == "absent":
         missing.append("no VO2max measurement has been recorded")
+    if patterns_unavailable is not None:
+        missing.append(f"movement-pattern headroom is unavailable: {patterns_unavailable}")
 
     coverage: dict[str, int | float | str | None] = {
         "workouts": int((last_week or {}).get("workouts") or 0),
