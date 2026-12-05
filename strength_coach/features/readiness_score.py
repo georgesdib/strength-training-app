@@ -258,7 +258,12 @@ def require_ready(
 def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None, *,
             baseline_rows: Mapping[str, Mapping[str, Any]] | None = None,
             registry: readiness_registry.Registry | None = None,
-            definitions: dict[str, dict] | None = None) -> ReadinessAssessment:
+            definitions: dict[str, dict] | None = None,
+            day_rows: Mapping[str, Mapping[str, Any]] | None = None,
+            field_names: set[str] | None = None,
+            contexts: Mapping[str, Sequence[str]] | None = None,
+            overrides: Mapping[str, Mapping[str, Any]] | None = None,
+            ) -> ReadinessAssessment:
     """Score one day from the canonical readiness inputs.
 
     baseline_rows and registry are optional prefetches used by compute_series; when omitted the
@@ -269,10 +274,27 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         registry = readiness_registry.load(conn, on_date, definitions=definitions)
     if registry is None:
         raise RuntimeError("readiness registry is missing; run the migrations")
-    data = queries.readiness_day(conn, on_date)
-    context_flags = tuple(queries.readiness_context(conn, on_date))
+    if day_rows is None:
+        data = queries.readiness_day(conn, on_date)
+    else:
+        merged = day_rows.get(str(on_date))
+        names = field_names or set()
+        data = (
+            dict(merged)
+            if merged is not None and any(merged.get(field) is not None for field in names)
+            else None
+        )
+    context_flags = (
+        tuple(contexts.get(str(on_date), ()))
+        if contexts is not None
+        else tuple(queries.readiness_context(conn, on_date))
+    )
     components = _core_values(data, registry)
-    override = queries.readiness_override(conn, on_date)
+    override = (
+        dict(overrides[str(on_date)])
+        if overrides is not None and str(on_date) in overrides
+        else (None if overrides is not None else queries.readiness_override(conn, on_date))
+    )
     present = {c.field for c in components}
     # min_core_fields counts only the metrics the registry declares as counting core fields:
     # a metric with counts_as_core = false may still contribute to the score, but it cannot
@@ -356,12 +378,29 @@ def compute_series(
         return []
     config = config or readiness_config.ReadinessConfig.load()
     definitions = queries.metric_definitions(conn)
+    first, last = min(ordered), max(ordered)
+    field_names = queries.readiness_field_names(conn, last)
+    day_rows = queries.readiness_rows(conn, first, last)
+    contexts = queries.readiness_contexts(conn, first, last)
+    overrides = queries.readiness_overrides(conn, first, last)
+    registry_rows = queries.readiness_registry_rows(conn, last)
     registries: dict[str, readiness_registry.Registry] = {}
+    parsed_by_id: dict[int, readiness_registry.Registry] = {}
     max_baseline = 0
     for day in ordered:
-        registry = readiness_registry.load(conn, day, definitions=definitions)
-        if registry is None:
+        effective = next(
+            (row for row in reversed(registry_rows) if str(row["effective_from"]) <= day),
+            None,
+        )
+        if effective is None:
             raise RuntimeError("readiness registry is missing; run the migrations")
+        registry_id = int(effective["registry_id"])
+        registry = parsed_by_id.get(registry_id)
+        if registry is None:
+            registry = readiness_registry.load_row(
+                conn, effective, definitions=definitions
+            )
+            parsed_by_id[registry_id] = registry
         registries[day] = registry
         for metric in registry.device:
             if metric.enabled:
@@ -379,6 +418,10 @@ def compute_series(
             baseline_rows=baseline_rows,
             registry=registries[day],
             definitions=definitions,
+            day_rows=day_rows,
+            field_names=field_names,
+            contexts=contexts,
+            overrides=overrides,
         )
         for day in ordered
     ]

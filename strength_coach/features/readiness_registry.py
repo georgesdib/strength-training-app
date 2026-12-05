@@ -391,6 +391,17 @@ def load(conn, on_date: str, *, definitions: dict[str, dict] | None = None) -> R
     row = queries.readiness_registry_row(conn, on_date)
     if row is None:
         return None
+    return load_row(
+        conn,
+        row,
+        definitions=definitions,
+    )
+
+
+def load_row(
+    conn, row, *, definitions: dict[str, dict] | None = None
+) -> Registry:
+    """Parse one already-fetched registry row, reusing a metric_definition mapping."""
     registry = parse(
         row["payload_json"],
         definitions if definitions is not None else queries.metric_definitions(conn),

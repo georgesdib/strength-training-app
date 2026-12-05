@@ -925,6 +925,47 @@ def readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
     return _effective_readiness_rows(conn, str(start), str(end))
 
 
+def readiness_contexts(conn, start: str, end: str) -> dict[str, list[str]]:
+    """Current context flags per date in one read, latest occurrence first."""
+    rows = conn.execute(
+        "SELECT on_date, flag FROM readiness_context "
+        "WHERE on_date BETWEEN ? AND ? "
+        "ORDER BY on_date, created_at DESC, context_id DESC",
+        (str(start), str(end)),
+    ).fetchall()
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        day = str(row["on_date"])
+        flags = out.setdefault(day, [])
+        flag = str(row["flag"])
+        if flag not in flags:
+            flags.append(flag)
+    return out
+
+
+def readiness_overrides(conn, start: str, end: str) -> dict[str, dict]:
+    """The latest readiness override per date in one read."""
+    rows = conn.execute(
+        "SELECT * FROM readiness_override WHERE effective_on BETWEEN ? AND ? "
+        "ORDER BY effective_on, created_at DESC, rowid DESC",
+        (str(start), str(end)),
+    ).fetchall()
+    out: dict[str, dict] = {}
+    for row in rows:
+        out.setdefault(str(row["effective_on"]), dict(row))
+    return out
+
+
+def readiness_registry_rows(conn, before: str) -> list[dict]:
+    """Registry rows effective on or before a date, oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM readiness_registry WHERE effective_from <= ? "
+        "ORDER BY effective_from, registry_id",
+        (str(before),),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def readiness_dates(conn, start: str, end: str) -> list[str]:
     """Dates with at least one effective readiness value in the inclusive window."""
     rows = _effective_readiness_rows(conn, str(start), str(end))
