@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import statistics
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -125,7 +125,9 @@ _DEVICE_LABELS = {"hrv_ms": "HRV", "rhr_bpm": "RHR"}
 def _device_components(conn, data: Mapping[str, Any], on_date: str,
                        config: readiness_config.ReadinessConfig,
                        context_flags: tuple[str, ...],
-                       registry: readiness_registry.Registry):
+                       registry: readiness_registry.Registry,
+                       *,
+                       baseline_rows: Mapping[str, Mapping[str, Any]] | None = None):
     """Baseline-relative device components, with an explicit missing-baseline note."""
     if any(flag in config.device_suppression_flags for flag in context_flags):
         return [], ["HRV/RHR suppressed by readiness context flag"]
@@ -139,7 +141,17 @@ def _device_components(conn, data: Mapping[str, Any], on_date: str,
             value = float(data.get(field))
         except (TypeError, ValueError):
             continue
-        history = queries.readiness_history(conn, on_date, metric.baseline_days)
+        if baseline_rows is None:
+            history = queries.readiness_history(conn, on_date, metric.baseline_days)
+        else:
+            boundary = dt.date.fromisoformat(str(on_date))
+            start = (boundary - dt.timedelta(days=int(metric.baseline_days))).isoformat()
+            end = (boundary - dt.timedelta(days=1)).isoformat()
+            history = [
+                baseline_rows[day]
+                for day in sorted(baseline_rows)
+                if start <= day <= end
+            ]
         values = []
         for row in history:
             try:
@@ -243,9 +255,17 @@ def require_ready(
     return assessment
 
 
-def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None) -> ReadinessAssessment:
+def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None = None, *,
+            baseline_rows: Mapping[str, Mapping[str, Any]] | None = None,
+            registry: readiness_registry.Registry | None = None) -> ReadinessAssessment:
+    """Score one day from the canonical readiness inputs.
+
+    baseline_rows and registry are optional prefetches used by compute_series; when omitted the
+    function reads them itself, so every existing caller is unchanged.
+    """
     config = config or readiness_config.ReadinessConfig.load()
-    registry = readiness_registry.load(conn, on_date)
+    if registry is None:
+        registry = readiness_registry.load(conn, on_date)
     if registry is None:
         raise RuntimeError("readiness registry is missing; run the migrations")
     data = queries.readiness_day(conn, on_date)
@@ -288,7 +308,7 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         )
 
     device_components, device_notes = _device_components(
-        conn, data, on_date, config, context_flags, registry
+        conn, data, on_date, config, context_flags, registry, baseline_rows=baseline_rows
     )
     suppressed = any(flag in config.device_suppression_flags for flag in context_flags)
     components.extend(device_components)
@@ -317,6 +337,44 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         context_flags=context_flags,
         device_suppressed=suppressed,
     )
+
+
+def compute_series(
+    conn,
+    days: Sequence[str],
+    config: readiness_config.ReadinessConfig | None = None,
+) -> list[ReadinessAssessment]:
+    """Score several days with one merged baseline read.
+
+    The canonical merge is per-day independent, so slicing a wider prefetch yields exactly the
+    rows each day's baseline window needs; the result is bit-exact with calling compute per day.
+    The registry is loaded once per day but reused by that day's computation.
+    """
+    ordered = [str(day) for day in days]
+    if not ordered:
+        return []
+    config = config or readiness_config.ReadinessConfig.load()
+    registries: dict[str, readiness_registry.Registry] = {}
+    max_baseline = 0
+    for day in ordered:
+        registry = readiness_registry.load(conn, day)
+        if registry is None:
+            raise RuntimeError("readiness registry is missing; run the migrations")
+        registries[day] = registry
+        for metric in registry.device:
+            if metric.enabled:
+                max_baseline = max(max_baseline, int(metric.baseline_days or 0))
+    baseline_rows: Mapping[str, Mapping[str, Any]] = {}
+    if max_baseline:
+        start = (
+            dt.date.fromisoformat(min(ordered)) - dt.timedelta(days=max_baseline)
+        ).isoformat()
+        end = (dt.date.fromisoformat(max(ordered)) - dt.timedelta(days=1)).isoformat()
+        baseline_rows = queries.readiness_rows(conn, start, end)
+    return [
+        compute(conn, day, config, baseline_rows=baseline_rows, registry=registries[day])
+        for day in ordered
+    ]
 
 
 def _ceiling(status: str, weight: int) -> float:

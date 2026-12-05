@@ -446,3 +446,25 @@ def test_readiness_rir_bump_re_solves_the_load_at_the_bumped_rir():
     assert low.load_kg != loads.round_down(
         base.load_kg * low.load_factor, low.rounding_increment_kg,
     )
+
+
+def test_compute_series_is_bit_exact_with_per_day_compute():
+    """The batch prefetch must slice to exactly the rows each day would have read."""
+    base = dt.date.fromisoformat(TODAY) - dt.timedelta(days=40)
+    readiness_rows = []
+    for offset in range(41):
+        day = (base + dt.timedelta(days=offset)).isoformat()
+        readiness_rows.append({
+            "Date": day, "Sleep": str(3 + offset % 2), "Soreness": "2",
+            "Stress": "2", "HRV": str(55 + offset % 7), "RHR": str(50 + offset % 3),
+        })
+    days = [(base + dt.timedelta(days=offset)).isoformat() for offset in range(35, 41)]
+    with store_with(readiness_rows=readiness_rows) as store:
+        conn = store.connection
+        expected = [readiness_score.compute(conn, day).as_dict() for day in days]
+        actual = [item.as_dict() for item in readiness_score.compute_series(conn, days)]
+        assert actual == expected
+        assert readiness_score.compute_series(conn, []) == []
+        fields = {component.field for component in readiness_score.compute(conn, days[-1]).components}
+        assert {"hrv_ms", "rhr_bpm"} & fields
+

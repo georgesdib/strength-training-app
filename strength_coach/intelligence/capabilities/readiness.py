@@ -153,11 +153,11 @@ def readiness_history(
         selected = observed_days[-MAX_SCORE_DAYS:]
         truncated = len(observed_days) > MAX_SCORE_DAYS
         scores = []
-        for day in selected:
-            assessment = readiness_score.compute(conn, day)
+        assessments = readiness_score.compute_series(conn, selected)
+        for assessment in assessments:
             payload = assessment.as_dict()
             scores.append({
-                "date": day,
+                "date": assessment.on_date,
                 "score": payload.get("score"),
                 "status": payload.get("status"),
                 "basis": payload.get("basis"),

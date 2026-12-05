@@ -916,6 +916,15 @@ def readiness_history(conn, before: str, days: int = 28) -> list[dict]:
     return [rows[day] for day in sorted(rows)]
 
 
+def readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
+    """Effective merged readiness rows for an inclusive window.
+
+    A thin public wrapper over the canonical merge, used when a caller needs the whole row for
+    several dates and must not re-read the window once per date.
+    """
+    return _effective_readiness_rows(conn, str(start), str(end))
+
+
 def readiness_dates(conn, start: str, end: str) -> list[str]:
     """Dates with at least one effective readiness value in the inclusive window."""
     rows = _effective_readiness_rows(conn, str(start), str(end))
