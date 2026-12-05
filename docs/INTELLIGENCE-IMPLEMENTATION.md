@@ -1064,9 +1064,10 @@ capability and payload is answered rather than re-executed, and the menu is with
 replaces each capability's compacted block and asks again. This is structured JSON, not the
 tool-call protocol that stalled. A refused or failed request still answers from the dossier in the same turn; both
 calls are charged to `run.llm_tokens`; a 12-row session index supplies the ids a drill-down needs.
-Measured on the ODROID against the live database: an ordinary turn is one call, a drill-down two
-calls and 20 tokens with the fetched block present. The menu and index add ~2.7k characters to
-every turn.
+Measured on the ODROID against the live database: an ordinary turn is one call; a drill-down 2–3
+calls and 12–21k tokens with the fetched blocks present. A second fetch of the same capability with
+a different payload keeps both blocks and labels each with its request, because two readiness
+windows are a comparison, not a replacement. The menu and index add ~2.7k characters to every turn.
 
 **Live check (2026-12-05).** Run against `deepseek-chat`. With the fetch offered only in the user
 prompt, the model answered "the facts do not cover it" to **0 of 3** drill-down questions: the
