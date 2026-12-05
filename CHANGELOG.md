@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-05
+
+Version 2.1.0 aligns the portfolio, backend and iOS repositories on one release line: the same
+code is tagged `v2.1` in the portfolio and the client, and `v2.1.0` here to match
+`pyproject.toml`. The only schema change, migration 0090, is additive (one nullable column), and
+no existing field changes shape.
+
+Release-defining changes since 2.0.0:
+
+- **A no-session plan request keeps the reasons it failed.** The issued-plan row stores the
+  per-session reasons and recovery suggestions (`error_details_json`, migration 0090) and the
+  current-plan error object returns them for `no_session_available`; a client that predates the
+  fields still reads code and message.
+- **Progress reports the current symptom reading per region.** The dashboard lists each region's
+  latest reading and retires a region whose latest reading is "none", so clearing a symptom no
+  longer leaves a superseded severity on screen.
+- **The resolver reports non-injury omissions and can fall back to a lower-body session.** A build
+  that loses a support slot now says why and can still issue a session; injury-modified minimum
+  sessions and their no-session errors are reported rather than silently absent.
+- **Regional reactive deloads follow the athlete's attribution.** With `reactive.local.scope:
+  attributed` the deload narrows to the attributed lift and falls back to the region map
+  (`DEC-PROGRAMME-15`).
+- **Training intelligence goes deeper without new authority.** A chat turn can request one
+  capability, fetch the weekly review, chain a bounded second fetch, and every dossier block is
+  condensed to a prompt budget; model-computed numbers stay inside the labelled estimate block.
+
 ### Added
 
 - **Labelled model estimates on the web intelligence surfaces.** `POST /api/intelligence/narrate`
