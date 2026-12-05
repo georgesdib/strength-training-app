@@ -1633,8 +1633,9 @@ model.
 **INT-5 server narration delivered (2026-11-15):** intelligence narrate and the web Narrate view
 cover every registered capability, with a daily token budget, advisory number warnings, a
 ten-capability evaluation harness and MCP parity. Phase 1b retired the old LLM exercise chooser.
-Multi-tool orchestration is deferred by owner decision. Web access, web citations and RAG were
-withdrawn (INT-12, 2026-11-24) for both the web UI and iOS.
+Multi-tool orchestration was deferred at the time; INT-6b later delivered the bounded two-fetch
+chain and wider orchestration was retired on 2026-12-05 (see ROADMAP-RETIRED.md §4.34a). Web
+access, web citations and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS.
 
 **INT-5 first slice (2026-11-15):** a **Narrate** web view calls `POST /api/intelligence/narrate` for any registered capability; the CLI equivalent remains. The validated narrative, trace and no-model error are shared. Multi-tool orchestration, evaluation, budget, MCP parity and Phase 1b retirement remain; the server needs a model key.
 

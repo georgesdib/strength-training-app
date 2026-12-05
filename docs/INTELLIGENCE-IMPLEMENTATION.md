@@ -995,7 +995,8 @@ with a fake client; normal tests make no model call. MCP parity is covered by th
 cross-transport test comparing MCP structured content with the in-process envelope.
 
 **Scope.** Multi-tool orchestration was deferred to INT-6 and was later delivered as INT-6b (up to
-two fetches, structured JSON); INT-5 itself stays one capability per call. Web
+two fetches, structured JSON); INT-5 itself stays one capability per call. Wider orchestration was
+retired on 2026-12-05 at the owner's request. Web
 access and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS: there is no
 browsing, URL fetch, web tool or vector retrieval; the model sees structured capability facts only. The server also
 needs `config/llm.local.toml` with a provider key before `narrate` can call a model.
