@@ -49,7 +49,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 and on the iOS `development` branch, with only a client-side watchOS 27.3 uplift open; aggregate evidence producers deferred; T-3a closed 2026-11-29 as not needed; multi-tool orchestration deferred** | see §4.34a | §4.34a |
+| — | Training Intelligence remaining work | **INT-9 (Siri AI adoption) needs no backend change: implemented, device-accepted 2026-12-05 (including the client-side watchOS 27.3 uplift) and on the iOS `development` branch; aggregate evidence producers deferred; T-3a closed 2026-11-29 as not needed; multi-tool orchestration deferred** | see §4.34a | §4.34a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
 
@@ -219,13 +219,12 @@ The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 Delivered: INT-1 to INT-8, INT-10, INT-11 and INT-13; their implementation and operational
 record is in [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.34. INT-9 (Siri AI adoption) needed no backend
 change: its routes and contracts already existed, and the client work is implemented and
-device-accepted on 2026-12-05. The retired parts — the constrained
+device-accepted on 2026-12-05, including the client-side watchOS 27.3 uplift. The retired parts — the constrained
 proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) — are in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.24.
 
 Still open:
 
-- **INT-9's watchOS 27.3 target uplift** is client-side only and does not involve this repository.
 - **Aggregate evidence producers** for the aggregate capabilities remain deferred.
 - **Multi-tool orchestration** is deferred by owner decision.
 
