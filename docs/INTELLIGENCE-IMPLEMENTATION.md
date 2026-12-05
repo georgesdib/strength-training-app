@@ -1018,9 +1018,10 @@ a 2,400-character block: fact keys keep a declared priority, an oversized value 
 or entries (an unaffordable row is skipped, not fatal), and a `compacted` marker names what was cut.
 The envelopes, MCP, the iOS facade and the panels are untouched; only the prompt sees the
 projection. Measured on the ODROID against the live database: seven blocks and 15,448 characters,
-no truncation, 13 ms of projection time. The cost is depth — the weekly review keeps its activity
-block only, because one volume entry is larger than the remaining budget — and the selector in the
-phase plan is what would fetch the rest on demand.
+no truncation, 13 ms of projection time. The weekly review used to keep its activity block alone —
+a single ~1.5k volume entry could consume the whole budget and sat second in the priority list, so a
+2,400-character block kept less than a 2,000-character one. Volume is last now and the same budget
+keeps activity, adherence, sessions and readiness.
 
 **Narration (2026-12-05).** `narrate` uses the same projection at a 16,000-character budget —
 one capability is the whole subject, so it keeps far more than a dossier block. Before this,
@@ -1045,9 +1046,9 @@ the dossier it just produced.
 
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
-collapsed **Show raw data** disclosure at the end of each answer. A turn that fetched a capability
-records that call under `raw.fetch`, so the disclosure never shows one request beside a token count
-that covers two. It is session-only browser memory;
+collapsed **Show raw data** disclosure at the end of each answer. A turn that fetched records those
+calls as a list under `raw.fetch`, so the disclosure never shows one request beside a token count
+that covers several. It is session-only browser memory;
 the run trace still records only the model and token count, and the captured request body excludes
 headers, so no credential is exposed.
 
@@ -1058,9 +1059,10 @@ long thread, injection). No real model call in CI.
 **One fetch per turn (2026-12-05).** The answer call may return
 `{"fetch": {"capability": NAME, "payload": {...}}}` instead of an answer. The server validates it
 against a five-capability menu (`get_weekly_review`, `get_session_details`, `get_prescription`,
-`get_readiness_history`, `get_adherence_analysis`), executes at most one, replaces that
-capability's compacted block and asks again. This is structured JSON, not the tool-call protocol
-that stalled. A refused or failed request still answers from the dossier in the same turn; both
+`get_readiness_history`, `get_adherence_analysis`), executes up to **two** (a repeat of the same
+capability and payload is answered rather than re-executed, and the menu is withdrawn at the cap),
+replaces each capability's compacted block and asks again. This is structured JSON, not the
+tool-call protocol that stalled. A refused or failed request still answers from the dossier in the same turn; both
 calls are charged to `run.llm_tokens`; a 12-row session index supplies the ids a drill-down needs.
 Measured on the ODROID against the live database: an ordinary turn is one call, a drill-down two
 calls and 20 tokens with the fetched block present. The menu and index add ~2.7k characters to
@@ -1077,8 +1079,8 @@ so the prescription fetch reported seven items and none of them. The menu is wit
 is spent, an unspent request becomes a plain sentence, and a fetched block gets 8,000 characters at
 the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a fetched one.
 
-**Limitation.** There is no chaining beyond one fetch and no write, so an answer that would need
-two unprepared capabilities is still out of reach. The open follow-ups — menu widening from
+**Limitation.** There is no chaining beyond two fetches and no write, so an answer that would need
+three unprepared capabilities is still out of reach. The open follow-ups — menu widening from
 evidence, two cheap weekly-review query wins, the readiness per-day reads, and recording live
 provider experiments — are listed on INT-6b in the portfolio plan.
 
