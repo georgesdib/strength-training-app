@@ -1053,8 +1053,19 @@ headers, so no credential is exposed.
 `tests/test_intelligence_chat_eval.py` runs a four-case multi-turn matrix (one turn, multi-turn,
 long thread, injection). No real model call in CI.
 
-**Limitation.** Model-driven tool selection is **not implemented**. The provider stalled on tool
-calls, so the model receives the fixed dossier above; answers cannot query a capability outside it.
+**One fetch per turn (2026-12-05).** The answer call may return
+`{"fetch": {"capability": NAME, "payload": {...}}}` instead of an answer. The server validates it
+against a four-capability menu (`get_session_details`, `get_prescription`,
+`get_readiness_history`, `get_adherence_analysis`), executes at most one, replaces that
+capability's compacted block and asks again. This is structured JSON, not the tool-call protocol
+that stalled. A refused or failed request still answers from the dossier in the same turn; both
+calls are charged to `run.llm_tokens`; a 12-row session index supplies the ids a drill-down needs.
+Measured on the ODROID against the live database: an ordinary turn is one call, a drill-down two
+calls and 20 tokens with the fetched block present. The menu and index add ~2.7k characters to
+every turn.
+
+**Limitation.** There is no chaining beyond one fetch and no write, so an answer that would need
+two unprepared capabilities is still out of reach.
 
 **Closed/deferred.** Streaming is not planned; transcript policy is session-only. Chat tokens are
 persisted and count against the daily budget.
