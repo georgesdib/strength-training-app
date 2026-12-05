@@ -28,7 +28,7 @@ MEASURED: dict[str, tuple[int, str]] = {
     "get_programme_block_summary": (130, "fast"),
     "get_training_overview": (536, "slow"),
     "get_session_details": (5439, "very_slow"),
-    "get_weekly_review": (896, "slow"),
+    "get_weekly_review": (623, "slow"),
     "get_longevity_assessment": (382, "slow"),
 }
 

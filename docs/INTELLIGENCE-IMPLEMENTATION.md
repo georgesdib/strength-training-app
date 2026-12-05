@@ -1086,8 +1086,8 @@ the head of the facts. Cost: ~6.7k tokens for an ordinary turn, 12–14k for a f
 
 **Limitation.** There is no chaining beyond two fetches and no write, so an answer that would need
 three unprepared capabilities is still out of reach. The open follow-ups — menu widening from
-evidence, two cheap weekly-review query wins, and the readiness per-day reads — are listed on
-INT-6b in the portfolio plan.
+evidence and the readiness per-day reads — are listed on INT-6b in the portfolio plan. The two
+cheap weekly-review query wins were delivered 2026-12-05 (weekly review 1,023 → 541 ms direct).
 
 **Closed/deferred.** Streaming is not planned; transcript policy is session-only. Chat tokens are
 persisted and count against the daily budget.
