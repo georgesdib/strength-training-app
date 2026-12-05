@@ -1045,7 +1045,9 @@ the dossier it just produced.
 
 **Raw data.** Each answer also returns `raw`: the exact model request (model, messages,
 temperature, max tokens) and the provider response body as parsed. The Chat view puts it in a
-collapsed **Show raw data** disclosure at the end of each answer. It is session-only browser memory;
+collapsed **Show raw data** disclosure at the end of each answer. A turn that fetched a capability
+records that call under `raw.fetch`, so the disclosure never shows one request beside a token count
+that covers two. It is session-only browser memory;
 the run trace still records only the model and token count, and the captured request body excludes
 headers, so no credential is exposed.
 

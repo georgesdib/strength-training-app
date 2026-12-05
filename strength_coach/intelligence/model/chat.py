@@ -40,31 +40,6 @@ SYSTEM_PROMPT = (
     "estimates. Keep answer under 200 words. Suggestions are proposals and are never applied."
 )
 
-CAPABILITY_TOOL: dict[str, Any] = {
-    "type": "function",
-    "function": {
-        "name": "training_data",
-        "description": (
-            "Read one capability. name is one of: get_weekly_review, get_training_overview, "
-            "get_exercise_progression (exercise_id), get_readiness_history (from, to, fields), "
-            "get_session_details (workout_id or session_id), get_prescription (for_date or "
-            "prescription_id), get_programme_block_summary (as_of, block_weeks), "
-            "get_adherence_analysis (weeks or from/to), compare_training_periods, get_vbt_analysis, "
-            "get_longevity_assessment (as_of, include_time_in_zone, include_patterns) for aerobic "
-            "activity, VO2max and per-pattern volume headroom."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string"},
-                "payload": {"type": "object"},
-            },
-            "required": ["name", "payload"],
-        },
-    },
-}
-
-
 @dataclass
 class ChatResult:
     """Assistant reply and trace metadata for one intelligence chat request."""
@@ -291,8 +266,6 @@ def run_chat(
     service: IntelligenceService,
     client: ChatClient,
     messages: list[dict[str, Any]],
-    *,
-    max_rounds: int = 4,
 ) -> ChatResult:
     """Answer one conversational turn from a fresh read-only fact dossier.
 
@@ -332,15 +305,18 @@ def run_chat(
     )
     sessions = _session_index(service)
     prompt = _answer_prompt(history, blocks, sessions)
+    first_prompt = prompt
     response = client.complete(prompt, system=SYSTEM_PROMPT)
 
     # At most one fetch per turn: the model may ask for facts the dossier does not carry, and
     # Python validates and executes the request. A refused or failed fetch still gets an answer
     # from the dossier, so the extra round trip never costs the athlete the answer.
     spent_before_answer = 0
+    fetch_exchange = None
     fetch = _parse_fetch(response.text)
     if fetch is not None:
         spent_before_answer = response.tokens or 0
+        fetch_exchange = _exchange(client, response, first_prompt)
         name, payload = fetch
         result = service.execute(INTERNAL_PRINCIPAL, name, payload)
         if result.ok:
@@ -368,6 +344,7 @@ def run_chat(
         prompt,
         duration_numbers,
         prior_tokens=spent_before_answer,
+        fetch_exchange=fetch_exchange,
     )
 
 
@@ -430,6 +407,7 @@ def _result(
     prompt: str,
     extra_numbers: tuple[str, ...] = (),
     prior_tokens: int = 0,
+    fetch_exchange: dict[str, Any] | None = None,
 ) -> ChatResult:
     structured = _parse_answer(response.text)
     if structured is None:
@@ -442,31 +420,42 @@ def _result(
         model=response.model or client.model,
         facts=[envelope.as_dict() for envelope in envelopes],
     )
-    request_messages: list[dict[str, Any]] = []
-    if SYSTEM_PROMPT:
-        request_messages.append({"role": "system", "content": SYSTEM_PROMPT})
-    request_messages.append({"role": "user", "content": prompt})
-    raw_request = getattr(response, "request", None) or {
-        "model": getattr(client, "model", None),
-        "messages": request_messages,
+    exchange = _exchange(client, response, prompt)
+    raw: dict[str, Any] = {
+        "model": getattr(response, "model", getattr(client, "model", None)),
+        **exchange,
     }
-    raw_response = getattr(response, "response", None) or {
-        "choices": [{"message": {"content": response.text}}],
-        "usage": {"total_tokens": response.tokens},
-    }
+    if fetch_exchange is not None:
+        # The turn made two calls. The top-level request/response stay the answer call the view
+        # already shows; the fetch that preceded it is recorded beside them, so the disclosure
+        # does not present one request next to a token count covering two.
+        raw["fetch"] = fetch_exchange
     return ChatResult(
         answer,
         prior_tokens + (response.tokens or 0),
         tools,
         number_warnings(answer, envelopes, tuple(extra_numbers) + estimate_values(estimates)),
         suggestions,
-        {
-            "model": getattr(response, "model", getattr(client, "model", None)),
-            "request": raw_request,
-            "response": raw_response,
-        },
+        raw,
         estimates,
     )
+
+
+def _exchange(client: ChatClient, response: Any, prompt: str) -> dict[str, Any]:
+    """One model call as the raw disclosure shows it: request beside response."""
+    request_messages: list[dict[str, Any]] = []
+    if SYSTEM_PROMPT:
+        request_messages.append({"role": "system", "content": SYSTEM_PROMPT})
+    request_messages.append({"role": "user", "content": prompt})
+    return {
+        "request": getattr(response, "request", None)
+        or {"model": getattr(client, "model", None), "messages": request_messages},
+        "response": getattr(response, "response", None)
+        or {
+            "choices": [{"message": {"content": response.text}}],
+            "usage": {"total_tokens": response.tokens},
+        },
+    }
 
 
 def _json_object(text: str) -> dict[str, Any] | None:

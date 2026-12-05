@@ -67,6 +67,32 @@ def test_a_fetch_request_is_executed_and_then_answered():
         store.close()
 
 
+def test_the_raw_disclosure_records_the_fetch_call():
+    store = seed_store()
+    try:
+        client = _ScriptedClient(
+            _fetch("get_session_details", {"session_id": _session_id(store)}), _answer("Because.")
+        )
+        result = _turn(store, client)
+
+        assert set(result.raw) == {"model", "request", "response", "fetch"}
+        shown = result.raw["request"]["messages"][-1]["content"]
+        fetched = result.raw["fetch"]["request"]["messages"][-1]["content"]
+        assert shown != fetched
+        assert result.tokens == 20
+    finally:
+        store.close()
+
+
+def test_a_single_call_turn_has_no_fetch_entry():
+    store = seed_store()
+    try:
+        result = _turn(store, _ScriptedClient(_answer("Two sessions.")))
+        assert "fetch" not in result.raw
+    finally:
+        store.close()
+
+
 def test_a_capability_outside_the_menu_is_not_executed():
     store = seed_store()
     try:
