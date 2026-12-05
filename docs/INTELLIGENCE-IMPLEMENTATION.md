@@ -3,8 +3,9 @@
 **Status:** INT-1 foundation, INT-1b MCP transport, the audit remediation, INT-2 catalogue, INT-3
 weekly review (closed 2026-11-15), INT-4 native model surface, INT-5 server narration and INT-6
 server/web chat (closed 2026-11-15) are implemented. Read-only, provider-neutral, independently
-runnable. Aggregate evidence producers were implemented on 2026-12-05; INT-6 model tool calling
-and streaming are deferred by owner decision. INT-11 (local docs/code Explain) is implemented and
+runnable. Aggregate evidence producers and INT-6b (up to two on-demand fetches through structured
+JSON) were implemented on 2026-12-05; the model tool-call protocol is not used and streaming is
+closed by decision. INT-11 (local docs/code Explain) is implemented and
 closed with documented limitations; INT-12 (web search/RAG) was withdrawn on 2026-11-24. Programme-block archive
 context, missing outcome evidence for reactive trigger counts and iOS physical acceptance remain.
 **Scope owner:** the canonical plan is the portfolio
@@ -49,7 +50,7 @@ them: delivered work is marked delivered, and later phases are not advanced by t
 | Evidence producers for the aggregate capabilities | **implemented 2026-12-05** — every aggregate capability emits owner-sourced evidence items; `get_session_details` keeps the completed-workout report's evidence |
 | Native model surface (five capabilities, `Tool` adapters) | implemented — INT-4 |
 | Model providers and narration | implemented — INT-4 on-device and INT-5 server |
-| Server/web chat and dossier (INT-6) | implemented and closed 2026-11-15; tool calling and streaming deferred |
+| Server/web chat and dossier (INT-6) | implemented and closed 2026-11-15; INT-6b adds up to two fetches (2026-12-05); streaming closed |
 
 The plan's INT-1 originally bundled the MCP skeleton and two tools. The approved implementation
 prompt narrowed INT-1 to the foundation and deferred the transport, so that scope moved to
@@ -57,8 +58,8 @@ prompt narrowed INT-1 to the foundation and deferred the transport, so that scop
 remaining read-only catalogue and its two resources on 2026-11-14, and **INT-3** delivered the
 weekly review, its REST route and the iOS read surface on 2026-11-15. INT-4, INT-5 and INT-6 then
 delivered the native model surface, server narration and server/web chat. Everything marked above is
-implemented. The remaining deferred items are INT-6 model tool calling and streaming and multi-tool
-orchestration; neither is claimed here.
+implemented. INT-6b closes the multi-tool gap as far as it is planned: up to two on-demand fetches
+through structured JSON, never the tool-call protocol, and no chaining beyond two.
 
 ## 2. Package layout
 
@@ -992,7 +993,8 @@ strength_coach/intelligence/model/eval.py runs through the real capability layer
 with a fake client; normal tests make no model call. MCP parity is covered by the existing
 cross-transport test comparing MCP structured content with the in-process envelope.
 
-**Scope.** Multi-tool orchestration is deferred to INT-6; INT-5 stays one capability per call. Web
+**Scope.** Multi-tool orchestration was deferred to INT-6 and was later delivered as INT-6b (up to
+two fetches, structured JSON); INT-5 itself stays one capability per call. Web
 access and RAG were withdrawn (INT-12, 2026-11-24) for both the web UI and iOS: there is no
 browsing, URL fetch, web tool or vector retrieval; the model sees structured capability facts only. The server also
 needs `config/llm.local.toml` with a provider key before `narrate` can call a model.
@@ -1000,7 +1002,7 @@ needs `config/llm.local.toml` with a provider key before `narrate` can call a mo
 ## 30. INT-6 — server/web chat (closed 2026-11-15)
 
 **Delivered.** `POST /api/intelligence/chat` and a Programme Intelligence **Chat** view. The
-client sends up to 20 user/assistant turns; the server executes a fresh six-capability fact dossier
+client sends up to 20 user/assistant turns; the server executes a fresh seven-capability fact dossier
 (weekly review, overview, adherence, programme, prescription, readiness, plus the latest session
 duration) and asks the configured model for one answer. The answer carries advisory number warnings, the
 source capability names and tokens; the run trace records the input and token result without storing prose.
