@@ -122,49 +122,56 @@ def prompt_facts(envelope: Envelope, *, budget: int = PER_BLOCK_CHARS) -> dict[s
         if dropped or omitted:
             block["compacted"] = {
                 "dropped_keys": dropped,
-                "omitted_rows": omitted,
-                "note": "rows omitted to fit the prompt; the envelope keeps the full set",
+                "omitted": omitted,
+                "note": (
+                    "tail rows or entries omitted to fit the prompt; the envelope keeps the "
+                    "full set"
+                ),
             }
         return block
 
-    # Greedy in priority order, measuring the whole block each time: a list is shortened until
-    # it fits, and only a value that cannot fit at all is dropped. The final trim keeps the
-    # budget exact even after the marker is added, because the marker itself costs characters.
+    def _shrink(key: str) -> None:
+        """Shorten one value by its last row or entry, keeping the produced order."""
+        value = kept.get(key)
+        if isinstance(value, list) and value:
+            kept[key] = value[:-1]
+        elif isinstance(value, dict) and value:
+            kept[key] = dict(list(value.items())[:-1])
+        else:
+            return
+        omitted[key] = omitted.get(key, 0) + 1
+        if not kept[key]:
+            kept.pop(key, None)
+            omitted.pop(key, None)
+            if key not in dropped:
+                dropped.append(key)
+
+    # Greedy in priority order, measuring the whole block each time: a list or a mapping is
+    # shortened until it fits, and only a value that cannot fit at all is dropped. The final
+    # trim keeps the budget exact after the marker is added, because the marker costs
+    # characters of its own and grows as keys are cut.
     for key in ordered:
         kept[key] = facts[key]
         while _size(_block()) > budget:
-            current = kept[key]
-            if isinstance(current, list) and len(current) > 1:
-                kept[key] = current[:-1]
-                omitted[key] = omitted.get(key, 0) + 1
+            if key in kept and isinstance(kept[key], (list, dict)) and kept[key]:
+                _shrink(key)
                 continue
             kept.pop(key, None)
             omitted.pop(key, None)
-            dropped.append(key)
+            if key not in dropped:
+                dropped.append(key)
             break
 
     while _size(_block()) > budget:
-        array = next(
+        shrinkable = next(
             (
                 name
                 for name in reversed(ordered)
-                if name in kept and isinstance(kept[name], list) and kept[name]
+                if name in kept and isinstance(kept[name], (list, dict)) and kept[name]
             ),
             None,
         )
-        if array is not None:
-            kept[array] = kept[array][:-1]
-            omitted[array] = omitted.get(array, 0) + 1
-            if not kept[array]:
-                kept.pop(array, None)
-                omitted.pop(array, None)
-                dropped.append(array)
-            continue
-        # Adding a dropped key to the marker can push an otherwise-fitting block over the
-        # budget, so the lowest-priority remaining value goes too rather than the block spill.
-        last = next((name for name in reversed(ordered) if name in kept), None)
-        if last is None:
+        if shrinkable is None:
             break
-        kept.pop(last, None)
-        dropped.append(last)
+        _shrink(shrinkable)
     return _block()

@@ -42,7 +42,7 @@ def test_low_priority_keys_drop_before_headline_keys(monkeypatch):
     assert "adherence" in block["facts"]
     # The tail of the row-level array goes before any headline key does.
     assert len(block["facts"].get("workouts", [])) < 50
-    assert block["compacted"]["omitted_rows"]["workouts"] > 0
+    assert block["compacted"]["omitted"]["workouts"] > 0
     assert len(json.dumps(block, default=str)) <= PER_BLOCK_CHARS
 
 
@@ -53,8 +53,19 @@ def test_oversized_array_keeps_a_prefix_and_counts_the_rest(monkeypatch):
 
     kept = block["facts"]["score_series"]
     assert 0 < len(kept) < 100
-    assert block["compacted"]["omitted_rows"]["score_series"] == 100 - len(kept)
+    assert block["compacted"]["omitted"]["score_series"] == 100 - len(kept)
     assert kept[0] == rows[0]
+
+
+def test_a_mapping_loses_its_tail_rather_than_the_whole_key(monkeypatch):
+    items = {f"item{index}": {"pad": "x" * 200} for index in range(40)}
+
+    block = _project(monkeypatch, "get_prescription", {"prescription": {"date": "2026-12-05"}, "items": items})
+
+    kept = block["facts"]["items"]
+    assert 0 < len(kept) < 40
+    assert list(kept) == list(items)[: len(kept)]
+    assert block["compacted"]["omitted"]["items"] == 40 - len(kept)
 
 
 def test_unknown_capability_keeps_insertion_order(monkeypatch):
