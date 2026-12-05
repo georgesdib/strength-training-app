@@ -262,6 +262,8 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
 
 def _build_failure(exc: Exception) -> tuple[str, str]:
     """Map a build failure to an owner-safe code and message (no paths or tracebacks)."""
+    if isinstance(exc, schedule_mod.NoSessionAvailable):
+        return "no_session_available", str(exc)[:200]
     if isinstance(exc, SessionTargetRequired):
         return "max_session_minutes_required", str(exc)[:200]
     if isinstance(exc, PlanNotExecutable):

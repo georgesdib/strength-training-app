@@ -873,9 +873,15 @@ def _run_resolver_preview_job(job_id: str, db_path, body: dict) -> None:
             if job_id in _RESOLVER_PREVIEW_JOBS:
                 _RESOLVER_PREVIEW_JOBS[job_id].update(status="done", result=result)
     except Exception as exc:
+        extra = (
+            {"code": "no_session_available", "reasons": exc.reasons}
+            if isinstance(exc, schedule_mod.NoSessionAvailable) else {}
+        )
         with _RESOLVER_PREVIEW_JOBS_LOCK:
             if job_id in _RESOLVER_PREVIEW_JOBS:
-                _RESOLVER_PREVIEW_JOBS[job_id].update(status="error", error=str(exc))
+                _RESOLVER_PREVIEW_JOBS[job_id].update(
+                    status="error", error=str(exc), **extra
+                )
     finally:
         _CPU_JOB_SLOTS.release()
 
@@ -949,9 +955,15 @@ def _run_prescribe_job(job_id: str, db_path, body: dict) -> None:
             if job_id in _PRESCRIBE_JOBS:
                 _PRESCRIBE_JOBS[job_id].update(status="done", result=result)
     except Exception as exc:
+        extra = (
+            {"code": "no_session_available", "reasons": exc.reasons}
+            if isinstance(exc, schedule_mod.NoSessionAvailable) else {}
+        )
         with _PRESCRIBE_JOBS_LOCK:
             if job_id in _PRESCRIBE_JOBS:
-                _PRESCRIBE_JOBS[job_id].update(status="error", error=str(exc))
+                _PRESCRIBE_JOBS[job_id].update(
+                    status="error", error=str(exc), **extra
+                )
     finally:
         _CPU_JOB_SLOTS.release()
 
@@ -1038,6 +1050,20 @@ class Handler(BaseHTTPRequestHandler):
               headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, default=_json_default).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8", headers=headers)
+
+    def _no_session_available(self, exc: Exception) -> None:
+        """409 with the per-identity reasons and the explicit fallbacks the client can offer."""
+        reasons = dict(getattr(exc, "reasons", {}) or {})
+        self._json(409, {
+            "error": str(exc),
+            "code": "no_session_available",
+            "reasons": reasons,
+            "suggestions": [
+                "log a current symptom reading for the blocking region",
+                "request a minimum session with an explicit session type",
+                "train accessories only",
+            ],
+        })
 
     def _error(
         self, status: int, message: str, fields: dict[str, str] | None = None,
@@ -1352,6 +1378,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(exc.status, exc.message)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -1566,6 +1594,8 @@ class Handler(BaseHTTPRequestHandler):
             self._ios_workflow_error(exc)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -1928,6 +1958,7 @@ class Handler(BaseHTTPRequestHandler):
             raise FieldError(f"at most {self.IOS_ACTIVITY_MAX_SAMPLES} samples per request")
         created = existing = rejected = 0
         rejected_keys: list[str] = []
+        heart_rate_written = False
         for item in items:
             if not isinstance(item, dict):
                 raise FieldError("each sample must be an object")
@@ -1960,6 +1991,17 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             created += int(new)
             existing += int(not new)
+            if new and str(item.get("kind") or "") == "heart_rate":
+                heart_rate_written = True
+        if heart_rate_written:
+            # The classification cache is warmed here, in the write path, not on the next read:
+            # a summary must never need a write to answer (features.cardio_metrics.summary).
+            from strength_coach.features import cardio_metrics
+
+            cardio_metrics.ensure_classification(
+                conn,
+                max_hr=cardio_metrics.configured_max_hr(conn, on_date=datetime.date.today().isoformat()),
+            )
         payload = {
             "samples": len(items),
             "created": created,
@@ -4363,6 +4405,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(404, str(exc))
         except time_fit_mod.SessionTargetRequired as exc:
             self._error(400, str(exc), {"max_session_minutes": "required"})
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:
@@ -4669,6 +4713,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, str(exc), exc.fields)
         except time_fit_mod.SessionTargetRequired as exc:
             self._error(400, str(exc), {"max_session_minutes": "required"})
+        except schedule_mod.NoSessionAvailable as exc:
+            self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception:

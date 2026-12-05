@@ -703,13 +703,13 @@ def required_pattern_violations(
     return ("required patterns cannot be assigned to distinct slots",)
 
 
-def available_session_types(
+def session_availability(
     conn,
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
-) -> dict[str, bool]:
-    """Pool-aware availability for the four identities. Read-only.
+) -> dict[str, tuple[bool, str]]:
+    """Pool-aware availability and the first blocking reason, per identity. Read-only.
 
     A session is available only when every slot has an automatically eligible candidate and the
     required patterns can be assigned to distinct permitted slots. Suggestions, unrated
@@ -738,12 +738,12 @@ def available_session_types(
         for term in region.linked_exercises
     }
     dwell_counts = dwell_feature.counts(conn)
-    out: dict[str, bool] = {}
+    out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
         template = templates.SessionTemplate.load(session_type)
         main_slot = _main_slot(template, taxonomy)
         if main_slot is None:
-            out[session_type] = False
+            out[session_type] = (False, "no main slot is defined")
             continue
         pools = {
             slot.id: _candidate_ids(session_type, slot, policy, catalogue)
@@ -752,12 +752,27 @@ def available_session_types(
         all_candidates = sorted({item for ids in pools.values() for item in ids})
         report = constraints_mod.evaluate(conn, all_candidates, as_of=for_date)
         vetoed = {exercise_id for exercise_id, _reason in report.vetoes}
-        available, _reason, _auto = _structure_check(
+        available, reason, _auto = _structure_check(
             template, policy, main_slot, pools, vetoed, active_injury,
             suitability, dwell_counts, settings, taxonomy,
         )
-        out[session_type] = available
+        out[session_type] = (available, "" if available else (reason or "unavailable"))
     return out
+
+
+def available_session_types(
+    conn,
+    for_date: str,
+    *,
+    policy: resolver_policy.ResolverPolicy | None = None,
+) -> dict[str, bool]:
+    """Boolean view of session_availability for callers that need only the flag."""
+    return {
+        session_type: available
+        for session_type, (available, _reason) in session_availability(
+            conn, for_date, policy=policy
+        ).items()
+    }
 
 
 def _main_slot(

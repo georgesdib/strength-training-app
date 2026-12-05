@@ -432,11 +432,56 @@ def _build_resolved(
                     cause=exc,
                     details={"for_date": for_date, "session_type": session_type},
                 ) from exc
+            # An explicit minimum session may drop a slot the athlete can no longer do:
+            # an upper-body injury can leave the essential bench-support slot with no
+            # eligible candidate, which would otherwise make a lower-body session
+            # impossible. The main lift is never dropped, and this path only runs when the
+            # athlete asked for a minimum session, so it is never an automatic choice.
+            main_slot = all_pools.main_slot
+            main_id = main_slot.id if main_slot is not None else None
+            kept_slots = []
+            omitted_slot_objects = []
+            for slot in shape.template.slots:
+                if not (all_pools.pools.get(slot.id) or ()) and slot.id != main_id:
+                    omitted_slot_objects.append(slot)
+                    continue
+                kept_slots.append(slot)
+            if omitted_slot_objects:
+                omitted_slots = [
+                    {
+                        "slot": slot.id,
+                        "reason": "no eligible candidate under the current constraints",
+                    }
+                    for slot in omitted_slot_objects
+                ]
+                shape = replace(
+                    shape,
+                    template=replace(shape.template, slots=tuple(kept_slots)),
+                    note={
+                        **shape.note,
+                        "injury_modified": True,
+                        "omitted_slots": omitted_slots,
+                    },
+                )
+                # An empty pool has no candidate patterns; use the omitted slot's blueprint
+                # patterns so the required-pattern filter can drop them deliberately.
+                taxonomy = exercises.taxonomy().entities
+                patterns_view = {
+                    slot_id: dict(patterns)
+                    for slot_id, patterns in all_pools.candidate_patterns.items()
+                }
+                for slot in omitted_slot_objects:
+                    bucket = patterns_view.setdefault(slot.id, {})
+                    for exercise_id in slot.exercises:
+                        pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
+                        if pattern:
+                            bucket[exercise_id] = pattern
+            else:
+                patterns_view = all_pools.candidate_patterns
             retained_ids = {slot.id for slot in shape.template.slots}
             omitted_ids = {slot.id for slot in all_pools.template.slots} - retained_ids
             kept, dropped, retained_patterns, _omitted_patterns = _minimum_required_patterns(
-                required, session_type, retained_ids, omitted_ids,
-                all_pools.candidate_patterns,
+                required, session_type, retained_ids, omitted_ids, patterns_view,
             )
             required[session_type] = tuple(kept)
             shape.note["retained_patterns"] = sorted(retained_patterns)

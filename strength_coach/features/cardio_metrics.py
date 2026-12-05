@@ -15,7 +15,6 @@ recording mode rather than the data.
 from __future__ import annotations
 
 import datetime as dt
-import sqlite3
 import statistics
 import threading
 from collections import Counter, defaultdict
@@ -336,21 +335,19 @@ def activity_summary(
     anchor = _as_of_date(as_of)
     max_hr = configured_max_hr(conn, on_date=anchor.isoformat())
     hidden = hidden_workout_ids(conn)
-    try:
-        ensure_classification(conn, max_hr=max_hr)
+    # A read never writes the cache. A stale or absent cache is classified from source in memory
+    # instead: the summary serves read-only handles by policy, and a page load must not depend on
+    # a write. The cache is rebuilt by ingestion, where the corpus actually grows
+    # (WebApp._ios_healthkit_samples), so the common path still reads a warm cache.
+    if cache_is_stale(conn, max_hr=max_hr):
+        rows = [
+            row for row in classification_rows(conn, max_hr=max_hr)
+            if row["external_workout_id"] not in hidden
+        ]
+    else:
         rows = [
             dict(row)
             for row in conn.execute("SELECT * FROM cardio_classification")
-            if row["external_workout_id"] not in hidden
-        ]
-    except sqlite3.OperationalError as exc:
-        # Intelligence reads run on a read-only SQLite handle by policy. A stale or absent
-        # classification cache must not turn an otherwise read-only summary into a 500: classify
-        # from source in memory instead of writing the cache.
-        if "readonly" not in str(exc).lower():
-            raise
-        rows = [
-            row for row in classification_rows(conn, max_hr=max_hr)
             if row["external_workout_id"] not in hidden
         ]
 
