@@ -216,17 +216,19 @@ The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 
 ### 4.34a Training Intelligence — remaining work
 
-Delivered: INT-1 to INT-8, INT-10, INT-11 and INT-13; their implementation and operational
-record is in [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.34. INT-9 (Siri AI adoption) needed no backend
-change: its routes and contracts already existed, and the client work is implemented and
-device-accepted on 2026-12-05, including the client-side watchOS 27.3 uplift. The retired parts — the constrained
+Delivered: INT-1 to INT-8, INT-10, INT-11, INT-13 and INT-14; their implementation and
+operational record is in [`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.34. INT-6b (bounded two-fetch
+chat chaining) was delivered on 2026-12-05 and is recorded in the portfolio plan. INT-9 (Siri AI
+adoption) needed no backend change: its routes and contracts already existed, and the client work
+is implemented and device-accepted on 2026-12-05, including the client-side watchOS 27.3 uplift. The retired parts — the constrained
 proposer/write path (`DEC-LLM-09`), PCC (INT-4c) and web search/RAG (INT-12) — are in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) §4.24.
 
 Aggregate evidence producers were implemented on 2026-12-05: every aggregate capability now emits
 owner-sourced evidence items. Still open:
 
-- **Multi-tool orchestration** is deferred by owner decision.
+- **General multi-tool orchestration** remains deferred by owner decision; INT-6b delivered only
+  the bounded two-fetch chain.
 
 T-3a (the optional session-details latency follow-up) was closed on 2026-11-29 as not needed;
 `get_session_details` stays very_slow inside the accepted 7 s budget. See
