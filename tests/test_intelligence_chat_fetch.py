@@ -67,6 +67,22 @@ def test_a_fetch_request_is_executed_and_then_answered():
         store.close()
 
 
+def test_the_weekly_review_can_be_fetched_for_depth():
+    """The weekly block keeps its headline only; this is the path to its sections."""
+    store = seed_store()
+    try:
+        client = _ScriptedClient(_fetch("get_weekly_review", {}), _answer("Deep answer."))
+        result = _turn(store, client)
+
+        assert client.calls == 2
+        assert result.tools.count("get_weekly_review") == 1
+        assert result.answer == "Deep answer."
+        second = json.loads(client.prompts[1].split("FACTS:", 1)[1].strip())
+        assert [block["capability"] for block in second].count("get_weekly_review") == 1
+    finally:
+        store.close()
+
+
 def test_the_raw_disclosure_records_the_fetch_call():
     store = seed_store()
     try:
@@ -96,13 +112,12 @@ def test_a_single_call_turn_has_no_fetch_entry():
 def test_a_capability_outside_the_menu_is_not_executed():
     store = seed_store()
     try:
-        client = _ScriptedClient(_fetch("get_weekly_review", {}))
+        client = _ScriptedClient(_fetch("get_vbt_analysis", {}))
         result = _turn(store, client)
 
-        # Refused as a request, so it is just prose and the turn stays single-call. The name still
-        # appears once because the dossier already carries that capability.
+        # Refused as a request, so it is just prose and the turn stays single-call.
         assert client.calls == 1
-        assert result.tools.count("get_weekly_review") == 1
+        assert "get_vbt_analysis" not in result.tools
     finally:
         store.close()
 

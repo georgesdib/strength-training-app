@@ -1057,7 +1057,7 @@ long thread, injection). No real model call in CI.
 
 **One fetch per turn (2026-12-05).** The answer call may return
 `{"fetch": {"capability": NAME, "payload": {...}}}` instead of an answer. The server validates it
-against a four-capability menu (`get_session_details`, `get_prescription`,
+against a five-capability menu (`get_weekly_review`, `get_session_details`, `get_prescription`,
 `get_readiness_history`, `get_adherence_analysis`), executes at most one, replaces that
 capability's compacted block and asks again. This is structured JSON, not the tool-call protocol
 that stalled. A refused or failed request still answers from the dossier in the same turn; both

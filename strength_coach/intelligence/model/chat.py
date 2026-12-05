@@ -108,6 +108,11 @@ def _dossier_key(service: IntelligenceService, today: dt.date) -> tuple[Any, ...
 #: already in the dossier are absent on purpose — refetching them would duplicate facts and cost.
 #: An empty mapping is the kill switch: the prompt stops offering fetches and the turn is single-call.
 FETCH_CAPABILITIES: dict[str, str] = {
+    "get_weekly_review": (
+        "the full weekly review sections — activity, adherence, sessions, volume, readiness, "
+        "progression, programme — for one Monday-Sunday week; payload may set week_end "
+        "(YYYY-MM-DD, defaults to the current week)"
+    ),
     "get_session_details": (
         "one session's sets, loads, RPE and notes; payload needs workout_id or session_id "
         "taken from RECENT SESSIONS"
