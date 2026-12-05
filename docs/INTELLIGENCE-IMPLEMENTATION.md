@@ -1255,10 +1255,11 @@ resolves and the read-only catalogue still leaves the database untouched; the we
 fixture records the new section evidence ids and the weekly evidence value strips generated
 session identifiers so the id stays stable.
 
-**Latency.** On the synthetic test fixture the overview measures p50 14.1 ms / p95 17.7 ms
-(20 runs, macOS arm64, in-process). That fixture is far smaller than production; the deployment
-host measurement is still outstanding and should be taken before relying on the evidence cost in
-the T-1 budget.
+**Latency.** Deployment-host measurement (2026-12-05, production database, in-process, 12 runs):
+overview p50 516 / p95 528 ms, weekly 987 / 1,023 ms, readiness 284 / 288 ms after the baseline
+batching, and every other aggregate at or below 164 ms. Capability time is within a few
+milliseconds of the owning service's time, so the added evidence construction is not measurable
+in the T-1 budget.
 
 ## Related
 
