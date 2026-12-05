@@ -359,7 +359,6 @@ def run_chat(
     # each request. Two fetches is the bound: a chain longer than that costs another full prompt
     # (~6.7k tokens) per step and has not been needed. A refused, failed or repeated request still
     # gets an answer from the facts at hand, so the round trips never cost the athlete the answer.
-    prefetched = {block.get("capability") for block in blocks}
     spent_before_answer = 0
     fetch_exchanges: list[dict[str, Any]] = []
     requested: set[tuple[str, str]] = set()
