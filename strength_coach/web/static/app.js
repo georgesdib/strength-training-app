@@ -953,7 +953,6 @@ async function loadProspective(weeks, day) {
 const HEALTH_CAPABILITIES = new Set([
   "get_weekly_review",
   "get_longevity_assessment",
-  "get_readiness_history",
 ]);
 let narrateModelPromise = null;
 
@@ -4641,11 +4640,6 @@ const NARRATE_GUIDE = {
     text: "Explain one exercise's e1RM progression, its confidence interval and whether the trend is comparable.",
     usage: "Required: exercise_id. Payload: {\"exercise_id\":\"trap_bar_deadlift\",\"window_days\":84}.",
     example: { exercise_id: "trap_bar_deadlift" },
-  },
-  get_readiness_history: {
-    text: "Explain the readiness score and coverage over a date range. Raw health fields are optional and bounded by the capability.",
-    usage: "Required: from and to. Payload: {\"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\",\"fields\":[\"score\"]}.",
-    example: { from: "2026-11-01", to: "2026-11-15", fields: ["score"] },
   },
   get_prescription: {
     text: "Explain the persisted training prescription for a date, or the current prescription, including items and provenance.",

@@ -71,6 +71,17 @@ Install `config/intelligence.v1.yaml` as `/etc/strength-coach/intelligence.v1.ya
 
 Do not put tokens in this file.
 
+### Upgrading an existing deployment
+
+The services read the file named by `STRENGTH_INTELLIGENCE_CONFIG` — with
+`deploy/install-intelligence-mcp.sh` that defaults to
+`~/.config/strength-coach/intelligence.v1.yaml` — **not** the repository's
+`config/intelligence.v1.yaml`. A schema change in a release therefore does not reach that copy on
+its own. After an upgrade, reconcile it with the shipped file and re-apply the local settings
+(`enabled`, bind host, allowlist). The installer now loads the file through the current code and
+refuses to install while a retired or unknown key remains, so run it (or the same `load_config`
+check) after any configuration-key change.
+
 ## 5. Token provisioning
 
 Run as the service user's administrator from the repository environment, writing the token file

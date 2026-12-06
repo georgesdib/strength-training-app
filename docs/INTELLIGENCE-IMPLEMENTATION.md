@@ -770,7 +770,6 @@ asserts the session count is unchanged after a call.
 | `get_session_details` | sets, adherence, VBT, effort, quality flags | notes, form ratings, symptoms |
 | `get_session_review_facts` | sets, adherence, VBT, effort, notes, form ratings, session-day symptoms | nothing (health-class; only the web review consent surface, never MCP) |
 | `get_exercise_progression` | e1RM observations and summary | — (training only) |
-| `get_readiness_history` | readiness *score* series and coverage | raw readiness fields over MCP |
 | `get_adherence_analysis` | aggregated set completion | free text |
 | `get_prescription` | persisted plan, modifiers, rule refs | — (training only) |
 | `get_vbt_analysis` | cohort and drift aggregates | per-rep raw data outside the summary |
@@ -778,10 +777,11 @@ asserts the session count is unchanged after a call.
 | `compare_training_periods` | two owner-produced sides and their delta | — (training only) |
 | `get_weekly_review` | sections, readiness coverage and direction | readiness values, notes, symptoms |
 
-The raw-readiness restriction is enforced in the MCP tool handler before the capability runs; the
-config switch `allow_sensitive_readiness` (default false) is the only escape hatch, for a trusted
-host. Local CLIs and the web UI keep the full field set. ADR-INT-012 proposes per-token scopes as
-the cleaner long-term model.
+**Readiness is no longer exposed to intelligence (2026-12-06).** The `get_readiness_history`
+capability, its MCP tool and its web capability picker entry were retired with the readiness
+surface, and the `allow_sensitive_readiness` switch was deleted from the schema — there is no
+raw-readiness escape hatch left to configure. ADR-INT-012 proposes per-token scopes as the cleaner
+long-term model for whatever sensitive data remains.
 
 **Partial weeks.** The weekly review reports `coverage.week_complete` / `week_partial`; a week
 containing today is partial and adds a `missing` note saying the sections cover completed work so
@@ -1056,8 +1056,8 @@ long thread, injection). No real model call in CI.
 
 **One fetch per turn (2026-12-05).** The answer call may return
 `{"fetch": {"capability": NAME, "payload": {...}}}` instead of an answer. The server validates it
-against a five-capability menu (`get_weekly_review`, `get_session_details`, `get_prescription`,
-`get_readiness_history`, `get_adherence_analysis`), executes up to **two** (a repeat of the same
+against a four-capability menu (`get_weekly_review`, `get_session_details`, `get_prescription`,
+`get_adherence_analysis`), executes up to **two** (a repeat of the same
 capability and payload is answered rather than re-executed, and the menu is withdrawn at the cap),
 replaces each capability's compacted block and asks again. This is structured JSON, not the
 tool-call protocol that stalled. A refused or failed request still answers from the dossier in the same turn; both
