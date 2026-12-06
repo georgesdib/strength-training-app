@@ -87,7 +87,6 @@ def test_dwell_prefers_a_dwell_labelled_setting(entries):
         ("where do I edit a past session?", {"history"}),
         ("where do I configure relative strength ratios?", {"performance"}),
         ("where do I rate resolver suggestions?", {"settings-resolver"}),
-        ("where do I change the readiness baseline?", {"readiness"}),
         ("where do I import a CSV?", {"import", "workout"}),
         ("where do I log a symptom before training?", {"state-symptoms"}),
         ("where do I see the resolver generation preview?", {"settings-resolver"}),
@@ -243,7 +242,7 @@ def test_settings_is_split_into_wired_subsections():
     assert views == [
         "settings", "settings-ios", "settings-training",
         "settings-resolver", "settings-reports", "settings-profile",
-        "readiness", "settings-panels",
+        "settings-panels",
     ]
     for view in views:
         assert f'<section id="view-{view}"' in text, view

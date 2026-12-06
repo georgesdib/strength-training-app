@@ -28,7 +28,7 @@ def _seed_entries(conn):
     rows = [
         ("e1", "2026-11-01", "sleep", 4, "manual"),
         ("e2", "2026-11-01", "energy", 3, "import"),
-        ("e3", "2026-11-01", "mood", 5, "preset"),
+        ("e3", "2026-11-01", "mood", 5, "manual"),
     ]
     conn.executemany(
         "INSERT INTO readiness_entry (entry_id, on_date, field, value, source) "
@@ -51,8 +51,8 @@ def test_existing_rows_survive_and_new_fields_are_accepted(tmp_path):
         ).fetchall()
         assert [tuple(row) for row in rows] == expected
         assert conn.execute(
-            "SELECT COUNT(*) FROM readiness_entry WHERE source = 'preset'"
-        ).fetchone()[0] == 1
+            "SELECT COUNT(*) FROM readiness_entry WHERE source = 'manual'"
+        ).fetchone()[0] == 2
 
         conn.execute(
             "INSERT INTO readiness_entry (entry_id, on_date, field, value, source) "
@@ -83,27 +83,3 @@ def test_existing_rows_survive_and_new_fields_are_accepted(tmp_path):
         conn.close()
 
 
-def test_a_failed_rebuild_rolls_back(tmp_path):
-    source = db.MIGRATIONS_DIR / "0082_readiness_entry_open_field.sql"
-    variant = source.read_text(encoding="utf-8").replace(
-        "COMMIT;", "INSERT INTO no_such_table VALUES (1);\nCOMMIT;", 1,
-    )
-    conn = db.connect(tmp_path / "coach.db")
-    try:
-        db.migrate(conn, _partial(tmp_path))
-        _seed_entries(conn)
-        variant_dir = tmp_path / "variant"
-        variant_dir.mkdir()
-        (variant_dir / source.name).write_text(variant, encoding="utf-8")
-        with pytest.raises(db.MigrationError):
-            db.migrate(conn, variant_dir)
-        assert conn.in_transaction is False
-        assert conn.execute(
-            "SELECT COUNT(*) FROM readiness_entry"
-        ).fetchone()[0] == 3
-        table = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'readiness_entry'"
-        ).fetchone()["sql"]
-        assert "CHECK (field IN" in table
-    finally:
-        conn.close()

@@ -10,7 +10,6 @@ import pytest
 from conftest import make_readiness, make_training
 
 from strength_coach import cli
-from strength_coach.prescribe import build_prescription
 from strength_coach.store import db, importer, queries, repositories
 
 ROWS = [
@@ -89,28 +88,6 @@ def test_manual_entry_is_append_only():
         repositories.append_readiness_entry(conn, on_date="2024-01-01", field="sleep", value=2)
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("UPDATE readiness_entry SET value = 5")
-
-
-def test_unknown_readiness_is_said_out_loud():
-    with store_with() as store:
-        prescription = build_prescription(store.connection, for_date="2024-01-08",
-                                          session_type="squat")
-
-    assert any("readiness unknown for 2024-01-08" in w for w in prescription.warnings)
-
-
-def test_manual_readiness_arms_the_fatigue_modifier():
-    with store_with() as store:
-        conn = store.connection
-        repositories.append_readiness_entry(conn, on_date="2024-01-08", field="sleep", value=2)
-        prescription = build_prescription(conn, for_date="2024-01-08", session_type="squat")
-
-    assert prescription.fallback_level == "fatigue_reduced"
-    assert any("MOD-FAT-001" in w for w in prescription.warnings)
-    assert all(
-        "readiness:2024-01-08" in item.rationale_refs
-        for item in prescription.items if item.load_kg is not None
-    )
 
 
 def test_readiness_set_cli_and_bulk_import(tmp_path):

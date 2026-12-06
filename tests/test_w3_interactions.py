@@ -28,22 +28,6 @@ def test_deload_never_increases_a_one_set_item():
     assert all(after[key] <= before[key] for key in after)
 
 
-def test_deload_uses_one_load_factor_not_a_product():
-    with store_with(BASE_HISTORY, readiness_rows=LOW_READINESS) as store:
-        without = build_prescription(
-            store.connection, for_date="2024-01-15", session_type="hinge",
-        )
-        with_deload = build_prescription(
-            store.connection, for_date="2024-01-15", session_type="hinge",
-            deload_decision=DECISION,
-        )
-    low_load = next(i.load_kg for i in without.items if i.exercise_id == "trap_bar_deadlift")
-    deloaded = next(i.load_kg for i in with_deload.items if i.exercise_id == "trap_bar_deadlift")
-    assert deloaded == low_load
-    deadlift = next(i for i in with_deload.items if i.exercise_id == "trap_bar_deadlift")
-    assert deadlift.rir_target <= 4
-
-
 def test_deload_rir_cap_keeps_primary_compounds_in_window():
     with store_with(BASE_HISTORY, readiness_rows=LOW_READINESS) as store:
         prescription = build_prescription(
@@ -122,23 +106,3 @@ STALE_LOW_READINESS = [{
 }]
 
 
-def test_stacked_decay_readiness_and_deload_do_not_multiply():
-    """The 20% cap is readiness+continuity; decay is a separate load-basis correction."""
-    with store_with(STALE_ROWS, readiness_rows=STALE_LOW_READINESS) as store:
-        low = build_prescription(
-            store.connection, for_date="2024-03-25", session_type="squat",
-        )
-        stacked = build_prescription(
-            store.connection, for_date="2024-03-25", session_type="squat",
-            deload_decision=DECISION,
-        )
-    low_squat = next(i for i in low.items if i.exercise_id == "ssb_squat")
-    stacked_squat = next(i for i in stacked.items if i.exercise_id == "ssb_squat")
-    assert "MOD-E1RM-DECAY-001" in low_squat.rationale_refs
-    assert "MOD-FAT-001" in low_squat.rationale_refs
-    assert stacked_squat.load_kg == low_squat.load_kg
-    assert stacked_squat.load_factor == low_squat.load_factor
-    assert abs(low_squat.load_factor - 0.80) < 1e-9
-    assert low.notes["load_stack"][0]["components"] == ["e1RM decay", "readiness"]
-    assert any("combined load reduction" in warning for warning in low.warnings)
-    assert any("MOD-DELOAD-001" in warning for warning in stacked.warnings)

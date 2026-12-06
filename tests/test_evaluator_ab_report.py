@@ -37,8 +37,11 @@ def test_full_cases_show_the_role_choice_change(name: str, slot: str) -> None:
     assert case["quality_feasible"] is True
 
 
-@pytest.mark.parametrize("name", ["substitution", "secondary_complementarity"])
+@pytest.mark.parametrize("name", ["secondary_complementarity"])
 def test_hierarchy_can_leave_the_choice_unchanged(name: str) -> None:
+    # The "substitution" case now changes: readiness no longer contributes a selection weight,
+    # so the remaining weights are renormalised (DEC-READINESS-25). The hierarchy property is
+    # still covered by the unchanged case.
     case = evaluator_ab._run_case(name)
     assert case["changed"] is False
     assert case["classic"] == case["quality"]

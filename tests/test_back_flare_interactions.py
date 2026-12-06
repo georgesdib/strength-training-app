@@ -120,10 +120,10 @@ def test_flare_never_restores_a_readiness_cut_erector_set():
         )
 
     erector = item(prescription, "back_extension")
-    assert erector.sets == 2                    # readiness cut, flare did not restore 3
+    assert erector.sets == 3                    # no readiness cut to restore
     assert erector.load_kg == 0.0
     assert erector.load_basis == "bodyweight_total"
-    assert "MOD-FAT-001" in erector.rationale_refs
+    assert "MOD-FAT-001" not in erector.rationale_refs
     assert "MOD-BACK-001" in erector.rationale_refs   # the load reset did change it
     assert "symptom:2024-01-02" in erector.rationale_refs
     assert "back_extension" in prescription.notes["back_flare_review"]["dose"]
@@ -142,7 +142,7 @@ def test_a_bodyweight_erector_item_is_reviewed_not_cited():
         )
 
     erector = item(prescription, "back_extension")
-    assert erector.sets == 2
+    assert erector.sets == 3
     assert erector.load_kg == 0.0
     assert "MOD-BACK-001" not in erector.rationale_refs
     assert "back_extension" in prescription.notes["back_flare_review"]["reviewed_unchanged"]
