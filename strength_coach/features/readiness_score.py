@@ -54,8 +54,6 @@ class ReadinessAssessment:
     components: tuple[Component, ...]
     basis: str
     override: Mapping[str, dict] | None
-    context_flags: tuple[str, ...] = ()
-    device_suppressed: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -68,8 +66,6 @@ class ReadinessAssessment:
                  "weight": c.weight}
                 for c in self.components
             ],
-            "context_flags": list(self.context_flags),
-            "device_suppressed": self.device_suppressed,
         }
 
 
@@ -124,13 +120,10 @@ _DEVICE_LABELS = {"hrv_ms": "HRV", "rhr_bpm": "RHR"}
 
 def _device_components(conn, data: Mapping[str, Any], on_date: str,
                        config: readiness_config.ReadinessConfig,
-                       context_flags: tuple[str, ...],
                        registry: readiness_registry.Registry,
                        *,
                        baseline_rows: Mapping[str, Mapping[str, Any]] | None = None):
     """Baseline-relative device components, with an explicit missing-baseline note."""
-    if any(flag in config.device_suppression_flags for flag in context_flags):
-        return [], ["HRV/RHR suppressed by readiness context flag"]
     components: list[Component] = []
     notes: list[str] = []
     for metric in registry.device:
@@ -261,7 +254,6 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
             definitions: dict[str, dict] | None = None,
             day_rows: Mapping[str, Mapping[str, Any]] | None = None,
             field_names: set[str] | None = None,
-            contexts: Mapping[str, Sequence[str]] | None = None,
             overrides: Mapping[str, Mapping[str, Any]] | None = None,
             ) -> ReadinessAssessment:
     """Score one day from the canonical readiness inputs.
@@ -284,11 +276,6 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
             if merged is not None and any(merged.get(field) is not None for field in names)
             else None
         )
-    context_flags = (
-        tuple(contexts.get(str(on_date), ()))
-        if contexts is not None
-        else tuple(queries.readiness_context(conn, on_date))
-    )
     components = _core_values(data, registry)
     override = (
         dict(overrides[str(on_date)])
@@ -312,7 +299,7 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
     if data is None:
         return ReadinessAssessment(
             on_date, "unknown", None, (), _partial_basis("no readiness entry", override),
-            override, context_flags=context_flags,
+            override,
         )
     required = list(registry.require_any_of)
     required_text = (
@@ -327,13 +314,12 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
                 f"and {required_text}",
                 override,
             ),
-            override, context_flags=context_flags,
+            override,
         )
 
     device_components, device_notes = _device_components(
-        conn, data, on_date, config, context_flags, registry, baseline_rows=baseline_rows
+        conn, data, on_date, config, registry, baseline_rows=baseline_rows
     )
-    suppressed = any(flag in config.device_suppression_flags for flag in context_flags)
     components.extend(device_components)
     wearable = _wearable(data, registry.wearable_weight)
     if wearable is not None:
@@ -357,8 +343,6 @@ def compute(conn, on_date: str, config: readiness_config.ReadinessConfig | None 
         components=tuple(components),
         basis=_basis(components, device_notes, registry),
         override=override,
-        context_flags=context_flags,
-        device_suppressed=suppressed,
     )
 
 
@@ -381,7 +365,6 @@ def compute_series(
     first, last = min(ordered), max(ordered)
     field_names = queries.readiness_field_names(conn, last)
     day_rows = queries.readiness_rows(conn, first, last)
-    contexts = queries.readiness_contexts(conn, first, last)
     overrides = queries.readiness_overrides(conn, first, last)
     registry_rows = queries.readiness_registry_rows(conn, last)
     registries: dict[str, readiness_registry.Registry] = {}
@@ -420,7 +403,6 @@ def compute_series(
             definitions=definitions,
             day_rows=day_rows,
             field_names=field_names,
-            contexts=contexts,
             overrides=overrides,
         )
         for day in ordered

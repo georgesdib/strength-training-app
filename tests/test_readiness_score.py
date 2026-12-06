@@ -508,7 +508,6 @@ def test_compute_series_reads_each_daily_input_once():
             store.connection.set_trace_callback(None)
     # One merged read for the days and one for the baseline window, never one per day.
     assert sum("FROM readiness_day" in statement for statement in seen) == 2
-    assert sum("FROM readiness_context" in statement for statement in seen) == 1
     assert sum("FROM readiness_override" in statement for statement in seen) == 1
     assert sum("FROM readiness_registry" in statement for statement in seen) <= 2
 

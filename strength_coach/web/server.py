@@ -11,6 +11,7 @@ Design constraints, deliberately:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 import hashlib
 import json
@@ -92,6 +93,7 @@ from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import fatigue_fitness as fatigue_fitness_feature
 from strength_coach.features import form_assessment as form_assessment_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
+from strength_coach.features import illness as illness_feature
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import monitoring_analysis as monitoring_analysis_feature
 from strength_coach.features import nudges as nudges_feature
@@ -245,14 +247,6 @@ def _write_template(text: str) -> None:
     path = paths.session_types_yaml()
     if path.exists():
         _backup_template(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def _write_readiness_presets(text: str) -> None:
-    """Atomically replace the preset YAML after the caller has validated it."""
-    path = paths.config_dir("readiness-presets.v1.yaml")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
@@ -1519,6 +1513,10 @@ class Handler(BaseHTTPRequestHandler):
                         conn, device, path, body, config, self._ios_prescription,
                         status=202,
                     )
+                elif path == "/api/ios/v1/illness":
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(conn, device, path, body, config, self._ios_illness)
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
@@ -2554,12 +2552,28 @@ class Handler(BaseHTTPRequestHandler):
             LOGGER.exception("unhandled iOS DELETE %s", path)
             self._error(500, "internal server error")
 
+    def _ios_illness(self, conn, device: dict, body: dict) -> dict:
+        """Start or end an illness episode; the state is a server decision, not a client one."""
+        self._ios_closed_fields(body, {"date", "action", "note"})
+        day = str(body.get("date") or datetime.date.today().isoformat())
+        action = str(body.get("action") or "")
+        if action == "start":
+            illness_feature.start(conn, day, note=body.get("note") or None)
+        elif action == "end":
+            illness_feature.end(conn, day, note=body.get("note") or None)
+        else:
+            raise ios_workflow.IOSWorkflowError(
+                400, "validation_failed", "action must be start or end",
+                fields={"action": "must be start or end"},
+            )
+        return {"illness": illness_feature.state(conn, day)}
+
     def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
         config = self._ios_require_mutations()
         self._ios_closed_fields(
             body, {
                 "readiness_ack", "confirmations", "scheduled_deload_decision",
-                "settings",
+                "settings", "illness_recovery", "illness_ack",
             }
         )
         settings = self._ios_request_settings(body)
@@ -2617,6 +2631,26 @@ class Handler(BaseHTTPRequestHandler):
                     "can_acknowledge": True,
                 },
             ) from exc
+
+        illness_state = illness_feature.state(conn, today)
+        recovery = body.get("illness_recovery", False)
+        illness_ack = body.get("illness_ack", False)
+        for key, value in (("illness_recovery", recovery), ("illness_ack", illness_ack)):
+            if not isinstance(value, bool):
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", f"{key} must be true or false",
+                    fields={key: "must be true or false"},
+                )
+        if illness_state["active"] and not (recovery or illness_ack):
+            raise ios_workflow.IOSWorkflowError(
+                409, "illness_decision_required",
+                "an illness episode is active; choose a recovery session or confirm training",
+                details={
+                    "illness": illness_state,
+                    "can_recover": True,
+                    "can_train": True,
+                },
+            )
 
         decision_request = body.get("scheduled_deload_decision")
         if decision_request is not None:
@@ -2825,6 +2859,8 @@ class Handler(BaseHTTPRequestHandler):
                 "scheduled_deload": scheduled_snapshot,
                 "drop_confirmed": confirmations.get("drop") is True,
                 "readiness_ack": acknowledge,
+                "illness_recovery": bool(recovery),
+                "illness_started_on": illness_state.get("started_on"),
             },
             readiness_json=json.dumps(
                 clean_readiness, separators=(",", ":"), default=str
@@ -3025,7 +3061,7 @@ class Handler(BaseHTTPRequestHandler):
                     "score": assessment.score,
                     "basis": assessment.basis,
                     "override": assessment.override,
-                    "context_flags": list(assessment.context_flags),
+                    "illness": illness_feature.state(conn, row["for_date"]),
                 },
                 "warnings": list(plan.get("warnings") or []),
             })
@@ -4389,13 +4425,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/review/"):
                 session = path[len("/api/review/"):]
                 self._json(200, self._with_conn(lambda c: self._review_sheet(c, session)))
-            elif path == "/api/readiness/presets":
-                source = paths.config_dir("readiness-presets.v1.yaml")
-                self._json(200, {
-                    "yaml": source.read_text(encoding="utf-8"),
-                    "path": str(source.relative_to(ROOT)),
-                    "presets": readiness_feature.presets(),
-                })
+            elif path == "/api/illness":
+                query = parse_qs(urlparse(self.path).query)
+                day = query.get("date", [datetime.date.today().isoformat()])[0]
+                self._json(200, self._with_conn(lambda c: {
+                    "state": illness_feature.state(c, day),
+                    "events": illness_feature.history(c, end=day),
+                }))
             elif path == "/api/readiness/schema":
                 query = parse_qs(urlparse(self.path).query)
                 day = (query.get("date") or [None])[0] or datetime.date.today().isoformat()
@@ -4580,21 +4616,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._retrieval_settings(config))
             elif path == "/api/prescribe":
                 self._json(200, self._with_conn(lambda c: self._prescribe(c, body)))
-            elif path == "/api/readiness/presets":
-                text = str(body.get("yaml") or "")
-                if not text.strip():
-                    raise ValueError("readiness preset YAML is empty")
-                presets = readiness_feature.validate_presets_text(text)
-                _write_readiness_presets(text)
-                self._json(200, {"ok": True, "presets": presets})
             elif path == "/api/readiness":
                 self._json(200, self._with_conn(lambda c: self._set_readiness(c, body)))
             elif path == "/api/readiness/override":
                 self._json(200, self._with_conn(lambda c: self._set_readiness_override(c, body)))
-            elif path == "/api/readiness/preset":
-                self._json(200, self._with_conn(lambda c: self._set_readiness_preset(c, body)))
-            elif path == "/api/readiness/context":
-                self._json(200, self._with_conn(lambda c: self._set_readiness_context(c, body)))
+            elif path == "/api/illness":
+                self._json(200, self._with_conn(lambda c: self._set_illness(c, body)))
             elif path == "/api/readiness/registry/metrics":
                 self._json(200, self._with_conn(
                     lambda c: self._create_readiness_metric(c, body)
@@ -6372,10 +6399,24 @@ class Handler(BaseHTTPRequestHandler):
         readiness_score.require_ready(
             conn, for_date, allow_unknown=allow_unknown
         )
+        illness_state = illness_feature.state(conn, for_date)
+        illness_recovery = _truth(body.get("illness_recovery"))
+        illness_ack = _truth(body.get("illness_ack"))
+        if illness_state["active"] and not (illness_recovery or illness_ack):
+            raise RequestError(
+                409,
+                "an illness episode is active; choose a recovery session "
+                "(illness_recovery) or confirm training (illness_ack)",
+                code="illness_decision_required",
+            )
         apply_selection = _truth(body.get("apply_selection"))
         selection_confirmed = _truth(body.get("selection_confirmed")) and apply_selection
-        minimum_session = _truth(body.get("minimum_session"))
-        minimum_include_main = _truth(body.get("minimum_include_main")) and minimum_session
+        minimum_session = _truth(body.get("minimum_session")) or illness_recovery
+        minimum_include_main = (
+            _truth(body.get("minimum_include_main"))
+            and minimum_session
+            and not illness_recovery
+        )
         minimum_accessories_only = _truth(body.get("minimum_accessories_only"))
         # MOD-TECH-001 is a user request, so it only runs when explicitly asked for; selected
         # patterns narrow it to those movement patterns, and an empty list means main work.
@@ -6507,8 +6548,25 @@ class Handler(BaseHTTPRequestHandler):
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             drop_confirmed=_truth(body.get("drop_confirmed")),
-            top_set_intent=top_set_intent,
+            top_set_intent="off" if illness_recovery else top_set_intent,
         )
+        if illness_recovery:
+            prescription = dataclasses.replace(
+                prescription,
+                warnings=prescription.warnings + (
+                    "MOD-ILL-001: illness recovery session "
+                    f"(episode from {illness_state['started_on']}); "
+                    "reduced volume, no top set",
+                ),
+                notes={
+                    **prescription.notes,
+                    "illness": {
+                        "rule": "MOD-ILL-001",
+                        "recovery": True,
+                        "started_on": illness_state["started_on"],
+                    },
+                },
+            )
         if scheduled_suggestion is not None:
             prescription = deload_mod.suggest(prescription, scheduled_suggestion)
         if pending_decision_write is not None and scheduled is not None:
@@ -6684,8 +6742,7 @@ class Handler(BaseHTTPRequestHandler):
         assessment = readiness_score.compute(conn, day)
         data["score"] = assessment.as_dict()
         data["override"] = dict(assessment.override) if assessment.override else None
-        data["context_flags"] = queries.readiness_context(conn, day)
-        data["presets"] = readiness_feature.presets()
+        data["illness"] = illness_feature.state(conn, day)
         cfg = settings_profile.feature_settings(conn, day).readiness
         data["volume_valve"] = {
             "enabled": cfg.set_reduction_enabled,
@@ -6720,24 +6777,15 @@ class Handler(BaseHTTPRequestHandler):
         readiness_feature.record_manual(conn, day, clean, note=body.get("note") or None)
         return self._readiness(conn, day)
 
-    def _set_readiness_preset(self, conn, body: dict) -> dict:
+    def _set_illness(self, conn, body: dict) -> dict:
         day = str(body.get("date") or datetime.date.today().isoformat())
-        name = str(body.get("name") or "").strip()
-        if not name:
-            raise ValueError("preset name is required")
-        readiness_feature.record_preset(conn, day, name, note=body.get("note") or None)
-        return self._readiness(conn, day)
-
-    def _set_readiness_context(self, conn, body: dict) -> dict:
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        flags = body.get("flags")
-        if isinstance(flags, str):
-            flags = [flags]
-        if not isinstance(flags, list):
-            raise ValueError("flags must be a list")
-        readiness_feature.record_context(
-            conn, day, [str(flag) for flag in flags], note=body.get("note") or None,
-        )
+        action = str(body.get("action") or "")
+        if action == "start":
+            illness_feature.start(conn, day, note=body.get("note") or None)
+        elif action == "end":
+            illness_feature.end(conn, day, note=body.get("note") or None)
+        else:
+            raise ValueError("action must be start or end")
         return self._readiness(conn, day)
 
     def _save_readiness_registry(self, conn, body: dict) -> dict:

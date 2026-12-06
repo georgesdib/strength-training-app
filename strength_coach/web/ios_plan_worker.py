@@ -13,6 +13,7 @@ this module).
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import logging
@@ -115,24 +116,43 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     scheduled_suggestion = None
 
     target_minutes = settings.get("minimum_target_minutes")
+    # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
+    # explicitly chose "train normally". The recovery shape is the fixed-template minimum
+    # session (reduced volume, no top set); the athlete still chose to train, so this is not a
+    # hidden rest, and it must not depend on the optional resolver.
+    recovery = bool(inputs.get("illness_recovery", False))
     prescription = build_prescription(
         conn,
         for_date=for_date,
         session_type=session_type,
-        minimum_session=bool(settings.get("minimum_session", False)),
+        minimum_session=bool(settings.get("minimum_session", False)) or recovery,
         minimum_target_minutes=(
             int(target_minutes) if target_minutes not in (None, "") else None
         ),
         deload_decision=deload_decision,
         deload_diagnostics=deload_diagnostics,
         drop_confirmed=bool(inputs.get("drop_confirmed", False)),
-        top_set_intent=settings.get("top_set_intent"),
+        top_set_intent="off" if recovery else settings.get("top_set_intent"),
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone
         # sends the boolean only; the web UI's pattern scope is not exposed there.
         technique_throttle=bool(settings.get("technique_throttle", False)),
     )
     if scheduled_suggestion is not None:
         prescription = deload_mod.suggest(prescription, scheduled_suggestion)
+    if recovery:
+        started_on = str(inputs.get("illness_started_on") or "")
+        prescription = dataclasses.replace(
+            prescription,
+            warnings=prescription.warnings + (
+                f"MOD-ILL-001: illness recovery session (episode from {started_on}); "
+                "reduced volume, no top set",
+            ),
+            notes={
+                **prescription.notes,
+                "illness": {"rule": "MOD-ILL-001", "recovery": True,
+                            "started_on": started_on},
+            },
+        )
     if prescription.constraint_vetoes:
         # The engine already refuses to route around a vetoed primary lift, and the scheduler
         # avoids vetoed families for an automatic request. Reaching here means the athlete

@@ -19,7 +19,6 @@ def _ready(**overrides):
                 {"field": "soreness", "value": 4, "normalised": 0.8},
             ],
         },
-        "context_flags": [],
     }
     values.update(overrides)
     return values
@@ -38,13 +37,14 @@ PARTIAL = {"score": {"status": "insufficient", "components": []}}
 MISSING = {"known": False, "score": {"status": "unknown"}}
 
 
-def _cue(readiness=None, plan=None, programme=None, attendance=None):
+def _cue(readiness=None, plan=None, programme=None, attendance=None, illness=False):
     return coaching.cue_for(
         on_date=ON_DATE,
         readiness=readiness if readiness is not None else _ready(),
         plan=plan,
         programme=programme,
         attendance=attendance,
+        illness=illness,
     )
 
 
@@ -121,7 +121,7 @@ def test_safety_precedes_readiness_completeness(readiness):
     cases = [
         (
             "illness",
-            {**readiness, "context_flags": ["illness"]},
+            readiness,
             _plan(),
             {},
             "recover_illness",
@@ -151,7 +151,9 @@ def test_safety_precedes_readiness_completeness(readiness):
         ),
     ]
     for name, ready, plan, programme, expected in cases:
-        cue = _cue(readiness=ready, plan=plan, programme=programme)
+        cue = _cue(
+            readiness=ready, plan=plan, programme=programme, illness=(name == "illness")
+        )
         assert cue is not None, name
         assert cue["reason_code"] == expected, name
 

@@ -13,8 +13,7 @@ document.addEventListener("click", (event) => {
     applyScheduledDeloadDecision(element.dataset.decision);
   }
   else if (action === "open-workout-start") openWorkoutStart();
-  else if (action === "readiness-preset") applyReadinessPreset(element.dataset.preset);
-  else if (action === "edit-readiness-presets") openReadinessPresetEditor();
+  else if (action === "readiness-illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
     clearCachedPrescription();
     window.__lastPrescription = null;
@@ -2295,32 +2294,12 @@ async function loadReadiness(date) {
       const value = data[input.dataset.field];
       input.value = value ?? "";
     });
-    const presets = data.presets || {};
-    const enabledCore = (readinessSchema?.metrics || [])
-      .filter((metric) => metric.enabled && metric.role === "core")
-      .sort((a, b) => a.order - b.order);
-    const presetKeys = enabledCore.length > 0
-      ? enabledCore.map((metric) => metric.key) : ["sleep", "energy", "soreness", "stress"];
-    const presetHtml = Object.entries(presets).map(([name, preset]) => {
-      const values = preset.values || {};
-      const compact = presetKeys.map((key) => values[key] == null ? "—" : values[key]).join("/");
-      const aria = `${preset.label || name}: ` +
-        presetKeys.map((key) => `${readinessLabels[key] || key} ${values[key]}`).join(", ");
-      return `<button type="button" class="ghost preset-button"
-        data-action="readiness-preset" data-preset="${esc(name)}" aria-label="${esc(aria)}"
-        title="${esc(aria)}">${esc(preset.label || name)}
-        <span class="preset-values">${esc(compact)}</span></button>`;
-    }).join("") +
-      `<span class="muted preset-legend">Values: ${presetKeys.map((key) => esc(readinessLabels[key] || key)).join(" / ")}</span>` +
-      '<button type="button" class="ghost" data-action="edit-readiness-presets">Edit preset YAML</button>';
-    $("#readiness-presets").innerHTML = presetHtml;
-    const workflowPresets = $("#workflow-readiness-presets");
-    if (workflowPresets) workflowPresets.innerHTML = presetHtml;
-    const flags = ["travel", "timezone_change", "illness", "alcohol", "poor_sleep_environment", "high_work_stress"];
-    const active = new Set(data.context_flags || []);
-    $("#readiness-context").innerHTML = flags.map((flag) =>
-      `<label><input type="checkbox" data-context="${esc(flag)}" ${active.has(flag) ? "checked" : ""}> ${esc(flag.replaceAll("_", " "))}</label>`
-    ).join("");
+    const illness = data.illness || {};
+    $("#readiness-illness").innerHTML = illness.active
+      ? `<strong>Active since ${esc(illness.started_on)} (day ${esc(illness.day_count)}).</strong>
+         <button type="button" class="ghost" data-action="readiness-illness" data-event="end">I'm better</button>`
+      : `<span class="muted">No active illness episode.</span>
+         <button type="button" class="ghost" data-action="readiness-illness" data-event="start">I'm ill</button>`;
     const v = data.volume_valve || {};
     $("#volume-enabled").checked = v.enabled !== false;
     $("#volume-score").value = v.score_below ?? 0.5;
@@ -2333,70 +2312,21 @@ async function loadReadiness(date) {
   }
 }
 
-async function applyReadinessPreset(name) {
+async function recordIllness(event) {
   const day = $("#readiness-date").value;
   try {
-    await api("/api/readiness/preset", { method: "POST", body: JSON.stringify({ date: day, name }) });
+    await api("/api/illness", {
+      method: "POST",
+      body: JSON.stringify({ date: day, action: event }),
+    });
+    notify(event === "start" ? "Illness episode started." : "Illness episode ended.");
     await loadReadiness(day);
   } catch (error) {
     $("#readiness-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 }
 
-async function openReadinessPresetEditor() {
-  const dialog = $("#readiness-preset-dialog");
-  if (!dialog) return;
-  $("#readiness-preset-msg").textContent = "Loading…";
-  try {
-    const data = await api("/api/readiness/presets");
-    $("#readiness-preset-yaml").value = data.yaml || "";
-    $("#readiness-preset-path").textContent = data.path || "";
-    $("#readiness-preset-msg").textContent = "";
-    dialog.showModal();
-    $("#readiness-preset-yaml").focus();
-  } catch (error) {
-    notify(error.message, "error");
-    $("#readiness-preset-msg").textContent = error.message;
-  }
-}
 
-async function saveReadinessPresetEditor(event) {
-  event.preventDefault();
-  const text = $("#readiness-preset-yaml").value;
-  if (!text.trim()) {
-    $("#readiness-preset-msg").textContent = "Preset YAML is empty.";
-    return;
-  }
-  $("#readiness-preset-msg").textContent = "Saving…";
-  try {
-    await api("/api/readiness/presets", {
-      method: "POST", body: JSON.stringify({ yaml: text }),
-    });
-    $("#readiness-preset-dialog").close();
-    notify("Readiness presets saved.");
-    await loadReadiness($("#readiness-date").value);
-  } catch (error) {
-    $("#readiness-preset-msg").textContent = error.message;
-  }
-}
-
-$("#readiness-preset-form")?.addEventListener("submit", saveReadinessPresetEditor);
-$("#readiness-preset-cancel")?.addEventListener("click", () => $("#readiness-preset-dialog").close());
-
-async function saveReadinessContext() {
-  const day = $("#readiness-date").value;
-  const flags = [...document.querySelectorAll("#readiness-context [data-context]")]
-    .filter((input) => input.checked).map((input) => input.dataset.context);
-  try {
-    await api("/api/readiness/context", { method: "POST", body: JSON.stringify({ date: day, flags }) });
-    $("#context-msg").textContent = "Saved";
-    notify("Readiness context saved.");
-    await loadReadiness(day);
-  } catch (error) {
-    $("#context-msg").textContent = error.message;
-  }
-}
-$("#readiness-context-save")?.addEventListener("click", saveReadinessContext);
 
 $("#volume-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2720,7 +2650,6 @@ function renderReadinessScore(score, override) {
     : "";
   body.innerHTML = `${overrideLine}
     <p class="muted">Bounded readiness heuristic; the no-readiness counterfactual is not validated.</p>
-    ${(score.context_flags || []).length ? `<p class="muted">Context: ${(score.context_flags || []).map((f) => esc(f.replaceAll("_", " "))).join(", ")}${score.device_suppressed ? " · HRV/RHR suppressed" : ""}</p>` : ""}
     ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}`;
 }
 

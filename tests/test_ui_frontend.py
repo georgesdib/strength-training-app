@@ -387,7 +387,7 @@ def test_readiness_scale_labels_are_shared() -> None:
     assert "stress: [\"extreme\", \"none\"]" in core
     assert "soreness: [\"severe\", \"none\"]" in core
     page = INDEX.read_text(encoding="utf-8")
-    assert 'id="workflow-readiness-presets"' in page
+    assert 'id="readiness-illness"' in page
     assert "5 means none" in page
 
 
@@ -489,7 +489,7 @@ def test_accessibility_and_navigation_guards() -> None:
     assert "Continue workout" in app and "/api/workout/active" in app
     assert "progressRatioSvg" in app
     assert 'id="rep-velocity-progress"' in page
-    assert 'id="workflow-readiness-presets"' in page
+    assert 'id="readiness-illness"' in page
     assert "aria-current" in app
     assert "sidebarFocusables" in app
     assert "main.inert" in app
@@ -509,16 +509,14 @@ def test_checkbox_states_are_read_from_checked_not_value() -> None:
     assert "[data-block=\"force\"]" in app
 
 
-def test_readiness_presets_show_values_and_open_yaml_editor() -> None:
+def test_illness_state_is_shown_and_recorded_from_the_readiness_page() -> None:
     page = INDEX.read_text(encoding="utf-8")
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert 'id="readiness-preset-dialog"' in page
-    assert 'id="readiness-preset-yaml"' in page
-    assert "/api/readiness/presets" in app
-    assert "edit-readiness-presets" in app
-    assert "preset-values" in app
-    assert "openReadinessPresetEditor" in app
-    assert "saveReadinessPresetEditor" in app
+    assert 'id="readiness-illness"' in page
+    assert "/api/illness" in app
+    assert 'data-action="readiness-illness"' in app
+    assert "recordIllness" in app
+    assert "readiness/presets" not in app
 
 
 def test_workout_group_prefill_follows_the_planned_order() -> None:

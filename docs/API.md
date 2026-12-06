@@ -113,10 +113,8 @@ page behaviour and UI surfaces are in [WEB-UI.md](WEB-UI.md).
 | `POST /api/exposures` | log a manual max/competition/unplanned exposure; tests use the test endpoint |
 | `POST /api/continuity/settings` | `{allow_relax_fixed}` -> update the calibration policy |
 | `POST /api/readiness/volume` | update the readiness volume valve (enabled, score below, sets, include essentials — main lifts opt-in) |
-| `GET /api/readiness/presets` | raw `config/readiness-presets.v1.yaml`, its path and the parsed presets |
-| `POST /api/readiness/presets` | `{yaml}` -> validate and atomically replace the preset YAML; no schema change |
-| `POST /api/readiness/preset` | write a quick-readiness preset as ordinary entries with `source=preset` |
-| `POST /api/readiness/context` | append display-only context flags |
+| `GET /api/illness?date=N` | illness state for a date (`active`, `started_on`, `day_count`) and the recorded start/end events |
+| `POST /api/illness` | `{date, action: start\|end, note?}` -> append one illness event and return the new state; 400 when a start is already active or no episode is active to end |
 | `GET /api/readiness/feedback?weeks=N&date=N` | descriptive follow-up of MOD-FAT-001 reductions, including completed workout snapshots and set adherence |
 | `GET /api/selection?date=N&session_type=X&llm=0\|1&include_different=0\|1` | exercise-selection rankings with A/B/C comparability classes, evaluated as of `date`: history, dated suitability ratings and the profile version after that date never affect the result |
 | `GET /api/substitution?date=N&session_type=X` | Part C fatigue-informed suggestion (at most one, suggest-only) plus abstention reasons |
@@ -635,7 +633,7 @@ unattributed set has both as null.
   services. Phase 3A adds the read-only HealthKit readiness import route; it stores observations,
   never writes HealthKit itself, and does not request sleep or workouts.
 - **HealthKit readiness.** Phase 3A is read-only and opt-in. The client sends only HRV and
-  resting heart rate; manual/preset readiness wins over HealthKit, which wins over imported
+  resting heart rate; manual readiness wins over HealthKit, which wins over imported
   readiness. HealthKit observations live in `healthkit_readiness`, never in `readiness_day` or
   `readiness_entry`. Sample identity is device + field + HealthKit sample UUID; identical
   observations are no-ops and changed immutable attributes are 409 healthkit_sample_conflict.

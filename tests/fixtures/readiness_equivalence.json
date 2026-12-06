@@ -34,8 +34,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.72,
       "status": "ready"
@@ -71,8 +69,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.7,
       "status": "ready"
@@ -108,8 +104,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.75,
       "status": "ready"
@@ -145,8 +139,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.65,
       "status": "ready"
@@ -182,8 +174,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.8,
       "status": "ready"
@@ -219,8 +209,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.7,
       "status": "ready"
@@ -250,8 +238,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": null,
       "status": "insufficient"
@@ -275,8 +261,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": null,
       "status": "insufficient"
@@ -287,8 +271,6 @@
     "assessment": {
       "basis": "no readiness entry",
       "components": [],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-02-01",
       "score": null,
       "status": "unknown"
@@ -336,8 +318,6 @@
           "weight": 0.5
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.7191387559808612,
       "status": "ready"
@@ -379,8 +359,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.72,
       "status": "ready"
@@ -428,8 +406,6 @@
           "weight": 0.1
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.648,
       "status": "ready"
@@ -477,8 +453,6 @@
           "weight": 0.1
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.7030000000000001,
       "status": "ready"
@@ -526,8 +500,6 @@
           "weight": 0.1
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.748,
       "status": "ready"
@@ -569,8 +541,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.72,
       "status": "ready"
@@ -612,8 +582,6 @@
           "weight": 1.0
         }
       ],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": 0.42,
       "status": "ready"
@@ -624,57 +592,10 @@
     "assessment": {
       "basis": "no readiness entry; manual readiness override (no numeric score)",
       "components": [],
-      "context_flags": [],
-      "device_suppressed": false,
       "on_date": "2026-01-10",
       "score": null,
       "status": "unknown"
     },
     "name": "override_without_score"
-  },
-  {
-    "assessment": {
-      "basis": "weighted subjective core (1.0 each); HRV/RHR suppressed by readiness context flag",
-      "components": [
-        {
-          "field": "sleep",
-          "normalised": 0.8,
-          "value": 4.0,
-          "weight": 1.0
-        },
-        {
-          "field": "energy",
-          "normalised": 0.6,
-          "value": 3.0,
-          "weight": 1.0
-        },
-        {
-          "field": "mood",
-          "normalised": 1.0,
-          "value": 5.0,
-          "weight": 1.0
-        },
-        {
-          "field": "stress",
-          "normalised": 0.4,
-          "value": 2.0,
-          "weight": 1.0
-        },
-        {
-          "field": "soreness",
-          "normalised": 0.8,
-          "value": 4.0,
-          "weight": 1.0
-        }
-      ],
-      "context_flags": [
-        "travel"
-      ],
-      "device_suppressed": true,
-      "on_date": "2026-01-10",
-      "score": 0.72,
-      "status": "ready"
-    },
-    "name": "device_suppressed"
   }
 ]

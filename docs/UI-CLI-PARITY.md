@@ -31,7 +31,7 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 |---|---|---|---|
 | Import CSVs | `import` | Import page | same importer |
 | Readiness entry | `readiness set` | Readiness form | same merge/validation |
-| Readiness presets/context | `readiness preset/context` | Readiness page | same service |
+| Illness episode | `readiness illness --event start/end` | Readiness page | same service |
 | Readiness override/settings/volume | `readiness ...` | Readiness page | same config/service |
 | Readiness calibration/shadow/feedback | `readiness ...` | Readiness/Outcomes | same reports |
 | Workout start/perform | CLI subset | Workout page | UI-first start; both write the same workout |
@@ -92,7 +92,7 @@ These are known and intentional or still open.
 
 - Outcomes page (strength + longevity + data coverage).
 - Readiness feedback panel.
-- Quick readiness presets/context UI.
+- Illness start/end UI on the Readiness page.
 - Active-workout per-exercise history (read-only; no CLI command).
 
 These are UI surfaces over core functions; they do not violate parity.

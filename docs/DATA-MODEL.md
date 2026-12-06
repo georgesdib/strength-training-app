@@ -114,19 +114,19 @@ Append-only. Provenance only; it does not change a prescription. CLI `run` recor
 storing a prescription. The web start-workout path now stores the committed plan as a
 prescription and records the same provenance in the same transaction.
 
-## 3d. `readiness_context` — display-only context flags
+## 3d. `illness_event` — append-only illness episodes
 
 | column | notes |
 |---|---|
-| context_id PK | UUID |
-| on_date | date |
-| flag | `travel`, `timezone_change`, `illness`, `alcohol`, `poor_sleep_environment`, `high_work_stress` |
+| event_id PK | UUID |
+| on_date | date the event was recorded |
+| kind | `start` or `end`; the latest event at or before a date decides the state |
 | note | optional |
 | created_at | timestamp |
 
-Append-only. Flags are displayed beside readiness and do not alter the score by default.
-`device_suppression_flags` in `config/readiness.v1.yaml` can explicitly suppress HRV/RHR for
-selected flags; the default list is empty. `readiness_entry.source` now includes `preset`.
+Append-only. An episode does not expire at midnight; the athlete ends it. While active it drives
+the illness coaching cue and requires an explicit plan choice (`MOD-ILL-001`). Illness is not a
+readiness input and does not change the score. The old display-only context flags are gone.
 
 ## 3e. `volume_exemption` — safety cuts that lower the weekly target
 
@@ -185,7 +185,7 @@ app computes its own non-authoritative score.
 | on_date | the day the reading describes |
 | field | any enabled metric in the effective readiness registry, plus `bodyweight_kg` and `wearable_score`; historical rows may carry the legacy `nutrition`, `hydration`, `fat_pct` or `grip_strength_kg` values, which the code rejects for new writes |
 | value | numeric; the registry metric's scale for core fields (1–5 by default), positive for device fields, 0–100 for wearable_score |
-| source | `manual` or `preset` (import rows stay in `readiness_day`) |
+| source | `manual` or `import` (import rows stay in `readiness_day`) |
 | recorded_at | when it was entered |
 | note | optional |
 
@@ -218,7 +218,7 @@ Migration 0055 rebuilds the table to add `bodyweight_kg` to the field check whil
 One immutable identity is device + field + sample_id. Identical complete observations are no-ops;
 any changed value, timestamp or provenance attribute is a conflict. The latest observation per
 date/field is selected by sample_at, imported_at and observation_id. HealthKit is a middle
-precedence layer: manual/preset `readiness_entry` > `healthkit_readiness` > imported
+precedence layer: manual `readiness_entry` > `healthkit_readiness` > imported
 `readiness_day`. The one canonical readiness query (used by readiness day, series, history,
 scoring and HRV/RHR baseline eligibility) applies the merge; HealthKit observations are never
 written into `readiness_day` or `readiness_entry`. No raw HealthKit time series is stored.

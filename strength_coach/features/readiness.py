@@ -32,12 +32,6 @@ MERGE_STRATEGIES = ("most_complete",)
 TIE_BREAKS = ("latest",)
 
 
-CONTEXT_FLAGS = (
-    "travel", "timezone_change", "illness", "alcohol",
-    "poor_sleep_environment", "high_work_stress",
-)
-
-
 class ReadinessConfigError(ValueError):
     """The readiness configuration is invalid or asks for something unimplemented."""
 
@@ -50,11 +44,6 @@ class ReadinessConfig:
     at_or_below: float = 2.0
     merge_strategy: str = "most_complete"
     tie_break: str = "latest"
-    context_flags: tuple[str, ...] = (
-        "travel", "timezone_change", "illness", "alcohol",
-        "poor_sleep_environment", "high_work_stress",
-    )
-    device_suppression_flags: tuple[str, ...] = ()
     set_reduction_enabled: bool = True
     set_reduction_score_below: float = 0.50
     set_reduction_sets: int = 1
@@ -107,21 +96,12 @@ class ReadinessConfig:
         if unknown:
             raise ReadinessConfigError(f"modifier.fields: unknown readiness fields {unknown}")
 
-        context = raw.get("context") or {}
-        context_flags = tuple(str(v) for v in (context.get("flags") or ()))
-        suppression = tuple(str(v) for v in (context.get("device_suppression_flags") or ()))
-        unknown_context = [f for f in (*context_flags, *suppression) if f not in CONTEXT_FLAGS]
-        if unknown_context:
-            raise ReadinessConfigError(f"context: unknown flags {unknown_context}")
-
         set_reduction = raw.get("set_reduction") or {}
         return cls(
             modifier_fields=fields,
             at_or_below=float(modifier.get("at_or_below", 2)),
             merge_strategy=strategy,
             tie_break=tie_break,
-            context_flags=context_flags,
-            device_suppression_flags=suppression,
             set_reduction_enabled=bool(set_reduction.get("enabled", True)),
             set_reduction_score_below=float(set_reduction.get("score_below", 0.50)),
             set_reduction_sets=max(0, int(set_reduction.get("sets", 1))),
@@ -174,8 +154,6 @@ def as_dict(config: ReadinessConfig) -> dict[str, Any]:
         "at_or_below": config.at_or_below,
         "merge_strategy": config.merge_strategy,
         "tie_break": config.tie_break,
-        "context_flags": list(config.context_flags),
-        "device_suppression_flags": list(config.device_suppression_flags),
         "set_reduction_enabled": config.set_reduction_enabled,
         "set_reduction_score_below": config.set_reduction_score_below,
         "set_reduction_sets": config.set_reduction_sets,
@@ -219,84 +197,3 @@ def record_manual(conn, on_date: str, values: Mapping[str, float],
         conn.execute("COMMIT")
     return len(values)
 
-
-PRESET_FIELDS = ("sleep", "energy", "soreness", "stress")
-
-
-def _parse_presets(raw: object) -> dict[str, dict]:
-    if not isinstance(raw, dict):
-        raise ValueError("readiness presets YAML must be a mapping")
-    presets_raw = raw.get("presets") or {}
-    if not isinstance(presets_raw, dict):
-        raise ValueError("readiness presets must be a mapping")
-    out = {}
-    for name, body in presets_raw.items():
-        if not isinstance(body, dict):
-            raise ValueError(f"preset {name!r} must be a mapping")
-        values = body.get("values") or {}
-        if not isinstance(values, dict) or not all(field in values for field in PRESET_FIELDS):
-            raise ValueError(f"preset {name!r} must define {PRESET_FIELDS}")
-        try:
-            clean = {field: int(values[field]) for field in PRESET_FIELDS}
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"preset {name!r} values must be integers") from exc
-        if not all(1 <= value <= 5 for value in clean.values()):
-            raise ValueError(f"preset {name!r} values must be 1-5")
-        flags = body.get("context_flags") or ()
-        if not isinstance(flags, (list, tuple)):
-            raise ValueError(f"preset {name!r} context_flags must be a list")
-        out[str(name)] = {
-            "label": str(body.get("label") or name),
-            "values": clean,
-            "context_flags": tuple(str(v) for v in flags),
-        }
-    return out
-
-
-def presets(path: str | Path | None = None) -> dict[str, dict]:
-    """Configured quick-readiness presets. Values are ordinary 1-5 readings."""
-    source = Path(path or paths.config_dir("readiness-presets.v1.yaml"))
-    raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
-    return _parse_presets(raw)
-
-
-def validate_presets_text(text: str) -> dict[str, dict]:
-    """Validate an edited preset document without touching the configured file."""
-    try:
-        raw = yaml.safe_load(text) or {}
-    except yaml.YAMLError as exc:
-        raise ValueError(f"invalid readiness preset YAML: {exc}") from exc
-    return _parse_presets(raw)
-
-
-def record_preset(conn, on_date: str, name: str, note: str | None = None) -> int:
-    """Write the four ordinary readings and any preset context flags.
-
-    This does not bypass the gate or the minimum-data rule: it writes fields, and the normal
-    readiness compute decides whether they are sufficient.
-    """
-    choices = presets()
-    if name not in choices:
-        raise ValueError(f"unknown readiness preset {name!r}; choose {sorted(choices)}")
-    preset = choices[name]
-    for field in PRESET_FIELDS:
-        repositories.append_readiness_entry(
-            conn, on_date=on_date, field=field, value=preset["values"][field],
-            source="preset", note=note or f"preset:{name}",
-        )
-    for flag in preset["context_flags"]:
-        repositories.append_readiness_context(
-            conn, on_date=on_date, flag=flag, note=note or f"preset:{name}",
-        )
-    return len(PRESET_FIELDS)
-
-
-def record_context(conn, on_date: str, flags: list[str] | tuple[str, ...],
-                   note: str | None = None) -> int:
-    """Append context flags; they are displayed, not scored by default."""
-    unknown = [flag for flag in flags if flag not in CONTEXT_FLAGS]
-    if unknown:
-        raise ValueError(f"unknown readiness context flags {unknown}")
-    for flag in dict.fromkeys(flags):
-        repositories.append_readiness_context(conn, on_date=on_date, flag=flag, note=note)
-    return len(dict.fromkeys(flags))

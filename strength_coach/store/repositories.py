@@ -875,7 +875,7 @@ def append_readiness_entry(
     This is the manual counterpart to the imported `readiness_day` row. Append-only is the
     point: re-logging a date is a correction, not an edit (DEC-READINESS-03).
     """
-    if source not in {"manual", "import", "preset"}:
+    if source not in {"manual", "import"}:
         raise ValueError(f"unknown readiness source {source!r}")
     specs = queries.readiness_input_specs(conn, on_date)
     readiness_utils.validate_input(field, value, specs.get(field))
@@ -1552,24 +1552,22 @@ def append_prescription_modifier(
     return modifier_id
 
 
-def append_readiness_context(
+def append_illness_event(
     conn: sqlite3.Connection,
     *,
     on_date: str,
-    flag: str,
+    kind: str,
     note: str | None = None,
 ) -> str:
-    """Append a context flag. It is displayed, not scored by default."""
-    from strength_coach.features.readiness import CONTEXT_FLAGS
-
-    if flag not in CONTEXT_FLAGS:
-        raise ValueError(f"unknown readiness context flag {flag!r}")
-    context_id = uuid.uuid4().hex
+    """Append one illness start/end event; the latest event defines the state."""
+    if kind not in {"start", "end"}:
+        raise ValueError(f"unknown illness event {kind!r}")
+    event_id = uuid.uuid4().hex
     conn.execute(
-        "INSERT INTO readiness_context (context_id, on_date, flag, note) VALUES (?, ?, ?, ?)",
-        (context_id, str(on_date), flag, (note or "").strip() or None),
+        "INSERT INTO illness_event (event_id, on_date, kind, note) VALUES (?, ?, ?, ?)",
+        (event_id, str(on_date), kind, (note or "").strip() or None),
     )
-    return context_id
+    return event_id
 
 
 def append_settings_profile(

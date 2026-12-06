@@ -50,6 +50,7 @@ def daily(
     plan: Mapping[str, Any] | None,
     programme: Mapping[str, Any] | None,
     active_session: bool = False,
+    illness: bool = False,
 ) -> dict[str, Any] | None:
     """Build today's cue, with the current week's attendance as context."""
     day = dt.date.fromisoformat(on_date)
@@ -60,6 +61,7 @@ def daily(
         plan=plan,
         programme=programme,
         active_session=active_session,
+        illness=illness,
     )
     if cue is not None:
         return cue
@@ -75,6 +77,7 @@ def daily(
         programme=programme,
         attendance=attendance,
         active_session=active_session,
+        illness=illness,
     )
 
 
@@ -86,6 +89,7 @@ def cue_for(
     programme: Mapping[str, Any] | None,
     attendance: Mapping[str, Any] | None = None,
     active_session: bool = False,
+    illness: bool = False,
 ) -> dict[str, Any] | None:
     """The one cue that may be shown today, or None when nothing needs saying.
 
@@ -96,12 +100,11 @@ def cue_for(
     notes = (plan or {}).get("notes") or {}
     issues = (plan or {}).get("issues") or []
     programme = programme or {}
-    flags = _context_flags(readiness)
 
     # Safety is evaluated before anything routine. A missing or partial readiness entry must
-    # never hide an illness flag, an active injury, a constraint veto or a deload already in
-    # force, and a session in progress must not say "finish strong" over one of them either.
-    if "illness" in flags:
+    # never hide an active illness episode, an active injury, a constraint veto or a deload
+    # already in force, and a session in progress must not say "finish strong" over one of them.
+    if illness:
         return _cue(
             "recover_illness",
             "Recover today",
@@ -258,15 +261,6 @@ def _readiness_flag(readiness: Mapping[str, Any] | None) -> str:
     if status == "insufficient":
         return "partial"
     return "ready"
-
-
-def _context_flags(readiness: Mapping[str, Any] | None) -> set[str]:
-    if not readiness:
-        return set()
-    flags = readiness.get("context_flags")
-    if flags is None:
-        flags = (readiness.get("score") or {}).get("context_flags")
-    return {str(flag) for flag in (flags or [])}
 
 
 def _injury_active(notes: Mapping[str, Any]) -> bool:

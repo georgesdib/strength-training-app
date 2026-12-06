@@ -10,12 +10,10 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from strength_coach.features import readiness as readiness_config
 from strength_coach.features import readiness_score
 from strength_coach.store import db, repositories
 
@@ -101,18 +99,6 @@ def _scenarios() -> list[tuple[str, object]]:
         )
 
     scenario("override_without_score", override_without_score)
-
-    def suppressed(c):
-        _device_history(c)
-        _core(c, hrv_ms=90, rhr_bpm=45)
-        conn = c
-        conn.execute(
-            "INSERT INTO readiness_context (on_date, flag, note, created_at) "
-            "VALUES ('2026-01-10', 'travel', 'test', '2026-01-10T08:00:00+00:00')"
-        )
-
-    config = replace(readiness_config.ReadinessConfig.load(), device_suppression_flags=("travel",))
-    scenario("device_suppressed", suppressed, config=config)
 
     return scenarios
 

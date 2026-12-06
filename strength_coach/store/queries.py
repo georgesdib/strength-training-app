@@ -925,22 +925,31 @@ def readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
     return _effective_readiness_rows(conn, str(start), str(end))
 
 
-def readiness_contexts(conn, start: str, end: str) -> dict[str, list[str]]:
-    """Current context flags per date in one read, latest occurrence first."""
-    rows = conn.execute(
-        "SELECT on_date, flag FROM readiness_context "
-        "WHERE on_date BETWEEN ? AND ? "
-        "ORDER BY on_date, created_at DESC, context_id DESC",
-        (str(start), str(end)),
-    ).fetchall()
-    out: dict[str, list[str]] = {}
-    for row in rows:
-        day = str(row["on_date"])
-        flags = out.setdefault(day, [])
-        flag = str(row["flag"])
-        if flag not in flags:
-            flags.append(flag)
-    return out
+def illness_events(conn, *, start: str | None = None,
+                   end: str | None = None) -> list[dict]:
+    """Illness start/end events, oldest first, optionally bounded by date."""
+    clauses, params = [], []
+    if start is not None:
+        clauses.append("on_date >= ?")
+        params.append(str(start))
+    if end is not None:
+        clauses.append("on_date <= ?")
+        params.append(str(end))
+    sql = "SELECT * FROM illness_event"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY on_date, created_at, event_id"
+    return [dict(row) for row in conn.execute(sql, params)]
+
+
+def latest_illness_event(conn, on_date: str) -> dict | None:
+    """The most recent illness event at or before a date, or None when none exists."""
+    row = conn.execute(
+        "SELECT * FROM illness_event WHERE on_date <= ? "
+        "ORDER BY on_date DESC, created_at DESC, event_id DESC LIMIT 1",
+        (str(on_date),),
+    ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def readiness_overrides(conn, start: str, end: str) -> dict[str, dict]:
@@ -1163,19 +1172,6 @@ def high_intensity_exposures(conn, end: str | None = None,
     return [dict(row) for row in rows]
 
 
-def readiness_context(conn, on_date: str) -> list[str]:
-    """Current context flags for a date, latest occurrence first."""
-    rows = conn.execute(
-        "SELECT flag FROM readiness_context WHERE on_date = ? "
-        "ORDER BY created_at DESC, context_id DESC",
-        (str(on_date),),
-    ).fetchall()
-    seen = []
-    for row in rows:
-        flag = str(row["flag"])
-        if flag not in seen:
-            seen.append(flag)
-    return seen
 
 def shadow_decisions(conn, *, since: str | None = None,
                      component: str | None = None, limit: int = 200) -> list[dict]:

@@ -585,7 +585,6 @@
             <label>Date <input type="date" id="readiness-date" required></label>
             <label class="grow">Note <input type="text" id="readiness-note" placeholder="optional"></label>
           </div>
-          <div class="form-row" id="workflow-readiness-presets"></div>
           <p class="field-hint">Scales are declared by the readiness registry; higher is better
             unless stated. For <strong>stress</strong> and <strong>soreness</strong>, 5 means none.
             Any subset is valid.</p>
@@ -974,13 +973,9 @@
         <p class="section-help"><span>The daily log is in the guided workflow; this page keeps baseline and policy settings.</span> <a class="doc-link" href="#workout" data-view-link="workout">Workout workflow</a></p>
 
         <div class="panel">
-          <div class="panel-head"><h2>Quick readiness</h2><span class="muted">presets write ordinary fields; no shortcut around the gate</span></div>
-        <p class="section-help"><span>Presets write ordinary fields; they do not bypass the readiness gate.</span> <a class="doc-link" href="#docs?doc=docs/READINESS.md">Readiness</a></p>
-          <div id="readiness-presets" class="form-row"></div>
-          <p class="muted">Context flags are displayed beside readiness and do not change the score by default.</p>
-          <div id="readiness-context" class="form-row"></div>
-          <button class="ghost" type="button" id="readiness-context-save">Save context flags</button>
-          <span id="context-msg" class="muted"></span>
+          <div class="panel-head"><h2>Illness</h2><span class="muted">a state, not a daily flag</span></div>
+          <p class="section-help"><span>While an illness episode is active the coaching cue asks for recovery, and a normal session needs an explicit choice.</span> <a class="doc-link" href="#docs?doc=docs/READINESS.md">Readiness</a></p>
+          <div id="readiness-illness" class="form-row"></div>
         </div>
         <div class="panel" id="readiness-registry-panel">
           <div class="panel-head"><h2>Readiness inputs and baseline</h2><span class="muted">weights and baseline; versioned</span></div>
@@ -1838,21 +1833,6 @@
         <button class="ghost" type="button" id="chart-dialog-close">Close</button></div>
       <p class="section-help"><span>The expanded chart keeps the same axes and legend. Descriptive only.</span> <a class="doc-link" href="#docs?doc=docs/MONITORING-ANALYSIS.md">Monitoring analysis</a></p>
       <div id="chart-dialog-body"></div>
-    </dialog>
-
-    <dialog id="readiness-preset-dialog" class="app-dialog wide" aria-labelledby="readiness-preset-title">
-      <form id="readiness-preset-form">
-        <div class="panel-head"><h2 id="readiness-preset-title">Quick readiness presets</h2>
-          <span class="muted" id="readiness-preset-path"></span></div>
-        <p class="section-help"><span>Edits <code>config/readiness-presets.v1.yaml</code>. Values are ordinary 1–5 readings; saving validates every preset before replacing the file. The quick buttons reload from the saved file.</span> <a class="doc-link" href="#docs?doc=docs/READINESS.md">Readiness</a></p>
-        <p class="warnbox">A preset writes sleep, energy, soreness and stress and may add context flags. It never bypasses the readiness gate.</p>
-        <label class="grow">Preset YAML<textarea id="readiness-preset-yaml" rows="18" spellcheck="false" style="width:100%;font-family:monospace"></textarea></label>
-        <div class="form-row">
-          <button class="primary" type="submit">Save presets</button>
-          <button class="ghost" type="button" id="readiness-preset-cancel">Cancel</button>
-          <span class="muted" id="readiness-preset-msg" role="status" aria-live="polite"></span>
-        </div>
-      </form>
     </dialog>
 
     <dialog id="template-dialog" class="app-dialog wide" aria-labelledby="template-dialog-title">

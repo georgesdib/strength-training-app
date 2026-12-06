@@ -483,19 +483,12 @@ def test_legacy_readiness_field_is_not_an_input(server):
         })
     assert excinfo.value.code == 400
 
-def test_readiness_preset_yaml_is_served_and_invalid_edits_rejected(server):
-    status, body = get(server, "/api/readiness/presets")
+def test_illness_state_is_served_for_a_date(server):
+    status, body = get(server, "/api/illness?date=2024-01-08")
     assert status == 200
     data = json.loads(body)
-    assert "presets:" in data["yaml"]
-    assert data["presets"]["good_to_train"]["values"]["sleep"] == 4
-    assert data["path"].endswith("config/readiness-presets.v1.yaml")
-
-    code, body = post_status(server, "/api/readiness/presets", {
-        "yaml": "presets:\n  bad:\n    values: {sleep: 9, energy: 4, soreness: 5, stress: 4}\n",
-    })
-    assert code == 400
-    assert "1-5" in body
+    assert data["state"] == {"active": False, "started_on": None, "day_count": 0}
+    assert data["events"] == []
 
 
 def test_readiness_calibration_endpoint(server):
@@ -2212,18 +2205,40 @@ def test_outcomes_endpoint_is_read_only(server):
     assert data["note"].startswith("Descriptive")
 
 
-def test_quick_readiness_preset_and_context_endpoints(server):
-    data = post(server, "/api/readiness/preset", {
-        "date": "2024-01-08", "name": "good_to_train",
+def test_illness_requires_an_explicit_choice_and_shapes_a_recovery_session(server):
+    post(server, "/api/illness", {"date": "2024-01-08", "action": "start"})
+    code, body = post_status(server, "/api/prescribe", {
+        "date": "2024-01-08", "session_type": "squat",
+        "allow_unknown_readiness": True,
     })
-    assert data["score"]["status"] == "ready"
-    assert data["context_flags"] == []
+    assert code == 409
 
-    data = post(server, "/api/readiness/context", {
-        "date": "2024-01-08", "flags": ["travel", "alcohol"],
+    data = post(server, "/api/prescribe", {
+        "date": "2024-01-08", "session_type": "squat",
+        "allow_unknown_readiness": True, "illness_recovery": True,
     })
-    assert set(data["context_flags"]) == {"travel", "alcohol"}
-    assert data["score"]["status"] == "ready"
+    assert data["notes"]["illness"] == {
+        "rule": "MOD-ILL-001", "recovery": True, "started_on": "2024-01-08",
+    }
+    assert any("MOD-ILL-001" in warning for warning in data["warnings"])
+
+
+def test_illness_episode_starts_and_ends(server):
+    data = post(server, "/api/illness", {
+        "date": "2024-01-08", "action": "start",
+    })
+    assert data["illness"] == {
+        "active": True, "started_on": "2024-01-08", "day_count": 1,
+    }
+
+    status, body = get(server, "/api/illness?date=2024-01-09")
+    assert status == 200
+    assert json.loads(body)["state"]["day_count"] == 2
+
+    data = post(server, "/api/illness", {
+        "date": "2024-01-09", "action": "end",
+    })
+    assert data["illness"]["active"] is False
 
 
 def test_readiness_feedback_endpoint_is_descriptive(server):

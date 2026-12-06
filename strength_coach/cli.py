@@ -50,6 +50,7 @@ from strength_coach.features import e1rm_override_ledger as e1rm_override_ledger
 from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import fatigue_fitness as fatigue_fitness_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
+from strength_coach.features import illness as illness_feature
 from strength_coach.features import injury_signal as injury_signal_mod
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import observations as observations_feature
@@ -339,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     demands_cmd.add_argument("--json", action="store_true")
 
     readiness = sub.add_parser("readiness", help="record a readiness day")
-    readiness.add_argument("action", choices=("set", "override", "calibrate", "shadow", "preset", "context", "feedback", "registry"))
+    readiness.add_argument("action", choices=("set", "override", "calibrate", "shadow", "illness", "feedback", "registry"))
     readiness.add_argument("registry_action", nargs="?",
                            choices=("list", "show", "set", "history", "preview", "rollback", "define"),
                            default=None, help="registry action (after 'readiness registry')")
@@ -375,9 +376,8 @@ def main(argv: list[str] | None = None) -> int:
                            help="registry payload JSON text (registry set/preview)")
     readiness.add_argument("--json", action="store_true", help="machine-readable output")
     readiness.add_argument("--weeks", type=int, default=12)
-    readiness.add_argument("--name", default=None, help="readiness preset key")
-    readiness.add_argument("--flags", default=None,
-                           help="comma-separated context flags; empty shows current flags")
+    readiness.add_argument("--event", choices=("start", "end"), default=None,
+                           help="illness episode event; omit to show the current state")
     readiness.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
     readiness.add_argument("--sleep", type=int, default=None)
     readiness.add_argument("--energy", type=int, default=None)
@@ -1354,30 +1354,24 @@ def _cmd_readiness(args) -> int:
                 print(f"  ! {warning}")
             print(report["note"])
             return 0
-        if args.action == "preset":
-            if not args.name:
-                print("readiness preset: --name is required")
-                return 2
-            try:
-                readiness_feature.record_preset(conn, args.date, args.name, note=args.note)
-            except ValueError as exc:
-                print(f"readiness preset: {exc}")
-                return 2
-            print(f"readiness preset {args.name} recorded on {args.date}")
-            _print_readiness_score(readiness_score.compute(conn, args.date))
-            return 0
-        if args.action == "context":
-            flags = [flag.strip() for flag in (args.flags or "").split(",") if flag.strip()]
-            if flags:
+        if args.action == "illness":
+            if args.event:
                 try:
-                    readiness_feature.record_context(conn, args.date, flags, note=args.note)
+                    if args.event == "start":
+                        illness_feature.start(conn, args.date, note=args.note)
+                    else:
+                        illness_feature.end(conn, args.date, note=args.note)
                 except ValueError as exc:
-                    print(f"readiness context: {exc}")
+                    print(f"readiness illness: {exc}")
                     return 2
-                print(f"readiness context recorded on {args.date}: {', '.join(flags)}")
+            current = illness_feature.state(conn, args.date)
+            if current["active"]:
+                print(
+                    f"readiness illness {args.date}: active since "
+                    f"{current['started_on']} (day {current['day_count']})"
+                )
             else:
-                current = queries.readiness_context(conn, args.date)
-                print(f"readiness context {args.date}: {', '.join(current) or 'none'}")
+                print(f"readiness illness {args.date}: none active")
             _print_readiness_score(readiness_score.compute(conn, args.date))
             return 0
         args.date = args.date or datetime.date.today().isoformat()
