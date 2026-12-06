@@ -361,40 +361,24 @@ def test_markdown_tables_and_links():
     assert duplicate.count('id="same"') == 1
     assert 'id="same-2"' in duplicate
 
-def test_upload_imports_both_csvs(server):
+def test_upload_imports_the_training_csv(server):
     training = make_training(ROWS).to_csv(index=False)
-    readiness = make_readiness([{"Date": "2024-01-01"}]).to_csv(index=False)
     data = post(server, "/api/import", {
         "training": {"name": "training.csv", "text": training},
-        "readiness": {"name": "readiness.csv", "text": readiness},
     })
     assert data["window_start"] == "2024-01-01"
-    assert data["readiness_days"] >= 1
     assert data["sessions_written"] >= 1
 
 
-def test_upload_requires_both_files(server):
+def test_upload_requires_the_training_file(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/import", {"training": {"name": "t.csv", "text": "x"}})
+        post(server, "/api/import", {"readiness": {"name": "r.csv", "text": "x"}})
     assert excinfo.value.code == 400
 
 def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
     data = post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
     assert data["items"]
-
-
-def test_start_accepts_acknowledged_partial_readiness(server):
-    today = date.today().isoformat()
-    plan = post(server, "/api/prescribe", {
-        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
-    })
-    data = post(server, "/api/workout/start", {
-        "date": today, "plan": plan, "readiness": {"sleep": 2},
-        "readiness_ack": True,
-    })
-    assert data["workout"]["status"] == "in_progress"
-    assert data["workout"]["readiness"] == {"sleep": 2.0}
 
 
 def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
@@ -1314,7 +1298,7 @@ def test_resolver_panel_uses_every_registry_setting(server):
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
     # 30 since resolver.full_evaluations was added; the panel renders the group generically,
     # so this count is the guard that a new Resolver setting reaches the UI.
-    assert len(resolver) == 30
+    assert len(resolver) == 29
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
     assert all(
         setting["key"] != "resolver.top_set.preserve_total_sets"

@@ -6,7 +6,8 @@ a workout import: first/last/mean/min/max and within-set velocity loss.
 
 from __future__ import annotations
 
-from strength_coach.utils import readiness as readiness_utils
+SYMPTOM_REGION = "low_back"
+
 
 
 def summarize(values: list[float]) -> dict | None:
@@ -132,26 +133,6 @@ def _latest_feedback(conn) -> dict[str, float]:
         """
     ).fetchall()
     return {str(row["session_id"]): float(row["srpe"]) for row in rows}
-
-
-def _readiness_by_date(conn) -> dict[str, float]:
-    # The five scored fields only: nutrition/hydration are not readiness inputs
-    # (DEC-READINESS-20), and the descriptive mean must not outlive the score contract.
-    fields = readiness_utils.CORE_SCORE_FIELDS
-    rows = conn.execute(
-        "SELECT on_date, " + ", ".join(fields) + " FROM readiness_day"
-    ).fetchall()
-    out = {}
-    for row in rows:
-        values = [float(row[key]) for key in fields if row[key] is not None]
-        if values:
-            out[str(row["on_date"])] = round(sum(values) / len(values), 2)
-    return out
-
-
-# This report is descriptive and predates multi-region logging, so it names the region it
-# reads instead of taking whichever reading happened to be latest (DEC-SYMPTOM-03).
-SYMPTOM_REGION = "low_back"
 
 
 def _symptom_by_date(conn) -> dict[tuple[str, str, str], int]:
@@ -295,11 +276,9 @@ def analysis_report(conn, *, on_date: str | None = None, weeks: int = 12,
             }
 
     feedback = _latest_feedback(conn)
-    readiness = _readiness_by_date(conn)
     symptoms = _symptom_by_date(conn)
     for item in aggregate.values():
         item["srpe"] = feedback.get(item["session_id"])
-        item["readiness"] = readiness.get(item["date"])
         item["symptom_level"] = symptoms.get(
             (item["date"], SYMPTOM_REGION, "pre_session")
         )
@@ -338,8 +317,6 @@ def analysis_report(conn, *, on_date: str | None = None, weeks: int = 12,
             ], "within-set loss vs RPE", exercise_id),
             corr("mean_loss_pct", "srpe", ex_sessions,
                  "session mean loss vs sRPE", exercise_id),
-            corr("mean_loss_pct", "readiness", ex_sessions,
-                 "session mean loss vs readiness", exercise_id),
             corr("mean_loss_pct", "symptom_level", ex_sessions,
                  f"session mean loss vs pre-session {SYMPTOM_REGION} symptom", exercise_id),
             corr("mean_loss_pct", "next_delta", [
@@ -377,7 +354,6 @@ def analysis_report(conn, *, on_date: str | None = None, weeks: int = 12,
         "correlations": correlations,
         "missing": {
             "srpe": sum(1 for item in aggregates if item["srpe"] is None),
-            "readiness": sum(1 for item in aggregates if item["readiness"] is None),
             "symptom": sum(1 for item in aggregates if item["symptom_level"] is None),
             "next_session": sum(1 for item in aggregates if item["next"] is None),
         },

@@ -50,10 +50,6 @@ from strength_coach.prescribe.models import validate_plan_items
 from strength_coach.rules import RuleContext, load_document, registry
 from strength_coach.store import db, queries, repositories
 from strength_coach.utils import exercises
-from strength_coach.utils import readiness as readiness_utils
-
-REQUIRED_READINESS = ("sleep", "energy", "mood", "soreness", "stress")
-OPTIONAL_READINESS = ("hrv_ms", "rhr_bpm", "bodyweight_kg", "wearable_score")
 
 
 def _now() -> str:
@@ -84,37 +80,6 @@ def _parse(value: str | None) -> dt.datetime | None:
     return parsed
 
 
-def validate_readiness(values: Mapping[str, Any], *,
-                       allow_partial: bool = False) -> dict[str, float]:
-    """Validate supplied readiness fields; the five core fields are required by default.
-
-    ``allow_partial`` is the explicit "start without a complete score" path. Missing fields
-    stay absent, never invented, and the caller must have acknowledged that no readiness
-    score will be applied.
-    """
-    clean: dict[str, float] = {}
-    for key in REQUIRED_READINESS:
-        value = values.get(key)
-        if value in (None, ""):
-            if allow_partial:
-                continue
-            raise ValueError(f"readiness.{key} is required")
-        number = float(value)
-        if not 1 <= number <= 5:
-            raise ValueError(f"readiness.{key} must be between 1 and 5")
-        clean[key] = number
-    for key in OPTIONAL_READINESS:
-        value = values.get(key)
-        if value in (None, ""):
-            continue
-        try:
-            readiness_utils.validate(key, value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"readiness.{key}: {exc}") from None
-        clean[key] = float(value)
-    return clean
-
-
 def _plan(value: Any, *, allow_empty: bool = False) -> dict:
     if not isinstance(value, dict):
         raise ValueError("plan must be an object")
@@ -132,7 +97,7 @@ def start(
     *,
     for_date: str,
     plan: Mapping[str, Any],
-    readiness: Mapping[str, Any],
+    readiness: Mapping[str, Any] | None = None,
     session_type: str | None = None,
     prescription_id: str | None = None,
     owner_device_id: str | None = None,
@@ -206,12 +171,11 @@ def start(
         raise ValueError(
             "a recorded constraint blocks this session: " + ", ".join(refused)
         )
-    # Readiness is no longer a start requirement: an absent snapshot starts with no
-    # readiness context. Supplied values are still range-checked and stored as history.
-    readiness_data = (
-        validate_readiness(readiness, allow_partial=allow_partial_readiness)
-        if readiness else {}
-    )
+    # Readiness is no longer captured. A supplied snapshot contributes only bodyweight, which
+    # is a load basis, never preparedness; other fields are ignored.
+    readiness_data: dict[str, float] = {}
+    if isinstance(readiness, Mapping) and readiness.get("bodyweight_kg") not in (None, ""):
+        readiness_data["bodyweight_kg"] = float(readiness["bodyweight_kg"])
     if "bodyweight_kg" not in readiness_data:
         bodyweight = measurements_feature.latest_value(
             conn, metric_key="bodyweight_kg", on_or_before=for_date

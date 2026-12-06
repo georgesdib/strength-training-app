@@ -21,7 +21,6 @@ from strength_coach.features import (
     exposure,
     monitoring,
     monitoring_analysis,
-    readiness,
     relative_strength,
     volume,
 )
@@ -376,66 +375,6 @@ def _relationship_group() -> dict[str, Any]:
     return {"key": "relationships", "label": "Relative-strength pairs", "parameters": rows}
 
 
-def _readiness_group() -> dict[str, Any]:
-    cfg = readiness.ReadinessConfig.load()
-    path = paths.readiness_yaml()
-    raw = _load(path)
-    rows = []
-
-    def add(key, label, value, dotted, unit=None):
-        _, configured = _mapping(raw, dotted)
-        source, source_kind = (
-            (_relative(path), "canonical_config")
-            if configured
-            else ("python-default: strength_coach/features/readiness.py", "python_default")
-        )
-        rows.append(
-            _parameter(
-                key,
-                label,
-                value,
-                source=source,
-                source_kind=source_kind,
-                unit=unit,
-                configured=configured,
-                editability="read_only",
-                reason="Readiness policy is not editable from the monitoring inventory.",
-                doc="docs/READINESS.md",
-            )
-        )
-
-    add("readiness.merge.strategy", "Readiness merge strategy", cfg.merge_strategy, "merge.strategy")
-    add("readiness.merge.tie_break", "Readiness tie-break", cfg.tie_break, "merge.tie_break")
-    add(
-        "readiness.modifier.at_or_below",
-        "Readiness modifier threshold",
-        cfg.at_or_below,
-        "modifier.at_or_below",
-        "score",
-    )
-    add(
-        "readiness.set_reduction.enabled",
-        "Readiness set reduction",
-        cfg.set_reduction_enabled,
-        "set_reduction.enabled",
-    )
-    add(
-        "readiness.set_reduction.score_below",
-        "Readiness set-reduction threshold",
-        cfg.set_reduction_score_below,
-        "set_reduction.score_below",
-        "score",
-    )
-    add(
-        "readiness.set_reduction.sets",
-        "Readiness set-reduction sets",
-        cfg.set_reduction_sets,
-        "set_reduction.sets",
-        "sets",
-    )
-    return {"key": "readiness", "label": "Readiness parameters", "parameters": rows}
-
-
 VOLUME_CANONICAL = "config/volume.v1.yaml"
 VOLUME_LOCAL = "config/volume.local.yaml"
 
@@ -760,7 +699,6 @@ def build_inventory(today: str | None = None) -> dict[str, Any]:
         _exposure_group(),
         _calibration_group(),
         _relationship_group(),
-        _readiness_group(),
         _prescription_group(),
         _analysis_group(),
     ]

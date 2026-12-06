@@ -354,8 +354,6 @@ def test_bootstrap_contract(ios):
     )
     assert body["server_timezone"]
     assert body["capabilities"] == {
-        "readiness": True,
-        "readiness_write": True,
         "prescription": True,
         "workout_write": True,
         "healthkit": False,

@@ -16,7 +16,6 @@ from strength_coach.features import e1rm_calibration as calibration_feature
 from strength_coach.features import e1rm_decay as decay_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
-from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
@@ -330,7 +329,6 @@ class FeatureSettings:
     spinal_costs: dict[str, float]
     deload: deload_feature.DeloadConfig
     volume: volume_feature.VolumeConfig
-    readiness: readiness_feature.ReadinessConfig
     thresholds: Thresholds
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
@@ -397,17 +395,6 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         under_mev_weeks=int(values["volume.under_mev.weeks"]),
         under_mev_add_sets=int(values["volume.under_mev.add_sets"]),
         under_mev_max_sets=int(values["volume.under_mev.max_sets_per_item"]),
-    )
-
-    readiness = readiness_feature.ReadinessConfig.load()
-    readiness = replace(
-        readiness,
-        set_reduction_enabled=bool(values["readiness.set_reduction.enabled"]),
-        set_reduction_score_below=float(values["readiness.set_reduction.score_below"]),
-        set_reduction_sets=int(values["readiness.set_reduction.sets"]),
-        set_reduction_include_essential=bool(
-            values["readiness.set_reduction.include_essential"]
-        ),
     )
 
     thresholds = Thresholds.load()
@@ -528,7 +515,6 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         spinal_costs=spinal_costs,
         deload=deload,
         volume=volume,
-        readiness=readiness,
         thresholds=thresholds,
         vbt=vbt,
         decay=decay,

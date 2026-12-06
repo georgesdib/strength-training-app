@@ -93,7 +93,6 @@ def source_digest(fixture: dict | None = None) -> str:
         paths.taxonomy_yaml(),
         paths.thresholds_yaml(),
         paths.programme_rules_yaml(),
-        paths.readiness_yaml(),
         paths.volume_yaml(),
         paths.config_dir("warmup.v1.yaml"),
         paths.config_dir("minimum-session.v1.yaml"),

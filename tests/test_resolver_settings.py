@@ -21,13 +21,12 @@ def test_resolver_defaults_are_registered_and_neutral() -> None:
     assert snapshot.get("resolver.top_set.fallback_above_rir") == 2
     assert snapshot.get("resolver.competition.peak_weeks") == 4
     weights = [
-        snapshot.get("resolver.weights.readiness"),
         snapshot.get("resolver.weights.fatigue"),
         snapshot.get("resolver.weights.spinal"),
         snapshot.get("resolver.weights.injury"),
         snapshot.get("resolver.weights.dwell"),
     ]
-    assert abs(sum(weights) - 0.80) < 1e-9
+    assert abs(sum(weights) - 0.50) < 1e-9
     assert "resolver.weights.rotation" not in snapshot.values
     assert "resolver.weights.preference" not in snapshot.values
 

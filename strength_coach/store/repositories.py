@@ -30,11 +30,10 @@ import pandas as pd
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.domain.symptom_vocabulary import SymptomVocabulary
 from strength_coach.ingest.sessions import Session
-from strength_coach.store import queries, symptom_attribution
+from strength_coach.store import symptom_attribution
 from strength_coach.store.db import transaction
 from strength_coach.utils import measurements as measurement_utils
 from strength_coach.utils import numeric
-from strength_coach.utils import readiness as readiness_utils
 
 # --- small helpers ---------------------------------------------------------
 
@@ -291,51 +290,6 @@ def store_clean_sets(
         fresh,
     )
     return inserted, len(rows) - inserted
-
-
-def upsert_readiness_days(conn: sqlite3.Connection, days: pd.DataFrame) -> int:
-    """Write merged readiness rows.
-
-    `readiness_day` is derived state like `session`: adding a later export changes the merge
-    for a date, so the row is recomputed. The raw rows it came from stay immutable in
-    `raw_row`, and `merge_note` records why one candidate won.
-    """
-    if days.empty:
-        return 0
-
-    # Nutrition/hydration (DEC-READINESS-20) are deliberately absent: the importer no longer
-    # supplies them, and omitting them from the update keeps historical values instead of
-    # nulling them on every re-import. Grip is absent for the same reason (DEC-GRIP-01).
-    columns = [
-        "sleep", "energy", "mood", "soreness", "stress",
-        "squat_readiness", "bench_readiness", "deadlift_readiness", "hrv_ms", "rhr_bpm",
-        "bodyweight_kg", "grip_strength_kg", "wearable_score",
-    ]
-    rows = []
-    for record in days.to_dict(orient="records"):
-        rows.append(
-            (
-                str(record["on_date"]),
-                *[_opt(record.get(name)) for name in columns],
-                _opt(record.get("merge_note")),
-            )
-        )
-    assignments = ", ".join(f"{name} = excluded.{name}" for name in columns)
-    return _changes(
-        conn,
-        f"""
-        INSERT INTO readiness_day (
-            on_date, {", ".join(columns)}, merge_note
-        ) VALUES (?, {", ".join("?" * len(columns))}, ?)
-        ON CONFLICT(on_date) DO UPDATE SET
-            {assignments},
-            merge_note = excluded.merge_note
-        """,
-        rows,
-    )
-
-
-# --- run trace -------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -840,81 +794,6 @@ def append_metric_definition(
             active_from,
         ),
     )
-
-
-def append_readiness_registry(
-    conn: sqlite3.Connection,
-    *,
-    effective_from: str,
-    payload_json: str,
-    schema_version: int = 1,
-    note: str | None = None,
-) -> int:
-    """Append a readiness registry version. Validation belongs to the model; this is storage."""
-    cursor = conn.execute(
-        """
-        INSERT INTO readiness_registry (effective_from, schema_version, payload_json, note)
-        VALUES (?, ?, ?, ?)
-        """,
-        (effective_from, schema_version, payload_json, note),
-    )
-    return int(cursor.lastrowid)
-
-
-def append_readiness_entry(
-    conn: sqlite3.Connection,
-    *,
-    on_date: str,
-    field: str,
-    value: float,
-    source: str = "manual",
-    note: str | None = None,
-) -> str:
-    """Append one field reading; the latest entry for (date, field) wins at read time.
-
-    This is the manual counterpart to the imported `readiness_day` row. Append-only is the
-    point: re-logging a date is a correction, not an edit (DEC-READINESS-03).
-    """
-    if source not in {"manual", "import"}:
-        raise ValueError(f"unknown readiness source {source!r}")
-    specs = queries.readiness_input_specs(conn, on_date)
-    readiness_utils.validate_input(field, value, specs.get(field))
-    entry_id = uuid.uuid4().hex
-    recorded_at = datetime.datetime.now(datetime.UTC).strftime(
-        "%Y-%m-%dT%H:%M:%S.%fZ"
-    )
-    conn.execute(
-        """
-        INSERT INTO readiness_entry (entry_id, on_date, field, value, source, recorded_at, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (entry_id, on_date, field, float(value), source, recorded_at, note),
-    )
-    return entry_id
-
-
-def append_readiness_override(
-    conn: sqlite3.Connection,
-    *,
-    effective_on: str,
-    value: float,
-    reason: str,
-    source: str = "user",
-) -> str:
-    """Append a manual correction of the day's computed readiness score."""
-    if not 0.0 <= float(value) <= 1.0:
-        raise ValueError("readiness override must be between 0 and 1")
-    if not reason.strip():
-        raise ValueError("a readiness override needs a reason")
-    override_id = uuid.uuid4().hex
-    conn.execute(
-        """
-        INSERT INTO readiness_override (override_id, effective_on, scope, value, reason, source)
-        VALUES (?, ?, 'global', ?, ?, ?)
-        """,
-        (override_id, effective_on, float(value), reason, source),
-    )
-    return override_id
 
 
 def append_declared_break(

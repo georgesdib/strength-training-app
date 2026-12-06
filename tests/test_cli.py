@@ -7,7 +7,6 @@ AFC-3 longitudinal observations.
 
 from __future__ import annotations
 
-import datetime
 import json
 
 import pytest
@@ -66,27 +65,12 @@ def test_resolver_policy_validation_and_preview_failure(capsys):
     assert "digest" in capsys.readouterr().out
 
 
-def test_resolver_preview_enforces_readiness_and_date_rules(database, capsys):
-    today = datetime.date.today().isoformat()
-    code = cli.main([
-        "--db", str(database), "resolver", "preview", "--date", today,
-        "--session-type", "squat",
-    ])
-    assert code == 2
-    assert "readiness required" in capsys.readouterr().out
-
+def test_resolver_preview_enforces_the_date_rule(database, capsys):
     code = cli.main([
         "--db", str(database), "resolver", "preview", "--date", "not-a-date",
     ])
     assert code == 2
     assert "YYYY-MM-DD" in capsys.readouterr().out
-
-    code = cli.main([
-        "--db", str(database), "resolver", "preview", "--date", today,
-        "--session-type", "squat", "--allow-unknown-readiness", "--json",
-    ])
-    assert code == 2
-    assert '"stage": "dispatch"' in capsys.readouterr().out
 
 
 def test_cli_resolver_enable_requires_acknowledgement(database, capsys):

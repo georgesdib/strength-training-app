@@ -38,7 +38,6 @@ from strength_coach.features import (
     continuity_calibration,
     heavy_spinal,
     prescription_provenance,
-    readiness_score,
     retrospective_validation,
 )
 from strength_coach.features import deload as deload_feature
@@ -48,15 +47,12 @@ from strength_coach.features import e1rm_override_ledger as e1rm_override_ledger
 from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import fatigue_fitness as fatigue_fitness_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
-from strength_coach.features import illness as illness_feature
 from strength_coach.features import injury_signal as injury_signal_mod
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import observations as observations_feature
 from strength_coach.features import outcomes as outcomes_feature
 from strength_coach.features import programme as programme_feature
 from strength_coach.features import prospective as prospective_feature
-from strength_coach.features import readiness as readiness_feature
-from strength_coach.features import readiness_registry as readiness_registry_feature
 from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
@@ -92,11 +88,6 @@ from strength_coach.store import (
 )
 from strength_coach.trace import RunTrace
 from strength_coach.utils import io_utils, ios_credentials, paths
-from strength_coach.utils import readiness as readiness_utils
-
-READINESS_CLI_FIELDS = {field: field for field in readiness_utils.INPUT_SCORE_FIELDS}
-READINESS_CLI_FIELDS.update({field: field for field in readiness_utils.MEASURE_FIELDS})
-
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -205,10 +196,6 @@ def main(argv: list[str] | None = None) -> int:
     resolver_preview.add_argument(
         "--top-set-intent", choices=("off", "preferred", "required"), default=None,
         help="override the profile's top-set intent for this preview",
-    )
-    resolver_preview.add_argument(
-        "--allow-unknown-readiness", action="store_true",
-        help="acknowledge an unknown/partial readiness score for a current/future date",
     )
     resolver_preview.add_argument("--json", action="store_true")
     resolver_validate = resolver_sub.add_parser(
@@ -336,62 +323,6 @@ def main(argv: list[str] | None = None) -> int:
     demands_cmd.add_argument("--reason", default=None)
     demands_cmd.add_argument("--evidence", default=None, help="comma-separated evidence ids")
     demands_cmd.add_argument("--json", action="store_true")
-
-    readiness = sub.add_parser("readiness", help="record a readiness day")
-    readiness.add_argument("action", choices=("set", "override", "illness", "registry"))
-    readiness.add_argument("registry_action", nargs="?",
-                           choices=("list", "show", "set", "history", "preview", "rollback", "define"),
-                           default=None, help="registry action (after 'readiness registry')")
-    readiness.add_argument("--version", dest="registry_version", type=int, default=None,
-                           help="registry version for rollback")
-    readiness.add_argument("--key", default=None, help="new metric key (define)")
-    readiness.add_argument("--label", default=None, help="new metric label (define)")
-    readiness.add_argument("--role", choices=("core", "device"), default=None,
-                           help="new metric role (define)")
-    readiness.add_argument("--scale-min", type=float, default=None,
-                           help="declared scale minimum (define)")
-    readiness.add_argument("--scale-max", type=float, default=None,
-                           help="declared scale maximum (define)")
-    readiness.add_argument("--lower-is-better", action="store_true",
-                           help="invert direction (define; default higher is better)")
-    readiness.add_argument("--unit", default=None, help="unit (define)")
-    readiness.add_argument("--weight", type=float, default=None, help="relative weight (define)")
-    readiness.add_argument("--baseline-days", type=int, default=None,
-                           help="device baseline window (define)")
-    readiness.add_argument("--min-readings", type=int, default=None,
-                           help="device minimum readings (define)")
-    readiness.add_argument("--slope", type=float, default=None,
-                           help="device ratio half-width (define)")
-    readiness.add_argument("--counts-as-core", action=argparse.BooleanOptionalAction,
-                           default=None, help="count toward the core minimum (define)")
-    readiness.add_argument("--required", action="store_true",
-                           help="add to require_any_of (define)")
-    readiness.add_argument("--order", type=int, default=None,
-                           help="display order (define; default last)")
-    readiness.add_argument("--file", default=None,
-                           help="registry payload JSON file (registry set/preview)")
-    readiness.add_argument("--payload", default=None,
-                           help="registry payload JSON text (registry set/preview)")
-    readiness.add_argument("--json", action="store_true", help="machine-readable output")
-    readiness.add_argument("--weeks", type=int, default=12)
-    readiness.add_argument("--event", choices=("start", "end"), default=None,
-                           help="illness episode event; omit to show the current state")
-    readiness.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
-    readiness.add_argument("--sleep", type=int, default=None)
-    readiness.add_argument("--energy", type=int, default=None)
-    readiness.add_argument("--mood", type=int, default=None)
-    readiness.add_argument("--soreness", type=int, default=None)
-    readiness.add_argument("--stress", type=int, default=None)
-    readiness.add_argument("--hrv", dest="hrv_ms", type=float, default=None)
-    readiness.add_argument("--rhr", dest="rhr_bpm", type=float, default=None)
-    readiness.add_argument("--bodyweight", dest="bodyweight_kg", type=float, default=None)
-    readiness.add_argument("--wearable-score", dest="wearable_score", type=float,
-                           default=None, help="third-party readiness score, 0-100")
-    readiness.add_argument("--note", default=None)
-    readiness.add_argument("--value", type=float, default=None,
-                           help="override value 0.00-1.00 (same scale as the score)")
-    readiness.add_argument("--reason", default=None,
-                           help="why the computed score is overridden")
 
     workout_parser = sub.add_parser("workout", help="inspect or finish the active live workout")
     workout_sub = workout_parser.add_subparsers(dest="action", required=True)
@@ -685,7 +616,6 @@ def main(argv: list[str] | None = None) -> int:
         "exercise": _cmd_exercise,
         "block": _cmd_block,
         "break": _cmd_break,
-        "readiness": _cmd_readiness,
         "ios": _cmd_ios,
         "web": _cmd_web,
         "intelligence": _cmd_intelligence,
@@ -717,18 +647,10 @@ def _cmd_run(args) -> int:
         conn = store.connection
         _ensure_imported(conn)
 
-        # Readiness is required for a current/future workout: the score is part of the
-        # prescription, not an optional afterthought. Historical dates stay reproducible.
         try:
-            args.date = readiness_score.parse_date(args.date)
+            args.date = datetime.date.fromisoformat(str(args.date)).isoformat()
         except ValueError as exc:
             print(str(exc))
-            return 2
-        try:
-            readiness_score.require_ready(conn, args.date)
-        except readiness_score.ReadinessRequired as exc:
-            print(str(exc))
-            print("record it with 'strength-coach readiness set ...' (or the web form)")
             return 2
 
         # V0-SCOPE §4.6: re-running the same run must append no duplicate artifacts.
@@ -898,22 +820,13 @@ def _cmd_resolver(args) -> int:
         try:
             conn = store.connection
             try:
-                for_date = readiness_score.parse_date(args.date)
-            except ValueError as exc:
+                for_date = datetime.date.fromisoformat(str(args.date)).isoformat()
+            except ValueError:
+                message = "date must be YYYY-MM-DD"
                 if args.json:
-                    print(json.dumps({"ok": False, "stage": "date", "message": str(exc)}))
+                    print(json.dumps({"ok": False, "stage": "date", "message": message}))
                 else:
-                    print(f"resolver preview failed [date]: {exc}")
-                return 2
-            try:
-                readiness_score.require_ready(
-                    conn, for_date, allow_unknown=args.allow_unknown_readiness
-                )
-            except readiness_score.ReadinessRequired as exc:
-                if args.json:
-                    print(json.dumps({"ok": False, "stage": "readiness", "message": str(exc)}))
-                else:
-                    print(f"resolver preview failed [readiness]: {exc}")
+                    print(f"resolver preview failed [date]: {message}")
                 return 2
             session_type = (
                 schedule_mod.next_session_type(conn, for_date)
@@ -1133,277 +1046,6 @@ def _cmd_state(args) -> int:
         return 0
     finally:
         store.close()
-
-
-def _record_readiness(conn, on_date: str, values: dict[str, float],
-                      note: str | None = None) -> int:
-    return readiness_feature.record_manual(conn, on_date, values, note=note)
-
-
-def _print_registry_error(exc) -> None:
-    print(f"readiness registry: {exc}")
-    for field, reason in sorted(exc.fields.items()):
-        print(f"  {field}: {reason}")
-
-
-def _registry_payload(args) -> str | None:
-    if args.file and args.payload:
-        print("readiness registry: pass either --file or --payload, not both")
-        return None
-    if args.file:
-        try:
-            return Path(args.file).read_text(encoding="utf-8")
-        except OSError as exc:
-            print(f"readiness registry: cannot read {args.file}: {exc}")
-            return None
-    return args.payload
-
-
-def _cmd_readiness_registry(conn, args) -> int:
-    action = args.registry_action
-    if not action:
-        print("readiness registry: choose list, show, set, history or preview")
-        return 2
-    day = args.date or datetime.date.today().isoformat()
-    try:
-        datetime.date.fromisoformat(day)
-    except ValueError:
-        print("readiness registry: --date must be YYYY-MM-DD")
-        return 2
-
-    if action in ("list", "history"):
-        versions = readiness_registry_feature.history(conn)
-        if action == "history":
-            versions = list(reversed(versions))
-        if args.json:
-            print(json.dumps({"versions": versions}, default=str))
-            return 0
-        print(f"readiness registry: {len(versions)} version(s)")
-        for item in versions:
-            print(
-                f"  {item['registry_id']:>3}  {item['effective_from']}  "
-                f"schema={item['schema_version']}  metrics={item['metrics']}  "
-                f"min_core={item['min_core_fields']}  digest={item['digest']}"
-                f"  {item['note'] or ''}"
-            )
-        return 0
-
-    if action == "define":
-        missing = [
-            name for name in ("key", "label", "role", "weight")
-            if getattr(args, name) in (None, "")
-        ]
-        if missing:
-            print("readiness registry: --" + ", --".join(missing) + " required for define")
-            return 2
-        try:
-            registry = readiness_registry_feature.define_metric(
-                conn,
-                key=args.key,
-                label=args.label,
-                role=args.role,
-                weight=args.weight,
-                scale_min=args.scale_min,
-                scale_max=args.scale_max,
-                higher_is_better=not args.lower_is_better,
-                unit=args.unit,
-                baseline_days=args.baseline_days,
-                min_readings=args.min_readings,
-                slope=args.slope,
-                counts_as_core=args.counts_as_core,
-                required=args.required,
-                order=args.order,
-                note=args.note,
-            )
-        except readiness_registry_feature.RegistryError as exc:
-            _print_registry_error(exc)
-            return 2
-        if args.json:
-            print(json.dumps(registry.as_dict(), default=str))
-            return 0
-        print(
-            f"readiness registry version {registry.registry_id} effective "
-            f"{registry.effective_from} (added metric {args.key})"
-        )
-        return 0
-
-    if action == "rollback":
-        if args.registry_version is None:
-            print("readiness registry: --version is required for rollback")
-            return 2
-        rows = queries.readiness_registry_history(conn)
-        target = next(
-            (row for row in rows if int(row["registry_id"]) == int(args.registry_version)),
-            None,
-        )
-        if target is None:
-            print(f"readiness registry: version {args.registry_version} not found")
-            return 2
-        try:
-            registry = readiness_registry_feature.save(
-                conn, target["payload_json"],
-                note=args.note or f"rollback to version {args.registry_version}",
-            )
-        except readiness_registry_feature.RegistryError as exc:
-            _print_registry_error(exc)
-            return 2
-        if args.json:
-            print(json.dumps(registry.as_dict(), default=str))
-            return 0
-        print(
-            f"readiness registry version {registry.registry_id} effective "
-            f"{registry.effective_from} (rollback to {args.registry_version})"
-        )
-        return 0
-
-    if action == "show":
-        registry = readiness_registry_feature.load(conn, day)
-        if registry is None:
-            print(f"readiness registry: no version effective on {day}")
-            return 2
-        if args.json:
-            print(json.dumps(registry.as_dict(), default=str))
-            return 0
-        print(
-            f"registry {registry.registry_id} effective {registry.effective_from} "
-            f"(schema {registry.schema_version}) for {day}"
-        )
-        print(
-            f"min_core_fields={registry.min_core_fields} "
-            f"require_any_of={', '.join(registry.require_any_of)} "
-            f"wearable_weight={registry.wearable_weight:g}"
-        )
-        print("  key          role    on   weight  baseline  readings  slope  order")
-        for metric in registry.metrics:
-            readings = "-" if metric.min_readings is None else str(metric.min_readings)
-            slope = "-" if metric.slope is None else f"{metric.slope:g}"
-            print(
-                f"  {metric.key:<12} {metric.role:<7} "
-                f"{'yes' if metric.enabled else 'no':<4} {metric.weight:>6.2f}  "
-                f"{metric.baseline_days:>8}  {readings:>8}  {slope:>5}  {metric.order:>5}"
-            )
-        return 0
-
-    payload = _registry_payload(args)
-    if payload is None:
-        if not (args.file or args.payload):
-            print("readiness registry: --file or --payload is required")
-        return 2
-
-    if action == "preview":
-        try:
-            result = readiness_registry_feature.preview(conn, payload, on_date=day)
-        except readiness_registry_feature.RegistryError as exc:
-            _print_registry_error(exc)
-            return 2
-        if args.json:
-            print(json.dumps(result, default=str))
-            return 0
-        print(f"readiness registry preview for {day}: valid")
-        changes = result["changes"]
-        print("  no changes" if not changes else "\n".join(f"  {line}" for line in changes))
-        return 0
-
-    try:
-        registry = readiness_registry_feature.save(
-            conn, payload, effective_from=args.date, note=args.note,
-        )
-    except readiness_registry_feature.RegistryError as exc:
-        _print_registry_error(exc)
-        return 2
-    if args.json:
-        print(json.dumps(registry.as_dict(), default=str))
-        return 0
-    print(
-        f"readiness registry version {registry.registry_id} effective {registry.effective_from}"
-    )
-    return 0
-
-
-def _cmd_readiness(args) -> int:
-    store = db.Store(args.db)
-    try:
-        conn = store.connection
-        if args.action == "registry":
-            return _cmd_readiness_registry(conn, args)
-        args.date = args.date or datetime.date.today().isoformat()
-        if args.action == "illness":
-            if args.event:
-                try:
-                    if args.event == "start":
-                        illness_feature.start(conn, args.date, note=args.note)
-                    else:
-                        illness_feature.end(conn, args.date, note=args.note)
-                except ValueError as exc:
-                    print(f"readiness illness: {exc}")
-                    return 2
-            current = illness_feature.state(conn, args.date)
-            if current["active"]:
-                print(
-                    f"readiness illness {args.date}: active since "
-                    f"{current['started_on']} (day {current['day_count']})"
-                )
-            else:
-                print(f"readiness illness {args.date}: none active")
-            _print_readiness_score(readiness_score.compute(conn, args.date))
-            return 0
-        args.date = args.date or datetime.date.today().isoformat()
-        if args.action == "override":
-            if args.value is None:
-                print("readiness override: --value is required (0.00-1.00)")
-                return 2
-            if not args.reason:
-                print("readiness override: --reason is required")
-                return 2
-            try:
-                repositories.append_readiness_override(
-                    conn, effective_on=args.date,
-                    value=args.value, reason=args.reason,
-                )
-            except ValueError as exc:
-                print(f"readiness override: {exc}")
-                return 2
-            print(f"readiness override = {args.value:.2f} on {args.date}")
-            _print_readiness_score(readiness_score.compute(conn, args.date))
-            return 0
-
-        values = {
-            field: getattr(args, attr)
-            for field, attr in READINESS_CLI_FIELDS.items()
-            if getattr(args, attr) is not None
-        }
-        try:
-            _record_readiness(conn, args.date, values, note=args.note)
-        except ValueError as exc:
-            print(f"readiness: {exc}")
-            return 2
-        data = queries.readiness_day(conn, args.date)
-        print(f"readiness {args.date}: recorded {len(values)} manual field(s)")
-        if data:
-            for field in (*readiness_utils.INPUT_SCORE_FIELDS, *readiness_utils.MEASURE_FIELDS):
-                if data.get(field) is None:
-                    continue
-                source = (data.get("sources") or {}).get(field, "import")
-                print(f"  {readiness_utils.FIELD_LABELS[field]:<20}"
-                      f"{data[field]:>6g}  ({source})")
-        print("manual values win per field; imported values fill the rest")
-        _print_readiness_score(readiness_score.compute(conn, args.date))
-        return 0
-    finally:
-        store.close()
-
-
-def _print_readiness_score(assessment) -> None:
-    print(f"\nreadiness score: {assessment.status}")
-    if assessment.score is not None:
-        print(f"  global {assessment.score:.2f} — {assessment.basis}")
-    for component in assessment.components:
-        print(f"  {component.field:<12} {component.value:g} -> {component.normalised:.2f}")
-    if assessment.override is not None:
-        print(
-            f"  override {assessment.override['value']:.2f} "
-            f"({assessment.override['reason']})"
-        )
 
 
 def _cmd_programme(args) -> int:
@@ -3216,22 +2858,8 @@ def _import_state(conn, path: Path, *, force: bool) -> int:
             note=entry.get("note"),
         )
 
-    readiness_count = 0
-    for entry in raw.get("readiness") or []:
-        day = str(entry.get("date") or entry.get("on_date") or "")
-        fields = queries.readiness_field_names(conn, day)
-        values = {field: entry[field] for field in fields if field in entry}
-        try:
-            readiness_count += _record_readiness(
-                conn, day, values, note=entry.get("note")
-            )
-        except ValueError as exc:
-            print(f"readiness {day}: {exc}")
-            return 2
-
     print(f"recorded: profile 1, constraints {len(constraints)}, "
           f"suitability {len(exercises)}, metrics {len(raw.get('metrics') or [])}, "
-          f"readiness {readiness_count}, "
           f"e1RM overrides {len(overrides)}, symptoms {len(raw.get('symptoms') or [])}")
     return 0
 
@@ -3312,10 +2940,10 @@ def _ensure_imported(conn) -> None:
     existing = conn.execute("SELECT COUNT(*) AS c FROM session").fetchone()["c"]
     if existing:
         return
-    if not (paths.training_log_csv().exists() and paths.readiness_csv().exists()):
+    if not paths.training_log_csv().exists():
         raise SystemExit(
-            "no sessions in the store and no raw exports found; "
-            "put them in data/raw/ or run 'strength-coach import'"
+            "no sessions in the store and no raw training export found; "
+            "put it in data/raw/ or run 'strength-coach import'"
         )
     report = _import_export(conn)
     _print_import(report)
@@ -3323,18 +2951,13 @@ def _ensure_imported(conn) -> None:
 
 def _import_export(conn):
     training_path = paths.training_log_csv()
-    readiness_path = paths.readiness_csv()
-    for path in (training_path, readiness_path):
-        if not Path(path).exists():
-            raise SystemExit(f"missing input: {path}")
+    if not Path(training_path).exists():
+        raise SystemExit(f"missing input: {training_path}")
     training = io_utils.read_raw_csv(training_path)
-    readiness = io_utils.read_raw_csv(readiness_path)
     return importer.import_export(
         conn,
         training,
-        readiness,
         training_sha256=importer.sha256_file(training_path),
-        readiness_sha256=importer.sha256_file(readiness_path),
     )
 
 
@@ -3355,7 +2978,7 @@ def _print_import(report) -> None:
     print(f"imported: {report.raw_rows_inserted} new raw rows, "
           f"{report.raw_rows_overlap} overlapping, "
           f"{report.clean_sets_inserted} clean sets, {report.sessions_written} sessions, "
-          f"{report.readiness_days} readiness days, {report.quarantined} quarantined")
+          f"{report.quarantined} quarantined")
     # Marks are no longer collected: the rubric calibration loop is dormant (DEC-EVAL-08).
     print("next: prescribe a date (`strength-coach run --date YYYY-MM-DD`); "
           "importing does not need a review step")

@@ -22,7 +22,6 @@ from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features.deload import DeloadConfig
 from strength_coach.features.e1rm_calibration import E1RMCalibrationConfig
 from strength_coach.features.e1rm_decay import DecayConfig
-from strength_coach.features.readiness import ReadinessConfig
 from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
@@ -171,16 +170,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("volume.under_mev.max_sets_per_item", "Volume", "Under-MEV max", "int", 8,
            "volume.v1.yaml", "prescription_policy", "Per-item ceiling.",
            minimum=1, maximum=12),
-        _d("readiness.set_reduction.enabled", "Readiness", "Readiness set cut", "bool", True,
-           "readiness.v1.yaml", "prescription_policy", "Reduce sets on a low score."),
-        _d("readiness.set_reduction.score_below", "Readiness", "Readiness threshold", "float", 0.50,
-           "readiness.v1.yaml", "prescription_policy", "Score below which sets are cut.",
-           minimum=0.0, maximum=1.0),
-        _d("readiness.set_reduction.sets", "Readiness", "Readiness sets cut", "int", 1,
-           "readiness.v1.yaml", "prescription_policy", "Sets removed.",
-           minimum=0, maximum=4),
-        _d("readiness.set_reduction.include_essential", "Readiness", "Cut main lifts", "bool", True,
-           "readiness.v1.yaml", "prescription_policy", "Include essential items (DEC-READINESS-22)."),
         _d("e1rm.window_days", "e1RM", "e1RM window days", "int", 84,
            "thresholds.v1.yaml", "prescription_policy", "Look-back for usable sets.",
            minimum=7, maximum=365),
@@ -401,10 +390,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            1.0, "settings profile (registry defaults)", "prescription_policy",
            "Relative weight for avoiding an over-target or MRV breach.",
            minimum=0.0, maximum=10.0),
-        _d("resolver.weights.readiness", "Resolver", "Weight: readiness", "float", 0.30,
-           "settings profile (registry defaults)", "prescription_policy",
-           "Starting weight; tuned only after the generator is evaluated.",
-           minimum=0.0, maximum=1.0),
         _d("resolver.weights.fatigue", "Resolver", "Weight: fatigue", "float", 0.10,
            "settings profile (registry defaults)", "prescription_policy",
            "Recent-stress penalty weight.", minimum=0.0, maximum=1.0),
@@ -536,7 +521,6 @@ def _snapshot_values() -> dict[str, Any]:
     ) or {}
     deload = DeloadConfig.load()
     volume = VolumeConfig.load()
-    readiness = ReadinessConfig.load()
     thresholds = Thresholds.load()
     decay = DecayConfig.load()
     calibration = E1RMCalibrationConfig.load()
@@ -572,12 +556,6 @@ def _snapshot_values() -> dict[str, Any]:
         "volume.under_mev.weeks": int(volume.under_mev_weeks),
         "volume.under_mev.add_sets": int(volume.under_mev_add_sets),
         "volume.under_mev.max_sets_per_item": int(volume.under_mev_max_sets),
-        "readiness.set_reduction.enabled": bool(readiness.set_reduction_enabled),
-        "readiness.set_reduction.score_below": float(readiness.set_reduction_score_below),
-        "readiness.set_reduction.sets": int(readiness.set_reduction_sets),
-        "readiness.set_reduction.include_essential": bool(
-            readiness.set_reduction_include_essential
-        ),
         "e1rm.window_days": int(thresholds.e1rm_window_days),
         "e1rm.source": str(thresholds.e1rm_source),
         "e1rm.robust_window_days": int(thresholds.e1rm_robust_window_days),

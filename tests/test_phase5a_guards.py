@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Captured from the last commit before AFC implementation (d599706, 2026-11-13);
 # re-captured 2026-11-25 to include the 2026-11-24 volume-target changes.
 PROSPECTIVE_REPORT_SHA256 = (
-    "46280bd94cabdf3f342e3f067f6973ff37e4a0b76841e3d9897dfcee5f7a872f"
+    "c33baeb33c2ac8ad0cb73e933ea0187ed23ef518eb81b42eaa6a859d1a2a4bdf"
 )
 
 

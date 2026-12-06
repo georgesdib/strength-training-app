@@ -386,11 +386,11 @@ ACTION_TARGETS = (
         "body": "edit or correct a recorded session: sets, reps, load, RIR, velocity and notes",
     },
     {
-        "title": "Import training or readiness CSV",
+        "title": "Import training CSV",
         "subtitle": "Import",
         "view": "import",
         "target": "import-form",
-        "body": "upload training or readiness CSV files and review the import summary",
+        "body": "upload a training CSV and review the import summary",
     },
     {
         "title": "Configure relative strength ratios",

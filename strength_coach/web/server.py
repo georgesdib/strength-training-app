@@ -72,8 +72,6 @@ from strength_coach.features import (
     hr_recovery,
     injury_signal,
     monitoring,
-    readiness_registry,
-    readiness_score,
     rep_velocity,
     retrospective_validation,
     vbt_calibration,
@@ -99,7 +97,6 @@ from strength_coach.features import outcomes as outcomes_feature
 from strength_coach.features import programme as programme_feature
 from strength_coach.features import progress as progress_feature
 from strength_coach.features import prospective as prospective_feature
-from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
@@ -111,7 +108,6 @@ from strength_coach.features import vbt_performance as vbt_performance_feature
 from strength_coach.features import vbt_profile as vbt_profile_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features import weekly as weekly_feature
-from strength_coach.features.readiness_score import ReadinessRequired
 from strength_coach.intelligence import api as intelligence_api
 from strength_coach.prescribe import (
     build_prescription,
@@ -147,7 +143,6 @@ from strength_coach.store import (
     symptom_attribution,
 )
 from strength_coach.utils import docs_manifest, exercises, io_utils, paths
-from strength_coach.utils import readiness as readiness_utils
 from strength_coach.web import ios_plan_worker, markdown, validation
 from strength_coach.web import options as options_mod
 
@@ -164,8 +159,6 @@ MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024
 # write capabilities off while leaving the read facade available.
 IOS_API_VERSION = "1"
 IOS_BASE_CAPABILITIES = {
-    "readiness": True,
-    "readiness_write": False,
     "prescription": False,
     "workout_write": False,
     "healthkit": False,
@@ -257,7 +250,6 @@ def _ios_capabilities() -> dict[str, bool]:
     """Phase 2 capabilities; write capabilities follow the iOS mutation switch."""
     enabled = ios_config.load_config().mutations_enabled
     capabilities = dict(IOS_BASE_CAPABILITIES)
-    capabilities["readiness_write"] = enabled
     capabilities["prescription"] = enabled
     capabilities["workout_write"] = enabled
     capabilities["healthkit_readiness"] = enabled
@@ -600,6 +592,11 @@ def _list(value, default=None) -> list[str]:
 
 def _int_or_none(value):
     return None if value in (None, "") else int(value)
+
+
+def _parse_date(value: str) -> str:
+    """Validate a YYYY-MM-DD date and return it unchanged."""
+    return datetime.date.fromisoformat(str(value)).isoformat()
 
 
 def _truth(value) -> bool:
@@ -2541,15 +2538,6 @@ class Handler(BaseHTTPRequestHandler):
         else:
             scheduled_snapshot = None
 
-        day = queries.readiness_day(conn, today) or {}
-        readiness_values = {
-            field: day[field]
-            for field in readiness_utils.READINESS_FIELDS
-            if day.get(field) is not None
-        }
-        clean_readiness = workout.validate_readiness(
-            readiness_values, allow_partial=True
-        )
         created = ios_workflow.now()
         created_iso = ios_workflow.iso(created)
         request_expires_at = ios_workflow.iso(
@@ -2574,9 +2562,7 @@ class Handler(BaseHTTPRequestHandler):
                 "illness_recovery": bool(recovery),
                 "illness_started_on": illness_state.get("started_on"),
             },
-            readiness_json=json.dumps(
-                clean_readiness, separators=(",", ":"), default=str
-            ),
+            readiness_json="{}",
             readiness_ack=acknowledge,
             created_at=created_iso,
             request_expires_at=request_expires_at,
@@ -2752,13 +2738,11 @@ class Handler(BaseHTTPRequestHandler):
             "settings": ios_workflow.load_settings(row),
             "plan": None,
             "load_catalogue": None,
-            "readiness": None,
             "warnings": [],
             "error": None,
         }
         if status == "ready":
             plan = json.loads(row["plan_json"])
-            assessment = readiness_score.compute(conn, str(row["for_date"]))
             payload.update({
                 "session_type": row["session_type"],
                 "plan": plan,
@@ -2768,13 +2752,6 @@ class Handler(BaseHTTPRequestHandler):
                     json.loads(row["load_catalogue_json"])
                     if row["load_catalogue_json"] else None
                 ),
-                "readiness": {
-                    "status": assessment.status,
-                    "score": assessment.score,
-                    "basis": assessment.basis,
-                    "override": assessment.override,
-                    "illness": illness_feature.state(conn, row["for_date"]),
-                },
                 "warnings": list(plan.get("warnings") or []),
             })
         elif status == "error":
@@ -2881,7 +2858,6 @@ class Handler(BaseHTTPRequestHandler):
         self._ios_idle_sweep(conn)
         plan = json.loads(row["plan_json"])
         self._ios_assert_executable(conn, plan, row)
-        readiness = json.loads(row["readiness_json"])
         try:
             with db.transaction(conn):
                 prescription_id = row["prescription_id"]
@@ -2895,7 +2871,6 @@ class Handler(BaseHTTPRequestHandler):
                     conn,
                     for_date=row["for_date"],
                     plan=plan,
-                    readiness=readiness,
                     session_type=row["session_type"],
                     prescription_id=prescription_id,
                     owner_device_id=device["device_id"],
@@ -2910,9 +2885,6 @@ class Handler(BaseHTTPRequestHandler):
                     # client sent nothing, the model keeps its own clock so the stored value
                     # has the same shape it always had.
                     started_at=recorded_start if body.get("started_at") else None,
-                    # Readiness no longer gates the start: the issued plan may carry an empty
-                    # or partial snapshot, and the stored history is whatever was supplied.
-                    allow_partial_readiness=True,
                 )
                 consumed = ios_workflow.consume_plan(
                     conn, issued_plan_id, result["workout_id"],
@@ -4130,8 +4102,6 @@ class Handler(BaseHTTPRequestHandler):
                 }))
             else:
                 self._error(404, "not found")
-        except ReadinessRequired as exc:
-            self._error(409, str(exc))
         except workout.WorkoutNotCompleted as exc:
             self._error(409, str(exc))
         except UnknownSessionError as exc:
@@ -4400,8 +4370,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(lambda c: self._save_test(c, body)))
             else:
                 self._error(404, "not found")
-        except ReadinessRequired as exc:
-            self._error(409, str(exc))
         except UnknownSessionError as exc:
             self._error(404, str(exc))
         except RequestError as exc:
@@ -5321,10 +5289,11 @@ class Handler(BaseHTTPRequestHandler):
         }
 
     def _import(self, conn, body: dict) -> dict:
-        """Import two uploaded CSV bodies without writing them to disk.
+        """Import one uploaded training CSV body without writing it to disk.
 
         The browser sends text, not paths: there is no filesystem surface to traverse. The
-        raw rows (with their hashes) are the durable record inside SQLite.
+        raw rows (with their hash) are the durable record inside SQLite. The readiness CSV is
+        no longer accepted.
         """
         def content(part_name: str) -> tuple[str, str]:
             part = body.get(part_name) or {}
@@ -5339,24 +5308,19 @@ class Handler(BaseHTTPRequestHandler):
             return name, text
 
         training_name, training_text = content("training")
-        readiness_name, readiness_text = content("readiness")
         training = io_utils.read_raw_csv_text(training_text)
-        readiness = io_utils.read_raw_csv_text(readiness_text)
         report = importer.import_export(
-            conn, training, readiness,
+            conn, training,
             training_sha256=hashlib.sha256(training_text.encode("utf-8")).hexdigest(),
-            readiness_sha256=hashlib.sha256(readiness_text.encode("utf-8")).hexdigest(),
         )
         return {
             "training_name": training_name,
-            "readiness_name": readiness_name,
             "raw_rows_inserted": report.raw_rows_inserted,
             "raw_rows_overlap": report.raw_rows_overlap,
             "clean_sets_inserted": report.clean_sets_inserted,
             "clean_sets_existing": report.clean_sets_existing,
             "sessions_written": report.sessions_written,
             "quarantined": report.quarantined,
-            "readiness_days": report.readiness_days,
             "issues": report.issues,
             "window_start": report.window_start,
             "window_end": report.window_end,
@@ -5734,18 +5698,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
         for_date = str(body.get("date") or datetime.date.today().isoformat())
         plan = body.get("plan")
-        # Readiness no longer accompanies a start. A client may still send a snapshot; it is
-        # validated and kept as history when non-empty, and never gates the start.
-        readiness = body.get("readiness") or {}
-        if not isinstance(readiness, dict):
-            raise ValueError("readiness must be an object")
-        reuse_readiness = _truth(body.get("reuse_readiness"))
-        clean = workout.validate_readiness(readiness, allow_partial=True)
-        if not reuse_readiness and clean:
-            readiness_feature.record_manual(
-                conn, for_date, clean, note=body.get("readiness_note") or None
-            )
-        allow_partial = True
+        # Readiness is no longer captured or stored from a start; an old client may still
+        # send the field and it is ignored.
         # Persist the committed plan and start the workout in one transaction. A failed start
         # (including an already-active workout) leaves no orphan prescription.
         conn.execute("BEGIN IMMEDIATE")
@@ -5765,11 +5719,9 @@ class Handler(BaseHTTPRequestHandler):
                 conn,
                 for_date=for_date,
                 plan=plan,
-                readiness=clean,
                 session_type=(plan or {}).get("session_type") if isinstance(plan, dict) else None,
                 prescription_id=prescription_id,
                 note=body.get("note") or None,
-                allow_partial_readiness=allow_partial,
             )
             conn.execute("COMMIT")
         except Exception:
@@ -5877,9 +5829,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _resolver_preview(self, conn, body: dict) -> dict:
         """Build a read-only resolver preview with choices and structured failures."""
-        for_date = readiness_score.parse_date(
-            str(body.get("date") or datetime.date.today().isoformat())
-        )
+        for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
         session_type = (
             schedule_mod.next_session_type(conn, for_date)
@@ -6013,9 +5963,7 @@ class Handler(BaseHTTPRequestHandler):
         return payload
 
     def _prescribe(self, conn, body: dict) -> dict:
-        for_date = readiness_score.parse_date(
-            str(body.get("date") or datetime.date.today().isoformat())
-        )
+        for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
         if _truth(body.get("minimum_accessories_only")) and requested_type in (
             None, "", "auto",
@@ -6372,20 +6320,6 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise ValueError("action must be start or end")
         return {"illness": illness_feature.state(conn, day)}
-
-    def _preview_readiness_registry(self, conn, body: dict) -> dict:
-        payload = body.get("payload")
-        if not isinstance(payload, dict):
-            raise FieldError("payload must be an object", {"payload": "must be an object"})
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        try:
-            day = readiness_score.parse_date(day)
-        except ValueError as exc:
-            raise FieldError(str(exc), {"date": str(exc)}) from exc
-        try:
-            return readiness_registry.preview(conn, payload, on_date=day)
-        except readiness_registry.RegistryError as exc:
-            raise FieldError(str(exc), exc.fields) from exc
 
     def _e1rm_overrides(self, conn, exercise_id: str) -> dict:
         """One lift's override ledger with status; the full state build is not needed here.

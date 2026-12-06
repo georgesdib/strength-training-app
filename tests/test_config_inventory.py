@@ -98,25 +98,6 @@ def test_prescription_defaults_match_thresholds_loader(tmp_path, monkeypatch):
         assert rows[key]["source_kind"] == "python_default"
 
 
-def test_readiness_defaults_match_loader(tmp_path, monkeypatch):
-    from strength_coach.features.readiness import ReadinessConfig
-
-    path = tmp_path / "readiness.yaml"
-    path.write_text("{}\n", encoding="utf-8")
-    monkeypatch.setattr(config_inventory.paths, "readiness_yaml", lambda: path)
-    expected = ReadinessConfig.load()
-    payload = config_inventory.build_inventory(today="2026-10-30")
-    rows = {
-        row["key"]: row
-        for group in payload["groups"]
-        if group["key"] == "readiness"
-        for row in group["parameters"]
-    }
-    assert rows["readiness.merge.strategy"]["value"] == expected.merge_strategy
-    assert rows["readiness.merge.tie_break"]["value"] == expected.tie_break
-    assert not any(key.startswith("readiness.score.") for key in rows)
-
-
 def test_phase_boundaries_distinguish_before_active_and_post_review():
     before = config_inventory.build_inventory(today="2026-10-29")
     start = config_inventory.build_inventory(today="2026-10-30")
@@ -145,7 +126,6 @@ def test_inventory_groups_values_and_phase_lock():
         "exposure",
         "calibration",
         "relationships",
-        "readiness",
         "prescription",
         "analysis",
     }

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strength_coach.features import lift_readiness, readiness_score, vbt_calibration
+from strength_coach.features import lift_readiness, vbt_calibration
+from strength_coach.prescribe import load_guard
 
 
 def frame(rows):
@@ -104,7 +105,7 @@ def test_a_vbt_component_can_corroborate_the_trigger():
 
 
 def test_one_step_down_never_stacks_or_rises():
-    assert readiness_score.step_down(1.0, 0) == (0.95, 1)
-    assert readiness_score.step_down(0.95, 1) == (0.90, 1)
-    assert readiness_score.step_down(0.90, 1) == (0.85, 2)
-    assert readiness_score.step_down(0.85, 2) == (0.85, 2)
+    assert load_guard.step_down(1.0, 0) == (0.95, 1)
+    assert load_guard.step_down(0.95, 1) == (0.90, 1)
+    assert load_guard.step_down(0.90, 1) == (0.85, 2)
+    assert load_guard.step_down(0.85, 2) == (0.85, 2)

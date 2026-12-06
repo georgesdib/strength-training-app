@@ -55,7 +55,7 @@ class ResolverSettings:
     def from_values(cls, values: Mapping[str, object]) -> ResolverSettings:
         weights = {
             key: float(values[f"resolver.weights.{key}"])
-            for key in ("readiness", "fatigue", "spinal", "injury", "dwell")
+            for key in ("fatigue", "spinal", "injury", "dwell")
         }
         return cls(
             enabled=bool(values["resolver.enabled"]),

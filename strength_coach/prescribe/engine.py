@@ -35,7 +35,6 @@ from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import injury_signal as injury_signal_mod
 from strength_coach.features import lift_readiness as lift_readiness_feature
-from strength_coach.features import readiness as readiness_mod
 from strength_coach.features import recent_stress as recent_stress_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features.vbt_settings import VbtSettings
@@ -111,7 +110,7 @@ def build_prescription(
     document=None,
     thresholds: config_mod.Thresholds | None = None,
     template: templates.SessionTemplate | None = None,
-    readiness_config: readiness_mod.ReadinessConfig | None = None,
+    readiness_config: Any | None = None,
     undulation: undulation_mod.Undulation | None = None,
     history: History | None = None,
     vbt: vbt_calibration.CalibrationResult | None = None,
@@ -255,7 +254,6 @@ def build_prescription(
         template = drop_plan["template"]
     elif template is None:
         template = templates.SessionTemplate.load(session_type)
-    readiness_config = readiness_config or resolved.readiness
     undulation = undulation or resolved.undulation
 
     context = RuleContext.from_store(
@@ -2795,14 +2793,6 @@ def validate_references(
             if RULE_REF_RE.match(ref):
                 if ref not in known:
                     problems.append(f"{item.exercise_id}: unknown rule {ref}")
-            elif ref.startswith("readiness:"):
-                if queries.readiness_day(conn, ref.split(":", 1)[1]) is None:
-                    problems.append(f"{item.exercise_id}: no readiness row for {ref}")
-            elif ref.startswith("readiness_score:"):
-                try:
-                    float(ref.split(":", 1)[1])
-                except ValueError:
-                    problems.append(f"{item.exercise_id}: malformed reference {ref}")
             elif ref.startswith("e1rm_override:"):
                 try:
                     override_id = int(ref.split(":", 1)[1])
