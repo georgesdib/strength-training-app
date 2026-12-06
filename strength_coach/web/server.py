@@ -1222,6 +1222,9 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     payload = {
                         "date": clock["server_date"],
+                        # MOD-ILL-001: Today renders the episode controls from this read, so an
+                        # episode must be visible without an issued plan to preview.
+                        "illness": illness_feature.state(conn, clock["server_date"]),
                         "active_workout": active_workout,
                         # R7: lets a cold launch render the plan area in one round trip.
                         # The client still reconciles against plans/current, which is the

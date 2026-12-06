@@ -1976,6 +1976,27 @@ def test_today_includes_the_programme_header(ios):
     assert "calendar_week" in header["deload"]
 
 
+def test_today_serves_the_illness_state(ios):
+    """MOD-ILL-001: Today carries the episode, so its controls need no issued plan."""
+    token, _ = _paired(ios)
+    status, body = _request(ios["base"], "/api/ios/v1/today", token=token)
+    assert status == 200, body
+    assert body["illness"] == {"active": False, "started_on": None, "day_count": 0}
+
+    status, started = _request(
+        ios["base"], "/api/ios/v1/illness", method="POST",
+        payload={"action": "start"}, token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, started
+    assert started["illness"]["active"] is True
+
+    status, body = _request(ios["base"], "/api/ios/v1/today", token=token)
+    assert status == 200, body
+    assert body["illness"] == {
+        "active": True, "started_on": ios["today"], "day_count": 1,
+    }
+
+
 def _window_metrics(kind, value, *, day="2026-11-17", key=None,
                     method="HealthKit: 7-day mean"):
     return [{
