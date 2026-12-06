@@ -1,6 +1,9 @@
 # Generated build output, not source.
 dist/
 /docs/api/generated/
+# Local check/build scratch (check.sh logs and caches). The knowledge index already
+# denies this path, and the iOS repository ignores its own .build/ the same way.
+.build/
 
 # Python
 .venv/
