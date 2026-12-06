@@ -53,7 +53,6 @@ def test_overview_matches_the_owning_services():
         assert env.facts["volume"].value == direct["volume"]
         assert env.coverage["completed_sessions"] == 3
         assert env.facts["deload"].value["active"] is False
-        assert env.facts["readiness_coverage"].value["observed_days"] == 1
         assert env.period.start == "2026-10-18"
         assert env.period.end == "2026-11-14"
         assert env.period.days == 28
@@ -99,7 +98,6 @@ def test_overview_never_returns_health_or_note_fields():
             "duration",
         }
         assert env.privacy.as_dict()["class"] == "training"
-        assert "readiness values" in env.privacy.excluded_fields
     finally:
         store.close()
 
@@ -269,7 +267,7 @@ def test_describe_lists_read_only_capabilities():
     store = seed_store()
     try:
         described = service(store.connection).describe()
-        assert len(described) == 12
+        assert len(described) == 11
         assert all(entry["read_only"] is True for entry in described)
     finally:
         store.close()
@@ -414,7 +412,7 @@ def test_overview_emits_deterministic_evidence():
         env = first.envelope
         items = {item["evidence_id"]: item for item in env.evidence}
         assert items, "the overview must emit evidence"
-        for key in ("attendance", "strength_trend", "volume", "readiness_coverage"):
+        for key in ("attendance", "strength_trend", "volume"):
             assert env.facts[key].evidence_ids, key
             assert set(env.facts[key].evidence_ids) <= set(items), key
         for item in items.values():

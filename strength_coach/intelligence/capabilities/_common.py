@@ -26,7 +26,7 @@ TRAINING_PRIVACY = Privacy(
 HEALTH_PRIVACY = Privacy(
     classification="health",
     excluded_fields=("session notes", "symptom narratives", "injury details", "free text"),
-    redactions=("readiness values returned only for explicitly requested fields",),
+
 )
 
 

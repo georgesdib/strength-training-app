@@ -119,33 +119,6 @@ def test_progression_unknown_exercise_and_ranges(conn):
                 as_of="2999-01-01").error.field == "as_of"
 
 
-def test_readiness_defaults_to_score_and_names_raw_fields(conn):
-    score = _run(conn, "get_readiness_history", **{"from": "2026-09-01", "to": "2026-11-14"})
-    assert score.ok, score.error
-    assert set(score.envelope.facts) == {"score_series"}
-    assert score.envelope.privacy.classification == "health"
-    assert score.envelope.coverage["observed_days"] == 8
-
-    raw = _run(conn, "get_readiness_history", **{
-        "from": "2026-09-01", "to": "2026-11-14", "fields": ["sleep", "hrv_ms"],
-    })
-    assert raw.ok
-    assert set(raw.envelope.facts) == {"readiness"}
-    assert all("sleep" in point for point in raw.envelope.facts["readiness"].value)
-
-
-def test_readiness_validation(conn):
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2026-09-01", "to": "2026-11-14", "fields": ["injuries"],
-    }).error.field == "fields"
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2026-11-14", "to": "2026-09-01",
-    }).error.field == "from"
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2025-01-01", "to": "2026-11-14",
-    }).error.field == "from"
-
-
 PLAN = {
     "for_date": "2026-11-02",
     "session_type": "hinge",
@@ -271,7 +244,6 @@ def test_catalogue_is_read_only(conn):
     envelopes = {}
     for name, arguments in (
         ("get_exercise_progression", {"exercise_id": "trap_bar_deadlift"}),
-        ("get_readiness_history", {"from": "2026-09-01", "to": "2026-11-14"}),
         ("get_adherence_analysis", {"weeks": 8}),
         ("get_prescription", {}),
         ("get_vbt_analysis", {"from": "2026-09-01", "to": "2026-11-14"}),
@@ -289,7 +261,6 @@ def test_catalogue_is_read_only(conn):
         for fact in result.envelope.facts.values():
             assert set(fact.evidence_ids) <= known, (name, fact.evidence_ids)
     assert envelopes["get_exercise_progression"].evidence
-    assert envelopes["get_readiness_history"].evidence
     assert envelopes["get_programme_block_summary"].evidence
     assert envelopes["compare_training_periods"].evidence
     assert conn.total_changes == changes

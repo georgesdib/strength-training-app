@@ -38,16 +38,6 @@ srpe_coverage:
   steps:
   - Review recent sessions with missing sRPE or duration.
   - Fill what you remember; leave the rest blank.
-readiness_baseline:
-  label: Readiness baseline sufficiency
-  window_days: 28
-  minimum_readings: 10
-  doc: docs/READINESS-EXERCISE-SELECTION-PLAN.md
-  why: The relative gate needs enough prior readings; otherwise it falls back to the
-    fixed value.
-  steps:
-  - Keep logging the required readiness fields.
-  - If the baseline is insufficient, use the fixed fallback and record it.
 back_pattern:
   label: Back-pattern review
   recent_days: 14

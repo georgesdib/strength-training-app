@@ -1,7 +1,7 @@
 """Measured latency metadata for the MCP tool catalogue.
 
 The values come from the extended HTTP benchmark on the ODROID (2026-12-05): the production
-database (384 sessions / 8,119 sets / 1,018 readiness days), 12 measured requests and 3 warm-ups
+database (384 sessions / 8,119 sets), 12 measured requests and 3 warm-ups
 per capability, real Streamable HTTP transport against a temporary high-rate-limit instance.
 They are historical measurements, not runtime guarantees.
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 MEASURED_ON = "2026-12-05"
 SOURCE = (
-    "ODROID, production database (384 sessions, 8,119 sets, 1,018 readiness days), "
+    "ODROID, production database (384 sessions, 8,119 sets), "
     "real MCP HTTP, 12 measured requests and 3 warm-ups per capability"
 )
 
@@ -24,7 +24,6 @@ MEASURED: dict[str, tuple[int, str]] = {
     "get_vbt_analysis": (119, "fast"),
     "get_adherence_analysis": (221, "fast"),
     "compare_training_periods": (88, "fast"),
-    "get_readiness_history": (421, "fast"),
     "get_programme_block_summary": (130, "fast"),
     "get_training_overview": (536, "slow"),
     "get_session_details": (5439, "very_slow"),

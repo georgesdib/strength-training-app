@@ -2,7 +2,7 @@
 
 It composes the existing deterministic services and projects them into the canonical envelope. It
 computes nothing itself: attendance, the performance ratio, the volume ledger and the deload state
-are all produced by their owning modules, and readiness contributes a coverage count only.
+are all produced by their owning modules.
 
 Why the window is derived here rather than passed to attendance: the dashboard already uses the
 same convention (7 * weeks - 1 days ending on the as-of date), and this capability deliberately
@@ -43,8 +43,6 @@ from strength_coach.intelligence.registry import (
     require_int,
 )
 from strength_coach.intelligence.service import ExecutionContext
-from strength_coach.store import queries
-from strength_coach.utils import readiness as readiness_utils
 
 CAPABILITY_NAME = "get_training_overview"
 CAPABILITY_VERSION = "1.1.0"
@@ -64,7 +62,6 @@ UNITS = {"load": "kg", "duration": "min", "ratio": "ratio"}
 LIMITATIONS = (
     "Attendance is target-based; no planned-session calendar exists (DEC-W7-01).",
     "The performance ratio is derived from formula e1RM, not a measured maximum (LIM-24).",
-    "Readiness contributes an observed-day count only; readiness values are excluded here.",
     "Per-lift progression and VBT analysis are separate capabilities (INT-2).",
     "Evidence is claim-level: source ids come from the owning services, not a row-by-row audit.",
 )
@@ -151,9 +148,6 @@ def overview(
     dashboard = progress.dashboard(conn, day, weeks=weeks, include_session_ids=True)
     deload_diagnostics: dict[str, object] = {}
     deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)
-    readiness_days = queries.readiness_series(
-        conn, start, day, tuple(readiness_utils.READINESS_FIELDS)
-    )
 
     attendance = dashboard["attendance"]
     coverage = dashboard["coverage"]
@@ -162,7 +156,6 @@ def overview(
     volume_sessions = dashboard.get("volume_sessions") or []
 
     completed = int(attendance.get("completed") or 0)
-    observed = len(readiness_days)
     points = int(performance.get("n") or 0)
 
     facts = {
@@ -204,13 +197,6 @@ def overview(
             method="strength_coach.features.volume.compute",
             n=len(volume),
             note="Per-pattern weekly average against the configured landmarks.",
-        ),
-        "readiness_coverage": FactBlock(
-            value={"observed_days": observed, "window_days": days},
-            basis="derived",
-            method="strength_coach.store.queries.readiness_series",
-            n=observed,
-            note="Counts only; readiness values are not returned.",
         ),
         "deload": FactBlock(
             value=_deload_value(deload, deload_diagnostics),
@@ -268,22 +254,11 @@ def overview(
         n=len(volume),
         limitations=LIMITATIONS,
     )
-    readiness_item = evidence_item(
-        source="readiness.coverage",
-        source_ids=[point["date"] for point in readiness_days],
-        start=start,
-        end=day,
-        value=facts["readiness_coverage"].value,
-        rows=readiness_days,
-        n=observed,
-        limitations=LIMITATIONS,
-    )
     evidence = (
         attendance_item,
         coverage_item,
         trend_item,
         volume_item,
-        readiness_item,
     )
     facts["attendance"] = with_evidence(facts["attendance"], [attendance_item])
     facts["feedback_coverage"] = with_evidence(
@@ -291,17 +266,12 @@ def overview(
     )
     facts["strength_trend"] = with_evidence(facts["strength_trend"], [trend_item])
     facts["volume"] = with_evidence(facts["volume"], [volume_item])
-    facts["readiness_coverage"] = with_evidence(
-        facts["readiness_coverage"], [readiness_item]
-    )
 
     missing: list[str] = []
     if completed == 0:
         missing.append("no completed sessions in the window")
     if attendance.get("target") is None:
         missing.append("no sessions-per-week target in the athlete profile")
-    if observed == 0:
-        missing.append("no readiness entries in the window")
     if points == 0:
         missing.append("no comparable e1RM observations in the window")
     if not volume:
@@ -321,7 +291,6 @@ def overview(
             "weeks": weeks,
             "window_days": days,
             "completed_sessions": completed,
-            "readiness_days": observed,
             "volume_patterns": len(volume),
             "performance_points": points,
         },
@@ -334,11 +303,9 @@ def overview(
                 "symptom level",
                 "injury-free weeks",
                 "session notes",
-                "readiness values",
                 "body measurements",
             ),
             redactions=(
-                "readiness reduced to an observed-day count",
                 "symptom fields removed from the attendance payload",
             ),
         ),
@@ -357,7 +324,7 @@ CAPABILITIES.register(
         name=CAPABILITY_NAME,
         version=CAPABILITY_VERSION,
         summary=(
-            "Read-only overview of attendance, volume, performance ratio and readiness coverage "
+            "Read-only overview of attendance, volume and performance ratio "
             "for a window of 1-52 weeks ending on a training date."
         ),
         request_type=OverviewRequest,

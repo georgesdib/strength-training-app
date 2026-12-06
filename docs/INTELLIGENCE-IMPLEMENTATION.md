@@ -80,7 +80,6 @@ orchestration was retired on 2026-12-05 at the owner's request.
 | `capabilities/session_review_facts.py` | `get_session_review_facts` (web review, health-class) |
 | `capabilities/_common.py` | INT-2 envelope/window helpers (no analytics) |
 | `capabilities/progression.py` | `get_exercise_progression` (INT-2) |
-| `capabilities/readiness.py` | `get_readiness_history` (INT-2) |
 | `capabilities/adherence.py` | `get_adherence_analysis` (INT-2) |
 | `capabilities/prescription.py` | `get_prescription` (INT-2) |
 | `capabilities/vbt.py` | `get_vbt_analysis` (INT-2) |
@@ -127,13 +126,11 @@ does not define a second evidence schema.
 | `feedback_coverage` | `features.progress.dashboard` |
 | `strength_trend` | `features.progress.dashboard` (performance points) |
 | `volume` | `features.volume.compute` (through the dashboard) |
-| `readiness_coverage` | `store.queries.readiness_series` (count only) |
 | `deload` | `features.deload.decision` |
 
 The window convention (`7 * weeks - 1` days ending on `as_of`) is the dashboard's, not a second
 one. Symptom-derived fields (`injury_free_weeks`, `symptom_weeks_logged`, the back level) are
-projected out; readiness contributes an observed-day count, never values. The privacy block records
-both.
+projected out.
 
 ## 5. Execution and failure policy
 
@@ -256,8 +253,6 @@ Commands:
   its worker thread and its result is discarded. Leftover work is a bounded read on a connection
   owned by that call.
 - **Rate and concurrency limits are per process.** Run one worker; the SDK multiplexes requests.
-- **The readiness score series is capped at the most recent 120 observed days.** Each day calls the
-owning scorer; the cap keeps one request bounded and is reported in coverage.
 - **Prescription and adherence payloads are capped** (40 items, 20 modifiers, 60 periods, 40
 exercises, 20 workouts) and report truncation; nothing is silently omitted.
 - **VBT per-set rows are summarised**, because the owner payload can be large; cohort and drift
@@ -383,7 +378,7 @@ are ever needed, the per-client limits become approximate and would need a share
 
 | Tool | Arguments | Output |
 |---|---|---|
-| `get_training_overview` | `as_of` (date, optional), `window_weeks` (1-52, default 4) | envelope with `attendance`, `feedback_coverage`, `strength_trend`, `volume`, `readiness_coverage`, `deload` |
+| `get_training_overview` | `as_of` (date, optional), `window_weeks` (1-52, default 4) | envelope with `attendance`, `feedback_coverage`, `strength_trend`, `volume`, `deload` |
 | `get_session_details` | exactly one of `workout_id` / `session_id`, `include_ratios` (bool, default false) | envelope with `session`, `strength`, `dose`, `adherence`, `vbt`, `feedback`, `quality`; imported sessions use `sets` and report analysis as unavailable |
 
 Both declare `read_only_hint`, `destructive_hint: false`, `idempotent_hint` and
@@ -669,7 +664,6 @@ the method allow-list; the only arithmetic added is the delta between two owner 
 | Tool | Arguments (MCP spelling) | Owner(s) | Notes |
 |---|---|---|---|
 | `get_exercise_progression` | `exercise_id`, `as_of?`, `window_days` 28-365, `include_sessions`, `limit_sessions` 1-20 | `strength_trend`, `exercise_history` | Rolling median and breaks are the owner's; a calculated e1RM is not a tested maximum. |
-| `get_readiness_history` | `start`, `end`, `fields?` | `queries.readiness_series`, `readiness_score.compute` | Default is the score only; raw health fields must be named. Score series capped at 120 observed days. |
 | `get_adherence_analysis` | `weeks?` or `start`/`end`, `as_of?`, `group_by`, `exercise_id?`, `session_type?` | `adherence_analytics.analytics` | Completed app workouts only; no block dimension. Lists capped and truncation reported. |
 | `get_prescription` | `prescription_id?`, `for_date?`, `include_provenance?` | `queries.prescription_detail` | Persisted artifact only; an unstarted issued plan is a preview. Items/modifiers capped. |
 | `get_vbt_analysis` | `start`/`end` or `window_days`, `exercise_id?` | `vbt_performance.analyse` | Per-set rows summarised; every abstention reason returned. Sparse by nature. |

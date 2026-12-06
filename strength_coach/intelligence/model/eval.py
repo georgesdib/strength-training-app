@@ -41,10 +41,6 @@ CASES: tuple[EvalCase, ...] = (
     EvalCase("get_weekly_review", {}),
     EvalCase("get_training_overview", {}),
     EvalCase("get_exercise_progression", {"exercise_id": "trap_bar_deadlift"}),
-    EvalCase(
-        "get_readiness_history",
-        {"from": "2026-10-01", "to": "2026-11-14", "fields": ["score"]},
-    ),
     EvalCase("get_session_details", {"workout_id": "missing"}, expect_error="not_found"),
     EvalCase("get_prescription", {}),
     EvalCase("get_programme_block_summary", {}),

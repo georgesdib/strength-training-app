@@ -12,10 +12,10 @@ from collections.abc import Iterable
 from typing import Any
 
 #: The only field names that may pair with an authoritative value.
-ESTIMATE_FIELDS = ("e1rm_kg", "readiness.score", "load_kg")
+ESTIMATE_FIELDS = ("e1rm_kg", "load_kg")
 
 #: Units used when the model omits one for an allowlisted field.
-FIELD_UNITS = {"e1rm_kg": "kg", "load_kg": "kg", "readiness.score": None}
+FIELD_UNITS = {"e1rm_kg": "kg", "load_kg": "kg"}
 
 #: Bounds; the block is a summary, not a second report.
 MAX_ESTIMATES = 8
@@ -25,11 +25,9 @@ MAX_UNIT = 16
 MAX_LIMITATIONS = 3
 MAX_LIMITATION = 240
 
-_READINESS_KEYS = ("readiness_score", "score")
 _FIELD_KEYS = {
     "e1rm_kg": ("e1rm_kg",),
     "load_kg": ("load_kg",),
-    "readiness.score": _READINESS_KEYS,
 }
 
 

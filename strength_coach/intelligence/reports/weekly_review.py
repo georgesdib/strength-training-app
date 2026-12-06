@@ -18,7 +18,6 @@ from strength_coach.features import (
     breaks,
     deload,
     programme,
-    readiness_score,
     regime_change,
     strength_trend,
     volume,
@@ -28,7 +27,6 @@ from strength_coach.features import (
 )
 from strength_coach.store import queries
 from strength_coach.utils import exercises
-from strength_coach.utils import readiness as readiness_utils
 
 MAIN_LIFT_WINDOW_DAYS = 84
 MAX_TRACKED_LIFTS = 8
@@ -40,7 +38,6 @@ MAX_FINDINGS = 2
 LIMITATIONS = (
     "Attendance is target-based; no planned-session calendar exists (DEC-W7-01).",
     "A calculated e1RM is not a tested maximum (LIM-24).",
-    "The readiness score is a fixed policy composite, not a measurement (LIM-02).",
     "Descriptive only: no prescription, rule or plan is changed by this review.",
 )
 
@@ -85,38 +82,6 @@ def _direction(change: float | None) -> str:
     if change < 0:
         return "down"
     return "flat"
-
-
-def _readiness_section(conn, start: str, end: str) -> tuple[Section, dict]:
-    observed = queries.readiness_series(
-        conn, start, end, tuple(readiness_utils.READINESS_FIELDS)
-    )
-    scores = []
-    days = [point["date"] for point in observed]
-    # One baseline read for the whole week instead of one per day: compute_series is documented as
-    # bit-exact with calling compute per day, and the per-day loop re-read the same merged baseline
-    # seven times on every weekly review (measured at 22 readiness queries for one week).
-    for date, assessment in zip(days, readiness_score.compute_series(conn, days), strict=True):
-        # The canonical composite is the owner's answer. Re-deriving the direction from any
-        # other metric would diverge from the score the prescription actually used.
-        score = assessment.as_dict().get("score")
-        if score is not None:
-            scores.append({"date": date, "score": float(score)})
-    direction = "unknown"
-    if len(scores) >= 2:
-        # Presentation rule: the sign of the canonical score change across the week. No
-        # invented magnitude threshold; the values themselves are never returned.
-        first, last = scores[0]["score"], scores[-1]["score"]
-        direction = "up" if last > first else "down" if last < first else "flat"
-    value = {
-        "observed_days": len(scores),
-        "direction": direction,
-        "first_date": scores[0]["date"] if scores else None,
-        "last_date": scores[-1]["date"] if scores else None,
-    }
-    gate = "insufficient" if len(scores) < 3 else "signal"
-    return Section(value=value, method="strength_coach.features.readiness_score.compute",
-                   n=len(scores), gate=gate), {"scores": scores}
 
 
 def _progression(conn, week_end: str) -> tuple[list[dict], int]:
@@ -298,7 +263,7 @@ def build(
     conn, *, week_end: dt.date, include_observations: bool = True,
     today: dt.date | None = None,
 ) -> WeeklyReview:
-    """Build the weekly review inside one read-only readiness memo scope."""
+    """Build the weekly review as one read-only, descriptive report."""
     with analytics_coordinator.ready_cache():
         return _build_uncached(
             conn,
@@ -392,9 +357,6 @@ def _build_uncached(
     volume_section, _ = _volume_section(conn, start, end)
     report.sections["volume"] = volume_section
 
-    readiness_section, readiness_meta = _readiness_section(conn, start, end)
-    report.sections["readiness"] = readiness_section
-
     programme_section, _ = _programme_section(conn, end)
     report.sections["programme"] = programme_section
 
@@ -424,7 +386,6 @@ def _build_uncached(
     report.coverage = {
         "sessions_considered": completed,
         "working_sets": working_sets,
-        "days_with_readiness": len(readiness_meta["scores"]),
         "tracked_lifts": len(tracked),
         "tracked_lifts_omitted": omitted,
         "week_complete": int(complete),
@@ -438,8 +399,6 @@ def _build_uncached(
         missing.append("no comparable app-tracked workout with a frozen plan")
     if not tracked:
         missing.append("no eligible main-lift observations in the 84-day window")
-    if not readiness_meta["scores"]:
-        missing.append("no readiness entry in the week")
     if omitted:
         missing.append(
             f"{omitted} further main lift(s) with observations are outside the report cap"

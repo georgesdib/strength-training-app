@@ -127,24 +127,6 @@ def progression(
         return run(conn, device, "get_exercise_progression", payload, config=config, clock=clock)
 
 
-def readiness(
-    db_path: str | Path, device: dict[str, Any], raw_path: str, *, config=None, clock=None
-) -> dict[str, Any]:
-    query = _query(raw_path, {"from", "to", "fields"})
-    payload: dict[str, Any] = {}
-    if "from" in query:
-        payload["from"] = query["from"]
-    if "to" in query:
-        payload["to"] = query["to"]
-    if "fields" in query:
-        fields = [item.strip() for item in query["fields"].split(",") if item.strip()]
-        if not fields:
-            raise RouteError(400, "query parameter 'fields' must name at least one field")
-        payload["fields"] = fields
-    with readonly_connection(db_path) as conn:
-        return run(conn, device, "get_readiness_history", payload, config=config, clock=clock)
-
-
 def session_details(
     db_path: str | Path, device: dict[str, Any], raw_path: str, *, config=None, clock=None
 ) -> dict[str, Any]:

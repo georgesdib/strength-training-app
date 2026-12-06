@@ -22,7 +22,7 @@ SYSTEM_PROMPT = (
     "a load or a plan and do not give medical advice. Return JSON only with keys headline "
     "(string), observations (array of 1-4 strings), limitations (array of 0-2 strings) and "
     "estimates (array of 0-6 objects with field, label, value, unit and optional basis). "
-    "field is one of e1rm_kg, readiness.score or load_kg when it applies; otherwise omit field "
+    "field is one of e1rm_kg or load_kg when it applies; otherwise omit field "
     "and use a label. Any number you compute that is not in the facts belongs in estimates."
 )
 

@@ -108,7 +108,6 @@ def test_weekly_review_matches_the_golden_fixture(conn):
 
     assert env.facts["activity"].value["completed_sessions"] == 2
     assert env.facts["activity"].value["target_sessions"] == 3
-    assert env.facts["readiness"].value["observed_days"] == 4
     assert {row["exercise_id"] for row in env.facts["progression"].value} == {
         "trap_bar_deadlift", "bench_press"
     }
@@ -140,7 +139,6 @@ def test_empty_week_is_no_data_and_never_zeros(conn):
     assert "no completed session in the week" in env.missing
     assert env.facts["activity"].value["completed_sessions"] == 0
     assert env.facts["sessions"].value == []
-    assert env.facts["readiness"].value["direction"] == "unknown"
 
 
 def test_imported_only_week_reports_quality_flags(tmp_path):
@@ -290,56 +288,6 @@ def test_weekly_review_via_mcp_matches_the_service(tmp_path):
     assert _normalise(result.structured_content["facts"]) == _normalise(
         direct.envelope.as_dict()["facts"]
     )
-
-
-class _FakeAssessment:
-    def __init__(self, score):
-        self._payload = {
-            "score": score,
-            "status": "ready",
-            "basis": "test",
-        }
-
-    def as_dict(self):
-        return self._payload
-
-
-def _direction_with(conn, monkeypatch, scores):
-    from strength_coach.features import readiness_score
-
-    mapping = {day: _FakeAssessment(score) for day, (score, _mirror) in scores.items()}
-    # The review scores the week in one call; the intent is unchanged, the canonical score still
-    # decides the direction.
-    monkeypatch.setattr(
-        readiness_score, "compute_series", lambda _conn, days, *_a, **_k: [mapping[day] for day in days]
-    )
-    result = _run(conn, week_end=WEEK_END)
-    assert result.ok, result.error
-    return result.envelope.facts["readiness"]
-
-
-def test_readiness_direction_uses_the_canonical_score(conn, monkeypatch):
-    # The canonical score falls (0.8 -> 0.6); direction comes from it, not a second metric.
-    fact = _direction_with(conn, monkeypatch, {
-        "2026-11-02": (0.80, 0.4),
-        "2026-11-04": (0.75, 0.5),
-        "2026-11-06": (0.70, 0.6),
-        "2026-11-08": (0.60, 0.7),
-    })
-    assert fact.value["direction"] == "down"
-    assert fact.value["observed_days"] == 4
-    assert set(fact.value) == {"observed_days", "direction", "first_date", "last_date"}
-
-
-def test_readiness_direction_has_no_invented_threshold(conn, monkeypatch):
-    # A small canonical change still has a direction; the old 0.05 rule would say "flat".
-    fact = _direction_with(conn, monkeypatch, {
-        "2026-11-02": (0.700, 0.70),
-        "2026-11-04": (0.700, 0.70),
-        "2026-11-06": (0.700, 0.70),
-        "2026-11-08": (0.705, 0.70),
-    })
-    assert fact.value["direction"] == "up"
 
 
 def test_volume_uses_the_full_rolling_window_and_breaks(conn):

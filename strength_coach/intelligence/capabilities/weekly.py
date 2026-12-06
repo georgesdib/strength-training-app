@@ -34,7 +34,6 @@ MODULES = (
     "strength_coach.features.adherence_analytics.analytics",
     "strength_coach.features.strength_trend.summarize",
     "strength_coach.features.volume.compute",
-    "strength_coach.features.readiness_score.compute",
     "strength_coach.features.deload.decision",
     "strength_coach.features.regime_change.detect",
     "strength_coach.features.breaks.active_on",
@@ -180,7 +179,7 @@ CAPABILITIES.register(
         version=CAPABILITY_VERSION,
         summary=(
             "Deterministic Monday-Sunday weekly review: activity, adherence, completed sessions, "
-            "main-lift progression, volume, readiness coverage and direction, programme state and "
+            "main-lift progression, volume, programme state and "
             "at most two gated observations. No narrative and no model."
         ),
         request_type=WeeklyRequest,

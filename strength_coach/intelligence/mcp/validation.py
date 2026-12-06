@@ -34,11 +34,6 @@ ARGUMENTS: dict[str, dict[str, tuple[type, ...]]] = {
         "include_sessions": (bool,),
         "limit_sessions": (int,),
     },
-    "get_readiness_history": {
-        "start": (str,),
-        "end": (str,),
-        "fields": (list, type(None)),
-    },
     "get_adherence_analysis": {
         "weeks": (int, type(None)),
         "as_of": (str, type(None)),

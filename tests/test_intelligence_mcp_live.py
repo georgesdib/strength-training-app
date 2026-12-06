@@ -179,7 +179,6 @@ def test_live_http_tools_and_resource(live):
         "get_training_overview",
         "get_session_details",
         "get_exercise_progression",
-        "get_readiness_history",
         "get_adherence_analysis",
         "get_prescription",
         "get_vbt_analysis",

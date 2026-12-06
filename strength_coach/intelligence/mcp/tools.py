@@ -138,7 +138,7 @@ def register_tools(
         description=(
             "Read-only overview over a window of 1-52 weeks ending on a training date: attendance "
             "against the sessions-per-week target, S/RPE coverage, a session e1RM performance "
-            "ratio, per-pattern volume, readiness observed-day coverage and deload state. It "
+            "ratio, per-pattern volume and deload state. It "
             "computes nothing itself and never returns symptom, injury or note data. Missing data "
             "is reported as no_data or explicit missing entries, never as zero."
             + latency.description("get_training_overview")
@@ -218,38 +218,6 @@ def register_tools(
             payload["as_of"] = as_of
         return await _run(
             db_path, config, "get_exercise_progression", payload,
-            principal=current_principal(),
-        )
-
-    @server.tool(
-        name="get_readiness_history",
-        description=(
-            "Read-only readiness history for an inclusive date window of at most 366 days. "
-            "Returns the owner's readiness score per observed day. Raw health fields (sleep, "
-            "energy, mood, stress, soreness, HRV, RHR, bodyweight) are local-only: over MCP they "
-            "are rejected unless the deployment explicitly enables allow_sensitive_readiness. "
-            "Missing days are reported, never filled. Score series are limited to the most recent "
-            "120 observed days."
-            + latency.description("get_readiness_history")
-        ),
-        annotations=READ_ONLY,
-    )
-    async def get_readiness_history(
-        start: str,
-        end: str,
-        fields: list[str] | None = None,
-    ) -> EnvelopePayload:
-        if fields is not None and any(field != "score" for field in fields) \
-                and not config.allow_sensitive_readiness:
-            raise ToolError(
-                "invalid_argument: raw readiness fields are not available over MCP; request "
-                "only score, or have the owner enable allow_sensitive_readiness for a trusted host"
-            )
-        payload: dict[str, object] = {"from": start, "to": end}
-        if fields is not None:
-            payload["fields"] = fields
-        return await _run(
-            db_path, config, "get_readiness_history", payload,
             principal=current_principal(),
         )
 
@@ -397,7 +365,7 @@ def register_tools(
         description=(
             "Deterministic Monday-Sunday review for a completed week: activity and attendance, "
             "prescription adherence, completed sessions, main-lift progression, volume against "
-            "budget, readiness coverage and direction, programme state and at most two gated "
+            "budget, programme state and at most two gated "
             "observations. Every section names its owner; no narrative and no model. An empty week "
             "returns no_data with the expected inputs listed, never zeros."
             + latency.description("get_weekly_review")

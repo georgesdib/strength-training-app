@@ -24,7 +24,6 @@ EXPECTED_TOOLS = {
     "get_training_overview",
     "get_session_details",
     "get_exercise_progression",
-    "get_readiness_history",
     "get_adherence_analysis",
     "get_prescription",
     "get_vbt_analysis",
@@ -82,8 +81,6 @@ def test_catalogue_is_discoverable_with_schemas(db_path):
         "exercise_id", "as_of", "window_days", "include_sessions", "limit_sessions"
     }
     assert progression["properties"]["window_days"]["type"] == "integer"
-    readiness = by_name["get_readiness_history"].input_schema or {}
-    assert set(readiness["properties"]) == {"start", "end", "fields"}
     compare = by_name["compare_training_periods"].input_schema or {}
     assert set(compare["properties"]) == {"period_a", "period_b", "metric", "exercise_id"}
     for tool in tools:
@@ -137,29 +134,6 @@ def test_progression_via_mcp_matches_the_service(db_path):
     assert result.structured_content["facts"] == direct.envelope.as_dict()["facts"]
 
 
-def test_readiness_uses_start_and_end_and_rejects_from(db_path):
-    async def run(arguments):
-        async with Client(_server(db_path)) as client:
-            with authenticated(INTERNAL_PRINCIPAL):
-                return await client.call_tool("get_readiness_history", arguments)
-
-    good = asyncio.run(run({"start": "2026-09-01", "end": "2026-11-14"}))
-    assert good.is_error is False
-    assert "score_series" in good.structured_content["facts"]
-
-    contract_spelling = asyncio.run(run({"from": "2026-09-01", "to": "2026-11-14"}))
-    assert contract_spelling.is_error is True
-    assert "unknown argument" in contract_spelling.content[0].text
-
-
-@pytest.mark.parametrize(
-    "arguments, message",
-    [
-        ({"exercise_id": "trap_bar_deadlift", "window_days": "84"}, "wrong type"),
-        ({"exercise_id": "trap_bar_deadlift", "bogus": 1}, "unknown argument"),
-        ({"exercise_id": 42}, "wrong type"),
-    ],
-)
 def test_strict_arguments_apply_to_the_new_tools(db_path, arguments, message):
     async def run():
         async with Client(_server(db_path)) as client:
@@ -186,31 +160,3 @@ def test_compare_accepts_nested_periods(db_path):
     assert result.structured_content["facts"]["comparison"]["value"]["metric"] == "attendance"
 
 
-def test_raw_readiness_fields_are_blocked_over_mcp(db_path):
-    async def call(arguments, *, allow_sensitive=False):
-        server = build_server(
-            db_path=db_path,
-            config=enabled_config(allow_sensitive_readiness=allow_sensitive),
-        )
-        async with Client(server) as client:
-            with authenticated(INTERNAL_PRINCIPAL):
-                return await client.call_tool("get_readiness_history", arguments)
-
-    blocked = asyncio.run(call(
-        {"start": "2026-09-01", "end": "2026-11-14", "fields": ["sleep"]}
-    ))
-    assert blocked.is_error is True
-    assert "raw readiness fields are not available over MCP" in blocked.content[0].text
-
-    score_only = asyncio.run(call(
-        {"start": "2026-09-01", "end": "2026-11-14", "fields": ["score"]}
-    ))
-    assert score_only.is_error is False
-    assert "score_series" in score_only.structured_content["facts"]
-
-    opted_in = asyncio.run(call(
-        {"start": "2026-09-01", "end": "2026-11-14", "fields": ["sleep"]},
-        allow_sensitive=True,
-    ))
-    assert opted_in.is_error is False
-    assert "readiness" in opted_in.structured_content["facts"]

@@ -108,7 +108,7 @@ def register_resources(
         name="overview_current",
         description=(
             "Compact four-week training overview: attendance, S/RPE coverage, performance ratio, "
-            "volume, readiness coverage and deload state. Use the overview tool for an explicit "
+            "volume and deload state. Use the overview tool for an explicit "
             "window."
         ),
         db_path=db_path,

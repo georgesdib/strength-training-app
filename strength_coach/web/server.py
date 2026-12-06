@@ -1171,8 +1171,6 @@ class Handler(BaseHTTPRequestHandler):
                     payload = intelligence_api.progression(
                         self.db_path, exercise_id, device, self.path
                     )
-                elif path == "/api/ios/v1/intelligence/readiness":
-                    payload = intelligence_api.readiness(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/session-details":
                     payload = intelligence_api.session_details(self.db_path, device, self.path)
                 elif path == "/api/ios/v1/intelligence/session-review-facts":

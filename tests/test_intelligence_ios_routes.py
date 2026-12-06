@@ -140,27 +140,6 @@ def test_progression_route(ios):
     assert body["facts"]["sessions"]["value"]
 
 
-def test_readiness_route_allows_named_fields_for_the_app(ios):
-    status, body = _get(
-        ios,
-        "/api/ios/v1/intelligence/readiness"
-        "?from=2026-09-01&to=2026-11-14&fields=sleep,hrv_ms",
-    )
-    assert status == 200, body
-    assert body["capability"] == "get_readiness_history"
-    assert "readiness" in body["facts"]
-    point = body["facts"]["readiness"]["value"][0]
-    assert "sleep" in point and "hrv_ms" in point
-
-
-def test_readiness_route_defaults_to_score(ios):
-    status, body = _get(
-        ios, "/api/ios/v1/intelligence/readiness?from=2026-09-01&to=2026-11-14"
-    )
-    assert status == 200, body
-    assert set(body["facts"]) == {"score_series"}
-
-
 def test_session_details_route(ios):
     status, body = _get(
         ios,

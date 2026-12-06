@@ -29,7 +29,7 @@ SYSTEM_PROMPT = (
     "findings (array of 1-8 short paragraphs of specific evidence), strengths (array of 0-6 "
     "strings), concerns (array of 0-6 strings), questions (array of 0-6 strings) and estimates "
     "(array of 0-6 objects with field, label, value, unit and optional basis). field is one of "
-    "e1rm_kg, readiness.score or load_kg when it applies; otherwise omit field and use a label."
+    "e1rm_kg or load_kg when it applies; otherwise omit field and use a label."
 )
 
 # A session review is larger than a one-paragraph narrative: the full per-set plan and VBT

@@ -49,16 +49,6 @@ def test_ambiguous_values_do_not_get_an_authoritative_pair():
     assert "authoritative" not in entries[0]
 
 
-def test_readiness_score_pairs_only_when_unique():
-    entries = normalize(
-        [{"field": "readiness.score", "label": "Readiness", "value": 3}],
-        model="fake-model",
-        facts=[{"days": [{"score": 3.2}, {"score": 3.2}]}],
-        generated_at="2026-11-30T12:00:00Z",
-    )
-    assert entries[0]["authoritative"] == {"value": 3.2, "unit": None}
-
-
 def test_numeric_strings_are_accepted_and_invalid_entries_skipped():
     entries = normalize(
         [
