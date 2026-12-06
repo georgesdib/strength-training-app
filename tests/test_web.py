@@ -172,14 +172,12 @@ def test_the_page_and_overview_are_served(server):
     assert page.count('class="section-help"') >= 60
     assert page.count("#docs?doc=") >= 50
     assert "&amp;anchor=" in page  # nested/dialog links use section anchors
-    # The guided workflow owns readiness → preview → workout → post-workout.
-    assert page.index('id="workflow-readiness"') < page.index('id="workflow-preview"')
+    # The guided workflow is preview → workout → post-workout.
     assert page.index('id="workflow-preview"') < page.index('id="workout-start-panel"')
     assert page.index('id="workout-start-panel"') < page.index('id="workout-active-panel"')
     assert page.index('id="workout-active-panel"') < page.index('id="workout-ended-panel"')
     assert 'data-workflow-step="post"' in page
-    assert 'id="readiness-form"' in page and 'id="prescribe-form"' in page
-    assert 'id="workflow-ack"' in page and 'id="workout-start-ack"' in page
+    assert 'id="prescribe-form"' in page
     assert "Exercise details" in page  # dialog remains a P2 subsection
     # CLI/UI parity: the recent capture surfaces are reachable from the shell.
     assert "Cardio" in page and "Measures" in page
@@ -2577,7 +2575,7 @@ def test_a_prescribed_plan_is_cached_across_reloads(server):
     assert "selectionDiffers(cached.plan, currentPrescribeSelection" in js
     assert "discard-cached-prescription" in js
     assert "updateWorkflowStep();\n    restoreCachedPrescription();" in js
-    assert "const show = allowed || cached;" in js
+    assert "function setWorkflowReadiness" in js
     assert "requestPrescription" in js
     assert "/api/prescribe/jobs" in js
     status, workout = get(server, "/static/workout.js")
@@ -4209,20 +4207,6 @@ def test_readiness_schema_endpoint_and_registry_version(server):
     status, body = get(server, "/api/readiness/2024-01-01")
     assert status == 200
     assert json.loads(body)["registry_version"] == 1
-
-
-def test_readiness_form_is_rendered_from_the_registry_schema(server):
-    js = client_js(server)
-    assert "/api/readiness/schema" in js
-    assert "renderReadinessForm" in js
-    assert "SCORE_FIELDS" not in js
-    status, body = get(server, "/")
-    assert status == 200
-    assert 'id="readiness-required-note"' in body
-    assert 'id="readiness-registry-form"' in body
-    assert 'id="registry-metrics"' in body
-    assert "registryPayloadFromForm" in js
-    assert "/api/readiness/settings" not in js
 
 
 def test_a_constraint_can_be_replaced_and_retired_over_the_api(server):

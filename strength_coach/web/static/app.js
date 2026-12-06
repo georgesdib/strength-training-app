@@ -26,7 +26,6 @@ document.addEventListener("click", (event) => {
 
 const VIEW_LOADERS = {
   review: () => fillSessionSelect(),
-  readiness: () => loadReadiness($("#readiness-date").value),
   exercises: () => loadExerciseCatalog(),
   cardio: () => loadRecordedActivity(cardioWeeks()),
   measures: () => loadMeasurements(),
@@ -37,7 +36,6 @@ const VIEW_LOADERS = {
   },
   "prescribe-validation": () => {},
   workout: () => {
-    loadReadiness($("#readiness-date").value);
     loadDropWindow();
     loadThrottlePatterns();
     updateWorkflowStep();
@@ -1432,7 +1430,6 @@ $("#prescribe-form").addEventListener("submit", async (event) => {
     technique_throttle_pattern: [...$("#prescribe-throttle-pattern").selectedOptions]
       .map((option) => option.value),
     drop_confirmed: $("#prescribe-drop-confirm").checked,
-    allow_unknown_readiness: !scoreReady && Boolean(window.__workflowAllowUnknown),
   };
   try {
     const data = await requestPrescription(lastPrescribePayload, "Building…");
@@ -2204,7 +2201,7 @@ function updateWorkflowStep() {
   const active = $("#workout-active-panel");
   const start = $("#workout-start-panel");
   const preview = $("#workflow-preview");
-  let step = "readiness";
+  let step = "preview";
   if (ended && !ended.hidden) step = "post";
   else if (active && !active.hidden) step = "active";
   else if (start && !start.hidden) step = "active";
@@ -2212,56 +2209,26 @@ function updateWorkflowStep() {
   setWorkflowStep(step);
 }
 
-function setWorkflowReadiness(data) {
-  window.__workflowReadinessData = data || null;
-  const scored = Boolean(data?.score?.status === "ready");
-  const cached = Boolean(window.__prescriptionFromCache && window.__lastPrescription);
-  const allowed = scored || Boolean(window.__workflowAllowUnknown);
-  const show = allowed || cached;
+function setWorkflowReadiness(_data) {
+  // Readiness no longer gates the preview: there is nothing to wait for.
+  window.__workflowReadinessData = null;
   const preview = $("#workflow-preview");
-  const lock = $("#workflow-lock");
   const content = $("#workflow-preview-content");
-  if (!preview || !lock || !content) return;
-  preview.classList.toggle("locked", !show);
-  lock.hidden = show;
-  content.hidden = !show;
-  const ack = $("#workflow-ack");
-  if (ack) ack.hidden = scored;
-  const unknown = $("#workflow-unknown-note");
-  if (unknown) unknown.hidden = !(allowed && !scored);
-  const empty = $("#workout-empty");
-  if (empty) {
-    const active = $("#workout-active-panel");
-    const start = $("#workout-start-panel");
-    if (!(active && !active.hidden) && !(start && !start.hidden)) {
-      empty.hidden = show;
-    }
-  }
+  if (preview) preview.classList.remove("locked");
+  if (content) content.hidden = false;
   updateWorkflowStep();
 }
 
-$("#workflow-ack")?.addEventListener("click", () => {
-  window.__workflowAllowUnknown = true;
-  setWorkflowReadiness(window.__workflowReadinessData);
-  notify("Building without a readiness score; no score-based load modifier will apply.");
-});
-
-$("#readiness-date").value = today();
-loadReadiness($("#readiness-date").value);
-function syncOverrideDateLabel() {
-  // The override lives beside the daily score, so it must say which date it writes.
-  const label = $("#override-date-label");
-  if (label) label.textContent = $("#readiness-date").value || "this date";
+const readinessDateInput = $("#readiness-date");
+if (readinessDateInput) {
+  readinessDateInput.value = today();
+  readinessDateInput.addEventListener("change", () => loadReadiness(readinessDateInput.value));
+  loadReadiness(readinessDateInput.value);
 }
-syncOverrideDateLabel();
-$("#readiness-date").addEventListener("change", () => {
-  window.__workflowAllowUnknown = false;
-  syncOverrideDateLabel();
-  loadReadiness($("#readiness-date").value);
-});
 
 async function loadReadiness(date) {
-  if (!date) return;
+  const dateInput = $("#readiness-date");
+  if (!date || !dateInput) return;
   try {
     const [data, schema] = await Promise.all([
       api("/api/readiness/" + encodeURIComponent(date)),
@@ -2311,27 +2278,6 @@ async function recordIllness(event) {
 
 
 
-$("#volume-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const data = await api("/api/readiness/volume", {
-      method: "POST",
-      body: JSON.stringify({
-        date: $("#readiness-date").value,
-        enabled: $("#volume-enabled").checked,
-        score_below: Number($("#volume-score").value),
-        sets: Number($("#volume-sets").value),
-        include_essential: $("#volume-essential").checked,
-      }),
-    });
-    renderReadiness(data);
-    $("#volume-msg").textContent = "Saved";
-    notify("Readiness volume valve saved.");
-    loadOverview();
-  } catch (error) {
-    $("#volume-msg").textContent = error.message;
-  }
-});
 
 function renderRegistryEditor(schema) {
   readinessRegistry = schema;
@@ -2409,123 +2355,10 @@ async function loadRegistryHistory() {
   }
 }
 
-$("#registry-preview")?.addEventListener("click", async () => {
-  const target = $("#registry-preview-result");
-  try {
-    const data = await api("/api/readiness/registry/preview", {
-      method: "POST",
-      body: JSON.stringify({ payload: registryPayloadFromForm(),
-        date: $("#readiness-date").value }),
-    });
-    const changes = data.changes || [];
-    target.innerHTML = changes.length
-      ? "<ul>" + changes.map((line) => `<li>${esc(line)}</li>`).join("") + "</ul>"
-      : "<p class='muted'>No changes from the effective registry.</p>";
-  } catch (error) {
-    target.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-});
 
-$("#readiness-registry-form")?.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  $("#registry-msg").textContent = "Saving…";
-  try {
-    const data = await api("/api/readiness/registry", {
-      method: "POST",
-      body: JSON.stringify({ payload: registryPayloadFromForm(),
-        note: $("#registry-note").value || null }),
-    });
-    $("#registry-msg").textContent = `saved version ${data.registry_id}`;
-    notify("Readiness registry version saved.");
-    await loadReadiness($("#readiness-date").value);
-  } catch (error) {
-    $("#registry-msg").textContent = error.message;
-  }
-});
 
-$("#registry-add-form")?.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const msg = $("#registry-add-msg");
-  const label = $("#new-metric-label").value.trim();
-  let key = $("#new-metric-key").value.trim();
-  if (!key) {
-    key = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  }
-  const optional = (id) => ($(id).value === "" ? null : Number($(id).value));
-  const role = $("#new-metric-role").value;
-  const payload = {
-    key, label, role,
-    scale_min: optional("#new-metric-scale-min"),
-    scale_max: optional("#new-metric-scale-max"),
-    higher_is_better: $("#new-metric-direction").value === "1",
-    unit: $("#new-metric-unit").value.trim() || null,
-    weight: optional("#new-metric-weight"),
-    baseline_days: role === "device" ? optional("#new-metric-baseline-days") : null,
-    min_readings: role === "device" ? optional("#new-metric-min-readings") : null,
-    slope: role === "device" ? optional("#new-metric-slope") : null,
-    counts_as_core: role === "core" ? $("#new-metric-core").checked : false,
-    required: $("#new-metric-required").checked,
-    order: optional("#new-metric-order"),
-    note: $("#new-metric-note").value.trim() || null,
-  };
-  msg.textContent = "Adding…";
-  try {
-    const data = await api("/api/readiness/registry/metrics", {
-      method: "POST", body: JSON.stringify(payload),
-    });
-    msg.textContent = `added ${payload.key} in version ${data.registry.registry_id}`;
-    notify("Readiness input added.");
-    await loadReadiness($("#readiness-date").value);
-  } catch (error) {
-    msg.textContent = error.message;
-  }
-});
 
-$("#override-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const data = await api("/api/readiness/override", {
-      method: "POST",
-      body: JSON.stringify({
-        date: $("#readiness-date").value,
-        value: Number($("#override-value").value),
-        reason: $("#override-reason").value,
-      }),
-    });
-    renderReadiness(data);
-    syncOverrideDateLabel();
-    $("#override-value").value = "";
-    $("#override-reason").value = "";
-    notify("Readiness override saved.");
-    loadOverview();
-  } catch (error) {
-    $("#readiness-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-});
 
-$("#readiness-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const values = {};
-  document.querySelectorAll("#readiness-form [data-field]").forEach((input) => {
-    if (input.value !== "") values[input.dataset.field] = Number(input.value);
-  });
-  if (!Object.keys(values).length) {
-    $("#readiness-result").innerHTML = "<p class='warnbox'>Give at least one field.</p>";
-    return;
-  }
-  try {
-    const data = await api("/api/readiness", {
-      method: "POST",
-      body: JSON.stringify({ date: $("#readiness-date").value, values,
-        note: $("#readiness-note").value || null }),
-    });
-    renderReadiness(data);
-    notify("Readiness saved.");
-    loadOverview();
-  } catch (error) {
-    applyFieldErrors(error, $("#readiness-result"), readinessFieldMap);
-  }
-});
 
 function renderReadiness(data) {
   if (!data || data.known === false || Object.keys(data).length === 0) {

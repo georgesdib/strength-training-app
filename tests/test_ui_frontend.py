@@ -306,29 +306,6 @@ def test_active_workout_is_card_based_and_keeps_context() -> None:
     assert 'id="workout-set-load").value = ""' not in workout
 
 
-def test_readiness_override_lives_with_the_daily_score() -> None:
-    page = INDEX.read_text(encoding="utf-8")
-    workflow = page.split('id="workflow-readiness"', 1)[1].split('id="workflow-preview"', 1)[0]
-    assert 'id="readiness-date"' in workflow
-    assert 'id="readiness-score"' in workflow
-    # One override form, inside the computed-readiness panel, with no scope picker.
-    panel = workflow.split('id="readiness-score"', 1)[1]
-    assert 'id="override-form"' in panel
-    assert 'id="override-date-label"' in panel
-    assert "override-scope" not in workflow
-    assert "category:" not in workflow
-
-    # The settings page keeps policy, not the daily score override.
-    settings = page.split('id="view-readiness"', 1)[1].split('id="view-cardio"', 1)[0]
-    assert 'id="override-form"' not in settings
-
-    app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "syncOverrideDateLabel" in app
-    assert 'date: $("#readiness-date").value' in app
-    assert "category_scores" not in app
-    assert "readiness_override" in app or "api(\"/api/readiness/override\"" in app
-
-
 def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "category_label" in app
@@ -379,16 +356,6 @@ def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
     assert "### Progress snapshot ratio (Today)" in doc
     assert "preceding 84 days" in doc
     assert "last 56 days" in doc
-
-
-def test_readiness_scale_labels_are_shared() -> None:
-    core = (STATIC / "core.js").read_text(encoding="utf-8")
-    assert "READINESS_SCALE_ENDS" in core
-    assert "stress: [\"extreme\", \"none\"]" in core
-    assert "soreness: [\"severe\", \"none\"]" in core
-    page = INDEX.read_text(encoding="utf-8")
-    assert 'id="readiness-illness"' in page
-    assert "5 means none" in page
 
 
 def test_workout_logger_precedes_plan_and_import() -> None:
@@ -489,7 +456,7 @@ def test_accessibility_and_navigation_guards() -> None:
     assert "Continue workout" in app and "/api/workout/active" in app
     assert "progressRatioSvg" in app
     assert 'id="rep-velocity-progress"' in page
-    assert 'id="readiness-illness"' in page
+    assert 'id="today-illness"' in page
     assert "aria-current" in app
     assert "sidebarFocusables" in app
     assert "main.inert" in app
@@ -512,7 +479,7 @@ def test_checkbox_states_are_read_from_checked_not_value() -> None:
 def test_illness_state_is_shown_and_recorded_from_the_readiness_page() -> None:
     page = INDEX.read_text(encoding="utf-8")
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert 'id="readiness-illness"' in page
+    assert 'id="today-illness"' in page
     assert "/api/illness" in app
     assert 'data-action="readiness-illness"' in app
     assert "recordIllness" in app
