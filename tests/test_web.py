@@ -302,20 +302,6 @@ def test_settings_save_and_disable_round_trip(server, tmp_path, monkeypatch):
     assert disabled["provider"] == "null"
 
 
-def test_readiness_round_trip_uses_manual_source(server):
-    data = post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 2, "bodyweight_kg": 80.5},
-        "note": "web",
-    })
-    assert data["sleep"] == 2
-    assert data["sources"]["sleep"] == "manual"
-    assert data["sources"]["energy"] == "import"
-    assert data["bodyweight_kg"] == 80.5
-    assert data["sources"]["bodyweight_kg"] == "manual"
-    assert data["volume_valve"]["enabled"] is True
-    assert data["volume_valve"]["sets"] == 1
-
-
 def test_review_sheet_is_read_only_history(server):
     status, body = get(server, "/api/review/2024-01-01")
     assert status == 200
@@ -392,35 +378,6 @@ def test_upload_requires_both_files(server):
         post(server, "/api/import", {"training": {"name": "t.csv", "text": "x"}})
     assert excinfo.value.code == 400
 
-def test_readiness_score_and_override(server):
-    data = post(server, "/api/readiness", {
-        "date": "2024-01-01",
-        "values": {"sleep": 4, "energy": 4, "mood": 4, "soreness": 4, "stress": 4},
-    })
-    assert data["score"]["status"] == "ready"
-    assert data["score"]["score"] == 0.8
-    assert data["override"] is None
-    assert "overrides" not in data["score"]
-    assert "category_scores" not in data["score"]
-
-    overridden = post(server, "/api/readiness/override", {
-        "date": "2024-01-01", "value": 0.5,
-        "reason": "felt worse than the form",
-    })
-    assert overridden["score"]["score"] == 0.5
-    assert overridden["override"]["value"] == 0.5
-    assert overridden["override"]["reason"] == "felt worse than the form"
-
-
-def test_an_override_scope_is_rejected(server):
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/readiness/override", {
-            "date": "2024-01-01", "scope": "category:squat", "value": 0.5,
-            "reason": "the scope was removed with the category model",
-        })
-    assert excinfo.value.code == 400
-
-
 def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
     data = post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
@@ -463,13 +420,6 @@ def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
     assert "recorded constraint" in body.lower()
     assert json.loads(get(server, "/api/workout/active")[1])["workout"] is None
 
-
-def test_legacy_readiness_field_is_not_an_input(server):
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/readiness", {
-            "date": "2024-01-01", "values": {"squat_readiness": 3},
-        })
-    assert excinfo.value.code == 400
 
 def test_illness_state_is_served_for_a_date(server):
     status, body = get(server, "/api/illness?date=2024-01-08")
@@ -530,40 +480,6 @@ def test_athlete_state_rejects_noncanonical_values(server):
     for path, payload in cases:
         code, body = post_status(server, path, payload)
         assert code == 400, (path, payload, body)
-
-
-def test_validation_errors_name_the_field(server):
-    cases = [
-        ("/api/state/profile", {"main_lift_policy": "ignore"}, "main_lift_policy"),
-        ("/api/state/constraint", {"kind": "rom", "region": "low_back"}, "kind"),
-        ("/api/state/suitability", {"exercise_id": "not_a_lift"}, "exercise_id"),
-        ("/api/state/e1rm", {"exercise_id": "ssb_squat", "e1rm_kg": "bad"}, "e1rm_kg"),
-        ("/api/state/e1rm/withdraw", {
-            "exercise_id": "ssb_squat", "reason": "wrong entry", "effective_from": "bad",
-        }, "effective_from"),
-        ("/api/state/test", {"exercise_id": "ssb_squat", "kg": 100, "reps": 99}, "reps"),
-        ("/api/readiness", {"date": "2024-01-08", "values": {"sleep": 9}}, "sleep"),
-        ("/api/exercises", {
-            "id": "bad_pattern_lift",
-            "props": {
-                "display": "Bad Pattern", "log_names": ["Bad Pattern"], "pattern": "sqaut",
-            },
-        }, "pattern"),
-        ("/api/measurements", {"metric": "not_a_metric", "value": 1}, "metric"),
-        ("/api/state/symptom", {"region": "low_back", "level": 9}, "level"),
-        ("/api/state/break", {
-            "starts_on": "bad", "ends_on": "bad", "reason": "holiday",
-        }, "starts_on"),
-        ("/api/settings/drop", {"tolerance": 2}, "tolerance"),
-        ("/api/settings/llm", {
-            "enabled": True, "model": "x", "base_url": "bad",
-            "temperature": 0.2, "max_tokens": 1, "timeout_s": 1,
-        }, "base_url"),
-    ]
-    for path, payload, field in cases:
-        code, body = post_status(server, path, payload)
-        assert code == 400, (path, body)
-        assert field in json.loads(body).get("fields", {}), (path, body)
 
 
 def test_block_start_names_the_date_field(server):
@@ -905,16 +821,6 @@ def test_programme_endpoint_accepts_deterministic_selection(server):
     assert selection["requested"] is True
 
 
-def test_programme_cache_key_changes_after_a_database_write(server):
-    payload = {"weeks": 1, "start": "2024-01-02", "sessions_per_week": 1}
-    before = post(server, "/api/programme/key", payload)["cache_key"]
-    post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 3}, "note": "cache revision",
-    })
-    after = post(server, "/api/programme/key", payload)["cache_key"]
-    assert before != after
-
-
 def test_logs_endpoint_returns_the_recent_tail(server):
     status, body = get(server, "/api/logs?limit=10")
     assert status == 200
@@ -1030,55 +936,6 @@ def _registry_payload(schema: dict) -> dict:
     }
 
 
-def test_readiness_registry_endpoints_replace_the_old_settings_surface(server):
-    status, body = get(server, "/api/readiness/registry/history")
-    assert status == 200
-    assert len(json.loads(body)["versions"]) == 1
-
-    status, body = get(server, "/api/readiness/schema?date=2024-01-01")
-    schema = json.loads(body)
-    payload = _registry_payload(schema)
-    payload["metrics"][0]["weight"] = 1.5
-
-    preview = post(server, "/api/readiness/registry/preview", {
-        "payload": payload, "date": "2024-01-01",
-    })
-    assert any("sleep.weight: 1.0 -> 1.5" in line for line in preview["changes"])
-
-    saved = post(server, "/api/readiness/registry", {"payload": payload, "note": "test"})
-    assert saved["registry_id"] == 2
-
-    status, body = get(server, "/api/readiness/registry/history")
-    assert len(json.loads(body)["versions"]) == 2
-
-    status, body = get(server, "/api/readiness/" + date.today().isoformat())
-    assert status == 200
-    assert json.loads(body)["registry_version"] == 2
-
-    status, _ = post_status(server, "/api/readiness/settings", {"date": "2024-01-01"})
-    assert status == 404
-
-
-def test_readiness_registry_can_define_a_new_metric(server):
-    today = date.today().isoformat()
-    created = post(server, "/api/readiness/registry/metrics", {
-        "key": "sleep_quality", "label": "Sleep quality", "role": "core",
-        "scale_min": 1, "scale_max": 5, "weight": 1.0, "required": True,
-        "note": "test input",
-    })
-    assert created["metric"]["key"] == "sleep_quality"
-    assert created["registry"]["registry_id"] == 2
-
-    status, body = get(server, f"/api/readiness/schema?date={today}")
-    schema = json.loads(body)
-    assert "sleep_quality" in {metric["key"] for metric in schema["metrics"]}
-    assert "sleep_quality" in schema["require_any_of"]
-
-    saved = post(server, "/api/readiness", {
-        "date": today, "values": {"sleep_quality": 4},
-    })
-    assert saved["registry_version"] == 2
-
 def test_cardio_summary_endpoint_is_served(server):
     status, body = get(server, "/api/cardio/summary?weeks=4")
     assert status == 200
@@ -1140,29 +997,6 @@ def test_measurements_support_date_bounds_and_pagination(server):
 
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/measurements?from=2024-01-20&to=2024-01-01")
-    assert excinfo.value.code == 400
-
-
-def test_readiness_history_returns_observed_bodyweight_only(server):
-    post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 3, "bodyweight_kg": 80.5},
-    })
-    post(server, "/api/readiness", {
-        "date": "2024-01-03", "values": {"sleep": 4, "bodyweight_kg": 80.1},
-    })
-    status, body = get(
-        server,
-        "/api/readiness/history?from=2024-01-01&to=2024-01-05&fields=bodyweight_kg",
-    )
-    assert status == 200
-    data = json.loads(body)
-    assert [point["date"] for point in data["points"]] == ["2024-01-01", "2024-01-03"]
-    assert [point["bodyweight_kg"] for point in data["points"]] == [80.5, 80.1]
-    assert data["points"][0]["sources"]["bodyweight_kg"] == "manual"
-    assert data["coverage"]["observed_days"] == 2
-
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        get(server, "/api/readiness/history?from=2024-01-01&to=2024-01-05&fields=unknown")
     assert excinfo.value.code == 400
 
 
@@ -4191,22 +4025,6 @@ def test_overview_includes_the_programme_header(server):
     assert header is not None
     assert set(header) >= {"trained_week", "deload"}
     assert "calendar_week" in header["deload"]
-
-
-def test_readiness_schema_endpoint_and_registry_version(server):
-    status, body = get(server, "/api/readiness/schema?date=2024-01-01")
-    assert status == 200
-    schema = json.loads(body)
-    assert schema["registry_id"] == 1
-    assert schema["min_core_fields"] == 3
-    assert schema["require_any_of"] == ["sleep", "energy"]
-    keys = [metric["key"] for metric in schema["metrics"]]
-    assert keys == ["sleep", "energy", "mood", "stress", "soreness", "hrv_ms", "rhr_bpm"]
-    assert schema["metrics"][0]["scale_max"] == 5
-
-    status, body = get(server, "/api/readiness/2024-01-01")
-    assert status == 200
-    assert json.loads(body)["registry_version"] == 1
 
 
 def test_a_constraint_can_be_replaced_and_retired_over_the_api(server):

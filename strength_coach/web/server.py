@@ -4128,28 +4128,6 @@ class Handler(BaseHTTPRequestHandler):
                     "state": illness_feature.state(c, day),
                     "events": illness_feature.history(c, end=day),
                 }))
-            elif path == "/api/readiness/schema":
-                query = parse_qs(urlparse(self.path).query)
-                day = (query.get("date") or [None])[0] or datetime.date.today().isoformat()
-                try:
-                    day = readiness_score.parse_date(day)
-                except ValueError as exc:
-                    raise FieldError(str(exc), {"date": str(exc)}) from exc
-                self._json(200, self._with_conn(
-                    lambda c: self._readiness_schema(c, day)
-                ))
-            elif path == "/api/readiness/registry/history":
-                self._json(200, self._with_conn(
-                    lambda c: {"versions": readiness_registry.history(c)}
-                ))
-            elif path == "/api/readiness/history":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(
-                    lambda c: self._readiness_history(c, query)
-                ))
-            elif path.startswith("/api/readiness/"):
-                day = path[len("/api/readiness/"):]
-                self._json(200, self._with_conn(lambda c: self._readiness(c, day)))
             else:
                 self._error(404, "not found")
         except ReadinessRequired as exc:
@@ -4305,26 +4283,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._retrieval_settings(config))
             elif path == "/api/prescribe":
                 self._json(200, self._with_conn(lambda c: self._prescribe(c, body)))
-            elif path == "/api/readiness":
-                self._json(200, self._with_conn(lambda c: self._set_readiness(c, body)))
-            elif path == "/api/readiness/override":
-                self._json(200, self._with_conn(lambda c: self._set_readiness_override(c, body)))
             elif path == "/api/illness":
                 self._json(200, self._with_conn(lambda c: self._set_illness(c, body)))
-            elif path == "/api/readiness/registry/metrics":
-                self._json(200, self._with_conn(
-                    lambda c: self._create_readiness_metric(c, body)
-                ))
-            elif path == "/api/readiness/registry":
-                self._json(200, self._with_conn(
-                    lambda c: self._save_readiness_registry(c, body)
-                ))
-            elif path == "/api/readiness/registry/preview":
-                self._json(200, self._with_conn(
-                    lambda c: self._preview_readiness_registry(c, body)
-                ))
-            elif path == "/api/readiness/volume":
-                self._json(200, self._with_conn(lambda c: self._set_readiness_volume(c, body)))
             elif path == "/api/programme/key":
                 self._json(200, {"cache_key": self._with_conn(
                     lambda c: programme_cache_key(c, body)
@@ -5335,7 +5295,6 @@ class Handler(BaseHTTPRequestHandler):
         today = datetime.date.today().isoformat()
         profile = queries.athlete_profile(conn, as_of=today)
         context = RuleContext.from_store(conn, end=today)
-        readiness = queries.readiness_day(conn, today)
         signal = injury_signal.compute(
             conn, today, ramp_week=context.block_week_index
         ).as_dict()
@@ -5350,8 +5309,6 @@ class Handler(BaseHTTPRequestHandler):
             "programme_header": programme_feature.header(
                 conn, today, live_plan=(active or {}).get("plan"),
             ),
-            "readiness": readiness,
-            "readiness_score": readiness_score.compute(conn, today).as_dict(),
             "illness": illness_feature.state(conn, today),
             "cardio": cardio,
             "injury_signal": signal,
@@ -6405,50 +6362,6 @@ class Handler(BaseHTTPRequestHandler):
             reason=body.get("reason"),
         )
 
-    def _readiness(self, conn, day: str) -> dict:
-        data = dict(queries.readiness_day(conn, day) or {"on_date": day, "known": False})
-        # Legacy column kept for historical rows; grip is a measurement now (DEC-GRIP-01).
-        data.pop("grip_strength_kg", None)
-        registry = readiness_registry.load(conn, day)
-        data["registry_version"] = None if registry is None else registry.registry_id
-        assessment = readiness_score.compute(conn, day)
-        data["score"] = assessment.as_dict()
-        data["override"] = dict(assessment.override) if assessment.override else None
-        data["illness"] = illness_feature.state(conn, day)
-        cfg = settings_profile.feature_settings(conn, day).readiness
-        data["volume_valve"] = {
-            "enabled": cfg.set_reduction_enabled,
-            "score_below": cfg.set_reduction_score_below,
-            "sets": cfg.set_reduction_sets,
-            "include_essential": cfg.set_reduction_include_essential,
-        }
-        return data
-
-    def _readiness_schema(self, conn, day: str) -> dict:
-        registry = readiness_registry.load(conn, day)
-        if registry is None:
-            raise ValueError(f"no readiness registry effective on {day}")
-        return registry.as_dict()
-
-    def _set_readiness(self, conn, body: dict) -> dict:
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        try:
-            datetime.date.fromisoformat(day)
-        except ValueError as exc:
-            raise FieldError("date must be YYYY-MM-DD", {"date": "must be YYYY-MM-DD"}) from exc
-        values = body.get("values") or {}
-        if not isinstance(values, dict):
-            raise FieldError("values must be an object", {"values": "must be an object"})
-        clean = {key: value for key, value in values.items() if value not in (None, "")}
-        specs = queries.readiness_input_specs(conn, day)
-        for field, value in clean.items():
-            try:
-                readiness_utils.validate_input(field, value, specs.get(field))
-            except ValueError as exc:
-                raise FieldError(str(exc), {str(field): str(exc)}) from exc
-        readiness_feature.record_manual(conn, day, clean, note=body.get("note") or None)
-        return self._readiness(conn, day)
-
     def _set_illness(self, conn, body: dict) -> dict:
         day = str(body.get("date") or datetime.date.today().isoformat())
         action = str(body.get("action") or "")
@@ -6458,68 +6371,7 @@ class Handler(BaseHTTPRequestHandler):
             illness_feature.end(conn, day, note=body.get("note") or None)
         else:
             raise ValueError("action must be start or end")
-        return self._readiness(conn, day)
-
-    def _save_readiness_registry(self, conn, body: dict) -> dict:
-        payload = body.get("payload")
-        if not isinstance(payload, dict):
-            raise FieldError("payload must be an object", {"payload": "must be an object"})
-        try:
-            registry = readiness_registry.save(
-                conn, payload, note=body.get("note") or None,
-            )
-        except readiness_registry.RegistryError as exc:
-            raise FieldError(str(exc), exc.fields) from exc
-        return registry.as_dict()
-
-    def _create_readiness_metric(self, conn, body: dict) -> dict:
-        key = str(body.get("key") or "").strip()
-        label = str(body.get("label") or "").strip()
-        role = str(body.get("role") or "").strip()
-        missing = {
-            name: "required"
-            for name, value in (("key", key), ("label", label), ("role", role))
-            if not value
-        }
-        if missing:
-            raise FieldError("key, label and role are required", missing)
-        weight = body.get("weight")
-        if weight is None:
-            raise FieldError("weight is required", {"weight": "required"})
-        higher = body.get("higher_is_better", True)
-        if not isinstance(higher, bool):
-            raise FieldError("higher_is_better must be a boolean",
-                             {"higher_is_better": "must be a boolean"})
-        counts = body.get("counts_as_core")
-        if counts is not None and not isinstance(counts, bool):
-            raise FieldError("counts_as_core must be a boolean",
-                             {"counts_as_core": "must be a boolean"})
-        try:
-            registry = readiness_registry.define_metric(
-                conn,
-                key=key,
-                label=label,
-                role=role,
-                weight=weight,
-                scale_min=body.get("scale_min"),
-                scale_max=body.get("scale_max"),
-                higher_is_better=higher,
-                unit=body.get("unit") or None,
-                baseline_days=body.get("baseline_days"),
-                min_readings=body.get("min_readings"),
-                slope=body.get("slope"),
-                counts_as_core=counts,
-                required=_truth(body.get("required")),
-                order=body.get("order"),
-                note=body.get("note") or None,
-            )
-        except readiness_registry.RegistryError as exc:
-            raise FieldError(str(exc), exc.fields) from exc
-        metric = registry.metric(key)
-        return {
-            "registry": registry.as_dict(),
-            "metric": metric.as_dict() if metric is not None else None,
-        }
+        return {"illness": illness_feature.state(conn, day)}
 
     def _preview_readiness_registry(self, conn, body: dict) -> dict:
         payload = body.get("payload")
@@ -6534,46 +6386,6 @@ class Handler(BaseHTTPRequestHandler):
             return readiness_registry.preview(conn, payload, on_date=day)
         except readiness_registry.RegistryError as exc:
             raise FieldError(str(exc), exc.fields) from exc
-
-    def _set_readiness_volume(self, conn, body: dict) -> dict:
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        readiness_feature.save_set_reduction(
-            enabled=_truth(body.get("enabled")),
-            score_below=float(body.get("score_below", 0.50)),
-            sets=int(body.get("sets", 1)),
-            include_essential=_truth(body.get("include_essential")),
-        )
-        return self._readiness(conn, day)
-
-    def _set_readiness_override(self, conn, body: dict) -> dict:
-        if "scope" in body:
-            raise FieldError(
-                "the readiness override is global; scope is not accepted",
-                {"scope": "not accepted"},
-            )
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        try:
-            datetime.date.fromisoformat(day)
-        except ValueError as exc:
-            raise FieldError(
-                "date must be YYYY-MM-DD", {"date": "must be YYYY-MM-DD"}
-            ) from exc
-        value = body.get("value")
-        if value is None:
-            raise FieldError("value is required", {"value": "required"})
-        try:
-            number = float(value)
-        except (TypeError, ValueError) as exc:
-            raise FieldError(
-                "value must be a number from 0 to 1", {"value": "must be a number"}
-            ) from exc
-        reason = str(body.get("reason") or "").strip()
-        if not reason:
-            raise FieldError("reason is required", {"reason": "required"})
-        repositories.append_readiness_override(
-            conn, effective_on=day, value=number, reason=reason,
-        )
-        return self._readiness(conn, day)
 
     def _e1rm_overrides(self, conn, exercise_id: str) -> dict:
         """One lift's override ledger with status; the full state build is not needed here.
@@ -6942,46 +6754,6 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             raise FieldError(str(exc), {"limit": str(exc)}) from exc
         return {"summary": measurements_feature.summary(conn), **page}
-
-    def _readiness_history(self, conn, query: dict) -> dict:
-        start = query.get("from", [None])[0]
-        end = query.get("to", [None])[0]
-        if not start or not end:
-            raise FieldError(
-                "from and to are required",
-                {"from": "required", "to": "required"},
-            )
-        try:
-            start_day = datetime.date.fromisoformat(str(start))
-            end_day = datetime.date.fromisoformat(str(end))
-        except ValueError as exc:
-            raise FieldError("from and to must be YYYY-MM-DD", {
-                "from": "must be YYYY-MM-DD", "to": "must be YYYY-MM-DD",
-            }) from exc
-        if start_day > end_day:
-            raise FieldError("from must not be after to", {"from": "must not be after to"})
-        raw_fields = query.get("fields", ["bodyweight_kg"])[0]
-        fields = tuple(field.strip() for field in str(raw_fields).split(",") if field.strip())
-        allowed = queries.readiness_field_names(conn, end_day.isoformat())
-        unknown = [field for field in fields if field not in allowed]
-        if unknown:
-            raise FieldError(
-                "unknown readiness field(s): " + ", ".join(unknown),
-                {"fields": "unknown readiness field"},
-            )
-        points = queries.readiness_series(
-            conn, start_day.isoformat(), end_day.isoformat(), fields,
-        )
-        return {
-            "from": start_day.isoformat(),
-            "to": end_day.isoformat(),
-            "fields": list(fields),
-            "points": points,
-            "coverage": {
-                "window_days": (end_day - start_day).days + 1,
-                "observed_days": len(points),
-            },
-        }
 
     def _save_measurement(self, conn, body: dict) -> dict:
         metric = str(body.get("metric") or "").strip()

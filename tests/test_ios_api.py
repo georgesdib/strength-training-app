@@ -594,7 +594,6 @@ def test_existing_routes_remain_unauthenticated(ios):
         "/api/overview",
         "/api/history",
         "/api/progress",
-        f"/api/readiness/{ios['today']}",
     ):
         status, _ = _request(ios["base"], path)
         assert status == 200, path

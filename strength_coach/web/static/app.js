@@ -357,7 +357,6 @@ async function loadOverview() {
       + " · " + data.today;
     const activeWorkout = await api("/api/workout/active").catch(() => ({workout: null}));
     $("#today-session").textContent = todaySessionActionLabel(activeWorkout.workout);
-    const readiness = data.readiness;
     const signal = data.injury_signal;
     const formEval = data.form_evaluation || {};
     const formStatus = {
@@ -370,9 +369,6 @@ async function loadOverview() {
         formEval.low_lifts == null ? "" :
           formEval.low_lifts + "/" + formEval.target_lifts + " lifts · " +
           (formEval.due_on ? "due " + formEval.due_on : formStatus)],
-      ["Readiness today", data.readiness_score?.score != null
-        ? data.readiness_score.score.toFixed(2) : "unknown",
-        data.readiness_score?.status + (data.readiness_score?.basis ? " · " + data.readiness_score.basis : "")],
       ["Block week", data.block_week ?? "unknown", "erector ramp / DUP"],
       ["Injury signal", signal?.status ?? "unknown", signal?.summary ?? ""],
       ["Cardio (4 wk avg)", data.cardio?.average_weekly_minutes != null
@@ -859,18 +855,17 @@ async function loadOutcomesBodyweight(period) {
     return;
   }
   try {
-    const data = await api("/api/readiness/history?from=" + encodeURIComponent(period.from) +
-      "&to=" + encodeURIComponent(period.to) + "&fields=bodyweight_kg");
-    const points = (data && data.points) || [];
+    const data = await api("/api/measurements?metric_key=bodyweight_kg&from=" +
+      encodeURIComponent(period.from) + "&to=" + encodeURIComponent(period.to) + "&limit=200");
+    const points = (data && data.entries) || [];
     const rows = points.map((point) =>
-      "<tr><td>" + esc(point.date) + "</td><td>" + fmt(point.bodyweight_kg) + " kg</td><td>" +
-      esc(point.sources?.bodyweight_kg || "unknown") + "</td></tr>").join("");
+      "<tr><td>" + esc(point.measured_on) + "</td><td>" + fmt(point.value) + " kg</td><td>" +
+      esc(point.source || "unknown") + "</td></tr>").join("");
     host.innerHTML = "<h3>Bodyweight history</h3>" +
       (rows ? "<table><thead><tr><th>Date</th><th>Bodyweight</th><th>Source</th></tr></thead><tbody>" +
-        rows + "</tbody></table>" : "<p class='empty'>No observed bodyweight values in this window.</p>") +
-      "<p class='muted'>Observed readiness dates only; missing dates are not filled. " +
-      points.length + " of " + (data?.coverage?.window_days ?? "unknown") +
-      " window days observed.</p>";
+        rows + "</tbody></table>" : "<p class='empty'>No bodyweight measurements in this window.</p>") +
+      "<p class='muted'>Measurement log; missing dates are not filled. " +
+      points.length + " measurement(s) shown.</p>";
   } catch (error) {
     host.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
   }
