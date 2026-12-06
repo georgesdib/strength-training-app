@@ -154,6 +154,19 @@ def test_start_requires_all_seven_readiness_fields(conn):
     assert workout.active_workout(conn) is None
 
 
+def test_start_uses_the_latest_bodyweight_measurement(conn):
+    from strength_coach.features import measurements
+
+    measurements.record(conn, metric_key="bodyweight_kg", value=82.5,
+                        measured_on="2023-12-31")
+    measurements.record(conn, metric_key="bodyweight_kg", value=83.0,
+                        measured_on="2024-01-05")
+    measurements.record(conn, metric_key="bodyweight_kg", value=90.0,
+                        measured_on="2024-01-09")
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness={})
+    assert started["readiness"]["bodyweight_kg"] == 82.5
+
+
 def test_start_does_not_require_a_readiness_snapshot(conn):
     started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness={})
     assert started["readiness"] == {}

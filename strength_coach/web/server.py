@@ -5638,6 +5638,7 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "readiness": readiness,
             "readiness_score": readiness_score.compute(conn, today).as_dict(),
+            "illness": illness_feature.state(conn, today),
             "cardio": cardio,
             "injury_signal": signal,
             "local_deloads": deload_feature.local_deloads(

@@ -550,6 +550,11 @@ It is consumed by the periodic **measurement** path (`features/measurements.py`,
 `DEC-MEASURE-01`): a measurement whose key has no row, or whose direction changes, is
 refused rather than reinterpreted.
 
+`bodyweight_kg` is the one metric that is also a load-basis input: a bodyweight movement's
+total mass needs the latest value at or before the session date, and `workout.start` reads it
+into the stored readiness snapshot when that snapshot has none. Its `higher_is_better` flag is
+display-only; bodyweight never changes a prescribed load or RIR.
+
 A metric that is split after rows exist (grip into hands, `DEC-GRIP-02`) keeps those rows
 under their old key, because `measurement` is append-only. `legacy_aliases` in
 `config/measurements.v1.yaml` names the metric that now owns them, and reads map the key

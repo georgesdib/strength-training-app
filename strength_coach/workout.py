@@ -38,6 +38,7 @@ from strength_coach.features import (
     strength_observations,
     vbt_analysis,
 )
+from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import session_feedback as session_feedback_feature
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
@@ -211,6 +212,12 @@ def start(
         validate_readiness(readiness, allow_partial=allow_partial_readiness)
         if readiness else {}
     )
+    if "bodyweight_kg" not in readiness_data:
+        bodyweight = measurements_feature.latest_value(
+            conn, metric_key="bodyweight_kg", on_or_before=for_date
+        )
+        if bodyweight is not None:
+            readiness_data["bodyweight_kg"] = bodyweight
     if not (
         resolved_type in session_identity.ORIGINAL_TYPES
         or session_identity.is_volume_fill(resolved_type)

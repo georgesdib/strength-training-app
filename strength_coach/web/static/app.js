@@ -493,6 +493,16 @@ function renderTodayPriorities(data) {
       setView(link.dataset.viewLink);
     });
   });
+  window.__todayDate = data.today || window.__todayDate;
+  const box = $("#today-illness");
+  if (box) {
+    const illness = data.illness || {};
+    box.innerHTML = illness.active
+      ? `<strong>Active since ${esc(illness.started_on)} (day ${esc(illness.day_count)}).</strong>
+         <button type="button" class="ghost" data-action="readiness-illness" data-event="end">I'm better</button>`
+      : `<span class="muted">No active illness episode.</span>
+         <button type="button" class="ghost" data-action="readiness-illness" data-event="start">I'm ill</button>`;
+  }
 }
 
 function todaySessionActionLabel(workout) {
@@ -2313,16 +2323,19 @@ async function loadReadiness(date) {
 }
 
 async function recordIllness(event) {
-  const day = $("#readiness-date").value;
+  const readinessDate = $("#readiness-date");
+  const day = readinessDate?.value || window.__todayDate;
+  if (!day) return;
   try {
     await api("/api/illness", {
       method: "POST",
       body: JSON.stringify({ date: day, action: event }),
     });
     notify(event === "start" ? "Illness episode started." : "Illness episode ended.");
-    await loadReadiness(day);
+    if (readinessDate) await loadReadiness(day);
+    else await loadState();
   } catch (error) {
-    $("#readiness-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+    notify(error.message, "error");
   }
 }
 

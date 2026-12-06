@@ -56,6 +56,21 @@ def record(
     return spec
 
 
+def latest_value(conn, *, metric_key: str, on_or_before: str) -> float | None:
+    """The most recent stored value at or before a date, or None.
+
+    Bodyweight is the one measurement that feeds a load basis (the total mass of a bodyweight
+    movement). Load resolution reads it here; an absent row means unknown, never zero.
+    """
+    rows = queries.measurements(conn, metric_key=metric_key, until=on_or_before)
+    if not rows:
+        return None
+    try:
+        return float(rows[-1]["value"])
+    except (TypeError, ValueError):
+        return None
+
+
 def record_once(
     conn,
     *,

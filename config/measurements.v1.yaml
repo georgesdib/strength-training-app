@@ -1,9 +1,11 @@
 # Periodic measurement metrics — outcomes, not daily readiness.
 #
-# Readiness (sleep, energy, HRV, RHR, grip as a daily field) feeds the fatigue modifier.
-# These metrics are *assessments*: VO2max estimates, grip, function tests, steps, sitting time.
-# They never change a load. Each metric is declared once in `metric_definition` (direction and
-# aggregation are mandatory) and then measured as often as the athlete repeats the test.
+# These metrics are *assessments*: VO2max estimates, grip, function tests, steps, sitting time,
+# and bodyweight. They never change a prescribed load; bodyweight is the one exception in
+# *direction* only — it is a load-basis input for bodyweight movements (total mass), so the
+# latest value is read at a session start. Each metric is declared once in
+# `metric_definition` (direction and aggregation are mandatory) and then measured as often as
+# the athlete repeats the test.
 #
 # `higher_is_better` is explicit because the opposite is a real trap: a 5x sit-to-stand time is
 # better when *lower*, steps are better when higher.
@@ -14,6 +16,18 @@
 schema_version: "1.0.0"
 
 metrics:
+
+  bodyweight_kg:
+    label: "Bodyweight"
+    unit: "kg"
+    # Direction is not a performance judgement: bodyweight is a load-basis input for
+    # bodyweight movements, recorded so the latest value is available before a session.
+    higher_is_better: true
+    aggregation: last
+    plausible: [30, 300]
+    note: >
+      Load-basis input, not an outcome. The latest value at or before a session date is used
+      for bodyweight movements; it never changes a prescribed load or RIR.
 
   vo2max:
     label: "VO2max estimate"
