@@ -139,8 +139,6 @@ from strength_coach.store import (
     cardio,
     db,
     exercise_admin,
-    healthkit_readiness,
-    hrv_recovery,
     importer,
     ios_devices,
     ios_workflow,
@@ -1204,20 +1202,9 @@ class Handler(BaseHTTPRequestHandler):
                             include_patterns=include_patterns,
                         )
                     )
-                elif path == "/api/ios/v1/readiness/schema":
-                    query = parse_qs(urlparse(self.path).query)
-                    day = (query.get("date") or [None])[0] or _ios_clock()["server_date"]
-                    try:
-                        day = readiness_score.parse_date(day)
-                    except ValueError as exc:
-                        raise FieldError(str(exc), {"date": str(exc)}) from exc
-                    payload = self._with_conn(
-                        lambda c: self._readiness_schema(c, day)
-                    )
                 elif path == "/api/ios/v1/today":
                     self._ios_idle_sweep(conn)
                     clock = _ios_clock()
-                    readiness = self._readiness(conn, clock["server_date"])
                     plan_payload = self._ios_plan_payload(conn, device)
                     live_plan = None
                     plan_row = ios_workflow.current_plan(
@@ -1235,8 +1222,6 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     payload = {
                         "date": clock["server_date"],
-                        "readiness": readiness,
-                        "readiness_score": readiness["score"],
                         "active_workout": active_workout,
                         # R7: lets a cold launch render the plan area in one round trip.
                         # The client still reconciles against plans/current, which is the
@@ -1249,7 +1234,6 @@ class Handler(BaseHTTPRequestHandler):
                         "coaching": coaching_feature.daily(
                             conn,
                             on_date=clock["server_date"],
-                            readiness=readiness,
                             plan=plan_payload.get("plan"),
                             programme=programme_context,
                             active_session=active_workout is not None,
@@ -1468,24 +1452,12 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/ios/v1/devices/watch":
                     config = self._ios_require_mutations()
                     self._ios_mint_watch(conn, device, config)
-                elif path == "/api/ios/v1/readiness":
-                    config = self._ios_require_mutations()
-                    body = self._body()
-                    self._ios_mutation(
-                        conn, device, path, body, config, self._ios_readiness,
-                    )
                 elif path == "/api/ios/v1/healthkit/readiness":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
                         self._ios_healthkit_readiness,
-                    )
-                elif path == "/api/ios/v1/healthkit/hrv-recovery":
-                    config = self._ios_require_mutations()
-                    body = self._body()
-                    self._ios_mutation(
-                        conn, device, path, body, config, self._ios_hrv_recovery,
                     )
                 elif path == "/api/ios/v1/healthkit/workouts":
                     config = self._ios_require_mutations()
@@ -1788,41 +1760,6 @@ class Handler(BaseHTTPRequestHandler):
                 details={"workout_id": workout_id},
             ) from exc
 
-    def _ios_readiness(self, conn, device: dict, body: dict) -> dict:
-        self._ios_closed_fields(body, {"values", "note"})
-        values = body.get("values")
-        if not isinstance(values, dict):
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "values must be an object",
-                fields={"values": "must be an object"},
-            )
-        clean = {key: value for key, value in values.items() if value not in (None, "")}
-        if not clean:
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "values must include at least one field",
-                fields={"values": "required"},
-            )
-        today = datetime.date.today().isoformat()
-        specs = queries.readiness_input_specs(conn, today)
-        for field, value in clean.items():
-            try:
-                readiness_utils.validate_input(field, value, specs.get(field))
-            except ValueError as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", str(exc),
-                    fields={str(field): str(exc)},
-                ) from exc
-        note = body.get("note")
-        if note is not None and not isinstance(note, str):
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "note must be a string",
-                fields={"note": "must be a string"},
-            )
-        readiness_feature.record_manual(
-            conn, today, clean, note=note or None
-        )
-        return self._readiness(conn, today)
-
     @staticmethod
     def _ios_healthkit_optional_text(sample: dict, index: int, key: str, limit: int):
         raw = sample.get(key)
@@ -2086,6 +2023,12 @@ class Handler(BaseHTTPRequestHandler):
         return key
 
     def _ios_healthkit_readiness(self, conn, device: dict, body: dict) -> dict:
+        """Import HealthKit bodyweight samples into the measurement log.
+
+        HRV and RHR are no longer readiness inputs, so only bodyweight is accepted. The
+        route name is kept for the installed client; a sample with any other field is
+        refused rather than silently ignored.
+        """
         self._ios_closed_fields(body, {"date", "samples"})
         day = body.get("date")
         if not isinstance(day, str):
@@ -2094,31 +2037,24 @@ class Handler(BaseHTTPRequestHandler):
                 fields={"date": "must be YYYY-MM-DD"},
             )
         try:
-            parsed_day = datetime.date.fromisoformat(day)
+            datetime.date.fromisoformat(day)
         except ValueError as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", "date must be YYYY-MM-DD",
                 fields={"date": "must be YYYY-MM-DD"},
             ) from exc
-        today = datetime.date.today().isoformat()
-        if parsed_day.isoformat() != today:
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "date must be the server-local today",
-                fields={"date": "must be the server-local today"},
-            )
         samples = body.get("samples")
-        if not isinstance(samples, list) or not 1 <= len(samples) <= 3:
+        if not isinstance(samples, list) or not 1 <= len(samples) <= 10:
             raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "samples must contain one to three observations",
-                fields={"samples": "must contain one to three observations"},
+                400, "validation_failed", "samples must contain one to ten observations",
+                fields={"samples": "must contain one to ten observations"},
             )
         now = datetime.datetime.now(datetime.UTC)
-        clean: list[dict] = []
-        seen: set[str] = set()
         allowed = {
             "field", "value", "sample_id", "sample_at", "source_name",
             "source_bundle_id", "source_class", "source_model", "source_manufacturer",
         }
+        recorded = 0
         for index, sample in enumerate(samples):
             if not isinstance(sample, dict):
                 raise ios_workflow.IOSWorkflowError(
@@ -2126,38 +2062,22 @@ class Handler(BaseHTTPRequestHandler):
                     fields={f"samples[{index}]": "must be an object"},
                 )
             self._ios_closed_fields(sample, allowed)
-            field = sample.get("field")
-            if field not in healthkit_readiness.FIELDS:
+            if sample.get("field") != "bodyweight_kg":
                 raise ios_workflow.IOSWorkflowError(
-                    400, "unknown_field",
-                    "field must be hrv_ms, rhr_bpm or bodyweight_kg",
-                    fields={f"samples[{index}].field": "must be a supported HealthKit field"},
+                    400, "unknown_field", "only bodyweight_kg is accepted",
+                    fields={f"samples[{index}].field": "must be bodyweight_kg"},
                 )
-            if field in seen:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", "samples must not repeat a field",
-                    fields={f"samples[{index}].field": "duplicate field"},
-                )
-            seen.add(field)
             value = sample.get("value")
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ios_workflow.IOSWorkflowError(
                     400, "validation_failed", "value must be a positive number",
                     fields={f"samples[{index}].value": "must be a positive number"},
                 )
-            number = float(value)
-            if not math.isfinite(number):
+            if not math.isfinite(float(value)):
                 raise ios_workflow.IOSWorkflowError(
                     400, "validation_failed", "value must be finite",
                     fields={f"samples[{index}].value": "must be finite"},
                 )
-            try:
-                readiness_utils.validate(str(field), number)
-            except ValueError as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", str(exc),
-                    fields={f"samples[{index}].value": str(exc)},
-                ) from exc
             sample_id = sample.get("sample_id")
             if not isinstance(sample_id, str) or not 1 <= len(sample_id.strip()) <= 128:
                 raise ios_workflow.IOSWorkflowError(
@@ -2188,218 +2108,36 @@ class Handler(BaseHTTPRequestHandler):
                     400, "validation_failed", "sample_at is in the future",
                     fields={f"samples[{index}].sample_at": "must not be in the future"},
                 )
-            if field == "hrv_ms":
-                if now - sample_at > datetime.timedelta(hours=48):
-                    raise ios_workflow.IOSWorkflowError(
-                        400, "validation_failed", "HRV sample is older than 48 hours",
-                        fields={f"samples[{index}].sample_at": "must be within 48 hours"},
-                    )
-            elif field == "rhr_bpm":
-                if sample_at.astimezone().date().isoformat() != today:
-                    raise ios_workflow.IOSWorkflowError(
-                        400, "validation_failed", "RHR sample must be on the server-local today",
-                        fields={f"samples[{index}].sample_at": "must be on the server-local today"},
-                    )
-            elif now - sample_at > datetime.timedelta(days=30):
+            if now - sample_at > datetime.timedelta(days=30):
                 raise ios_workflow.IOSWorkflowError(
                     400, "validation_failed", "bodyweight sample is older than 30 days",
                     fields={f"samples[{index}].sample_at": "must be within 30 days"},
                 )
             source_name = sample.get("source_name")
-            if not isinstance(source_name, str) or not 1 <= len(source_name.strip()) <= 128:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", "source_name must be a non-empty string",
-                    fields={f"samples[{index}].source_name": "must be 1-128 characters"},
-                )
-            source_class = sample.get("source_class")
-            if source_class not in healthkit_readiness.SOURCE_CLASSES:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", "source_class is invalid",
-                    fields={f"samples[{index}].source_class": "unknown source class"},
-                )
-
-            clean.append({
-                "field": field,
-                "value": number,
-                "sample_id": sample_id.strip(),
-                "sample_at": sample_at.isoformat(),
-                "source_name": source_name.strip(),
-                "source_bundle_id": self._ios_healthkit_optional_text(
-                    sample, index, "source_bundle_id", 200
-                ),
-                "source_class": source_class,
-                "source_model": self._ios_healthkit_optional_text(
-                    sample, index, "source_model", 200
-                ),
-                "source_manufacturer": self._ios_healthkit_optional_text(
-                    sample, index, "source_manufacturer", 200
-                ),
-            })
-        try:
-            healthkit_readiness.record_observations(
-                conn,
-                device_id=device["device_id"],
-                on_date=today,
-                samples=clean,
-                imported_at=ios_workflow.now_iso(),
-            )
-        except healthkit_readiness.HealthKitObservationConflict as exc:
-            raise ios_workflow.IOSWorkflowError(
-                409, "healthkit_sample_conflict", str(exc)
-            ) from exc
-        return self._readiness(conn, today)
-
-    def _ios_hrv_recovery(self, conn, device: dict, body: dict) -> dict:
-        """Store dated recovery-HRV nights.
-
-        The client computes one value per night from HealthKit and may send history, so this route
-        is deliberately not date-restricted the way the readiness sample route is. Each sample is
-        idempotent by `sample_id`; a different value for an existing id is a conflict rather than
-        an update, because the table is append-only.
-        """
-        self._ios_closed_fields(body, {"samples"})
-        samples = body.get("samples")
-        if not isinstance(samples, list) or not 1 <= len(samples) <= 500:
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "samples must contain 1-500 nights",
-                fields={"samples": "must contain 1-500 nights"},
-            )
-        today = datetime.date.today()
-        now = datetime.datetime.now(datetime.UTC)
-        clean: list[dict] = []
-        seen: set[str] = set()
-        for index, sample in enumerate(samples):
-            if not isinstance(sample, dict):
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}] must be an object",
-                    fields={f"samples[{index}]": "must be an object"},
-                )
-            self._ios_closed_fields(
-                sample,
-                {"sample_id", "date", "value", "sample_at", "source_name",
-                 "source_class", "sample_count"},
-            )
-            sample_id = sample.get("sample_id")
-            if not isinstance(sample_id, str) or not 1 <= len(sample_id.strip()) <= 120:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}].sample_id is required",
-                    fields={f"samples[{index}].sample_id": "must be 1-120 characters"},
-                )
-            sample_id = sample_id.strip()
-            if sample_id in seen:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", "samples must not repeat a sample_id",
-                    fields={f"samples[{index}].sample_id": "duplicate sample_id"},
-                )
-            seen.add(sample_id)
-            day = sample.get("date")
-            try:
-                parsed_day = datetime.date.fromisoformat(str(day))
-            except (TypeError, ValueError) as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}].date must be YYYY-MM-DD",
-                    fields={f"samples[{index}].date": "must be YYYY-MM-DD"},
-                ) from exc
-            if parsed_day > today:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}].date is in the future",
-                    fields={f"samples[{index}].date": "must not be in the future"},
-                )
-            if parsed_day.year < 2014:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].date predates HealthKit",
-                    fields={f"samples[{index}].date": "must be 2014 or later"},
-                )
-            value = sample.get("value")
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}].value must be a number",
-                    fields={f"samples[{index}].value": "must be a positive number"},
-                )
-            number = float(value)
-            if not math.isfinite(number) or not 0 < number <= 1000:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].value must be between 0 and 1000 ms",
-                    fields={f"samples[{index}].value": "must be between 0 and 1000 ms"},
-                )
-            sample_at = sample.get("sample_at")
-            try:
-                parsed_at = datetime.datetime.fromisoformat(str(sample_at))
-            except (TypeError, ValueError) as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].sample_at must be ISO 8601",
-                    fields={f"samples[{index}].sample_at": "must be ISO 8601"},
-                ) from exc
-            if parsed_at.tzinfo is None:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].sample_at must include an offset",
-                    fields={f"samples[{index}].sample_at": "must include an offset"},
-                )
-            if parsed_at.astimezone(datetime.UTC) > now + datetime.timedelta(minutes=5):
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].sample_at is in the future",
-                    fields={f"samples[{index}].sample_at": "must not be in the future"},
-                )
-            if parsed_at.date() != parsed_day:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].sample_at must fall on its date",
-                    fields={f"samples[{index}].sample_at": "must fall on the sample date"},
-                )
-            source_name = sample.get("source_name")
-            if not isinstance(source_name, str) or not 1 <= len(source_name.strip()) <= 200:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed", f"samples[{index}].source_name is required",
-                    fields={f"samples[{index}].source_name": "must be 1-200 characters"},
-                )
-            source_class = sample.get("source_class")
-            if source_class not in hrv_recovery.SOURCE_CLASSES:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].source_class is not supported",
-                    fields={f"samples[{index}].source_class": "must be apple_watch, "
-                    "non_apple_watch or unknown"},
-                )
-            count = sample.get("sample_count", 0)
-            if count is not None and (
-                isinstance(count, bool) or not isinstance(count, int) or count < 0
+            if source_name is not None and (
+                not isinstance(source_name, str) or not 1 <= len(source_name.strip()) <= 128
             ):
                 raise ios_workflow.IOSWorkflowError(
-                    400, "validation_failed",
-                    f"samples[{index}].sample_count must be a whole number",
-                    fields={f"samples[{index}].sample_count": "must be a whole number"},
+                    400, "validation_failed", "source_name must be 1-128 characters",
+                    fields={f"samples[{index}].source_name": "must be 1-128 characters"},
                 )
-            clean.append({
-                "sample_id": sample_id,
-                "on_date": parsed_day.isoformat(),
-                "value": number,
-                "sample_at": str(sample_at),
-                "source_name": source_name.strip(),
-                "source_class": source_class,
-                "sample_count": int(count or 0),
-            })
-        try:
-            accepted, duplicates = hrv_recovery.record_samples(
-                conn,
-                device_id=device["device_id"],
-                samples=clean,
-                imported_at=ios_workflow.now_iso(),
-            )
-        except hrv_recovery.HRVRecoveryConflict as exc:
-            raise ios_workflow.IOSWorkflowError(
-                409, "hrv_recovery_conflict", str(exc)
-            ) from exc
-        return {
-            "date_from": clean[0]["on_date"],
-            "date_to": clean[-1]["on_date"],
-            "accepted": accepted,
-            "duplicates": duplicates,
-        }
+            try:
+                measurements_feature.record_once(
+                    conn,
+                    metric_key="bodyweight_kg",
+                    value=float(value),
+                    measured_on=sample_at.date().isoformat(),
+                    method=source_name or None,
+                    source="device",
+                    external_id=sample_id,
+                )
+            except measurements_feature.MeasurementError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", str(exc),
+                    fields={f"samples[{index}].value": str(exc)},
+                ) from exc
+            recorded += 1
+        return {"recorded": recorded}
 
     IOS_SESSION_TYPES = (
         "auto", "squat", "hinge", "bench_squat", "bench_hinge", "accessory"
@@ -6038,24 +5776,18 @@ class Handler(BaseHTTPRequestHandler):
                 )
         for_date = str(body.get("date") or datetime.date.today().isoformat())
         plan = body.get("plan")
-        readiness = body.get("readiness")
+        # Readiness no longer accompanies a start. A client may still send a snapshot; it is
+        # validated and kept as history when non-empty, and never gates the start.
+        readiness = body.get("readiness") or {}
         if not isinstance(readiness, dict):
             raise ValueError("readiness must be an object")
         reuse_readiness = _truth(body.get("reuse_readiness"))
-        # Validate ranges first, then persist what was actually supplied so the score reflects
-        # this form rather than only yesterday’s stored row. Missing fields stay missing.
         clean = workout.validate_readiness(readiness, allow_partial=True)
-        if reuse_readiness:
-            # A second fragment on the same training day reuses the day's readiness instead of
-            # prompting again. The client sends the first fragment's validated snapshot.
-            allow_partial = True
-        else:
+        if not reuse_readiness and clean:
             readiness_feature.record_manual(
                 conn, for_date, clean, note=body.get("readiness_note") or None
             )
-            # Readiness no longer gates the start; a partial or absent snapshot is stored as
-            # history and the session proceeds.
-            allow_partial = True
+        allow_partial = True
         # Persist the committed plan and start the workout in one transaction. A failed start
         # (including an already-active workout) leaves no orphan prescription.
         conn.execute("BEGIN IMMEDIATE")

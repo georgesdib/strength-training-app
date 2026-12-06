@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from strength_coach.features import coaching
 
 
@@ -37,10 +35,9 @@ PARTIAL = {"score": {"status": "insufficient", "components": []}}
 MISSING = {"known": False, "score": {"status": "unknown"}}
 
 
-def _cue(readiness=None, plan=None, programme=None, attendance=None, illness=False):
+def _cue(plan=None, programme=None, attendance=None, illness=False):
     return coaching.cue_for(
         on_date=ON_DATE,
-        readiness=readiness if readiness is not None else _ready(),
         plan=plan,
         programme=programme,
         attendance=attendance,
@@ -74,53 +71,10 @@ def test_a_failed_deload_evaluation_withholds_a_training_push():
     assert cue["reason_code"] == "deload_evaluation_failed"
 
 
-@pytest.mark.parametrize("readiness", [PARTIAL, MISSING], ids=["partial", "missing"])
-def test_safety_precedes_readiness_completeness(readiness):
-    cases = [
-        (
-            "illness",
-            readiness,
-            _plan(),
-            {},
-            "recover_illness",
-        ),
-        (
-            "injury",
-            readiness,
-            _plan(injury_signal={"active_regions": ["low_back"]}),
-            {},
-            "recover_injury",
-        ),
-        ("back_flare", readiness, _plan(back_flare=True), {}, "recover_injury"),
-        (
-            "constraint",
-            readiness,
-            {"top_set": {}, "notes": {}, "issues": ["CONSTRAINT_VETO:squat:back"]},
-            {},
-            "recover_constraint",
-        ),
-        ("deload", readiness, _plan(), {"deload": {"status": "active"}}, "recover_deload"),
-        (
-            "deload_check",
-            readiness,
-            _plan(),
-            {"deload": {"status": "none", "evaluation": {"status": "failed"}}},
-            "deload_evaluation_failed",
-        ),
-    ]
-    for name, ready, plan, programme, expected in cases:
-        cue = _cue(
-            readiness=ready, plan=plan, programme=programme, illness=(name == "illness")
-        )
-        assert cue is not None, name
-        assert cue["reason_code"] == expected, name
-
-
 def test_safety_precedes_a_session_in_progress():
     plan = _plan(injury_signal={"active_regions": ["low_back"]})
     cue = coaching.cue_for(
         on_date=ON_DATE,
-        readiness=_ready(),
         plan=plan,
         programme={},
         active_session=True,

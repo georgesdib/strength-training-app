@@ -1,6 +1,6 @@
 """Read-only daily coaching cue for Today and the iOS reminder.
 
-The cue restates a decision or fact the server already owns: readiness, the
+The cue restates a decision or fact the server already owns: the
 issued plan's notes, and attendance. It never changes a plan and it is not a
 second training rule. There is no logging here; the route logs the request as
 usual. The cue is chosen once and rendered by the client; the client must not
@@ -38,7 +38,6 @@ def daily(
     conn,
     *,
     on_date: str,
-    readiness: Mapping[str, Any] | None,
     plan: Mapping[str, Any] | None,
     programme: Mapping[str, Any] | None,
     active_session: bool = False,
@@ -49,7 +48,6 @@ def daily(
     week_start = day - dt.timedelta(days=day.weekday())
     cue = cue_for(
         on_date=on_date,
-        readiness=readiness,
         plan=plan,
         programme=programme,
         active_session=active_session,
@@ -57,14 +55,13 @@ def daily(
     )
     if cue is not None:
         return cue
-    # Attendance is the last resort: do not read the week when a safety, readiness
-    # or plan cue already answers the question.
+    # Attendance is the last resort: do not read the week when a safety or plan cue
+    # already answers the question.
     attendance = attendance_feature.summary(
         conn, start=week_start, end=day, weeks=1, as_of=on_date
     )
     return cue_for(
         on_date=on_date,
-        readiness=readiness,
         plan=plan,
         programme=programme,
         attendance=attendance,
@@ -76,7 +73,6 @@ def daily(
 def cue_for(
     *,
     on_date: str,
-    readiness: Mapping[str, Any] | None,
     plan: Mapping[str, Any] | None,
     programme: Mapping[str, Any] | None,
     attendance: Mapping[str, Any] | None = None,
