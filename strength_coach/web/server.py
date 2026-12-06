@@ -72,9 +72,6 @@ from strength_coach.features import (
     hr_recovery,
     injury_signal,
     monitoring,
-    readiness_baseline,
-    readiness_calibration,
-    readiness_feedback,
     readiness_registry,
     readiness_score,
     rep_velocity,
@@ -3994,14 +3991,6 @@ class Handler(BaseHTTPRequestHandler):
                         in {"1", "true", "yes", "on"},
                     )
                 ))
-            elif path == "/api/readiness/shadow":
-                self._json(200, self._with_conn(
-                    lambda c: {"text": readiness_baseline.report(c)}
-                ))
-            elif path == "/api/readiness/calibrate":
-                self._json(200, self._with_conn(
-                    lambda c: {"text": readiness_calibration.report(c)}
-                ))
             elif path == "/api/vbt/status":
                 query = parse_qs(urlparse(self.path).query)
                 day = query.get("date", [datetime.date.today().isoformat()])[0]
@@ -4200,13 +4189,6 @@ class Handler(BaseHTTPRequestHandler):
                 day = query.get("date", [None])[0]
                 self._json(200, self._with_conn(
                     lambda c: reviews_feature.status(c, day or datetime.date.today().isoformat())
-                ))
-            elif path == "/api/readiness/feedback":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["12"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: readiness_feedback.report(c, weeks=weeks, on_date=day)
                 ))
             elif path == "/api/prospective":
                 query = parse_qs(urlparse(self.path).query)
@@ -4496,13 +4478,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._relationship_action(relationship_id, action, body))
             elif path == "/api/reviews":
                 self._json(200, self._with_conn(lambda c: self._save_review_task(c, body)))
-            elif path == "/api/readiness/feedback":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["12"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: readiness_feedback.report(c, weeks=weeks, on_date=day)
-                ))
             elif path == "/api/prospective":
                 query = parse_qs(urlparse(self.path).query)
                 weeks = int(query.get("weeks", ["8"])[0])

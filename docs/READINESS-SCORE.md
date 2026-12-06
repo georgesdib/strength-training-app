@@ -183,11 +183,6 @@ The CLI (`readiness registry list|show|set|history|preview|rollback|define`) and
 saving. `metric_definition` supplies each metric's label, scale and direction; the registry
 stores only the operational fields. `define` is the only operation that creates a catalogue key.
 
-The **shadow report** compares the shipped rolling median with a trend-projected baseline
-(log-linear fit over the same prior readings), reporting the normalised difference. It is
-diagnostic only: it does not change a score, a factor, or a load. The projection is capped to
-0.5-1.5× the rolling median so an extrapolated trend cannot produce an absurd target.
-
 ### 2.1c Optional wearable readiness score
 
 A device such as Bevel can supply its own readiness score (0-100). The app treats it as an
@@ -371,7 +366,7 @@ validation exists.
 
 ### Current calibration report (2026-10-19)
 
-`readiness calibrate` on the 306 labelled days, date split 70/30:
+The 306 labelled days, date split 70/30:
 
 | label | n | MAE readiness-only | MAE + load | baseline | rank r |
 |---|---|---|---|---|---|
@@ -497,7 +492,7 @@ Delivered on 2026-10-19:
 - load factor table and the old sleep/energy floor;
 - 20% combined readiness + continuity cap, with a warning when it bites;
 - readiness-required gate for current/future CLI and web workouts;
-- calibration report (`readiness calibrate`) with main-lift load features, date split,
+- calibration report with main-lift load features, date split,
   ridge/linear fit and baseline comparison;
 - HRV/RHR baseline-relative components (0.5 weight, 7 readings in 28 days);
 - optional wearable score at a 10% blend.

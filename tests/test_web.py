@@ -481,11 +481,6 @@ def test_illness_state_is_served_for_a_date(server):
     assert data["events"] == []
 
 
-def test_readiness_calibration_endpoint(server):
-    status, body = get(server, "/api/readiness/calibrate")
-    assert status == 200
-    assert "readiness calibration" in json.loads(body)["text"]
-
 def test_the_exposure_trim_flag_survives_an_unrelated_profile_save(server):
     state = post(server, "/api/state/profile", {
         "sessions_per_week_target": 3,
@@ -1085,11 +1080,6 @@ def test_readiness_registry_can_define_a_new_metric(server):
         "date": today, "values": {"sleep_quality": 4},
     })
     assert saved["registry_version"] == 2
-
-    status, body = get(server, "/api/readiness/shadow")
-    assert status == 200
-    assert "SHADOW BASELINE" in json.loads(body)["text"]
-
 
 def test_cardio_summary_endpoint_is_served(server):
     status, body = get(server, "/api/cardio/summary?weeks=4")
@@ -2229,15 +2219,6 @@ def test_illness_episode_starts_and_ends(server):
         "date": "2024-01-09", "action": "end",
     })
     assert data["illness"]["active"] is False
-
-
-def test_readiness_feedback_endpoint_is_descriptive(server):
-    status, body = get(server, "/api/readiness/feedback?weeks=4&date=2024-01-31")
-    assert status == 200
-    data = json.loads(body)
-    assert data["events"] == []
-    assert data["aggregate"]["n_events"] == 0
-    assert data["note"].startswith("Association only")
 
 
 def test_minimum_session_prescription_is_explicit_and_volume_only(server):

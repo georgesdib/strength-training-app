@@ -93,12 +93,13 @@ prescription. The web `/api/prescribe` endpoint currently returns a prescription
 persisting it, so a deload shown only in the web response is not provenance. The report says
 `unknown` rather than guessing from changed sets or loads.
 
-## 7. Readiness feedback report
+## 7. Readiness feedback report — retired
 
-`strength-coach readiness feedback --weeks 12` or the **Readiness feedback** panel on the
-Outcomes page.
+Removed with readiness itself (`DEC-READINESS-25`): the CLI command, the `/api/readiness/feedback`
+route and the Outcomes panel are gone. The feature module and its report remain in the codebase
+unexposed until the cleanup pass deletes it. The historical description below is kept for context.
 
-For each `MOD-FAT-001` reduction in the window it includes:
+For each `MOD-FAT-001` reduction in the window it included:
 
 - completed **workout snapshots** whose plan cites `MOD-FAT-001` (the UI start-workout path);
 - CLI-stored prescription modifiers when no workout snapshot exists for that date;

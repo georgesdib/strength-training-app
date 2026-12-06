@@ -846,7 +846,6 @@ async function loadOutcomes() {
       <p class="muted">Grouped by the volume ledger's landmark key; the muted line lists the exact
         patterns. Averages divide by the weeks with training, not the whole window.</p>
       <p class="muted">${esc(data.note)}</p>`;
-    await loadReadinessFeedback(weeks, day);
     await loadProspective(weeks, day);
     await loadFormTrend(weeks, day);
   } catch (error) {
@@ -1166,35 +1165,6 @@ async function loadLongevity() {
       + "strength-preservation claim.</p>");
   }
   $("#longevity-details").innerHTML = details.join("");
-}
-
-async function loadReadinessFeedback(weeks, day) {
-  const target = $("#readiness-feedback-result");
-  if (!target) return;
-  try {
-    const query = new URLSearchParams({ weeks });
-    if (day) query.set("date", day);
-    const data = await api("/api/readiness/feedback?" + query.toString());
-    const aggregate = data.aggregate || {};
-    const rows = (data.events || []).map((event) => `
-      <tr><td>${esc(event.applied_on)}</td><td>${esc(event.next_session_on || "—")}</td>
-      <td>${event.adherence ? event.adherence.actual_sets + "/" + event.adherence.planned_sets : "—"}</td>
-      <td>${event.next?.srpe ?? "—"}</td><td>${event.next?.rir_adherence ?? "—"}</td>
-      <td>${event.e1rm_change_pct == null ? "—" : event.e1rm_change_pct + "%"}</td>
-      <td>${event.symptom_flare_7d == null ? "unknown" : (event.symptom_flare_7d ? "yes" : "no")}</td></tr>`).join("");
-    target.innerHTML = `<p>Events: ${aggregate.n_events ?? 0}
-      · with next session: ${aggregate.n_with_next_session ?? 0}
-      · mean sRPE: ${aggregate.mean_srpe ?? "unknown"}
-      · mean RIR adherence: ${aggregate.mean_rir_adherence ?? "unknown"}
-      · mean set adherence: ${aggregate.mean_set_adherence ?? "unknown"}</p>
-      <table><thead><tr><th>Reduction</th><th>next session</th><th>sets done/planned</th><th>sRPE</th>
-      <th>RIR adherence</th><th>e1RM change</th><th>flare</th></tr></thead>
-      <tbody>${rows || "<tr><td colspan='7' class='muted'>no MOD-FAT-001 provenance</td></tr>"}</tbody></table>
-      ${(data.warnings || []).map((warning) => `<p class="muted">! ${esc(warning)}</p>`).join("")}
-      <p class="muted">${esc(data.note || "")}</p>`;
-  } catch (error) {
-    target.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
 }
 
 /* --- prescribe ---------------------------------------------------------- */
@@ -2508,26 +2478,6 @@ $("#registry-add-form")?.addEventListener("submit", async (event) => {
     await loadReadiness($("#readiness-date").value);
   } catch (error) {
     msg.textContent = error.message;
-  }
-});
-
-$("#shadow-run").addEventListener("click", async () => {
-  $("#shadow-result").innerHTML = "<p class='empty'>Comparing…</p>";
-  try {
-    const data = await api("/api/readiness/shadow");
-    $("#shadow-result").innerHTML = `<pre>${esc(data.text)}</pre>`;
-  } catch (error) {
-    $("#shadow-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-});
-
-$("#calibration-run").addEventListener("click", async () => {
-  $("#calibration-result").innerHTML = "<p class='empty'>Fitting…</p>";
-  try {
-    const data = await api("/api/readiness/calibrate");
-    $("#calibration-result").innerHTML = `<pre>${esc(data.text)}</pre>`;
-  } catch (error) {
-    $("#calibration-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 });
 

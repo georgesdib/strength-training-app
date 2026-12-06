@@ -119,8 +119,6 @@ adjustment (`DEC-LIFT-READY-02`).
 The derivation above and the stored scores remain readable as history; a recomputed old date
 still produces the score the day had, but no new prescription cites it.
 
-A separate **readiness feedback** report (historical only) compares a readiness-reduced session with the prior one. It reads completed workout snapshots whose frozen plan cites `MOD-FAT-001`, so the UI start-workout path is included, and compares planned versus actual sets. CLI-stored prescription modifiers fill in when no workout snapshot exists. It is association-only and never tunes the weights or valve.
-
 **Missing is not "fine".** A current/future workout is refused until readiness is "ready";
 missing or insufficient data is reported as such. Historic dates remain reproducible. The old
 sleep/energy floor still applies when a score cannot be formed.

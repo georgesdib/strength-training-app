@@ -33,7 +33,6 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Readiness entry | `readiness set` | Readiness form | same merge/validation |
 | Illness episode | `readiness illness --event start/end` | Readiness page | same service |
 | Readiness override/settings/volume | `readiness ...` | Readiness page | same config/service |
-| Readiness calibration/shadow/feedback | `readiness ...` | Readiness/Outcomes | same reports |
 | Workout start/perform | CLI subset | Workout page | UI-first start; both write the same workout |
 | Workout sets/update/remove/end/abandon/import | `workout ...` | Workout page | same workout functions |
 | Review one session | retired with the rubric (`DEC-EVAL-09`) | Review page shows stored scores read-only | n/a |
@@ -42,7 +41,6 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Technique throttle | `run --technique-throttle [--throttle-pattern ...]` | Prescribe controls | same load/RIR core; repeatable pattern scope; `MOD-TECH-001` |
 | Programme forecast | `programme` | Programme page | same forecast |
 | Outcomes | `outcomes` | Outcomes page | same report |
-| Readiness feedback | `readiness feedback` | Outcomes panel | same report; workout snapshots included |
 | Measurements | `measure` | Measures page | same metric service |
 | Exercise catalogue | `exercise list/set` | Exercises page | same catalogue/admin |
 | Athlete profile/constraints/suitability | `state` | Athlete → Profile / Constraints sub-pages | individual edits only; see gaps |
@@ -91,7 +89,7 @@ These are known and intentional or still open.
 ## 4. UI-only capabilities
 
 - Outcomes page (strength + longevity + data coverage).
-- Readiness feedback panel.
+
 - Illness start/end UI on the Readiness page.
 - Active-workout per-exercise history (read-only; no CLI command).
 

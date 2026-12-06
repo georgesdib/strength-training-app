@@ -9,10 +9,9 @@ import pytest
 from conftest import make_readiness, make_training
 
 from strength_coach import cli
-from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import readiness_registry, readiness_score
-from strength_coach.prescribe import build_prescription, loads
+from strength_coach.prescribe import build_prescription
 from strength_coach.store import db, hrv_recovery, importer, repositories
 
 TODAY = dt.date.today().isoformat()
@@ -96,11 +95,12 @@ def test_partial_fields_cannot_form_a_score():
 
     assert assessment.status == "insufficient"
     assert assessment.score is None
-    assert prescription.fallback_level == "fatigue_reduced"       # old sleep/energy floor
-    assert any("readiness insufficient" in warning for warning in prescription.warnings)
+    # Readiness no longer moves the plan (DEC-READINESS-25).
+    assert prescription.fallback_level == "full"
+    assert not any("readiness" in warning.lower() for warning in prescription.warnings)
 
 
-def test_global_override_wins_and_changes_the_load():
+def test_global_override_is_computed_but_no_longer_changes_the_load():
     with store_with() as store:
         repositories.append_readiness_override(
             store.connection, effective_on=TODAY, value=0.50,
@@ -110,9 +110,9 @@ def test_global_override_wins_and_changes_the_load():
         prescription = build_prescription(store.connection, for_date=TODAY, session_type="squat")
 
     assert assessment.score == 0.50
-    assert item(prescription, "ssb_squat").load_kg < 105.5
-    refs = item(prescription, "ssb_squat").rationale_refs
-    assert any(ref.startswith("readiness_override:") for ref in refs)
+    squat = item(prescription, "ssb_squat")
+    assert squat.load_kg == 105.5
+    assert not any(ref.startswith("readiness_override:") for ref in squat.rationale_refs)
 
 
 def test_global_override_applies_when_no_score_can_be_formed():
@@ -129,8 +129,8 @@ def test_global_override_applies_when_no_score_can_be_formed():
     assert assessment.status == "insufficient"
     assert assessment.score is None
     assert assessment.override is not None and assessment.override["value"] == 0.50
-    assert item(prescription, "ssb_squat").load_kg < 105.5
-    assert item(prescription, "bench_press_narrow").load_kg < 84.5
+    assert item(prescription, "ssb_squat").load_kg == 105.5
+    assert item(prescription, "bench_press_narrow").load_kg == 84.5
 
 
 def test_override_applies_on_a_day_with_no_readiness_entry():
@@ -145,7 +145,7 @@ def test_override_applies_on_a_day_with_no_readiness_entry():
 
     assert assessment.status == "unknown"
     assert assessment.score is None
-    assert item(prescription, "ssb_squat").load_kg < 105.5
+    assert item(prescription, "ssb_squat").load_kg == 105.5
 
 
 def test_a_partial_day_without_an_override_changes_nothing():
@@ -263,22 +263,6 @@ def test_calibration_report_runs_on_labels():
         text = readiness_calibration.report(store.connection, minimum=10)
     assert "MIMICRY" in text.upper()
     assert "squat_readiness" in text
-
-def test_combined_readiness_and_gap_reduction_is_capped():
-    rows = [{"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
-             "RIR": "2", "Reps_Done": "5"}]
-    with store_with(rows=rows) as store:
-        conn = store.connection
-        readiness_feature.record_manual(
-            conn, "2024-03-01",
-            {"sleep": 1, "energy": 1, "mood": 1, "stress": 1, "soreness": 1},
-        )
-        prescription = build_prescription(conn, for_date="2024-03-01", session_type="squat")
-
-    squat = item(prescription, "ssb_squat")
-    # 105.5 * 0.80, then re-solved at the bumped RIR (DEC-READINESS-18).
-    assert squat.load_kg == 79.5
-    assert any("capped at 20%" in warning for warning in prescription.warnings)
 
 def _readiness_with_history(history_values, current):
     from datetime import date, timedelta
@@ -413,39 +397,6 @@ def test_the_legacy_composite_config_and_columns_are_gone():
     assert "composite_basis" not in columns
     assert assessment.status == "ready"
     assert assessment.score == pytest.approx(0.8)
-
-
-def test_readiness_rir_bump_re_solves_the_load_at_the_bumped_rir():
-    low_rows = [{
-        "Date": TODAY, "Sleep": "1", "Energy": "1", "Mood": "1",
-        "Stress": "1", "Soreness": "1",
-    }]
-    with store_with() as store:
-        neutral = build_prescription(
-            store.connection, for_date=TODAY, session_type="squat",
-        )
-    with store_with(readiness_rows=low_rows) as store:
-        reduced = build_prescription(
-            store.connection, for_date=TODAY, session_type="squat",
-        )
-
-    base = item(neutral, "ssb_squat")
-    low = item(reduced, "ssb_squat")
-    assert low.rir_target > base.rir_target
-    assert low.load_factor < 1.0
-    base_e1rm = e1rm_mod.epley_rir_adjusted(
-        base.load_kg, base.reps_low, base.rir_target,
-    )
-    expected = loads.solve_load(
-        base_e1rm * low.load_factor,
-        low.reps_low,
-        low.rir_target,
-        low.rounding_increment_kg,
-    )
-    assert low.load_kg == expected
-    assert low.load_kg != loads.round_down(
-        base.load_kg * low.load_factor, low.rounding_increment_kg,
-    )
 
 
 def test_compute_series_is_bit_exact_with_per_day_compute():
