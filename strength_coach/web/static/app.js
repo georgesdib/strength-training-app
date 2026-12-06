@@ -1678,8 +1678,8 @@ function renderPrescription(p, options = {}) {
     const st = stress[item.exercise_id];
     const lr = liftReady[item.exercise_id];
     const readyCell = lr
-      ? `<span class="badge ${lr.status === "low" ? "bad" : ""}">${esc(lr.status)}</span>
-         <div class="muted">${lr.score}</div>`
+      ? `<span class="badge ${lr.triggered ? "bad" : ""}">${lr.triggered ? "step down" : "neutral"}</span>
+         <div class="muted">${lr.adjustment > 0 ? "+" : ""}${lr.adjustment}</div>`
       : "<span class='muted'>—</span>";
     const stressCell = st
       ? `<span class="badge ${st.status === "high" ? "bad" : ""}">${esc(st.status)}</span>
@@ -3964,7 +3964,7 @@ function renderProgramme(entries, fromCache = false) {
       const lr = (entry.prescription.notes?.per_lift_readiness || {})[item.exercise_id];
       const tag = st && st.status === "high" ? " · high stress" :
         (st && st.status === "normal" ? " · normal stress" : "");
-      const rtag = lr && lr.status !== "ready" ? ` · readiness ${lr.score}` : "";
+      const rtag = lr && lr.triggered ? ` · lift step ${lr.adjustment}` : "";
       const effort = item.effort_model === "quality"
         ? "quality stop" : `RIR ${esc(item.rir_target)}`;
       return `<li>${esc(item.exercise_id)} — ${item.sets}×${item.reps_low}-${item.reps_high}

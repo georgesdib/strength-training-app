@@ -1399,12 +1399,11 @@ def _apply_readiness_score(
             assessment, conn, item.exercise_id, entity, signal=injury
         )
     if assessment.status == "ready":
-        base_scores = {
-            item.exercise_id: float(prepared[item.exercise_id][0])
-            for item in items if prepared[item.exercise_id][0] is not None
-        }
         lift_scores = lift_readiness_feature.compute(
-            context.sets, base_scores, for_date, calibration=calibration
+            context.sets,
+            [item.exercise_id for item in items],
+            for_date,
+            calibration=calibration,
         )
     config = readiness_config or readiness_mod.ReadinessConfig.load()
     poor_for_sets = bool(
@@ -1429,18 +1428,20 @@ def _apply_readiness_score(
         rir_bump = 0
         score = None
         ceiling = 1.0
+        lift_ref: str | None = None
         if assessment.status == "ready":
             score, factor, rir_bump, ceiling = prepared[item.exercise_id]
             scored = True
             lift = lift_scores.get(item.exercise_id)
-            if lift is not None and lift.score < score:
-                # Asymmetric on purpose: evidence for per-lift readiness is weak, so it can
-                # only add caution, never make the session harder.
+            if lift is not None and lift.triggered:
+                # Asymmetric on purpose: an unvalidated per-lift prior may take one step
+                # down, never up, and never more than one rung.
                 previous = factor
-                score = min(lift.score, ceiling)
-                factor, rir_bump = readiness_score.factor_for(score)
+                factor, rir_bump = readiness_score.step_down(factor, rir_bump)
+                factor = min(factor, ceiling)
                 if factor < previous:
                     lift_reduced.append(item.exercise_id)
+                    lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"
                 scored = True
         elif assessment.override is not None:
             # The day's override takes effect. The prepared tuple is still capped by the
@@ -1467,6 +1468,8 @@ def _apply_readiness_score(
             continue
         reduced = True
         refs = item.rationale_refs + ("MOD-FAT-001", f"readiness:{for_date}")
+        if lift_ref is not None:
+            refs += (lift_ref,)
         if score is not None and assessment.score is not None:
             # No computed global score on a partial day: cite the override, not a score.
             refs += (f"readiness_score:{score:.3f}",)
@@ -1531,7 +1534,7 @@ def _apply_readiness_score(
         if capped:
             pieces.append("injury ceiling applied")
         if lift_reduced:
-            pieces.append("per-lift readiness applied: " + ", ".join(lift_reduced))
+            pieces.append("per-lift adjustment applied: " + ", ".join(lift_reduced))
         if sets_reduced:
             pieces.append("sets reduced: " + ", ".join(sets_reduced))
         warnings.append(

@@ -3441,12 +3441,13 @@ def _print_prescription(prescription) -> None:
                   f" {entry['decayed_sets']:>5.1f} sets, last {entry['last_hours']:g}h ago")
     lift_ready = (prescription.notes or {}).get("per_lift_readiness") or {}
     if lift_ready:
-        print("  per-lift readiness (advisory; can only lower a load)")
+        print("  per-lift performance adjustment (advisory; can only lower a load)")
         for item in prescription.items:
             entry = lift_ready.get(item.exercise_id)
             if entry is None:
                 continue
-            print(f"    {item.exercise_id:<24} {entry['status']:<8} {entry['score']:.2f}")
+            state = "step down" if entry["triggered"] else "neutral"
+            print(f"    {item.exercise_id:<24} {state:<9} {entry['adjustment']:+.2f}")
     for warning in prescription.warnings:
         print(f"  note: {warning}")
 

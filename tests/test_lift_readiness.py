@@ -1,10 +1,10 @@
-"""Per-lift readiness: transparent components, missing data handled, VBT optional."""
+"""Per-lift adjustment: signed, renormalised, corroborated, one step only."""
 
 from __future__ import annotations
 
 import pandas as pd
 
-from strength_coach.features import lift_readiness, vbt_calibration
+from strength_coach.features import lift_readiness, readiness_score, vbt_calibration
 
 
 def frame(rows):
@@ -22,30 +22,67 @@ def rows(day, *, e1rm=100.0, rir=2, velocity=None, reps=5, count=3):
     return out
 
 
-def test_performance_and_rir_move_the_score_below_the_subjective_base():
+def rir_only(day, *, rir=2, count=3):
+    """Rows without an e1rm column, so only the RIR component can exist."""
+    return [
+        {"date": day, "exercise_id": "ssb_squat", "is_working_set": True,
+         "rir": rir, "velocity_present": False, "velocity_mps": None, "reps": 5}
+        for _ in range(count)
+    ]
+
+
+def test_a_performance_drop_triggers_one_downward_step():
     report = lift_readiness.compute(
         frame(rows("2024-01-01", rir=2, e1rm=120.0)
               + rows("2024-01-08", rir=0, e1rm=80.0)),
-        {"ssb_squat": 0.9},
+        ["ssb_squat"],
         "2024-01-09",
     )
     entry = report["ssb_squat"]
-    assert entry.score < 0.9
-    assert entry.status in {"monitor", "low"}
-    assert set(entry.components) >= {"subjective", "e1rm", "rir"}
+    assert entry.triggered is True
+    assert entry.adjustment <= lift_readiness.TRIGGER_THRESHOLD
+    assert set(entry.components) == {"e1rm", "rir"}
 
 
-def test_missing_history_falls_back_to_the_global_base():
+def test_rir_alone_never_triggers():
     report = lift_readiness.compute(
-        pd.DataFrame(), {"ssb_squat": 0.8}, "2024-01-09",
+        frame(rir_only("2024-01-08", rir=0)),
+        ["ssb_squat"],
+        "2024-01-09",
     )
     entry = report["ssb_squat"]
-    assert entry.score == 0.8
-    assert entry.components == {"subjective": 0.8}
+    assert "e1rm" not in entry.components
+    assert entry.adjustment < 0
+    assert entry.triggered is False
+
+
+def test_missing_history_is_neutral():
+    entry = lift_readiness.compute(
+        pd.DataFrame(), ["ssb_squat"], "2024-01-09"
+    )["ssb_squat"]
+    assert entry.adjustment == 0.0
+    assert entry.triggered is False
+    assert entry.components == {}
     assert entry.n_sets == 0
 
 
-def test_a_vbt_calibration_adds_a_velocity_component_when_available():
+def test_adjustment_is_renormalised_by_the_weight_present():
+    alone = lift_readiness.compute(
+        frame(rows("2024-01-01", e1rm=100.0, rir=None)
+              + rows("2024-01-08", e1rm=40.0, rir=None)),
+        ["ssb_squat"], "2024-01-09",
+    )["ssb_squat"]
+    with_others = lift_readiness.compute(
+        frame(rows("2024-01-01", e1rm=100.0)
+              + rows("2024-01-08", e1rm=40.0, rir=2)),
+        ["ssb_squat"], "2024-01-09",
+    )["ssb_squat"]
+    # One bad component alone carries the full weight; neutral RIR dilutes it.
+    assert alone.adjustment <= -0.45
+    assert alone.adjustment < with_others.adjustment
+
+
+def test_a_vbt_component_can_corroborate_the_trigger():
     target = vbt_calibration.CalibrationTarget(
         exercise_id="ssb_squat", scope="lift", rep_count=5, rir_band=(1, 3),
         velocity_median=0.5, velocity_low=0.45, velocity_high=0.55,
@@ -54,14 +91,20 @@ def test_a_vbt_calibration_adds_a_velocity_component_when_available():
     calibration = vbt_calibration.CalibrationResult(
         targets=[target], excluded={}, params={},
     )
-    slow = lift_readiness.compute(
-        frame(rows("2024-01-08", velocity=0.40)),
-        {"ssb_squat": 0.9}, "2024-01-09", calibration=calibration,
-    )["ssb_squat"]
-    fast = lift_readiness.compute(
-        frame(rows("2024-01-08", velocity=0.55)),
-        {"ssb_squat": 0.9}, "2024-01-09", calibration=calibration,
-    )["ssb_squat"]
+    slow = [
+        {**row, "velocity_present": True, "velocity_mps": 0.40}
+        for row in rir_only("2024-01-08", rir=2)
+    ]
+    report = lift_readiness.compute(
+        frame(slow), ["ssb_squat"], "2024-01-09", calibration=calibration,
+    )
+    entry = report["ssb_squat"]
+    assert "vbt" in entry.components
+    assert entry.triggered is True
 
-    assert "vbt" in slow.components
-    assert slow.score < fast.score
+
+def test_one_step_down_never_stacks_or_rises():
+    assert readiness_score.step_down(1.0, 0) == (0.95, 1)
+    assert readiness_score.step_down(0.95, 1) == (0.90, 1)
+    assert readiness_score.step_down(0.90, 1) == (0.85, 2)
+    assert readiness_score.step_down(0.85, 2) == (0.85, 2)

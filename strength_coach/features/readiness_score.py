@@ -69,6 +69,28 @@ class ReadinessAssessment:
         }
 
 
+#: The factor ladder, best first. One step down is one entry; it never skips a rung.
+_STEP_LADDER = ((1.00, 0), (0.95, 1), (0.90, 1), (0.85, 2))
+
+
+def step_down(factor: float, rir_bump: int) -> tuple[float, int]:
+    """One step down the factor ladder, never further and never up.
+
+    The per-lift adjustment may take one step only: it is an unvalidated prior, so it must
+    not stack bands. The RIR bump never decreases.
+    """
+    for index, (band, _band_rir) in enumerate(_STEP_LADDER):
+        if abs(band - float(factor)) < 1e-9:
+            if index + 1 < len(_STEP_LADDER):
+                lower, lower_rir = _STEP_LADDER[index + 1]
+                return lower, max(int(rir_bump), lower_rir)
+            return band, int(rir_bump)
+    for band, band_rir in _STEP_LADDER:
+        if band < float(factor) - 1e-9:
+            return band, max(int(rir_bump), band_rir)
+    return float(factor), int(rir_bump)
+
+
 def factor_for(score: float | None) -> tuple[float, int]:
     if score is None:
         return 1.0, 0

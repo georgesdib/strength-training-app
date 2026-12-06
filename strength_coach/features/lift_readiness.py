@@ -1,21 +1,23 @@
-"""Per-lift readiness: a bounded, advisory extension of the global readiness score.
+"""Per-lift performance adjustment: a bounded, advisory, downward-only prior.
 
-There is no validated per-lift readiness questionnaire. This score exists to make the
-available signals explicit, not to claim validity:
+There is no validated per-lift readiness questionnaire. This module exists to make the
+available *performance* evidence explicit, not to claim validity:
 
-* the global readiness score (subjective wellness) is the base and the largest weight;
 * a recent e1RM trend (performance);
 * the last session's mean RIR (effort);
 * the last session's velocity versus the lift's VBT calibration, when one exists.
 
-The engine may only use a *lower* per-lift score to reduce a load; it never raises one. That
-asymmetry keeps an unvalidated composite from making training harder. Weights and bands are
-assumptions (`ASSUMPTION-25`, `DEC-LIFT-READY-01`).
+The result is a **signed adjustment** around zero, not a 0-1 score. It is the weighted mean
+of the available components' deviations from neutral, so the scale does not change with how
+many components happened to be present. When it is meaningfully negative and at least one
+performance component (e1RM or VBT) corroborates it, the engine may take **one** downward
+step on that lift. RIR alone never triggers: it is the noisiest input. Weights and the
+threshold are assumptions (ASSUMPTION-25, DEC-LIFT-READY-02).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,21 +26,26 @@ import pandas as pd
 from strength_coach.features import vbt_calibration
 from strength_coach.utils import exercises
 
-# Deliberately simple and documented rather than fitted. Neutral components (0.5) leave the
-# subjective base unchanged; only deviations move the score.
+# Deliberately simple and documented rather than fitted. Neutral components (0.5) contribute
+# zero; only deviations move the adjustment. The weights are relative, not absolute: the
+# adjustment is renormalised by the weight actually present.
 WEIGHTS = {"e1rm": 0.20, "rir": 0.15, "vbt": 0.15}
 RIR_REFERENCE = 2.0          # RIR 2 is neutral (the target is 2-3); higher = easier
 E1RM_TOLERANCE = 0.10        # +/-10% maps to the full 0..1 range
 VELOCITY_TOLERANCE = 0.10    # +/-10% vs the calibration median
+#: Signed adjustment at or below this takes one step. A design choice, not a fitted cut-point.
+TRIGGER_THRESHOLD = -0.15
+#: At least one of these must be present; RIR alone never triggers.
+CORROBORATING = ("e1rm", "vbt")
 
 
 @dataclass(frozen=True)
 class LiftReadiness:
-    """Per-lift readiness result with its components and limiting factors."""
+    """One lift's signed performance adjustment, its components and the trigger state."""
 
     exercise_id: str
-    score: float
-    status: str                 # ready | monitor | low
+    adjustment: float          # negative = worse than expected; 0.0 is neutral
+    triggered: bool
     components: Mapping[str, float]
     n_sets: int
     last_date: str | None
@@ -46,8 +53,8 @@ class LiftReadiness:
     def as_dict(self) -> dict[str, Any]:
         return {
             "exercise_id": self.exercise_id,
-            "score": round(self.score, 3),
-            "status": self.status,
+            "adjustment": round(self.adjustment, 3),
+            "triggered": self.triggered,
             "components": {key: round(value, 3) for key, value in self.components.items()},
             "n_sets": self.n_sets,
             "last_date": self.last_date,
@@ -60,14 +67,6 @@ def _clamp(value: float) -> float:
 
 def _ratio_score(ratio: float, tolerance: float) -> float:
     return _clamp(0.5 + (ratio - 1.0) / (2.0 * tolerance))
-
-
-def _status(score: float) -> str:
-    if score >= 0.75:
-        return "ready"
-    if score >= 0.50:
-        return "monitor"
-    return "low"
 
 
 def _canonical(exercise_id: str, entities: Mapping[str, Mapping[str, Any]]) -> str:
@@ -97,40 +96,51 @@ def _vbt_component(
     return _ratio_score(sum(ratios) / len(ratios), VELOCITY_TOLERANCE)
 
 
+def _adjustment(components: Mapping[str, float]) -> tuple[float, bool]:
+    """Weighted mean of the present components' deviations, and whether it triggers."""
+    present = {name: value for name, value in components.items() if name in WEIGHTS}
+    if not present:
+        return 0.0, False
+    total = sum(WEIGHTS[name] for name in present)
+    adjustment = sum(
+        WEIGHTS[name] * (value - 0.5) for name, value in present.items()
+    ) / total
+    corroborated = any(name in present for name in CORROBORATING)
+    return adjustment, corroborated and adjustment <= TRIGGER_THRESHOLD
+
+
 def compute(
     sets: pd.DataFrame,
-    base_scores: Mapping[str, float],
+    exercise_ids: Iterable[str],
     on_date: str,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
 ) -> dict[str, LiftReadiness]:
-    """One score per exercise id in `base_scores`; missing history falls back to the base."""
+    """One adjustment per exercise, from history up to and including the date."""
     day = pd.Timestamp(on_date)
     entities = exercises.taxonomy().entities
-    out: dict[str, LiftReadiness] = {}
+    ids = list(dict.fromkeys(str(value) for value in exercise_ids))
+
+    def neutral(exercise_id: str) -> LiftReadiness:
+        return LiftReadiness(exercise_id, 0.0, False, {}, 0, None)
 
     if sets is None or sets.empty:
-        for exercise_id, base in base_scores.items():
-            out[exercise_id] = LiftReadiness(
-                exercise_id, float(base), _status(float(base)), {"subjective": float(base)}, 0, None
-            )
-        return out
+        return {exercise_id: neutral(exercise_id) for exercise_id in ids}
 
     frame = sets[sets["date"] <= day].copy()
     frame["canonical"] = [_canonical(str(value), entities) for value in frame["exercise_id"]]
 
-    for exercise_id, base in base_scores.items():
+    out: dict[str, LiftReadiness] = {}
+    for exercise_id in ids:
         hist = frame[frame["canonical"] == exercise_id]
         hist = hist[hist["is_working_set"].astype(bool)]
         if hist.empty:
-            out[exercise_id] = LiftReadiness(
-                exercise_id, float(base), _status(float(base)), {"subjective": float(base)}, 0, None
-            )
+            out[exercise_id] = neutral(exercise_id)
             continue
 
         last_date = hist["date"].max()
         last = hist[hist["date"] == last_date]
-        components: dict[str, float] = {"subjective": float(base)}
+        components: dict[str, float] = {}
 
         if "e1rm_kg" in hist:
             latest = last["e1rm_kg"].max()
@@ -154,16 +164,11 @@ def compute(
         if vbt is not None:
             components["vbt"] = vbt
 
-        # Start from the subjective base and apply only deviations from a neutral 0.5. This
-        # keeps a normal RIR-2 session from looking like fatigue.
-        score = float(base)
-        for name, value in components.items():
-            if name in WEIGHTS:
-                score += WEIGHTS[name] * (value - 0.5)
+        adjustment, triggered = _adjustment(components)
         out[exercise_id] = LiftReadiness(
             exercise_id=exercise_id,
-            score=_clamp(score),
-            status=_status(_clamp(score)),
+            adjustment=adjustment,
+            triggered=triggered,
             components=components,
             n_sets=int(len(last)),
             last_date=last_date.date().isoformat(),

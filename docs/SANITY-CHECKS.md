@@ -153,9 +153,10 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-26** — the e1RM correction minimum (3 tests), 95% bootstrap CI, ±10%
   bound and median-ratio estimator are assumptions, not validated; the correction is disabled
   in config if the evidence is ambiguous (`DEC-E1RM-CAL-02`).
-- **ASSUMPTION-25** — the per-lift readiness weights (e1RM 0.20, RIR 0.15, velocity 0.15)
-  and bands are transparent defaults, not validated; the score can only lower a load
-  (`DEC-LIFT-READY-01`, `docs/LIFT-READINESS.md`).
+- **ASSUMPTION-25** — the per-lift performance weights (e1RM 0.20, RIR 0.15, velocity 0.15),
+  the renormalisation and the `-0.15` trigger are transparent defaults, not validated; the
+  adjustment can only lower a load by one step, and only when e1RM or VBT corroborates it
+  (`DEC-LIFT-READY-02`, `docs/LIFT-READINESS.md`).
 - **ASSUMPTION-24** — the recent-stress decay constants (48 h half-life, 6/3 decayed
   hard-set thresholds, 48 h warning window) are transparent defaults, not validated
   parameters. The indicator is advisory and never changes a load (`DEC-STRESS-01`).

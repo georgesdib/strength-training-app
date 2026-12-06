@@ -550,9 +550,10 @@ def test_per_lift_readiness_can_only_lower_a_load():
         )
 
     entry = prescription.notes["per_lift_readiness"]["trap_bar_deadlift"]
-    assert entry["score"] < 0.8
+    assert entry["triggered"] is True
+    assert entry["adjustment"] <= -0.15
     assert any("MOD-FAT-001" in warning for warning in prescription.warnings)
-    assert any("per-lift readiness applied" in warning for warning in prescription.warnings)
+    assert any("per-lift adjustment applied" in warning for warning in prescription.warnings)
 
 
 def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
