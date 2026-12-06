@@ -2607,30 +2607,6 @@ class Handler(BaseHTTPRequestHandler):
                 )
 
         today = datetime.date.today().isoformat()
-        assessment = readiness_score.compute(conn, today)
-        if assessment.status != "ready" and not acknowledge:
-            raise ios_workflow.IOSWorkflowError(
-                409, "readiness_required",
-                "readiness is not score-ready; acknowledge starting without a score",
-                details={
-                    "status": assessment.status,
-                    "score": assessment.score,
-                    "basis": assessment.basis,
-                    "can_acknowledge": True,
-                },
-            )
-        try:
-            readiness_score.require_ready(conn, today, allow_unknown=acknowledge)
-        except ReadinessRequired as exc:
-            raise ios_workflow.IOSWorkflowError(
-                409, "readiness_required", str(exc),
-                details={
-                    "status": assessment.status,
-                    "score": assessment.score,
-                    "basis": assessment.basis,
-                    "can_acknowledge": True,
-                },
-            ) from exc
 
         illness_state = illness_feature.state(conn, today)
         recovery = body.get("illness_recovery", False)
@@ -3198,9 +3174,8 @@ class Handler(BaseHTTPRequestHandler):
                     # client sent nothing, the model keeps its own clock so the stored value
                     # has the same shape it always had.
                     started_at=recorded_start if body.get("started_at") else None,
-                    # The issue step already applied the readiness gate: a ready score may have
-                    # only the fields it needs, and a non-ready score required an explicit ack.
-                    # Re-applying the five-field workout default here rejects a valid ready day.
+                    # Readiness no longer gates the start: the issued plan may carry an empty
+                    # or partial snapshot, and the stored history is whatever was supplied.
                     allow_partial_readiness=True,
                 )
                 consumed = ios_workflow.consume_plan(
@@ -6090,7 +6065,6 @@ class Handler(BaseHTTPRequestHandler):
         readiness = body.get("readiness")
         if not isinstance(readiness, dict):
             raise ValueError("readiness must be an object")
-        acknowledge = _truth(body.get("readiness_ack"))
         reuse_readiness = _truth(body.get("reuse_readiness"))
         # Validate ranges first, then persist what was actually supplied so the score reflects
         # this form rather than only yesterday’s stored row. Missing fields stay missing.
@@ -6103,12 +6077,9 @@ class Handler(BaseHTTPRequestHandler):
             readiness_feature.record_manual(
                 conn, for_date, clean, note=body.get("readiness_note") or None
             )
-            assessment = readiness_score.compute(conn, for_date)
-            if assessment.status != "ready" and not acknowledge:
-                raise ValueError(
-                    "readiness score unavailable; acknowledge starting without a score"
-                )
-            allow_partial = acknowledge or assessment.status == "ready"
+            # Readiness no longer gates the start; a partial or absent snapshot is stored as
+            # history and the session proceeds.
+            allow_partial = True
         # Persist the committed plan and start the workout in one transaction. A failed start
         # (including an already-active workout) leaves no orphan prescription.
         conn.execute("BEGIN IMMEDIATE")
@@ -6247,10 +6218,6 @@ class Handler(BaseHTTPRequestHandler):
         session_type = (
             schedule_mod.next_session_type(conn, for_date)
             if requested_type in (None, "", "auto") else str(requested_type)
-        )
-        allow_unknown = _truth(body.get("allow_unknown_readiness"))
-        readiness_score.require_ready(
-            conn, for_date, allow_unknown=allow_unknown
         )
         if _truth(body.get("apply_selection")) or (
             _truth(body.get("selection_confirmed"))
@@ -6394,10 +6361,6 @@ class Handler(BaseHTTPRequestHandler):
         session_type = (
             schedule_mod.next_session_type(conn, for_date)
             if requested_type in (None, "", "auto") else str(requested_type)
-        )
-        allow_unknown = _truth(body.get("allow_unknown_readiness"))
-        readiness_score.require_ready(
-            conn, for_date, allow_unknown=allow_unknown
         )
         illness_state = illness_feature.state(conn, for_date)
         illness_recovery = _truth(body.get("illness_recovery"))

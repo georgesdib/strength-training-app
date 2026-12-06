@@ -205,8 +205,11 @@ def start(
         raise ValueError(
             "a recorded constraint blocks this session: " + ", ".join(refused)
         )
-    readiness_data = validate_readiness(
-        readiness, allow_partial=allow_partial_readiness
+    # Readiness is no longer a start requirement: an absent snapshot starts with no
+    # readiness context. Supplied values are still range-checked and stored as history.
+    readiness_data = (
+        validate_readiness(readiness, allow_partial=allow_partial_readiness)
+        if readiness else {}
     )
     if not (
         resolved_type in session_identity.ORIGINAL_TYPES

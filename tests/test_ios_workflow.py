@@ -738,11 +738,16 @@ def test_prescription_requires_readiness_or_explicit_ack(ios):
     finally:
         store.close()
 
+    # Readiness no longer gates a plan request: issuing without a score succeeds, and the
+    # supplied acknowledgement is still recorded when a client sends it.
     status, body = _issue(ios, token)
-    assert status == 409, body
-    assert body["code"] == "readiness_required"
-    assert body["details"]["can_acknowledge"] is True
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 0
+    assert status == 200, body
+    row = _row(
+        ios["path"],
+        "SELECT readiness_ack FROM ios_issued_plan WHERE issued_plan_id = ?",
+        (body["issued_plan_id"],),
+    )
+    assert row["readiness_ack"] == 0
 
     status, body = _issue(ios, token, body={"readiness_ack": True})
     assert status == 200, body

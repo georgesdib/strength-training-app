@@ -423,11 +423,10 @@ def test_an_override_scope_is_rejected(server):
     assert excinfo.value.code == 400
 
 
-def test_prescribe_requires_readiness_for_today(server):
+def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
-    assert excinfo.value.code == 409
+    data = post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
+    assert data["items"]
 
 
 def test_prescribe_can_proceed_with_acknowledged_unknown_readiness(server):

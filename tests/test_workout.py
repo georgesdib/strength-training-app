@@ -154,6 +154,12 @@ def test_start_requires_all_seven_readiness_fields(conn):
     assert workout.active_workout(conn) is None
 
 
+def test_start_does_not_require_a_readiness_snapshot(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness={})
+    assert started["readiness"] == {}
+    assert workout.get(conn, started["workout_id"]) is not None
+
+
 def test_start_accepts_explicitly_acknowledged_partial_readiness(conn):
     clean = workout.validate_readiness({"sleep": 2}, allow_partial=True)
     started = workout.start(
