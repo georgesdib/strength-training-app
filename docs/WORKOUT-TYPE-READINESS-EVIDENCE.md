@@ -1,3 +1,6 @@
+> **Retired 2026-12-06.** Readiness was removed from the product (DEC-READINESS-25). This
+> document is kept as a historical record of the superseded design.
+
 # Readiness, injury and workout type — evidence and decision
 
 **Status:** decision recorded. No automatic readiness- or injury-driven change of rep scheme or

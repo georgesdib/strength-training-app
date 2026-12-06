@@ -1,3 +1,6 @@
+> **Retired 2026-12-06.** Readiness was removed from the product (DEC-READINESS-25). This
+> document is kept as a historical record of the superseded design.
+
 # READINESS SCORE — global and calibration
 
 **Status: implemented (2026-10-19; HRV/RHR + wearable 2026-10-20)** for the global score, the

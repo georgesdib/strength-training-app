@@ -1,3 +1,6 @@
+> **Retired 2026-12-06.** Readiness was removed from the product (DEC-READINESS-25). This
+> document is kept as a historical record of the superseded design.
+
 # Readiness- and symptom-driven exercise selection — implementation plan
 
 **Status:** closed 2026-10-20. Tax metadata, candidate catalogue, review panel and explicit

@@ -1,182 +1,26 @@
-# READINESS — how the daily signal is derived
+# Readiness — retired
 
-Readiness is the one input that can reduce a prescribed load, so its derivation is written down
-here in full. Two parts are **rules** (fixed in code, because getting them wrong corrupts
-history) and two are **preferences** (config, because a user may reasonably want them different).
+The daily readiness subsystem was removed on 2026-12-06 (`DEC-READINESS-25`). The web and iOS
+clients no longer capture a readiness form or score, the prescription engine and the exercise
+resolver no longer read one, and the intelligence capability that exposed its history is gone.
+The four historical tables (`readiness_day`, `readiness_entry`, `readiness_override`,
+`readiness_registry`) stay read-only; nothing rewrites or deletes them.
 
-```
-readiness.csv
-   │  every cell kept as text (io_utils)          ← no type inference, no silent NaN
-   ▼
-coerce to numbers, map null tokens to missing
-   │
-   ▼
-zero → missing for fields where 0 is impossible   ← per-field sentinel policy
-   │
-   ▼
-merge duplicate rows per date                     ← most complete; ties to the latest
-   │
-   ▼
-readiness_day  (one row per date, append-aware)
-   │
-   ▼
-MOD-FAT-001 reads the configured fields           ← sleep, energy by default
-   │
-   ▼
-if any configured field ≤ threshold → load × 0.95, cited with readiness:<date>
-```
+What remains is the per-lift **performance adjustment**, which is retrospective and independent of
+preparedness: see [LIFT-READINESS.md](LIFT-READINESS.md). Illness is still captured on Today and
+drives `MOD-ILL-001`; see [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md).
 
----
+The audit trail for the removal lives in [DECISIONS.md](DECISIONS.md) (`DEC-READINESS-25`), and the
+superseded derivation and evidence documents are kept as historical records:
 
-## 1. Input
-
-Today readiness arrives only from the exported `readiness.csv`: one row per recording, and
-several rows can share a date. Every cell is read as text and stored verbatim in `raw_row`
-before anything is interpreted.
-
-Manual entry (daily, occasional, or partial) feeds the same merge. Illness is not a readiness input: it is an append-only episode that drives the coaching cue and the plan choice (see DATA-MODEL §3d). A manual value wins **per
-field**; the imported row fills the fields it does not provide (`DEC-READINESS-03`). Phase 3A optionally adds read-only HealthKit HRV, resting heart rate and bodyweight through the same effective-readiness query; manual readiness wins over HealthKit, and HealthKit wins over the imported row. HealthKit observations are stored separately and are never written into `readiness_day` or `readiness_entry`. No sleep, workouts or subjective fields are imported. The old
-`squat_readiness`/`bench_readiness`/`deadlift_readiness` columns are retained only as
-calibration labels; they are not accepted as manual input (`DEC-READINESS-06`). Manual
-readings are appended to `readiness_entry`, never written into `readiness_day`, so a
-correction preserves the earlier value.
-
-The guided workflow unlocks the preview when the score is **ready** (three core fields plus
-sleep or energy). With a partial or unknown score, the athlete must explicitly acknowledge
-that no readiness score will be applied; missing fields stay absent, and no score-based load
-modifier is used. The same acknowledgement is required to start a workout without a score.
-
-## 2. Missing values: the sentinel policy
-
-The export uses `0` for "not measured" in several columns, and a physical zero is impossible
-there. Those fields become missing, never zero:
-
-| field | why 0 is missing |
-|---|---|
-| `Weight` | 0 kg bodyweight is impossible |
-| `HRV`, `RHR` | 0 ms / 0 bpm are incompatible with life |
-| `Squat_Readiness`, `Bench_Readiness`, `Deadlift_Readiness` | the 1-5 scale has no zero bucket |
-
-The 1–5 fields (`Sleep`, `Energy`, `Mood`, `Soreness`, `Stress`) have **no** sentinel: a
-zero would be an invalid entry, not a missing one, and is treated as unparseable rather than
-silently converted. `Nutrition` and `Hydration` are no longer readiness inputs
-(`DEC-READINESS-20`); old export columns are ignored, and historical values stay in the
-legacy `readiness_day` columns for provenance.
-
-This is `numeric.ZERO_IS_MISSING` and `numeric.ZERO_IS_VALID`; the split exists because the same
-`0` means different things in different columns (AGENTS.md §5).
-
-## 3. Duplicate rows on one date
-
-Several rows for a date usually **conflict** rather than repeat. The documented rule
-(`DEC-READINESS-01`, OPEN-QUESTIONS Q6):
-
-1. count how many fields each row actually measured (after sentinel handling);
-2. keep the **most complete** row;
-3. on a tie, keep the **later** row in the file — the only ordering the export provides.
-
-`readiness_day.merge_note` records how many candidates there were, which one won, and why. The
-assumption that completeness equals authority is `ASSUMPTION-04`; it is a choice, not a
-measurement.
-
-## 4. Storage
-
-One row per date in `readiness_day`, with the 1–5 fields and the device fields (HRV, RHR,
-bodyweight, wearable score). Four legacy columns remain for historical rows but are no longer
-accepted, imported or scored: `grip_strength_kg` (`DEC-GRIP-01`), `nutrition` and
-`hydration` (`DEC-READINESS-20`), and `fat_pct` (`DEC-MEASURE-02`; body fat is now a periodic
-measurement). `composite`/`composite_basis` were **removed** by migration 0050: no source
-column ever fed them and nothing read them.
-
-The computed score is a separate `readiness_score` assessment
-(`docs/READINESS-SCORE.md`), so the imported row stays a measurement record. Its HRV/RHR
-baseline and optional wearable blend are explicit and shown with the result; they are never
-written back into the imported row.
-
-Manual readings live in `readiness_entry`: one row per field, append-only, with source
-`manual`, a timestamp and an optional note. Re-logging a date appends; the latest entry per
-(date, field) wins. `queries.readiness_day` overlays those entries on the imported row and
-returns a `sources` map and a `manual_merge_note` with both values, so a partial manual day
-keeps the imported fields around it and the override is auditable.
-
-Phase 3A HealthKit observations live in the append-only `healthkit_readiness` table with a
-device-scoped sample identity and source/provenance. The same canonical query overlays the
-latest observation per date/field between the imported row and manual entries, so
-readiness day, series, history, scoring and the HRV/RHR baseline all see identical effective
-values. The readiness payload exposes both the effective `sources` map and the stored
-`healthkit` provenance; a manual value can win while the observation remains visible. Only the
-two fields are retained, not a raw time series, and the existing Python scoring rules remain
-the sole authority.
-
-## 5. What actually moves a load
-
-Nothing here does, any more. Readiness was removed from the decision path in December 2026
-(`DEC-READINESS-25`): `MOD-FAT-001` is retired, the sleep/energy floor and the set-reduction
-valve are gone, and the prescription engine no longer reads a score or an override. Loads come
-from the progression model, the injury ceiling and the renormalised per-lift performance
-adjustment (`DEC-LIFT-READY-02`).
-
-The derivation above and the stored scores remain readable as history; a recomputed old date
-still produces the score the day had, but no new prescription cites it.
-
-**Missing is not "fine".** A current/future workout is refused until readiness is "ready";
-missing or insufficient data is reported as such. Historic dates remain reproducible. The old
-sleep/energy floor still applies when a score cannot be formed.
-
-## 6. Changing it
-
-Two surfaces, split by what they change.
-
-**Score inputs — the readiness registry.** `Settings → Readiness inputs` or
-`readiness registry list|show|set|history|preview|rollback|define` edits enabled metrics, relative
-weights, baselines, the minimum-field rule and the wearable blend. A save appends a version
-effective today; history is append-only and never rewritten. The seeded version 1 reproduces the
-pre-registry score, and historical dates keep the version that was effective for them. If two
-versions share an effective date, the last appended one wins; `rollback --version N` appends a
-new version copying N's payload rather than reactivating it. `metric_definition` supplies each
-metric's label, scale and direction.
-
-**Everything else — `config/readiness.v1.yaml`:**
-
-| key | effect |
-|---|---|
-| `modifier.fields` | which readiness fields can downgrade a session |
-| `set_reduction` | whether poor readiness removes sets, at what score, how many, and whether essentials are included |
-| `modifier.at_or_below` | the threshold on those fields |
-| `merge.strategy` / `merge.tie_break` | which duplicate row wins; only the implemented values are accepted |
-
-The old `score.*` block was removed from the file and from `ReadinessConfig`; the registry is
-the only source for readiness scoring parameters. An unimplemented value still raises rather
-than being ignored — a config that silently did nothing would leave the athlete believing they
-had changed the behaviour.
-
-Changing a modifier field or threshold **changes a prescribed load**, so it is a decision, not
-a preference of convenience: record it in `docs/DECISIONS.md` when you do.
-
-## 7. What is deliberately not done
-
-- The global score is implemented in [`READINESS-SCORE.md`](READINESS-SCORE.md);
-  the imported composite path was removed. The old sleep/energy trigger remains a floor.
-- Grip strength stays a capacity trend, not a daily score input.
-- The wearable score is not used to override constraints or the injury ceiling.
-- No inference of readiness from training data, sleep reports or anything else: absent means
-  absent.
-
-## Reference map
-
-- [READINESS-SCORE.md](READINESS-SCORE.md) — the implemented global and per-lift score, the
-  override, gate and limits.
-- [LIFT-READINESS.md](LIFT-READINESS.md) — per-lift components, evidence and the downward-only
-  rule.
-- [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md) — weight evidence and the closed
-  learned-weight question.
-- This document remains the canonical description of the daily input, merge and sentinel
-  policy; the three references above do not repeat it.
+- [READINESS-SCORE.md](READINESS-SCORE.md) — the retired composite score.
+- [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were.
+- [READINESS-EXERCISE-SELECTION-PLAN.md](READINESS-EXERCISE-SELECTION-PLAN.md) — the retired
+  selection gate.
+- [WORKOUT-TYPE-READINESS-EVIDENCE.md](WORKOUT-TYPE-READINESS-EVIDENCE.md) — historical evidence.
 
 ## Related
 
-- **UI surface:** [UI-MAP.md](UI-MAP.md)
-- **Evidence:** [LIFT-READINESS.md](LIFT-READINESS.md)
-- **Decisions:** [DECISIONS.md](DECISIONS.md)
-- **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)
-- **Roadmap:** [ROADMAP.md](../ROADMAP.md)
+- [LIFT-READINESS.md](LIFT-READINESS.md)
+- [DECISIONS.md](DECISIONS.md)
+- [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)

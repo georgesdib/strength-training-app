@@ -379,7 +379,7 @@ documents:
   nav: true
 - id: readiness-score
   path: docs/READINESS-SCORE.md
-  title: READINESS SCORE — global and calibration
+  title: READINESS SCORE — retired historical design
   description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
   category: readiness
   status: canonical
@@ -395,7 +395,7 @@ documents:
   nav: true
 - id: readiness
   path: docs/READINESS.md
-  title: READINESS — how the daily signal is derived
+  title: READINESS — retired
   description: how readiness is derived, merged and used; what is config vs rule
   category: readiness
   status: canonical

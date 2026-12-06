@@ -1,3 +1,6 @@
+> **Retired 2026-12-06.** Readiness was removed from the product (DEC-READINESS-25). This
+> document is kept as a historical record of the superseded design.
+
 # Readiness weights — evidence and sensitivity check
 
 **Status:** closed. Fixed, transparent weights are retained; learned individual weights are not
