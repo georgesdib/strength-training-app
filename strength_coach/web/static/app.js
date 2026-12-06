@@ -32,9 +32,10 @@ const VIEW_LOADERS = {
   prescribe: () => loadContinuity(),
   "prescribe-volume": () => { loadVolume(); loadVolumeBudget(); },
   "prescribe-fatigue": () => {
-    loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();
+    loadExposure(); loadResidual();
   },
   "prescribe-validation": () => {},
+  legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); },
   workout: () => {
     loadDropWindow();
     loadThrottlePatterns();
@@ -837,7 +838,6 @@ async function loadOutcomes() {
       <p class="muted">Grouped by the volume ledger's landmark key; the muted line lists the exact
         patterns. Averages divide by the weeks with training, not the whole window.</p>
       <p class="muted">${esc(data.note)}</p>`;
-    await loadProspective(weeks, day);
     await loadFormTrend(weeks, day);
   } catch (error) {
     $("#outcomes-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;

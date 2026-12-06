@@ -40,15 +40,6 @@ def _training(rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame([{**defaults, **row} for row in rows]).astype(str)
 
 
-def _readiness() -> pd.DataFrame:
-    return pd.DataFrame([{
-        "Date": "2024-01-01", "Sleep": "4", "Energy": "4", "Mood": "4",
-        "Soreness": "4", "Stress": "4", "Squat_Readiness": "4",
-        "Bench_Readiness": "4", "Deadlift_Readiness": "4", "HRV": "0", "RHR": "0",
-        "Weight": "80.0", "Fat_Percent": "20.0",
-    }]).astype(str)
-
-
 def _history(exercise: str, *, weight: float = 80.0, reps: int = 5,
              rir: int = 2) -> list[dict]:
     return [
@@ -327,7 +318,6 @@ def _run_case(name: str) -> dict:
     if case.get("seed"):
         rows += _seed_rows(case["seed"])
     training = _training(rows)
-    _readiness()
     store = db.Store(":memory:")
     try:
         importer.import_export(

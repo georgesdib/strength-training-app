@@ -75,31 +75,31 @@ def _primary_rir(items, primary_exercise: str | None) -> int | None:
 
 def _top_set_rir_bumps(
     base: int | None,
-    after_readiness: int | None,
+    after_adjustment: int | None,
     after_flare: int | None,
     final: int | None,
 ) -> tuple[int, str | None]:
-    """Split the primary RIR rise into a readiness step and a caution veto.
+    """Split the primary RIR rise into a per-lift step and a caution veto.
 
-    Only the readiness/floor step may be absorbed by the top-set ceiling: the top set stays
+    Only the per-lift step may be absorbed by the top-set ceiling: the top set stays
     the hardest set of the session and the back-offs take the raised RIR. A back flare or a
     return-to-training gap raises the working RIR for a safety reason, so those keep the
     straight-set fallback instead of being flattened into a near-normal top set.
     """
     if base is None or final is None:
         return 0, None
-    if after_readiness is None:
-        after_readiness = base
+    if after_adjustment is None:
+        after_adjustment = base
     if after_flare is None:
-        after_flare = after_readiness
-    readiness = max(0, int(after_readiness) - int(base))
-    flare = max(0, int(after_flare) - int(after_readiness))
+        after_flare = after_adjustment
+    adjustment = max(0, int(after_adjustment) - int(base))
+    flare = max(0, int(after_flare) - int(after_adjustment))
     later = max(0, int(final) - int(after_flare))
     if flare:
-        return readiness, "back flare held the primary lift; straight sets"
+        return adjustment, "back flare held the primary lift; straight sets"
     if later:
-        return readiness, "continuity caution held the primary lift; straight sets"
-    return readiness, None
+        return adjustment, "continuity caution held the primary lift; straight sets"
+    return adjustment, None
 
 
 def build_prescription(
@@ -395,8 +395,8 @@ def build_prescription(
     if readiness_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
     warnings.extend(readiness_warnings)
-    post_readiness_primary_rir = _primary_rir(items, template.primary_exercise)
-    post_flare_primary_rir = post_readiness_primary_rir
+    post_adjustment_primary_rir = _primary_rir(items, template.primary_exercise)
+    post_flare_primary_rir = post_adjustment_primary_rir
 
     flare_note: dict[str, list[str]] = {}
     if context.symptom_flare is True:
@@ -463,9 +463,9 @@ def build_prescription(
             ),
         }
     else:
-        readiness_bump, top_set_block = _top_set_rir_bumps(
+        adjustment_bump, top_set_block = _top_set_rir_bumps(
             base_primary_rir,
-            post_readiness_primary_rir,
+            post_adjustment_primary_rir,
             post_flare_primary_rir,
             primary_item.rir_target,
         )
@@ -491,7 +491,7 @@ def build_prescription(
                 for_date=for_date,
                 deload=deload_decision is not None,
                 intent=intent,
-                readiness_bump=readiness_bump,
+                adjustment_bump=adjustment_bump,
                 blocked_reason=top_set_block,
             )
             top_set_note = {

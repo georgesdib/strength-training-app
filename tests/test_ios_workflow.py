@@ -235,7 +235,6 @@ def test_prescription_issue_queues_then_publishes_a_preview(ios):
     assert body["for_date"] == ios["today"]
     assert body["plan"]["items"]
     assert body["plan"]["for_date"] == ios["today"]
-    assert body["readiness"]["status"] == "ready"
     assert body["plan_expires_at"]
     plan_row = _row(
         ios["path"],

@@ -356,7 +356,7 @@ def select(
             fatigue = 0.5
             # Readiness is gone from the ranking (DEC-READINESS-25); renormalise by the
             # remaining weights so the scale stays 0-1 and the injury penalty keeps its meaning.
-            weights = {key: value for key, value in cfg.weights.items() if key != "readiness"}
+            weights = dict(cfg.weights)
             total_weight = sum(weights.values()) or 1.0
             score = (
                 weights.get("stress", 0.25) * stress_score

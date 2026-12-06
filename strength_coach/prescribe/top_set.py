@@ -122,13 +122,13 @@ def plan_top_set(
     for_date: str,
     deload: bool,
     intent: str,
-    readiness_bump: int = 0,
+    adjustment_bump: int = 0,
     blocked_reason: str | None = None,
 ) -> TopSetPlan:
     """Build one top set plus back-offs, or return a transparent non-application reason.
 
-    One readiness step is absorbed by the ceiling: the top set stays the hardest set of the
-    session and the back-offs take the raised RIR. A two-step readiness drop, a continuity gap
+    One per-lift adjustment step is absorbed by the ceiling: the top set stays the hardest set of the
+    session and the back-offs take the raised RIR. A two-step per-lift adjustment, a continuity gap
     or a back flare keeps the straight-set fallback (DEC-RESOLVER-14).
     """
     if intent == "off":
@@ -149,12 +149,12 @@ def plan_top_set(
         )
     if blocked_reason is not None:
         return _blocked(intent, "by_design", "blocked_by_design", blocked_reason)
-    if readiness_bump > 1:
+    if adjustment_bump > 1:
         return _blocked(
             intent,
             "by_design",
             "blocked_by_design",
-            f"readiness lowered the working RIR by {readiness_bump} steps; straight sets",
+            f"the per-lift adjustment lowered the working RIR by {adjustment_bump} steps; straight sets",
         )
     window = competition_window(competition_date, for_date, settings)
     if window == "taper":
@@ -167,12 +167,12 @@ def plan_top_set(
     if rir is None:
         return _blocked(intent, "unexpected", "outside_policy", rir_reason)
     rir = min(
-        max(1, int(rir) + int(readiness_bump)),
+        max(1, int(rir) + int(adjustment_bump)),
         settings.top_set_fallback_above_rir,
     )
-    if readiness_bump:
+    if adjustment_bump:
         rir_reason = (
-            f"{rir_reason}; readiness +{readiness_bump} absorbed by the ceiling, RIR {rir}"
+            f"{rir_reason}; per-lift adjustment +{adjustment_bump} absorbed by the ceiling, RIR {rir}"
         )
     else:
         rir_reason = f"{rir_reason}; final RIR {rir}"
@@ -180,7 +180,7 @@ def plan_top_set(
         return _blocked(
             intent, "unexpected", "no_usable_load", "no usable main-lift load"
         )
-    # Use the item's final load/RIR so readiness, continuity and back-flare reductions are
+    # Use the item's final load/RIR so per-lift, continuity and back-flare reductions are
     # already reflected. The stored e1RM is a fallback when the final RIR is unavailable.
     e1rm_kg = None
     if item.rir_target is not None:

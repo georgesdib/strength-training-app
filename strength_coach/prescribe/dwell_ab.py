@@ -31,7 +31,6 @@ VARIANTS = (
 
 def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> dict:
     training = ab._training(rows)
-    ab._readiness()
     store = db.Store(":memory:")
     try:
         importer.import_export(

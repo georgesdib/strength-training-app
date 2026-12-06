@@ -61,7 +61,7 @@
               <button data-view="prescribe">Continuity</button>
               <button data-view="prescribe-volume">Volume</button>
               <button data-view="prescribe-fatigue">Fatigue &amp; load</button>
-              <button data-view="prescribe-validation">Validation</button>
+              <button data-view="prescribe-validation">Regime</button>
             </div>
           </details>
           <button data-view="programme">Programme</button>
@@ -106,6 +106,12 @@
               <button data-view="docs">Docs</button>
             </div>
           </details>
+        </div>
+      </details>
+      <details class="nav-group">
+        <summary>Legacy</summary>
+        <div class="nav-group-items">
+          <button data-view="legacy">Historical reports</button>
         </div>
       </details>
     </nav>
@@ -338,11 +344,6 @@
         <div id="outcomes-result"></div>
         <div id="outcomes-bodyweight"></div>
         <div class="panel">
-          <div class="panel-head"><h2>Prospective check</h2><span class="muted">W5 protocol; descriptive only</span></div>
-        <p class="section-help"><span>Programme-level W5 check; descriptive only and not a model forecast.</span> <a class="doc-link" href="#docs?doc=docs/archive/audits/W5-PROSPECTIVE-EVALUATION.md">W5 protocol</a></p>
-          <div id="prospective-result"><p class="empty">No prospective review loaded.</p></div>
-        </div>
-        <div class="panel">
           <div class="panel-head"><h2>Form trend</h2><span class="muted">descriptive; no prescription change</span></div>
         <p class="section-help"><span>Descriptive form observations; no prescription change.</span> <a class="doc-link" href="#docs?doc=docs/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
           <div id="form-trend-result"><p class="empty">No form review loaded.</p></div>
@@ -429,7 +430,7 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel" id="continuity-panel">
         <div class="panel-head"><h2>Continuity calibration</h2>
@@ -453,7 +454,7 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Weekly volume</h2>
@@ -483,7 +484,7 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exposure ratio</h2>
@@ -501,31 +502,7 @@
           5 comparable sets for a signal and 20 over 8 weeks on two lifts before any evaluation.</p>
         <div id="residual-report"></div>
       </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Shadow review</h2>
-          <span class="muted" id="shadow-gate">loading…</span></div>
-        <p class="section-help"><span>Append-only record of what each reactive signal saw and would have done; the checklist gates a review, not an activation.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-SIGNALS.md&amp;anchor=6-shadow-decision-append-only">Shadow table</a></p>
-        <p class="muted">Nothing here can switch a behaviour on. Enabling the exposure trim stays a
-          recorded profile change after an explicit decision (DEC-SHADOW-01).</p>
-        <div id="shadow-report"></div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Strength fatigue diagnostic</h2>
-          <span class="badge bad">rejected as predictor</span></div>
-        <p class="section-help"><span>Rejected as a predictor; the table is descriptive state only and no load reads it.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">Fatigue-fitness evidence</a></p>
-        <div class="warnbox"><strong>Descriptive only.</strong> The Phase-1 diagnostic found the
-          rolling median beat the full model on SSB squat (MAE 9.39 vs 19.18) and bench press
-          (7.23 vs 15.01). Fitness-only and full were identical. Do not use this model as a forecast
-          or a load input; the table below is retained as diagnostic context.</div>
-        <p class="muted">Per-lift fitness/fatigue state from e1RM observations, with approximate
-          95% intervals. It refuses sparse or ill-conditioned fits. Nothing here changes the
-          prescription.</p>
-        <div class="form-row">
-          <label>As of <input type="date" id="fatigue-date"></label>
-          <button class="ghost" type="button" id="fatigue-run">Update diagnostic</button>
-        </div>
-        <div id="fatigue-model"></div>
-      </div>
+
     </section>
 
     <section id="view-prescribe-validation" class="view">
@@ -533,7 +510,7 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Validation</a>
+        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
@@ -547,19 +524,7 @@
         </div>
         <div id="regime-result"><p class="empty">No regime check run.</p></div>
       </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Retrospective validation</h2>
-          <span class="muted">walk-forward; no prescription change</span></div>
-        <p class="section-help"><span>Walk-forward check against simple baselines; not prospective validation.</span> <a class="doc-link" href="#docs?doc=docs/RETROSPECTIVE-VALIDATION.md">Retrospective validation</a></p>
-        <p class="muted">Replays past cutoffs using only earlier data. It checks continuity and the
-          fatigue diagnostic against simple baselines; the predictive fatigue model was rejected.
-          Volume is descriptive only and selection has no counterfactual. Not prospective validation.</p>
-        <div class="form-row">
-          <label>Maximum dates <input type="number" id="validation-max-dates" min="1" max="100" value="12"></label>
-          <button class="ghost" id="validation-run">Run retrospective check</button>
-        </div>
-        <div id="validation-result"></div>
-      </div>
+
     </section>
 
 
@@ -1694,6 +1659,53 @@
         </div>
       </form>
     </dialog>
+    <section id="view-legacy" class="view">
+      <div class="panel">
+        <div class="panel-head"><h2>Legacy reports</h2><span class="muted">historical and diagnostic; no prescription change</span></div>
+        <p class="section-help"><span>Reports kept for audit and historical context. Nothing here changes a prescription or a training decision.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-SIGNALS.md">Evidence</a></p>
+      </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Prospective check</h2><span class="muted">W5 protocol; descriptive only</span></div>
+        <p class="section-help"><span>Programme-level W5 check; descriptive only and not a model forecast.</span> <a class="doc-link" href="#docs?doc=docs/archive/audits/W5-PROSPECTIVE-EVALUATION.md">W5 protocol</a></p>
+          <div id="prospective-result"><p class="empty">No prospective review loaded.</p></div>
+        </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Shadow review</h2>
+          <span class="muted" id="shadow-gate">loading…</span></div>
+        <p class="section-help"><span>Append-only record of what each reactive signal saw and would have done; the checklist gates a review, not an activation.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-SIGNALS.md&amp;anchor=6-shadow-decision-append-only">Shadow table</a></p>
+        <p class="muted">Nothing here can switch a behaviour on. Enabling the exposure trim stays a
+          recorded profile change after an explicit decision (DEC-SHADOW-01).</p>
+        <div id="shadow-report"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Strength fatigue diagnostic</h2>
+          <span class="badge bad">rejected as predictor</span></div>
+        <p class="section-help"><span>Rejected as a predictor; the table is descriptive state only and no load reads it.</span> <a class="doc-link" href="#docs?doc=docs/FATIGUE-FITNESS.md">Fatigue-fitness evidence</a></p>
+        <div class="warnbox"><strong>Descriptive only.</strong> The Phase-1 diagnostic found the
+          rolling median beat the full model on SSB squat (MAE 9.39 vs 19.18) and bench press
+          (7.23 vs 15.01). Fitness-only and full were identical. Do not use this model as a forecast
+          or a load input; the table below is retained as diagnostic context.</div>
+        <p class="muted">Per-lift fitness/fatigue state from e1RM observations, with approximate
+          95% intervals. It refuses sparse or ill-conditioned fits. Nothing here changes the
+          prescription.</p>
+        <div class="form-row">
+          <label>As of <input type="date" id="fatigue-date"></label>
+          <button class="ghost" type="button" id="fatigue-run">Update diagnostic</button>
+        </div>
+        <div id="fatigue-model"></div>
+      </div>      <div class="panel">
+        <div class="panel-head"><h2>Retrospective validation</h2>
+          <span class="muted">walk-forward; no prescription change</span></div>
+        <p class="section-help"><span>Walk-forward check against simple baselines; not prospective validation.</span> <a class="doc-link" href="#docs?doc=docs/RETROSPECTIVE-VALIDATION.md">Retrospective validation</a></p>
+        <p class="muted">Replays past cutoffs using only earlier data. It checks continuity and the
+          fatigue diagnostic against simple baselines; the predictive fatigue model was rejected.
+          Volume is descriptive only and selection has no counterfactual. Not prospective validation.</p>
+        <div class="form-row">
+          <label>Maximum dates <input type="number" id="validation-max-dates" min="1" max="100" value="12"></label>
+          <button class="ghost" id="validation-run">Run retrospective check</button>
+        </div>
+        <div id="validation-result"></div>
+      </div>    </section>
   </main>
 
   <dialog id="search-palette" class="search-palette" aria-label="Search the interface">

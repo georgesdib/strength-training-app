@@ -137,7 +137,7 @@ def test_readiness_step_is_absorbed_by_the_ceiling() -> None:
         for_date="2026-11-01",
         deload=False,
         intent="required",
-        readiness_bump=1,
+        adjustment_bump=1,
     )
     assert plan.applied is True
     assert plan.top_set_rir == 2
@@ -159,7 +159,7 @@ def test_two_step_readiness_drop_uses_straight_sets() -> None:
         for_date="2026-11-01",
         deload=False,
         intent="required",
-        readiness_bump=2,
+        adjustment_bump=2,
     )
     assert plan.applied is False
     assert plan.status == "not_applicable"
@@ -178,7 +178,7 @@ def test_non_readiness_caution_keeps_the_straight_set_fallback() -> None:
         for_date="2026-11-01",
         deload=False,
         intent="required",
-        readiness_bump=1,
+        adjustment_bump=1,
         blocked_reason="back flare held the primary lift; straight sets",
     )
     assert plan.applied is False
