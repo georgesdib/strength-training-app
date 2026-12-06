@@ -107,7 +107,7 @@ def repo_root() -> Path:
 def data_available() -> bool:
     from strength_coach.utils import paths
 
-    return paths.training_log_csv().exists() and paths.readiness_csv().exists()
+    return paths.training_log_csv().exists()
 
 
 @pytest.fixture(scope="session")
@@ -141,16 +141,11 @@ def populated_db(tmp_path_factory, training_frame, readiness_frame):
 
     path = tmp_path_factory.mktemp("store") / "coach.db"
     store = db.Store(path)
-    shas = (
-        importer.sha256_file(paths.training_log_csv()),
-        importer.sha256_file(paths.readiness_csv()),
-    )
+    shas = (importer.sha256_file(paths.training_log_csv()),)
     report = importer.import_export(
         store.connection,
         training_frame,
-        readiness_frame,
         training_sha256=shas[0],
-        readiness_sha256=shas[1],
     )
     yield store, report, shas
     store.close()

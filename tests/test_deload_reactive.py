@@ -36,13 +36,12 @@ def document():
 def store(tmp_path):
     rows = two_over_cap_weeks()
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     handle = db.Store(tmp_path / "coach.db")
     try:
         importer.import_export(
-            handle.connection, training, readiness,
+            handle.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield handle
     finally:
@@ -81,13 +80,12 @@ def test_reactive_reason_requests_only_the_spine_rule(monkeypatch, store):
 def test_selective_and_full_evaluation_return_the_same_spine_verdict(document, tmp_path):
     rows = two_over_cap_weeks()
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     handle = db.Store(tmp_path / "ctx.db")
     try:
         importer.import_export(
-            handle.connection, training, readiness,
+            handle.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         context = RuleContext.from_store(handle.connection, end="2024-01-12")
         full = evaluate(document, context)
@@ -106,12 +104,11 @@ def test_selective_and_full_evaluation_return_the_same_spine_verdict(document, t
 
 def _store_with_rows(tmp_path, rows):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     handle = db.Store(tmp_path / "cue.db")
     importer.import_export(
-        handle.connection, training, readiness,
+        handle.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return handle
 

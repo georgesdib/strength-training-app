@@ -21,12 +21,11 @@ def _store(tmp_path):
         rows.append({"Date": day, "Exercise": "Competition Squat",
                      "Weight_Used": str(100 + index * 5), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": row["Date"]} for row in rows])
+    make_readiness([{"Date": row["Date"]} for row in rows])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
     return path

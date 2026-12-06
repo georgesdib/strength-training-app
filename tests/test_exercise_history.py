@@ -39,11 +39,10 @@ def _store() -> db.Store:
     ]
     store = db.Store(":memory:")
     training = make_training(rows)
-    readiness = make_readiness([{"Date": item} for item in DATES])
+    make_readiness([{"Date": item} for item in DATES])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -56,12 +55,11 @@ def _store_many_sessions(count: int) -> tuple[db.Store, list[str]]:
          "RIR": str(index % 5), "Reps_Done": "5"}
         for index, date in enumerate(dates)
     ])
-    readiness = make_readiness([{"Date": date} for date in dates])
+    make_readiness([{"Date": date} for date in dates])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store, dates
 

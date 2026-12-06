@@ -18,12 +18,11 @@ def test_performance_cli_e1rm_json(tmp_path, capsys):
         {"Date": "2024-01-08", "Exercise": "Competition Squat",
          "Weight_Used": "105", "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2024-01-01"}, {"Date": "2024-01-08"}])
+    make_readiness([{"Date": "2024-01-01"}, {"Date": "2024-01-08"}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

@@ -252,11 +252,10 @@ def test_hr_probe_review_waits_for_sessions_then_repeats_on_a_cadence(monkeypatc
             "Date": "2024-01-01", "Exercise": "Competition Bench Press",
             "Weight_Used": "80", "RIR": "2", "Reps_Done": "5",
         }])
-        readiness = make_readiness([{"Date": "2024-01-01"}])
+        make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            conn, training, readiness,
+            conn, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         _one_telemetry_session(conn)
         due = next(

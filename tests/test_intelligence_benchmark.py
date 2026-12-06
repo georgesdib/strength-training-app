@@ -38,12 +38,11 @@ def path(tmp_path):
         {"Date": "2024-01-04", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155", "RIR": "2"},
         {"Date": "2024-01-08", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160", "RIR": "2"},
     ])
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()
@@ -129,7 +128,7 @@ def test_report_redacts_identifiers(path):
     session_id = arguments["get_session_details"]["session_id"]
     direct = bench.run_direct(path, arguments, unsupported, iterations=1, warmup=0)
     report = bench._build_report(
-        path=path, sessions=3, sets=3, readiness=1, source="database",
+        path=path, sessions=3, sets=3, source="database",
         arguments=arguments, unsupported=unsupported, direct=direct, http=None,
         iterations=1, warmup=0, threshold_ms=1000.0, url=None,
     )
@@ -205,15 +204,11 @@ def test_http_authentication_failure_is_reported(path, monkeypatch):
 
 def test_http_arguments_use_tool_input_schemas():
     translated = bench.http_arguments({
-        "get_readiness_history": {"from": "2024-01-01", "to": "2024-02-01"},
         "get_vbt_analysis": {
             "from": "2024-01-01", "to": "2024-02-01", "exercise_id": "x",
         },
         "get_training_overview": {"as_of": "2024-02-01"},
     })
-    assert translated["get_readiness_history"] == {
-        "start": "2024-01-01", "end": "2024-02-01",
-    }
     assert translated["get_vbt_analysis"] == {
         "start": "2024-01-01", "end": "2024-02-01", "exercise_id": "x",
     }

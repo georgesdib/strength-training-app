@@ -27,15 +27,14 @@ def _rows() -> list[dict[str, object]]:
 
 def _seed(conn) -> None:
     training = make_training(_rows())
-    readiness = make_readiness([
+    make_readiness([
         {"Date": (dt.date(2026, 9, 7) + dt.timedelta(days=7 * i)).isoformat(),
          "Sleep": "4", "Soreness": "2", "Stress": "2", "HRV": "60", "RHR": "50"}
         for i in range(8)
     ])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         conn, effective_from="2026-01-01", sessions_per_week_target=3
@@ -274,11 +273,10 @@ def test_progression_sessions_respect_the_window(conn):
         {"Date": "2026-11-10", "Exercise": "Trap Bar Deadlift", "Weight_Used": "170",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        conn, extra, readiness,
+        conn, extra,
         training_sha256=importer.sha256_frame(extra),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
 
     as_of = "2026-10-20"

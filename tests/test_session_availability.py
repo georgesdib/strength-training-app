@@ -33,11 +33,10 @@ BLOCKED = (
 
 def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         conn, effective_from="2024-01-01", sessions_per_week_target=3

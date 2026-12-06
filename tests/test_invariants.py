@@ -61,13 +61,12 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 @contextmanager
 def store_with():
     training = make_training(HISTORY)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:

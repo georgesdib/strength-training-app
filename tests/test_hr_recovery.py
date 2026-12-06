@@ -15,11 +15,10 @@ def _imported_store() -> db.Store:
         {"Date": "2024-01-01", "Exercise": "Competition Bench Press",
          "Weight_Used": "80", "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

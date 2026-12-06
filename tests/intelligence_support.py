@@ -62,7 +62,7 @@ def seed_store(
     path: str | Path = ":memory:",
 ) -> db.Store:
     training = make_training(sample_rows() if rows is None else rows)
-    readiness = make_readiness(
+    make_readiness(
         [{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2", "Stress": "2"}]
         if readiness_rows is None
         else readiness_rows
@@ -71,9 +71,7 @@ def seed_store(
     importer.import_export(
         store.connection,
         training,
-        readiness,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

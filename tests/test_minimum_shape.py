@@ -50,11 +50,10 @@ def test_include_main_reduces_main_sets_to_floor():
 def _history_store(rows):
     store = db.Store(":memory:")
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

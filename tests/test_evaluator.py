@@ -30,13 +30,12 @@ ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
-            instance.connection, training, readiness,
+            instance.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield instance
     finally:

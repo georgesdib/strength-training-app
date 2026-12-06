@@ -282,11 +282,10 @@ def test_status_endpoint_reports_the_revision(tmp_path):
     path = tmp_path / "web.db"
     handle = db.Store(path)
     training = make_training([{"Exercise": "Trap Bar Deadlift", "Weight_Used": "150"}])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        handle.connection, training, readiness,
+        handle.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     handle.close()
 

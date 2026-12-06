@@ -16,12 +16,11 @@ ROWS = [{"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "
 
 def store_with_session():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

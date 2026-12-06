@@ -40,13 +40,12 @@ DAY_A_ROWS = [
 @contextmanager
 def store_with(rows):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:
@@ -128,13 +127,12 @@ def test_cli_logs_and_shows(tmp_path, capsys):
 def test_cli_logs_and_shows_attribution(tmp_path, capsys):
     path = tmp_path / "coach.db"
     training = make_training(SESSION_ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

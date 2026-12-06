@@ -34,13 +34,12 @@ TODAY = "2024-01-02"
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    readiness = make_readiness([{"Date": TODAY}])
+    make_readiness([{"Date": TODAY}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store.connection
     finally:

@@ -45,13 +45,12 @@ ATHLETE_B = [
 
 def build_db(path: Path, rows) -> None:
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

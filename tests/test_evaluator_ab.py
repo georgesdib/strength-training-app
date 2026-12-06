@@ -26,12 +26,11 @@ def test_fixed_history_ab_changes_only_the_selection_key(monkeypatch) -> None:
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     with db.Store(":memory:") as store:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         policy = resolver_policy.ResolverPolicy.load()
         empty = replace(

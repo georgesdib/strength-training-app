@@ -5,7 +5,6 @@ sessions, and writes every artifact inside a single run trace. The acceptance cr
 phase 3 lives here -- importing the same export twice writes no second copy of anything,
 while two genuinely repeated sets stay two rows.
 
-Readiness is imported as `raw_row` only. Materialising `readiness_day` requires the
 duplicate-row merge rule (DQ-RD-01), which is still an open question (Q6), and inventing an
 answer here would bake a guess into storage.
 """
@@ -38,8 +37,6 @@ class ImportReport:
     clean_sets_existing: int
     sessions_written: int
     quarantined: int
-    readiness_days: int = 0
-    body_fat_measurements: int = 0
     issues: dict[str, int] = field(default_factory=dict)
     window_start: str | None = None
     window_end: str | None = None
@@ -96,22 +93,13 @@ def config_hash() -> str:
 def import_export(
     conn,
     training: pd.DataFrame,
-    readiness: pd.DataFrame | None = None,
     *,
     training_sha256: str,
-    readiness_sha256: str | None = None,
     config_hash_value: str | None = None,
     run_id: str | None = None,
 ) -> ImportReport:
-    """Clean a raw training export and persist it; idempotent in content.
-
-    Readiness is no longer imported: the argument is accepted for callers that still pass the
-    old frame and is ignored. Nothing readiness-specific is stored or materialised.
-    """
-    readiness_frame = pd.DataFrame()
-    input_hash = hashlib.sha256(
-        f"{training_sha256}:{readiness_sha256 or ''}".encode()
-    ).hexdigest()
+    """Clean a raw training export and persist it; idempotent in content."""
+    input_hash = hashlib.sha256(training_sha256.encode()).hexdigest()
 
     run = repo.start_run(
         conn,
@@ -128,9 +116,7 @@ def import_export(
             training_raw, training_inserted = repo.store_raw_rows(
                 conn, training, table_name="training", file_sha256=training_sha256
             )
-            readiness_inserted = 0
-
-            result = clean.build_clean_sets(training, readiness_frame)
+            result = clean.build_clean_sets(training)
             reconstructed = sessions_mod.build_sessions(result.sets)
 
             # Sessions first: clean_set.session_id is a foreign key into session.
@@ -154,9 +140,6 @@ def import_export(
                 )
             quarantined = repo.store_quarantine(conn, result.quarantine, raw_ids=training_raw)
 
-            readiness_days = 0
-            body_fat_measurements = 0
-
             dates = (result.sets["date"].dropna() if "date" in result.sets
                      else pd.Series(dtype="object"))
             window_start = pd.Timestamp(dates.min()).date().isoformat() if len(dates) else None
@@ -168,9 +151,7 @@ def import_export(
                 "input",
                 {
                     "training_sha256": training_sha256,
-                    "readiness_sha256": None,
                     "training_rows": int(len(training)),
-                    "readiness_rows": 0,
                 },
             )
             repo.log_event(
@@ -178,13 +159,11 @@ def import_export(
                 run.run_id,
                 "artifact",
                 {
-                    "raw_rows_inserted": training_inserted + readiness_inserted,
+                    "raw_rows_inserted": training_inserted,
                     "clean_sets_inserted": inserted,
                     "clean_sets_existing": existing,
                     "sessions_written": len(reconstructed),
                     "quarantined": quarantined,
-                    "readiness_days": readiness_days,
-                    "body_fat_measurements": body_fat_measurements,
                 },
             )
             repo.finish_run(conn, run.run_id, status="ok")
@@ -197,8 +176,6 @@ def import_export(
             clean_sets_existing=existing,
             sessions_written=len(reconstructed),
             quarantined=quarantined,
-            readiness_days=readiness_days,
-            body_fat_measurements=body_fat_measurements,
             issues=dict(result.issues),
             window_start=window_start,
             window_end=window_end,

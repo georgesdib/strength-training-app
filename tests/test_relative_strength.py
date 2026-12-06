@@ -21,12 +21,11 @@ def _store(front=("100", "105", "110"), back=("140", "145", "150")):
         rows.append({"Date": day, "Exercise": "Competition Squat", "Weight_Used": b_load,
                      "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": day} for day in dates])
+    make_readiness([{"Date": day} for day in dates])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

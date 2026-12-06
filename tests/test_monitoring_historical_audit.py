@@ -52,13 +52,11 @@ def _store(tmp_path, *, include_power=False):
         )
         readiness_dates.append("2024-01-06")
     training = make_training(rows)
-    readiness = make_readiness([{"Date": date} for date in readiness_dates])
+    make_readiness([{"Date": date} for date in readiness_dates])
     importer.import_export(
         database.connection,
         training,
-        readiness,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return database
 

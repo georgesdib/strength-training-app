@@ -41,11 +41,10 @@ def import_rows(conn, rows=None):
     training = make_training(rows or [
         {"Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "2"},
     ])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     return importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
 
 

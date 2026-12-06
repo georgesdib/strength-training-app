@@ -42,13 +42,12 @@ class FakeClient:
 
 def populate(path) -> None:
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

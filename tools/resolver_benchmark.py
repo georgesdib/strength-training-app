@@ -146,12 +146,11 @@ def _synthetic_fixture(name: str) -> tuple[Any, dict, Any, resolver_policy.Resol
     if case.get("seed"):
         rows += evaluator_ab._seed_rows(case["seed"])
     training = evaluator_ab._training(rows)
-    readiness = evaluator_ab._readiness()
+    evaluator_ab._readiness()
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     if case.get("previous"):
         evaluator_ab._previous_workout(

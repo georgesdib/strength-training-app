@@ -28,12 +28,11 @@ SET_ONCE = [
 
 def _store(rows):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -137,13 +136,12 @@ def test_cli_tests_needed_prints_the_gate(tmp_path, capsys):
     from strength_coach import cli
 
     training = make_training(SET_ONCE)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

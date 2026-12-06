@@ -21,14 +21,12 @@ from strength_coach.web.server import _item_dict
 def store_with(rows):
     dates = sorted({row["Date"] for row in rows})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": day} for day in dates])
+    make_readiness([{"Date": day} for day in dates])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection,
         training,
-        readiness,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

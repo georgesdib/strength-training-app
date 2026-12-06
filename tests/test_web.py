@@ -38,11 +38,10 @@ def server(tmp_path):
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_constraint(
         store.connection, kind="injury", region="low_back", severity="monitor",
@@ -82,11 +81,10 @@ def vbt_server(tmp_path):
     path = tmp_path / "vbt.db"
     store = db.Store(path)
     training = make_training(VBT_ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

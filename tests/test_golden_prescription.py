@@ -84,12 +84,11 @@ def history_rows_all_days() -> list[dict]:
 
 def build_store(readiness_rows):
     training = make_training(history_rows_all_days())
-    readiness = make_readiness(readiness_rows)
+    make_readiness(readiness_rows)
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

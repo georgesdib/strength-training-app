@@ -31,13 +31,12 @@ VARIANTS = (
 
 def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> dict:
     training = ab._training(rows)
-    readiness = ab._readiness()
+    ab._readiness()
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         # Remove the imported previous-choice rows so this comparison isolates pool order,
         # not the role-quality specificity class.

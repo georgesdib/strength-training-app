@@ -33,11 +33,10 @@ def test_reviews_endpoint_completes_a_periodic_task(tmp_path):
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)

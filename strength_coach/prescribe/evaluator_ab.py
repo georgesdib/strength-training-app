@@ -327,13 +327,12 @@ def _run_case(name: str) -> dict:
     if case.get("seed"):
         rows += _seed_rows(case["seed"])
     training = _training(rows)
-    readiness = _readiness()
+    _readiness()
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         if case.get("previous"):
             _previous_workout(store.connection, exercise_id=case["previous"])

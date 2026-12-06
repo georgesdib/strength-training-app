@@ -15,12 +15,11 @@ ROWS = [
 
 def store_with_sets():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -100,13 +99,12 @@ def test_cli_calibrate_prints_the_report(tmp_path, capsys):
     from strength_coach.store import db, importer
 
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_e1rm_override(
         store.connection, exercise_id="ssb_squat", e1rm_kg=120.0,
@@ -125,12 +123,11 @@ def _store_with_three_tests():
         rows.append({"Date": day, "Exercise": "Safety Squat Bar", "Weight_Used": "100",
                      "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     for day in ("2024-02-01", "2024-03-01", "2024-04-01"):
         repositories.append_e1rm_override(

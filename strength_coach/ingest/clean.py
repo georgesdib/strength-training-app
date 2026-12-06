@@ -112,7 +112,7 @@ def attach_bodyweight(
 
 def build_clean_sets(
     training: pd.DataFrame,
-    readiness: pd.DataFrame,
+    readiness: pd.DataFrame | None = None,
     *,
     bodyweight_tolerance_days: int = 7,
 ) -> CleanResult:

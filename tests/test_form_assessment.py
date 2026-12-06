@@ -20,12 +20,11 @@ def _store():
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": "2024-01-10"}])
+    make_readiness([{"Date": "2024-01-10"}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     for session_id, rating in (
         ("2024-01-10", 2), ("2024-01-20", 2),
@@ -77,13 +76,12 @@ def test_followup_counts_cumulative_low_form_events_and_due_date():
             rows.append({"Date": day, "Exercise": exercise, "Weight_Used": "50",
                          "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": "2026-11-01"}])
+    make_readiness([{"Date": "2026-11-01"}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         for day in ("2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22"):
             for exercise in ("ssb_squat", "bench_press", "trap_bar_deadlift", "back_extension"):

@@ -41,12 +41,11 @@ def ios(tmp_path):
     path = tmp_path / "coach.db"
     today = datetime.date.today().isoformat()
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": today}])
+    make_readiness([{"Date": today}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

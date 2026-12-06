@@ -42,13 +42,12 @@ SQUAT_ROWS = [
 @contextmanager
 def store_with(rows, *, readiness_rows=None):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
+    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:

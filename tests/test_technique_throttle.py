@@ -31,13 +31,12 @@ ROWS = [
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    readiness = make_readiness([{"Date": rows[0]["Date"]}])
+    make_readiness([{"Date": rows[0]["Date"]}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:

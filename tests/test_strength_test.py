@@ -28,13 +28,12 @@ HISTORY = [
 def prepare(tmp_path):
     path = tmp_path / "coach.db"
     training = make_training(HISTORY)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

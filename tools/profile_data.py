@@ -45,8 +45,8 @@ def load_training() -> pd.DataFrame:
     return numeric.coerce_frame(frame, NUMERIC_COLUMNS)
 
 
-def load_readiness() -> pd.DataFrame:
-    frame = io_utils.read_readiness()
+def load_readiness(path) -> pd.DataFrame:
+    frame = io_utils.read_raw_csv(path)
     frame["source_row"] = io_utils.source_row_ids(frame)
     frame["date"] = dates.parse_dates(frame["Date"])
     frame = numeric.coerce_frame(
@@ -210,13 +210,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     training = load_training() if not args.training_csv else _load(io_utils.read_training_log(args.training_csv))
-    readiness = load_readiness() if not args.readiness_csv else _load(io_utils.read_readiness(args.readiness_csv))
+    readiness = load_readiness(args.readiness_csv) if args.readiness_csv else None
     print(f"taxonomy: {exercises.taxonomy().version}  ({paths.taxonomy_yaml()})")
 
     for name, (function, needs_both) in SECTIONS.items():
         if args.section and name != args.section:
             continue
-        function(training, readiness) if needs_both else function(training)
+        (function(training, readiness) if readiness is not None else None) if needs_both else function(training)
     return 0
 
 

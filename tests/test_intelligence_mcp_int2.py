@@ -43,12 +43,11 @@ def _seed(path: Path) -> None:
         rows.append({"Date": day, "Exercise": "Trap Bar Deadlift",
                      "Weight_Used": str(140 + index * 5), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": "2026-10-19", "Sleep": "4", "Soreness": "2"}])
+    make_readiness([{"Date": "2026-10-19", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
-            conn, training, readiness,
+            conn, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_athlete_profile(
             conn, effective_from="2026-01-01", sessions_per_week_target=3

@@ -36,13 +36,12 @@ ROWS = [
 @contextmanager
 def store_with(block_start="2024-01-01", competition_date=None):
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_athlete_profile(
             store.connection,

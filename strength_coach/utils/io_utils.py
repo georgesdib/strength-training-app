@@ -55,10 +55,6 @@ def read_training_log(path: str | Path | None = None) -> pd.DataFrame:
     return read_raw_csv(path or paths.training_log_csv())
 
 
-def read_readiness(path: str | Path | None = None) -> pd.DataFrame:
-    return read_raw_csv(path or paths.readiness_csv())
-
-
 def source_row_ids(frame: pd.DataFrame) -> pd.Series:
     """Stable 1-based row id per source row.
 

@@ -21,13 +21,12 @@ ROWS = [
 @contextmanager
 def store_with(rows=None):
     training = make_training(rows or ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store.connection
     finally:

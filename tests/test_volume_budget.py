@@ -19,12 +19,11 @@ def store_with(rows=None, readiness_rows=None):
         "Date": TODAY, "Exercise": "Safety Squat Bar", "Weight_Used": "100",
         "RIR": "2", "Reps_Done": "5",
     }])
-    readiness = make_readiness(readiness_rows or [{"Date": TODAY}])
+    make_readiness(readiness_rows or [{"Date": TODAY}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -944,11 +943,10 @@ def test_cli_prints_the_read_only_budget(tmp_path, capsys):
     training = make_training([{
         "Date": TODAY, "Exercise": "Safety Squat Bar", "RIR": "2",
     }])
-    readiness = make_readiness([{"Date": TODAY}])
+    make_readiness([{"Date": TODAY}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
     assert cli.main(["--db", str(path), "volume", "--budget", "--date", TODAY]) == 0

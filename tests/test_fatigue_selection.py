@@ -20,12 +20,11 @@ DATES = (
 
 def store_with_rows(rows, *, trim: bool = False):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         store.connection, effective_from="2026-01-01",

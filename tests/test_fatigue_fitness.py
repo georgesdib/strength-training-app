@@ -10,12 +10,11 @@ from strength_coach.store import db, importer
 
 def store_with(rows):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -71,13 +70,12 @@ def test_cli_fatigue_reports_the_shadow_model(tmp_path, capsys):
         rows.append({"Date": day, "Exercise": "Safety Squat Bar",
                      "Weight_Used": str(load), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

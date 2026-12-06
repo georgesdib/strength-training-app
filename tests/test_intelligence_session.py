@@ -118,11 +118,10 @@ def test_imported_session_reports_sets_and_unavailable_analysis(conn):
         {"Date": "2026-10-26", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     session_id = "2026-10-19"
     result = _session(conn, session_id=session_id)
@@ -141,11 +140,10 @@ def test_voided_imported_session_is_no_data(conn):
         {"Date": "2026-10-19", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     history.void_session(conn, "2026-10-19", reason="duplicate")
     result = _session(conn, session_id="2026-10-19")

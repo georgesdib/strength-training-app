@@ -19,11 +19,10 @@ ROWS = [
 def _store():
     store = db.Store(":memory:")
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
+    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -110,11 +109,10 @@ def test_sets_keep_the_order_they_were_logged():
     store = db.Store(":memory:")
     try:
         training = make_training(rows)
-        readiness = make_readiness([{"Date": "2024-01-01"}])
+        make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         page = history.list_sessions(store.connection)
         session_id = page["sessions"][0]["session_id"]

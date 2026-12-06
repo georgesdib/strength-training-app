@@ -34,12 +34,11 @@ ROWS = [
 def database(tmp_path):
     path = tmp_path / "coach.db"
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
     return path
@@ -149,12 +148,11 @@ def test_run_squat_uses_the_squat_template(tmp_path, capsys):
              "RIR": "2", "Reps_Done": "10"},
         ]
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

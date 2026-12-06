@@ -41,12 +41,11 @@ def ios(tmp_path):
          "RIR": "2", "Reps_Done": "3"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": today}])
+    make_readiness([{"Date": today}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

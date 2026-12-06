@@ -36,13 +36,12 @@ def _seed(path):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": TODAY}])
+    make_readiness([{"Date": TODAY}])
     store = db.Store(path)
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_athlete_profile(
             store.connection, effective_from=TODAY, sessions_per_week_target=3

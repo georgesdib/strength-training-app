@@ -26,13 +26,12 @@ ROWS = [
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:
@@ -176,11 +175,10 @@ def test_programme_cli_prints_a_horizon(tmp_path, capsys):
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

@@ -53,15 +53,13 @@ def load_fixture(path: Path = FIXTURE) -> dict:
 @contextmanager
 def _store(rows: list[dict], readiness_rows: list[dict]):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
+    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
             store.connection,
             training,
-            readiness,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_athlete_profile(
             store.connection,

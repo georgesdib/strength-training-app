@@ -42,12 +42,11 @@ def _seed(path: Path) -> None:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2"}])
+    make_readiness([{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

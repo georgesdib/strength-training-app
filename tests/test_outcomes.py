@@ -24,13 +24,12 @@ def _store(rows=None):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": d, "Sleep": 4, "Energy": 4, "Mood": 4}
+    make_readiness([{"Date": d, "Sleep": 4, "Energy": 4, "Mood": 4}
                                 for d in ("2024-01-01", "2024-01-08", "2024-01-15")])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         store.connection, effective_from="2024-01-01", sessions_per_week_target=3,

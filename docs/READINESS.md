@@ -21,6 +21,8 @@ superseded derivation and evidence documents are kept as historical records:
 
 ## Related
 
+- **Decisions:** [DECISIONS.md](DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)
+- **Roadmap:** [ROADMAP.md](../ROADMAP.md)
 - [LIFT-READINESS.md](LIFT-READINESS.md)
-- [DECISIONS.md](DECISIONS.md)
 - [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)

@@ -234,11 +234,10 @@ def test_imported_sessions_are_reported_as_excluded(conn):
         {"Date": "2024-02-01", "Exercise": "Trap Bar Deadlift",
          "Weight_Used": "150", "RIR": "2", "Reps_Done": "3"},
     ])
-    readiness = make_readiness([{}])
+    make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     payload = _analyse(conn)
     assert payload["excluded"]["imported"] == 1

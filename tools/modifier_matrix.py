@@ -93,20 +93,19 @@ def _rows(for_date: str, gap: int) -> list[dict]:
 
 def _build_store(readiness_kind: str, gap: int, decay: str, flare: bool):
     for_date = FOR_DATE[gap]
-    readiness = make_readiness([{
+    make_readiness([{
         "Date": for_date, "Sleep": "4", "Energy": "4", "Mood": "4",
         "Soreness": "4", "Stress": "4",
     }])
     rows = _rows(for_date, gap)
     if readiness_kind == "low":
-        readiness = make_readiness([{ "Date": for_date, **LOW_READINESS }])
+        make_readiness([{ "Date": for_date, **LOW_READINESS }])
     training = make_training(rows)
     store = db.Store(":memory:")
     conn = store.connection
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     if decay == "fresh":
         fresh_on = (_date(for_date) - dt.timedelta(days=7)).isoformat()
