@@ -110,37 +110,16 @@ the sole authority.
 
 ## 5. What actually moves a load
 
-The implemented score reads the five core subjective fields (sleep, energy, mood, stress,
-soreness) and needs at least three of them plus sleep or energy. HRV and RHR enter only with
-a 28-day baseline (at least 7 readings) at half weight; an optional wearable score is a 10%
-blend. It produces one global score and one optional daily override at 0.00–1.00. An explicit
-override still applies when no numeric score can be formed (the status stays `insufficient`).
-The old
-`MOD-FAT-001` configured-field rule remains as a **floor**:
+Nothing here does, any more. Readiness was removed from the decision path in December 2026
+(`DEC-READINESS-25`): `MOD-FAT-001` is retired, the sleep/energy floor and the set-reduction
+valve are gone, and the prescription engine no longer reads a score or an override. Loads come
+from the progression model, the injury ceiling and the renormalised per-lift performance
+adjustment (`DEC-LIFT-READY-02`).
 
-```yaml
-modifier:
-  fields: [sleep, energy]
-  at_or_below: 2
-```
+The derivation above and the stored scores remain readable as history; a recomputed old date
+still produces the score the day had, but no new prescription cites it.
 
-Higher is better on every readiness scale, so "at or below" is the risk side. `Stress = 5`
-means *no stress*; a naive `stress >= 4` reading would be inverted.
-
-When a field crosses the threshold the prescribed loads are multiplied by the configured
-fatigue factor (0.95), rounded down, and every touched item cites `MOD-FAT-001` and
-`readiness:<date>`.
-
-There is also a conservative **set-reduction valve**: when the global score is below
-`set_reduction.score_below`, or the sleep/energy floor fires, each item loses
-`set_reduction.sets` (minimum one set). `include_essential` is **true** by default since
-`DEC-READINESS-22`, which reversed the 2026-10-23 opt-in: accessories and main lifts each lose
-one set, and the athlete can disable main-lift reduction in the volume-valve settings. The
-warning names the affected sets, and the prescription notes record the setting. This is fatigue
-management, not a proven strength optimisation — the audit behind `DEC-READINESS-12` found no
-no-readiness counterfactual, so the default is a coaching choice, not new evidence.
-
-A separate **readiness feedback** report compares a readiness-reduced session with the prior one. It reads completed workout snapshots whose frozen plan cites `MOD-FAT-001`, so the UI start-workout path is included, and compares planned versus actual sets. CLI-stored prescription modifiers fill in when no workout snapshot exists. It is association-only and never tunes the weights or valve.
+A separate **readiness feedback** report (historical only) compares a readiness-reduced session with the prior one. It reads completed workout snapshots whose frozen plan cites `MOD-FAT-001`, so the UI start-workout path is included, and compares planned versus actual sets. CLI-stored prescription modifiers fill in when no workout snapshot exists. It is association-only and never tunes the weights or valve.
 
 **Missing is not "fine".** A current/future workout is refused until readiness is "ready";
 missing or insufficient data is reported as such. Historic dates remain reproducible. The old

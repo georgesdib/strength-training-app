@@ -18,7 +18,6 @@ import argparse
 import difflib
 import hashlib
 import math
-import re
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -193,7 +192,7 @@ def _load_arithmetic(history: list[dict], item, for_date: str) -> list[str]:
 
 def render(fixture: dict | None = None) -> str:
     data = fixture or load_fixture()
-    normal, poor = build(data)
+    normal, _poor = build(data)
     for_date = str(data["for_date"])
     history = data["history"]
 
@@ -287,31 +286,6 @@ def render(fixture: dict | None = None) -> str:
     if not normal.warnings:
         lines.append("- none")
 
-    score_match = re.search(
-        r"MOD-FAT-001: readiness score ([0-9.]+)", "\n".join(poor.warnings)
-    )
-    score = score_match.group(1) if score_match else "unknown"
-    lines.extend([
-        "",
-        "### 12.4 Poor-readiness comparison",
-        "",
-        f"The same fixture with a readiness row for `{for_date}` and `Sleep = 2` produces "
-        f"fallback level `{poor.fallback_level}` (readiness score {score}). This is the "
-        "implemented policy path, not evidence that the threshold is a validated individual "
-        "fatigue threshold.",
-        "",
-        "| Exercise | Sets | Reps | Load | Target effort | Provenance |",
-        "|---|---:|---:|---:|---|---|",
-    ])
-    for item in poor.items:
-        lines.append(
-            f"| {_display(item.exercise_id)} | {item.sets} | {item.reps_low}–{item.reps_high} | "
-            f"{_load(item)} | {_effort(item)} | {_refs(item)} |"
-        )
-    lines.extend(["", "Readiness warnings:", ""])
-    lines.extend(
-        f"- {warning}" for warning in poor.warnings if "MOD-FAT-001" in warning
-    )
     lines.append(END)
     return "\n".join(lines)
 

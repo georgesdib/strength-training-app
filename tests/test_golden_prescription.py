@@ -133,13 +133,15 @@ def test_golden_prescription_rows_are_byte_stable(session_type):
     assert hashlib.sha256(payload.encode()).hexdigest() == GOLDEN_ROWS_SHA256[session_type]
 
 
-def test_golden_fatigue_reduction():
+def test_golden_fatigue_reduction_is_gone():
+    # Readiness was removed from the decision path (DEC-READINESS-25): a low sleep score no
+    # longer reduces a load or changes the fallback level.
     with build_store([{"Date": "2024-02-01", "Sleep": "2"}]) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type="hinge"
         )
-    assert prescription.fallback_level == "fatigue_reduced"
-    assert any(
+    assert prescription.fallback_level == "full"
+    assert not any(
         "MOD-FAT-001" in item.rationale_refs
         for item in prescription.items if item.load_kg is not None
     )

@@ -8,7 +8,7 @@ Order of operations is deliberate:
 
 1. read history only up to `for_date` — no look-ahead, or a backtest would be a lie;
 2. derive loads from e1RM (main lifts) or double progression (accessories);
-3. apply MOD-FAT-001, which can only *reduce* a load;
+3. apply the injury ceiling, which can only *reduce* a load;
 4. validate executability, including the weekly spinal cap, using the same function the
    rule uses — so a prescription cannot satisfy the engine and violate the constitution.
 """
@@ -387,33 +387,12 @@ def build_prescription(
     injury = injury_signal_mod.compute(
         conn, for_date, ramp_week=context.block_week_index
     )
-    readiness = queries.readiness_day(conn, for_date)
-    assessment = readiness_score.compute(conn, for_date)
-    trigger = readiness_config.trigger(readiness)
-    if assessment.status == "unknown":
-        # An explicit override is not a score, but it is applied; saying otherwise would be
-        # false and would hide the only readiness statement for the day (DEC-READINESS-17).
-        tail = (
-            "manual override applied; no numeric score"
-            if assessment.override else "fatigue modifier not applied"
-        )
-        warnings.append(f"readiness unknown for {for_date}; {tail}")
-    elif assessment.status == "insufficient":
-        tail = (
-            "manual override applied; no numeric score"
-            if assessment.override else "score not applied"
-        )
-        warnings.append(
-            f"readiness insufficient for {for_date}: {assessment.basis}; {tail}"
-        )
-
     vbt_cal = (
         vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
     )
-    (items, readiness_level, readiness_warnings, readiness_factors, lift_readiness,
-     readiness_sets_reduced) = _apply_readiness_score(
-        conn, context, tuple(items), for_date, assessment, injury, trigger, thresholds,
-        readiness_config=readiness_config, calibration=vbt_cal,
+    (items, readiness_level, readiness_warnings, readiness_factors,
+     lift_readiness) = _apply_injury_and_lift(
+        conn, context, tuple(items), for_date, injury, calibration=vbt_cal,
     )
     if readiness_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
@@ -565,11 +544,10 @@ def build_prescription(
         calibration=vbt_cal, vbt_settings=resolved.vbt,
     )
 
-    # A readiness set cut is a safety valve, so the under-MEV progression must not re-add the
-    # same set in the same session (DEC-VOLUME-33). Safety wins; the volume target waits.
+    # The under-MEV progression must not re-add a set another rule removed in this session
+    # (DEC-VOLUME-33); the injury/per-lift step only changes load, so nothing is skipped here.
     items, under_warnings, under_note = _apply_under_mev(
         context, tuple(items), for_date, conn=conn, config=resolved.volume,
-        skip=readiness_sets_reduced,
     )
     warnings.extend(under_warnings)
     # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
@@ -578,7 +556,7 @@ def build_prescription(
     items, exposure_warnings, exposure_note = _apply_exposure_trim(
         context, tuple(items), for_date, conn=conn,
         enabled=bool(profile.get("exposure_trim_enabled")),
-        skip=set(readiness_sets_reduced) | set(under_note.get("exercise_ids") or ()),
+        skip=set(under_note.get("exercise_ids") or ()),
     )
     warnings.extend(exposure_warnings)
     items, volume_warnings, volume_note = _apply_volume_cap(
@@ -902,14 +880,6 @@ def build_prescription(
             "injury_signal": injury.as_dict(),
             "policy_outcome": policy_result.outcome,
             "e1rm_window_days": thresholds.e1rm_window_days,
-            "fatigue_trigger": trigger,
-            "readiness_fields": list(readiness_config.modifier_fields),
-            "readiness_set_reduction": {
-                "enabled": readiness_config.set_reduction_enabled,
-                "score_below": readiness_config.set_reduction_score_below,
-                "sets": readiness_config.set_reduction_sets,
-                "include_essential": readiness_config.set_reduction_include_essential,
-            },
             "back_flare": bool(context.symptom_flare),
             "back_flare_review": flare_note,
             "same_date_session": same_date_note,
@@ -1364,120 +1334,64 @@ def _injury_warnings(signal: injury_signal_mod.InjurySignal,
     return warnings
 
 
-def _apply_readiness_score(
+def _apply_injury_and_lift(
     conn,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     for_date: str,
-    assessment,
     injury,
-    trigger: str | None,
-    thresholds,
     *,
-    readiness_config: readiness_mod.ReadinessConfig | None = None,
     calibration: vbt_calibration.CalibrationResult | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
            dict[str, lift_readiness_feature.LiftReadiness]]:
-    """Apply the readiness factor per item, with the old sleep/energy floor.
+    """Apply the injury ceiling and the per-lift adjustment; nothing reads readiness.
 
-    The injury ceiling is folded into the per-item score before the factor is chosen, so a
-    high readiness score can never lift an item above its injury status. The old
-    sleep/energy trigger remains a floor for partial days that cannot form a score.
+    The ceiling is the only remaining load cap. The readiness factor, the sleep/energy
+    floor and the set valve are gone; the per-lift prior can take one step down.
     """
-    floor_factor = thresholds.fatigue_load_multiplier if trigger else 1.0
-    # Per-lift readiness: a lower score may reduce this lift's load; a higher one never
-    # raises it. Without a ready global score there is no base to adjust, so it stays empty.
-    lift_scores: dict[str, lift_readiness_feature.LiftReadiness] = {}
-    # The injury ceiling is computed on every day, not only on scored days: a flaring region
-    # caps the lifts that load it regardless of whether a readiness score exists
-    # (DEC-INJURY-04). When no base score is available the effective score is the ceiling
-    # itself, so the factor is the ceiling and never an invented readiness number.
-    prepared: dict[str, tuple[float | None, float, int, float]] = {}
+    lift_scores = lift_readiness_feature.compute(
+        context.sets,
+        [item.exercise_id for item in items],
+        for_date,
+        calibration=calibration,
+    )
+    prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        prepared[item.exercise_id] = readiness_score.effective(
-            assessment, conn, item.exercise_id, entity, signal=injury
+        ceiling = readiness_score.injury_ceiling(
+            conn, for_date, item.exercise_id, entity, signal=injury
         )
-    if assessment.status == "ready":
-        lift_scores = lift_readiness_feature.compute(
-            context.sets,
-            [item.exercise_id for item in items],
-            for_date,
-            calibration=calibration,
-        )
-    config = readiness_config or readiness_mod.ReadinessConfig.load()
-    poor_for_sets = bool(
-        config.set_reduction_enabled
-        and (
-            trigger is not None
-            or (assessment.score is not None
-                and assessment.score < config.set_reduction_score_below)
-        )
-    )
+        score = min(1.0, ceiling)
+        factor, rir_bump = readiness_score.factor_for(score)
+        prepared[item.exercise_id] = (score, factor, rir_bump, ceiling)
+
     out: list[PrescriptionItem] = []
     reduced = False
     capped = False
-    scored = False
-    override_used = False
     lift_reduced: list[str] = []
-    sets_reduced: list[str] = []
     factors: dict[str, float] = {}
     for item in items:
-        entity = (context.entities or {}).get(item.exercise_id, {})
-        factor = 1.0
-        rir_bump = 0
-        score = None
-        ceiling = 1.0
+        _score, factor, rir_bump, ceiling = prepared[item.exercise_id]
         lift_ref: str | None = None
-        if assessment.status == "ready":
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-            scored = True
-            lift = lift_scores.get(item.exercise_id)
-            if lift is not None and lift.triggered:
-                # Asymmetric on purpose: an unvalidated per-lift prior may take one step
-                # down, never up, and never more than one rung.
-                previous = factor
-                factor, rir_bump = readiness_score.step_down(factor, rir_bump)
-                factor = min(factor, ceiling)
-                if factor < previous:
-                    lift_reduced.append(item.exercise_id)
-                    lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"
-                scored = True
-        elif assessment.override is not None:
-            # The day's override takes effect. The prepared tuple is still capped by the
-            # injury ceiling, so an override can never lift a flaring region.
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-            if factor < 1.0:
-                override_used = True
-        else:
-            # No readiness score and no override: the injury ceiling alone still applies.
-            # The score here is the ceiling, never a fabricated readiness value.
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-        factor = min(factor, floor_factor)
-        if trigger and floor_factor < 1.0:
-            rir_bump = max(rir_bump, 1)
-        factors[item.exercise_id] = min(factors.get(item.exercise_id, 1.0), factor)
-        new_sets = item.sets
-        if (poor_for_sets and config.set_reduction_sets > 0
-                and (config.set_reduction_include_essential or not item.essential)):
-            new_sets = max(1, item.sets - config.set_reduction_sets)
-            if new_sets != item.sets:
-                sets_reduced.append(item.exercise_id)
-        if factor >= 1.0 and rir_bump == 0 and new_sets == item.sets:
+        if ceiling < 1.0:
+            capped = True
+        lift = lift_scores.get(item.exercise_id)
+        if lift is not None and lift.triggered:
+            previous = factor
+            factor, rir_bump = readiness_score.step_down(factor, rir_bump)
+            if factor < previous:
+                lift_reduced.append(item.exercise_id)
+                lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"
+        factors[item.exercise_id] = factor
+        if factor >= 1.0 and rir_bump == 0:
             out.append(item)
             continue
         reduced = True
-        refs = item.rationale_refs + ("MOD-FAT-001", f"readiness:{for_date}")
+        refs = item.rationale_refs
+        if ceiling < 1.0:
+            refs += (f"injury_ceiling:{ceiling:.2f}",)
         if lift_ref is not None:
             refs += (lift_ref,)
-        if score is not None and assessment.score is not None:
-            # No computed global score on a partial day: cite the override, not a score.
-            refs += (f"readiness_score:{score:.3f}",)
-        if ceiling < 1.0:
-            capped = True
-        override = assessment.override
-        if override is not None:
-            refs += (f"readiness_override:{override['override_id']}",)
         new_rir = (
             item.rir_target
             if item.effort_model == "quality" or item.rir_target is None
@@ -1492,9 +1406,6 @@ def _apply_readiness_score(
                 and new_load > 0
                 and item.load_basis != "bodyweight_total"
             ):
-                # The load was solved for the old RIR. Re-solve it from the same e1RM,
-                # scaled by the readiness factor, at the bumped RIR so the printed RIR and
-                # the load describe the same set (DEC-READINESS-18).
                 base_e1rm = e1rm_mod.epley_rir_adjusted(
                     float(new_load), int(item.reps_low), int(item.rir_target)
                 )
@@ -1512,43 +1423,31 @@ def _apply_readiness_score(
                 new_load = loads.round_down(
                     new_load * factor, item.rounding_increment_kg
                 )
-        out.append(
-            replace(
-                item,
-                sets=new_sets,
-                load_kg=new_load,
-                rir_target=new_rir,
-                rationale_refs=refs,
-                load_factor=item.load_factor * factor,
-            )
-        )
+        out.append(replace(
+            item,
+            load_kg=new_load,
+            rir_target=new_rir,
+            rationale_refs=refs,
+            load_factor=item.load_factor * factor,
+        ))
     warnings: list[str] = []
     if reduced:
-        pieces = []
-        if scored and assessment.score is not None:
-            pieces.append(f"readiness score {assessment.score:.2f}")
-        if override_used and assessment.score is None:
-            pieces.append("manual readiness override")
-        if trigger:
-            pieces.append(f"floor {trigger}")
+        pieces: list[str] = []
         if capped:
             pieces.append("injury ceiling applied")
         if lift_reduced:
             pieces.append("per-lift adjustment applied: " + ", ".join(lift_reduced))
-        if sets_reduced:
-            pieces.append("sets reduced: " + ", ".join(sets_reduced))
-        warnings.append(
-            "MOD-FAT-001: " + "; ".join(pieces) + "; session reduced"
-        )
+        warnings.append("automatic load adjustment: " + "; ".join(pieces))
     return (tuple(out), ("fatigue_reduced" if reduced else "full"), tuple(warnings),
-            factors, lift_scores, tuple(sets_reduced))
+            factors, lift_scores)
 
 
 def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
     """Items whose cumulative load factor is below 0.80, with the visible components."""
     labels = (
         ("MOD-E1RM-DECAY-001", "e1RM decay"),
-        ("MOD-FAT-001", "readiness"),
+        ("injury_ceiling", "injury ceiling"),
+        ("per_lift_adjustment", "per-lift adjustment"),
         ("MOD-GAP-001", "continuity"),
         ("MOD-DELOAD-001", "deload"),
         ("MOD-TECH-001", "technique throttle"),
@@ -1594,7 +1493,7 @@ def _cap_automatic_load_stack(
             item,
             load_kg=new_load,
             load_factor=floor,
-            rationale_refs=item.rationale_refs + ("MOD-FAT-001",),
+            rationale_refs=item.rationale_refs + ("automatic_load_cap",),
         ))
         dropped.append(item.exercise_id)
     if dropped:

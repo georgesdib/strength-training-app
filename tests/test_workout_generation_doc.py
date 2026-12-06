@@ -60,19 +60,13 @@ def test_the_example_pins_the_current_hinge_result():
     assert "MOD-VOL-002" in next(
         item for item in normal.items if item.exercise_id == "dumbbell_row"
     ).rationale_refs
-    assert any("readiness unknown" in warning for warning in normal.warnings)
     assert any("one eligible set" in warning for warning in normal.warnings)
 
-    assert poor.fallback_level == "fatigue_reduced"
-    assert [item.sets for item in poor.items] == [2, 3, 3, 2, 2, 2, 2, 2, 2]
+    # Readiness no longer changes the poor-readiness fixture (DEC-READINESS-25).
+    assert poor.fallback_level == "full"
     assert [item.load_kg for item in poor.items] == [
-        0.0, 146.0, 87.5, 0.0, 27.5, 18.5, 55.5, 27.5, 27.5,
+        item.load_kg for item in normal.items
     ]
-    assert all(
-        item.rir_target is None if item.effort_model == "quality" else item.rir_target == 3
-        for item in poor.items
-    )
-    assert poor.notes["under_mev"]["applied"] is False
 
 
 def test_the_example_block_round_trips(rendered_block):

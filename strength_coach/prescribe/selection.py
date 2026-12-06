@@ -2,13 +2,12 @@
 
 Only the variants already configured for a slot are candidates. The score is transparent and
 does **not** change a prescription; it shows whether a different variant looks better given
-readiness, recent stress, rotation and preference. A future phase may apply one substitution
+recent stress, rotation and preference. A future phase may apply one substitution
 under `MOD-SELECT-001`; this module deliberately stops short of that.
 """
 
 from __future__ import annotations
 
-import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +17,7 @@ import pandas as pd
 import yaml
 
 from strength_coach.domain.athlete_state import suitability_values
-from strength_coach.features import injury_signal, readiness_score, recent_stress
+from strength_coach.features import injury_signal, recent_stress
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.rules import RuleContext
@@ -283,22 +282,6 @@ def _light_context(conn, on_date: str, exercise_ids: tuple[str, ...]) -> RuleCon
     )
 
 
-def _readiness_baseline(conn, on_date: str) -> tuple[float | None, int]:
-    """Median of the prior 28 days' computed readiness, minimum 10 readings."""
-    rows = queries.readiness_history(conn, on_date, days=28)
-    scores = []
-    for row in rows:
-        try:
-            score = readiness_score.compute(conn, str(row["on_date"])).score
-        except Exception:
-            score = None
-        if score is not None:
-            scores.append(float(score))
-    if len(scores) < 10:
-        return None, len(scores)
-    return float(statistics.median(scores)), len(scores)
-
-
 def select(
     conn,
     context: RuleContext | None,
@@ -326,14 +309,12 @@ def select(
         # whole-history frame) would otherwise let a future set, symptom or profile change a
         # past selection. The slice is inclusive, so a session on the date still counts.
         context = context.as_of(conn, on_date)
-    assessment = readiness_score.compute(conn, on_date)
     injury = injury_signal.compute(conn, on_date, ramp_week=context.block_week_index)
     stress = recent_stress.compute(context.sets, on_date)
     stress_cfg = recent_stress.StressConfig.load()
     # Ratings are dated observations: a rating recorded after on_date must not vote.
     suitability = queries.exercise_suitability(conn, as_of=on_date)
     taxes = selection_tax.TaxConfig.load()
-    readiness_baseline, baseline_n = _readiness_baseline(conn, on_date)
     all_ids = sorted({item for ids in slot_ids.values() for item in ids})
     veto_report = constraints_mod.evaluate(conn, all_ids, as_of=on_date)
     vetoed = {exercise_id for exercise_id, _ in veto_report.vetoes}
@@ -353,15 +334,10 @@ def select(
             comparison_class, comparison_reason = comparison.classify(current, exercise_id)
             if comparison_class == "C" and not include_different:
                 continue
-            entity = context.entity(exercise_id)
             if exercise_id in vetoed:
                 continue
             if not _preference(exercise_id, suitability):
                 continue
-            base, _, _, _ = readiness_score.effective(
-                assessment, conn, exercise_id, entity, signal=injury
-            )
-            readiness = 1.0 if base is None else _clamp(float(base))
             stress_entry = stress.get(exercise_id)
             stress_score = 0.5
             if stress_entry is not None:
@@ -378,17 +354,19 @@ def select(
             # The fatigue model was rejected as a predictor (DEC-FFM-04); keep this term
             # neutral rather than letting a rejected state change the ranking.
             fatigue = 0.5
+            # Readiness is gone from the ranking (DEC-READINESS-25); renormalise by the
+            # remaining weights so the scale stays 0-1 and the injury penalty keeps its meaning.
+            weights = {key: value for key, value in cfg.weights.items() if key != "readiness"}
+            total_weight = sum(weights.values()) or 1.0
             score = (
-                cfg.weights.get("readiness", 0.35) * readiness
-                + cfg.weights.get("stress", 0.25) * stress_score
-                + cfg.weights.get("rotation", 0.20) * rotation
-                + cfg.weights.get("preference", 0.10) * preference
-                + cfg.weights.get("fatigue", 0.10) * fatigue
-            )
+                weights.get("stress", 0.25) * stress_score
+                + weights.get("rotation", 0.20) * rotation
+                + weights.get("preference", 0.10) * preference
+                + weights.get("fatigue", 0.10) * fatigue
+            ) / total_weight
             if any(exercise_id in linked for linked in active_regions.values()):
                 score -= cfg.injury_penalty
             reasons = [
-                f"readiness {readiness:.2f}",
                 f"recent stress {stress_entry.status if stress_entry else 'unknown'}",
                 f"rotation {days_since}d",
                 f"preference {preference:.1f}",
@@ -410,37 +388,10 @@ def select(
             (context.symptom_flare and current_tax is not None and current_tax.high)
             or (current in linked and current_tax is not None)
         )
-        current_stress = stress.get(current)
-        low_readiness = False
-        relative_note = ""
-        if assessment.score is not None:
-            if readiness_baseline is None:
-                low_readiness = assessment.score < 0.65
-                relative_note = f"fallback absolute <0.65; baseline n={baseline_n}"
-            else:
-                low_readiness = (
-                    assessment.score < 0.70
-                    and readiness_baseline - assessment.score >= 0.10
-                )
-                relative_note = (
-                    f"absolute <0.70 and {assessment.score - readiness_baseline:+.2f} "
-                    f"vs 28d median {readiness_baseline:.2f}"
-                )
-        stress_trigger = bool(
-            not symptom_trigger
-            and current_stress is not None
-            and current_stress.status == "high"
-            and current_tax is not None and current_tax.high
-            and low_readiness
-        )
-        trigger = "symptom" if symptom_trigger else (
-            "stress_readiness" if stress_trigger else "none"
-        )
+        trigger = "symptom" if symptom_trigger else "none"
         trigger_reason = ""
         if symptom_trigger:
             trigger_reason = "symptom/active-region protective suggestion"
-        elif stress_trigger:
-            trigger_reason = f"high recent stress + readiness: {relative_note}"
         suggested = ranked[0].exercise_id
         source = "python"
         reason = "highest deterministic score"

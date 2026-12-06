@@ -17,7 +17,6 @@ from strength_coach.features.readiness import (
     ReadinessConfig,
     ReadinessConfigError,
 )
-from strength_coach.prescribe import build_prescription
 from strength_coach.store import db, importer
 
 HISTORY = [
@@ -111,29 +110,6 @@ def test_a_missing_value_never_triggers():
 def test_the_threshold_is_inclusive():
     assert ReadinessConfig().trigger({"sleep": 2, "energy": 5}) == "sleep=2"
     assert ReadinessConfig().trigger({"sleep": 3, "energy": 5}) is None
-
-
-# --- the engine ------------------------------------------------------------
-
-
-def test_engine_uses_the_configured_fields():
-    readiness = [{"Date": "2024-01-08", "Sleep": "4", "Energy": "4", "Soreness": "2"}]
-
-    with store_with(readiness) as store:
-        default = build_prescription(store.connection, for_date="2024-01-08", session_type="squat")
-        widened = build_prescription(
-            store.connection,
-            for_date="2024-01-08",
-            session_type="squat",
-            readiness_config=ReadinessConfig(modifier_fields=("sleep", "soreness")),
-        )
-
-    # The new score reads all core subjective fields, including soreness; the old
-    # modifier_fields list is still reported for traceability.
-    assert default.fallback_level == "fatigue_reduced"
-    assert widened.fallback_level == "fatigue_reduced"
-    assert default.notes["readiness_fields"] == ["sleep", "energy"]
-    assert widened.notes["readiness_fields"] == ["sleep", "soreness"]
 
 
 

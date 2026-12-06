@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.24.0"
+  version: "1.25.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -67,6 +67,8 @@ document:
       change: "RIR 0 stops being a violation: the allowed window becomes 0-4 so RIR 0 can be logged, enter VBT calibration and carry a declared 3RM/5RM test. It remains discouraged, is still surfaced as suspect, and is never a prescription target (DEC-RIR-06). Max singles stay forbidden."
     - version: "1.24.0"
       change: "MOD-FAT-001 no longer names a per-category readiness override: the readiness category concept was removed, leaving one global override per day (DEC-READINESS-23). The modifier's trigger, load factor, RIR bump and 20% combined cap are unchanged."
+    - version: "1.25.0"
+      change: "MOD-FAT-001 is retired: preparedness no longer moves a load. The readiness score, its sleep/energy floor, the set valve and the per-lift score's readiness base are gone; the injury ceiling and the renormalised per-lift performance adjustment remain (DEC-READINESS-25, DEC-LIFT-READY-02). Exemption clauses that named a readiness set cut drop the reference."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
@@ -381,39 +383,6 @@ modifiers:
       status: available
       reason: "The gap is detected from stored sessions (DEC-CONTINUITY-01)."
 
-  - id: MOD-FAT-001
-    implemented_by: "strength_coach/prescribe/engine.py::_apply_readiness_score"
-    title: "Fatigue downgrade"
-    statement: >
-      If the computed readiness score is below 0.80, or sleep/energy is at or below 2,
-      reduce the load by the configured score factor (or use the reduced session). A
-      global readiness override wins over the computed score. The combined
-      readiness + continuity reduction is capped at 20%; constraints and injury ceilings
-      are never diluted by it.
-    when:
-      any:
-        - {input: readiness.score, op: "<", value: 0.80}
-        - {input: readiness.sleep, op: "<=", value: 2}
-        - {input: readiness.energy, op: "<=", value: 2}
-    then:
-      load_multiplier: [0.85, 1.0]
-      rir_bump: [0, 2]
-      or_prescription: reduced_session
-    guard:
-      # Readiness is 1-5 with HIGHER BETTER. A guard is required here because the
-      # intuitive reading of "Stress = 5" is inverted.
-      scale_direction: higher_is_better
-      fields: [sleep, energy, mood, soreness, stress]
-    notes: >
-      The "or" is deliberate: which branch is chosen depends on how many factors fired,
-      and that choice belongs to the deterministic engine, not to an LLM. The score,
-      override and cap are documented in docs/READINESS-SCORE.md (DEC-READINESS-06/07).
-      There is deliberately no first-set RIR-drop trigger (removed in 1.13.0): at the
-      ±1-2 reps of error the window above already concedes, a one-RIR drop is inside the
-      measurement noise, and a trigger that fires on noise would trade real load for
-      estimation error (DEC-RIR-04, OPEN-QUESTIONS Q23). The implemented RIR signal is the
-      per-lift mean-RIR component, which averages the error down rather than reading one set.
-
   - id: MOD-VOL-001
     implemented_by: "strength_coach/prescribe/engine.py::_apply_volume_cap"
     title: "Conservative weekly MRV cap"
@@ -457,7 +426,7 @@ modifiers:
       time cap and MRV. Never increase an essential item. In preserve, never trim one. In the
       opt-in reduce mode (main_lift_policy: reduce), trim a filled group's taxonomy main lift to the
       configured floor; the session type is unchanged and drop is outside this rule. A set removed
-      by readiness, deload or the spinal cap is exempt and must not be re-added.
+      by deload or the spinal cap is exempt and must not be re-added.
     when:
       any:
         - {input: volume_budget.enabled, op: "==", value: true}
@@ -513,7 +482,7 @@ modifiers:
       above the configured high ratio of the preceding four-week weekly average, remove one
       non-essential accessory set from each affected movement group, up to the configured
       per-session and per-item caps and never below the floor. Never trim a main lift or an
-      essential item, and never a set that readiness already reduced or under-MEV just added in
+      essential item, and never a set another earlier rule reduced or under-MEV just added in
       the same session. The ratio is descriptive and contested; it is not an injury-risk rule.
     when:
       any:
@@ -547,7 +516,7 @@ modifiers:
     title: "Back symptom flare deload"
     statement: >
       If back symptoms rise and do not settle in 24-48 h, cut direct-erector volume to at most
-      the weeks 1-3 dose, never restore a set removed by readiness or another earlier modifier,
+      the weeks 1-3 dose, never restore a set removed by another earlier modifier,
       and hold the session's essential items and any high-fatigue spinal lift at a target of at
       least RIR 3 for a week. Each held item's load is re-solved from the same e1RM at that RIR,
       never relabelled on a load solved for a lower RIR.

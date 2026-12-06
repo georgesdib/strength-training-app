@@ -48,48 +48,6 @@ def _cue(readiness=None, plan=None, programme=None, attendance=None, illness=Fal
     )
 
 
-def test_missing_readiness_asks_for_it():
-    cue = _cue(readiness={"known": False, "score": {"status": "unknown"}})
-    assert cue["reason_code"] == "readiness_missing"
-
-
-def test_partial_readiness_asks_for_the_rest():
-    cue = _cue(readiness={"score": {"status": "insufficient", "components": []}})
-    assert cue["reason_code"] == "readiness_partial"
-
-
-def test_low_sleep_is_the_readiness_limiter():
-    readiness = _ready(
-        score={
-            "status": "ready",
-            "score": 0.62,
-            "components": [
-                {"field": "sleep", "value": 2, "normalised": 0.4},
-                {"field": "energy", "value": 5, "normalised": 1.0},
-            ],
-        }
-    )
-    cue = _cue(readiness=readiness)
-    assert cue["reason_code"] == "readiness_sleep_low"
-    assert "sleep" in cue["body"].lower()
-
-
-def test_low_stress_is_reported_as_stress_not_sleep():
-    readiness = _ready(
-        score={
-            "status": "ready",
-            "score": 0.7,
-            "components": [
-                {"field": "sleep", "value": 4, "normalised": 0.8},
-                {"field": "stress", "value": 2, "normalised": 0.4},
-            ],
-        }
-    )
-    cue = _cue(readiness=readiness)
-    assert cue["reason_code"] == "readiness_stress_low"
-    assert "stress" in cue["body"].lower()
-
-
 def test_an_active_deload_wins_over_training_cues():
     plan = _plan(top_set={"status": "applied", "top_set_load_kg": 110, "top_set_rir": 1})
     cue = _cue(plan=plan, programme={"deload": {"status": "active"}})
@@ -212,7 +170,6 @@ def test_nothing_to_say_returns_none():
 
 def test_every_cue_fits_the_notification():
     cues = [
-        _cue(readiness={"known": False, "score": {"status": "unknown"}}),
         _cue(plan=_plan(top_set={"status": "applied", "top_set_load_kg": 110, "top_set_rir": 1})),
         _cue(plan=_plan(under_mev={"applied": True, "changes": ["horizontal_push:bench+1"]})),
         _cue(attendance={"completed": 1, "target": 3, "target_shortfall": 2}),

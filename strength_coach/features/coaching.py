@@ -15,14 +15,6 @@ from typing import Any
 
 from strength_coach.features import attendance as attendance_feature
 
-CORE_LABELS = {
-    "sleep": "Sleep",
-    "energy": "Energy",
-    "mood": "Mood",
-    "stress": "Stress",
-    "soreness": "Soreness",
-}
-
 GROUP_LABELS = {
     "quads": "Quads",
     "hamstrings": "Hamstrings",
@@ -94,16 +86,15 @@ def cue_for(
     """The one cue that may be shown today, or None when nothing needs saying.
 
     Pure: every input is a server-produced mapping, so the decision is testable
-    without a database. Priority is safety, readiness, the plan's own training
-    decision, then attendance.
+    without a database. Priority is safety, the plan's own training decision, then
+    attendance. Readiness is no longer a cue (DEC-READINESS-25).
     """
     notes = (plan or {}).get("notes") or {}
     issues = (plan or {}).get("issues") or []
     programme = programme or {}
 
-    # Safety is evaluated before anything routine. A missing or partial readiness entry must
-    # never hide an active illness episode, an active injury, a constraint veto or a deload
-    # already in force, and a session in progress must not say "finish strong" over one of them.
+    # Safety is evaluated before anything routine. Nothing may hide an active illness episode,
+    # an active injury, a constraint veto or a deload already in force.
     if illness:
         return _cue(
             "recover_illness",
@@ -148,41 +139,6 @@ def cue_for(
             "session_in_progress",
             "Session in progress",
             "You are already training. Finish strong.",
-            on_date,
-        )
-
-    flag = _readiness_flag(readiness)
-    if flag == "missing":
-        return _cue(
-            "readiness_missing",
-            "Log readiness first",
-            "Readiness is not logged yet. Two minutes now and today's session is ready.",
-            on_date,
-        )
-    if flag == "partial":
-        return _cue(
-            "readiness_partial",
-            "Finish readiness",
-            "You logged part of today's readiness. Add the missing answers and the session can be scored.",
-            on_date,
-        )
-
-    limiting = _limiting_core(readiness)
-    if limiting is not None:
-        field, value = limiting
-        label = CORE_LABELS[field]
-        return _cue(
-            f"readiness_{field}_low",
-            f"{label} is the limiter",
-            _readiness_body(field, value),
-            on_date,
-        )
-    score = _number(((readiness or {}).get("score") or {}).get("score"))
-    if score is not None and score < 0.50:
-        return _cue(
-            "readiness_low",
-            "Readiness is low",
-            "Keep the session as written and protect recovery tonight; today is not the day to add work.",
             on_date,
         )
 
@@ -250,19 +206,6 @@ def _fit(text: str, limit: int) -> str:
     return text[: limit - 1].rstrip() + "…"
 
 
-def _readiness_flag(readiness: Mapping[str, Any] | None) -> str:
-    if readiness is None:
-        return "missing"
-    if readiness.get("known") is False:
-        return "missing"
-    status = str(((readiness.get("score") or {}).get("status")) or "unknown")
-    if status == "unknown":
-        return "missing"
-    if status == "insufficient":
-        return "partial"
-    return "ready"
-
-
 def _injury_active(notes: Mapping[str, Any]) -> bool:
     signal = notes.get("injury_signal") or {}
     return bool(signal.get("active_regions"))
@@ -284,38 +227,6 @@ def _deload_active(programme: Mapping[str, Any], notes: Mapping[str, Any]) -> bo
 def _deload_evaluation_failed(programme: Mapping[str, Any]) -> bool:
     evaluation = (programme.get("deload") or {}).get("evaluation") or {}
     return str(evaluation.get("status") or "") == "failed"
-
-
-def _limiting_core(readiness: Mapping[str, Any] | None) -> tuple[str, float] | None:
-    components = ((readiness or {}).get("score") or {}).get("components") or []
-    candidates: list[tuple[str, float, float]] = []
-    for component in components:
-        field = str(component.get("field") or "")
-        if field not in CORE_LABELS:
-            continue
-        value = _number(component.get("value"))
-        normalised = _number(component.get("normalised"))
-        if value is None or normalised is None:
-            continue
-        if value <= 2:
-            candidates.append((field, value, normalised))
-    if not candidates:
-        return None
-    field, value, _ = min(candidates, key=lambda row: row[2])
-    return field, value
-
-
-def _readiness_body(field: str, value: float) -> str:
-    amount = _format(value)
-    if field == "sleep":
-        return f"Sleep was {amount}/5. Keep the session as written and get an early night."
-    if field == "stress":
-        return f"Stress was {amount}/5. Keep the session short and breathe."
-    if field == "soreness":
-        return f"Soreness was {amount}/5. The plan already backs off; do not add sets."
-    if field == "energy":
-        return f"Energy was {amount}/5. Fuel up and keep the plan as written."
-    return f"Mood was {amount}/5. Get the session done; it usually helps."
 
 
 def _top_set_body(top_set: Mapping[str, Any]) -> str:

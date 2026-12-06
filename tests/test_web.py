@@ -429,15 +429,6 @@ def test_prescribe_does_not_require_readiness_for_today(server):
     assert data["items"]
 
 
-def test_prescribe_can_proceed_with_acknowledged_unknown_readiness(server):
-    today = date.today().isoformat()
-    data = post(server, "/api/prescribe", {
-        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
-    })
-    assert data["items"]
-    assert any("readiness" in warning.lower() for warning in data["warnings"])
-
-
 def test_start_accepts_acknowledged_partial_readiness(server):
     today = date.today().isoformat()
     plan = post(server, "/api/prescribe", {

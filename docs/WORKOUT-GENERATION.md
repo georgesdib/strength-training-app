@@ -152,13 +152,13 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:21f30b67923e9b02 -->
+<!-- source:sha256:b1a9a57a54d6c5e6 -->
 
 ### 12.1 Inputs
 
 - **Prescription date:** `2024-01-08`
 - **Requested session:** `hinge`
-- **Readiness fields considered:** sleep, energy. There is no readiness row for this date, so the engine reports readiness unknown and applies no fatigue modifier.
+- **Readiness fields considered:** none. There is no readiness row for this date, so the engine reports readiness unknown and applies no fatigue modifier.
 - **Load increment:** 0.5 kg; loads are rounded down.
 - **History available:** only rows dated on or before the prescription date.
 
@@ -210,30 +210,9 @@ Engine warnings:
 - pull_up: bodyweight, progress by reps or sets, not load
 - accessory_split_squat: chose split_squat from ['split_squat', 'bulgarian_split_squat']
 - accessory_knee_flexion: chose lying_leg_curls from ['lying_leg_curls', 'nordic_curl']
-- readiness unknown for 2024-01-08; fatigue modifier not applied
 - MOD-VOL-002: under-MEV accessory progression: hip_extension:hip_thrust+1, horizontal_pull:dumbbell_row+1, knee_flexion:lying_leg_curls+1, squat:split_squat+1, vertical_pull:pull_up+1
 - athlete state not recorded: constraints were not evaluated (they are unknown, not absent)
 - PRG-EREC-001 not assessable: missing symptom.flare, block.week_index
-
-### 12.4 Poor-readiness comparison
-
-The same fixture with a readiness row for `2024-01-08` and `Sleep = 2` produces fallback level `fatigue_reduced` (readiness score 0.72). This is the implemented policy path, not evidence that the threshold is a validated individual fatigue threshold.
-
-| Exercise | Sets | Reps | Load | Target effort | Provenance |
-|---|---:|---:|---:|---|---|
-| Broad Jump | 2 | 3–5 | bodyweight (0 kg external) | quality stop | MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Trap-Bar Deadlift | 3 | 3–5 | 146 kg | RIR 3 | PRG-RIR-001, set:2024-01-01/1, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Bench Press (narrow grip) | 3 | 3–5 | 87.5 kg | RIR 3 | PRG-RIR-001, set:2024-01-01/2, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Pull-up | 2 | 6–10 | bodyweight (0 kg external) | RIR 3 | PRG-DP-001, set:2024-01-01/5, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Dumbbell Row | 2 | 8–12 | 27.5 kg | RIR 3 | PRG-DP-001, set:2024-01-01/6, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Single Leg DB RDL | 2 | 8–10 | 18.5 kg | RIR 3 | PRG-DP-001, set:2024-01-01/9, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Hip Thrust | 2 | 8–12 | 55.5 kg | RIR 3 | PRG-DP-001, set:2024-01-01/8, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Split Squat | 2 | 8–10 | 27.5 kg | RIR 3 | PRG-DP-001, set:2024-01-01/4, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-| Lying Leg Curls | 2 | 8–12 | 27.5 kg | RIR 3 | PRG-DP-001, set:2024-01-01/7, MOD-FAT-001, readiness:2024-01-08, readiness_score:0.720 |
-
-Readiness warnings:
-
-- MOD-FAT-001: readiness score 0.72; floor sleep=2; sets reduced: broad_jump, trap_bar_deadlift, bench_press_narrow, pull_up, dumbbell_row, single_leg_db_rdl, hip_thrust, split_squat, lying_leg_curls; session reduced
 <!-- END GENERATED WORKOUT EXAMPLE -->
 
 ### 12.5 What the example demonstrates—and what it does not
