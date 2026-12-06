@@ -109,27 +109,6 @@ def main() -> int:
             _assert(status == 200 and "workout" in json.loads(active),
                     "active-workout response invalid")
 
-            readiness = {
-                "date": today,
-                "values": {
-                    "sleep": 4, "energy": 4, "mood": 4, "soreness": 4,
-                    "stress": 4,
-                },
-            }
-            status, saved = _request(base, "/api/readiness", method="POST", body=readiness)
-            saved_data = json.loads(saved)
-            _assert(
-                status == 200 and saved_data.get("score", {}).get("status") == "ready",
-                "readiness save failed",
-            )
-
-            status, readiness_body = _request(base, f"/api/readiness/{today}")
-            _assert(
-                status == 200
-                and json.loads(readiness_body).get("score", {}).get("status") == "ready",
-                "readiness read-back failed",
-            )
-
             # DEC-TIME-01 makes the session limit required before any time-dependent build.
             status, _ = _request(
                 base,
@@ -147,7 +126,6 @@ def main() -> int:
                     "date": today,
                     "session_type": "auto",
                     "apply_selection": False,
-                    "allow_unknown_readiness": True,
                     "minimum_session": False,
                     "technique_throttle": False,
                 },

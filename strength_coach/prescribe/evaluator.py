@@ -49,7 +49,6 @@ class EvaluationInputs:
     undulation: Any = None
     history: Any = None
     vbt: Any = None
-    readiness_config: Any = None
     apply_selection: bool = False
     selection_confirmed: bool = False
     minimum_session: bool = False
@@ -82,7 +81,6 @@ class EvaluationInputs:
             "undulation": self.undulation,
             "history": self.history,
             "vbt": self.vbt,
-            "readiness_config": self.readiness_config,
             "apply_selection": self.apply_selection,
             "selection_confirmed": self.selection_confirmed,
             "minimum_session": self.minimum_session,

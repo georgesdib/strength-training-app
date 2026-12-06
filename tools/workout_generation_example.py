@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from conftest import make_readiness, make_training  # noqa: E402
+from conftest import make_training  # noqa: E402
 
 from strength_coach.domain import e1rm as e1rm_mod  # noqa: E402
 from strength_coach.prescribe import build_prescription, loads  # noqa: E402
@@ -51,9 +51,8 @@ def load_fixture(path: Path = FIXTURE) -> dict:
 
 
 @contextmanager
-def _store(rows: list[dict], readiness_rows: list[dict]):
+def _store(rows: list[dict]):
     training = make_training(rows)
-    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -72,16 +71,13 @@ def _store(rows: list[dict], readiness_rows: list[dict]):
         store.close()
 
 
-def build(fixture: dict | None = None) -> tuple[object, object]:
-    """Return the normal and poor-readiness prescriptions for the fixture."""
+def build(fixture: dict | None = None) -> object:
+    """Return the prescription for the fixture."""
     data = fixture or load_fixture()
     for_date = str(data["for_date"])
     session_type = str(data["session_type"])
-    with _store(data["history"], data.get("readiness") or []) as conn:
-        normal = build_prescription(conn, for_date=for_date, session_type=session_type)
-    with _store(data["history"], data.get("poor_readiness") or []) as conn:
-        poor = build_prescription(conn, for_date=for_date, session_type=session_type)
-    return normal, poor
+    with _store(data["history"]) as conn:
+        return build_prescription(conn, for_date=for_date, session_type=session_type)
 
 
 def source_digest(fixture: dict | None = None) -> str:
@@ -189,7 +185,7 @@ def _load_arithmetic(history: list[dict], item, for_date: str) -> list[str]:
 
 def render(fixture: dict | None = None) -> str:
     data = fixture or load_fixture()
-    normal, _poor = build(data)
+    normal = build(data)
     for_date = str(data["for_date"])
     history = data["history"]
 
@@ -201,10 +197,6 @@ def render(fixture: dict | None = None) -> str:
         "",
         f"- **Prescription date:** `{for_date}`",
         f"- **Requested session:** `{normal.session_type}`",
-        "- **Readiness fields considered:** "
-        f"{', '.join(normal.notes.get('readiness_fields') or []) or 'none'}. There is no "
-        "readiness row for this date, so the engine reports readiness unknown and applies no "
-        "fatigue modifier.",
         "- **Load increment:** 0.5 kg; loads are rounded down.",
         "- **History available:** only rows dated on or before the prescription date.",
         "",

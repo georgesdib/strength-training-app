@@ -36,7 +36,7 @@ def test_the_documented_block_is_generated_from_the_engine(rendered_block):
 
 
 def test_the_example_pins_the_current_hinge_result():
-    normal, poor = example.build()
+    normal = example.build()
 
     assert normal.session_type == "hinge"
     assert normal.fallback_level == "full"
@@ -61,12 +61,6 @@ def test_the_example_pins_the_current_hinge_result():
         item for item in normal.items if item.exercise_id == "dumbbell_row"
     ).rationale_refs
     assert any("one eligible set" in warning for warning in normal.warnings)
-
-    # Readiness no longer changes the poor-readiness fixture (DEC-READINESS-25).
-    assert poor.fallback_level == "full"
-    assert [item.load_kg for item in poor.items] == [
-        item.load_kg for item in normal.items
-    ]
 
 
 def test_the_example_block_round_trips(rendered_block):

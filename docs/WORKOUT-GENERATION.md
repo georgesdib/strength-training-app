@@ -158,7 +158,6 @@ The block below is rendered from the actual `build_prescription` output by [`too
 
 - **Prescription date:** `2024-01-08`
 - **Requested session:** `hinge`
-- **Readiness fields considered:** none. There is no readiness row for this date, so the engine reports readiness unknown and applies no fatigue modifier.
 - **Load increment:** 0.5 kg; loads are rounded down.
 - **History available:** only rows dated on or before the prescription date.
 

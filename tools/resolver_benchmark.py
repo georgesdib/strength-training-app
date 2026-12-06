@@ -146,7 +146,6 @@ def _synthetic_fixture(name: str) -> tuple[Any, dict, Any, resolver_policy.Resol
     if case.get("seed"):
         rows += evaluator_ab._seed_rows(case["seed"])
     training = evaluator_ab._training(rows)
-    evaluator_ab._readiness()
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

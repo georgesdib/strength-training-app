@@ -315,7 +315,6 @@ def test_shared_input_contract_covers_every_build_input() -> None:
         "undulation",
         "history",
         "vbt",
-        "readiness_config",
         "apply_selection",
         "selection_confirmed",
         "minimum_session",
