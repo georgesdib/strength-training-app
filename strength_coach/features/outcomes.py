@@ -14,7 +14,7 @@ import pandas as pd
 
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import attendance as attendance_feature
-from strength_coach.features import cardio_metrics, readiness_score, strength_trend, training_day, volume
+from strength_coach.features import cardio_metrics, strength_trend, training_day, volume
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.rules import RuleContext, evaluate, load_document
 from strength_coach.store import queries
@@ -198,53 +198,6 @@ def _attendance(conn, start: dt.date, end: dt.date, weeks: int) -> dict:
     return attendance_feature.summary(conn, start=start, end=end, weeks=weeks)
 
 
-def _readiness(conn, start: dt.date, end: dt.date) -> dict:
-    scores = []
-    statuses = defaultdict(int)
-    day = start
-    while day <= end:
-        assessment = readiness_score.compute(conn, day.isoformat())
-        statuses[assessment.status] += 1
-        if assessment.status == "ready" and assessment.score is not None:
-            scores.append(float(assessment.score))
-        day += dt.timedelta(days=1)
-    return {
-        "n_ready": len(scores),
-        "average": round(statistics.mean(scores), 3) if scores else None,
-        "first": scores[0] if scores else None,
-        "last": scores[-1] if scores else None,
-        "statuses": dict(statuses),
-        "fields": _readiness_fields(conn, start, end),
-        "note": "missing readiness is unknown, not zero",
-    }
-
-
-def _readiness_fields(conn, start: dt.date, end: dt.date) -> dict:
-    """Trend for the subjective fields used in the readiness score."""
-    fields = ("sleep", "energy", "stress", "soreness")
-    out = {}
-    day = start
-    values: dict[str, list[float]] = {field: [] for field in fields}
-    while day <= end:
-        data = queries.readiness_day(conn, day.isoformat()) or {}
-        for field in fields:
-            try:
-                number = float(data.get(field))
-            except (TypeError, ValueError):
-                continue
-            if 1 <= number <= 5:
-                values[field].append(number)
-        day += dt.timedelta(days=1)
-    for field, series in values.items():
-        out[field] = {
-            "n": len(series),
-            "first": series[0] if series else None,
-            "last": series[-1] if series else None,
-            "average": round(statistics.mean(series), 2) if series else None,
-        }
-    return out
-
-
 def _symptoms(conn, start: dt.date, end: dt.date) -> dict:
     rows = queries.symptom_entries(conn, since=start.isoformat())
     by_region: dict[str, list[dict]] = defaultdict(list)
@@ -314,11 +267,10 @@ def _deloads(conn, start: dt.date, end: dt.date) -> dict:
     }
 
 
-def _coverage(strength: dict, readiness: dict, symptoms: dict, deloads: dict) -> dict:
+def _coverage(strength: dict, symptoms: dict, deloads: dict) -> dict:
     return {
         "strength_lifts": len(strength["main_lifts"]),
         "sessions": strength["sessions"],
-        "readiness_ready_days": readiness["n_ready"],
         "sRPE_sessions": strength["sRPE"]["n"],
         "duration_sessions": strength["duration"]["n"],
         "symptom_regions": len(symptoms["regions"]),
@@ -333,7 +285,6 @@ def report(conn, *, weeks: int = 8, on_date: str | None = None) -> dict:
     sets = _sets(conn, start, end)
     strength = _strength(conn, sets, start, end)
     attendance = _attendance(conn, start, end, weeks)
-    readiness = _readiness(conn, start, end)
     symptoms = _symptoms(conn, start, end)
     spinal = _spinal(conn, start, end)
     deloads = _deloads(conn, start, end)
@@ -348,7 +299,6 @@ def report(conn, *, weeks: int = 8, on_date: str | None = None) -> dict:
         "strength": {
             **strength,
             "attendance": attendance,
-            "readiness": readiness,
             "symptoms": symptoms,
             "spinal": spinal,
             "deloads": deloads,
@@ -356,15 +306,14 @@ def report(conn, *, weeks: int = 8, on_date: str | None = None) -> dict:
         "longevity": {
             "cardio": cardio,
             "measurements": metrics,
-            "readiness": readiness,
             "symptoms": symptoms,
             "note": ("cardio and measurements are captured context; not prescribed. "
                      "WHO minutes are a general reference, not a personalised target."),
         },
-        "coverage": _coverage(strength, readiness, symptoms, deloads),
+        "coverage": _coverage(strength, symptoms, deloads),
         "references": {
             "sessions": strength["sessions"],
-            "rules": ["PRG-SPINE-001", "MOD-FAT-001", "MOD-GAP-001",
+            "rules": ["PRG-SPINE-001", "MOD-GAP-001",
                       "MOD-DELOAD-001", "MOD-VOL-001", "MOD-VOL-002"],
             "measurements": sorted(metrics),
         },

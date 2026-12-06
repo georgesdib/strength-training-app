@@ -15,7 +15,7 @@ import pandas as pd
 from strength_coach import workout
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.features import attendance as attendance_feature
-from strength_coach.features import readiness_score, training_day
+from strength_coach.features import training_day
 from strength_coach.store import queries
 from strength_coach.utils import exercises
 
@@ -194,16 +194,6 @@ def _srpe(conn, start: dt.date, end: dt.date) -> dict:
     }
 
 
-def _readiness(conn, start: dt.date, end: dt.date) -> dict:
-    ready = 0
-    day = start
-    while day <= end:
-        if readiness_score.compute(conn, day.isoformat()).status == "ready":
-            ready += 1
-        day += dt.timedelta(days=1)
-    return {"ready_days": ready, "days": (end - start).days + 1}
-
-
 def _flags(lifts: list[dict], attendance: dict, rir: dict, symptoms: dict,
            duration: dict, works: dict) -> list[dict]:
     flags = []
@@ -259,7 +249,6 @@ def report(conn, *, weeks: int = 8, on_date: str | None = None) -> dict:
         "duration": duration,
         "symptoms": symptoms,
         "srpe": _srpe(conn, current_start, end),
-        "readiness": _readiness(conn, current_start, end),
         "flags": _flags(lifts, attendance, rir, symptoms, duration, works),
         "coverage": {
             "baseline_sets": int(len(baseline_sets)),

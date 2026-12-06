@@ -815,9 +815,6 @@ async function loadOutcomes() {
       `<tr><td>${esc(week)}</td><td>${fmt(minutes, 1)} min</td></tr>`).join("");
     const modalities = Object.entries(cardio.by_modality || {}).map(([name, count]) =>
       `<tr><td>${esc(name)}</td><td>${count}</td></tr>`).join("");
-    const readinessFields = Object.entries(longevity.readiness?.fields || {}).map(([field, row]) => `
-      <tr><td>${esc(field)}</td><td>${row.n}</td><td>${row.average ?? "—"}</td>
-      <td>${row.first ?? "—"} → ${row.last ?? "—"}</td></tr>`).join("");
     await loadOutcomesBodyweight(period);
     $("#outcomes-result").innerHTML = `
       <p class="muted">${esc(period.from ?? "unknown")} to ${esc(period.to ?? "unknown")} · ${period.weeks ?? "—"} weeks</p>
