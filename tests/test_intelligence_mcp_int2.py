@@ -134,6 +134,14 @@ def test_progression_via_mcp_matches_the_service(db_path):
     assert result.structured_content["facts"] == direct.envelope.as_dict()["facts"]
 
 
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ({"exercise_id": "trap_bar_deadlift", "window_days": "84"}, "wrong type"),
+        ({"exercise_id": "trap_bar_deadlift", "bogus": 1}, "unknown argument"),
+        ({"exercise_id": 42}, "wrong type"),
+    ],
+)
 def test_strict_arguments_apply_to_the_new_tools(db_path, arguments, message):
     async def run():
         async with Client(_server(db_path)) as client:
