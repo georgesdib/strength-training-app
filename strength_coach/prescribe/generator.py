@@ -1266,24 +1266,6 @@ def _clamp(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
-def _readiness_component(
-    assessment,
-    conn,
-    exercise_id: str,
-    entity: Mapping[str, Any],
-    injury,
-) -> float:
-    score, _factor, _rir, ceiling = readiness_score.effective(
-        assessment, conn, exercise_id, entity, signal=injury
-    )
-    if assessment.score is None and assessment.override is None:
-        value = READINESS_MISSING
-        if ceiling is not None:
-            value = min(value, float(ceiling))
-        return _clamp(value)
-    return _clamp(score)
-
-
 def _stress_component(
     exercise_id: str,
     stress: Mapping[str, recent_stress.StressEntry],
@@ -1480,8 +1462,6 @@ def _score(
     week_start: str,
     week_end: str,
 ) -> _Candidate:
-    entity = taxonomy.get(exercise_id, {})
-    readiness = _readiness_component(assessment, conn, exercise_id, entity, injury)
     stress_value = _stress_component(exercise_id, stress, stress_config)
     candidate_spinal = _provisional_spinal_delta(
         rule, accounting, week_start, template, selected, slot, exercise_id, current_spinal
@@ -1497,7 +1477,6 @@ def _score(
     coverage = _coverage_component(completed, assigned, volume_config, settings)
     redundancy = _redundancy_penalty(template, selected, slot, exercise_id, policy, taxonomy)
     components = (
-        ("readiness", readiness),
         ("fatigue", stress_value),
         ("spinal", spinal),
         ("injury", injury_value),
