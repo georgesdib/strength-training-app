@@ -27,7 +27,7 @@ import pandas as pd
 
 from strength_coach import settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
-from strength_coach.features import continuity_calibration, readiness_score, test_cadence, vbt_calibration
+from strength_coach.features import continuity_calibration, test_cadence, vbt_calibration
 from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
@@ -42,7 +42,7 @@ from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import deload as deload_mod
-from strength_coach.prescribe import loads, resolver_policy, resolver_settings, templates, warmup
+from strength_coach.prescribe import load_guard, loads, resolver_policy, resolver_settings, templates, warmup
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import selection as selection_mod
@@ -1358,11 +1358,11 @@ def _apply_injury_and_lift(
     prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        ceiling = readiness_score.injury_ceiling(
+        ceiling = load_guard.injury_ceiling(
             conn, for_date, item.exercise_id, entity, signal=injury
         )
         score = min(1.0, ceiling)
-        factor, rir_bump = readiness_score.factor_for(score)
+        factor, rir_bump = load_guard.factor_for(score)
         prepared[item.exercise_id] = (score, factor, rir_bump, ceiling)
 
     out: list[PrescriptionItem] = []
@@ -1378,7 +1378,7 @@ def _apply_injury_and_lift(
         lift = lift_scores.get(item.exercise_id)
         if lift is not None and lift.triggered:
             previous = factor
-            factor, rir_bump = readiness_score.step_down(factor, rir_bump)
+            factor, rir_bump = load_guard.step_down(factor, rir_bump)
             if factor < previous:
                 lift_reduced.append(item.exercise_id)
                 lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"

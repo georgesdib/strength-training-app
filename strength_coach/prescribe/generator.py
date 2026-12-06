@@ -22,7 +22,7 @@ import pandas as pd
 from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
-from strength_coach.features import injury_signal, readiness_score, recent_stress, volume
+from strength_coach.features import injury_signal, recent_stress, volume
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -163,7 +163,6 @@ def generate(
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
     accounting = context.prior_to(for_date)
-    assessment = readiness_score.compute(conn, for_date)
     injury = injury_signal.compute(conn, for_date, ramp_week=context.block_week_index)
     stress_config = recent_stress.StressConfig.load()
     stress = recent_stress.compute(context.sets, for_date, config=stress_config)
@@ -266,7 +265,7 @@ def generate(
             if not candidates:
                 candidates = list(auto)
             ranked = _rank(
-                conn, candidates, slot, selected, template, accounting, assessment,
+                conn, candidates, slot, selected, template, accounting,
                 injury, stress, stress_config, suitability, dwell_counts, settings,
                 volume_config, policy, rule, taxonomy, current_spinal, spinal_cap,
                 last_id, week_start, week_end,
@@ -298,7 +297,7 @@ def generate(
             score=score,
             reasons=reasons,
             alternatives=_alternatives(
-                conn, auto, slot, selected, template, accounting, assessment, injury, stress,
+                conn, auto, slot, selected, template, accounting, injury, stress,
                 stress_config, suitability, dwell_counts, settings, volume_config, policy,
                 rule, taxonomy, current_spinal, spinal_cap, last_id, chosen, week_start,
                 week_end,
@@ -308,7 +307,7 @@ def generate(
 
     selected, choices, repair_warnings = _repair_required(
         template, main_slot, pools, selected, choices, policy, suitability, dwell_counts,
-        vetoed, active_linked, taxonomy, settings, conn, accounting, assessment, injury,
+        vetoed, active_linked, taxonomy, settings, conn, accounting, injury,
         stress, stress_config, volume_config, rule, current_spinal, spinal_cap, session_type,
         week_start, week_end,
     )
@@ -1445,7 +1444,6 @@ def _score(
     selected: Mapping[str, str],
     template: templates.SessionTemplate,
     accounting: RuleContext,
-    assessment,
     injury,
     stress: Mapping[str, recent_stress.StressEntry],
     stress_config: recent_stress.StressConfig,
@@ -1538,7 +1536,6 @@ def _rank(
     selected: Mapping[str, str],
     template: templates.SessionTemplate,
     accounting: RuleContext,
-    assessment,
     injury,
     stress: Mapping[str, recent_stress.StressEntry],
     stress_config: recent_stress.StressConfig,
@@ -1557,7 +1554,7 @@ def _rank(
 ) -> tuple[_Candidate, ...]:
     scored = [
         _score(
-            conn, exercise_id, slot, selected, template, accounting, assessment, injury,
+            conn, exercise_id, slot, selected, template, accounting, injury,
             stress, stress_config, suitability, dwell_counts, settings, volume_config, policy,
             rule, taxonomy, current_spinal, spinal_cap, last_id, week_start, week_end,
         )
@@ -1574,7 +1571,6 @@ def _alternatives(
     selected: Mapping[str, str],
     template: templates.SessionTemplate,
     accounting: RuleContext,
-    assessment,
     injury,
     stress: Mapping[str, recent_stress.StressEntry],
     stress_config: recent_stress.StressConfig,
@@ -1595,7 +1591,7 @@ def _alternatives(
     if not candidates:
         return ()
     ranked = _rank(
-        conn, candidates, slot, selected, template, accounting, assessment, injury,
+        conn, candidates, slot, selected, template, accounting, injury,
         stress, stress_config, suitability, dwell_counts, settings, volume_config, policy,
         rule, taxonomy, current_spinal, spinal_cap, last_id, week_start, week_end,
     )
@@ -1617,7 +1613,6 @@ def _repair_required(
     settings: ResolverSettings,
     conn,
     accounting: RuleContext,
-    assessment,
     injury,
     stress: Mapping[str, recent_stress.StressEntry],
     stress_config: recent_stress.StressConfig,
@@ -1676,7 +1671,7 @@ def _repair_required(
             partial = dict(selected)
             partial.pop(slot.id, None)
             ranked = _rank(
-                conn, candidates, slot, partial, template, accounting, assessment, injury,
+                conn, candidates, slot, partial, template, accounting, injury,
                 stress, stress_config, suitability, dwell_counts, settings, volume_config,
                 policy, rule, taxonomy, current_spinal, spinal_cap, None, week_start, week_end,
             )
@@ -1687,7 +1682,7 @@ def _repair_required(
                 score=chosen.score,
                 reasons=("required-pattern repair",) + chosen.reasons,
                 alternatives=_alternatives(
-                    conn, candidates, slot, partial, template, accounting, assessment,
+                    conn, candidates, slot, partial, template, accounting,
                     injury, stress, stress_config, suitability, dwell_counts, settings,
                     volume_config, policy, rule, taxonomy, current_spinal, spinal_cap, None,
                     chosen.exercise_id, week_start, week_end,
