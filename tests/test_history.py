@@ -313,12 +313,11 @@ def test_history_edit_preserves_set_role_and_plan_identity():
             ],
         }],
     }
-    readiness = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3}
     store = db.Store(":memory:")
     try:
         conn = store.connection
         started = workout.start(
-            conn, for_date="2024-01-01", plan=plan, readiness=readiness,
+            conn, for_date="2024-01-01", plan=plan,
         )
         # Historical role-tagged rows: a role is no longer a logging input
         # (DEC-RESOLVER-23), but stored provenance must survive an audited history edit.

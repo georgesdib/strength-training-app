@@ -51,7 +51,7 @@ def conn():
 
 
 def test_summary_has_completion_strength_dose_special_and_feedback(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,
@@ -112,7 +112,7 @@ def test_summary_exposes_power_velocity_and_not_recorded_quality_stop(conn):
             "quality_stop": "stop when height drops",
         }],
     }
-    started = workout.start(conn, for_date="2024-01-01", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=plan)
     workout.add_set(
         conn, started["workout_id"], exercise_id="jump_squats",
         load_kg=20, reps=5, rir=4, velocity=0.50,
@@ -132,7 +132,7 @@ def test_summary_exposes_power_velocity_and_not_recorded_quality_stop(conn):
 
 
 def test_summary_rejects_in_progress(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
 
     with pytest.raises(workout.WorkoutNotCompleted):
         workout.summary(conn, started["workout_id"])
@@ -143,8 +143,7 @@ def test_cli_summary_json_uses_the_same_payload(tmp_path, capsys):
     store = db.Store(path)
     try:
         started = workout.start(
-            store.connection, for_date="2024-01-01", plan=PLAN, readiness=READINESS
-        )
+            store.connection, for_date="2024-01-01", plan=PLAN)
         workout.add_set(
             store.connection, started["workout_id"], exercise_id="trap_bar_deadlift",
             load_kg=100, reps=5, rir=2,
@@ -167,7 +166,7 @@ def test_summary_missing_workout_is_a_value_error(conn):
 
 
 def _finish(conn, rir):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     for _ in range(2):
         workout.add_set(
             conn, started["workout_id"], exercise_id="trap_bar_deadlift",
@@ -201,7 +200,7 @@ def test_summary_observation_absent_when_nothing_qualifies(conn):
 
 
 def test_summary_observation_reports_incomplete_work(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,

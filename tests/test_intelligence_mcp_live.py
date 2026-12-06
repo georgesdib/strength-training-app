@@ -71,8 +71,7 @@ def _seed(path: Path) -> str:
             training_sha256=importer.sha256_frame(training),
         )
         started = workout.start(
-            store.connection, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-        )
+            store.connection, for_date="2026-11-02", plan=PLAN)
         workout.add_set(store.connection, started["workout_id"],
                         exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2)
         workout.end(store.connection, started["workout_id"], session_rpe=7, duration_min=50)

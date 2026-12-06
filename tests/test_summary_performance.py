@@ -58,7 +58,7 @@ def conn():
 
 @pytest.fixture
 def completed(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,

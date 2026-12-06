@@ -55,8 +55,7 @@ def conn():
 
 def _completed_workout(conn) -> str:
     started = workout.start(
-        conn, for_date=PLAN["for_date"], plan=PLAN, readiness=READINESS
-    )
+        conn, for_date=PLAN["for_date"], plan=PLAN)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,
@@ -154,8 +153,7 @@ def test_voided_imported_session_is_no_data(conn):
 
 def test_active_workout_is_invalid_state(conn):
     started = workout.start(
-        conn, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-    )
+        conn, for_date="2026-11-02", plan=PLAN)
     result = _session(conn, workout_id=started["workout_id"])
     assert not result.ok
     assert result.error.code == "invalid_state"

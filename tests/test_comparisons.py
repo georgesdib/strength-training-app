@@ -28,7 +28,7 @@ def test_three_prior_same_type_sessions_are_comparable():
         conn = store.connection
         current = None
         for day in ("2024-01-01", "2024-01-08", "2024-01-15", "2024-01-22"):
-            started = workout.start(conn, for_date=day, plan=_plan(day), readiness=READINESS)
+            started = workout.start(conn, for_date=day, plan=_plan(day))
             workout.add_set(
                 conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                 load_kg=100, reps=5, rir=2,
@@ -48,7 +48,7 @@ def test_fewer_than_three_priors_is_unavailable():
         conn = store.connection
         current = None
         for day in ("2024-01-01", "2024-01-08"):
-            started = workout.start(conn, for_date=day, plan=_plan(day), readiness=READINESS)
+            started = workout.start(conn, for_date=day, plan=_plan(day))
             workout.add_set(
                 conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                 load_kg=100, reps=5, rir=2,

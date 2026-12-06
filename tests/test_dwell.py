@@ -68,7 +68,7 @@ def test_completion_advances_the_counter_once_per_training_day() -> None:
     store = db.Store(":memory:")
     try:
         conn = store.connection
-        first = workout.start(conn, for_date="2026-11-19", plan=PLAN, readiness=READINESS)
+        first = workout.start(conn, for_date="2026-11-19", plan=PLAN)
         workout.add_set(
             conn, first["workout_id"], exercise_id="trap_bar_deadlift",
             load_kg=100, reps=5, rir=2,
@@ -78,7 +78,7 @@ def test_completion_advances_the_counter_once_per_training_day() -> None:
 
         # A second workout on the same date must not advance the same exercise twice: the
         # counter is a count of training days, not of sessions.
-        second = workout.start(conn, for_date="2026-11-19", plan=PLAN, readiness=READINESS)
+        second = workout.start(conn, for_date="2026-11-19", plan=PLAN)
         workout.add_set(
             conn, second["workout_id"], exercise_id="trap_bar_deadlift",
             load_kg=100, reps=5, rir=2,

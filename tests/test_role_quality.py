@@ -445,7 +445,7 @@ def _plan(*items, notes=None):
 
 def _completed_session(conn, plan, sets=()):
     started = workout.start(
-        conn, for_date="2024-01-08", plan=plan, readiness=READINESS,
+        conn, for_date="2024-01-08", plan=plan,
     )
     for kwargs in sets:
         workout.add_set(conn, started["workout_id"], **kwargs)
@@ -538,7 +538,7 @@ def test_previous_exposure_is_the_last_set_performed_for_a_slot() -> None:
 
 def _legacy_attributionless_session(conn, plan) -> None:
     """A completed session whose set row predates plan attribution (NULL slot columns)."""
-    started = workout.start(conn, for_date="2024-01-08", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-08", plan=plan)
     conn.execute(
         "INSERT INTO workout_set (workout_id, exercise_id, set_index, load_kg, reps, rir, "
         "source, created_at) VALUES (?, 'competition_squat', 1, 100.0, 5, 2, 'import', ?)",

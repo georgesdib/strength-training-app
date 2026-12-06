@@ -176,8 +176,7 @@ def test_session_tool_returns_detail_and_evidence(db_path):
     store = db.Store(db_path)
     try:
         started = workout.start(
-            store.connection, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-        )
+            store.connection, for_date="2026-11-02", plan=PLAN)
         workout.add_set(store.connection, started["workout_id"],
                         exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2)
         workout.end(store.connection, started["workout_id"], session_rpe=7, duration_min=50)

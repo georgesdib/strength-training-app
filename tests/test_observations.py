@@ -36,7 +36,6 @@ def _session(conn, day, *, sets=3, logged=None, rir=2):
         conn,
         for_date=day,
         plan={"for_date": day, "session_type": "hinge", "items": [_item(sets)]},
-        readiness=dict(READINESS),
     )
     for _ in range(sets if logged is None else logged):
         workout.add_set(
@@ -208,7 +207,6 @@ def test_excluded_sessions_are_reported_with_reasons(conn):
     started = workout.start(
         conn, for_date="2024-02-04",
         plan={"for_date": "2024-02-04", "session_type": "hinge", "items": [_item(3)]},
-        readiness=dict(READINESS),
     )
     workout.abandon(conn, started["workout_id"])
 

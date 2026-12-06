@@ -105,8 +105,6 @@ def test_new_sets_write_no_role_and_a_legacy_value_stays_provenance() -> None:
             conn,
             for_date="2026-11-01",
             plan=plan,
-            readiness={"sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                       "stress": 4, "nutrition": 4, "hydration": 4},
         )
         workout.add_set(
             conn, started["workout_id"], exercise_id="ssb_squat",

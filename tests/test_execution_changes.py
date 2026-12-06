@@ -38,7 +38,7 @@ def conn():
 
 def _started(conn):
     return workout.start(
-        conn, for_date="2026-11-01", plan=PLAN, readiness=READINESS,
+        conn, for_date="2026-11-01", plan=PLAN,
     )
 
 
@@ -314,7 +314,7 @@ def test_a_concurrent_set_blocks_a_substitution_before_it_is_recorded(tmp_path):
     path = tmp_path / "coach.db"
     with db.Store(path) as store:
         started = workout.start(
-            store.connection, for_date="2026-11-01", plan=PLAN, readiness=READINESS,
+            store.connection, for_date="2026-11-01", plan=PLAN,
         )
     workout_id = started["workout_id"]
     inserted = threading.Event()

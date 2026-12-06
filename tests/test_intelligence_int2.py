@@ -128,8 +128,7 @@ READINESS_TODAY = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 
 
 
 def _completed_workout(conn) -> str:
-    started = workout.start(conn, for_date="2026-11-02", plan=PLAN,
-                            readiness=READINESS_TODAY)
+    started = workout.start(conn, for_date="2026-11-02", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     workout.end(conn, started["workout_id"], session_rpe=7, duration_min=50)

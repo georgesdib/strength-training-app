@@ -264,7 +264,7 @@ def test_structured_metadata_survives_workout_start_and_retrieval():
             value for value in plan["items"] if value["exercise_id"] == "ssb_squat"
         )
         started = workout.start(
-            conn, for_date="2024-01-22", plan=plan, readiness=READINESS,
+            conn, for_date="2024-01-22", plan=plan,
         )
         stored = workout.get(conn, started["workout_id"])
 
@@ -289,7 +289,7 @@ def test_historical_target_stays_frozen_after_later_recalibration(monkeypatch):
             if value["exercise_id"] == "ssb_squat"
         )
         started = workout.start(
-            conn, for_date="2024-01-22", plan=first_plan, readiness=READINESS,
+            conn, for_date="2024-01-22", plan=first_plan,
         )
 
         replacement = vbt_calibration.CalibrationTarget(
@@ -337,7 +337,7 @@ def test_a_legacy_plan_item_without_structured_metadata_is_not_backfilled():
     store = db.Store(":memory:")
     try:
         started = workout.start(
-            store.connection, for_date="2024-01-23", plan=plan, readiness=READINESS,
+            store.connection, for_date="2024-01-23", plan=plan,
         )
         stored = workout.get(store.connection, started["workout_id"])
     finally:

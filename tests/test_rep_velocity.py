@@ -31,7 +31,7 @@ def test_report_after_materialisation():
     store = db.Store(":memory:")
     try:
         conn = store.connection
-        started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+        started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
         workout.import_csv(conn, started["workout_id"], CSV, apply=True, rep_text=REPS)
         workout.end(conn, started["workout_id"], session_rpe=7, duration_min=20)
         report = rep_velocity.session_report(conn, started["workout_id"])
@@ -51,12 +51,12 @@ def test_analysis_links_sessions_and_marks_small_samples():
     store = db.Store(":memory:")
     try:
         conn = store.connection
-        first = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+        first = workout.start(conn, for_date="2024-01-01", plan=PLAN)
         workout.import_csv(conn, first["workout_id"], CSV, apply=True, rep_text=REPS)
         workout.end(conn, first["workout_id"], session_rpe=7, duration_min=20)
 
         plan2 = {**PLAN, "for_date": "2024-01-05"}
-        second = workout.start(conn, for_date="2024-01-05", plan=plan2, readiness=READINESS)
+        second = workout.start(conn, for_date="2024-01-05", plan=plan2)
         workout.import_csv(conn, second["workout_id"], CSV.replace("0.72m/s", "0.74m/s"),
                            apply=True, rep_text=REPS)
         workout.end(conn, second["workout_id"], session_rpe=6, duration_min=20)

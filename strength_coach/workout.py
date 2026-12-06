@@ -97,12 +97,10 @@ def start(
     *,
     for_date: str,
     plan: Mapping[str, Any],
-    readiness: Mapping[str, Any] | None = None,
     session_type: str | None = None,
     prescription_id: str | None = None,
     owner_device_id: str | None = None,
     note: str | None = None,
-    allow_partial_readiness: bool = False,
     workout_id: str | None = None,
     allow_concurrent: bool = False,
     started_at: str | None = None,
@@ -173,15 +171,14 @@ def start(
         )
     # Readiness is no longer captured. A supplied snapshot contributes only bodyweight, which
     # is a load basis, never preparedness; other fields are ignored.
+    # The only stored context is the bodyweight basis for bodyweight movements, read from
+    # the measurement log. No preparedness snapshot is accepted or stored.
     readiness_data: dict[str, float] = {}
-    if isinstance(readiness, Mapping) and readiness.get("bodyweight_kg") not in (None, ""):
-        readiness_data["bodyweight_kg"] = float(readiness["bodyweight_kg"])
-    if "bodyweight_kg" not in readiness_data:
-        bodyweight = measurements_feature.latest_value(
-            conn, metric_key="bodyweight_kg", on_or_before=for_date
-        )
-        if bodyweight is not None:
-            readiness_data["bodyweight_kg"] = bodyweight
+    bodyweight = measurements_feature.latest_value(
+        conn, metric_key="bodyweight_kg", on_or_before=for_date
+    )
+    if bodyweight is not None:
+        readiness_data["bodyweight_kg"] = bodyweight
     if not (
         resolved_type in session_identity.ORIGINAL_TYPES
         or session_identity.is_volume_fill(resolved_type)

@@ -425,15 +425,10 @@ def test_workout_summary_matches_the_existing_service(ios):
             "rir_target": 2,
         }],
     }
-    readiness = {
-        "sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3,
-        "nutrition": 4, "hydration": 4,
-    }
     store = db.Store(ios["path"])
     try:
         started = workout.start(
-            store.connection, for_date=ios["today"], plan=plan, readiness=readiness
-        )
+            store.connection, for_date=ios["today"], plan=plan)
         workout.add_set(
             store.connection, started["workout_id"],
             exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2,

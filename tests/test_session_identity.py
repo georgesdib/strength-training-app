@@ -35,7 +35,6 @@ def test_technique_session_can_start_and_end_empty():
         started = workout.start(
             store.connection, for_date="2026-10-29",
             plan={"session_type": "technique", "items": []},
-            readiness=READINESS,
         )
         assert started["session_type"] == "technique"
         ended = workout.end(

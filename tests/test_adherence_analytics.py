@@ -38,7 +38,7 @@ def item(exercise_id="trap_bar_deadlift", **overrides):
 def start(conn, day, *items, session_type="hinge"):
     plan = {"for_date": day, "session_type": session_type, "items": list(items)}
     return workout.start(
-        conn, for_date=day, plan=plan, readiness=READINESS,
+        conn, for_date=day, plan=plan,
     )
 
 

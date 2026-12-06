@@ -200,10 +200,6 @@ def test_resolver_marks_unrated_suggestions_as_pending_and_blocks_start(monkeypa
         with pytest.raises(ValueError, match="rate the suggested exercise"):
             workout.start(
                 instance.connection, for_date="2024-01-15", plan=payload,
-                readiness={
-                    "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                    "stress": 4, "nutrition": 4, "hydration": 4,
-                },
             )
         count = instance.connection.execute(
             "SELECT COUNT(*) FROM workout_session"
@@ -235,10 +231,6 @@ def test_unrated_suggestions_do_not_block_start_when_can_do_is_not_required(monk
         payload = server.prescription_dict(prescription)
         started = workout.start(
             instance.connection, for_date="2024-01-15", plan=payload,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
     assert started["status"] == "in_progress"
 
@@ -372,10 +364,6 @@ def test_preview_payload_freezes_into_workout_start(monkeypatch) -> None:
             instance.connection,
             for_date="2024-01-15",
             plan=payload,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
         frozen = workout.get(instance.connection, started["workout_id"])
     assert [item["exercise_id"] for item in frozen["plan"]["items"]] == [
@@ -418,10 +406,6 @@ def test_resolver_top_set_executes_and_materialises_attribution(monkeypatch) -> 
             for_date="2024-01-15",
             plan=payload,
             prescription_id=prescription_id,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
         import json
 
@@ -473,10 +457,6 @@ def test_resolver_top_set_executes_and_materialises_attribution(monkeypatch) -> 
                     "exercise_id": "ssb_squat", "sets": 1, "reps_low": 5,
                     "reps_high": 5, "load_kg": 100.0, "rir_target": 2,
                 }],
-            },
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
             },
         )
         workout.end(instance.connection, second["workout_id"], session_rpe=7, duration_min=10)

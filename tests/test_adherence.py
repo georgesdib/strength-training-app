@@ -7,9 +7,8 @@ import json
 import pytest
 
 from strength_coach import adherence, workout
+from strength_coach.features import measurements
 from strength_coach.store import db
-
-READINESS = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3}
 
 
 @pytest.fixture
@@ -36,10 +35,12 @@ def item(exercise_id="trap_bar_deadlift", **overrides):
 
 def start(conn, *items, bodyweight=None, session_type="hinge"):
     plan = {"for_date": "2024-01-01", "session_type": session_type, "items": list(items)}
-    readiness = dict(READINESS)
     if bodyweight is not None:
-        readiness["bodyweight_kg"] = bodyweight
-    return workout.start(conn, for_date="2024-01-01", plan=plan, readiness=readiness)
+        measurements.record(
+            conn, metric_key="bodyweight_kg", value=bodyweight,
+            measured_on="2024-01-01",
+        )
+    return workout.start(conn, for_date="2024-01-01", plan=plan)
 
 
 def finish(conn, started):

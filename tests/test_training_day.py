@@ -28,7 +28,7 @@ READINESS = {
 
 
 def _fragment(conn, plan=PLAN, *, load=100):
-    started = workout.start(conn, for_date="2024-01-01", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=plan)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=load, reps=5, rir=2,
