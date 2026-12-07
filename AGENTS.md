@@ -56,8 +56,11 @@ must not define training policy.
 6. Report only task, files, decisions, test status, risks and next action.
 
 Detailed test recipes and documentation governance are in `docs/agent/AGENT-WORKFLOWS.md`.
-The docs index is `docs/README.md` and `docs/manifest.yaml`. Migration specifics are in
-`docs/agent/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; server-owned iOS API contracts live in `docs/design/`.
+The docs index is `docs/README.md` and `docs/manifest.yaml`. A new public document lives in the
+directory matching its manifest category — `docs/guides/`, `docs/technical/<area>/`,
+`docs/operations/`, `docs/plans/`, `docs/agent/`, or `docs/archive/` for history — and
+`tests/test_docs_manifest.py` fails when a classified document sits somewhere else. Migration
+specifics are in `docs/agent/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; server-owned iOS API contracts live in `docs/design/`.
 
 
 ### 9.2 Shared documentation ownership

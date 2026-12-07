@@ -190,4 +190,5 @@ must not reference it. The boundary and its enforcement are documented in
   [`archive/README.md`](archive/README.md); its inbound links are updated.
 - Do not duplicate a canonical explanation: link to the canonical document instead.
 - The manifest and these indexes are checked by `tests/test_docs_manifest.py` and
-  `tests/test_docs_consistency.py`.
+  `tests/test_docs_consistency.py`. The manifest test also fails when a classified document is not
+  in the directory for its category, so the repository tree and the Docs viewer agree.

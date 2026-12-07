@@ -79,3 +79,37 @@ def test_documents_are_sorted_by_category_and_title() -> None:
 def test_public_entries_are_navigable() -> None:
     assert all(doc.nav for doc in docs_manifest.public_docs())
     assert all(not doc.nav for doc in docs_manifest.manifest().documents if doc.audience != "public")
+
+# Category -> the directory that shelf lives in. A document must sit under its own shelf so a
+# reader browsing the repository finds the same grouping the Docs viewer shows.
+CATEGORY_DIRS = {
+    "guides": "docs/guides",
+    "technical-architecture": "docs/technical/architecture",
+    "technical-methodology": "docs/technical/methodology",
+    "technical-readiness": "docs/technical/readiness",
+    "technical-features": "docs/technical/features",
+    "technical-reference": "docs/technical/reference",
+    "technical-decisions": "docs/technical/decisions",
+    "operations": "docs/operations",
+    "plans": "docs/plans",
+    "history": "docs/archive",
+    "design": "docs/design",
+    "agent": "docs/agent",
+}
+
+# Root entry points and the two pages that legitimately live at the docs root.
+SHELF_ROOT_POINTERS = {"docs/README.md", "docs/READINESS.md"}
+
+
+def test_documents_live_in_their_shelf_directory() -> None:
+    manifest = docs_manifest.manifest()
+    misplaced = []
+    for doc in manifest.documents:
+        if "/" not in doc.path or doc.path in SHELF_ROOT_POINTERS:
+            continue
+        expected = CATEGORY_DIRS.get(doc.category)
+        if expected is None:
+            continue
+        if not doc.path.startswith(expected + "/"):
+            misplaced.append(f"{doc.path} ({doc.category}) is not under {expected}/")
+    assert misplaced == [], misplaced
