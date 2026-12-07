@@ -558,7 +558,7 @@ deterministic diagnostic path; production uses candidate_pools -> beam -> evalua
 - **Top set:** [TOP-SET-BACKOFF-EVIDENCE.md](TOP-SET-BACKOFF-EVIDENCE.md) — rationale and evidence.
 - **Roles:** [RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md](RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md) — role taxonomy.
 - **API:** [API.md](API.md) — resolver response and execution payloads.
-- **Gateway:** [WATCH-GATEWAY.md](https://github.com/georgesdib/StrengthApp/blob/development/docs/WATCH-GATEWAY.md)
+- **Gateway:** [WATCH-GATEWAY.md](https://github.com/georgesdib/StrengthApp/blob/development/docs/technical/WATCH-GATEWAY.md)
   — WP8 phone relay.
 - **Decisions:** [DECISIONS.md](DECISIONS.md) — DEC-RESOLVER-18 through DEC-RESOLVER-30.
 - **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) — resolver questions that remain.

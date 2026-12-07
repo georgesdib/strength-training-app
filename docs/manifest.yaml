@@ -1,27 +1,31 @@
 schema_version: 1.0.0
 categories:
 - key: overview
-  label: Overview
-- key: architecture
-  label: Architecture
-- key: methodology
-  label: Methodology
-- key: readiness
-  label: Readiness and health
-- key: features
-  label: Features and evidence
-- key: plans
-  label: Plans — active and gated
-- key: evidence
-  label: Registers and evidence
-- key: decisions
-  label: Decisions
-- key: archive
-  label: Archive
+  label: Start here
+- key: guides
+  label: User guides
+- key: technical-architecture
+  label: Technical — Architecture and data
+- key: technical-methodology
+  label: Technical — Methodology and prescription
+- key: technical-readiness
+  label: Technical — Readiness and health
+- key: technical-features
+  label: Technical — Features, UI and evidence
+- key: technical-reference
+  label: Technical — Reference and registers
+- key: technical-decisions
+  label: Technical — Decisions
 - key: design
-  label: Internal design
-- key: development
-  label: Development
+  label: Internal design (maintainer)
+- key: operations
+  label: Operations
+- key: plans
+  label: Plans and follow-ups
+- key: history
+  label: Historical work
+- key: agent
+  label: Agent instructions
 documents:
 - id: documentation-index
   path: docs/README.md
@@ -47,11 +51,43 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: amending-the-programme
+  path: docs/AMENDING-THE-PROGRAMME.md
+  title: Amending the programme — user guide
+  description: how to change session templates, accessories, volume targets and resolver policy safely, including validation, backups, required patterns and previews
+  category: guides
+  status: canonical
+  audience: public
+  nav: true
+- id: injury-config
+  path: docs/INJURY-CONFIG.md
+  title: INJURY CONFIG — changing which lifts load a region
+  description: how to edit config/injuries.v1.yaml — patterns, flags, exercise ids, direct and indirect weight, per-region policy, validation and verification
+  category: guides
+  status: canonical
+  audience: public
+  nav: true
+- id: session-templates
+  path: docs/SESSION-TEMPLATES.md
+  title: Session templates — field guide
+  description: 'field guide to session templates: scheduling source of truth, prescription blocks, slot fields, variants, day roles and safety rules'
+  category: guides
+  status: canonical
+  audience: public
+  nav: true
 - id: user-guide
   path: USER-GUIDE.md
   title: User Guide
   description: How to install, run and read the app output.
-  category: overview
+  category: guides
+  status: canonical
+  audience: public
+  nav: true
+- id: volume-budget
+  path: docs/VOLUME-BUDGET.md
+  title: Volume budget guide
+  description: 'operator guide to the consolidated Volume budget panel: targets, caps, floors, policy, drop, compensation, profile storage and validation'
+  category: guides
   status: canonical
   audience: public
   nav: true
@@ -59,7 +95,7 @@ documents:
   path: docs/ARCHITECTURE.md
   title: ARCHITECTURE
   description: layers, data flow, where the LLM sits
-  category: architecture
+  category: technical-architecture
   status: canonical
   audience: public
   nav: true
@@ -67,7 +103,7 @@ documents:
   path: docs/DATA-MODEL.md
   title: DATA MODEL
   description: canonical schemas, tables, append-only records
-  category: architecture
+  category: technical-architecture
   status: canonical
   audience: public
   nav: true
@@ -75,41 +111,15 @@ documents:
   path: docs/DATA-QUALITY.md
   title: DATA-QUALITY DECISIONS
   description: the decision ledger (DQ-*) and open sentinel questions
-  category: architecture
+  category: technical-architecture
   status: canonical
   audience: public
   nav: true
 - id: performance-profile
   path: docs/PERFORMANCE-PROFILE.md
   title: PRESCRIPTION PERFORMANCE PROFILE
-  description: 2026-11-04 resolver prescription benchmark, 2026-11-05 clean-set snapshot A/B, stage profile, cache design/invalidation
-    and parallelism assessment
-  category: architecture
-  status: canonical
-  audience: public
-  nav: true
-- id: privacy
-  path: docs/PRIVACY.md
-  title: PRIVACY AND PUBLIC DOCS
-  description: public/private documentation boundary; no new personal health/performance data; external-LLM payload and sensitive-field
-    rules
-  category: architecture
-  status: canonical
-  audience: public
-  nav: true
-- id: production-deployment
-  path: docs/PRODUCTION-DEPLOYMENT.md
-  title: PRODUCTION DEPLOYMENT — DERIVED ANALYTICS AND MCP CUTOVER
-  description: 'Step-by-step production cutover: backup, branch choice, migrations 0061-0063, first analytics build, C-1 timer, MCP service, verification and rollback; not yet executed on the host'
-  category: architecture
-  status: development
-  audience: public
-  nav: true
-- id: releasing
-  path: docs/RELEASING.md
-  title: RELEASING AND CI
-  description: CI checks, pinned dependencies, release tagging, artifact generation and branch-protection requirements
-  category: architecture
+  description: 2026-11-04 resolver prescription benchmark, 2026-11-05 clean-set snapshot A/B, stage profile, cache design/invalidation and parallelism assessment
+  category: technical-architecture
   status: canonical
   audience: public
   nav: true
@@ -117,50 +127,31 @@ documents:
   path: docs/INTELLIGENCE-IMPLEMENTATION.md
   title: TRAINING INTELLIGENCE — BACKEND IMPLEMENTATION
   description: 'INT-1 foundation, INT-1b MCP transport, audit remediation, the INT-2 read-only catalogue and INT-3 weekly review: envelopes, validation, authentication, read-only execution, ten tools, three resources, five additive iOS read routes, limits and tests; no model provider'
-  category: architecture
+  category: technical-architecture
   status: development
-  audience: public
-  nav: true
-- id: intelligence-deployment
-  path: docs/INTELLIGENCE-DEPLOYMENT.md
-  title: TRAINING INTELLIGENCE — MCP DEPLOYMENT GUIDE
-  description: 'systemd unit, service user, configuration, token provisioning and revocation, logging, tailnet exposure and limitations for the read-only MCP server; installation plan, not yet validated on the target host'
-  category: architecture
-  status: development
-  audience: public
-  nav: true
-- id: amending-the-programme
-  path: docs/AMENDING-THE-PROGRAMME.md
-  title: Amending the programme — user guide
-  description: 'how to change session templates, accessories, volume targets and resolver policy safely, including validation,
-    backups, required patterns and previews'
-  category: methodology
-  status: canonical
   audience: public
   nav: true
 - id: core-training
   path: docs/CORE-TRAINING.md
   title: CORE TRAINING — is the programme doing enough?
   description: core/trunk training evidence and the proposed programme amendment
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
 - id: dwell-and-rotation
   path: docs/DWELL-AND-ROTATION.md
   title: Dwell — exposure-based preference with probabilistic exploration
-  description: 'done-exposure counters, the dwell factor, the exploration probability, the cap and reset,
-    the rejected alternatives and the worked example'
-  category: methodology
+  description: done-exposure counters, the dwell factor, the exploration probability, the cap and reset, the rejected alternatives and the worked example
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
 - id: frequency-and-volume
   path: docs/FREQUENCY-AND-VOLUME.md
   title: FREQUENCY AND VOLUME — what `--sessions-per-week` actually changes
-  description: reproduced `programme --sessions-per-week` behaviour, existing volume rules, evidence and the closed Q26 dates-only
-    decision
-  category: methodology
+  description: reproduced `programme --sessions-per-week` behaviour, existing volume rules, evidence and the closed Q26 dates-only decision
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -168,7 +159,7 @@ documents:
   path: docs/WORKOUT-GENERATION.md
   title: How Workout Generation Works
   description: Plain-English explanation of the deterministic prescription pipeline, inputs, modifiers, validation and limitations
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -176,7 +167,7 @@ documents:
   path: docs/METHODOLOGY.md
   title: METHODOLOGY
   description: canonical versioned decision flow, limitations, never-do list and change control
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -184,26 +175,23 @@ documents:
   path: docs/MINIMUM-SESSION.md
   title: MINIMUM EFFECTIVE SESSION — MOD-MIN-001
   description: '`MOD-MIN-001` user-selected volume-only fallback: targets, floors, precedence, refusal and provenance'
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
 - id: resolver-algorithm
   path: docs/RESOLVER-ALGORITHM.md
   title: Resolver algorithm — canonical reference
-  description: 'production pipeline from pools to beam and evaluator: dwell ordering, hierarchy, volume
-    band, top-set/warm-up formulas, fingerprint, code map and worked examples'
-  category: methodology
+  description: 'production pipeline from pools to beam and evaluator: dwell ordering, hierarchy, volume band, top-set/warm-up formulas, fingerprint, code map and worked examples'
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
 - id: resolver-main-lifts-vs-accessories
   path: docs/RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md
   title: Resolver — main lifts vs accessories
-  description: 'production joint resolver: slot roles, pattern freedom, candidate pools, hard eligibility,
-    required patterns, bounded beam, full prescription evaluation, feasibility, provenance and the
-    main/support/accessory distinction'
-  category: methodology
+  description: 'production joint resolver: slot roles, pattern freedom, candidate pools, hard eligibility, required patterns, bounded beam, full prescription evaluation, feasibility, provenance and the main/support/accessory distinction'
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -211,7 +199,7 @@ documents:
   path: docs/RIR-EVIDENCE.md
   title: RIR EVIDENCE — why the effort window is 1-4 with a 2-3 target
   description: why the effort window is RIR 1-4 with a 2-3 target
-  category: methodology
+  category: technical-methodology
   status: evidence
   audience: public
   nav: true
@@ -219,40 +207,15 @@ documents:
   path: docs/RUBRIC-CALIBRATION.md
   title: Rubric calibration — B1 review
   description: dormant calibration loop (retired review prompt), B1 review outcome and historical-data policy
-  category: methodology
-  status: canonical
-  audience: public
-  nav: true
-- id: rules-format
-  path: docs/RULES-FORMAT.md
-  title: RULES DOCUMENT FORMAT
-  description: citable rule IDs + 5 encoded rules
-  category: methodology
-  status: reference
-  audience: public
-  nav: true
-- id: sanity-checks
-  path: docs/SANITY-CHECKS.md
-  title: SANITY CHECKS — external verification of classification and formulas
-  description: external verification of classification/formulas
-  category: methodology
-  status: reference
-  audience: public
-  nav: true
-- id: session-templates
-  path: docs/SESSION-TEMPLATES.md
-  title: Session templates — field guide
-  description: 'field guide to session templates: scheduling source of truth, prescription blocks, slot fields, variants,
-    day roles and safety rules'
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
 - id: session-time
   path: docs/SESSION-TIME.md
   title: SESSION TIME — required maximum and MOD-TIME-001
-  description: 'required Max session minutes, automatic accessory-first and main-lift-floor fit, partial state, failure and no fallback'
-  category: methodology
+  description: required Max session minutes, automatic accessory-first and main-lift-floor fit, partial state, failure and no fallback
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -260,7 +223,7 @@ documents:
   path: docs/SPINAL-COST.md
   title: SPINAL COST — what the ordinal actually rests on
   description: evidence behind the ordinal spinal-cost ratings
-  category: methodology
+  category: technical-methodology
   status: evidence
   audience: public
   nav: true
@@ -268,7 +231,7 @@ documents:
   path: docs/SPINAL-LOAD-EVIDENCE.md
   title: Spinal load and load-weighting — focused evidence review
   description: focused review of load-weighting; keep ordinal, no load/RIR weighting
-  category: methodology
+  category: technical-methodology
   status: evidence
   audience: public
   nav: true
@@ -276,7 +239,7 @@ documents:
   path: docs/TECHNIQUE-THROTTLE.md
   title: TECHNIQUE THROTTLE — MOD-TECH-001
   description: user-declared one-session load/RIR throttle (`MOD-TECH-001`); why the automatic form was rejected
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -284,7 +247,7 @@ documents:
   path: docs/TRAINING-DYNAMICS.md
   title: TRAINING DYNAMICS — testing, rep ranges, and undulation
   description: evidence on 1RM testing, rep ranges and DUP; proposal, not decision
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -292,24 +255,7 @@ documents:
   path: docs/TRAINING-GUIDELINES.md
   title: TRAINING GUIDELINES — external evidence check on the programme
   description: programme vs published evidence, with conflicts
-  category: methodology
-  status: canonical
-  audience: public
-  nav: true
-- id: v0-scope
-  path: docs/V0-SCOPE.md
-  title: V0 SCOPE — the smallest end-to-end slice
-  description: smallest end-to-end slice and its exclusions
-  category: methodology
-  status: reference
-  audience: public
-  nav: true
-- id: volume-budget
-  path: docs/VOLUME-BUDGET.md
-  title: Volume budget guide
-  description: 'operator guide to the consolidated Volume budget panel: targets, caps, floors, policy, drop, compensation,
-    profile storage and validation'
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -317,7 +263,7 @@ documents:
   path: docs/VOLUME-MANAGEMENT.md
   title: Volume management — evidence and implementation
   description: MEV/MAV/MRV evidence, configured landmarks, ledger and MRV cap
-  category: methodology
+  category: technical-methodology
   status: canonical
   audience: public
   nav: true
@@ -325,7 +271,7 @@ documents:
   path: docs/CONTINUITY.md
   title: CONTINUITY AND BACK SIGNAL
   description: gap detection and re-entry rules; the injury signal is separate
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
@@ -333,7 +279,7 @@ documents:
   path: docs/FORM-PROSPECTIVE.md
   title: FORM RATING — PROSPECTIVE EVALUATION
   description: 'open prospective form evaluation: anchors, sampling, outcomes and limits'
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
@@ -341,23 +287,15 @@ documents:
   path: docs/FORM-USE-EVIDENCE.md
   title: FORM RATINGS — WHAT THEY CAN AND CANNOT BE USED FOR
   description: form evidence review, retrospective association and allowed uses
-  category: readiness
+  category: technical-readiness
   status: evidence
-  audience: public
-  nav: true
-- id: injury-config
-  path: docs/INJURY-CONFIG.md
-  title: INJURY CONFIG — changing which lifts load a region
-  description: 'how to edit config/injuries.v1.yaml — patterns, flags, exercise ids, direct and indirect weight, per-region policy, validation and verification'
-  category: readiness
-  status: canonical
   audience: public
   nav: true
 - id: injury-signal
   path: docs/INJURY-SIGNAL.md
   title: INJURY SIGNAL — from a symptom number to a decision the athlete can inspect
   description: per-region injury signals, what "tolerated" loading means, injury-to-exercise links
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
@@ -365,7 +303,7 @@ documents:
   path: docs/LIFT-ADJUSTMENT.md
   title: Per-lift readiness — evidence and implementation
   description: per-lift readiness evidence, components, weights and downward-only rule
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
@@ -373,47 +311,7 @@ documents:
   path: docs/FORM-ASSESSMENT.md
   title: POST-LIFT FORM ASSESSMENT
   description: optional per-lift 1-5 form assessment; Workout/History and rubric 1.2.0
-  category: readiness
-  status: canonical
-  audience: public
-  nav: true
-- id: readiness-score
-  path: docs/READINESS-SCORE.md
-  title: READINESS SCORE — retired historical design
-  description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
-  category: readiness
-  status: canonical
-  audience: public
-  nav: true
-- id: readiness-weight-evidence
-  path: docs/READINESS-WEIGHT-EVIDENCE.md
-  title: Readiness weights — evidence and sensitivity check
-  description: readiness-weight evidence and held-out comparison; learned weights closed
-  category: readiness
-  status: evidence
-  audience: public
-  nav: true
-- id: readiness
-  path: docs/READINESS.md
-  title: READINESS — retired
-  description: how readiness is derived, merged and used; what is config vs rule
-  category: readiness
-  status: canonical
-  audience: public
-  nav: true
-- id: workout-type-readiness-evidence
-  path: docs/WORKOUT-TYPE-READINESS-EVIDENCE.md
-  title: Readiness, injury and workout type — evidence and decision
-  description: 'evidence/decision: readiness and injury adjust load/sets, not the planned rep scheme'
-  category: readiness
-  status: canonical
-  audience: public
-  nav: true
-- id: readiness-exercise-selection-plan
-  path: docs/READINESS-EXERCISE-SELECTION-PLAN.md
-  title: Readiness- and symptom-driven exercise selection
-  description: implemented readiness/symptom substitution policy and review panel; automatic withholding deferred
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
@@ -421,16 +319,15 @@ documents:
   path: docs/SYMPTOM-LOGGING.md
   title: SYMPTOM LOGGING — the 0–3 reading, and what to log when it settles
   description: 'the 0-3 reading: what counts as a flare, and what to log when a symptom settles'
-  category: readiness
+  category: technical-readiness
   status: canonical
   audience: public
   nav: true
 - id: exercise-demands
   path: docs/EXERCISE-DEMANDS.md
   title: EXERCISE DEMANDS — companion demand catalogue
-  description: 'companion demand catalogue: six dimensions, per-dimension levels, provenance, coverage, upper-bound rule and
-    no aggregate'
-  category: features
+  description: 'companion demand catalogue: six dimensions, per-dimension levels, provenance, coverage, upper-bound rule and no aggregate'
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -438,16 +335,15 @@ documents:
   path: docs/EXERCISE-VARIANTS.md
   title: Exercise variants — configuration
   description: how to add a canonical variant, slot wiring, history caveat, selection tuning
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
 - id: fatigue-signals
   path: docs/FATIGUE-SIGNALS.md
   title: FATIGUE SIGNALS — exposure, residuals, substitution and advisories
-  description: 'Parts A–D: exposure ratio, VBT residual, suggest-only substitution, advisories, shadow table, flags and activation
-    gates'
-  category: features
+  description: 'Parts A–D: exposure ratio, VBT residual, suggest-only substitution, advisories, shadow table, flags and activation gates'
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -455,23 +351,15 @@ documents:
   path: docs/FATIGUE-FITNESS.md
   title: 'Fatigue, fitness, and strength: evidence and options'
   description: fatigue-fitness evidence, strength recovery, e1RM calibration and why no model drives loads
-  category: features
+  category: technical-features
   status: evidence
-  audience: public
-  nav: true
-- id: api
-  path: docs/API.md
-  title: HTTP API
-  description: 'HTTP API reference: routes, request security and limits, dates, errors and client modules'
-  category: features
-  status: canonical
   audience: public
   nav: true
 - id: jump-variants
   path: docs/JUMP-VARIANTS.md
   title: Jump variants and power work
   description: 'jump-training evidence and implementation: box jump on squat, broad jump on hinge, quality limits and alternatives'
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -479,16 +367,15 @@ documents:
   path: docs/LONGEVITY-REVIEW.md
   title: LONGEVITY REVIEW — do the training modalities match the goal?
   description: 'modality review against the longevity-first goal: gaps, doses, priorities'
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
 - id: monitoring-analysis
   path: docs/MONITORING-ANALYSIS.md
   title: Monitoring analysis
-  description: 'read-only exploratory monitoring analysis: dose, lagged associations, calibration transparency, API/UI/CLI,
-    non-causal limits and privacy'
-  category: features
+  description: 'read-only exploratory monitoring analysis: dose, lagged associations, calibration transparency, API/UI/CLI, non-causal limits and privacy'
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -496,7 +383,7 @@ documents:
   path: docs/OUTCOMES.md
   title: OUTCOMES — descriptive 4/8/12-week review
   description: 'read-only 4/8/12-week outcomes review: what changed, not why'
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -504,7 +391,7 @@ documents:
   path: docs/PARENT-VARIANT-WEAKNESS-EVIDENCE.md
   title: Parent-variant e1RM ratios and weakness — evidence review
   description: why parent-variant ratios are not weakness or injury measures
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -512,7 +399,15 @@ documents:
   path: docs/REP-VELOCITY-EVIDENCE.md
   title: Per-rep velocity — evidence and analysis decision
   description: velocity-loss evidence; descriptive only, no RIR/injury prediction
-  category: features
+  category: technical-features
+  status: evidence
+  audience: public
+  nav: true
+- id: hr-recovery-probe
+  path: docs/HR-RECOVERY-PROBE.md
+  title: Per-set heart-rate recovery — probe and decision
+  description: why per-set HR recovery is displayed but never decided on, the probe behind it, and when to re-run it
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -520,7 +415,7 @@ documents:
   path: docs/REGIME-CHANGE.md
   title: REGIME-CHANGE DETECTION
   description: read-only main-lift/substitute regime check; thresholds and limits
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -528,7 +423,7 @@ documents:
   path: docs/VBT-REP-LEVEL.md
   title: Rep-level VBT — post-hoc value, cost and decision
   description: 'post-hoc rep-level VBT: benefits, limitations and optional device-CSV capture'
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -536,7 +431,7 @@ documents:
   path: docs/REP-VELOCITY.md
   title: Rep-level velocity — optional post-workout detail
   description: optional per-rep CSV contract, storage, analyses and limits
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -544,7 +439,7 @@ documents:
   path: docs/RETROSPECTIVE-VALIDATION.md
   title: RETROSPECTIVE WALK-FORWARD — method and result
   description: retrospective walk-forward method/result; not prospective; no model adoption
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -552,7 +447,7 @@ documents:
   path: docs/REVERSE-HYPER-BELT-SQUAT-EVIDENCE.md
   title: Reverse hyperextension and belt squat — evidence review
   description: reverse hyperextension and belt squat evidence; optional accessories, no programme change
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -560,7 +455,7 @@ documents:
   path: docs/SELECTION-COMPARABILITY.md
   title: SELECTION COMPARABILITY — evidence and proposed guard
   description: evidence and proposed three-class guard for variant substitution
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -568,7 +463,7 @@ documents:
   path: docs/STRENGTH-PROGRAM-REVIEW.md
   title: Strength programme review — 2026-10-20
   description: evidence check and critique of the strength programme (review only)
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -576,41 +471,23 @@ documents:
   path: docs/TOP-SET-BACKOFF-EVIDENCE.md
   title: Top set + back-off sets — evidence review
   description: top set/back-off evidence review; no direct trial, no default programme change; opt-in resolver structure exists
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
 - id: training-day-model
   path: docs/TRAINING-DAY-MODEL.md
   title: Training day and session fragments
-  description: 'implemented training-day/session-fragment model: one local date may hold multiple fragments, day-level attendance/e1RM,
-    combined volume/spinal, shared readiness, no schema migration'
-  category: features
-  status: canonical
-  audience: public
-  nav: true
-- id: ui-map
-  path: docs/UI-MAP.md
-  title: UI documentation map
-  description: 'web UI surface map: panels, routes, docs links and the behaviour each panel exposes'
-  category: features
-  status: canonical
-  audience: public
-  nav: true
-- id: ui-cli-parity
-  path: docs/UI-CLI-PARITY.md
-  title: UI ↔ CLI PARITY
-  description: current first-class parity, intentional differences and remaining gaps
-  category: features
+  description: 'implemented training-day/session-fragment model: one local date may hold multiple fragments, day-level attendance/e1RM, combined volume/spinal, shared readiness, no schema migration'
+  category: technical-features
   status: canonical
   audience: public
   nav: true
 - id: throw-variants
   path: docs/THROW-VARIANTS.md
   title: Upper-body throws
-  description: 'upper-body throw evidence and implementation: medicine-ball chest pass on both bench days, implement-only
-    quality limits'
-  category: features
+  description: 'upper-body throw evidence and implementation: medicine-ball chest pass on both bench days, implement-only quality limits'
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -618,7 +495,7 @@ documents:
   path: docs/VBT-CALIBRATION.md
   title: VBT CALIBRATION
   description: clean set, sparsity, overrides, versioning, current wiring
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -626,7 +503,7 @@ documents:
   path: docs/VBT-EVIDENCE.md
   title: VBT EVIDENCE — what velocity can and cannot tell us
   description: VBT evidence, best practices, what our data can and cannot support
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -634,7 +511,7 @@ documents:
   path: docs/VBT-LOAD-VELOCITY.md
   title: VBT LOAD–VELOCITY METHODOLOGY
   description: per-rep-count lines, pooled rep-count fallback, target issuance and the display-only e1RM
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
@@ -642,7 +519,7 @@ documents:
   path: docs/WEAKNESS-INJURY-SELECTION.md
   title: WEAKNESS / INJURY-TARGETED SELECTION — evidence and decision
   description: evidence and deferral of weakness/injury-targeted selection
-  category: features
+  category: technical-features
   status: evidence
   audience: public
   nav: true
@@ -650,57 +527,23 @@ documents:
   path: docs/WEB-UI.md
   title: WEB UI
   description: local web UI surface and its limitations
-  category: features
+  category: technical-features
   status: canonical
   audience: public
   nav: true
-- id: afc-plan
-  path: docs/AFC.md
-  title: ATHLETE FEEDBACK AND COACHING (AFC) — PLAN
-  description: 'compatibility pointer to the portfolio canonical AFC plan: evidence-linked coaching feedback over adherence, VBT and feedback services, AFC-2i native report, longitudinal observations and Phase 5A protection'
-  category: plans
-  status: plan
-  audience: public
-  nav: true
-- id: high-intensity-exposure-plan
-  path: docs/HIGH-INTENSITY-EXPOSURE-PLAN.md
-  title: HIGH-INTENSITY EXPOSURE — evidence, model and implementation plan
-  description: 'detailed proposal: tests/max attempts/competition exposures, guard windows, evidence and phased evaluation'
-  category: plans
-  status: plan
-  audience: public
-  nav: true
-- id: injury-attribution-plan
-  path: docs/INJURY-ATTRIBUTION-PLAN.md
-  title: INJURY ATTRIBUTION AND VERIFICATION PLAN
-  description: injury-signal verification hygiene and optional session/lift symptom attribution (Phases 1–2 closed; Phase 3 removed)
-  category: plans
-  status: plan
-  audience: public
-  nav: true
-- id: llm-integration-plan
-  path: docs/LLM-INTEGRATION-PLAN.md
-  title: LLM INTEGRATION — FUTURE ARCHITECTURE AND PHASED PLAN
-  description: 'superseded as a forward plan 2026-11-14 by the portfolio Training Intelligence plan; retained for the
-    outbound-data inventory, evaluation gates, selector retirement and the withdrawn constrained proposer; historical
-    record of the Iteration 1/Iteration 2 boundary; plan only'
-  category: plans
-  status: plan
-  audience: public
-  nav: true
-- id: weakness-targeting-plan
-  path: docs/WEAKNESS-TARGETING-PLAN.md
-  title: Weakness targeting and testing — plan
-  description: gated weakness metric, retrospective screen and N-of-1 test plan
-  category: plans
-  status: plan
+- id: api
+  path: docs/API.md
+  title: HTTP API
+  description: 'HTTP API reference: routes, request security and limits, dates, errors and client modules'
+  category: technical-reference
+  status: canonical
   audience: public
   nav: true
 - id: limitations-register
   path: docs/LIMITATIONS-REGISTER.md
   title: LIMITATIONS REGISTER
   description: living index of known limitations from all audits
-  category: evidence
+  category: technical-reference
   status: reference
   audience: public
   nav: true
@@ -708,23 +551,71 @@ documents:
   path: docs/OPEN-QUESTIONS.md
   title: OPEN QUESTIONS — ranked by how much they change the design
   description: ranked design questions blocking the build
-  category: evidence
+  category: technical-reference
   status: reference
   audience: public
   nav: true
-- id: hr-recovery-probe
-  path: docs/HR-RECOVERY-PROBE.md
-  title: Per-set heart-rate recovery — probe and decision
-  description: why per-set HR recovery is displayed but never decided on, the probe behind it, and when to re-run it
-  category: evidence
-  status: evidence
+- id: privacy
+  path: docs/PRIVACY.md
+  title: PRIVACY AND PUBLIC DOCS
+  description: public/private documentation boundary; no new personal health/performance data; external-LLM payload and sensitive-field rules
+  category: technical-reference
+  status: canonical
   audience: public
   nav: true
+- id: python-api
+  path: docs/PYTHON-API.md
+  title: Python API reference
+  description: Generate a Sphinx reference from docstrings across production Python modules.
+  category: technical-reference
+  status: development
+  audience: maintainer
+  nav: false
 - id: references
   path: docs/REFERENCES.md
   title: REFERENCES — the scientific sources behind the rules
   description: consolidated scientific bibliography with DOIs and where each is used
-  category: evidence
+  category: technical-reference
+  status: reference
+  audience: public
+  nav: true
+- id: rules-format
+  path: docs/RULES-FORMAT.md
+  title: RULES DOCUMENT FORMAT
+  description: citable rule IDs + 5 encoded rules
+  category: technical-reference
+  status: reference
+  audience: public
+  nav: true
+- id: sanity-checks
+  path: docs/SANITY-CHECKS.md
+  title: SANITY CHECKS — external verification of classification and formulas
+  description: external verification of classification/formulas
+  category: technical-reference
+  status: reference
+  audience: public
+  nav: true
+- id: ui-map
+  path: docs/UI-MAP.md
+  title: UI documentation map
+  description: 'web UI surface map: panels, routes, docs links and the behaviour each panel exposes'
+  category: technical-reference
+  status: canonical
+  audience: public
+  nav: true
+- id: ui-cli-parity
+  path: docs/UI-CLI-PARITY.md
+  title: UI ↔ CLI PARITY
+  description: current first-class parity, intentional differences and remaining gaps
+  category: technical-reference
+  status: canonical
+  audience: public
+  nav: true
+- id: v0-scope
+  path: docs/V0-SCOPE.md
+  title: V0 SCOPE — the smallest end-to-end slice
+  description: smallest end-to-end slice and its exclusions
+  category: technical-reference
   status: reference
   audience: public
   nav: true
@@ -732,283 +623,8 @@ documents:
   path: docs/DECISIONS.md
   title: DECISION LOG
   description: append-only decision log (`DEC-*`) with where each is enforced
-  category: decisions
+  category: technical-decisions
   status: canonical
-  audience: public
-  nav: true
-- id: archive-index
-  path: docs/archive/README.md
-  title: Archive
-  description: Index of archived plans, audits and superseded proposals.
-  category: archive
-  status: reference
-  audience: public
-  nav: true
-- id: archive-audit-follow-up-plan
-  path: docs/archive/AUDIT-FOLLOW-UP-PLAN.md
-  title: AUDIT FOLLOW-UP — implementation plan
-  description: 'implemented audit follow-up: back-flare scope, quality-limited power, programme-document drift, same-date
-    accounting and the audit gate'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audit-follow-up-report
-  path: docs/archive/AUDIT-FOLLOW-UP-REPORT.md
-  title: AUDIT FOLLOW-UP — report
-  description: 'closed audit follow-up report: five fixes verified, all residuals closed, accepted coverage limitations and
-    no follow-up actions'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-programme-builder-plan
-  path: docs/archive/PROGRAMME-BUILDER-PLAN.md
-  title: Dynamic Template Resolver — implementation plan
-  description: 'deterministic dynamic template resolver: fixed four-template blueprint/fallback, per-session exercise resolution,
-    versioned policy and provenance, reuse of the existing scheduler/prescription/volume/history; Steps 0–6 implemented and
-    closed'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-readme
-  path: docs/archive/audits/README.md
-  title: Engine audit appendix (W0–W12)
-  description: Engine audit appendix (W0–W12)
-  category: archive
-  status: reference
-  audience: public
-  nav: true
-- id: archive-audit-closeout
-  path: docs/archive/AUDIT-CLOSEOUT.md
-  title: ENGINE AUDIT — CLOSEOUT
-  description: final W0–W12 audit outcome, implemented fixes and remaining limitations
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-implementation-plan-2026-10
-  path: docs/archive/IMPLEMENTATION-PLAN-2026-10.md
-  title: IMPLEMENTATION PLAN — outcomes, longevity, readiness and minimum sessions
-  description: approved direction and phased implementation plan; A0–F implemented
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-ui-mobile-audit
-  path: docs/archive/UI-MOBILE-AUDIT.md
-  title: MOBILE UI AND FORM-CONTROL AUDIT
-  description: 'consolidated iPhone UI/usability and form-control audit: P0 contract defects, active-workout findings, restricted-choice
-    inventory, verification and checkpoints; closed 2026-10-28 (implemented, verified, native pass complete)'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-module-layout
-  path: docs/archive/MODULE-LAYOUT.md
-  title: MODULE LAYOUT AND TEST STRATEGY
-  description: file layout and test strategy
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-next-phase-fatigue-plan
-  path: docs/archive/NEXT-PHASE-FATIGUE-PLAN.md
-  title: Next-phase fatigue-management plan — final lean version
-  description: 'final lean non-cardio fatigue plan: sRPE/duration backfill, descriptive calibration, optional deload; no experiments'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: performance-carryover-phase0
-  path: docs/archive/PERFORMANCE-CARRYOVER-PHASE0.md
-  title: PERFORMANCE CARRY-OVER — PHASE 0 PRE-REGISTERED ANALYSIS
-  description: pre-registered mechanism analysis for performance-informed volume, its approved thresholds and the closed result (verdict stop)
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: performance-persistence-plan
-  path: docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md
-  title: PERFORMANCE PERSISTENCE — CONTINUOUS FOLLOW-UP PRE-REGISTRATION
-  description: pre-registered continuous test of next-exposure persistence; run 2026-11-24, label carry-over, descriptive use only
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-readiness-audit
-  path: docs/archive/READINESS-AUDIT.md
-  title: READINESS AUDIT — can the current readiness policy be validated?
-  description: 'W6 audit: readiness vs no readiness is not identifiable retrospectively; descriptive associations and policy
-    options'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-resolver-acceptance-audit
-  path: docs/archive/RESOLVER-ACCEPTANCE-AUDIT.md
-  title: RESOLVER ACCEPTANCE AUDIT
-  description: 'closed end-to-end production acceptance audit: P0/P1/P2 findings, fixes, acceptance matrix and residual release
-    gates'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: roadmap-done
-  path: ROADMAP-DONE.md
-  title: ROADMAP — completed work
-  description: 'completed v0.1-v1.x roadmap sections split out of ROADMAP.md for audits and past-deliverable questions; not a default read'
-  category: archive
-  status: archived
-  audience: maintainer
-  nav: false
-- id: roadmap-retired
-  path: ROADMAP-RETIRED.md
-  title: ROADMAP — retired work
-  description: 'retired, withdrawn and decided-against roadmap items, with their decisions; audit only, not a default read or a to-do list'
-  category: archive
-  status: archived
-  audience: maintainer
-  nav: false
-- id: archive-ui-design-implementation-plan
-  path: docs/archive/UI-DESIGN-IMPLEMENTATION-PLAN.md
-  title: Strength Training App UI Design — audit and implementation plan
-  description: six-area UI audit, existing API/data inventory, prioritized milestones, acceptance criteria and explicit data/architecture
-    deferrals
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-engine-audit-plan
-  path: docs/archive/ENGINE-AUDIT-PLAN.md
-  title: STRENGTH-FIRST ENGINE AUDIT — living plan
-  description: closed W0–W12 audit plan; outcome in `docs/archive/AUDIT-CLOSEOUT.md`
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-test-fatigue-plan
-  path: docs/archive/TEST-FATIGUE-PLAN.md
-  title: TEST FATIGUE — superseded proposal
-  description: superseded narrow test-fatigue proposal; points to the broader plan
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-ui-improvement-plan
-  path: docs/archive/UI-IMPROVEMENT-PLAN.md
-  title: UI AND FUNCTIONALITY IMPROVEMENT PLAN — UI-04, UI-08 AND FINAL AUDIT
-  description: 'UI-04/UI-08 plus the final functionality/code audit: findings ledger, workstreams, permanent guardrails, commit
-    sequence and optional follow-ups; closed 2026-10-27 (implemented and merged into `main`)'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-variant-pattern-audit
-  path: docs/archive/VARIANT-PATTERN-AUDIT.md
-  title: Variant pattern audit — 2026-10-20
-  description: '2026-10-20 variant pattern/muscle audit: checked exceptions and applied corrections'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-volume-modulation-plan
-  path: docs/archive/VOLUME-MODULATION-PLAN.md
-  title: VOLUME MODULATION — weekly target, session cap, and a settings layer
-  description: implemented and closed weekly target/session cap volume budget, exemptions, effective accounting and modality
-    layer
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w0-execution-map
-  path: docs/archive/audits/W0-EXECUTION-MAP.md
-  title: W0 — EXECUTION-PATH MAP AND BASELINE
-  description: W0 execution map, modifier ownership/order, input risks, test coverage and candidate findings
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w1-w7-attendance
-  path: docs/archive/audits/W1-W7-ATTENDANCE.md
-  title: W1 / W7 — ATTENDANCE AND ROLLING SCHEDULE
-  description: W1 schedule audit and W7 attendance metrics; forecast-deload path and session cap implemented
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w10-age
-  path: docs/archive/audits/W10-AGE.md
-  title: W10 — AGE IN ATHLETE STATE
-  description: W10 age-in-state audit; optional birth-year, wording and no age-based load rule
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w11-w12-closeout
-  path: docs/archive/audits/W11-W12-CLOSEOUT.md
-  title: W11/W12 — DOCUMENTATION AND PUBLIC-DATA CLOSEOUT
-  description: W11 documentation consistency (including rubric 1.1.0 duration) and W12 public-data inventory/history decision
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w2-load-lineage
-  path: docs/archive/audits/W2-LOAD-LINEAGE.md
-  title: W2 — LOAD LINEAGE AND INCOMPLETE SESSIONS
-  description: 'W2 audit: load lineage; bodyweight-basis and incomplete-workout defects fixed'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w3-interaction-matrix-2026-10-31
-  path: docs/archive/audits/W3-INTERACTION-MATRIX-2026-10-31.md
-  title: W3 modifier interaction matrix — 2026-10-31
-  description: '768-case modifier interaction matrix: method, raw flags, preliminary triage and next pass; LIM-30 remains
-    open'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w3-modifier-matrix
-  path: docs/archive/audits/W3-MODIFIER-MATRIX.md
-  title: W3 — MODIFIER INTERACTION MATRIX
-  description: 'W3 audit: six confirmed deload/order/floor/RIR defects, fixed and tested'
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w4-programme-evidence
-  path: docs/archive/audits/W4-PROGRAMME-EVIDENCE.md
-  title: W4 — PROGRAMME QUALITY AND EVIDENCE
-  description: W4 evidence classification and user-facing evidence labels
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w5-prospective-evaluation
-  path: docs/archive/audits/W5-PROSPECTIVE-EVALUATION.md
-  title: W5 — PROSPECTIVE EVALUATION PROTOCOL
-  description: W5 prospective protocol and implemented read-only summary
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w8-volume-balance
-  path: docs/archive/audits/W8-VOLUME-BALANCE.md
-  title: W8 — VOLUME BALANCE
-  description: W8 weekly set/spinal/time balance and four options; no change
-  category: archive
-  status: archived
-  audience: public
-  nav: true
-- id: archive-audits-w9-spinal-cap
-  path: docs/archive/audits/W9-SPINAL-CAP.md
-  title: W9 — SPINAL-CAP HEADROOM
-  description: 'W9 audit: explicit high-fatigue costs, at-cap display; cap 3 at close, superseded by cap 6 in §8'
-  category: archive
-  status: archived
   audience: public
   nav: true
 - id: design-derived-analytics-architecture
@@ -1054,7 +670,7 @@ documents:
 - id: design-ios-watch-contract
   path: docs/design/IOS-WATCH-CONTRACT.md
   title: iOS Phase 6 watchOS companion contract (6.0-6.7 complete; pointer)
-  description: 'Compatibility pointer to the canonical portfolio watch contract. Phases 6.0-6.7 complete; physical Apple Watch acceptance 2026-11-14; unified offline execution closed 2026-11-23 (pairing-scoped plan, offline start, execution writes phone-committed, watch token read-only); tests, acceptance and rollback live in the canonical contract'
+  description: Compatibility pointer to the canonical portfolio watch contract. Phases 6.0-6.7 complete; physical Apple Watch acceptance 2026-11-14; unified offline execution closed 2026-11-23 (pairing-scoped plan, offline start, execution writes phone-committed, watch token read-only); tests, acceptance and rollback live in the canonical contract
   category: design
   status: design
   audience: maintainer
@@ -1099,11 +715,387 @@ documents:
   status: design
   audience: maintainer
   nav: false
+- id: production-deployment
+  path: docs/PRODUCTION-DEPLOYMENT.md
+  title: PRODUCTION DEPLOYMENT — DERIVED ANALYTICS AND MCP CUTOVER
+  description: 'Step-by-step production cutover: backup, branch choice, migrations 0061-0063, first analytics build, C-1 timer, MCP service, verification and rollback; not yet executed on the host'
+  category: operations
+  status: development
+  audience: public
+  nav: true
+- id: releasing
+  path: docs/RELEASING.md
+  title: RELEASING AND CI
+  description: CI checks, pinned dependencies, release tagging, artifact generation and branch-protection requirements
+  category: operations
+  status: canonical
+  audience: public
+  nav: true
+- id: intelligence-deployment
+  path: docs/INTELLIGENCE-DEPLOYMENT.md
+  title: TRAINING INTELLIGENCE — MCP DEPLOYMENT GUIDE
+  description: systemd unit, service user, configuration, token provisioning and revocation, logging, tailnet exposure and limitations for the read-only MCP server; installation plan, not yet validated on the target host
+  category: operations
+  status: development
+  audience: public
+  nav: true
+- id: vbt-plan-repair
+  path: docs/VBT-PLAN-REPAIR.md
+  title: VBT PLAN REPAIR
+  description: audited one-off backfill of missing per-rep targets in a frozen plan, and what it cannot fix
+  category: operations
+  status: development
+  audience: maintainer
+  nav: false
+- id: afc-plan
+  path: docs/AFC.md
+  title: ATHLETE FEEDBACK AND COACHING (AFC) — PLAN
+  description: 'compatibility pointer to the portfolio canonical AFC plan: evidence-linked coaching feedback over adherence, VBT and feedback services, AFC-2i native report, longitudinal observations and Phase 5A protection'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: high-intensity-exposure-plan
+  path: docs/HIGH-INTENSITY-EXPOSURE-PLAN.md
+  title: HIGH-INTENSITY EXPOSURE — evidence, model and implementation plan
+  description: 'detailed proposal: tests/max attempts/competition exposures, guard windows, evidence and phased evaluation'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: injury-attribution-plan
+  path: docs/INJURY-ATTRIBUTION-PLAN.md
+  title: INJURY ATTRIBUTION AND VERIFICATION PLAN
+  description: injury-signal verification hygiene and optional session/lift symptom attribution (Phases 1–2 closed; Phase 3 removed)
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: llm-integration-plan
+  path: docs/LLM-INTEGRATION-PLAN.md
+  title: LLM INTEGRATION — FUTURE ARCHITECTURE AND PHASED PLAN
+  description: superseded as a forward plan 2026-11-14 by the portfolio Training Intelligence plan; retained for the outbound-data inventory, evaluation gates, selector retirement and the withdrawn constrained proposer; historical record of the Iteration 1/Iteration 2 boundary; plan only
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: weakness-targeting-plan
+  path: docs/WEAKNESS-TARGETING-PLAN.md
+  title: Weakness targeting and testing — plan
+  description: gated weakness metric, retrospective screen and N-of-1 test plan
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: archive-index
+  path: docs/archive/README.md
+  title: Archive
+  description: Index of archived plans, audits and superseded proposals.
+  category: history
+  status: reference
+  audience: public
+  nav: true
+- id: archive-audit-follow-up-plan
+  path: docs/archive/AUDIT-FOLLOW-UP-PLAN.md
+  title: AUDIT FOLLOW-UP — implementation plan
+  description: 'implemented audit follow-up: back-flare scope, quality-limited power, programme-document drift, same-date accounting and the audit gate'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audit-follow-up-report
+  path: docs/archive/AUDIT-FOLLOW-UP-REPORT.md
+  title: AUDIT FOLLOW-UP — report
+  description: 'closed audit follow-up report: five fixes verified, all residuals closed, accepted coverage limitations and no follow-up actions'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-programme-builder-plan
+  path: docs/archive/PROGRAMME-BUILDER-PLAN.md
+  title: Dynamic Template Resolver — implementation plan
+  description: 'deterministic dynamic template resolver: fixed four-template blueprint/fallback, per-session exercise resolution, versioned policy and provenance, reuse of the existing scheduler/prescription/volume/history; Steps 0–6 implemented and closed'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-readme
+  path: docs/archive/audits/README.md
+  title: Engine audit appendix (W0–W12)
+  description: Engine audit appendix (W0–W12)
+  category: history
+  status: reference
+  audience: public
+  nav: true
+- id: archive-audit-closeout
+  path: docs/archive/AUDIT-CLOSEOUT.md
+  title: ENGINE AUDIT — CLOSEOUT
+  description: final W0–W12 audit outcome, implemented fixes and remaining limitations
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-implementation-plan-2026-10
+  path: docs/archive/IMPLEMENTATION-PLAN-2026-10.md
+  title: IMPLEMENTATION PLAN — outcomes, longevity, readiness and minimum sessions
+  description: approved direction and phased implementation plan; A0–F implemented
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-ui-mobile-audit
+  path: docs/archive/UI-MOBILE-AUDIT.md
+  title: MOBILE UI AND FORM-CONTROL AUDIT
+  description: 'consolidated iPhone UI/usability and form-control audit: P0 contract defects, active-workout findings, restricted-choice inventory, verification and checkpoints; closed 2026-10-28 (implemented, verified, native pass complete)'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-module-layout
+  path: docs/archive/MODULE-LAYOUT.md
+  title: MODULE LAYOUT AND TEST STRATEGY
+  description: file layout and test strategy
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-next-phase-fatigue-plan
+  path: docs/archive/NEXT-PHASE-FATIGUE-PLAN.md
+  title: Next-phase fatigue-management plan — final lean version
+  description: 'final lean non-cardio fatigue plan: sRPE/duration backfill, descriptive calibration, optional deload; no experiments'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: performance-carryover-phase0
+  path: docs/archive/PERFORMANCE-CARRYOVER-PHASE0.md
+  title: PERFORMANCE CARRY-OVER — PHASE 0 PRE-REGISTERED ANALYSIS
+  description: pre-registered mechanism analysis for performance-informed volume, its approved thresholds and the closed result (verdict stop)
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: performance-persistence-plan
+  path: docs/archive/PERFORMANCE-PERSISTENCE-PLAN.md
+  title: PERFORMANCE PERSISTENCE — CONTINUOUS FOLLOW-UP PRE-REGISTRATION
+  description: pre-registered continuous test of next-exposure persistence; run 2026-11-24, label carry-over, descriptive use only
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-readiness-audit
+  path: docs/archive/READINESS-AUDIT.md
+  title: READINESS AUDIT — can the current readiness policy be validated?
+  description: 'W6 audit: readiness vs no readiness is not identifiable retrospectively; descriptive associations and policy options'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: readiness-score
+  path: docs/READINESS-SCORE.md
+  title: READINESS SCORE — retired historical design
+  description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: readiness-weight-evidence
+  path: docs/READINESS-WEIGHT-EVIDENCE.md
+  title: Readiness weights — evidence and sensitivity check
+  description: readiness-weight evidence and held-out comparison; learned weights closed
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: readiness
+  path: docs/READINESS.md
+  title: READINESS — retired
+  description: how readiness is derived, merged and used; what is config vs rule
+  category: history
+  status: canonical
+  audience: public
+  nav: true
+- id: workout-type-readiness-evidence
+  path: docs/WORKOUT-TYPE-READINESS-EVIDENCE.md
+  title: Readiness, injury and workout type — evidence and decision
+  description: 'evidence/decision: readiness and injury adjust load/sets, not the planned rep scheme'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: readiness-exercise-selection-plan
+  path: docs/READINESS-EXERCISE-SELECTION-PLAN.md
+  title: Readiness- and symptom-driven exercise selection
+  description: implemented readiness/symptom substitution policy and review panel; automatic withholding deferred
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-resolver-acceptance-audit
+  path: docs/archive/RESOLVER-ACCEPTANCE-AUDIT.md
+  title: RESOLVER ACCEPTANCE AUDIT
+  description: 'closed end-to-end production acceptance audit: P0/P1/P2 findings, fixes, acceptance matrix and residual release gates'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: roadmap-done
+  path: ROADMAP-DONE.md
+  title: ROADMAP — completed work
+  description: completed v0.1-v1.x roadmap sections split out of ROADMAP.md for audits and past-deliverable questions; not a default read
+  category: history
+  status: archived
+  audience: maintainer
+  nav: false
+- id: roadmap-retired
+  path: ROADMAP-RETIRED.md
+  title: ROADMAP — retired work
+  description: retired, withdrawn and decided-against roadmap items, with their decisions; audit only, not a default read or a to-do list
+  category: history
+  status: archived
+  audience: maintainer
+  nav: false
+- id: archive-ui-design-implementation-plan
+  path: docs/archive/UI-DESIGN-IMPLEMENTATION-PLAN.md
+  title: Strength Training App UI Design — audit and implementation plan
+  description: six-area UI audit, existing API/data inventory, prioritized milestones, acceptance criteria and explicit data/architecture deferrals
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-engine-audit-plan
+  path: docs/archive/ENGINE-AUDIT-PLAN.md
+  title: STRENGTH-FIRST ENGINE AUDIT — living plan
+  description: closed W0–W12 audit plan; outcome in `docs/archive/AUDIT-CLOSEOUT.md`
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-test-fatigue-plan
+  path: docs/archive/TEST-FATIGUE-PLAN.md
+  title: TEST FATIGUE — superseded proposal
+  description: superseded narrow test-fatigue proposal; points to the broader plan
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-ui-improvement-plan
+  path: docs/archive/UI-IMPROVEMENT-PLAN.md
+  title: UI AND FUNCTIONALITY IMPROVEMENT PLAN — UI-04, UI-08 AND FINAL AUDIT
+  description: 'UI-04/UI-08 plus the final functionality/code audit: findings ledger, workstreams, permanent guardrails, commit sequence and optional follow-ups; closed 2026-10-27 (implemented and merged into `main`)'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-variant-pattern-audit
+  path: docs/archive/VARIANT-PATTERN-AUDIT.md
+  title: Variant pattern audit — 2026-10-20
+  description: '2026-10-20 variant pattern/muscle audit: checked exceptions and applied corrections'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-volume-modulation-plan
+  path: docs/archive/VOLUME-MODULATION-PLAN.md
+  title: VOLUME MODULATION — weekly target, session cap, and a settings layer
+  description: implemented and closed weekly target/session cap volume budget, exemptions, effective accounting and modality layer
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w0-execution-map
+  path: docs/archive/audits/W0-EXECUTION-MAP.md
+  title: W0 — EXECUTION-PATH MAP AND BASELINE
+  description: W0 execution map, modifier ownership/order, input risks, test coverage and candidate findings
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w1-w7-attendance
+  path: docs/archive/audits/W1-W7-ATTENDANCE.md
+  title: W1 / W7 — ATTENDANCE AND ROLLING SCHEDULE
+  description: W1 schedule audit and W7 attendance metrics; forecast-deload path and session cap implemented
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w10-age
+  path: docs/archive/audits/W10-AGE.md
+  title: W10 — AGE IN ATHLETE STATE
+  description: W10 age-in-state audit; optional birth-year, wording and no age-based load rule
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w11-w12-closeout
+  path: docs/archive/audits/W11-W12-CLOSEOUT.md
+  title: W11/W12 — DOCUMENTATION AND PUBLIC-DATA CLOSEOUT
+  description: W11 documentation consistency (including rubric 1.1.0 duration) and W12 public-data inventory/history decision
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w2-load-lineage
+  path: docs/archive/audits/W2-LOAD-LINEAGE.md
+  title: W2 — LOAD LINEAGE AND INCOMPLETE SESSIONS
+  description: 'W2 audit: load lineage; bodyweight-basis and incomplete-workout defects fixed'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w3-interaction-matrix-2026-10-31
+  path: docs/archive/audits/W3-INTERACTION-MATRIX-2026-10-31.md
+  title: W3 modifier interaction matrix — 2026-10-31
+  description: '768-case modifier interaction matrix: method, raw flags, preliminary triage and next pass; LIM-30 remains open'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w3-modifier-matrix
+  path: docs/archive/audits/W3-MODIFIER-MATRIX.md
+  title: W3 — MODIFIER INTERACTION MATRIX
+  description: 'W3 audit: six confirmed deload/order/floor/RIR defects, fixed and tested'
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w4-programme-evidence
+  path: docs/archive/audits/W4-PROGRAMME-EVIDENCE.md
+  title: W4 — PROGRAMME QUALITY AND EVIDENCE
+  description: W4 evidence classification and user-facing evidence labels
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w5-prospective-evaluation
+  path: docs/archive/audits/W5-PROSPECTIVE-EVALUATION.md
+  title: W5 — PROSPECTIVE EVALUATION PROTOCOL
+  description: W5 prospective protocol and implemented read-only summary
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w8-volume-balance
+  path: docs/archive/audits/W8-VOLUME-BALANCE.md
+  title: W8 — VOLUME BALANCE
+  description: W8 weekly set/spinal/time balance and four options; no change
+  category: history
+  status: archived
+  audience: public
+  nav: true
+- id: archive-audits-w9-spinal-cap
+  path: docs/archive/audits/W9-SPINAL-CAP.md
+  title: W9 — SPINAL-CAP HEADROOM
+  description: 'W9 audit: explicit high-fatigue costs, at-cap display; cap 3 at close, superseded by cap 6 in §8'
+  category: history
+  status: archived
+  audience: public
+  nav: true
 - id: agent-debugging
   path: docs/AGENT-DEBUGGING.md
   title: Agent debugging
   description: Logs, failure triage, data incidents and long-running test procedures.
-  category: development
+  category: agent
   status: development
   audience: maintainer
   nav: false
@@ -1111,7 +1103,7 @@ documents:
   path: docs/AGENT-MIGRATIONS.md
   title: Agent migrations
   description: Append-only, schema, migration, transaction and preservation rules.
-  category: development
+  category: agent
   status: development
   audience: maintainer
   nav: false
@@ -1119,7 +1111,7 @@ documents:
   path: docs/AGENT-WORKFLOWS.md
   title: Agent workflows
   description: Detailed server orientation, code, test, documentation and parity procedures.
-  category: development
+  category: agent
   status: development
   audience: maintainer
   nav: false
@@ -1127,7 +1119,7 @@ documents:
   path: AGENTS.md
   title: AGENTS.md — how to work in this repository
   description: Lean repository entry point and guardrails.
-  category: development
+  category: agent
   status: development
   audience: maintainer
   nav: false
@@ -1135,23 +1127,7 @@ documents:
   path: CHANGELOG.md
   title: Changelog
   description: Released and unreleased user-facing changes.
-  category: development
-  status: development
-  audience: maintainer
-  nav: false
-- id: python-api
-  path: docs/PYTHON-API.md
-  title: Python API reference
-  description: Generate a Sphinx reference from docstrings across production Python modules.
-  category: development
-  status: development
-  audience: maintainer
-  nav: false
-- id: vbt-plan-repair
-  path: docs/VBT-PLAN-REPAIR.md
-  title: VBT PLAN REPAIR
-  description: audited one-off backfill of missing per-rep targets in a frozen plan, and what it cannot fix
-  category: development
+  category: agent
   status: development
   audience: maintainer
   nav: false

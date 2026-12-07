@@ -80,5 +80,5 @@ will not infer or synthesise set boundaries — the tap is the record of intent 
 timing-derived quantity (tempo, time under tension, velocity, per-set recovery windows) is bounded
 by tap precision and is therefore not computed. This is also the boundary that constrained the
 closed watch motion metrics project
-([`WATCH-MOTION-METRICS.md`](https://github.com/georgesdib/strength-app/blob/main/docs/plans/WATCH-MOTION-METRICS.md)).
+([`WATCH-MOTION-METRICS.md`](https://github.com/georgesdib/strength-app/blob/main/docs/history/WATCH-MOTION-METRICS.md)).
 Revisit only if set boundaries can be observed without a tap, validated against labelled captures.
