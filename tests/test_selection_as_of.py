@@ -8,7 +8,7 @@ invokes it without a context.
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import fatigue_selection, selection
 from strength_coach.rules import RuleContext
@@ -34,7 +34,6 @@ FUTURE_ROWS = [
 
 def store_with(rows):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

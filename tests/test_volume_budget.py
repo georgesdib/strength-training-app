@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.features import programme
@@ -14,12 +14,11 @@ from strength_coach.utils import exercises
 TODAY = "2026-10-26"
 
 
-def store_with(rows=None, readiness_rows=None):
+def store_with(rows=None):
     training = make_training(rows or [{
         "Date": TODAY, "Exercise": "Safety Squat Bar", "Weight_Used": "100",
         "RIR": "2", "Reps_Done": "5",
     }])
-    make_readiness(readiness_rows or [{"Date": TODAY}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -943,7 +942,6 @@ def test_cli_prints_the_read_only_budget(tmp_path, capsys):
     training = make_training([{
         "Date": TODAY, "Exercise": "Safety Squat Bar", "RIR": "2",
     }])
-    make_readiness([{"Date": TODAY}])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),

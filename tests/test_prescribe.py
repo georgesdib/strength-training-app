@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.prescribe import (
@@ -32,9 +32,8 @@ from strength_coach.store import db, importer
 
 
 @contextmanager
-def store_with(rows, readiness_rows=None):
+def store_with(rows):
     training = make_training(rows)
-    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -256,13 +255,12 @@ def test_engine_does_not_look_ahead():
 
 
 def test_readiness_no_longer_changes_a_prescription():
-    with store_with(BASE_HISTORY, readiness_rows=[{"Date": "2024-01-08", "Sleep": "2"}]) as store:
+    with store_with(BASE_HISTORY) as store:
         poor = build_prescription(store.connection, for_date="2024-01-08")
         context = RuleContext.from_store(store.connection, end="2024-01-08")
         assert not validate_references(poor, context, store.connection)
     with store_with(
-        BASE_HISTORY,
-        readiness_rows=[{"Date": "2024-01-08", "Sleep": "5", "Energy": "5"}],
+        BASE_HISTORY
     ) as store:
         good = build_prescription(store.connection, for_date="2024-01-08")
 
@@ -532,9 +530,7 @@ def test_per_lift_adjustment_can_only_lower_a_load():
         {"Date": "2024-01-06", "Exercise": "Trap Bar Deadlift", "Weight_Used": "100",
          "RIR": "0", "Reps_Done": "5"},
     ]
-    readiness = [{"Date": "2024-01-08", "Sleep": "4", "Energy": "4", "Mood": "4",
-                  "Stress": "4", "Soreness": "4"}]
-    with store_with(rows, readiness_rows=readiness) as store:
+    with store_with(rows) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-01-08", session_type="hinge"
         )

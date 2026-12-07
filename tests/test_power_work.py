@@ -10,10 +10,9 @@ from contextlib import contextmanager
 
 import pandas as pd
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import derived
-from strength_coach.features.deload import DeloadDecision
 from strength_coach.prescribe import build_prescription, templates
 from strength_coach.prescribe.persistence import _rows
 from strength_coach.store import db, importer
@@ -40,9 +39,8 @@ SQUAT_ROWS = [
 
 
 @contextmanager
-def store_with(rows, *, readiness_rows=None):
+def store_with(rows):
     training = make_training(rows)
-    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -140,15 +138,3 @@ def test_the_power_rir_is_excluded_from_the_effort_window():
     assert bool(out.loc[1, "in_rir_window"])
 
 
-def test_readiness_and_a_deload_do_not_try_to_change_a_quality_rir():
-    poor = [{"Date": "2024-01-20", "Sleep": "1", "Energy": "1", "Mood": "1",
-             "Soreness": "1", "Stress": "1"}]
-    with store_with(SQUAT_ROWS, readiness_rows=poor) as store:
-        prescription = build_prescription(
-            store.connection, for_date="2024-01-20", session_type="squat",
-            deload_decision=DeloadDecision(reason="test deload", trigger="test"),
-        )
-    box = item(prescription, "box_jump")
-    assert box.rir_target is None
-    assert box.effort_model == "quality"
-    assert prescription.executable is True

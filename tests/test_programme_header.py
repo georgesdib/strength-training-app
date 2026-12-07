@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from contextlib import contextmanager
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import FixedClock, enabled_config
 
 from strength_coach import settings_profile
@@ -28,7 +28,6 @@ ROWS = [
 @contextmanager
 def store_with(*, anchor="2024-01-01", competition_date=None):
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

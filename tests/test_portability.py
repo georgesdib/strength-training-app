@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.store import db, importer
@@ -45,7 +45,6 @@ ATHLETE_B = [
 
 def build_db(path: Path, rows) -> None:
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(

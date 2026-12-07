@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history
 from strength_coach.analytics import core
@@ -28,7 +28,6 @@ ROWS = [
 def store(tmp_path):
     handle = db.Store(tmp_path / "core.db")
     training = make_training(ROWS)
-    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
         handle.connection, training,
         training_sha256=importer.sha256_frame(training),
@@ -156,7 +155,6 @@ def test_import_refreshes_an_already_ready_family(store, monkeypatch):
         {"Date": "2024-01-15", "Exercise": "Trap Bar Deadlift",
          "Weight_Used": "165", "RIR": "2"},
     ])
-    make_readiness([{}])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),

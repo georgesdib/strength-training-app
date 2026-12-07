@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import regime_change
 from strength_coach.store import db, importer
@@ -10,7 +10,6 @@ from strength_coach.store import db, importer
 
 def _store(rows):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

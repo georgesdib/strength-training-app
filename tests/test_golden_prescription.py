@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, validate_references
 from strength_coach.rules import RuleContext
@@ -82,9 +82,8 @@ def history_rows_all_days() -> list[dict]:
     return rows
 
 
-def build_store(readiness_rows):
+def build_store():
     training = make_training(history_rows_all_days())
-    make_readiness(readiness_rows)
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -96,7 +95,7 @@ def build_store(readiness_rows):
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_session_types(session_type):
     expected = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))[session_type]
-    with build_store([{}]) as store:
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type=session_type
         )
@@ -122,7 +121,7 @@ def test_golden_session_types(session_type):
 
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_prescription_rows_are_byte_stable(session_type):
-    with build_store([{}]) as store:
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type=session_type
         )
@@ -136,7 +135,7 @@ def test_golden_prescription_rows_are_byte_stable(session_type):
 def test_golden_fatigue_reduction_is_gone():
     # Readiness was removed from the decision path (DEC-READINESS-25): a low sleep score no
     # longer reduces a load or changes the fallback level.
-    with build_store([{"Date": "2024-02-01", "Sleep": "2"}]) as store:
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type="hinge"
         )

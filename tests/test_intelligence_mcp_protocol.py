@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("mcp", reason="optional intelligence MCP extra")
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config, service
 from mcp import Client
 
@@ -42,7 +42,6 @@ def _seed(path: Path) -> None:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
             store.connection, training,

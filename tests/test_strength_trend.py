@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import strength_trend
 from strength_coach.features.strength_observations import RawEstimate
@@ -20,9 +20,6 @@ def _store():
     rows.append({"Date": "2024-02-01", "Exercise": "Competition Squat",
                  "Weight_Used": "120", "RIR": "2", "Reps_Done": "11"})
     training = make_training(rows)
-    make_readiness([{"Date": day} for day in ("2024-01-01", "2024-01-08",
-                                                           "2024-01-15", "2024-01-22",
-                                                           "2024-02-01")])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

@@ -13,7 +13,7 @@ import threading
 import urllib.request
 import uuid
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile
 from strength_coach.prescribe import schedule
@@ -36,7 +36,6 @@ def _seed(path):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    make_readiness([{"Date": TODAY}])
     store = db.Store(path)
     try:
         importer.import_export(

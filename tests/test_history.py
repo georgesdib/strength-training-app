@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, workout
 from strength_coach.store import db, importer, queries
@@ -19,7 +19,6 @@ ROWS = [
 def _store():
     store = db.Store(":memory:")
     training = make_training(ROWS)
-    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
@@ -109,7 +108,6 @@ def test_sets_keep_the_order_they_were_logged():
     store = db.Store(":memory:")
     try:
         training = make_training(rows)
-        make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
             store.connection, training,
             training_sha256=importer.sha256_frame(training),

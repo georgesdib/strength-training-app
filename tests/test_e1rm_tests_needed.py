@@ -6,7 +6,7 @@ piece is a test the athlete has not done or a test that could not be counted.
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import e1rm_calibration as cal
 from strength_coach.store import db, importer, repositories
@@ -28,7 +28,6 @@ SET_ONCE = [
 
 def _store(rows):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -136,7 +135,6 @@ def test_cli_tests_needed_prints_the_gate(tmp_path, capsys):
     from strength_coach import cli
 
     training = make_training(SET_ONCE)
-    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(

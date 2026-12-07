@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
 from strength_coach.intelligence import (
@@ -58,15 +58,9 @@ def sample_rows() -> list[dict[str, object]]:
 
 def seed_store(
     rows: list[dict[str, object]] | None = None,
-    readiness_rows: list[dict[str, object]] | None = None,
     path: str | Path = ":memory:",
 ) -> db.Store:
     training = make_training(sample_rows() if rows is None else rows)
-    make_readiness(
-        [{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2", "Stress": "2"}]
-        if readiness_rows is None
-        else readiness_rows
-    )
     store = db.Store(path)
     importer.import_export(
         store.connection,

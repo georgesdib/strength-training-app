@@ -6,13 +6,13 @@ not support a day, the result must be `unknown` with a reason, never a guess.
 """
 
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.ingest import clean, sessions
 
 
 def build(rows: list[dict]):
-    result = clean.build_clean_sets(make_training(rows), make_readiness([{}]))
+    result = clean.build_clean_sets(make_training(rows))
     return sessions.build_sessions(result.sets)
 
 

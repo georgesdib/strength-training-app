@@ -6,7 +6,7 @@ ladder must either widen its scope (and say so) or return nothing.
 
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import derived
 from strength_coach.features import vbt_calibration as vbt
@@ -16,7 +16,7 @@ FAST = {"params": vbt.CalibrationParams()}
 
 
 def calibrate(rows: list[dict]):
-    result = clean.build_clean_sets(make_training(rows), make_readiness([{}]))
+    result = clean.build_clean_sets(make_training(rows))
     sets = derived.enrich(result.sets)
     return vbt.calibrate(sets)
 
@@ -387,7 +387,7 @@ def test_method_version_is_recorded():
 
 
 def _enriched(rows):
-    result = clean.build_clean_sets(make_training(rows), make_readiness([{}]))
+    result = clean.build_clean_sets(make_training(rows))
     return derived.enrich(result.sets)
 
 

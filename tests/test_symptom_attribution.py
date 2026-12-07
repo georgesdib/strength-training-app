@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import injury_signal
 from strength_coach.store import db, importer, queries, repositories, symptom_attribution
@@ -21,7 +21,6 @@ ROWS = [
 @contextmanager
 def store_with(rows=None):
     training = make_training(rows or ROWS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

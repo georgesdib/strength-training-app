@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from types import MappingProxyType
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile
 from strength_coach.prescribe import resolver, resolver_policy, templates
@@ -26,7 +26,6 @@ def test_fixed_history_ab_changes_only_the_selection_key(monkeypatch) -> None:
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    make_readiness([{}])
     with db.Store(":memory:") as store:
         importer.import_export(
             store.connection, training,

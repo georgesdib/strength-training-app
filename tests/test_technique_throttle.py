@@ -6,7 +6,7 @@ import datetime as dt
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import prescription_provenance
 from strength_coach.prescribe import build_prescription
@@ -31,7 +31,6 @@ ROWS = [
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    make_readiness([{"Date": rows[0]["Date"]}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

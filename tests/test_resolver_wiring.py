@@ -7,7 +7,7 @@ from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, settings_profile, workout
 from strength_coach.features import programme
@@ -43,7 +43,6 @@ DROP_ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
@@ -58,7 +57,6 @@ def store():
 @contextmanager
 def drop_store():
     training = make_training(DROP_ROWS)
-    make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(

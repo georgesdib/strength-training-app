@@ -6,16 +6,19 @@ changed, and the corresponding docs/DATA-QUALITY.md entry must change with it.
 
 import pandas as pd
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.domain import load as load_mod
 from strength_coach.ingest import clean
 
 
 def clean_one(row: dict, readiness: dict | None = None):
-    result = clean.build_clean_sets(
-        make_training([row]), make_readiness([readiness or {}])
-    )
+    bodyweight = None
+    if readiness and readiness.get("Weight"):
+        bodyweight = pd.DataFrame(
+            [{"Date": "2024-01-01", "Weight": readiness["Weight"]}]
+        )
+    result = clean.build_clean_sets(make_training([row]), bodyweight)
     return result, result.sets.iloc[0]
 
 
@@ -106,7 +109,7 @@ def test_normal_set_has_tonnage():
 # --- quarantine ------------------------------------------------------------
 def test_null_date_is_quarantined_not_dropped():
     result = clean.build_clean_sets(
-        make_training([{"Date": "(null)"}, {"Date": "2024-01-02"}]), make_readiness([{}])
+        make_training([{"Date": "(null)"}, {"Date": "2024-01-02"}])
     )
     assert result.n_quarantined == 1
     assert result.quarantine.iloc[0]["quarantine_reason"] == "null_date"
@@ -116,7 +119,7 @@ def test_null_date_is_quarantined_not_dropped():
 
 def test_unknown_exercise_is_quarantined():
     result = clean.build_clean_sets(
-        make_training([{"Exercise": "Zercher Thingamajig"}]), make_readiness([{}])
+        make_training([{"Exercise": "Zercher Thingamajig"}])
     )
     assert result.quarantine.iloc[0]["quarantine_reason"] == "unknown_exercise"
 
@@ -125,7 +128,7 @@ def test_an_all_quarantined_export_does_not_crash():
     # Every row bad is a legitimate input (a wrong file, a broken export). It must produce an
     # empty result with the rows quarantined, not a pandas dtype error from the as-of join.
     result = clean.build_clean_sets(
-        make_training([{"Date": "(null)"}, {"Date": "(null)"}]), make_readiness([{}])
+        make_training([{"Date": "(null)"}, {"Date": "(null)"}])
     )
     assert result.n_sets == 0
     assert result.n_quarantined == 2
@@ -139,14 +142,13 @@ def test_velocity_presence_ignores_the_zero_sentinel():
             {"Avg_velocity": "0.320000"},
             {"Avg_velocity": "0.000000"},
         ]),
-        make_readiness([{}]),
     )
     assert list(result.sets["velocity_present"]) == [True, False]
 
 
 def test_source_row_is_preserved_for_traceability():
     result = clean.build_clean_sets(
-        make_training([{"Date": "(null)"}, {"Date": "2024-01-02"}]), make_readiness([{}])
+        make_training([{"Date": "(null)"}, {"Date": "2024-01-02"}])
     )
     assert result.sets.iloc[0]["source_row"] == 2
 

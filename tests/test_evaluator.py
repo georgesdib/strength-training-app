@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.prescribe import (
@@ -30,7 +30,6 @@ ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import service
 
 from strength_coach import workout
@@ -27,11 +27,6 @@ def _rows() -> list[dict[str, object]]:
 
 def _seed(conn) -> None:
     training = make_training(_rows())
-    make_readiness([
-        {"Date": (dt.date(2026, 9, 7) + dt.timedelta(days=7 * i)).isoformat(),
-         "Sleep": "4", "Soreness": "2", "Stress": "2", "HRV": "60", "RHR": "50"}
-        for i in range(8)
-    ])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),
@@ -272,7 +267,6 @@ def test_progression_sessions_respect_the_window(conn):
         {"Date": "2026-11-10", "Exercise": "Trap Bar Deadlift", "Weight_Used": "170",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     importer.import_export(
         conn, extra,
         training_sha256=importer.sha256_frame(extra),

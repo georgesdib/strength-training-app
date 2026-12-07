@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
@@ -50,9 +50,8 @@ def rows_without_velocity() -> list[dict]:
 
 
 @contextmanager
-def store_with(rows, readiness_rows=None):
+def store_with(rows):
     training = make_training(rows)
-    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

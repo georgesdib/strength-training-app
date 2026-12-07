@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli, history, workout
 from strength_coach.features import progress as progress_feature
@@ -41,7 +41,6 @@ def ios(tmp_path):
     path = tmp_path / "coach.db"
     today = datetime.date.today().isoformat()
     training = make_training(ROWS)
-    make_readiness([{"Date": today}])
     store = db.Store(path)
     importer.import_export(
         store.connection, training,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.store import db, importer
 
@@ -20,8 +20,6 @@ def test_failed_import_rolls_back_data_and_marks_run_error(monkeypatch):
     try:
         conn = store.connection
         training = make_training(ROWS)
-        make_readiness([{"Date": "2024-01-01"}])
-
         def boom(*_args, **_kwargs):
             raise RuntimeError("injected import failure")
 

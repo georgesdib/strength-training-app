@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import calibration_observations, high_intensity_exposure
 from strength_coach.store import db, importer, repositories
@@ -15,8 +15,6 @@ def _store():
         rows.append({"Date": day, "Exercise": "Safety Squat Bar",
                      "Weight_Used": load, "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{"Date": day} for day in ("2024-01-01", "2024-01-08",
-                                                           "2024-01-15")])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

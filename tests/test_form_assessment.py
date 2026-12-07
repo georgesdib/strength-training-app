@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import form_assessment
 from strength_coach.store import db, importer
@@ -20,7 +20,6 @@ def _store():
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    make_readiness([{"Date": "2024-01-10"}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -76,7 +75,6 @@ def test_followup_counts_cumulative_low_form_events_and_due_date():
             rows.append({"Date": day, "Exercise": exercise, "Weight_Used": "50",
                          "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{"Date": "2026-11-01"}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import e1rm_calibration
 from strength_coach.store import db, importer, repositories
@@ -15,7 +15,6 @@ ROWS = [
 
 def store_with_sets():
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -99,7 +98,6 @@ def test_cli_calibrate_prints_the_report(tmp_path, capsys):
     from strength_coach.store import db, importer
 
     training = make_training(ROWS)
-    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(
@@ -123,7 +121,6 @@ def _store_with_three_tests():
         rows.append({"Date": day, "Exercise": "Safety Squat Bar", "Weight_Used": "100",
                      "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile
 from strength_coach.prescribe import build_prescription, resolver, schedule
@@ -33,7 +33,6 @@ BLOCKED = (
 
 def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
     training = make_training(ROWS)
-    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),

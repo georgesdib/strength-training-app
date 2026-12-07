@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.prescribe import build_prescription, validate_references
@@ -40,7 +40,6 @@ DAY_A_ROWS = [
 @contextmanager
 def store_with(rows):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -127,7 +126,6 @@ def test_cli_logs_and_shows(tmp_path, capsys):
 def test_cli_logs_and_shows_attribution(tmp_path, capsys):
     path = tmp_path / "coach.db"
     training = make_training(SESSION_ROWS)
-    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(

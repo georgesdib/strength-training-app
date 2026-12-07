@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config, service
 
 from strength_coach import workout
@@ -47,11 +47,6 @@ def seed(conn, *, workout_day: str | None = "2026-11-04") -> None:
         rows.append({"Date": day, "Exercise": "Competition Bench Press",
                      "Weight_Used": str(95 + index), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([
-        {"Date": day, "Sleep": "4", "Soreness": "2", "Stress": "2",
-         "HRV": "60", "RHR": "50"}
-        for day in ("2026-11-02", "2026-11-04", "2026-11-06", "2026-11-08")
-    ])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),

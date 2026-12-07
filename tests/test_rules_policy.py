@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.rules import RuleContext, evaluate, load_document, publish, registry, resolve_reference
 from strength_coach.rules.policy import UnresolvedReference
@@ -24,9 +24,8 @@ def document():
     return load_document()
 
 
-def context(rows, *, readiness_rows=None, **kwargs) -> RuleContext:
+def context(rows, **kwargs) -> RuleContext:
     training = make_training(rows)
-    make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

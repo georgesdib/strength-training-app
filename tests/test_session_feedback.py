@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import session_feedback
 from strength_coach.store import db, importer
@@ -16,7 +16,6 @@ ROWS = [{"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "
 
 def store_with_session():
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

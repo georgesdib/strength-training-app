@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import relative_strength
 from strength_coach.store import db, importer
@@ -21,7 +21,6 @@ def _store(front=("100", "105", "110"), back=("140", "145", "150")):
         rows.append({"Date": day, "Exercise": "Competition Squat", "Weight_Used": b_load,
                      "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{"Date": day} for day in dates])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

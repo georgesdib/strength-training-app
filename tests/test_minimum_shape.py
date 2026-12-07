@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import minimum_session, resolver
 from strength_coach.store import db, importer
@@ -50,7 +50,6 @@ def test_include_main_reduces_main_sets_to_floor():
 def _history_store(rows):
     store = db.Store(":memory:")
     training = make_training(rows)
-    make_readiness([{}])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),

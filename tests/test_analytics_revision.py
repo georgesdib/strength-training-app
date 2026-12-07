@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, workout
 from strength_coach.analytics import (
@@ -41,7 +41,6 @@ def import_rows(conn, rows=None):
     training = make_training(rows or [
         {"Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "2"},
     ])
-    make_readiness([{}])
     return importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import progress, weekly
 from strength_coach.store import db, importer, repositories
@@ -18,7 +18,6 @@ def test_dashboard_reports_coverage_performance_and_volume():
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -55,7 +54,6 @@ def test_dashboard_lists_recent_symptoms_across_regions():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -92,7 +90,6 @@ def test_dashboard_drops_a_region_after_a_none_reading():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -121,7 +118,6 @@ def test_dashboard_uses_the_latest_reading_per_region():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
@@ -161,7 +157,6 @@ def test_weekly_history_reports_rir_tonnage_and_missing_weeks():
     store = db.Store(":memory:")
     try:
         training = make_training(rows)
-        make_readiness([{}])
         importer.import_export(
             store.connection, training,
             training_sha256=importer.sha256_frame(training),

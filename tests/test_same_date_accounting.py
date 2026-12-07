@@ -11,7 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import PrescriptionItem, build_prescription, engine, volume_budget
@@ -37,7 +37,6 @@ HINGE_ROWS = [
 @contextmanager
 def store_with(rows, *, volume_budget=False, main_lift_policy="preserve"):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

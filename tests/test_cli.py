@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.store import db, importer
@@ -34,7 +34,6 @@ ROWS = [
 def database(tmp_path):
     path = tmp_path / "coach.db"
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
         store.connection, training,
@@ -148,7 +147,6 @@ def test_run_squat_uses_the_squat_template(tmp_path, capsys):
              "RIR": "2", "Reps_Done": "10"},
         ]
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
         store.connection, training,

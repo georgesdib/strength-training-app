@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import fatigue_fitness
 from strength_coach.store import db, importer
@@ -10,7 +10,6 @@ from strength_coach.store import db, importer
 
 def store_with(rows):
     training = make_training(rows)
-    make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,
@@ -56,7 +55,7 @@ def test_insufficient_history_is_refused_rather_than_fitted():
 
 
 def test_cli_fatigue_reports_the_shadow_model(tmp_path, capsys):
-    from conftest import make_readiness, make_training
+    from conftest import make_training
 
     from strength_coach import cli
     from strength_coach.store import db, importer
@@ -70,7 +69,6 @@ def test_cli_fatigue_reports_the_shadow_model(tmp_path, capsys):
         rows.append({"Date": day, "Exercise": "Safety Squat Bar",
                      "Weight_Used": str(load), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{}])
     path = tmp_path / "coach.db"
     store = db.Store(path)
     importer.import_export(

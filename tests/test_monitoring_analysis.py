@@ -7,7 +7,7 @@ import json
 import subprocess
 
 import pandas as pd
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import monitoring_analysis as analysis_service
 from strength_coach.store import db, importer
@@ -21,7 +21,6 @@ def _store(tmp_path):
         rows.append({"Date": day, "Exercise": "Competition Squat",
                      "Weight_Used": str(100 + index * 5), "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    make_readiness([{"Date": row["Date"]} for row in rows])
     store = db.Store(path)
     importer.import_export(
         store.connection, training,

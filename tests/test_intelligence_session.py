@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import service
 
 from strength_coach import history, workout
@@ -117,7 +117,6 @@ def test_imported_session_reports_sets_and_unavailable_analysis(conn):
         {"Date": "2026-10-26", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),
@@ -139,7 +138,6 @@ def test_voided_imported_session_is_no_data(conn):
         {"Date": "2026-10-19", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{}])
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),

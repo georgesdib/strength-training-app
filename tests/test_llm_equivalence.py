@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.agents import LLMResponse
@@ -42,7 +42,6 @@ class FakeClient:
 
 def populate(path) -> None:
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(path)
     try:
         importer.import_export(

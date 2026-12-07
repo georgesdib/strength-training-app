@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import demands as demands_feature
 from strength_coach.store import db, importer, repositories
@@ -38,7 +38,6 @@ def server(tmp_path):
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training(ROWS)
-    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
@@ -81,7 +80,6 @@ def vbt_server(tmp_path):
     path = tmp_path / "vbt.db"
     store = db.Store(path)
     training = make_training(VBT_ROWS)
-    make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
@@ -2614,10 +2612,8 @@ def test_a_legitimate_import_survives_patched_limits(monkeypatch, server):
     monkeypatch.setattr(web_server, "MAX_BODY_BYTES", 20000)
     monkeypatch.setattr(web_server, "MAX_IMPORT_FILE_BYTES", 4096)
     training = make_training(ROWS[:1]).to_csv(index=False)
-    readiness = make_readiness([{"Date": "2024-01-01"}]).to_csv(index=False)
     data = post(server, "/api/import", {
         "training": {"name": "training.csv", "text": training},
-        "readiness": {"name": "readiness.csv", "text": readiness},
     })
     assert data["window_start"] == "2024-01-01"
 

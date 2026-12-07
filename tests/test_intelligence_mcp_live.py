@@ -20,7 +20,7 @@ pytest.importorskip("mcp", reason="optional intelligence MCP extra")
 pytest.importorskip("httpx2", reason="MCP client dependency")
 import httpx2
 import uvicorn
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -64,7 +64,6 @@ def _seed(path: Path) -> str:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    make_readiness([{"Date": "2026-10-19", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
             store.connection, training,

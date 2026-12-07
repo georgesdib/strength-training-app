@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import exercise_history
 from strength_coach.store import db, importer
@@ -39,7 +39,6 @@ def _store() -> db.Store:
     ]
     store = db.Store(":memory:")
     training = make_training(rows)
-    make_readiness([{"Date": item} for item in DATES])
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
@@ -55,7 +54,6 @@ def _store_many_sessions(count: int) -> tuple[db.Store, list[str]]:
          "RIR": str(index % 5), "Reps_Done": "5"}
         for index, date in enumerate(dates)
     ])
-    make_readiness([{"Date": date} for date in dates])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

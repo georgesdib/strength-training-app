@@ -180,26 +180,3 @@ def make_training(rows: list[dict]):
     }
     merged = [{**defaults, **row} for row in rows]
     return pd.DataFrame(merged, dtype="str" if hasattr(pd, "StringDtype") else None).astype(str)
-
-
-def make_readiness(rows: list[dict]):
-    """Build a raw-shaped readiness frame from partial rows (Date + Weight matter most)."""
-    import pandas as pd
-
-    defaults = {
-        "Date": "2024-01-01",
-        "Sleep": "4",
-        "Energy": "4",
-        "Mood": "4",
-        "Soreness": "4",
-        "Stress": "4",
-        "Squat_Readiness": "4",
-        "Bench_Readiness": "4",
-        "Deadlift_Readiness": "4",
-        "HRV": "0",
-        "RHR": "0",
-        "Weight": "80.0",
-        "Fat_Percent": "20.0",
-    }
-    merged = [{**defaults, **row} for row in rows]
-    return pd.DataFrame(merged).astype(str)

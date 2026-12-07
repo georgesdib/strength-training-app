@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import deload
 from strength_coach.prescribe import build_prescription
@@ -36,7 +36,6 @@ def document():
 def store(tmp_path):
     rows = two_over_cap_weeks()
     training = make_training(rows)
-    make_readiness([{}])
     handle = db.Store(tmp_path / "coach.db")
     try:
         importer.import_export(
@@ -80,7 +79,6 @@ def test_reactive_reason_requests_only_the_spine_rule(monkeypatch, store):
 def test_selective_and_full_evaluation_return_the_same_spine_verdict(document, tmp_path):
     rows = two_over_cap_weeks()
     training = make_training(rows)
-    make_readiness([{}])
     handle = db.Store(tmp_path / "ctx.db")
     try:
         importer.import_export(
@@ -104,7 +102,6 @@ def test_selective_and_full_evaluation_return_the_same_spine_verdict(document, t
 
 def _store_with_rows(tmp_path, rows):
     training = make_training(rows)
-    make_readiness([{}])
     handle = db.Store(tmp_path / "cue.db")
     importer.import_export(
         handle.connection, training,

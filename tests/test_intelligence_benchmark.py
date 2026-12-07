@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.intelligence import IntelligenceConfig
 from strength_coach.intelligence.registry import CAPABILITIES
@@ -38,7 +38,6 @@ def path(tmp_path):
         {"Date": "2024-01-04", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155", "RIR": "2"},
         {"Date": "2024-01-08", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160", "RIR": "2"},
     ])
-    make_readiness([{"Date": "2024-01-01"}])
     try:
         importer.import_export(
             store.connection, training,

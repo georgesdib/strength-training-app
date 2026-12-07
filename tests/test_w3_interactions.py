@@ -29,7 +29,7 @@ def test_deload_never_increases_a_one_set_item():
 
 
 def test_deload_rir_cap_keeps_primary_compounds_in_window():
-    with store_with(BASE_HISTORY, readiness_rows=LOW_READINESS) as store:
+    with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
             deload_decision=DECISION,
@@ -61,7 +61,7 @@ def test_low_readiness_never_ends_above_normal_with_deload_and_technique():
             store.connection, for_date="2024-01-15", session_type="hinge",
             technique_throttle=True, deload_decision=DECISION,
         )
-    with store_with(BASE_HISTORY, readiness_rows=LOW_READINESS) as store:
+    with store_with(BASE_HISTORY) as store:
         low = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
             technique_throttle=True, deload_decision=DECISION,

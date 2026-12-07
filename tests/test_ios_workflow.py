@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
@@ -41,7 +41,6 @@ def ios(tmp_path):
          "RIR": "2", "Reps_Done": "3"},
     ]
     training = make_training(rows)
-    make_readiness([{"Date": today}])
     store = db.Store(path)
     importer.import_export(
         store.connection, training,

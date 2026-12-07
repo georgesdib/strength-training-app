@@ -8,7 +8,7 @@ import threading
 import urllib.request
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.analytics import (
     FamilySpec,
@@ -282,7 +282,6 @@ def test_status_endpoint_reports_the_revision(tmp_path):
     path = tmp_path / "web.db"
     handle = db.Store(path)
     training = make_training([{"Exercise": "Trap Bar Deadlift", "Weight_Used": "150"}])
-    make_readiness([{}])
     importer.import_export(
         handle.connection, training,
         training_sha256=importer.sha256_frame(training),

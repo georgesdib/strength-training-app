@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, catalogue, engine
 from strength_coach.store import db, importer, repositories
@@ -34,7 +34,6 @@ TODAY = "2024-01-02"
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    make_readiness([{"Date": TODAY}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

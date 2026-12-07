@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pandas as pd
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import outcomes
 from strength_coach.store import db, importer, repositories
@@ -24,8 +24,6 @@ def _store(rows=None):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    make_readiness([{"Date": d, "Sleep": 4, "Energy": 4, "Mood": 4}
-                                for d in ("2024-01-01", "2024-01-08", "2024-01-15")])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection, training,

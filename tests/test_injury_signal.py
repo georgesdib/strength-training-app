@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import injury_signal
 from strength_coach.rules import RuleContext
@@ -30,7 +30,6 @@ SESSIONS = [
 @contextmanager
 def store_with(rows=None):
     training = make_training(rows or SESSIONS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

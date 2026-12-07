@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history
 from strength_coach.features import reviews
@@ -252,7 +252,6 @@ def test_hr_probe_review_waits_for_sessions_then_repeats_on_a_cadence(monkeypatc
             "Date": "2024-01-01", "Exercise": "Competition Bench Press",
             "Weight_Used": "80", "RIR": "2", "Reps_Done": "5",
         }])
-        make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
             conn, training,
             training_sha256=importer.sha256_frame(training),

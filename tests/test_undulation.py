@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from types import MappingProxyType
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription
 from strength_coach.prescribe.schemes import Schemes
@@ -35,7 +35,6 @@ ROWS = [
 @contextmanager
 def store_with(block_start=None):
     training = make_training(ROWS)
-    make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(

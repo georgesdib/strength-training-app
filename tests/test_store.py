@@ -12,7 +12,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.store import db, importer, queries
 from strength_coach.store import repositories as repo
@@ -30,10 +30,9 @@ def conn(store):
     return store.connection
 
 
-def build_frames(rows, readiness_rows=None):
+def build_frames(rows):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
-    return training, readiness
+    return training
 
 
 def do_import(conn, training):
@@ -106,7 +105,7 @@ def test_foreign_keys_are_enforced(conn):
 
 
 def test_append_only_tables_reject_update_and_delete(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "3"},
             {"Date": "(null)", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
@@ -136,7 +135,7 @@ def test_run_stays_mutable_so_it_can_finish(conn):
 
 
 def test_raw_rows_are_identified_by_file_and_line(conn):
-    training, _ = build_frames([{"Date": "2024-01-01"}])
+    training = build_frames([{"Date": "2024-01-01"}])
     mapping, inserted = repo.store_raw_rows(
         conn, training, table_name="training", file_sha256="aaa"
     )
@@ -148,7 +147,7 @@ def test_raw_rows_are_identified_by_file_and_line(conn):
 
 
 def test_same_rows_from_a_different_file_are_overlap(conn):
-    training, _ = build_frames([{"Date": "2024-01-01"}])
+    training = build_frames([{"Date": "2024-01-01"}])
     first, inserted = repo.store_raw_rows(conn, training, table_name="training", file_sha256="aaa")
     second, again = repo.store_raw_rows(conn, training, table_name="training", file_sha256="bbb")
     # A cumulative re-export reuses the existing raw row rather than duplicating it.
@@ -165,9 +164,9 @@ def test_cumulative_export_appends_only_new_rows(conn):
     second_rows = first_rows + [
         {"Date": "2024-01-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155", "RIR": "3"},
     ]
-    first_training, first_readiness = build_frames(first_rows)
+    first_training = build_frames(first_rows)
     do_import(conn, first_training)
-    second_training, second_readiness = build_frames(second_rows)
+    second_training = build_frames(second_rows)
     report = do_import(conn, second_training)
 
     assert report.clean_sets_inserted == 1
@@ -181,7 +180,7 @@ def test_identical_repeated_sets_survive(conn):
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "3"},
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "3"},
     ]
-    training, readiness = build_frames(rows)
+    training = build_frames(rows)
     report = do_import(conn, training)
     # DQ-DUP-01: identical repeated rows trace a real set structure; dedupe would delete volume.
     assert report.clean_sets_inserted == 3
@@ -192,7 +191,7 @@ def test_identical_repeated_sets_survive(conn):
 
 
 def test_import_writes_sets_sessions_and_quarantine(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "3"},
             {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "140", "RIR": "4"},
@@ -214,7 +213,7 @@ def test_import_writes_sets_sessions_and_quarantine(conn):
 
 
 def test_reimport_writes_no_duplicate_rows(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "3"},
             {"Date": "2024-01-02", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
@@ -235,12 +234,12 @@ def test_reimport_writes_no_duplicate_rows(conn):
 
 
 def test_adding_a_session_updates_the_session_row(conn):
-    day_one, readiness = build_frames(
+    day_one = build_frames(
         [{"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"}]
     )
     do_import(conn, day_one)
 
-    day_two, _ = build_frames(
+    day_two = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
             {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "80", "RIR": "2"},
@@ -255,7 +254,7 @@ def test_adding_a_session_updates_the_session_row(conn):
 
 
 def test_import_records_a_replayable_trace(conn):
-    training, readiness = build_frames([{"Date": "2024-01-01"}])
+    training = build_frames([{"Date": "2024-01-01"}])
     report = do_import(conn, training)
 
     run = conn.execute("SELECT * FROM run WHERE run_id = ?", (report.run_id,)).fetchone()
@@ -273,7 +272,7 @@ def test_import_records_a_replayable_trace(conn):
 
 
 def test_failed_import_leaves_the_run_marked_error(conn, monkeypatch):
-    training, readiness = build_frames([{"Date": "2024-01-01"}])
+    training = build_frames([{"Date": "2024-01-01"}])
 
     def explode(*args, **kwargs):
         raise RuntimeError("cleaner exploded")
@@ -288,7 +287,7 @@ def test_failed_import_leaves_the_run_marked_error(conn, monkeypatch):
 
 
 def test_flags_are_stored_as_a_json_list(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [{"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "6"}]
     )
     do_import(conn, training)
@@ -298,7 +297,7 @@ def test_flags_are_stored_as_a_json_list(conn):
 
 
 def test_velocity_presence_follows_the_telemetry_block(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift",
              "Weight_Used": "150", "RIR": "3", "Avg_velocity": "0.32"},
@@ -313,7 +312,7 @@ def test_velocity_presence_follows_the_telemetry_block(conn):
 
 
 def test_quarantine_reason_is_preserved(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [{"Date": "(null)", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"}]
     )
     do_import(conn, training)
@@ -325,7 +324,7 @@ def test_quarantine_reason_is_preserved(conn):
 
 
 def test_clean_sets_snapshot_queries_once_and_returns_copies(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [{"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"}]
     )
     do_import(conn, training)
@@ -352,13 +351,13 @@ def test_clean_sets_snapshot_reloads_after_a_write(conn):
     rows = [
         {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"}
     ]
-    training, readiness = build_frames(rows)
+    training = build_frames(rows)
     do_import(conn, training)
 
     with queries.clean_sets_snapshot(conn):
         first = queries.clean_sets(conn)
         assert len(first) == 1
-        more_training, more_readiness = build_frames(
+        more_training = build_frames(
             rows + [{"Date": "2024-01-02", "Exercise": "Competition Squat",
                      "Weight_Used": "105", "RIR": "2"}]
         )
@@ -368,7 +367,7 @@ def test_clean_sets_snapshot_reloads_after_a_write(conn):
 
 
 def test_clean_sets_snapshot_keeps_distinct_filters_separate(conn):
-    training, readiness = build_frames(
+    training = build_frames(
         [
             {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
             {"Date": "2024-01-02", "Exercise": "Competition Squat", "Weight_Used": "105", "RIR": "2"},
