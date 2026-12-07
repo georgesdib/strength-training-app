@@ -673,8 +673,7 @@ documents:
 - id: injury-attribution-plan
   path: docs/INJURY-ATTRIBUTION-PLAN.md
   title: INJURY ATTRIBUTION AND VERIFICATION PLAN
-  description: injury-signal verification hygiene and optional session/lift symptom attribution (Phases 1–2 closed; Phase
-    3 is separate roadmap §4.28)
+  description: injury-signal verification hygiene and optional session/lift symptom attribution (Phases 1–2 closed; Phase 3 removed)
   category: plans
   status: plan
   audience: public

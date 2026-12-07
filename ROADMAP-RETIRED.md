@@ -133,6 +133,13 @@ Canonical AFC scope: §4.33 and [`AFC plan`](https://github.com/georgesdib/stren
 
 ## 3. Moved from ROADMAP.md
 
+### 4.28 Exercise-level symptom research (Phase 3)  (removed 2026-12-06 — data-starved)
+
+The descriptive exercise-level symptom question was removed from the forward roadmap. It would
+need many regional symptom events for the same exercise, with and without a later reading, and a
+single athlete records only a handful per year. It was never approved for implementation; any
+future version needs a pre-registered design and a separate decision.
+
 The sections below were removed from the live roadmap on 2026-11-25. Delivered phases are
 summarised in `ROADMAP-DONE.md` §8; the retired plans and decisions are kept here.
 

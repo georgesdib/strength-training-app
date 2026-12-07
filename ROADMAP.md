@@ -47,7 +47,6 @@ Only open and future work is listed. Released versions and completed phases are 
 | Phase 5A | Prospective validation | **active; 2026-10-30 to 2027-01-22** | review gate 2027-01-22; monitored instruments stay frozen | §2A |
 | Phase 5B | Evidence-driven implementation | **gated; not approved** | starts only after the Phase 5A gate and explicit approval | §2A |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
-| — | Exercise-level symptom research (Phase 3) | **planned; unscheduled** | pre-registration and a separate owner decision | §4.28 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
 
 ## 2A. Phase 5 — prospective validation and evidence-driven improvements
@@ -174,33 +173,6 @@ ROADMAP-RETIRED.md §4.20. The only live piece is the test plan below.
    Injury targeting stays unscheduled; injury remains exclusion/penalty/ceiling only.
 
 No implementation, no automatic substitution and no load effect follows from this plan.
-
-### 4.28 Exercise-level symptom research (Phase 3)  (planned; unscheduled)
-
-**Status:** planned research, not approved for implementation and not scheduled. No code,
-schema, model or behaviour change exists in this phase. Today follow-up:
-`injury_attribution_phase3`.
-
-**Question.** Does a particular exercise show a different rate of later regional symptoms
-than comparable sessions without it, after plausible confounders? This is a descriptive
-association question, not a causal or diagnostic one.
-
-**Data.** Mechanical exposure from `clean_set` working sets through the region links in
-`config/injuries.v1.yaml`; the existing 0–3 regional symptom readings and follow-up window;
-and the training-day/fragment grouping. Athlete attribution is **not** the label source; at
-most it is a separate interpretability label.
-
-**Method.** Pre-register the question, outcome window, confounders, missingness rules and
-analysis before looking at results. Report exposure and symptom counts, missingness,
-uncertainty and sparse-data states. The result stays descriptive.
-
-**Out of scope.** No predictor, risk score, diagnosis, suitability rating, constraint,
-selection, load or prescription change. No new symptom scale. No automatic adoption; any
-later use needs a separate decision and validation.
-
-**Prerequisites.** Enough prospective symptom and exposure data, a written pre-registration
-and a separate owner decision to start. Phase 3 is independent of the closed Phase 1–2 plan
-and is not a reason to reopen it.
 
 ### 4.33a AFC-5 — evidence-gated prescription adaptation  (scoped 2026-11-13; docs only; gated)
 
