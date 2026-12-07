@@ -2025,12 +2025,17 @@ def test_illness_episode_starts_and_ends(server):
 
     status, body = get(server, "/api/illness?date=2024-01-09")
     assert status == 200
-    assert json.loads(body)["state"]["day_count"] == 2
+    payload = json.loads(body)
+    assert payload["state"]["day_count"] == 2
+    assert [event["kind"] for event in payload["events"]] == ["start"]
 
     data = post(server, "/api/illness", {
         "date": "2024-01-09", "action": "end",
     })
     assert data["illness"]["active"] is False
+    status, body = get(server, "/api/illness?date=2024-01-09")
+    assert status == 200
+    assert [event["kind"] for event in json.loads(body)["events"]] == ["start", "end"]
 
 
 def test_minimum_session_prescription_is_explicit_and_volume_only(server):

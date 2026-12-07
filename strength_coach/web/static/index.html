@@ -31,7 +31,7 @@
       <details class="nav-group" open>
         <summary>Training</summary>
         <div class="nav-group-items">
-          <button data-view="workout">Workflow</button>
+          <button data-view="workout">Workout</button>
           <button data-view="history">History</button>
           <button data-view="exercises">Exercises</button>
         </div>
@@ -530,7 +530,7 @@
 
     <section id="view-workout" class="view">
       <div class="workflow-intro panel">
-        <div class="panel-head"><h2>Workout workflow</h2><span class="muted">preview → workout → post-workout</span></div>
+        <div class="panel-head"><h2>Workout</h2><span class="muted">preview → workout → post-workout</span></div>
         <p class="section-help"><span>One guided path from the preview to a saved session and its comparison.</span> <a class="doc-link" href="#docs?doc=USER-GUIDE.md&amp;anchor=4-your-normal-workout-workflow">Workout guide</a></p>
         <ol class="workflow-steps">
           <li data-workflow-step="preview"><strong>1</strong><span>Preview</span></li>
@@ -1016,6 +1016,10 @@
           <span class="muted">read-only; latest 10</span></div>
         <p class="section-help">Raw symptom entries are evidence, not a diagnosis. A character is a description you chose; no rule reads it. <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
         <div id="state-symptom-history"><p class="empty">Loading…</p></div>
+        <h3>Illness episodes</h3>
+        <p class="muted">Start and end events, newest first. The state shown on Today is derived
+          from the latest event; an episode does not expire on its own.</p>
+        <div id="state-illness-history"><p class="empty">Loading illness history…</p></div>
       </div>
     </section>
 
@@ -1373,7 +1377,7 @@
 
         <div class="panel" style="margin:12px 0 0">
           <div class="panel-head"><h3>Generation preview</h3><span class="muted">read-only · nothing is persisted</span></div>
-          <p class="section-help"><span>Preview is read-only; rating a suggestion records suitability. Press Build preview to regenerate it, and Start opens the frozen workflow.</span>
+          <p class="section-help"><span>Preview is read-only; rating a suggestion records suitability. Press Build preview to regenerate it, and Start opens the frozen workout.</span>
             <a class="doc-link" href="#docs?doc=docs/archive/PROGRAMME-BUILDER-PLAN.md">Resolver methodology</a></p>
           <form id="settings-resolver-preview-form" class="form-row">
             <label>Date <input type="date" id="settings-resolver-preview-date" required></label>

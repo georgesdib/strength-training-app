@@ -97,11 +97,11 @@ Rubric marks are no longer requested. The calibration loop is dormant ([`docs/RU
 
 ## 4. Your normal workout workflow
 
-Use **Workflow** for the day-to-day loop.
+Use **Workout** for the day-to-day loop.
 
 ### Before training — preview
 
-1. Open **Workflow → Preview**.
+1. Open **Workout → Preview**.
 2. Choose the session type or use the automatic rolling sequence.
 3. Read the prescription and its warnings before accepting it.
 4. Check exercise choices, loads, rep ranges, RIR targets, rest guidance, and rule/provenance notes.
@@ -118,7 +118,7 @@ The programme rolls through these types; the Programme page is a forecast, not a
 
 ### During training — live workout
 
-Start the workout from the Workflow page and record completed work in the live workout interface. Use the prescribed rep range and effort target as guidance, while applying normal judgement and stopping if the session becomes unsafe or symptoms materially worsen. Each planned exercise has a **History** toggle showing the last five completed sessions for that lift (with **Show more**); it is read-only and does not include the set you are currently logging.
+Start the workout from the Workout page and record completed work in the live workout interface. Use the prescribed rep range and effort target as guidance, while applying normal judgement and stopping if the session becomes unsafe or symptoms materially worsen. Each planned exercise has a **History** toggle showing the last five completed sessions for that lift (with **Show more**); it is read-only and does not include the set you are currently logging.
 
 Power work is quality-limited: stop when movement quality or output declines rather than chasing fatigue. A prescribed RIR target is an estimate of repetitions in reserve, not a requirement to grind through a bad rep.
 

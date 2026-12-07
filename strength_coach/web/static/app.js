@@ -53,6 +53,7 @@ const VIEW_LOADERS = {
   "state-symptoms": () => {
     loadState();
     loadSymptomHistory(false);
+    loadIllnessHistory();
   },
   "state-limits": () => {
     loadState();
@@ -2307,6 +2308,41 @@ async function loadSymptomHistory(allRows) {
       button.addEventListener("click", function () { loadSymptomHistory(true); });
       box.appendChild(button);
     }
+  } catch (error) {
+    box.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+  }
+}
+
+async function loadIllnessHistory() {
+  const box = $("#state-illness-history");
+  if (!box) return;
+  box.innerHTML = "<p class='empty'>Loading illness history…</p>";
+  try {
+    const data = await api("/api/illness");
+    const events = data.events || [];
+    const episodes = [];
+    let current = null;
+    for (const event of events) {
+      if (event.kind === "start") {
+        current = { start: event.on_date, end: null, note: event.note || "" };
+        episodes.push(current);
+      } else if (event.kind === "end" && current) {
+        current.end = event.on_date;
+        current = null;
+      }
+    }
+    episodes.reverse();
+    if (!episodes.length) {
+      box.innerHTML = "<p class='empty'>No illness episodes recorded.</p>";
+      return;
+    }
+    const rows = episodes.map((episode) =>
+      "<tr><td>" + esc(episode.start || "—") + "</td><td>" +
+      (episode.end ? esc(episode.end) : "<strong>active</strong>") + "</td><td>" +
+      esc(episode.note) + "</td></tr>").join("");
+    box.innerHTML = "<div class='table-scroll'><table><thead><tr><th>Started</th>" +
+      "<th>Ended</th><th>Note</th></tr></thead><tbody>" + rows +
+      "</tbody></table></div>";
   } catch (error) {
     box.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
   }

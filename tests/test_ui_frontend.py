@@ -68,6 +68,14 @@ def test_every_referenced_script_exists() -> None:
         assert (STATIC / src.removeprefix("/static/")).is_file(), src
 
 
+def test_illness_history_is_shown_with_the_symptom_history() -> None:
+    page = INDEX.read_text(encoding="utf-8")
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'id="state-illness-history"' in page
+    assert "loadIllnessHistory" in app
+    assert "/api/illness" in app
+
+
 def test_static_scripts_do_not_call_removed_readiness_routes() -> None:
     for path in STATIC.glob("*.js"):
         source = path.read_text(encoding="utf-8")
