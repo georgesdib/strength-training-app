@@ -160,7 +160,7 @@ Five layers, cheapest first.
    diff to be reviewed, not a surprise later.
 5. **Backtest harness** — replays a historical week using only data available up to that
    day, then checks executability and rubric agreement against a hand-labelled set
-   (see `docs/V0-SCOPE.md` and the eval design in `docs/ARCHITECTURE.md`).
+   (see `docs/technical/reference/V0-SCOPE.md` and the eval design in `docs/technical/architecture/ARCHITECTURE.md`).
 
 ### Non-obvious tests that already exist because they caught real bugs
 

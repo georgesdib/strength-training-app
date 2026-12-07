@@ -10,7 +10,7 @@ data/raw/readiness.csv        # daily readiness export
 ```
 
 The schemas those files are expected to follow are documented in
-`docs/DATA-QUALITY.md` and `docs/DATA-MODEL.md`.
+`docs/technical/architecture/DATA-QUALITY.md` and `docs/technical/architecture/DATA-MODEL.md`.
 
 ## Personal docs
 

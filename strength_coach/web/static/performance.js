@@ -497,7 +497,7 @@ function renderPerformanceRatios(data) {
     "</details>" +
     (rows.length ? "<div class='table-scroll'><table><thead><tr><th>Pair</th><th>Ratio</th><th>Numerator date</th><th>Denominator date</th><th>Gap days</th><th>Recent obs (num/den)</th><th>Status</th><th>Reason</th></tr></thead><tbody>" + rows.join("") + "</tbody></table></div>" : "<p class='empty'>No configured relationships.</p>") +
     "<p class='muted'>Only the explicitly configured pairs are shown; this is not an exhaustive lift catalogue. Descriptive ratio of two raw estimates; no target, diagnosis or confidence claim.</p>" +
-    "<p class='section-help'><a class='doc-link' href='#docs?doc=docs/MONITORING-ANALYSIS.md&anchor=configuring-relative-strength-pairs'>Pair criteria and documentation</a></p>" +
+    "<p class='section-help'><a class='doc-link' href='#docs?doc=docs/technical/features/MONITORING-ANALYSIS.md&anchor=configuring-relative-strength-pairs'>Pair criteria and documentation</a></p>" +
     "<div id='performance-relationship-management'><p class='empty'>Loading pair configuration…</p></div>" +
     "<p class='muted' id='performance-relationship-feedback'></p></div>";
   var nextFilter = document.getElementById("performance-ratio-filter");

@@ -11,13 +11,13 @@ document's status is separate and is never a shelf.
 | Shelf | Manifest categories | Where to look |
 |---|---|---|
 | Start here | `overview` | `README.md`, `ROADMAP.md`, `USER-GUIDE.md`, this index |
-| User guides | `guides` | `USER-GUIDE.md` and the how-to docs below |
-| Technical | `technical-architecture`, `technical-methodology`, `technical-readiness`, `technical-features`, `technical-reference`, `technical-decisions` | `docs/` |
-| Operations | `operations` | deployment, release and repair runbooks |
-| Plans and follow-ups | `plans` | active and gated plans, `ROADMAP.md` |
-| Historical work | `history` | `docs/archive/`, `ROADMAP-DONE.md`, `ROADMAP-RETIRED.md` |
-| Agent instructions | `agent` | `AGENTS.md` and `docs/AGENT-*.md` |
-| Internal design | `design` | `docs/design/`, maintainer-only, not shown in the viewer |
+| User guides | `guides` | [`guides/`](guides/), plus `USER-GUIDE.md` at the root |
+| Technical | `technical-architecture`, `technical-methodology`, `technical-readiness`, `technical-features`, `technical-reference`, `technical-decisions` | [`technical/`](technical/) |
+| Operations | `operations` | [`operations/`](operations/) |
+| Plans and follow-ups | `plans` | [`plans/`](plans/), plus `ROADMAP.md` |
+| Historical work | `history` | [`archive/`](archive/), `ROADMAP-DONE.md`, `ROADMAP-RETIRED.md` |
+| Agent instructions | `agent` | [`agent/`](agent/), plus `AGENTS.md` |
+| Internal design | `design` | [`design/`](design/), maintainer-only, not shown in the viewer |
 
 ## Status legend
 
@@ -39,42 +39,42 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 ## User guides
 
 - [USER-GUIDE.md](../USER-GUIDE.md) — install, run and read the app output.
-- [AMENDING-THE-PROGRAMME.md](AMENDING-THE-PROGRAMME.md) — changing session templates, accessories,
+- [AMENDING-THE-PROGRAMME.md](guides/AMENDING-THE-PROGRAMME.md) — changing session templates, accessories,
   volume targets and resolver policy safely.
-- [VOLUME-BUDGET.md](VOLUME-BUDGET.md) — the volume landmark operator guide.
-- [SESSION-TEMPLATES.md](SESSION-TEMPLATES.md) — template/slot field guide.
-- [INJURY-CONFIG.md](INJURY-CONFIG.md) — how to change which lifts load a region, and what moves when you do.
+- [VOLUME-BUDGET.md](guides/VOLUME-BUDGET.md) — the volume landmark operator guide.
+- [SESSION-TEMPLATES.md](guides/SESSION-TEMPLATES.md) — template/slot field guide.
+- [INJURY-CONFIG.md](guides/INJURY-CONFIG.md) — how to change which lifts load a region, and what moves when you do.
 
 ## Technical — architecture and data
 
-- [PYTHON-API.md](PYTHON-API.md) — generate the Python API reference from source docstrings
-- [ARCHITECTURE.md](ARCHITECTURE.md) — layers, data flow, where the LLM sits
-- [INTELLIGENCE-IMPLEMENTATION.md](INTELLIGENCE-IMPLEMENTATION.md) — Training Intelligence implementation: capability layer, envelope, authentication, configuration, read-only execution, MCP transport, audit and limits
-- [DATA-MODEL.md](DATA-MODEL.md) — canonical tables, append-only records
-- [DATA-QUALITY.md](DATA-QUALITY.md) — DQ decision ledger and sentinel questions
-- [PERFORMANCE-PROFILE.md](PERFORMANCE-PROFILE.md) — prescription performance profile
-- [PRIVACY.md](PRIVACY.md) — public/private boundary and external-LLM payload rules
+- [PYTHON-API.md](technical/reference/PYTHON-API.md) — generate the Python API reference from source docstrings
+- [ARCHITECTURE.md](technical/architecture/ARCHITECTURE.md) — layers, data flow, where the LLM sits
+- [INTELLIGENCE-IMPLEMENTATION.md](technical/architecture/INTELLIGENCE-IMPLEMENTATION.md) — Training Intelligence implementation: capability layer, envelope, authentication, configuration, read-only execution, MCP transport, audit and limits
+- [DATA-MODEL.md](technical/architecture/DATA-MODEL.md) — canonical tables, append-only records
+- [DATA-QUALITY.md](technical/architecture/DATA-QUALITY.md) — DQ decision ledger and sentinel questions
+- [PERFORMANCE-PROFILE.md](technical/architecture/PERFORMANCE-PROFILE.md) — prescription performance profile
+- [PRIVACY.md](technical/reference/PRIVACY.md) — public/private boundary and external-LLM payload rules
 
 ## Technical — methodology and prescription
 
-- [METHODOLOGY.md](METHODOLOGY.md) — versioned decision flow, limitations, never-do list
-- [RULES-FORMAT.md](RULES-FORMAT.md) — the constitution format and rule IDs
-- [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md) — canonical production reference: pools, dwell ordering, beam, evaluator hierarchy, formulas, code map and worked examples
-- [RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md](RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md) — production joint resolver, slot roles and the main/support/accessory distinction
-- [DWELL-AND-ROTATION.md](DWELL-AND-ROTATION.md) — how the resolver prefers lifts by completed exposure and explores alternatives
-- [WORKOUT-GENERATION.md](WORKOUT-GENERATION.md) — how a prescription is built
-- [VOLUME-MANAGEMENT.md](VOLUME-MANAGEMENT.md) — landmarks and implementation
-- [FREQUENCY-AND-VOLUME.md](FREQUENCY-AND-VOLUME.md) — sessions-per-week behaviour
-- [MINIMUM-SESSION.md](MINIMUM-SESSION.md) — MOD-MIN-001
-- [TECHNIQUE-THROTTLE.md](TECHNIQUE-THROTTLE.md) — MOD-TECH-001
-- [SESSION-TIME.md](SESSION-TIME.md) — required maximum and MOD-TIME-001
-- [CORE-TRAINING.md](CORE-TRAINING.md) — is the programme doing enough?
-- [SPINAL-COST.md](SPINAL-COST.md), [SPINAL-LOAD-EVIDENCE.md](SPINAL-LOAD-EVIDENCE.md) — the spinal cost ordinal and its evidence
-- [RIR-EVIDENCE.md](RIR-EVIDENCE.md) — why the effort window is 1–4 with a 2–3 target
-- [TRAINING-DYNAMICS.md](TRAINING-DYNAMICS.md) — testing, rep ranges and undulation
-- [TRAINING-GUIDELINES.md](TRAINING-GUIDELINES.md) — external evidence check on the programme
-- [TOP-SET-BACKOFF-EVIDENCE.md](TOP-SET-BACKOFF-EVIDENCE.md) — top set plus back-off sets
-- [RUBRIC-CALIBRATION.md](RUBRIC-CALIBRATION.md) — dormant calibration loop, B1 outcome and historical-data policy
+- [METHODOLOGY.md](technical/methodology/METHODOLOGY.md) — versioned decision flow, limitations, never-do list
+- [RULES-FORMAT.md](technical/reference/RULES-FORMAT.md) — the constitution format and rule IDs
+- [RESOLVER-ALGORITHM.md](technical/methodology/RESOLVER-ALGORITHM.md) — canonical production reference: pools, dwell ordering, beam, evaluator hierarchy, formulas, code map and worked examples
+- [RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md](technical/methodology/RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md) — production joint resolver, slot roles and the main/support/accessory distinction
+- [DWELL-AND-ROTATION.md](technical/methodology/DWELL-AND-ROTATION.md) — how the resolver prefers lifts by completed exposure and explores alternatives
+- [WORKOUT-GENERATION.md](technical/methodology/WORKOUT-GENERATION.md) — how a prescription is built
+- [VOLUME-MANAGEMENT.md](technical/methodology/VOLUME-MANAGEMENT.md) — landmarks and implementation
+- [FREQUENCY-AND-VOLUME.md](technical/methodology/FREQUENCY-AND-VOLUME.md) — sessions-per-week behaviour
+- [MINIMUM-SESSION.md](technical/methodology/MINIMUM-SESSION.md) — MOD-MIN-001
+- [TECHNIQUE-THROTTLE.md](technical/methodology/TECHNIQUE-THROTTLE.md) — MOD-TECH-001
+- [SESSION-TIME.md](technical/methodology/SESSION-TIME.md) — required maximum and MOD-TIME-001
+- [CORE-TRAINING.md](technical/methodology/CORE-TRAINING.md) — is the programme doing enough?
+- [SPINAL-COST.md](technical/methodology/SPINAL-COST.md), [SPINAL-LOAD-EVIDENCE.md](technical/methodology/SPINAL-LOAD-EVIDENCE.md) — the spinal cost ordinal and its evidence
+- [RIR-EVIDENCE.md](technical/methodology/RIR-EVIDENCE.md) — why the effort window is 1–4 with a 2–3 target
+- [TRAINING-DYNAMICS.md](technical/methodology/TRAINING-DYNAMICS.md) — testing, rep ranges and undulation
+- [TRAINING-GUIDELINES.md](technical/methodology/TRAINING-GUIDELINES.md) — external evidence check on the programme
+- [TOP-SET-BACKOFF-EVIDENCE.md](technical/features/TOP-SET-BACKOFF-EVIDENCE.md) — top set plus back-off sets
+- [RUBRIC-CALIBRATION.md](technical/methodology/RUBRIC-CALIBRATION.md) — dormant calibration loop, B1 outcome and historical-data policy
 
 ## Technical — readiness, injury and selection
 
@@ -82,56 +82,56 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 > [`READINESS.md`](READINESS.md); the superseded design and evidence are kept as historical records.
 
 - [READINESS.md](READINESS.md) — retirement notice and what remains (per-lift adjustment, illness)
-- [READINESS-SCORE.md](READINESS-SCORE.md) — the retired composite score (historical)
-- [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were (historical)
-- [READINESS-EXERCISE-SELECTION-PLAN.md](READINESS-EXERCISE-SELECTION-PLAN.md) — retired selection plan (historical)
-- [WORKOUT-TYPE-READINESS-EVIDENCE.md](WORKOUT-TYPE-READINESS-EVIDENCE.md) — readiness, injury and workout type (historical)
-- [LIFT-ADJUSTMENT.md](LIFT-ADJUSTMENT.md) — per-lift components and downward-only rule
-- [CONTINUITY.md](CONTINUITY.md), [INJURY-SIGNAL.md](INJURY-SIGNAL.md), [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)
-- [FORM-ASSESSMENT.md](FORM-ASSESSMENT.md), [FORM-PROSPECTIVE.md](FORM-PROSPECTIVE.md), [FORM-USE-EVIDENCE.md](FORM-USE-EVIDENCE.md)
-- [SELECTION-COMPARABILITY.md](SELECTION-COMPARABILITY.md)
-- [FATIGUE-SIGNALS.md](FATIGUE-SIGNALS.md), [FATIGUE-FITNESS.md](FATIGUE-FITNESS.md)
+- [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md) — the retired composite score (historical)
+- [READINESS-WEIGHT-EVIDENCE.md](archive/readiness/READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were (historical)
+- [READINESS-EXERCISE-SELECTION-PLAN.md](archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md) — retired selection plan (historical)
+- [WORKOUT-TYPE-READINESS-EVIDENCE.md](archive/readiness/WORKOUT-TYPE-READINESS-EVIDENCE.md) — readiness, injury and workout type (historical)
+- [LIFT-ADJUSTMENT.md](technical/readiness/LIFT-ADJUSTMENT.md) — per-lift components and downward-only rule
+- [CONTINUITY.md](technical/readiness/CONTINUITY.md), [INJURY-SIGNAL.md](technical/readiness/INJURY-SIGNAL.md), [SYMPTOM-LOGGING.md](technical/readiness/SYMPTOM-LOGGING.md)
+- [FORM-ASSESSMENT.md](technical/readiness/FORM-ASSESSMENT.md), [FORM-PROSPECTIVE.md](technical/readiness/FORM-PROSPECTIVE.md), [FORM-USE-EVIDENCE.md](technical/readiness/FORM-USE-EVIDENCE.md)
+- [SELECTION-COMPARABILITY.md](technical/features/SELECTION-COMPARABILITY.md)
+- [FATIGUE-SIGNALS.md](technical/features/FATIGUE-SIGNALS.md), [FATIGUE-FITNESS.md](technical/features/FATIGUE-FITNESS.md)
 
 ## Technical — features, UI and evidence
 
-- [WEB-UI.md](WEB-UI.md) — local web surface and limits
-- [UI-MAP.md](UI-MAP.md) — panel/route map and docs links
-- [UI-CLI-PARITY.md](UI-CLI-PARITY.md) — parity and intentional gaps
-- [OUTCOMES.md](OUTCOMES.md) — descriptive 4/8/12-week review
-- [MONITORING-ANALYSIS.md](MONITORING-ANALYSIS.md) — read-only exploratory analysis
-- [TRAINING-DAY-MODEL.md](TRAINING-DAY-MODEL.md) — training day and session fragments
-- [RETROSPECTIVE-VALIDATION.md](RETROSPECTIVE-VALIDATION.md) — retrospective walk-forward method and result
-- [LONGEVITY-REVIEW.md](LONGEVITY-REVIEW.md) — do the training modalities match the goal?
-- [VBT-EVIDENCE.md](VBT-EVIDENCE.md), [VBT-CALIBRATION.md](VBT-CALIBRATION.md), [VBT-LOAD-VELOCITY.md](VBT-LOAD-VELOCITY.md), [VBT-REP-LEVEL.md](VBT-REP-LEVEL.md), [REP-VELOCITY.md](REP-VELOCITY.md)
-- [HR-RECOVERY-PROBE.md](HR-RECOVERY-PROBE.md) — per-set heart-rate recovery
-- [EXERCISE-DEMANDS.md](EXERCISE-DEMANDS.md), [EXERCISE-VARIANTS.md](EXERCISE-VARIANTS.md), [JUMP-VARIANTS.md](JUMP-VARIANTS.md), [THROW-VARIANTS.md](THROW-VARIANTS.md)
-- [REGIME-CHANGE.md](REGIME-CHANGE.md), [SELECTION-COMPARABILITY.md](SELECTION-COMPARABILITY.md)
+- [WEB-UI.md](technical/features/WEB-UI.md) — local web surface and limits
+- [UI-MAP.md](technical/reference/UI-MAP.md) — panel/route map and docs links
+- [UI-CLI-PARITY.md](technical/reference/UI-CLI-PARITY.md) — parity and intentional gaps
+- [OUTCOMES.md](technical/features/OUTCOMES.md) — descriptive 4/8/12-week review
+- [MONITORING-ANALYSIS.md](technical/features/MONITORING-ANALYSIS.md) — read-only exploratory analysis
+- [TRAINING-DAY-MODEL.md](technical/features/TRAINING-DAY-MODEL.md) — training day and session fragments
+- [RETROSPECTIVE-VALIDATION.md](technical/features/RETROSPECTIVE-VALIDATION.md) — retrospective walk-forward method and result
+- [LONGEVITY-REVIEW.md](technical/features/LONGEVITY-REVIEW.md) — do the training modalities match the goal?
+- [VBT-EVIDENCE.md](technical/features/VBT-EVIDENCE.md), [VBT-CALIBRATION.md](technical/features/VBT-CALIBRATION.md), [VBT-LOAD-VELOCITY.md](technical/features/VBT-LOAD-VELOCITY.md), [VBT-REP-LEVEL.md](technical/features/VBT-REP-LEVEL.md), [REP-VELOCITY.md](technical/features/REP-VELOCITY.md)
+- [HR-RECOVERY-PROBE.md](technical/features/HR-RECOVERY-PROBE.md) — per-set heart-rate recovery
+- [EXERCISE-DEMANDS.md](technical/features/EXERCISE-DEMANDS.md), [EXERCISE-VARIANTS.md](technical/features/EXERCISE-VARIANTS.md), [JUMP-VARIANTS.md](technical/features/JUMP-VARIANTS.md), [THROW-VARIANTS.md](technical/features/THROW-VARIANTS.md)
+- [REGIME-CHANGE.md](technical/features/REGIME-CHANGE.md), [SELECTION-COMPARABILITY.md](technical/features/SELECTION-COMPARABILITY.md)
 
 ## Technical — reference, decisions and registers
 
-- [API.md](API.md) — HTTP API routes, security, limits and errors
-- [DECISIONS.md](DECISIONS.md) — append-only decision log (`DEC-*`)
-- [REFERENCES.md](REFERENCES.md) — bibliography with DOIs and usage
-- [LIMITATIONS-REGISTER.md](LIMITATIONS-REGISTER.md) — living limitation index
-- [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) — live ambiguities and defaults
-- [SANITY-CHECKS.md](SANITY-CHECKS.md) — external verification of classification and formulas
-- [V0-SCOPE.md](V0-SCOPE.md) — the smallest end-to-end slice
+- [API.md](technical/reference/API.md) — HTTP API routes, security, limits and errors
+- [DECISIONS.md](technical/decisions/DECISIONS.md) — append-only decision log (`DEC-*`)
+- [REFERENCES.md](technical/reference/REFERENCES.md) — bibliography with DOIs and usage
+- [LIMITATIONS-REGISTER.md](technical/reference/LIMITATIONS-REGISTER.md) — living limitation index
+- [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md) — live ambiguities and defaults
+- [SANITY-CHECKS.md](technical/reference/SANITY-CHECKS.md) — external verification of classification and formulas
+- [V0-SCOPE.md](technical/reference/V0-SCOPE.md) — the smallest end-to-end slice
 
 ## Operations
 
-- [PRODUCTION-DEPLOYMENT.md](PRODUCTION-DEPLOYMENT.md) — production deployment and derived-analytics/MCP cutover
-- [INTELLIGENCE-DEPLOYMENT.md](INTELLIGENCE-DEPLOYMENT.md) — MCP deployment guide: service user, configuration, tokens, systemd unit, logs, revocation, tailnet exposure and limitations (not yet validated on the target host)
-- [RELEASING.md](RELEASING.md) — CI, pinned dependencies, release tagging
-- [VBT-PLAN-REPAIR.md](VBT-PLAN-REPAIR.md) — audited one-off backfill of missing per-rep targets in a frozen plan
+- [PRODUCTION-DEPLOYMENT.md](operations/PRODUCTION-DEPLOYMENT.md) — production deployment and derived-analytics/MCP cutover
+- [INTELLIGENCE-DEPLOYMENT.md](operations/INTELLIGENCE-DEPLOYMENT.md) — MCP deployment guide: service user, configuration, tokens, systemd unit, logs, revocation, tailnet exposure and limitations (not yet validated on the target host)
+- [RELEASING.md](operations/RELEASING.md) — CI, pinned dependencies, release tagging
+- [VBT-PLAN-REPAIR.md](operations/VBT-PLAN-REPAIR.md) — audited one-off backfill of missing per-rep targets in a frozen plan
 
 ## Plans and follow-ups
 
 - [ROADMAP.md](../ROADMAP.md) — live phase status, next actions and resume checklist.
-- [AFC.md](AFC.md) — compatibility pointer; canonical plan in the [portfolio docs/plans](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md) (AFC-2, AFC-2i, AFC-3 first cut and AFC-4 implemented 2026-11-13)
-- [HIGH-INTENSITY-EXPOSURE-PLAN.md](HIGH-INTENSITY-EXPOSURE-PLAN.md) (Phase 3 pending)
-- [INJURY-ATTRIBUTION-PLAN.md](INJURY-ATTRIBUTION-PLAN.md) (Phases 1-2 closed; Phase 3 removed)
-- [LLM-INTEGRATION-PLAN.md](LLM-INTEGRATION-PLAN.md) — **superseded as a forward plan** 2026-11-14 by the portfolio [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md); retained for the outbound-data inventory, the evaluation gates, the selector retirement and the withdrawn proposer (closed 2026-11-17)
-- [WEAKNESS-TARGETING-PLAN.md](WEAKNESS-TARGETING-PLAN.md) (gated)
+- [AFC.md](plans/AFC.md) — compatibility pointer; canonical plan in the [portfolio docs/plans](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md) (AFC-2, AFC-2i, AFC-3 first cut and AFC-4 implemented 2026-11-13)
+- [HIGH-INTENSITY-EXPOSURE-PLAN.md](plans/HIGH-INTENSITY-EXPOSURE-PLAN.md) (Phase 3 pending)
+- [INJURY-ATTRIBUTION-PLAN.md](plans/INJURY-ATTRIBUTION-PLAN.md) (Phases 1-2 closed; Phase 3 removed)
+- [LLM-INTEGRATION-PLAN.md](plans/LLM-INTEGRATION-PLAN.md) — **superseded as a forward plan** 2026-11-14 by the portfolio [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md); retained for the outbound-data inventory, the evaluation gates, the selector retirement and the withdrawn proposer (closed 2026-11-17)
+- [WEAKNESS-TARGETING-PLAN.md](plans/WEAKNESS-TARGETING-PLAN.md) (gated)
 
 ## Historical work
 
@@ -141,17 +141,17 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [ROADMAP-DONE.md](../ROADMAP-DONE.md) — completed roadmap history.
 - [ROADMAP-RETIRED.md](../ROADMAP-RETIRED.md) — retired or decided-against work.
 - [CHANGELOG.md](../CHANGELOG.md) — dated release and change records.
-- Retired readiness documents: [READINESS-SCORE.md](READINESS-SCORE.md),
-  [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md),
-  [READINESS-EXERCISE-SELECTION-PLAN.md](READINESS-EXERCISE-SELECTION-PLAN.md),
-  [WORKOUT-TYPE-READINESS-EVIDENCE.md](WORKOUT-TYPE-READINESS-EVIDENCE.md).
+- Retired readiness documents: [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md),
+  [READINESS-WEIGHT-EVIDENCE.md](archive/readiness/READINESS-WEIGHT-EVIDENCE.md),
+  [READINESS-EXERCISE-SELECTION-PLAN.md](archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md),
+  [WORKOUT-TYPE-READINESS-EVIDENCE.md](archive/readiness/WORKOUT-TYPE-READINESS-EVIDENCE.md).
 
 ## Agent instructions
 
 - [AGENTS.md](../AGENTS.md) — lean engineering entry point.
-- [AGENT-WORKFLOWS.md](AGENT-WORKFLOWS.md) — orientation, code layout, tests, documentation, CLI/UI parity.
-- [AGENT-MIGRATIONS.md](AGENT-MIGRATIONS.md) — append-only and schema/migration rules.
-- [AGENT-DEBUGGING.md](AGENT-DEBUGGING.md) — logs, failure triage, data quarantine and long-running tests.
+- [AGENT-WORKFLOWS.md](agent/AGENT-WORKFLOWS.md) — orientation, code layout, tests, documentation, CLI/UI parity.
+- [AGENT-MIGRATIONS.md](agent/AGENT-MIGRATIONS.md) — append-only and schema/migration rules.
+- [AGENT-DEBUGGING.md](agent/AGENT-DEBUGGING.md) — logs, failure triage, data quarantine and long-running tests.
 
 ## Internal design
 
@@ -178,13 +178,14 @@ Canonical shared iOS server/client phase contracts are maintained in the portfol
 
 `private/` is git-ignored and never served by the documentation UI or API; the public manifest
 must not reference it. The boundary and its enforcement are documented in
-[PRIVACY.md](PRIVACY.md); the manifest test enforces that no public entry resolves under
+[PRIVACY.md](technical/reference/PRIVACY.md); the manifest test enforces that no public entry resolves under
 `private/`.
 
 ## Keeping this current
 
-- A new public document lives in `docs/` and must be added to `manifest.yaml` with a category
-  from the shelf list above, a status and an audience.
+- A new public document lives in the directory for its shelf — `docs/guides/`, `docs/technical/<area>/`,
+  `docs/operations/`, `docs/plans/`, `docs/agent/` — and must be added to `manifest.yaml` with the
+  matching category, a status and an audience.
 - A completed plan or closed audit moves to `docs/archive/` with a row in
   [`archive/README.md`](archive/README.md); its inbound links are updated.
 - Do not duplicate a canonical explanation: link to the canonical document instead.

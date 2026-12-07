@@ -1,7 +1,7 @@
 """Companion demand catalogue: qualitative, per-dimension claims with provenance.
 
 The catalogue exists so a substitution can compare two exercises on one named demand
-dimension without inventing a fatigue score (docs/EXERCISE-DEMANDS.md, DEC-DEMAND-01).
+dimension without inventing a fatigue score (docs/technical/features/EXERCISE-DEMANDS.md, DEC-DEMAND-01).
 Three properties are load-bearing:
 
 * **unknown is the default.** An exercise with no claim is not low-demand; it is unrated, and

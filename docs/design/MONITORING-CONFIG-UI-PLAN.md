@@ -225,12 +225,12 @@ Add a read-only Strength-test cadence block:
 
 Update:
 
-- docs/WEB-UI.md;
-- docs/UI-MAP.md;
-- docs/UI-CLI-PARITY.md;
-- docs/LIMITATIONS-REGISTER.md;
+- docs/technical/features/WEB-UI.md;
+- docs/technical/reference/UI-MAP.md;
+- docs/technical/reference/UI-CLI-PARITY.md;
+- docs/technical/reference/LIMITATIONS-REGISTER.md;
 - ROADMAP.md after completion;
-- docs/MONITORING-ANALYSIS.md.
+- docs/technical/features/MONITORING-ANALYSIS.md.
 
 Do not mark Phase 5A complete or pre-approve Phase 5B.
 

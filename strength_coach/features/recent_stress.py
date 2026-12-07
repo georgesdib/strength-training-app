@@ -1,4 +1,4 @@
-"""Advisory recent-stress decay per lift (option B, docs/FATIGUE-FITNESS.md).
+"""Advisory recent-stress decay per lift (option B, docs/technical/features/FATIGUE-FITNESS.md).
 
 This is not a fitness-fatigue fit. It counts working sets weighted by an exponential decay so
 the Prescribe page can say "this lift has had a lot of recent work". It never changes a load;

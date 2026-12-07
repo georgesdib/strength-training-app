@@ -3,7 +3,7 @@
     strength-coach import
     strength-coach run --date 2026-10-20 [--llm on]
 
-`run` is docs/V0-SCOPE.md section 1: ingest if needed, prescribe the requested day, persist the
+`run` is docs/technical/reference/V0-SCOPE.md section 1: ingest if needed, prescribe the requested day, persist the
 prescription inside a run trace, and print a rationale that cites a rule or a stored fact for
 every number.
 
@@ -1710,7 +1710,7 @@ def _cmd_symptom(args) -> int:
         if args.level >= 2 or (args.level == 1 and settled is not True):
             # Only a reading that is still a flare needs the "how do I close it" answer.
             print("when it settles, log a level-0 reading for that date; the flare stays in "
-                  "history (docs/SYMPTOM-LOGGING.md)")
+                  "history (docs/technical/readiness/SYMPTOM-LOGGING.md)")
         return 0
     finally:
         store.close()

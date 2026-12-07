@@ -26,7 +26,7 @@ REQUIRED = (
     "run-web.sh",
     "config/rules/programme.v1.yaml",
     "config/templates/session-types.v1.yaml",
-    "docs/WORKOUT-GENERATION.md",
+    "docs/technical/methodology/WORKOUT-GENERATION.md",
     "strength_coach/web/static/index.html",
     "strength_coach/web/static/app.js",
 )

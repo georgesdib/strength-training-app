@@ -10,7 +10,7 @@
 #
 # It is an exposure model, not a causal model (ASSUMPTION-10). "This lift loads that region"
 # is a mechanical statement; it does not claim the lift caused the injury. The evidence notes
-# are in docs/INJURY-SIGNAL.md; the guiding decisions are DEC-INJURY-01/02/03.
+# are in docs/technical/readiness/INJURY-SIGNAL.md; the guiding decisions are DEC-INJURY-01/02/03.
 #
 # Precedence at read time: this file > defaults below > values in code.
 

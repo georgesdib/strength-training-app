@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Render the worked example in docs/WORKOUT-GENERATION.md from a synthetic fixture.
+"""Render the worked example in docs/technical/methodology/WORKOUT-GENERATION.md from a synthetic fixture.
 
     python tools/workout_generation_example.py            # print the block
     python tools/workout_generation_example.py --check    # exit 1 when the document is stale
@@ -36,7 +36,7 @@ from strength_coach.store import db, importer, repositories  # noqa: E402
 from strength_coach.utils import exercises, paths  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "workout_generation_example.yaml"
-DOC = ROOT / "docs" / "WORKOUT-GENERATION.md"
+DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 BEGIN = "<!-- BEGIN GENERATED WORKOUT EXAMPLE -->"
 END = "<!-- END GENERATED WORKOUT EXAMPLE -->"
 STALE_HINT = "run: python tools/workout_generation_example.py --write"

@@ -149,7 +149,7 @@ from strength_coach.web import options as options_mod
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = Path(__file__).resolve().parent / "static"
 
-# Two 20 MiB CSVs plus JSON escaping and keys; see docs/WEB-UI.md. The per-file limit
+# Two 20 MiB CSVs plus JSON escaping and keys; see docs/technical/features/WEB-UI.md. The per-file limit
 # remains in _import; this is the HTTP-boundary guard.
 MAX_BODY_BYTES = 64 * 1024 * 1024
 MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024
@@ -4061,12 +4061,12 @@ class Handler(BaseHTTPRequestHandler):
                 ])
             elif path == "/api/templates":
                 source = paths.session_types_yaml()
-                doc = ROOT / "docs" / "STRENGTH-PROGRAM-REVIEW.md"
+                doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
                 current = programme_summary.extract(doc.read_text(encoding="utf-8"))
                 self._json(200, {
                     "yaml": source.read_text(encoding="utf-8"),
                     "path": str(source.relative_to(ROOT)),
-                    "docs": "docs/SESSION-TEMPLATES.md",
+                    "docs": "docs/guides/SESSION-TEMPLATES.md",
                     "summary_stale": current != programme_summary.render(),
                 })
             elif path == "/api/intelligence/knowledge/status":
@@ -4290,7 +4290,7 @@ class Handler(BaseHTTPRequestHandler):
                 templates._parse_session_template.cache_clear()
                 self._json(200, {"ok": True, "restored": backups[-1].name})
             elif path == "/api/templates/summary":
-                doc = ROOT / "docs" / "STRENGTH-PROGRAM-REVIEW.md"
+                doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
                 original = doc.read_text(encoding="utf-8")
                 doc.write_text(
                     programme_summary.replace(original, programme_summary.render()),

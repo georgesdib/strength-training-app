@@ -5,12 +5,12 @@ training and readiness logs, critiques the most recent session against explicit 
 rules, prescribes the next session, and explains both with citations to the exact rules used.
 
 **New here? Start with the [user guide](USER-GUIDE.md).** The canonical method summary is
-[`docs/METHODOLOGY.md`](docs/METHODOLOGY.md); public/private documentation rules are in
-[`docs/PRIVACY.md`](docs/PRIVACY.md).
+[`docs/technical/methodology/METHODOLOGY.md`](docs/technical/methodology/METHODOLOGY.md); public/private documentation rules are in
+[`docs/technical/reference/PRIVACY.md`](docs/technical/reference/PRIVACY.md).
 
 For a plain-English explanation of how a prescription is assembled—from athlete state and
 readiness through exercise selection, load calculation, modifiers and validation—see
-[`docs/WORKOUT-GENERATION.md`](docs/WORKOUT-GENERATION.md).
+[`docs/technical/methodology/WORKOUT-GENERATION.md`](docs/technical/methodology/WORKOUT-GENERATION.md).
 
 **Design principle:** *Python writes the what, the LLM writes the why.* All arithmetic,
 cleaning, calibration and prescription generation is deterministic Python. The LLM layer is
@@ -66,9 +66,9 @@ What runs today:
 
 The CLI that ties these together is `strength-coach`; see the [user guide](USER-GUIDE.md).
 For the decision order, limitations and hard boundaries, read
-[`docs/METHODOLOGY.md`](docs/METHODOLOGY.md).
+[`docs/technical/methodology/METHODOLOGY.md`](docs/technical/methodology/METHODOLOGY.md).
 For the end-to-end explanation of workout generation and its assumptions, read
-[`docs/WORKOUT-GENERATION.md`](docs/WORKOUT-GENERATION.md).
+[`docs/technical/methodology/WORKOUT-GENERATION.md`](docs/technical/methodology/WORKOUT-GENERATION.md).
 
 ## Quickstart
 
@@ -173,7 +173,7 @@ CI installs the pinned [`requirements.lock`](requirements.lock), runs Ruff, the 
 unit/golden suite on Python 3.11 and 3.12, builds a source archive and wheel, and starts the
 real web server against a disposable database for a smoke test. Release tags matching `v*`
 re-run those gates and publish only after they pass. See
-[`docs/RELEASING.md`](docs/RELEASING.md) for local commands, tag/version rules, branch
+[`docs/operations/RELEASING.md`](docs/operations/RELEASING.md) for local commands, tag/version rules, branch
 protection and recovery from a failed release.
 
 ## Using it
@@ -271,23 +271,23 @@ tests/                         unit + integration tests
 
 ## The data model in one paragraph
 
-The logs are messy in ways that are not obvious: `0` means five different things depending on the column, one weight column mixes unweighted / total-mass / added-load semantics, durations are stored in a reps column for isometric holds, and there are no timestamps so sessions must be reconstructed from dates alone. Repeated identical rows look like duplicates but are real sets. Every one of those decisions is written down with its evidence in [`docs/DATA-QUALITY.md`](docs/DATA-QUALITY.md), because a silent interpretation of any of them would corrupt every number downstream.
+The logs are messy in ways that are not obvious: `0` means five different things depending on the column, one weight column mixes unweighted / total-mass / added-load semantics, durations are stored in a reps column for isometric holds, and there are no timestamps so sessions must be reconstructed from dates alone. Repeated identical rows look like duplicates but are real sets. Every one of those decisions is written down with its evidence in [`docs/technical/architecture/DATA-QUALITY.md`](docs/technical/architecture/DATA-QUALITY.md), because a silent interpretation of any of them would corrupt every number downstream.
 
 ## Reading order
 
 1. [`USER-GUIDE.md`](USER-GUIDE.md) — how to install it, run it and read the output
 2. [`ROADMAP.md`](ROADMAP.md) — where the project is right now, and what is next
-3. [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) — canonical decision flow, limitations and
-   what the app will never do; [`docs/PRIVACY.md`](docs/PRIVACY.md) — public/private boundary
-4. [`docs/DECISIONS.md`](docs/DECISIONS.md) — decisions that are expensive to reverse
-5. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, data flow, where the LLM sits
-6. [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — schemas, append-only records
-7. [`docs/DATA-QUALITY.md`](docs/DATA-QUALITY.md) — the data-quality ledger (`DQ-*`)
-8. [`docs/RULES-FORMAT.md`](docs/RULES-FORMAT.md) — citable rule IDs
-9. [`docs/VBT-CALIBRATION.md`](docs/VBT-CALIBRATION.md) — velocity targets and sparsity
-10. [`docs/V0-SCOPE.md`](docs/V0-SCOPE.md) — the first end-to-end slice
-11. [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md) — open ambiguities, with defaults
-12. [`docs/SANITY-CHECKS.md`](docs/SANITY-CHECKS.md) — external verification of the model
-13. [`docs/TRAINING-GUIDELINES.md`](docs/TRAINING-GUIDELINES.md) — evidence vs the programme
+3. [`docs/technical/methodology/METHODOLOGY.md`](docs/technical/methodology/METHODOLOGY.md) — canonical decision flow, limitations and
+   what the app will never do; [`docs/technical/reference/PRIVACY.md`](docs/technical/reference/PRIVACY.md) — public/private boundary
+4. [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md) — decisions that are expensive to reverse
+5. [`docs/technical/architecture/ARCHITECTURE.md`](docs/technical/architecture/ARCHITECTURE.md) — layers, data flow, where the LLM sits
+6. [`docs/technical/architecture/DATA-MODEL.md`](docs/technical/architecture/DATA-MODEL.md) — schemas, append-only records
+7. [`docs/technical/architecture/DATA-QUALITY.md`](docs/technical/architecture/DATA-QUALITY.md) — the data-quality ledger (`DQ-*`)
+8. [`docs/technical/reference/RULES-FORMAT.md`](docs/technical/reference/RULES-FORMAT.md) — citable rule IDs
+9. [`docs/technical/features/VBT-CALIBRATION.md`](docs/technical/features/VBT-CALIBRATION.md) — velocity targets and sparsity
+10. [`docs/technical/reference/V0-SCOPE.md`](docs/technical/reference/V0-SCOPE.md) — the first end-to-end slice
+11. [`docs/technical/reference/OPEN-QUESTIONS.md`](docs/technical/reference/OPEN-QUESTIONS.md) — open ambiguities, with defaults
+12. [`docs/technical/reference/SANITY-CHECKS.md`](docs/technical/reference/SANITY-CHECKS.md) — external verification of the model
+13. [`docs/technical/methodology/TRAINING-GUIDELINES.md`](docs/technical/methodology/TRAINING-GUIDELINES.md) — evidence vs the programme
 
 Contributor and agent instructions: [`AGENTS.md`](AGENTS.md).

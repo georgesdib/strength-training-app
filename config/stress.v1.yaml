@@ -1,4 +1,4 @@
-# Advisory recent-stress decay (option B in docs/FATIGUE-FITNESS.md).
+# Advisory recent-stress decay (option B in docs/technical/features/FATIGUE-FITNESS.md).
 #
 # This is deliberately NOT a fitness-fatigue fit and never changes a load. It answers one
 # question: how much hard work has this lift had in the last few days, with a transparent
@@ -10,7 +10,7 @@
 # a working set with no rating is still work, not zero.
 #
 # Why no fitting: the strength-specific evidence is small and the model parameters are not
-# identifiable from ~3 sessions/week (docs/FATIGUE-FITNESS.md §2-4).
+# identifiable from ~3 sessions/week (docs/technical/features/FATIGUE-FITNESS.md §2-4).
 
 schema_version: "1.0.0"
 half_life_hours: 48

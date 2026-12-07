@@ -9,7 +9,7 @@ machine without copying the athlete's data.
     python tools/resolver_benchmark.py --synthetic --case secondary_complementarity --runs 10
     python tools/resolver_benchmark.py --synthetic --case straight --runs 10 --json out.json
 
-The deployment target is the ODROID-C4 (see docs/PERFORMANCE-PROFILE.md); absolute seconds on
+The deployment target is the ODROID-C4 (see docs/technical/architecture/PERFORMANCE-PROFILE.md); absolute seconds on
 a laptop are not deployment numbers. The report names the machine and marks the ODROID
 measurement pending until the command is run there.
 """

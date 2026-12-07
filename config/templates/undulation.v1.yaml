@@ -1,7 +1,7 @@
 # Weekly undulation (DUP). A cycle of week templates that shift rep schemes between weeks.
 #
 # The evidence says undulating and linear periodization produce comparable strength and
-# hypertrophy outcomes (docs/TRAINING-DYNAMICS.md). This is therefore a variety and fatigue
+# hypertrophy outcomes (docs/technical/methodology/TRAINING-DYNAMICS.md). This is therefore a variety and fatigue
 # management tool, not a claimed optimisation, and it stays config so it can be switched off.
 #
 # The cycle is keyed to the declared erector-ramp anchor (week 1 = block_start_date). With no

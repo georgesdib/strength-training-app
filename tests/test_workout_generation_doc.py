@@ -17,7 +17,7 @@ from test_prescribe import BASE_HISTORY
 from tools import workout_generation_example as example
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs" / "WORKOUT-GENERATION.md"
+DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 
 
 def test_the_fixture_is_the_prescribe_base_history():

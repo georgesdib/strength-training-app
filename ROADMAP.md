@@ -25,11 +25,11 @@ Then read, in order:
 
 1. [`USER-GUIDE.md`](USER-GUIDE.md) — how to use what exists
 2. **this file** — what is open and what is next
-3. [`docs/DECISIONS.md`](docs/DECISIONS.md) — decisions that are expensive to reverse
-4. [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md) — what is still ambiguous, with defaults
+3. [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md) — decisions that are expensive to reverse
+4. [`docs/technical/reference/OPEN-QUESTIONS.md`](docs/technical/reference/OPEN-QUESTIONS.md) — what is still ambiguous, with defaults
 5. [`ROADMAP-DONE.md`](ROADMAP-DONE.md) — delivered history (audit only, not a default read)
 6. [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) — retired/decided-against work (audit only)
-7. [`docs/V0-SCOPE.md`](docs/V0-SCOPE.md) — the agreed scope and its exclusions
+7. [`docs/technical/reference/V0-SCOPE.md`](docs/technical/reference/V0-SCOPE.md) — the agreed scope and its exclusions
 8. [`AGENTS.md`](AGENTS.md) — invariants, layering, definition of done
 
 **Resume rule:** update the status table in the same commit as any phase change. Completed
@@ -98,7 +98,7 @@ B. extend Phase 5A once by approximately four weeks, documenting the missing evi
 C. close Phase 5A without Phase 5B, documenting which metrics remain unvalidated.
 
 **Documentation at the same gate:** fold the maintainer-only monitoring design history
-(docs/design/) into [docs/MONITORING-ANALYSIS.md](docs/MONITORING-ANALYSIS.md) and retire or mark
+(docs/design/) into [docs/technical/features/MONITORING-ANALYSIS.md](docs/technical/features/MONITORING-ANALYSIS.md) and retire or mark
 the separate design trail; tracked in §4.19. Do it only after this review classifies the metrics.
 
 Completing the Today follow-up requires an explicit decision; it never starts Phase 5B or
@@ -142,7 +142,7 @@ or explicitly decided against is recorded with its reason in
 | priority | action | status |
 |---|---|---|
 | P1 | Record **≥3 measured tests per main lift** so `MOD-E1RM-001` can calibrate the formula (the bias question is data-starved, not mechanism-starved) | **next** — `e1rm tests-needed` reports counted tests per main lift against the gate (the Athlete page shows the same table); `e1rm calibrate` shows the ratio and CI; record from the Athlete page, an Exercises row or the post-workout panel |
-| P2 | Fold the monitoring design history into docs/MONITORING-ANALYSIS.md | **scheduled 2027-01-22, with the Phase 5A review gate** — summarise `docs/design/` into the canonical document and retire or mark the separate trail. Do not do it earlier: Phase 5A classifies each metric, and the design must not be presented as settled first |
+| P2 | Fold the monitoring design history into docs/technical/features/MONITORING-ANALYSIS.md | **scheduled 2027-01-22, with the Phase 5A review gate** — summarise `docs/design/` into the canonical document and retire or mark the separate trail. Do not do it earlier: Phase 5A classifies each metric, and the design must not be presented as settled first |
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the
@@ -160,7 +160,7 @@ ROADMAP-RETIRED.md §4.20. The only live piece is the test plan below.
 
 #### 4.20.3 Weakness targeting test plan  (plan only; unscheduled)
 
-[WEAKNESS-TARGETING-PLAN.md](docs/WEAKNESS-TARGETING-PLAN.md) defines the full test:
+[WEAKNESS-TARGETING-PLAN.md](docs/plans/WEAKNESS-TARGETING-PLAN.md) defines the full test:
 
 1. **Data:** 12 sessions for the target lift across 12 weeks, with snapshots, RIR and symptoms.
 2. **Definition:** own-lift recent baseline minus current trend, with a pre-registered noise-aware
@@ -188,7 +188,7 @@ The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 ## 5. Known gaps and risks
 
 This section keeps **no list**. Every accepted limitation is registered with an id, a status and
-a "revisit when" in [`docs/LIMITATIONS-REGISTER.md`](docs/LIMITATIONS-REGISTER.md); forward-looking
+a "revisit when" in [`docs/technical/reference/LIMITATIONS-REGISTER.md`](docs/technical/reference/LIMITATIONS-REGISTER.md); forward-looking
 work lives in §4.19 and the open items in §4.33a. The table that used to sit here was folded into
 that register on 2026-10-26 — `LIM-45`–`LIM-49` are its new rows, and the rest already existed
 (`LIM-07`/`LIM-10` duration and timestamps, `LIM-14` spinal cost, `LIM-24`/`LIM-43` e1RM bias).
@@ -213,7 +213,7 @@ a backlog item.
   decided-against work moves to [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). This file must
   stay forward-looking.**
 - Anything that changes a rule, a threshold that affects a load, or a recorded decision must
-  also append to [`docs/DECISIONS.md`](docs/DECISIONS.md).
+  also append to [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md).
 - Personal goals, injuries and preferences are **not** recorded here — this repository is
   public. They live in the git-ignored `private/`.
 
@@ -222,7 +222,7 @@ a backlog item.
 - **Roadmap:** this file
 - **Completed work:** [ROADMAP-DONE.md](ROADMAP-DONE.md)
 - **Retired work:** [ROADMAP-RETIRED.md](ROADMAP-RETIRED.md)
-- **UI surface:** [docs/UI-MAP.md](docs/UI-MAP.md)
-- **Evidence:** [docs/REFERENCES.md](docs/REFERENCES.md)
-- **Decisions:** [docs/DECISIONS.md](docs/DECISIONS.md)
-- **Open questions:** [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md)
+- **UI surface:** [docs/technical/reference/UI-MAP.md](docs/technical/reference/UI-MAP.md)
+- **Evidence:** [docs/technical/reference/REFERENCES.md](docs/technical/reference/REFERENCES.md)
+- **Decisions:** [docs/technical/decisions/DECISIONS.md](docs/technical/decisions/DECISIONS.md)
+- **Open questions:** [docs/technical/reference/OPEN-QUESTIONS.md](docs/technical/reference/OPEN-QUESTIONS.md)

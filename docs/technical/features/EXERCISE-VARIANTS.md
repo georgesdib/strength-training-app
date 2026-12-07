@@ -1,0 +1,205 @@
+# Exercise variants — configuration
+
+Variants are **configuration**, not code. A variant slot is a template slot with more than
+one allowed canonical exercise; the engine picks one, and the shadow selector can rank them.
+
+## 0. Web Exercises tab
+
+The web UI's **Exercises** tab shows every entity and writes edits/additions to
+[`config/exercises/overrides.v1.yaml`](../../../config/exercises/overrides.v1.yaml). The checked-in
+taxonomy stays intact, so comments and the base audit trail survive. IDs are immutable.
+
+The override file is **empty** as of 2026-11-14: its remaining entries (the rack-pull e1RM flag and
+muscle lists, and the competition-squat and conventional-deadlift muscle lists) were ported into
+the taxonomy, so the taxonomy is the single canonical source again. An edit made in the tab still
+lands in the override file and should be ported the same way once it is settled.
+
+Edits made from the tab accumulated again after that, so on 2026-11-22 the file was reduced to
+field-level differences only: every property that repeated the taxonomy value (the tab writes the
+whole property map) was removed, and entries left with nothing to say were deleted. It now holds ten fields across seven exercises — muscle lists,
+the two `loadable: false` flags and the SSB spinal cost. A field that equals the taxonomy must
+never be re-added: it makes the next edit look intentional when it is only a dump of the defaults.
+
+## 1. Add the canonical exercise
+
+[`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml):
+
+```yaml
+  front_squat:
+    display: "Front Squat"
+    log_names: ["Front Squat"]
+    pattern: squat
+    main_lift: false
+    primary_compound: true          # the RIR window applies
+    programme_slot_of: ssb_squat    # informational: substitutes for SSB; a lift may also be
+                                    # programmed directly in its own slot (DEC-PROGRAMME-08)
+    vbt_family: squat
+    loadable: true
+    time_based: false
+```
+
+| property | why it matters |
+|---|---|
+| `log_names` | exact names resolved at import; add every spelling |
+| `pattern` | selection family, injury links, regime-change grouping |
+| `day_roles` | derived read-only from the session templates: the canonical session types (`squat`, `hinge`, `bench_squat`, `bench_hinge`) where the lift is programmed; not stored in taxonomy or overrides, and not used by scheduling (`DEC-SESSION-01`) |
+| `primary_compound` | applies `PRG-RIR-001` |
+| `bodyweight_type` | `load 0` is a real bodyweight load |
+| `loadable` | external load is meaningful |
+| `vbt_family` | VBT calibration family |
+| `history_equivalent_of` | **only** for the same movement (e.g. back extension/hyperextension); it merges history and load |
+
+Do not use `history_equivalent_of` for a different variant with different loads
+(pull-up vs lat pulldown).
+
+### 1.1 What a new id must touch (and what the generator does instead)
+
+One id is referenced in about a dozen places. Judgment lives in one reviewable source,
+[`config/catalogue.v1.yaml`](../../../config/catalogue.v1.yaml), and the list-shaped files are
+generated from it. `python tools/catalogue.py` names every missing key in one pass, and
+`tests/test_exercise_catalogue.py` fails on the same list.
+
+| Place | What it needs | Who writes it |
+|---|---|---|
+| `config/exercises/taxonomy.v1.yaml` | identity, log names, pattern, muscles, `vbt_family` | hand |
+| `config/exercises/demands.v1.yaml` | optional demand claims and evidence ids | hand |
+| `config/templates/session-types.v1.yaml` | a slot, if the lift is programmed | hand |
+| `config/rules/programme.v1.yaml` | rule collections such as `$primary_compounds` | hand |
+| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, load basis, comparability pairs, inference membership | hand (the source) |
+| `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
+| `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |
+| `config/templates/inference.v1.yaml`, `config/selection-comparability.v1.yaml` | inference lists, load-basis groups, explicit pairs | generated from the source |
+| `config/resolver-role-quality.v1.yaml` | `stimulus.ratings` | generated (rubric) |
+| `docs/technical/features/EXERCISE-DEMANDS.md` | coverage block | generated |
+
+    python tools/build_catalogue.py --write   # regenerate the generated files
+    python tools/catalogue.py                 # semantic check; names the missing key
+    ./check.sh docs                           # regenerate, then run the docs tests
+
+Generated files carry a header and no inline rationale: the reasoning for a rank order or a
+comparability class belongs in this document and the `DEC-CATALOGUE` decisions, where it is
+reviewed once instead of being copied into a dozen list entries.
+
+A gap that is deliberate - an id the programme cannot select, a lift with no tax ordinal yet -
+is recorded with a reason in [`config/catalogue-exceptions.yaml`](../../../config/catalogue-exceptions.yaml).
+A stale exception fails the check, so the file cannot rot.
+
+## 2. Add it to a slot
+
+[`config/templates/session-types.v1.yaml`](../../../config/templates/session-types.v1.yaml):
+
+```yaml
+        - id: squat_main
+          exercise_variants: [ssb_squat, front_squat]
+          sets: 4
+          reps: {low: 3, high: 5}
+          rir: {low: 2, high: 3}
+          rest_s: 180
+          essential: true
+          load_source: e1rm
+```
+
+- `exercise` **or** `exercise_variants`, not both.
+- every id must exist in the taxonomy;
+- all variants share the slot’s sets/reps/RIR/rest;
+- `essential: true` treats whichever is selected as essential work.
+- `flare` is optional and belongs only to the back-symptom flare: `hold_effort` forces the
+  RIR-hold branch on a non-essential item, `erector_dose` forces the direct-erector dose branch,
+  and `auto` (the default) derives from the taxonomy and `essential`. It is not a general effort
+  setting (`DEC-SPINE-07`).
+- `quality_stop` is required for a `power: true` slot and forbidden otherwise. A power slot
+  carries no `rir`; the stop rule is persisted on the item and shown instead of an RIR target
+  (`DEC-POWER-02`).
+
+The engine still chooses the most recently trained variant unless an explicit Apply selection
+request is made. `select` and `GET /api/selection` rank all configured variants; only the
+explicit apply path changes the prescription.
+
+## 3. History caveat
+
+Taxonomy changes apply to **future imports**. Existing `clean_set` rows keep the canonical id
+they had at import. If a raw name was previously stored as `pattern:squat`, adding
+`front_squat` will not relabel that history.
+
+Options:
+
+- use the existing canonical id instead of introducing a duplicate;
+- `history_equivalent_of` only if it is genuinely the same movement;
+- a deliberate re-resolution migration (not built);
+- rebuild the database from exports in a fresh setup (loses marks/state).
+
+## 4. Canonicalisation and history rewrite (2026-10-20)
+
+All synthetic raw names in the current log were canonicalised: **114 new entities** were
+generated from the log's `Main_Muscle`, `Mechanics`, `Force` and name semantics, and
+`clean_set` identities were rewritten by migration `0014` (audit table `exercise_remap_log`,
+**3,607** rows). The raw rows are untouched.
+
+**Correction:** `Close Grip Pulldown` was initially reused as `lat_pulldown`; it is a grip
+variant with different leverage/load, so migration `0015` split it into
+`close_grip_pulldown` (**15** rows) and added it to the pull-slot candidates. The same principle
+applies to `Bench Press (medium grip)`, which remains its own entity.
+
+**Later split (2026-11-14):** `Side Plank` and `Chinese Plank` were pooled into `plank`. They
+are different movements — a trunk hold and a **hip-extension** hold — so migration `0060` split
+them into `side_plank` (**99** rows) and `chinese_plank` (**61** rows), leaving **43** rows on
+`plank` (`DEC-VARIANT-04`; its pattern/muscle clause corrected by `DEC-VARIANT-05`).
+`chinese_plank` keeps `pattern: hip_extension` with glute primary muscles; `plank` is
+`core_isometric` with `[abs]`; all three still record seconds in `Reps_Done`. The split is
+recorded in `exercise_remap_log` like the earlier rewrites, and pattern is read at run time, so
+no second migration is needed for the correction.
+
+**Later split and merge (2026-11-22):** `split_squat` was split into `split_squat` (rear foot
+down) and `bulgarian_split_squat` (rear foot elevated), and `bench_press_wide_grip` was retired
+into `bench_press`. Migration `0075` rewrote the affected `clean_set` rows with the same audit
+trail, so each lift now keeps its own history instead of one pooled set — the split needed it
+because a pooled e1RM reads the elevated version as the same load, and the merge needed it
+because the retired id could no longer accumulate anything (`DEC-VARIANT-06`).
+
+**Exceptions preserved:**
+
+- `Competition Deadlift` keeps date-scoped sumo/trap-bar resolution; no blanket rewrite.
+- `Hyperextensions` keeps its own id and remains `history_equivalent_of: back_extension`.
+
+The generated mapping is kept for audit at [`config/variants.mapping.yaml`](../../../config/variants.mapping.yaml).
+A pre-migration database backup was made at `data/coach.db.pre-variant-20261020` (git-ignored).
+
+[`config/variants.v1.yaml`](../../../config/variants.v1.yaml) lists the squat/bench/pull variants as
+selection candidates. Its top-level keys are the four session types — `squat`, `hinge`,
+`bench_squat`, `bench_hinge`; the older `A`/`B`/`C` keys were removed on 2026-11-01. The
+template still decides the default prescription; ticking **Apply selection** in the Workflow
+preview (or `run --apply-selection`) applies at most one substitution per slot and re-solves the
+load from the selected lift (`MOD-SELECT-001`).
+
+## 4a. Ratios are not weakness
+
+A ratio between variant e1RMs is a relative performance profile, not a muscle diagnosis. See
+[PARENT-VARIANT-WEAKNESS-EVIDENCE.md](PARENT-VARIANT-WEAKNESS-EVIDENCE.md); do not use a ratio
+to auto-select a lift or infer injury risk.
+
+## 5. Selection tuning
+
+[`config/selection.v1.yaml`](../../../config/selection.v1.yaml) holds the weights and rotation
+window. The selector uses readiness, recent stress, rotation, suitability preference and the
+fitness-fatigue state. The model is **cached per database version** (file mtime/size), so the
+selector does not pay the fit cost on every request. Selection comparability is implemented as A/B/C classes
+(`DEC-SELECT-03`); see [SELECTION-COMPARABILITY.md](SELECTION-COMPARABILITY.md). Symptom and
+stress/readiness suggestions add tax metadata and a trigger, but remain explicit; see
+[READINESS-EXERCISE-SELECTION-PLAN.md](../../archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md). Per-exercise preference comes from Athlete
+suitability, not config.
+
+## 6. Validation checklist
+
+- [ ] canonical entity resolves: `strength-coach state` or a fresh import;
+- [ ] new variant has history (or accept that it starts at no history);
+- [ ] template parses: `strength-coach select --date YYYY-MM-DD --session-type T`;
+- [ ] golden/rep-range tests updated if the template changed;
+- [ ] server restarted.
+
+## Related
+
+- **UI surface:** [UI-MAP.md](../reference/UI-MAP.md)
+- **Evidence:** [REFERENCES.md](../reference/REFERENCES.md)
+- **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](../reference/OPEN-QUESTIONS.md)
+- **Roadmap:** [ROADMAP.md](../../../ROADMAP.md)

@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from strength_coach.prescribe import summary  # noqa: E402
 
-DOC = Path(__file__).resolve().parents[1] / "docs" / "STRENGTH-PROGRAM-REVIEW.md"
+DOC = Path(__file__).resolve().parents[1] / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
 STALE_HINT = "run: python tools/programme_summary.py --write"
 
 

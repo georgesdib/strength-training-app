@@ -98,7 +98,7 @@ used yet.
 
 ### A.2.5 Wording
 
-Terms, to be added to `docs/RULES-FORMAT.md`:
+Terms, to be added to `docs/technical/reference/RULES-FORMAT.md`:
 
 | term | meaning |
 |---|---|
@@ -157,11 +157,11 @@ implementation; otherwise the Part A implementation row records it. The config k
 | `strength_coach/prescribe/models.py` | `PrescriptionItem.flare: str = "none"` carrying the **resolved** policy (`hold`, `reviewed`, `dose`, `none`). Generation-time only: not persisted, like `load_factor`. |
 | `strength_coach/prescribe/engine.py` | resolve the policy and apply the hold inside `build_item`; carry the resolved hold forward in `_apply_undulation`; replace the effort branch of `_apply_back_flare` with the post-readiness dose pass; the dose pass uses `min(current, back_flare_erector_sets)` and 0 kg added, never a reset; add the warning and `notes["back_flare_review"]`. |
 | `strength_coach/prescribe/persistence.py` | no change; `flare` is not stored. Confirm `as_rows()` stays as it is. |
-| `docs/SYMPTOM-LOGGING.md` | what the flare holds, that the load is re-solved, which lifts are unaffected. |
-| `docs/RULES-FORMAT.md` | the five-term table in A.2.5. |
-| `docs/EXERCISE-VARIANTS.md` | document the optional slot `flare` field. |
-| `docs/DECISIONS.md` | append one implementation row under the next free `DEC-SPINE-` number: constitution 1.19.0, final wording including the erector-dose ceiling (`min(current, 3)`) and the no-restore rule, where enforced. Do **not** edit `DEC-SPINE-07`. |
-| `docs/LIMITATIONS-REGISTER.md` | `LIM-53` → `closed`, naming the new tests. |
+| `docs/technical/readiness/SYMPTOM-LOGGING.md` | what the flare holds, that the load is re-solved, which lifts are unaffected. |
+| `docs/technical/reference/RULES-FORMAT.md` | the five-term table in A.2.5. |
+| `docs/technical/features/EXERCISE-VARIANTS.md` | document the optional slot `flare` field. |
+| `docs/technical/decisions/DECISIONS.md` | append one implementation row under the next free `DEC-SPINE-` number: constitution 1.19.0, final wording including the erector-dose ceiling (`min(current, 3)`) and the no-restore rule, where enforced. Do **not** edit `DEC-SPINE-07`. |
+| `docs/technical/reference/LIMITATIONS-REGISTER.md` | `LIM-53` → `closed`, naming the new tests. |
 | `CHANGELOG.md` | one entry under 1.0.0-beta.1: sumo alignment, flare scope/load re-solve, provenance fix. |
 | `ROADMAP.md` | the 2026-10-27 status row and the public test count; no phase change. |
 | UI / API | none. Warning text changes; no new field. `notes["back_flare_review"]` is additive. |
@@ -405,8 +405,8 @@ number that every consumer has to remember to ignore.
 | `strength_coach/web/server.py`, `web/static/app.js`, `web/static/workout.js` | payload and display. |
 | `strength_coach/cli.py`, `agents/narrative.py`, `agents/proposal.py` | display/prompt; no RIR options for quality. |
 | `tests/*` + golden fixture | see B.5. |
-| `docs/DECISIONS.md` | `DEC-POWER-02` is recorded; do not edit `DEC-POWER-01`. |
-| `docs/LONGEVITY-REVIEW.md`, `docs/archive/audits/W4-PROGRAMME-EVIDENCE.md`, `docs/RULES-FORMAT.md` | power wording already says "quality stop" in places; reconcile any remaining "RIR 4–5" text. |
+| `docs/technical/decisions/DECISIONS.md` | `DEC-POWER-02` is recorded; do not edit `DEC-POWER-01`. |
+| `docs/technical/features/LONGEVITY-REVIEW.md`, `docs/archive/audits/W4-PROGRAMME-EVIDENCE.md`, `docs/technical/reference/RULES-FORMAT.md` | power wording already says "quality stop" in places; reconcile any remaining "RIR 4–5" text. |
 | `CHANGELOG.md`, `ROADMAP.md` | entry and status row. |
 
 ## B.5 Tests
@@ -451,7 +451,7 @@ number that every consumer has to remember to ignore.
 
 ## C.1 Finding and agreement
 
-The finding is correct. `docs/STRENGTH-PROGRAM-REVIEW.md` still describes the bench+hinge support
+The finding is correct. `docs/technical/features/STRENGTH-PROGRAM-REVIEW.md` still describes the bench+hinge support
 as **single-leg RDL 3×8–10** and uses it in the weekly volume table; `DEC-SPINE-05` replaced it
 with a **sumo deadlift 3×3–5** on 2026-10-25. `tests/test_spinal_cap.py` asserts the sumo, so the
 code is intentional and the document is stale.
@@ -466,10 +466,10 @@ The drift is material, not cosmetic:
 | weekly heavy-hinge sets | ~5 | ~6.5 (trap bar 5 + sumo 1.5) |
 | bench+hinge week spinal total | 3 | 5.5 |
 
-The same stale movement appears in `docs/CORE-TRAINING.md`, `ROADMAP.md` §4.17 (table and prose),
-and the dated adjustment note in `docs/VOLUME-MANAGEMENT.md`. `docs/archive/audits/W8-VOLUME-BALANCE.md` is a
+The same stale movement appears in `docs/technical/methodology/CORE-TRAINING.md`, `ROADMAP.md` §4.17 (table and prose),
+and the dated adjustment note in `docs/technical/methodology/VOLUME-MANAGEMENT.md`. `docs/archive/audits/W8-VOLUME-BALANCE.md` is a
 dated audit with an explicit later-amendment note; `docs/archive/audits/W9-SPINAL-CAP.md` §8 is current and
-already correct; `docs/DECISIONS.md` rows are historical and must not be edited.
+already correct; `docs/technical/decisions/DECISIONS.md` rows are historical and must not be edited.
 
 **Agreement:** update the current-state documents to the template, and make the factual tables
 generated + test-checked so the next template change cannot leave them silently behind. Do not
@@ -479,14 +479,14 @@ regenerate the whole review: its evidence assessment and prose are human work. G
 ## C.2 Contract and scope
 
 - **Generated:** the session table and the weekly volume/spinal table in
-  `docs/STRENGTH-PROGRAM-REVIEW.md`, between explicit markers, from
+  `docs/technical/features/STRENGTH-PROGRAM-REVIEW.md`, between explicit markers, from
   `config/templates/session-types.v1.yaml`, the taxonomy and `config/volume.v1.yaml`.
 - **Manual:** the review's evidence claims, prose and conclusions. They are not generated.
 - **Historical:** `docs/archive/audits/W8-VOLUME-BALANCE.md` and `docs/archive/audits/W9-SPINAL-CAP.md` keep their dated
   analysis; W8 already carries the later-amendment note, W9 §8 is the live summary. The decision
   log is append-only and is never rewritten.
-- **Current-state docs to correct:** `docs/STRENGTH-PROGRAM-REVIEW.md`,
-  `docs/CORE-TRAINING.md`, `ROADMAP.md` §4.17, `docs/VOLUME-MANAGEMENT.md` (a later-amendment
+- **Current-state docs to correct:** `docs/technical/features/STRENGTH-PROGRAM-REVIEW.md`,
+  `docs/technical/methodology/CORE-TRAINING.md`, `ROADMAP.md` §4.17, `docs/technical/methodology/VOLUME-MANAGEMENT.md` (a later-amendment
   note, not a rewrite of the 2026-10-20 paragraph), and review of `LIM-16` (the lift is no longer
   in the template but is still a drop-fill candidate).
 - **Enforcement:** a test regenerates the block and compares it; a second test fails if
@@ -514,11 +514,11 @@ regenerate the whole review: its evidence assessment and prose are human work. G
 |---|---|
 | `strength_coach/prescribe/summary.py` | renderer + digest; no personal data. |
 | `tools/programme_summary.py` | `--check` / `--write`; prints the stale diff. |
-| `docs/STRENGTH-PROGRAM-REVIEW.md` | generated block with markers; bench_hinge row and weekly table corrected; prose lines about the "single-leg RDL support" and "~5 heavy hinge" corrected; amendment note dated 2026-10-27. |
-| `docs/CORE-TRAINING.md` | bench+hinge main work → bench + sumo 3×3–5. |
+| `docs/technical/features/STRENGTH-PROGRAM-REVIEW.md` | generated block with markers; bench_hinge row and weekly table corrected; prose lines about the "single-leg RDL support" and "~5 heavy hinge" corrected; amendment note dated 2026-10-27. |
+| `docs/technical/methodology/CORE-TRAINING.md` | bench+hinge main work → bench + sumo 3×3–5. |
 | `ROADMAP.md` §4.17 | table row and "hinge gets a second exposure" paragraph; spinal figures. |
-| `docs/VOLUME-MANAGEMENT.md` | one later-amendment sentence pointing at `DEC-SPINE-05`; do not rewrite the 2026-10-20 note. |
-| `docs/LIMITATIONS-REGISTER.md` | review `LIM-16`: annotate that the lift is no longer in a template but remains a drop-fill/selection candidate, or close only if the classification no longer has a user. |
+| `docs/technical/methodology/VOLUME-MANAGEMENT.md` | one later-amendment sentence pointing at `DEC-SPINE-05`; do not rewrite the 2026-10-20 note. |
+| `docs/technical/reference/LIMITATIONS-REGISTER.md` | review `LIM-16`: annotate that the lift is no longer in a template but remains a drop-fill/selection candidate, or close only if the classification no longer has a user. |
 | `tests/test_programme_summary.py` | renderer, doc block, stale-name guard. |
 | `AGENTS.md` | already lists the plan; no new doc. |
 
@@ -636,8 +636,8 @@ uses the prior view.
 | `strength_coach/prescribe/engine.py` | MRV/spinal/validate use the prior view; add the same-date session note and warning. |
 | `strength_coach/prescribe/volume_budget.py` | `report` revision mode; `apply` uses the same completed map; tests. |
 | `tests/test_same_date_accounting.py` | new file, see D.5. |
-| `docs/DECISIONS.md` | `DEC-VOLUME-30` is recorded; do not edit old rows. |
-| `docs/LIMITATIONS-REGISTER.md` | no new row needed: at the time, `ASSUMPTION-38` covered one session per date. Superseded 2026-11-01 by the training-day model; same-date fragments are now grouped (`DEC-SESSION-03`). |
+| `docs/technical/decisions/DECISIONS.md` | `DEC-VOLUME-30` is recorded; do not edit old rows. |
+| `docs/technical/reference/LIMITATIONS-REGISTER.md` | no new row needed: at the time, `ASSUMPTION-38` covered one session per date. Superseded 2026-11-01 by the training-day model; same-date fragments are now grouped (`DEC-SESSION-03`). |
 | `CHANGELOG.md`, `ROADMAP.md` | entry and status row. |
 
 ## D.5 Tests

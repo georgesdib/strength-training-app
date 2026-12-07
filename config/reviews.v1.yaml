@@ -6,7 +6,7 @@ readiness_thresholds:
   interval_weeks: 12
   interval_sessions: 40
   snooze_days: 14
-  doc: docs/READINESS-EXERCISE-SELECTION-PLAN.md
+  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
   why: 'Readiness associations and the absolute/relative gates are policy choices.
     Review them against held-out data; do not change a threshold because one week
     looked unusual.
@@ -23,7 +23,7 @@ readiness_thresholds:
 strength_test:
   label: 3RM/5RM strength test
   every_weeks: 10
-  doc: docs/TRAINING-DYNAMICS.md
+  doc: docs/technical/methodology/TRAINING-DYNAMICS.md
   why: A periodic submaximal test keeps e1RM honest without routine 1RM testing.
   steps:
   - Run `strength-coach test --status`.
@@ -41,7 +41,7 @@ srpe_coverage:
 back_pattern:
   label: Back-pattern review
   recent_days: 14
-  doc: docs/SYMPTOM-LOGGING.md
+  doc: docs/technical/readiness/SYMPTOM-LOGGING.md
   why: A new episode may not fit the three known tweaks; review without changing rules
     automatically.
   steps:
@@ -52,7 +52,7 @@ injury_region:
   # One prompt appears per flaring region; the low back keeps its own `back_pattern` task.
   # `{label}` is the region's display name from config/injuries.v1.yaml.
   label: "{label} flare review"
-  doc: docs/INJURY-SIGNAL.md
+  doc: docs/technical/readiness/INJURY-SIGNAL.md
   why: A flare in a region may mean a lift that loads it needs re-rating; the signal suggests
     a review and the athlete decides.
   steps:
@@ -64,7 +64,7 @@ exercise_substitution:
   interval_weeks: 8
   interval_sessions: 30
   snooze_days: 14
-  doc: docs/READINESS-EXERCISE-SELECTION-PLAN.md
+  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
   why: The suggestion-only slice needs real usage before automatic withholding is
     considered; check acceptance, friction, symptoms and session completion.
   steps:
@@ -81,7 +81,7 @@ fatigue_signals:
   interval_weeks: 8
   interval_sessions: 24
   snooze_days: 14
-  doc: docs/FATIGUE-SIGNALS.md
+  doc: docs/technical/features/FATIGUE-SIGNALS.md
   why: 'The exposure ratio, demand ratings and shadow decisions are descriptive evidence.
     Review them on a cadence so the data stays honest; this reminder never enables a
     behaviour.
@@ -105,7 +105,7 @@ phase5a_review:
   start_date: "2026-10-30"
   due_date: "2027-01-22"
   snooze_days: 14
-  doc: docs/MONITORING-ANALYSIS.md
+  doc: docs/technical/features/MONITORING-ANALYSIS.md
   why: >
     The 12-week prospective observation window must be reviewed before any monitoring
     improvement is approved. This is a review gate, not an automatic change.
@@ -127,7 +127,7 @@ phase5a_review:
 afc_device_acceptance:
   label: AFC-2i report — physical iPhone acceptance
   status: attention
-  doc: docs/AFC.md
+  doc: docs/plans/AFC.md
   why: >
     The session report and its per-workout observation are implemented but have not been
     exercised on the physical iPhone. Unit tests are not device proof, and the offline/retry
@@ -145,7 +145,7 @@ afc_device_acceptance:
 afc_5a_historical:
   label: AFC-5a — historical adaptation analysis
   not_before: "2027-01-23"
-  doc: docs/AFC.md
+  doc: docs/plans/AFC.md
   why: >
     AFC-5a is a pre-registered historical counterfactual. It may start only after the Phase 5A
     gate closes on 2027-01-22, and its criteria are written before any number is inspected.
@@ -161,13 +161,13 @@ afc_5a_historical:
   - Do not propose or apply a prescription change from this analysis.
 # Per-set heart-rate recovery. A prompt to re-measure, not a feature gate: the 2026-11-22 probe
 # found the metric indistinguishable from set effort on 4 sessions, and the answer only becomes
-# trustworthy with a larger corpus. Decision recorded in docs/HR-RECOVERY-PROBE.md.
+# trustworthy with a larger corpus. Decision recorded in docs/technical/features/HR-RECOVERY-PROBE.md.
 hr_recovery_probe:
   label: Re-run the heart-rate recovery probe
   interval_weeks: 12
   min_sessions: 15
   snooze_days: 90
-  doc: docs/HR-RECOVERY-PROBE.md
+  doc: docs/technical/features/HR-RECOVERY-PROBE.md
   why: >
     Per-set heart-rate recovery went live on 2026-11-22 as display-only context and was not made an
     input: it tracked load and set duration rather than recovery, and set-to-set noise exceeded any
@@ -176,7 +176,7 @@ hr_recovery_probe:
   steps:
   - "Run the probe: python tools/hr_recovery_probe.py --db data/coach.db, on the host holding the database."
   - Read the verdict block; it applies the decision rule written in the module docstring.
-  - Record the new numbers and the decision in docs/HR-RECOVERY-PROBE.md, then mark this reviewed.
+  - Record the new numbers and the decision in docs/technical/features/HR-RECOVERY-PROBE.md, then mark this reviewed.
   dont:
   - Do not turn the displayed value into an input (adherence, readiness, prescription) from a single probe run.
   - Do not move the decision bar after seeing the result.

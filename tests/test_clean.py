@@ -1,7 +1,7 @@
 """Cleaning: sentinels, load basis, units and quarantine.
 
 Each test pins one documented decision. If one of these changes, a data-quality decision has
-changed, and the corresponding docs/DATA-QUALITY.md entry must change with it.
+changed, and the corresponding docs/technical/architecture/DATA-QUALITY.md entry must change with it.
 """
 
 import pandas as pd

@@ -155,7 +155,7 @@ def test_the_page_and_overview_are_served(server):
     assert "view-workout" in page
     assert "sidebar" in page and "menu-toggle" in page
     assert "section-help" in page
-    assert "docs/UI-MAP.md" in page
+    assert "docs/technical/reference/UI-MAP.md" in page
     assert "view-history" in page and "history.js" in page
     assert "core.js" in page and "exercises.js" in page
     assert "view-longevity" in page and "longevity-form" in page
@@ -319,7 +319,7 @@ def test_docs_are_rendered_local(server):
     assert status == 200
     names = {entry["name"] for entry in json.loads(body)}
     assert "USER-GUIDE.md" in names
-    assert "docs/UI-MAP.md" in names
+    assert "docs/technical/reference/UI-MAP.md" in names
 
     status, body = get(server, "/api/docs/USER-GUIDE.md")
     assert status == 200
@@ -348,11 +348,11 @@ def test_markdown_tables_and_links():
     assert "<table>" in rendered
 
     root = Path(__file__).resolve().parents[1]
-    linked = markdown.render("[x](CONTINUITY.md)", docs_root=root, base_dir=root / "docs")
-    assert 'href="#docs?doc=docs/CONTINUITY.md"' in linked
-    anchored = markdown.render("[x](CONTINUITY.md#gap-detection)", docs_root=root,
+    linked = markdown.render("[x](technical/readiness/CONTINUITY.md)", docs_root=root, base_dir=root / "docs")
+    assert 'href="#docs?doc=docs/technical/readiness/CONTINUITY.md"' in linked
+    anchored = markdown.render("[x](technical/readiness/CONTINUITY.md#gap-detection)", docs_root=root,
                                base_dir=root / "docs")
-    assert 'href="#docs?doc=docs/CONTINUITY.md&amp;anchor=gap-detection"' in anchored
+    assert 'href="#docs?doc=docs/technical/readiness/CONTINUITY.md&amp;anchor=gap-detection"' in anchored
     duplicate = markdown.render("## Same\n\n## Same", docs_root=root, base_dir=root / "docs")
     assert duplicate.count('id="same"') == 1
     assert 'id="same-2"' in duplicate
@@ -2317,7 +2317,7 @@ def test_the_symptom_form_names_the_settle_window_and_links_the_workflow(server)
     js = client_js(server)
     assert "Settled within 48 hours" in js
     assert 'data-symptom="settled"' in js
-    assert "#docs?doc=docs/SYMPTOM-LOGGING.md" in js
+    assert "#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md" in js
 
 
 def test_a_declared_break_can_be_recorded_and_cancelled(server):
@@ -2422,7 +2422,7 @@ def test_the_athlete_page_exposes_declared_breaks(server):
     js = client_js(server)
     assert "Declared break" in js
     assert "/api/state/break" in js
-    assert "#docs?doc=docs/CONTINUITY.md" in js
+    assert "#docs?doc=docs/technical/readiness/CONTINUITY.md" in js
 
 
 def test_the_post_workout_screen_offers_an_e1rm(server):

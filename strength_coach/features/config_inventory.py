@@ -61,7 +61,7 @@ def _parameter(
     editability: str = "read_only",
     source_kind: str = "canonical_config",
     reason: str = "",
-    doc: str = "docs/MONITORING-ANALYSIS.md",
+    doc: str = "docs/technical/features/MONITORING-ANALYSIS.md",
 ) -> dict[str, Any]:
     return {
         "key": key,
@@ -309,7 +309,7 @@ def _calibration_group() -> dict[str, Any]:
                 configured=configured,
                 editability=editability,
                 reason="Calibration algorithm input; changing it requires a separate decision.",
-                doc="docs/FATIGUE-FITNESS.md",
+                doc="docs/technical/features/FATIGUE-FITNESS.md",
             )
         )
 
@@ -350,7 +350,7 @@ def _relationship_group() -> dict[str, Any]:
             editability="read_only",
             source_kind=source_kind,
             reason="Pair CRUD is separate from this read-only inventory.",
-            doc="docs/MONITORING-ANALYSIS.md",
+            doc="docs/technical/features/MONITORING-ANALYSIS.md",
         )
     ]
     for item, item_source, item_kind in records:
@@ -369,7 +369,7 @@ def _relationship_group() -> dict[str, Any]:
                     unit=unit,
                     editability="read_only",
                     reason="Pair configuration is managed outside this inventory.",
-                    doc="docs/MONITORING-ANALYSIS.md",
+                    doc="docs/technical/features/MONITORING-ANALYSIS.md",
                 )
             )
     return {"key": "relationships", "label": "Relative-strength pairs", "parameters": rows}
@@ -475,7 +475,7 @@ def _prescription_group() -> dict[str, Any]:
                 configured=configured,
                 editability="read_only",
                 reason="Prescription/volume policy; editing is not part of this workstream.",
-                doc="docs/WEB-UI.md",
+                doc="docs/technical/features/WEB-UI.md",
             )
         )
 
@@ -608,7 +608,7 @@ def _prescription_group() -> dict[str, Any]:
             configured=total_configured,
             editability="read_only",
             reason="Prescription/volume policy; editing is not part of this workstream.",
-            doc="docs/WEB-UI.md",
+            doc="docs/technical/features/WEB-UI.md",
         )
     )
     effective_source, effective_kind, effective_configured = _budget_total_provenance(
@@ -630,7 +630,7 @@ def _prescription_group() -> dict[str, Any]:
             configured=effective_configured,
             editability="read_only",
             reason="Prescription/volume policy; editing is not part of this workstream.",
-            doc="docs/WEB-UI.md",
+            doc="docs/technical/features/WEB-UI.md",
         )
     )
     return {"key": "prescription", "label": "Prescription and volume", "parameters": rows}
@@ -651,7 +651,7 @@ def _analysis_group() -> dict[str, Any]:
                 configured=False,
                 editability="fixed",
                 reason="Code constant.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
             _parameter(
                 "analysis.seed",
@@ -662,7 +662,7 @@ def _analysis_group() -> dict[str, Any]:
                 configured=False,
                 editability="fixed",
                 reason="Reproducibility constant.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
             _parameter(
                 "analysis.correlation_min_pairs",
@@ -674,7 +674,7 @@ def _analysis_group() -> dict[str, Any]:
                 unit="pairs",
                 editability="fixed",
                 reason="Insufficient-data rule; not a user setting.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
         ],
     }

@@ -542,8 +542,8 @@ function renderFormFollowup(formEval) {
       was near zero. Historical backfilled ratings are not counted. At the due date, the threshold
       decides whether to analyse, extend, or report insufficient data; it never changes a load.</p>
     <p class="muted">Details:
-      <a href="#docs?doc=docs/FORM-PROSPECTIVE.md">prospective protocol</a> ·
-      <a href="#docs?doc=docs/FORM-USE-EVIDENCE.md">evidence and allowed uses</a> ·
+      <a href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">prospective protocol</a> ·
+      <a href="#docs?doc=docs/technical/readiness/FORM-USE-EVIDENCE.md">evidence and allowed uses</a> ·
       <a href="#outcomes" data-view-link="outcomes">Outcomes → Form trend</a>.</p>`;
 }
 
@@ -2714,7 +2714,7 @@ function renderStateForms(data) {
       <p class="muted"><strong>Max session minutes is required.</strong> Every build is fitted to it:
         non-essential accessory work is trimmed first, then main-lift sets down to a floor of 2.
         Main lifts are never removed; if the floor is reached first, the prescription is marked partial.
-        <a class="doc-link" href="#docs?doc=docs/SESSION-TIME.md">Session-time rules</a></p>
+        <a class="doc-link" href="#docs?doc=docs/technical/methodology/SESSION-TIME.md">Session-time rules</a></p>
       <p class="muted">Budget <strong>on</strong> with <strong>preserve</strong> trims and tops up
         accessories only. <strong>reduce</strong> also trims filled-group main lifts;
         <strong>drop</strong> also removes/relabels the main lift. The main-lift policy is ignored
@@ -2813,7 +2813,7 @@ function renderStateForms(data) {
     </div>
 
     <div class="panel" data-state-section="symptoms"><div class="panel-head"><h2>Symptom</h2></div>
-      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/SYMPTOM-LOGGING.md">Symptom logging</a></p>
+      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md">Symptom logging</a></p>
       <form id="symptom-form" class="grid-fields">
         <label>Date<input data-symptom="date" type="date"></label>
         <label>Timing<select data-symptom="timing">
@@ -2852,7 +2852,7 @@ function renderStateForms(data) {
 
     <div class="panel" data-state-section="events"><div class="panel-head"><h2>Declared break</h2>
       <span class="muted">holiday, deload or test week</span></div>
-      <p class="section-help"><span>A break freezes its weeks: the DUP cycle and the erector ramp do not advance inside it, nothing is edited or deleted, and no load, RIR or set changes.</span> <a class="doc-link" href="#docs?doc=docs/CONTINUITY.md&anchor=declared-breaks-implemented-2026-10-26">Continuity</a></p>
+      <p class="section-help"><span>A break freezes its weeks: the DUP cycle and the erector ramp do not advance inside it, nothing is edited or deleted, and no load, RIR or set changes.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/CONTINUITY.md&anchor=declared-breaks-implemented-2026-10-26">Continuity</a></p>
       <div id="break-list">${breakRows}</div>
       <form id="break-form" class="grid-fields">
         <label>From<input data-break="starts_on" type="date"></label>

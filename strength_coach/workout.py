@@ -2999,7 +2999,7 @@ def _complete(conn, workout: Mapping[str, Any], *, ended: str, duration: float,
         productivity=productivity,
     )
     # The dwell counter advances with the durable clean_set rows the materialise step just wrote,
-    # once per exercise per training day. See docs/DWELL-AND-ROTATION.md.
+    # once per exercise per training day. See docs/technical/methodology/DWELL-AND-ROTATION.md.
     profile = settings_profile.latest(conn, str(workout["for_date"]))
     resolved = settings_profile.resolved_registry(
         profile["overrides"] if profile else {}

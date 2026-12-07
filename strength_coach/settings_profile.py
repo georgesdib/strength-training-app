@@ -244,7 +244,7 @@ def save(
         conn, effective_from=day, overrides=merged, reason=(reason or None),
     )
     # A lowered dwell target must not strand every over-cap lift outside automatic selection;
-    # the pass is part of the same effective-dated save. See docs/DWELL-AND-ROTATION.md.
+    # the pass is part of the same effective-dated save. See docs/technical/methodology/DWELL-AND-ROTATION.md.
     before_target = int(before.get("resolver.dwell.target", 0) or 0)
     after_target = int(after.get("resolver.dwell.target", 0) or 0)
     if after_target > 0 and after_target != before_target:

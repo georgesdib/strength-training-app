@@ -688,7 +688,7 @@ def _signature(root: Path) -> tuple:
             parts.append((relative, 0, 0))
     try:
         docs = tuple(
-            sorted((path.name, path.stat().st_mtime_ns) for path in (root / "docs").glob("*.md"))
+            sorted((path.name, path.stat().st_mtime_ns) for path in (root / "docs").rglob("*.md"))
         )
     except OSError:
         docs = ()

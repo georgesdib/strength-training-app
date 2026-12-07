@@ -331,7 +331,7 @@ def test_accessories_progress_by_double_progression():
 
 
 def test_core_work_is_prescribed_on_the_strength_days_only():
-    # DEC-CORE-01 / docs/CORE-TRAINING.md: two reps-based core slots, never on the hinge day,
+    # DEC-CORE-01 / docs/technical/methodology/CORE-TRAINING.md: two reps-based core slots, never on the hinge day,
     # and never time-based (progressing a plank "top of range" would mean holding longer).
     squat = [e for slot in SessionTemplate.load("squat").slots for e in slot.exercises]
     bench_squat = [e for slot in SessionTemplate.load("bench_squat").slots

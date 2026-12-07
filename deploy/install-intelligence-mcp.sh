@@ -69,7 +69,7 @@ render_unit() {
   cat <<EOF
 [Unit]
 Description=Strength Intelligence MCP server (read-only)
-Documentation=file:$ROOT/docs/INTELLIGENCE-DEPLOYMENT.md
+Documentation=file:$ROOT/docs/operations/INTELLIGENCE-DEPLOYMENT.md
 After=network-online.target
 Wants=network-online.target
 
@@ -180,7 +180,7 @@ else
   echo "warning: runuser unavailable; skipped the service-user read check" >&2
 fi
 if [ "$BIND_HOST" = "0.0.0.0" ]; then
-  echo "warning: bind_host is 0.0.0.0; bind a specific address (docs/INTELLIGENCE-DEPLOYMENT.md §9)" >&2
+  echo "warning: bind_host is 0.0.0.0; bind a specific address (docs/operations/INTELLIGENCE-DEPLOYMENT.md §9)" >&2
 fi
 
 # --- stop a manual listener so the unit can own the port -------------------------------

@@ -20,7 +20,7 @@ from strength_coach.utils import exercises
 
 # The dimension a substitution reduces first. Axial and local load are the fatigue-relevant
 # ones; trunk stability and technical demand follow. systemic stays unknown for now, so it can
-# never be the targeted dimension (docs/EXERCISE-DEMANDS.md).
+# never be the targeted dimension (docs/technical/features/EXERCISE-DEMANDS.md).
 DIMENSION_PRIORITY = ("axial_spinal", "local_muscular", "technical", "trunk_stability")
 
 _LEVEL_RANK = {"none": 0, "low": 1, "moderate": 2, "high": 3}

@@ -352,17 +352,17 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.dwell.target", "Resolver", "Dwell target (done exposures)", "int", 7,
            "settings profile (registry defaults)", "prescription_policy",
            "Completed exposures of a lift in one cycle before its counter resets. "
-           "See docs/DWELL-AND-ROTATION.md.",
+           "See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=1, maximum=52),
         _d("resolver.dwell.tau", "Resolver", "Dwell exposure scale (tau)", "float", 0.5,
            "settings profile (registry defaults)", "prescription_policy",
            "Scale in f(c) = 1 - exp(-c / tau); larger values make the counter matter for "
-           "longer. See docs/DWELL-AND-ROTATION.md.",
+           "longer. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.05, maximum=10.0),
         _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
            0.1, "settings profile (registry defaults)", "prescription_policy",
            "Chance that a slot explores its best alternative instead of keeping its last "
-           "choice. See docs/DWELL-AND-ROTATION.md.",
+           "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", False,
            "settings profile (registry defaults)", "prescription_policy",
@@ -404,7 +404,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.weights.dwell", "Resolver", "Weight: dwell", "float", 0.10,
            "settings profile (registry defaults)", "prescription_policy",
            "Weight of the dwell factor f(c) = 1 - exp(-c / tau). Higher values make the "
-           "current lift stickier; see docs/DWELL-AND-ROTATION.md.",
+           "current lift stickier; see docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", 4,
            "settings profile (registry defaults)", "prescription_policy",

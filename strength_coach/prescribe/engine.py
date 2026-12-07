@@ -854,7 +854,7 @@ def build_prescription(
         notes={
             # VBT now attaches a real target where the calibration is trustworthy, and says so
             # when it is not. The upgrade path (per-rep velocity loss, individual load-velocity
-            # profiles) is recorded in docs/VBT-CALIBRATION.md.
+            # profiles) is recorded in docs/technical/features/VBT-CALIBRATION.md.
             "vbt": vbt_note,
             "recent_stress": recent_stress_feature.as_dict(stress),
             "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
@@ -914,7 +914,7 @@ def build_prescription(
     )
 
 
-# Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/VBT-EVIDENCE.md).
+# Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/technical/features/VBT-EVIDENCE.md).
 # Empty: the owner rejected the earlier hex-bar exclusion, so the trap bar is now eligible for a
 # target like every other calibrated lift. The hook stays so a future exclusion is one edit here
 # instead of a change to _attach_vbt_targets, and the plan note still reports anything withheld.
@@ -1789,7 +1789,7 @@ def _attach_vbt_targets(
             "reason": "no lift has 12 clean sets across 3 sessions with velocity",
             "session_modified": modified,
             "upgrade": "per-rep velocity and individual load-velocity profiles are deferred "
-                       "(docs/VBT-CALIBRATION.md)",
+                       "(docs/technical/features/VBT-CALIBRATION.md)",
         }
 
     out: list[PrescriptionItem] = []
@@ -1863,7 +1863,7 @@ def _attach_vbt_targets(
         "window_days": int(settings.window_days),
         "calibration_ids": list(unique_ids),
         "withheld": sorted(set(withheld)),
-        "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/VBT-CALIBRATION.md)",
+        "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/technical/features/VBT-CALIBRATION.md)",
     }
     if not ids:
         note["reason"] = "no planned lift has a target at its prescribed rep count"

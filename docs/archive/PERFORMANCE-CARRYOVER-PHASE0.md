@@ -6,7 +6,7 @@ single run; no threshold was changed afterwards. The analysis tool is implemente
 was implemented.
 **Prerequisite to any work:** the owner approves the thresholds in §5 in writing. After that,
 the analysis is run **once**, and no threshold is changed in response to the result.
-**Precedent:** [RETROSPECTIVE-VALIDATION.md](../RETROSPECTIVE-VALIDATION.md) — pre-declared
+**Precedent:** [RETROSPECTIVE-VALIDATION.md](../technical/features/RETROSPECTIVE-VALIDATION.md) — pre-declared
 comparison, confidence interval, then a frozen prospective period if anything survives.
 
 ---
@@ -62,7 +62,7 @@ Read-only SQLite (`PRAGMA query_only=ON`), following the pattern of
 `tools/monitoring_historical_audit.py`. Primary sources: `workout_set`, `clean_set`,
 `prescription_item` (`velocity_target`, `vbt_basis`, `load_basis`), `workout_session`
 (date, status, `plan_json`, `plan_modified_json`), `clean_rep` (reported only; never an
-independent observation, per [VBT-REP-LEVEL.md](../VBT-REP-LEVEL.md)).
+independent observation, per [VBT-REP-LEVEL.md](../technical/features/VBT-REP-LEVEL.md)).
 
 No writes, no migration, no new table, no API route, no web panel, no client change.
 
@@ -132,7 +132,7 @@ is reported separately, not silently dropped.
 Row-level output, the generated report and the JSON stay under `private/`; the report may
 contain personal training data and must never be committed. The public record carries method,
 thresholds, aggregate results and the verdict — no exact single-athlete counts (see
-[PRIVACY.md](../PRIVACY.md)).
+[PRIVACY.md](../technical/reference/PRIVACY.md)).
 
 ---
 
@@ -197,7 +197,7 @@ work.
 All thresholds below are **judgement calls**, not measurements. They are chosen so that a
 "pass" implies an effect large enough that acting on it could plausibly beat continuing, not
 merely an effect distinguishable from zero. On approval they are recorded as a single
-`ASSUMPTION` row in [SANITY-CHECKS.md](../SANITY-CHECKS.md), with the next free identifier.
+`ASSUMPTION` row in [SANITY-CHECKS.md](../technical/reference/SANITY-CHECKS.md), with the next free identifier.
 
 | # | Metric | Pass | Otherwise |
 |---|---|---|---|
@@ -345,11 +345,11 @@ private report (not committed).
 
 ## Related
 
-- [RETROSPECTIVE-VALIDATION.md](../RETROSPECTIVE-VALIDATION.md) — the pre-declared-comparison precedent
-- [VBT-CALIBRATION.md](../VBT-CALIBRATION.md) — targets, ladder, what the band means
-- [REP-VELOCITY.md](../REP-VELOCITY.md), [VBT-REP-LEVEL.md](../VBT-REP-LEVEL.md) — why rep-level is not an input
-- [VOLUME-MANAGEMENT.md](../VOLUME-MANAGEMENT.md), [FREQUENCY-AND-VOLUME.md](../FREQUENCY-AND-VOLUME.md) — existing volume valves and their evidence
-- [FATIGUE-SIGNALS.md](../FATIGUE-SIGNALS.md) — shadow-only precedent and gate report
-- [SANITY-CHECKS.md](../SANITY-CHECKS.md) — where the approved thresholds become an assumption
-- [DECISIONS.md](../DECISIONS.md) — `DEC-VBT-04`, `DEC-VBT-05`, `DEC-VBT-07`, `DEC-RESIDUAL-01`
+- [RETROSPECTIVE-VALIDATION.md](../technical/features/RETROSPECTIVE-VALIDATION.md) — the pre-declared-comparison precedent
+- [VBT-CALIBRATION.md](../technical/features/VBT-CALIBRATION.md) — targets, ladder, what the band means
+- [REP-VELOCITY.md](../technical/features/REP-VELOCITY.md), [VBT-REP-LEVEL.md](../technical/features/VBT-REP-LEVEL.md) — why rep-level is not an input
+- [VOLUME-MANAGEMENT.md](../technical/methodology/VOLUME-MANAGEMENT.md), [FREQUENCY-AND-VOLUME.md](../technical/methodology/FREQUENCY-AND-VOLUME.md) — existing volume valves and their evidence
+- [FATIGUE-SIGNALS.md](../technical/features/FATIGUE-SIGNALS.md) — shadow-only precedent and gate report
+- [SANITY-CHECKS.md](../technical/reference/SANITY-CHECKS.md) — where the approved thresholds become an assumption
+- [DECISIONS.md](../technical/decisions/DECISIONS.md) — `DEC-VBT-04`, `DEC-VBT-05`, `DEC-VBT-07`, `DEC-RESIDUAL-01`
 - [ROADMAP.md](../../ROADMAP.md) — status authority

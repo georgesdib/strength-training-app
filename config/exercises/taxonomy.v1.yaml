@@ -11,7 +11,7 @@
 #   3. `classification_patterns` — ordered regex, first match wins
 #   4. unmatched          — returns None and is reported, never guessed
 #
-# `applies_to_history` is the load-bearing flag. See docs/RULES-FORMAT.md §2.
+# `applies_to_history` is the load-bearing flag. See docs/technical/reference/RULES-FORMAT.md §2.
 
 schema_version: "1.0.0"
 decisions:
@@ -70,7 +70,7 @@ entities:
     primary_muscles: [quadriceps, glutes, erectors]
     erector_family: false          # loaded but not *direct* erector work
     # Not counted toward the weekly spinal cap: the SSB is the most upright squat variant
-    # (Hecker 2019: trunk flexion -7.3 deg vs a standard bar). See docs/SPINAL-COST.md.
+    # (Hecker 2019: trunk flexion -7.3 deg vs a standard bar). See docs/technical/methodology/SPINAL-COST.md.
     vbt_family: squat
     default_rir_target: [2, 3]
     loadable: true
@@ -162,12 +162,12 @@ entities:
     # erector dose, and it must never be stacked with it (constitution §2).
     direct_erector: false
     high_fatigue_spinal: true       # counts toward the weekly spinal cap
-    # Ordinal 1-3, not a measurement (ASSUMPTION-02; docs/SPINAL-COST.md). Trap bar has a
+    # Ordinal 1-3, not a measurement (ASSUMPTION-02; docs/technical/methodology/SPINAL-COST.md). Trap bar has a
     # lower peak lumbar moment than a straight bar (Swinton 2011). Same bin as sumo because no
     # head-to-head study ranks them.
     spinal_cost: 2
     # Its own family: a trap-bar pull does not share a load-velocity curve with sumo or RDL,
-    # so pooling them would manufacture a target (DEC-TRAPBAR-02, docs/VBT-EVIDENCE.md).
+    # so pooling them would manufacture a target (DEC-TRAPBAR-02, docs/technical/features/VBT-EVIDENCE.md).
     vbt_family: trap_bar
     default_rir_target: [2, 3]      # target band; the allowed window is 1-4 (DEC-RIR-02)
     loadable: true
@@ -187,7 +187,7 @@ entities:
     high_fatigue_spinal: true
     # Lower erector activation and more upright than conventional (Hanen 2025), but no direct
     # sumo-vs-trap measurement. Set to 2.5 by the programme owner: between the trap bar and a
-    # conventional pull. Half-step is a design choice, not a measured value (docs/SPINAL-COST.md).
+    # conventional pull. Half-step is a design choice, not a measured value (docs/technical/methodology/SPINAL-COST.md).
     spinal_cost: 2.5
     vbt_family: sumo
     loadable: true
@@ -353,7 +353,7 @@ entities:
     display: "Lat Pulldown"
     # Substitutable for the pull-up in the vertical-pull slot (DEC-PULL-02): same prime movers,
     # but open-chain and loadable below bodyweight, so the loads are not comparable and
-    # progression is tracked per variant. See docs/LONGEVITY-REVIEW.md.
+    # progression is tracked per variant. See docs/technical/features/LONGEVITY-REVIEW.md.
     log_names: ["Lat Pulldown"]
     pattern: vertical_pull
     bodyweight_type: false

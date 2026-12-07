@@ -35,8 +35,8 @@ TARGETS = [
     {
         "kind": "doc",
         "title": "Dwell and rotation",
-        "subtitle": "docs/DWELL-AND-ROTATION.md",
-        "doc": "docs/DWELL-AND-ROTATION.md",
+        "subtitle": "docs/technical/methodology/DWELL-AND-ROTATION.md",
+        "doc": "docs/technical/methodology/DWELL-AND-ROTATION.md",
         "anchor": "",
     },
 ]
@@ -59,7 +59,7 @@ def test_links_are_rejected():
 
 
 def test_documents_are_checked_against_the_targets():
-    assert verify("The model is in docs/DWELL-AND-ROTATION.md.", TARGETS)[0] is True
+    assert verify("The model is in docs/technical/methodology/DWELL-AND-ROTATION.md.", TARGETS)[0] is True
     assert verify("See docs/UNKNOWN.md.", TARGETS)[0] is False
 
 

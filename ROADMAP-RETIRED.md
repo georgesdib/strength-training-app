@@ -84,7 +84,7 @@ mapping layer.
 global score and the category overrides, not a validated instrument, and `LIM-62` closed as a
 design choice. Validation is therefore **not planned**: a lift-specific pre-session rating, a
 fixed-load velocity check, more measured e1RM tests and a prospective outcome test would all be
-needed, and [`docs/LIFT-ADJUSTMENT.md`](docs/LIFT-ADJUSTMENT.md) §6 records them as an explicit option
+needed, and [`docs/technical/readiness/LIFT-ADJUSTMENT.md`](docs/technical/readiness/LIFT-ADJUSTMENT.md) §6 records them as an explicit option
 rather than a schedule. Reopening needs a new owner decision, not a revived roadmap item.
 
 The policy is unchanged: the score can only lower a lift's load, never raise it, and never replaces
@@ -105,7 +105,7 @@ redundancy 12/92%, rotation 11/64%, form 11/100%; essential work 4/25%, duration
 velocity loss 0. **B1 review closed 2026-11-07**: rotation is a definitional split
 (app-assigned labels score neutral), essential work is coverage-limited (imports without a
 snapshot), and no rubric weight or definition is changed. See
-[`docs/RUBRIC-CALIBRATION.md`](docs/RUBRIC-CALIBRATION.md).
+[`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/technical/methodology/RUBRIC-CALIBRATION.md).
 
 **Next action (2026-11-13):** none. The engine and its tooling are removed, no marks are
 requested and no B3 decision is pending; B2/B3 stay gated to the 2027-01-22 review and no rubric
@@ -167,7 +167,7 @@ data.
 **Priority:** the longevity review ranks cardio capture as the largest gap between the
 programme and the primary goal — cardiorespiratory fitness is the strongest modifiable
 mortality signal, and the app currently records none of it
-([`docs/LONGEVITY-REVIEW.md`](docs/LONGEVITY-REVIEW.md)). Capture is useful before the fatigue
+([`docs/technical/features/LONGEVITY-REVIEW.md`](docs/technical/features/LONGEVITY-REVIEW.md)). Capture is useful before the fatigue
 model exists; the model stays shadow-mode until there is data.
 
 **Scope**
@@ -273,7 +273,7 @@ Nothing reads cardio data to change a prescription.
 | phase | deliverable | gate / acceptance |
 |---|---|---|
 | B0. Comparable data | Use Workout mode so prescriptions have snapshots; collect optional per-rep CSV where available | Comparable counts are reported per item, not just mark counts |
-| B1. Review the measurable items | **done 2026-11-07** — written review in [RUBRIC-CALIBRATION.md](docs/RUBRIC-CALIBRATION.md); rotation is a definitional split (app-assigned neutral), essential work is coverage-limited | Acceptance met: the review classifies the remaining disagreements as rubric, measurement or data-coverage; no retune |
+| B1. Review the measurable items | **done 2026-11-07** — written review in [RUBRIC-CALIBRATION.md](docs/technical/methodology/RUBRIC-CALIBRATION.md); rotation is a definitional split (app-assigned neutral), essential work is coverage-limited | Acceptance met: the review classifies the remaining disagreements as rubric, measurement or data-coverage; no retune |
 | B2. Reach the item gate | **retired 2026-11-13** — the loop ended before the gate was reached (`DEC-EVAL-09`) | No further marks are collected; the historical counts stay in RUBRIC-CALIBRATION.md |
 | B3. Rubric decision | **not taken; retired with the rubric** (`DEC-EVAL-09`) | No definition or weight change; this is closed, not deferred |
 
@@ -299,7 +299,7 @@ These are planning windows, not promises; missing data pauses the dependent phas
 
 - Parent-variant e1RM ratios and weakness/injury targeting — parent ratios are **closed
   (2026-11-25)**: the descriptive display is delivered and the profile is not pursued; see
-  [PARENT-VARIANT-WEAKNESS-EVIDENCE.md](docs/PARENT-VARIANT-WEAKNESS-EVIDENCE.md).
+  [PARENT-VARIANT-WEAKNESS-EVIDENCE.md](docs/technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md).
 - A single combined cardio/strength fatigue score.
 - Optimiser, ML, automatic programme generation.
 - Automatic cardio-driven load or RIR changes.
@@ -332,7 +332,7 @@ This is explicitly future work, not a v0.3 deliverable. The existing invariants 
 **Prerequisite:** a stable programme schema, a validated volume/selection policy and enough
 reviewed sessions to evaluate whether the suggestions are better than the fixed programme.
 **Status:** idea only; no implementation. It is now developed as the two-iteration workstream
-in §4.24 and [`docs/LLM-INTEGRATION-PLAN.md`](docs/LLM-INTEGRATION-PLAN.md); this subsection is
+in §4.24 and [`docs/plans/LLM-INTEGRATION-PLAN.md`](docs/plans/LLM-INTEGRATION-PLAN.md); this subsection is
 kept as the original idea record. Its forward planning is now §4.34 and the portfolio Training
 Intelligence plan; the proposer part is deferred/unscheduled.
 
@@ -362,10 +362,10 @@ Moved out of the strength-programme review so it can close. These are **not** v0
    **not pursued**: display-only at most, and variants are trained in blocks so comparable pairs
    are rare. Reopen only with a new owner request and enough pairs to make an interval
    meaningful. See
-   [PARENT-VARIANT-WEAKNESS-EVIDENCE.md](docs/PARENT-VARIANT-WEAKNESS-EVIDENCE.md).
+   [PARENT-VARIANT-WEAKNESS-EVIDENCE.md](docs/technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md).
 3. **Weakness/injury targeting.** No positive targeting. A display-only own-history context is
    implemented. A gated testing plan is in
-   [WEAKNESS-TARGETING-PLAN.md](docs/WEAKNESS-TARGETING-PLAN.md). Weakness targeting is gated by
+   [WEAKNESS-TARGETING-PLAN.md](docs/plans/WEAKNESS-TARGETING-PLAN.md). Weakness targeting is gated by
    DEC-SELECT-05 (earliest after v1.3 / ~April 2027); injury targeting is unscheduled and remains
    constraint/penalty/ceiling only.
 
@@ -376,7 +376,7 @@ Moved out of the strength-programme review so it can close. These are **not** v0
 | Prospective validation of a future continuity/fatigue candidate | gate only; current candidates rejected | §4.20.1, DEC-VALIDATION-01 |
 | Parent-variant e1RM ratios | **closed 2026-11-25**: descriptive display delivered; repeated-pair profile not pursued; never a weakness measure | §4.20.2; `PARENT-VARIANT-WEAKNESS-EVIDENCE.md` |
 | Weakness targeting | plan only; deferred to after v1.3 / ~April 2027 | §4.20.3, `WEAKNESS-TARGETING-PLAN.md`, Q22, DEC-SELECT-05 |
-| Selection A/B boundary (pause/narrow, SSB/high-bar) | dormant policy decision; current default is conservative (A only same exercise) | Q21, docs/SELECTION-COMPARABILITY.md |
+| Selection A/B boundary (pause/narrow, SSB/high-bar) | dormant policy decision; current default is conservative (A only same exercise) | Q21, docs/technical/features/SELECTION-COMPARABILITY.md |
 | Cardio model | v1.6 | §4.13, Q14 |
 | Low-bar competition squat and the weekly spinal cap | **closed 2026-10-25**: counts cost 1; cap raised 3 → 6; bench+hinge uses sumo 2.5 | `DEC-SPINE-05`, Q24, LIM-44 |
 
@@ -391,7 +391,7 @@ constrained proposer (rows 4–5) was **withdrawn 2026-11-17** and needs a new d
 outbound-data inventory (plan §8.1) and the evaluation gates (plan §9) remain in force. No prompt,
 source, schema, API, UI or training-rule change is part of what remains; the detailed requirements,
 privacy rules and acceptance criteria live in
-[`docs/LLM-INTEGRATION-PLAN.md`](docs/LLM-INTEGRATION-PLAN.md), whose status banner records the same
+[`docs/plans/LLM-INTEGRATION-PLAN.md`](docs/plans/LLM-INTEGRATION-PLAN.md), whose status banner records the same
 scope. The analysis below is kept as the historical record of the boundary.
 
 The future architecture separates three capabilities that share one deterministic evidence
@@ -414,7 +414,7 @@ The deterministic engine, taxonomy, comparability rules, history and prescriptio
 remain authoritative. If no LLM is configured, the analyst/explainer/proposer functions are
 simply unavailable; deterministic training is unchanged. External calls require the
 field-level outbound-data inventory and sensitive-field safeguards in
-[`docs/LLM-INTEGRATION-PLAN.md`](docs/LLM-INTEGRATION-PLAN.md) §8.1; structured injury,
+[`docs/plans/LLM-INTEGRATION-PLAN.md`](docs/plans/LLM-INTEGRATION-PLAN.md) §8.1; structured injury,
 symptom and health data are not assumed non-sensitive.
 
 ### Iteration 1 — practical capabilities, minimal infrastructure

@@ -28,7 +28,7 @@ LIMITATION_RE = re.compile(r"LIM-\d{2}")
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto:", "tel:", "#")
 TICK = chr(96)
 
-# The public/private boundary (docs/PRIVACY.md) forbids exact single-athlete sample sizes.
+# The public/private boundary (docs/technical/reference/PRIVACY.md) forbids exact single-athlete sample sizes.
 # This catches the specific form the audit found; extend it when a new count is generalised.
 PRIVATE_COUNT_PATTERNS = (
     re.compile(r"\b\d+\s+observed\s+returns\b", re.IGNORECASE),
@@ -120,12 +120,12 @@ def test_relative_links_resolve() -> None:
 
 
 def test_decision_ids_exist() -> None:
-    known = set(DECISION_RE.findall(_read("docs", "DECISIONS.md")))
+    known = set(DECISION_RE.findall(_read("docs", "technical", "decisions", "DECISIONS.md")))
     assert dangling_ids(DECISION_RE, known) == []
 
 
 def test_limitation_ids_exist() -> None:
-    known = set(LIMITATION_RE.findall(_read("docs", "LIMITATIONS-REGISTER.md")))
+    known = set(LIMITATION_RE.findall(_read("docs", "technical", "reference", "LIMITATIONS-REGISTER.md")))
     assert dangling_ids(LIMITATION_RE, known) == []
 
 
@@ -138,7 +138,7 @@ TEMP_PASSWORD_RE = re.compile(r"temporary password\s+`[^`]+`", re.IGNORECASE)
 def test_public_docs_do_not_expose_profile_values() -> None:
     # A real birth date and starting password leaked into the roadmap once. Public design
     # documents must use placeholders; the exact values live only in private/ or the CLI.
-    for path in ("ROADMAP.md", "AGENTS.md", "USER-GUIDE.md", "docs/WEB-UI.md", "docs/PRIVACY.md"):
+    for path in ("ROADMAP.md", "AGENTS.md", "USER-GUIDE.md", "docs/technical/features/WEB-UI.md", "docs/technical/reference/PRIVACY.md"):
         text = _read(path)
         assert not PROFILE_BIRTH_DATE_RE.search(text), path
         assert not TEMP_PASSWORD_RE.search(text), path
@@ -182,7 +182,7 @@ def test_no_exact_public_sample_counts() -> None:
 
 
 def test_superseded_decisions_are_recorded() -> None:
-    decisions = _read("docs", "DECISIONS.md")
+    decisions = _read("docs", "technical", "decisions", "DECISIONS.md")
     table = _superseded_rows(decisions)
     missing = [row for row in _decision_row_supersessions(decisions) if row not in table]
     assert missing == [], f"decision rows say superseded but the table does not: {missing}"
@@ -264,7 +264,7 @@ def test_documented_rir_window_matches_config() -> None:
     rules = yaml.safe_load(_read("config", "rules", "programme.v1.yaml"))
     rule = next(item for item in rules["rules"] if item["id"] == "PRG-RIR-001")
     rir = rule["params"]["default_rir"]
-    review = _read("docs", "STRENGTH-PROGRAM-REVIEW.md")
+    review = _read("docs", "technical", "features", "STRENGTH-PROGRAM-REVIEW.md")
     assert f"RIR {rir['min']}–{rir['max']}" in review
     assert "RIR 2 target" in review
 
@@ -281,7 +281,7 @@ def test_documented_exposure_default_matches_schema() -> None:
     finally:
         store.close()
     assert columns["exposure_trim_enabled"]["dflt_value"] == "0"
-    assert "default **off**" in _read("docs", "FATIGUE-SIGNALS.md")
+    assert "default **off**" in _read("docs", "technical", "features", "FATIGUE-SIGNALS.md")
 
 
 def test_documented_llm_default_matches_settings() -> None:

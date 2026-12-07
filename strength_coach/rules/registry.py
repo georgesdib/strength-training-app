@@ -31,7 +31,7 @@ UNKNOWN = "unknown"
 
 @dataclass(frozen=True)
 class Evidence:
-    """A citable fact. `ref` must resolve (docs/RULES-FORMAT.md §3)."""
+    """A citable fact. `ref` must resolve (docs/technical/reference/RULES-FORMAT.md §3)."""
 
     ref: str
     detail: str

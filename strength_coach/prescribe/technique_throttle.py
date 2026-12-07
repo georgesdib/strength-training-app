@@ -2,7 +2,7 @@
 
 The athlete says technique felt off today; Python applies a bounded load cap and an RIR
 floor to the scoped items. It is a *request*, not a derived rule: it reads no form rating,
-stores no state, and does not repeat on the next session (docs/TECHNIQUE-THROTTLE.md).
+stores no state, and does not repeat on the next session (docs/technical/methodology/TECHNIQUE-THROTTLE.md).
 
 The load reduction is compared with the cumulative factor the automatic modifiers already
 applied, never multiplied on top, so an already-reduced session is left alone.

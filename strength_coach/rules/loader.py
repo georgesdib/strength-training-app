@@ -1,7 +1,7 @@
 """Parse the constitution YAML into validated, hash-carrying rule objects.
 
 The YAML is never interpreted as an expression: it names a registered predicate and the
-arguments to pass it (docs/RULES-FORMAT.md §1). This module therefore does exactly two
+arguments to pass it (docs/technical/reference/RULES-FORMAT.md §1). This module therefore does exactly two
 things -- validate the document's shape, and turn it into immutable dataclasses.
 
 Validation is deliberately strict. A typo in `check.fn` or a scope pointing at a missing

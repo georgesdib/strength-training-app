@@ -11,7 +11,7 @@ dependencies = [
     # Bounded to what the lock and both deployment hosts actually run (pandas 3.0.6 on the
     # ODROID, 3.1.1 on the MacBook). The spinal-exposure grouping relies on explicit
     # skipna=False/observed=True, but a major bump is still a tested change, not a pip
-    # upgrade: see docs/PERFORMANCE-PROFILE.md section 11.
+    # upgrade: see docs/technical/architecture/PERFORMANCE-PROFILE.md section 11.
     "pandas>=3.0,<4",
     "numpy>=2.3,<3",
     "PyYAML>=6.0",

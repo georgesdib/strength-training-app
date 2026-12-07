@@ -3,11 +3,11 @@
 Lean entry point for agents editing the Python server. Read the workspace-level
 ../AGENTS.md first, then the topic document for the task:
 
-- docs/AGENT-WORKFLOWS.md — orientation, code layout, tests, documentation, CLI/UI parity.
-- docs/AGENT-MIGRATIONS.md — append-only and schema/migration rules.
-- docs/AGENT-DEBUGGING.md — logs, failure triage, data quarantine and long-running tests.
+- docs/agent/AGENT-WORKFLOWS.md — orientation, code layout, tests, documentation, CLI/UI parity.
+- docs/agent/AGENT-MIGRATIONS.md — append-only and schema/migration rules.
+- docs/agent/AGENT-DEBUGGING.md — logs, failure triage, data quarantine and long-running tests.
 
-ROADMAP.md holds open and future work only; completed roadmap history is in `ROADMAP-DONE.md` and retired/decided-against work is in `ROADMAP-RETIRED.md`, both read only for an audit or a past-deliverable question. docs/DECISIONS.md holds expensive-to-reverse decisions. Do not duplicate any of them here.
+ROADMAP.md holds open and future work only; completed roadmap history is in `ROADMAP-DONE.md` and retired/decided-against work is in `ROADMAP-RETIRED.md`, both read only for an audit or a past-deliverable question. docs/technical/decisions/DECISIONS.md holds expensive-to-reverse decisions. Do not duplicate any of them here.
 
 Output discipline and high-risk approval rules are defined by the workspace `../AGENTS.md`.
 
@@ -30,7 +30,7 @@ must not define training policy.
 
 ## Guardrails — do not undo
 
-- The constitution (`docs/RULES-FORMAT.md`, `config/rules/`) is the source of truth.
+- The constitution (`docs/technical/reference/RULES-FORMAT.md`, `config/rules/`) is the source of truth.
 - Never let the LLM do arithmetic, invent thresholds, or override policy.
 - Readiness is 1–5, higher is better; stress 5 means no stress.
 - 0 is column-specific. Never apply a global sentinel rule.
@@ -47,7 +47,7 @@ must not define training policy.
 
 ## Definition of done — short form
 
-1. Narrowest relevant tests pass — `./check.sh` (fast lane; see `docs/AGENT-WORKFLOWS.md` §4),
+1. Narrowest relevant tests pass — `./check.sh` (fast lane; see `docs/agent/AGENT-WORKFLOWS.md` §4),
    and `./check.sh full` once before pushing.
 2. ruff check passes for the changed area.
 3. New config has a domain-reason comment; judgement calls become assumptions.
@@ -55,9 +55,9 @@ must not define training policy.
 5. Multi-statement writes use a transaction and leave no partial state.
 6. Report only task, files, decisions, test status, risks and next action.
 
-Detailed test recipes and documentation governance are in `docs/AGENT-WORKFLOWS.md`.
+Detailed test recipes and documentation governance are in `docs/agent/AGENT-WORKFLOWS.md`.
 The docs index is `docs/README.md` and `docs/manifest.yaml`. Migration specifics are in
-`docs/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; server-owned iOS API contracts live in `docs/design/`.
+`docs/agent/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; server-owned iOS API contracts live in `docs/design/`.
 
 
 ### 9.2 Shared documentation ownership

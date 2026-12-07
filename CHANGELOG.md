@@ -319,7 +319,7 @@ leaves one model surface.
   its remaining scope moved to the new §4.33. The section never had an approved design, and its
   UI-polish half was already delivered by the P0–P3 UI redesign. AFC-2 is backend and web UI work;
   neither it nor the AFC initiative is Phase 7, which remains the LLM narrative layer. A later
-  phase, AFC-2i, renders the same report in the native iOS completion flow. The new canonical plan `docs/AFC.md` records the composition rules, the single evidence
+  phase, AFC-2i, renders the same report in the native iOS completion flow. The new canonical plan `docs/plans/AFC.md` records the composition rules, the single evidence
   contract shared with the LLM context builder, the Phase 5A instrument freeze and the separately
   gated AFC-5 adaptation work. `DEC-AFC-01` and `DEC-AFC-02` are added; `DEC-W7-01` stands, so
   planned-session compliance stays out of scope and `LIM-05` is reaffirmed rather than reopened.
@@ -447,7 +447,7 @@ leaves one model surface.
   concentrated in two items: rotation (app-assigned labels score neutral while human marks grade
   churn) and essential work (imports without a prescription snapshot are unmeasurable). No weight
   or definition changed; rubric 1.2.0 stays. The outcome and the thin ongoing marking routine are
-  recorded in `docs/RUBRIC-CALIBRATION.md` (`DEC-EVAL-07`), and any retune remains gated to the
+  recorded in `docs/technical/methodology/RUBRIC-CALIBRATION.md` (`DEC-EVAL-07`), and any retune remains gated to the
   2027-01-22 Phase 5A review.
 
 ## [1.3.0] — 2026-11-06
@@ -459,8 +459,8 @@ leaves one model surface.
   category, status, audience). The Docs API and viewer list and group documents from it, and
   completed plans/closed audits moved to `docs/archive/` behind a new
   `docs/README.md` index. The W0–W12 working reports are grouped in
-  `docs/archive/audits/`, the HTTP API reference is split out of `docs/WEB-UI.md` into
-  `docs/API.md`, and `docs/READINESS.md` gained a reference map. `docs/design/` stays
+  `docs/archive/audits/`, the HTTP API reference is split out of `docs/technical/features/WEB-UI.md` into
+  `docs/technical/reference/API.md`, and `docs/READINESS.md` gained a reference map. `docs/design/` stays
   maintainer-only (its monitoring design history is indexed from the canonical analysis and
   its final fold waits for the Phase 5A review) and `private/` is never listed or served;
   both rules are enforced by the loader and tests. No application behaviour changed.
@@ -510,7 +510,7 @@ leaves one model surface.
   cached the immutable settings-registry snapshot and resolver-policy parse, cached E1RM factors
   by effective config/database state, cached VBT calibration by frame content, and cached the
   programme spinal defaults by file stamp. The representative resolver build dropped from
-  **133.15 s to 42.13 s on the target ODROID-C4**; see [`docs/PERFORMANCE-PROFILE.md`](docs/PERFORMANCE-PROFILE.md).
+  **133.15 s to 42.13 s on the target ODROID-C4**; see [`docs/technical/architecture/PERFORMANCE-PROFILE.md`](docs/technical/architecture/PERFORMANCE-PROFILE.md).
   Multiprocessing is explicitly not recommended after the sequential result.
 - **Per-generation clean-set snapshot**: resolver builds now share one build-scoped
   `clean_sets` snapshot across the four complete evaluator builds. Identical filters are queried
@@ -804,7 +804,7 @@ Monitoring and longitudinal-performance beta.
   quality checks on Python 3.11 and 3.12, a source-archive/wheel build, an HTTP smoke test, a
   tag-gated release workflow and protected `main`/release tags.
 - **Generated workout-generation example**: a synthetic hinge prescription is rendered from
-  the real engine, committed in `docs/WORKOUT-GENERATION.md` and checked for staleness.
+  the real engine, committed in `docs/technical/methodology/WORKOUT-GENERATION.md` and checked for staleness.
 - Documentation drift checks for CLI examples, key configuration defaults, audit regressions
   and troubleshooting guidance.
 
@@ -925,7 +925,7 @@ First **v1.0 beta**: the workable app for user testing. The beta label is remove
 - Evidence review for reverse hyperextensions and belt squats: acute biomechanics/EMG only,
   no longitudinal strength or injury outcomes; both remain optional accessories.
 - Guided **Workout workflow**: readiness → prescription preview → start → active workout (sets, CSV/per-rep import, end) → post-workout comparison. Readiness settings and Prescribe analysis remain separate pages.
-- User-declared **technique throttle** (`MOD-TECH-001`): a one-session 90% load cap and RIR floor of 3, chosen explicitly in the Prescribe UI or with `run --technique-throttle [--throttle-pattern]`. It never reads `form_rating`, stores no state and cannot carry into the next session. The automatic `MOD-FORM-001` variant was rejected; see `docs/TECHNIQUE-THROTTLE.md`.
+- User-declared **technique throttle** (`MOD-TECH-001`): a one-session 90% load cap and RIR floor of 3, chosen explicitly in the Prescribe UI or with `run --technique-throttle [--throttle-pattern]`. It never reads `form_rating`, stores no state and cannot carry into the next session. The automatic `MOD-FORM-001` variant was rejected; see `docs/technical/methodology/TECHNIQUE-THROTTLE.md`.
 - Display-only **e1RM plausibility advisory**: when the e1RM behind a main-lift load is >5%
   above the decayed median of the lift's recent working sets (28 days, ≥3 sets), the
   prescription says so and names both numbers. No load, set or verdict changes; no modifier id;
@@ -940,7 +940,7 @@ First **v1.0 beta**: the workable app for user testing. The beta label is remove
   plus a note when a filed test was not counted because the app had no formula estimate inside
   the window before it. Read-only, and built from the same calibration pass, so its counts
   cannot drift from `e1rm calibrate`.
-- **Symptom-logging workflow documented** (`docs/SYMPTOM-LOGGING.md`, linked from the Athlete
+- **Symptom-logging workflow documented** (`docs/technical/readiness/SYMPTOM-LOGGING.md`, linked from the Athlete
   page beside the form): what to write in `settled`, why a settled flare is closed by a new
   level-0 reading rather than an edit, and how the readings drive `MOD-BACK-001`,
   `PRG-EREC-001` and the injury signal.
@@ -1065,13 +1065,13 @@ documentation contract, form assessment and calibration milestone. Cardio depth 
 
 ### Added
 
-- Weakness-targeting test plan (`docs/WEAKNESS-TARGETING-PLAN.md`, ROADMAP §4.20.3): own-lift
+- Weakness-targeting test plan (`docs/plans/WEAKNESS-TARGETING-PLAN.md`, ROADMAP §4.20.3): own-lift
   noise-aware definition, retrospective screen, opt-in N-of-1/alternating blocks, decision
   gates. Plan only; no targeting.
 - Evidence review for parent-variant e1RM ratios: they are relative performance profiles, not
   weakness or injury measures. Display-only prior at most; no targeting (`DEC-SELECT-09`).
 - UI documentation P0–P4: deep-linkable docs (`#docs?doc=...&anchor=...`), stable heading IDs,
-  a canonical `docs/UI-MAP.md`, help + link on every panel, a Related footer on every UI-linked
+  a canonical `docs/technical/reference/UI-MAP.md`, help + link on every panel, a Related footer on every UI-linked
   document, and `tools/check_ui_docs.py` coverage/link checks.
 - Descriptive form trend in Outcomes and prior-form context in Review; no prescription use.
 - Backfilled historical imported Form ratings per exercise (average of valid sets, inverted
@@ -1188,7 +1188,7 @@ documentation contract, form assessment and calibration milestone. Cardio depth 
   an explicit empty-by-default HRV/RHR suppression config.
 - High-intensity exposure tracking: tests auto-register a non-volume exposure, near-max
   attempts/competition/unplanned work can be logged, and a conservative recovery guard warns or
-  blocks another maximal exposure without changing loads. See `docs/HIGH-INTENSITY-EXPOSURE-PLAN.md`.
+  blocks another maximal exposure without changing loads. See `docs/plans/HIGH-INTENSITY-EXPOSURE-PLAN.md`.
 - Workout mode foundation: start a workout from a prescription, required pre-workout readiness,
   manual set entry, removable sets, timer, editable measured duration, session RPE, end and
   abandon.

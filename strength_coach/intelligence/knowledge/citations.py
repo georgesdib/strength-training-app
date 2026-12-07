@@ -54,8 +54,8 @@ def _normalize_namespace(
 ) -> tuple[str, str | None]:
     """Read a repository name written as the first path segment as the namespace.
 
-    A model sometimes writes `backend/docs/FATIGUE-FITNESS.md` instead of
-    `backend:docs/FATIGUE-FITNESS.md`. The repository name is a citation
+    A model sometimes writes `backend/docs/technical/features/FATIGUE-FITNESS.md` instead of
+    `backend:docs/technical/features/FATIGUE-FITNESS.md`. The repository name is a citation
     namespace, never part of an indexed path, so accept it as the source hint
     when it names a configured source and no conflicting hint was given.
     """

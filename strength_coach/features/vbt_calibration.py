@@ -1,6 +1,6 @@
 """VBT calibration: historical velocity data -> per-lift, per-rep-count targets.
 
-Deterministic and versioned, never an LLM decision (docs/VBT-CALIBRATION.md).
+Deterministic and versioned, never an LLM decision (docs/technical/features/VBT-CALIBRATION.md).
 
 The hard part is not the arithmetic, it is honesty about sparse data. A velocity target
 derived from four sets is not the same object as one derived from two hundred, so every

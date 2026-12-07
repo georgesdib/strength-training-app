@@ -1648,7 +1648,7 @@ The report informs whether any calibration, quality rule or estimator needs reco
 
 **Files**
 
-- New: tools/monitoring_analysis.py (or a features/monitoring_analysis.py), docs/MONITORING-ANALYSIS.md (result report, when run).
+- New: tools/monitoring_analysis.py (or a features/monitoring_analysis.py), docs/technical/features/MONITORING-ANALYSIS.md (result report, when run).
 - No UI or prescription changes.
 
 **Schema changes**
@@ -2178,25 +2178,25 @@ Those are settled here or must be raised as open questions. If a value is missin
 
 ## 19. Related documents
 
-- [Data model](../DATA-MODEL.md)
-- [Decisions](../DECISIONS.md)
-- [Limitations register](../LIMITATIONS-REGISTER.md)
-- [Data quality](../DATA-QUALITY.md)
-- [References](../REFERENCES.md)
-- [RIR evidence](../RIR-EVIDENCE.md)
-- [Fatigue, fitness and strength](../FATIGUE-FITNESS.md)
-- [Volume management](../VOLUME-MANAGEMENT.md)
-- [Exercise demands](../EXERCISE-DEMANDS.md)
-- [Spinal cost](../SPINAL-COST.md)
-- [High-intensity exposure](../HIGH-INTENSITY-EXPOSURE-PLAN.md)
-- [Parent-variant ratios and weakness](../PARENT-VARIANT-WEAKNESS-EVIDENCE.md)
-- [VBT evidence](../VBT-EVIDENCE.md)
-- [Per-rep velocity](../REP-VELOCITY.md)
-- [Web UI](../WEB-UI.md)
-- [UI map](../UI-MAP.md)
-- [Methodology](../METHODOLOGY.md)
-- [Frequency and volume](../FREQUENCY-AND-VOLUME.md)
-- [Privacy](../PRIVACY.md)
+- [Data model](../technical/architecture/DATA-MODEL.md)
+- [Decisions](../technical/decisions/DECISIONS.md)
+- [Limitations register](../technical/reference/LIMITATIONS-REGISTER.md)
+- [Data quality](../technical/architecture/DATA-QUALITY.md)
+- [References](../technical/reference/REFERENCES.md)
+- [RIR evidence](../technical/methodology/RIR-EVIDENCE.md)
+- [Fatigue, fitness and strength](../technical/features/FATIGUE-FITNESS.md)
+- [Volume management](../technical/methodology/VOLUME-MANAGEMENT.md)
+- [Exercise demands](../technical/features/EXERCISE-DEMANDS.md)
+- [Spinal cost](../technical/methodology/SPINAL-COST.md)
+- [High-intensity exposure](../plans/HIGH-INTENSITY-EXPOSURE-PLAN.md)
+- [Parent-variant ratios and weakness](../technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md)
+- [VBT evidence](../technical/features/VBT-EVIDENCE.md)
+- [Per-rep velocity](../technical/features/REP-VELOCITY.md)
+- [Web UI](../technical/features/WEB-UI.md)
+- [UI map](../technical/reference/UI-MAP.md)
+- [Methodology](../technical/methodology/METHODOLOGY.md)
+- [Frequency and volume](../technical/methodology/FREQUENCY-AND-VOLUME.md)
+- [Privacy](../technical/reference/PRIVACY.md)
 - [Repository instructions](../../AGENTS.md)
 - [Roadmap](../../ROADMAP.md)
 

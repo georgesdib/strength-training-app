@@ -7,22 +7,22 @@ The four historical tables (`readiness_day`, `readiness_entry`, `readiness_overr
 `readiness_registry`) stay read-only; nothing rewrites or deletes them.
 
 What remains is the per-lift **performance adjustment**, which is retrospective and independent of
-preparedness: see [LIFT-ADJUSTMENT.md](LIFT-ADJUSTMENT.md). Illness is still captured on Today and
-drives `MOD-ILL-001`; see [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md).
+preparedness: see [LIFT-ADJUSTMENT.md](technical/readiness/LIFT-ADJUSTMENT.md). Illness is still captured on Today and
+drives `MOD-ILL-001`; see [SYMPTOM-LOGGING.md](technical/readiness/SYMPTOM-LOGGING.md).
 
-The audit trail for the removal lives in [DECISIONS.md](DECISIONS.md) (`DEC-READINESS-25`), and the
+The audit trail for the removal lives in [DECISIONS.md](technical/decisions/DECISIONS.md) (`DEC-READINESS-25`), and the
 superseded derivation and evidence documents are kept as historical records:
 
-- [READINESS-SCORE.md](READINESS-SCORE.md) — the retired composite score.
-- [READINESS-WEIGHT-EVIDENCE.md](READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were.
-- [READINESS-EXERCISE-SELECTION-PLAN.md](READINESS-EXERCISE-SELECTION-PLAN.md) — the retired
+- [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md) — the retired composite score.
+- [READINESS-WEIGHT-EVIDENCE.md](archive/readiness/READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were.
+- [READINESS-EXERCISE-SELECTION-PLAN.md](archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md) — the retired
   selection gate.
-- [WORKOUT-TYPE-READINESS-EVIDENCE.md](WORKOUT-TYPE-READINESS-EVIDENCE.md) — historical evidence.
+- [WORKOUT-TYPE-READINESS-EVIDENCE.md](archive/readiness/WORKOUT-TYPE-READINESS-EVIDENCE.md) — historical evidence.
 
 ## Related
 
-- **Decisions:** [DECISIONS.md](DECISIONS.md)
-- **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)
+- **Decisions:** [DECISIONS.md](technical/decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md)
 - **Roadmap:** [ROADMAP.md](../ROADMAP.md)
-- [LIFT-ADJUSTMENT.md](LIFT-ADJUSTMENT.md)
-- [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)
+- [LIFT-ADJUSTMENT.md](technical/readiness/LIFT-ADJUSTMENT.md)
+- [SYMPTOM-LOGGING.md](technical/readiness/SYMPTOM-LOGGING.md)

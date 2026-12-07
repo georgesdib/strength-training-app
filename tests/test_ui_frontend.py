@@ -1,6 +1,6 @@
 """Static frontend contracts.
 
-The browser workflow is covered by the manual checklist in docs/WEB-UI.md. These checks
+The browser workflow is covered by the manual checklist in docs/technical/features/WEB-UI.md. These checks
 cover the parts that must never regress silently: executable inline handlers, missing
 script files, escaping regressions and unsafe date/error patterns added by later workstreams.
 """
@@ -366,8 +366,8 @@ def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
     page = INDEX.read_text(encoding="utf-8")
     assert "session best e1RM" in page
     assert "prior 84-day best" in page
-    assert "docs/WEB-UI.md&amp;anchor=progress-snapshot-ratio-today" in page
-    doc = (ROOT / "docs" / "WEB-UI.md").read_text(encoding="utf-8")
+    assert "docs/technical/features/WEB-UI.md&amp;anchor=progress-snapshot-ratio-today" in page
+    doc = (ROOT / "docs" / "technical" / "features" / "WEB-UI.md").read_text(encoding="utf-8")
     assert "### Progress snapshot ratio (Today)" in doc
     assert "preceding 84 days" in doc
     assert "last 56 days" in doc
@@ -612,7 +612,7 @@ def test_volume_panel_is_consolidated_and_linked_to_its_guide() -> None:
     settings = (STATIC / "settings.js").read_text(encoding="utf-8")
 
     assert 'id="settings-volume-form"' in page
-    assert 'href="#docs?doc=docs/VOLUME-BUDGET.md"' in page
+    assert 'href="#docs?doc=docs/guides/VOLUME-BUDGET.md"' in page
     assert 'id="settings-drop-form"' not in page
     assert 'id="profile-volume' not in page
     assert 'setting.group === "Volume"' in settings
@@ -1727,11 +1727,11 @@ renderMonitoringInventory({
      source: "config/monitoring.v1.yaml", source_kind: "canonical_config",
      configured: true, editability: "phase5a_locked",
      reason: "<b>why</b> & <script>alert(1)</script>",
-     doc: "docs/MONITORING-ANALYSIS.md"},
+     doc: "docs/technical/features/MONITORING-ANALYSIS.md"},
     {key: "monitoring.b", label: "B", value: 3, unit: "kg",
      source: "config/monitoring.v1.yaml", source_kind: "canonical_config",
      configured: true, editability: "phase5a_locked", reason: "",
-     doc: "docs/MONITORING-ANALYSIS.md"}
+     doc: "docs/technical/features/MONITORING-ANALYSIS.md"}
   ]}]
 });
 const html = elements["settings-monitoring-groups"].innerHTML;

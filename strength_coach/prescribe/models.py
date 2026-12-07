@@ -238,7 +238,7 @@ class PrescriptionItem:
     # Set when the engine refused to invent a load. The prescription is then not executable.
     unknown_load_reason: str | None = None
     # VBT target from the per-lift calibration, when one is trustworthy enough to cite.
-    # None means "no target", never a guessed velocity (docs/VBT-CALIBRATION.md).
+    # None means "no target", never a guessed velocity (docs/technical/features/VBT-CALIBRATION.md).
     velocity_target: float | None = None
     vbt_basis: str | None = None
     # Structured target provenance; additive to velocity_target/vbt_basis and frozen into

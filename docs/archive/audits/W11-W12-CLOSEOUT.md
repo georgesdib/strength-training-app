@@ -54,12 +54,12 @@ must not be read as evidence that it was complete then.
 ### Privacy closeout
 
 Current public documentation has been generalised, with exact values kept in the private
-record. Future docs must follow `docs/PRIVACY.md`.
+record. Future docs must follow `docs/technical/reference/PRIVACY.md`.
 
 ### Residual risk
 
 - A public repository can be mirrored; the current-tree privacy rule is the effective control.
-- Future docs must follow `docs/PRIVACY.md`.
+- Future docs must follow `docs/technical/reference/PRIVACY.md`.
 
 ---
 

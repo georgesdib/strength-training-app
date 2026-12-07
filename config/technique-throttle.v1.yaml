@@ -2,7 +2,7 @@
 #
 # The athlete says "technique felt off, take it easier today". This is a *user request*,
 # not a derived rule: no form_rating is read, no flag is stored, and the next session is
-# normal unless the athlete asks again (docs/TECHNIQUE-THROTTLE.md).
+# normal unless the athlete asks again (docs/technical/methodology/TECHNIQUE-THROTTLE.md).
 #
 # Both values are design choices, not evidence (ASSUMPTION-36):
 #   load_multiplier 0.90 — a bounded 10% reduction, the same step as a scheduled deload.

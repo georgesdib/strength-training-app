@@ -52,7 +52,7 @@ documents:
   audience: public
   nav: true
 - id: amending-the-programme
-  path: docs/AMENDING-THE-PROGRAMME.md
+  path: docs/guides/AMENDING-THE-PROGRAMME.md
   title: Amending the programme — user guide
   description: how to change session templates, accessories, volume targets and resolver policy safely, including validation, backups, required patterns and previews
   category: guides
@@ -60,7 +60,7 @@ documents:
   audience: public
   nav: true
 - id: injury-config
-  path: docs/INJURY-CONFIG.md
+  path: docs/guides/INJURY-CONFIG.md
   title: INJURY CONFIG — changing which lifts load a region
   description: how to edit config/injuries.v1.yaml — patterns, flags, exercise ids, direct and indirect weight, per-region policy, validation and verification
   category: guides
@@ -68,7 +68,7 @@ documents:
   audience: public
   nav: true
 - id: session-templates
-  path: docs/SESSION-TEMPLATES.md
+  path: docs/guides/SESSION-TEMPLATES.md
   title: Session templates — field guide
   description: 'field guide to session templates: scheduling source of truth, prescription blocks, slot fields, variants, day roles and safety rules'
   category: guides
@@ -84,7 +84,7 @@ documents:
   audience: public
   nav: true
 - id: volume-budget
-  path: docs/VOLUME-BUDGET.md
+  path: docs/guides/VOLUME-BUDGET.md
   title: Volume budget guide
   description: 'operator guide to the consolidated Volume budget panel: targets, caps, floors, policy, drop, compensation, profile storage and validation'
   category: guides
@@ -92,7 +92,7 @@ documents:
   audience: public
   nav: true
 - id: architecture
-  path: docs/ARCHITECTURE.md
+  path: docs/technical/architecture/ARCHITECTURE.md
   title: ARCHITECTURE
   description: layers, data flow, where the LLM sits
   category: technical-architecture
@@ -100,7 +100,7 @@ documents:
   audience: public
   nav: true
 - id: data-model
-  path: docs/DATA-MODEL.md
+  path: docs/technical/architecture/DATA-MODEL.md
   title: DATA MODEL
   description: canonical schemas, tables, append-only records
   category: technical-architecture
@@ -108,7 +108,7 @@ documents:
   audience: public
   nav: true
 - id: data-quality
-  path: docs/DATA-QUALITY.md
+  path: docs/technical/architecture/DATA-QUALITY.md
   title: DATA-QUALITY DECISIONS
   description: the decision ledger (DQ-*) and open sentinel questions
   category: technical-architecture
@@ -116,7 +116,7 @@ documents:
   audience: public
   nav: true
 - id: performance-profile
-  path: docs/PERFORMANCE-PROFILE.md
+  path: docs/technical/architecture/PERFORMANCE-PROFILE.md
   title: PRESCRIPTION PERFORMANCE PROFILE
   description: 2026-11-04 resolver prescription benchmark, 2026-11-05 clean-set snapshot A/B, stage profile, cache design/invalidation and parallelism assessment
   category: technical-architecture
@@ -124,7 +124,7 @@ documents:
   audience: public
   nav: true
 - id: intelligence-implementation
-  path: docs/INTELLIGENCE-IMPLEMENTATION.md
+  path: docs/technical/architecture/INTELLIGENCE-IMPLEMENTATION.md
   title: TRAINING INTELLIGENCE — BACKEND IMPLEMENTATION
   description: 'INT-1 foundation, INT-1b MCP transport, audit remediation, the INT-2 read-only catalogue and INT-3 weekly review: envelopes, validation, authentication, read-only execution, ten tools, three resources, five additive iOS read routes, limits and tests; no model provider'
   category: technical-architecture
@@ -132,7 +132,7 @@ documents:
   audience: public
   nav: true
 - id: core-training
-  path: docs/CORE-TRAINING.md
+  path: docs/technical/methodology/CORE-TRAINING.md
   title: CORE TRAINING — is the programme doing enough?
   description: core/trunk training evidence and the proposed programme amendment
   category: technical-methodology
@@ -140,7 +140,7 @@ documents:
   audience: public
   nav: true
 - id: dwell-and-rotation
-  path: docs/DWELL-AND-ROTATION.md
+  path: docs/technical/methodology/DWELL-AND-ROTATION.md
   title: Dwell — exposure-based preference with probabilistic exploration
   description: done-exposure counters, the dwell factor, the exploration probability, the cap and reset, the rejected alternatives and the worked example
   category: technical-methodology
@@ -148,7 +148,7 @@ documents:
   audience: public
   nav: true
 - id: frequency-and-volume
-  path: docs/FREQUENCY-AND-VOLUME.md
+  path: docs/technical/methodology/FREQUENCY-AND-VOLUME.md
   title: FREQUENCY AND VOLUME — what `--sessions-per-week` actually changes
   description: reproduced `programme --sessions-per-week` behaviour, existing volume rules, evidence and the closed Q26 dates-only decision
   category: technical-methodology
@@ -156,7 +156,7 @@ documents:
   audience: public
   nav: true
 - id: workout-generation
-  path: docs/WORKOUT-GENERATION.md
+  path: docs/technical/methodology/WORKOUT-GENERATION.md
   title: How Workout Generation Works
   description: Plain-English explanation of the deterministic prescription pipeline, inputs, modifiers, validation and limitations
   category: technical-methodology
@@ -164,7 +164,7 @@ documents:
   audience: public
   nav: true
 - id: methodology
-  path: docs/METHODOLOGY.md
+  path: docs/technical/methodology/METHODOLOGY.md
   title: METHODOLOGY
   description: canonical versioned decision flow, limitations, never-do list and change control
   category: technical-methodology
@@ -172,7 +172,7 @@ documents:
   audience: public
   nav: true
 - id: minimum-session
-  path: docs/MINIMUM-SESSION.md
+  path: docs/technical/methodology/MINIMUM-SESSION.md
   title: MINIMUM EFFECTIVE SESSION — MOD-MIN-001
   description: '`MOD-MIN-001` user-selected volume-only fallback: targets, floors, precedence, refusal and provenance'
   category: technical-methodology
@@ -180,7 +180,7 @@ documents:
   audience: public
   nav: true
 - id: resolver-algorithm
-  path: docs/RESOLVER-ALGORITHM.md
+  path: docs/technical/methodology/RESOLVER-ALGORITHM.md
   title: Resolver algorithm — canonical reference
   description: 'production pipeline from pools to beam and evaluator: dwell ordering, hierarchy, volume band, top-set/warm-up formulas, fingerprint, code map and worked examples'
   category: technical-methodology
@@ -188,7 +188,7 @@ documents:
   audience: public
   nav: true
 - id: resolver-main-lifts-vs-accessories
-  path: docs/RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md
+  path: docs/technical/methodology/RESOLVER-MAIN-LIFTS-VS-ACCESSORIES.md
   title: Resolver — main lifts vs accessories
   description: 'production joint resolver: slot roles, pattern freedom, candidate pools, hard eligibility, required patterns, bounded beam, full prescription evaluation, feasibility, provenance and the main/support/accessory distinction'
   category: technical-methodology
@@ -196,7 +196,7 @@ documents:
   audience: public
   nav: true
 - id: rir-evidence
-  path: docs/RIR-EVIDENCE.md
+  path: docs/technical/methodology/RIR-EVIDENCE.md
   title: RIR EVIDENCE — why the effort window is 1-4 with a 2-3 target
   description: why the effort window is RIR 1-4 with a 2-3 target
   category: technical-methodology
@@ -204,7 +204,7 @@ documents:
   audience: public
   nav: true
 - id: rubric-calibration
-  path: docs/RUBRIC-CALIBRATION.md
+  path: docs/technical/methodology/RUBRIC-CALIBRATION.md
   title: Rubric calibration — B1 review
   description: dormant calibration loop (retired review prompt), B1 review outcome and historical-data policy
   category: technical-methodology
@@ -212,7 +212,7 @@ documents:
   audience: public
   nav: true
 - id: session-time
-  path: docs/SESSION-TIME.md
+  path: docs/technical/methodology/SESSION-TIME.md
   title: SESSION TIME — required maximum and MOD-TIME-001
   description: required Max session minutes, automatic accessory-first and main-lift-floor fit, partial state, failure and no fallback
   category: technical-methodology
@@ -220,7 +220,7 @@ documents:
   audience: public
   nav: true
 - id: spinal-cost
-  path: docs/SPINAL-COST.md
+  path: docs/technical/methodology/SPINAL-COST.md
   title: SPINAL COST — what the ordinal actually rests on
   description: evidence behind the ordinal spinal-cost ratings
   category: technical-methodology
@@ -228,7 +228,7 @@ documents:
   audience: public
   nav: true
 - id: spinal-load-evidence
-  path: docs/SPINAL-LOAD-EVIDENCE.md
+  path: docs/technical/methodology/SPINAL-LOAD-EVIDENCE.md
   title: Spinal load and load-weighting — focused evidence review
   description: focused review of load-weighting; keep ordinal, no load/RIR weighting
   category: technical-methodology
@@ -236,7 +236,7 @@ documents:
   audience: public
   nav: true
 - id: technique-throttle
-  path: docs/TECHNIQUE-THROTTLE.md
+  path: docs/technical/methodology/TECHNIQUE-THROTTLE.md
   title: TECHNIQUE THROTTLE — MOD-TECH-001
   description: user-declared one-session load/RIR throttle (`MOD-TECH-001`); why the automatic form was rejected
   category: technical-methodology
@@ -244,7 +244,7 @@ documents:
   audience: public
   nav: true
 - id: training-dynamics
-  path: docs/TRAINING-DYNAMICS.md
+  path: docs/technical/methodology/TRAINING-DYNAMICS.md
   title: TRAINING DYNAMICS — testing, rep ranges, and undulation
   description: evidence on 1RM testing, rep ranges and DUP; proposal, not decision
   category: technical-methodology
@@ -252,7 +252,7 @@ documents:
   audience: public
   nav: true
 - id: training-guidelines
-  path: docs/TRAINING-GUIDELINES.md
+  path: docs/technical/methodology/TRAINING-GUIDELINES.md
   title: TRAINING GUIDELINES — external evidence check on the programme
   description: programme vs published evidence, with conflicts
   category: technical-methodology
@@ -260,7 +260,7 @@ documents:
   audience: public
   nav: true
 - id: volume-management
-  path: docs/VOLUME-MANAGEMENT.md
+  path: docs/technical/methodology/VOLUME-MANAGEMENT.md
   title: Volume management — evidence and implementation
   description: MEV/MAV/MRV evidence, configured landmarks, ledger and MRV cap
   category: technical-methodology
@@ -268,7 +268,7 @@ documents:
   audience: public
   nav: true
 - id: continuity
-  path: docs/CONTINUITY.md
+  path: docs/technical/readiness/CONTINUITY.md
   title: CONTINUITY AND BACK SIGNAL
   description: gap detection and re-entry rules; the injury signal is separate
   category: technical-readiness
@@ -276,7 +276,7 @@ documents:
   audience: public
   nav: true
 - id: form-prospective
-  path: docs/FORM-PROSPECTIVE.md
+  path: docs/technical/readiness/FORM-PROSPECTIVE.md
   title: FORM RATING — PROSPECTIVE EVALUATION
   description: 'open prospective form evaluation: anchors, sampling, outcomes and limits'
   category: technical-readiness
@@ -284,7 +284,7 @@ documents:
   audience: public
   nav: true
 - id: form-use-evidence
-  path: docs/FORM-USE-EVIDENCE.md
+  path: docs/technical/readiness/FORM-USE-EVIDENCE.md
   title: FORM RATINGS — WHAT THEY CAN AND CANNOT BE USED FOR
   description: form evidence review, retrospective association and allowed uses
   category: technical-readiness
@@ -292,7 +292,7 @@ documents:
   audience: public
   nav: true
 - id: injury-signal
-  path: docs/INJURY-SIGNAL.md
+  path: docs/technical/readiness/INJURY-SIGNAL.md
   title: INJURY SIGNAL — from a symptom number to a decision the athlete can inspect
   description: per-region injury signals, what "tolerated" loading means, injury-to-exercise links
   category: technical-readiness
@@ -300,7 +300,7 @@ documents:
   audience: public
   nav: true
 - id: lift-readiness
-  path: docs/LIFT-ADJUSTMENT.md
+  path: docs/technical/readiness/LIFT-ADJUSTMENT.md
   title: Per-lift readiness — evidence and implementation
   description: per-lift readiness evidence, components, weights and downward-only rule
   category: technical-readiness
@@ -308,7 +308,7 @@ documents:
   audience: public
   nav: true
 - id: form-assessment
-  path: docs/FORM-ASSESSMENT.md
+  path: docs/technical/readiness/FORM-ASSESSMENT.md
   title: POST-LIFT FORM ASSESSMENT
   description: optional per-lift 1-5 form assessment; Workout/History and rubric 1.2.0
   category: technical-readiness
@@ -316,7 +316,7 @@ documents:
   audience: public
   nav: true
 - id: symptom-logging
-  path: docs/SYMPTOM-LOGGING.md
+  path: docs/technical/readiness/SYMPTOM-LOGGING.md
   title: SYMPTOM LOGGING — the 0–3 reading, and what to log when it settles
   description: 'the 0-3 reading: what counts as a flare, and what to log when a symptom settles'
   category: technical-readiness
@@ -324,7 +324,7 @@ documents:
   audience: public
   nav: true
 - id: exercise-demands
-  path: docs/EXERCISE-DEMANDS.md
+  path: docs/technical/features/EXERCISE-DEMANDS.md
   title: EXERCISE DEMANDS — companion demand catalogue
   description: 'companion demand catalogue: six dimensions, per-dimension levels, provenance, coverage, upper-bound rule and no aggregate'
   category: technical-features
@@ -332,7 +332,7 @@ documents:
   audience: public
   nav: true
 - id: exercise-variants
-  path: docs/EXERCISE-VARIANTS.md
+  path: docs/technical/features/EXERCISE-VARIANTS.md
   title: Exercise variants — configuration
   description: how to add a canonical variant, slot wiring, history caveat, selection tuning
   category: technical-features
@@ -340,7 +340,7 @@ documents:
   audience: public
   nav: true
 - id: fatigue-signals
-  path: docs/FATIGUE-SIGNALS.md
+  path: docs/technical/features/FATIGUE-SIGNALS.md
   title: FATIGUE SIGNALS — exposure, residuals, substitution and advisories
   description: 'Parts A–D: exposure ratio, VBT residual, suggest-only substitution, advisories, shadow table, flags and activation gates'
   category: technical-features
@@ -348,7 +348,7 @@ documents:
   audience: public
   nav: true
 - id: fatigue-fitness
-  path: docs/FATIGUE-FITNESS.md
+  path: docs/technical/features/FATIGUE-FITNESS.md
   title: 'Fatigue, fitness, and strength: evidence and options'
   description: fatigue-fitness evidence, strength recovery, e1RM calibration and why no model drives loads
   category: technical-features
@@ -356,7 +356,7 @@ documents:
   audience: public
   nav: true
 - id: jump-variants
-  path: docs/JUMP-VARIANTS.md
+  path: docs/technical/features/JUMP-VARIANTS.md
   title: Jump variants and power work
   description: 'jump-training evidence and implementation: box jump on squat, broad jump on hinge, quality limits and alternatives'
   category: technical-features
@@ -364,7 +364,7 @@ documents:
   audience: public
   nav: true
 - id: longevity-review
-  path: docs/LONGEVITY-REVIEW.md
+  path: docs/technical/features/LONGEVITY-REVIEW.md
   title: LONGEVITY REVIEW — do the training modalities match the goal?
   description: 'modality review against the longevity-first goal: gaps, doses, priorities'
   category: technical-features
@@ -372,7 +372,7 @@ documents:
   audience: public
   nav: true
 - id: monitoring-analysis
-  path: docs/MONITORING-ANALYSIS.md
+  path: docs/technical/features/MONITORING-ANALYSIS.md
   title: Monitoring analysis
   description: 'read-only exploratory monitoring analysis: dose, lagged associations, calibration transparency, API/UI/CLI, non-causal limits and privacy'
   category: technical-features
@@ -380,7 +380,7 @@ documents:
   audience: public
   nav: true
 - id: outcomes
-  path: docs/OUTCOMES.md
+  path: docs/technical/features/OUTCOMES.md
   title: OUTCOMES — descriptive 4/8/12-week review
   description: 'read-only 4/8/12-week outcomes review: what changed, not why'
   category: technical-features
@@ -388,7 +388,7 @@ documents:
   audience: public
   nav: true
 - id: parent-variant-weakness-evidence
-  path: docs/PARENT-VARIANT-WEAKNESS-EVIDENCE.md
+  path: docs/technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md
   title: Parent-variant e1RM ratios and weakness — evidence review
   description: why parent-variant ratios are not weakness or injury measures
   category: technical-features
@@ -396,7 +396,7 @@ documents:
   audience: public
   nav: true
 - id: rep-velocity-evidence
-  path: docs/REP-VELOCITY-EVIDENCE.md
+  path: docs/technical/features/REP-VELOCITY-EVIDENCE.md
   title: Per-rep velocity — evidence and analysis decision
   description: velocity-loss evidence; descriptive only, no RIR/injury prediction
   category: technical-features
@@ -404,7 +404,7 @@ documents:
   audience: public
   nav: true
 - id: hr-recovery-probe
-  path: docs/HR-RECOVERY-PROBE.md
+  path: docs/technical/features/HR-RECOVERY-PROBE.md
   title: Per-set heart-rate recovery — probe and decision
   description: why per-set HR recovery is displayed but never decided on, the probe behind it, and when to re-run it
   category: technical-features
@@ -412,7 +412,7 @@ documents:
   audience: public
   nav: true
 - id: regime-change
-  path: docs/REGIME-CHANGE.md
+  path: docs/technical/features/REGIME-CHANGE.md
   title: REGIME-CHANGE DETECTION
   description: read-only main-lift/substitute regime check; thresholds and limits
   category: technical-features
@@ -420,7 +420,7 @@ documents:
   audience: public
   nav: true
 - id: vbt-rep-level
-  path: docs/VBT-REP-LEVEL.md
+  path: docs/technical/features/VBT-REP-LEVEL.md
   title: Rep-level VBT — post-hoc value, cost and decision
   description: 'post-hoc rep-level VBT: benefits, limitations and optional device-CSV capture'
   category: technical-features
@@ -428,7 +428,7 @@ documents:
   audience: public
   nav: true
 - id: rep-velocity
-  path: docs/REP-VELOCITY.md
+  path: docs/technical/features/REP-VELOCITY.md
   title: Rep-level velocity — optional post-workout detail
   description: optional per-rep CSV contract, storage, analyses and limits
   category: technical-features
@@ -436,7 +436,7 @@ documents:
   audience: public
   nav: true
 - id: retrospective-validation
-  path: docs/RETROSPECTIVE-VALIDATION.md
+  path: docs/technical/features/RETROSPECTIVE-VALIDATION.md
   title: RETROSPECTIVE WALK-FORWARD — method and result
   description: retrospective walk-forward method/result; not prospective; no model adoption
   category: technical-features
@@ -444,7 +444,7 @@ documents:
   audience: public
   nav: true
 - id: reverse-hyper-belt-squat-evidence
-  path: docs/REVERSE-HYPER-BELT-SQUAT-EVIDENCE.md
+  path: docs/technical/features/REVERSE-HYPER-BELT-SQUAT-EVIDENCE.md
   title: Reverse hyperextension and belt squat — evidence review
   description: reverse hyperextension and belt squat evidence; optional accessories, no programme change
   category: technical-features
@@ -452,7 +452,7 @@ documents:
   audience: public
   nav: true
 - id: selection-comparability
-  path: docs/SELECTION-COMPARABILITY.md
+  path: docs/technical/features/SELECTION-COMPARABILITY.md
   title: SELECTION COMPARABILITY — evidence and proposed guard
   description: evidence and proposed three-class guard for variant substitution
   category: technical-features
@@ -460,7 +460,7 @@ documents:
   audience: public
   nav: true
 - id: strength-program-review
-  path: docs/STRENGTH-PROGRAM-REVIEW.md
+  path: docs/technical/features/STRENGTH-PROGRAM-REVIEW.md
   title: Strength programme review — 2026-10-20
   description: evidence check and critique of the strength programme (review only)
   category: technical-features
@@ -468,7 +468,7 @@ documents:
   audience: public
   nav: true
 - id: top-set-backoff-evidence
-  path: docs/TOP-SET-BACKOFF-EVIDENCE.md
+  path: docs/technical/features/TOP-SET-BACKOFF-EVIDENCE.md
   title: Top set + back-off sets — evidence review
   description: top set/back-off evidence review; no direct trial, no default programme change; opt-in resolver structure exists
   category: technical-features
@@ -476,7 +476,7 @@ documents:
   audience: public
   nav: true
 - id: training-day-model
-  path: docs/TRAINING-DAY-MODEL.md
+  path: docs/technical/features/TRAINING-DAY-MODEL.md
   title: Training day and session fragments
   description: 'implemented training-day/session-fragment model: one local date may hold multiple fragments, day-level attendance/e1RM, combined volume/spinal, shared readiness, no schema migration'
   category: technical-features
@@ -484,7 +484,7 @@ documents:
   audience: public
   nav: true
 - id: throw-variants
-  path: docs/THROW-VARIANTS.md
+  path: docs/technical/features/THROW-VARIANTS.md
   title: Upper-body throws
   description: 'upper-body throw evidence and implementation: medicine-ball chest pass on both bench days, implement-only quality limits'
   category: technical-features
@@ -492,7 +492,7 @@ documents:
   audience: public
   nav: true
 - id: vbt-calibration
-  path: docs/VBT-CALIBRATION.md
+  path: docs/technical/features/VBT-CALIBRATION.md
   title: VBT CALIBRATION
   description: clean set, sparsity, overrides, versioning, current wiring
   category: technical-features
@@ -500,7 +500,7 @@ documents:
   audience: public
   nav: true
 - id: vbt-evidence
-  path: docs/VBT-EVIDENCE.md
+  path: docs/technical/features/VBT-EVIDENCE.md
   title: VBT EVIDENCE — what velocity can and cannot tell us
   description: VBT evidence, best practices, what our data can and cannot support
   category: technical-features
@@ -508,7 +508,7 @@ documents:
   audience: public
   nav: true
 - id: vbt-load-velocity
-  path: docs/VBT-LOAD-VELOCITY.md
+  path: docs/technical/features/VBT-LOAD-VELOCITY.md
   title: VBT LOAD–VELOCITY METHODOLOGY
   description: per-rep-count lines, pooled rep-count fallback, target issuance and the display-only e1RM
   category: technical-features
@@ -516,7 +516,7 @@ documents:
   audience: public
   nav: true
 - id: weakness-injury-selection
-  path: docs/WEAKNESS-INJURY-SELECTION.md
+  path: docs/technical/features/WEAKNESS-INJURY-SELECTION.md
   title: WEAKNESS / INJURY-TARGETED SELECTION — evidence and decision
   description: evidence and deferral of weakness/injury-targeted selection
   category: technical-features
@@ -524,7 +524,7 @@ documents:
   audience: public
   nav: true
 - id: web-ui
-  path: docs/WEB-UI.md
+  path: docs/technical/features/WEB-UI.md
   title: WEB UI
   description: local web UI surface and its limitations
   category: technical-features
@@ -532,7 +532,7 @@ documents:
   audience: public
   nav: true
 - id: api
-  path: docs/API.md
+  path: docs/technical/reference/API.md
   title: HTTP API
   description: 'HTTP API reference: routes, request security and limits, dates, errors and client modules'
   category: technical-reference
@@ -540,7 +540,7 @@ documents:
   audience: public
   nav: true
 - id: limitations-register
-  path: docs/LIMITATIONS-REGISTER.md
+  path: docs/technical/reference/LIMITATIONS-REGISTER.md
   title: LIMITATIONS REGISTER
   description: living index of known limitations from all audits
   category: technical-reference
@@ -548,7 +548,7 @@ documents:
   audience: public
   nav: true
 - id: open-questions
-  path: docs/OPEN-QUESTIONS.md
+  path: docs/technical/reference/OPEN-QUESTIONS.md
   title: OPEN QUESTIONS — ranked by how much they change the design
   description: ranked design questions blocking the build
   category: technical-reference
@@ -556,7 +556,7 @@ documents:
   audience: public
   nav: true
 - id: privacy
-  path: docs/PRIVACY.md
+  path: docs/technical/reference/PRIVACY.md
   title: PRIVACY AND PUBLIC DOCS
   description: public/private documentation boundary; no new personal health/performance data; external-LLM payload and sensitive-field rules
   category: technical-reference
@@ -564,7 +564,7 @@ documents:
   audience: public
   nav: true
 - id: python-api
-  path: docs/PYTHON-API.md
+  path: docs/technical/reference/PYTHON-API.md
   title: Python API reference
   description: Generate a Sphinx reference from docstrings across production Python modules.
   category: technical-reference
@@ -572,7 +572,7 @@ documents:
   audience: maintainer
   nav: false
 - id: references
-  path: docs/REFERENCES.md
+  path: docs/technical/reference/REFERENCES.md
   title: REFERENCES — the scientific sources behind the rules
   description: consolidated scientific bibliography with DOIs and where each is used
   category: technical-reference
@@ -580,7 +580,7 @@ documents:
   audience: public
   nav: true
 - id: rules-format
-  path: docs/RULES-FORMAT.md
+  path: docs/technical/reference/RULES-FORMAT.md
   title: RULES DOCUMENT FORMAT
   description: citable rule IDs + 5 encoded rules
   category: technical-reference
@@ -588,7 +588,7 @@ documents:
   audience: public
   nav: true
 - id: sanity-checks
-  path: docs/SANITY-CHECKS.md
+  path: docs/technical/reference/SANITY-CHECKS.md
   title: SANITY CHECKS — external verification of classification and formulas
   description: external verification of classification/formulas
   category: technical-reference
@@ -596,7 +596,7 @@ documents:
   audience: public
   nav: true
 - id: ui-map
-  path: docs/UI-MAP.md
+  path: docs/technical/reference/UI-MAP.md
   title: UI documentation map
   description: 'web UI surface map: panels, routes, docs links and the behaviour each panel exposes'
   category: technical-reference
@@ -604,7 +604,7 @@ documents:
   audience: public
   nav: true
 - id: ui-cli-parity
-  path: docs/UI-CLI-PARITY.md
+  path: docs/technical/reference/UI-CLI-PARITY.md
   title: UI ↔ CLI PARITY
   description: current first-class parity, intentional differences and remaining gaps
   category: technical-reference
@@ -612,7 +612,7 @@ documents:
   audience: public
   nav: true
 - id: v0-scope
-  path: docs/V0-SCOPE.md
+  path: docs/technical/reference/V0-SCOPE.md
   title: V0 SCOPE — the smallest end-to-end slice
   description: smallest end-to-end slice and its exclusions
   category: technical-reference
@@ -620,7 +620,7 @@ documents:
   audience: public
   nav: true
 - id: decisions
-  path: docs/DECISIONS.md
+  path: docs/technical/decisions/DECISIONS.md
   title: DECISION LOG
   description: append-only decision log (`DEC-*`) with where each is enforced
   category: technical-decisions
@@ -716,7 +716,7 @@ documents:
   audience: maintainer
   nav: false
 - id: production-deployment
-  path: docs/PRODUCTION-DEPLOYMENT.md
+  path: docs/operations/PRODUCTION-DEPLOYMENT.md
   title: PRODUCTION DEPLOYMENT — DERIVED ANALYTICS AND MCP CUTOVER
   description: 'Step-by-step production cutover: backup, branch choice, migrations 0061-0063, first analytics build, C-1 timer, MCP service, verification and rollback; not yet executed on the host'
   category: operations
@@ -724,7 +724,7 @@ documents:
   audience: public
   nav: true
 - id: releasing
-  path: docs/RELEASING.md
+  path: docs/operations/RELEASING.md
   title: RELEASING AND CI
   description: CI checks, pinned dependencies, release tagging, artifact generation and branch-protection requirements
   category: operations
@@ -732,7 +732,7 @@ documents:
   audience: public
   nav: true
 - id: intelligence-deployment
-  path: docs/INTELLIGENCE-DEPLOYMENT.md
+  path: docs/operations/INTELLIGENCE-DEPLOYMENT.md
   title: TRAINING INTELLIGENCE — MCP DEPLOYMENT GUIDE
   description: systemd unit, service user, configuration, token provisioning and revocation, logging, tailnet exposure and limitations for the read-only MCP server; installation plan, not yet validated on the target host
   category: operations
@@ -740,7 +740,7 @@ documents:
   audience: public
   nav: true
 - id: vbt-plan-repair
-  path: docs/VBT-PLAN-REPAIR.md
+  path: docs/operations/VBT-PLAN-REPAIR.md
   title: VBT PLAN REPAIR
   description: audited one-off backfill of missing per-rep targets in a frozen plan, and what it cannot fix
   category: operations
@@ -748,7 +748,7 @@ documents:
   audience: maintainer
   nav: false
 - id: afc-plan
-  path: docs/AFC.md
+  path: docs/plans/AFC.md
   title: ATHLETE FEEDBACK AND COACHING (AFC) — PLAN
   description: 'compatibility pointer to the portfolio canonical AFC plan: evidence-linked coaching feedback over adherence, VBT and feedback services, AFC-2i native report, longitudinal observations and Phase 5A protection'
   category: plans
@@ -756,7 +756,7 @@ documents:
   audience: public
   nav: true
 - id: high-intensity-exposure-plan
-  path: docs/HIGH-INTENSITY-EXPOSURE-PLAN.md
+  path: docs/plans/HIGH-INTENSITY-EXPOSURE-PLAN.md
   title: HIGH-INTENSITY EXPOSURE — evidence, model and implementation plan
   description: 'detailed proposal: tests/max attempts/competition exposures, guard windows, evidence and phased evaluation'
   category: plans
@@ -764,7 +764,7 @@ documents:
   audience: public
   nav: true
 - id: injury-attribution-plan
-  path: docs/INJURY-ATTRIBUTION-PLAN.md
+  path: docs/plans/INJURY-ATTRIBUTION-PLAN.md
   title: INJURY ATTRIBUTION AND VERIFICATION PLAN
   description: injury-signal verification hygiene and optional session/lift symptom attribution (Phases 1–2 closed; Phase 3 removed)
   category: plans
@@ -772,7 +772,7 @@ documents:
   audience: public
   nav: true
 - id: llm-integration-plan
-  path: docs/LLM-INTEGRATION-PLAN.md
+  path: docs/plans/LLM-INTEGRATION-PLAN.md
   title: LLM INTEGRATION — FUTURE ARCHITECTURE AND PHASED PLAN
   description: superseded as a forward plan 2026-11-14 by the portfolio Training Intelligence plan; retained for the outbound-data inventory, evaluation gates, selector retirement and the withdrawn constrained proposer; historical record of the Iteration 1/Iteration 2 boundary; plan only
   category: plans
@@ -780,7 +780,7 @@ documents:
   audience: public
   nav: true
 - id: weakness-targeting-plan
-  path: docs/WEAKNESS-TARGETING-PLAN.md
+  path: docs/plans/WEAKNESS-TARGETING-PLAN.md
   title: Weakness targeting and testing — plan
   description: gated weakness metric, retrospective screen and N-of-1 test plan
   category: plans
@@ -892,7 +892,7 @@ documents:
   audience: public
   nav: true
 - id: readiness-score
-  path: docs/READINESS-SCORE.md
+  path: docs/archive/readiness/READINESS-SCORE.md
   title: READINESS SCORE — retired historical design
   description: implemented global and per-lift readiness scoring, one daily override; evidence, phases and limits
   category: history
@@ -900,7 +900,7 @@ documents:
   audience: public
   nav: true
 - id: readiness-weight-evidence
-  path: docs/READINESS-WEIGHT-EVIDENCE.md
+  path: docs/archive/readiness/READINESS-WEIGHT-EVIDENCE.md
   title: Readiness weights — evidence and sensitivity check
   description: readiness-weight evidence and held-out comparison; learned weights closed
   category: history
@@ -916,7 +916,7 @@ documents:
   audience: public
   nav: true
 - id: workout-type-readiness-evidence
-  path: docs/WORKOUT-TYPE-READINESS-EVIDENCE.md
+  path: docs/archive/readiness/WORKOUT-TYPE-READINESS-EVIDENCE.md
   title: Readiness, injury and workout type — evidence and decision
   description: 'evidence/decision: readiness and injury adjust load/sets, not the planned rep scheme'
   category: history
@@ -924,7 +924,7 @@ documents:
   audience: public
   nav: true
 - id: readiness-exercise-selection-plan
-  path: docs/READINESS-EXERCISE-SELECTION-PLAN.md
+  path: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
   title: Readiness- and symptom-driven exercise selection
   description: implemented readiness/symptom substitution policy and review panel; automatic withholding deferred
   category: history
@@ -1092,7 +1092,7 @@ documents:
   audience: public
   nav: true
 - id: agent-debugging
-  path: docs/AGENT-DEBUGGING.md
+  path: docs/agent/AGENT-DEBUGGING.md
   title: Agent debugging
   description: Logs, failure triage, data incidents and long-running test procedures.
   category: agent
@@ -1100,7 +1100,7 @@ documents:
   audience: maintainer
   nav: false
 - id: agent-migrations
-  path: docs/AGENT-MIGRATIONS.md
+  path: docs/agent/AGENT-MIGRATIONS.md
   title: Agent migrations
   description: Append-only, schema, migration, transaction and preservation rules.
   category: agent
@@ -1108,7 +1108,7 @@ documents:
   audience: maintainer
   nav: false
 - id: agent-workflows
-  path: docs/AGENT-WORKFLOWS.md
+  path: docs/agent/AGENT-WORKFLOWS.md
   title: Agent workflows
   description: Detailed server orientation, code, test, documentation and parity procedures.
   category: agent

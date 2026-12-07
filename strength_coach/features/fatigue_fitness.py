@@ -3,7 +3,7 @@
 Per canonical lift, and overall across lifts, hard-set load feeds a slow fitness term and a
 fast fatigue term; a linear model is fitted to the athlete's own e1RM observations. It is a
 diagnostic: nothing here changes a load. Half-lives are fixed rather than fitted, because four
-free parameters are not identifiable from ~3 sessions/week (docs/FATIGUE-FITNESS.md).
+free parameters are not identifiable from ~3 sessions/week (docs/technical/features/FATIGUE-FITNESS.md).
 """
 
 from __future__ import annotations

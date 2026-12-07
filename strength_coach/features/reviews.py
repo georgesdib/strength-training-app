@@ -403,7 +403,7 @@ def _injury_region_tasks(conn, on_date: str, config: dict) -> list[ReviewTask]:
                 why=str(cfg.get("why", "")),
                 steps=tuple(cfg.get("steps") or ()),
                 dont=tuple(cfg.get("dont") or ()),
-                doc=str(cfg.get("doc", "docs/INJURY-SIGNAL.md")),
+                doc=str(cfg.get("doc", "docs/technical/readiness/INJURY-SIGNAL.md")),
                 details={
                     "region": region.region,
                     "latest_level": region.latest_level,

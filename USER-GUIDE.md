@@ -93,7 +93,7 @@ Do not remove a hard constraint to make a session easier. Constraints and exerci
 
 Finish the workout without a separate review step. The end screen shows the session and its descriptive summary: prescription adherence (including RIR attainment), VBT results with their quality limits, session feedback and data-quality flags. The server calculates those numbers; the app only displays them.
 
-Rubric marks are no longer requested. The calibration loop is dormant ([`docs/RUBRIC-CALIBRATION.md`](docs/RUBRIC-CALIBRATION.md)) and AFC is the canonical post-workout evaluation; the **Review** view still shows historical marks if you open it.
+Rubric marks are no longer requested. The calibration loop is dormant ([`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/technical/methodology/RUBRIC-CALIBRATION.md)) and AFC is the canonical post-workout evaluation; the **Review** view still shows historical marks if you open it.
 
 ## 4. Your normal workout workflow
 
@@ -148,7 +148,7 @@ record rather than erasing the earlier one.
 
 Once a week, or after a meaningful change:
 
-- No rubric marks are requested; the calibration loop is dormant and AFC carries the post-workout evaluation. The B1 review closed on 2026-11-07 with no rubric change; see [`docs/RUBRIC-CALIBRATION.md`](docs/RUBRIC-CALIBRATION.md).
+- No rubric marks are requested; the calibration loop is dormant and AFC carries the post-workout evaluation. The B1 review closed on 2026-11-07 with no rubric change; see [`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/technical/methodology/RUBRIC-CALIBRATION.md).
 - Inspect the **Weekly volume** panel and any MRV/volume warnings.
 - Check athlete state, exercise suitability, constraints and block dates if they have changed.
 - Review symptoms and injury-signal information where relevant.
@@ -167,7 +167,7 @@ The reports do not automatically retune thresholds or training rules.
 
 To change the programme itself — which exercises fill a session, how many accessory sets they
 receive, the weekly volume targets or the resolver policy — use the template and volume panels
-rather than editing the database. See [Amending the programme](docs/AMENDING-THE-PROGRAMME.md)
+rather than editing the database. See [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md)
 for the UI route, validation and backups, and the resolver and volume-budget consequences.
 Completed prescriptions and started workouts are not rewritten.
 
@@ -264,17 +264,17 @@ personal training values from screenshots or pasted logs before sharing.
 
 ## 8. Further reading
 
-- [How workout generation works](docs/WORKOUT-GENERATION.md) — plain-English explanation of the prescription pipeline.
-- [Methodology](docs/METHODOLOGY.md) — canonical decision flow and non-negotiable boundaries.
-- [Web UI](docs/WEB-UI.md) — UI behaviour, pages and deployment details.
-- [Amending the programme](docs/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
-- [Session templates](docs/SESSION-TEMPLATES.md) — template configuration and validation.
-- [Readiness score](docs/READINESS-SCORE.md) — score inputs, assumptions and limitations.
-- [Injury signal](docs/INJURY-SIGNAL.md) — symptom signal design and caveats.
-- [Volume management](docs/VOLUME-MANAGEMENT.md) — volume landmarks, MRV cap and limitations.
-- [Volume budget guide](docs/VOLUME-BUDGET.md) — how to use the consolidated Volume budget settings panel.
+- [How workout generation works](docs/technical/methodology/WORKOUT-GENERATION.md) — plain-English explanation of the prescription pipeline.
+- [Methodology](docs/technical/methodology/METHODOLOGY.md) — canonical decision flow and non-negotiable boundaries.
+- [Web UI](docs/technical/features/WEB-UI.md) — UI behaviour, pages and deployment details.
+- [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
+- [Session templates](docs/guides/SESSION-TEMPLATES.md) — template configuration and validation.
+- [Readiness score](docs/archive/readiness/READINESS-SCORE.md) — score inputs, assumptions and limitations.
+- [Injury signal](docs/technical/readiness/INJURY-SIGNAL.md) — symptom signal design and caveats.
+- [Volume management](docs/technical/methodology/VOLUME-MANAGEMENT.md) — volume landmarks, MRV cap and limitations.
+- [Volume budget guide](docs/guides/VOLUME-BUDGET.md) — how to use the consolidated Volume budget settings panel.
 - [Data schema](data/README.md) — import file format.
-- [Privacy](docs/PRIVACY.md) — handling private data.
+- [Privacy](docs/technical/reference/PRIVACY.md) — handling private data.
 
 ## CLI reference
 
@@ -290,6 +290,6 @@ Use the command's own help as the authority for exact options, because options c
 
 ## Related
 
-- **Decisions:** [DECISIONS.md](docs/DECISIONS.md)
-- **Open questions:** [OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md)
+- **Decisions:** [DECISIONS.md](docs/technical/decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](docs/technical/reference/OPEN-QUESTIONS.md)
 - **Roadmap:** [ROADMAP.md](ROADMAP.md)

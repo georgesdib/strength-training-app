@@ -88,7 +88,7 @@ def test_back_pattern_review_only_fires_on_an_actual_flare():
             if item["key"] == "back_pattern"
         )
         assert task["status"] == "ok"
-        assert task["doc"] == "docs/SYMPTOM-LOGGING.md"
+        assert task["doc"] == "docs/technical/readiness/SYMPTOM-LOGGING.md"
 
         repositories.append_symptom(
             conn, logged_on="2024-01-11", timing="pre_session", region="low_back", level=2,
@@ -133,7 +133,7 @@ def test_the_fatigue_signal_review_is_periodic_and_points_at_the_adr():
         )
         assert task["periodic"] is True
         assert task["status"] == "due"
-        assert task["doc"] == "docs/FATIGUE-SIGNALS.md"
+        assert task["doc"] == "docs/technical/features/FATIGUE-SIGNALS.md"
         assert any("Shadow review" in step for step in task["steps"])
         repositories.append_maintenance_review(
             conn, task_key="fatigue_signals", action="completed",
