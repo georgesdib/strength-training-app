@@ -7,7 +7,7 @@
 -- The table is append-only for the same reason as e1rm_override: a prescription cites
 -- e1rm_override:<id>, so deleting the override would leave that citation dangling. A later
 -- override appended after a withdrawal wins by effective date and created_at; see
--- docs/technical/architecture/DATA-MODEL.md.
+-- docs/DATA-MODEL.md.
 --
 -- Roll back by dropping the table; the lookup treats a missing row as no withdrawal.
 

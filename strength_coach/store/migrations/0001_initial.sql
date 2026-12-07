@@ -1,4 +1,4 @@
--- 0001_initial — the v0 schema, per docs/technical/architecture/DATA-MODEL.md sections 1-10.
+-- 0001_initial — the v0 schema, per docs/DATA-MODEL.md sections 1-10.
 --
 -- Two conventions hold across every table:
 --

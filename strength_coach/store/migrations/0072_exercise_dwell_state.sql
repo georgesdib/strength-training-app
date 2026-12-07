@@ -3,7 +3,7 @@
 -- The resolver keeps one cycle counter per exercise: how many *completed* exposures of that
 -- lift (distinct training days with at least one working set) the athlete has logged since the
 -- cycle started. The counter drives the dwell factor and the hard cap. See
--- docs/technical/methodology/DWELL-AND-ROTATION.md and DEC-RESOLVER-15.
+-- docs/DWELL-AND-ROTATION.md and DEC-RESOLVER-15.
 --
 -- This table is deliberately mutable, unlike the append-only prescription and workout tables:
 -- it is a cycle state, not a record. The audit trail for a change is updated_at; the counter
