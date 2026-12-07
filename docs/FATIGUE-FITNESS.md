@@ -273,10 +273,10 @@ selected.
 
 **Readiness is global, with an advisory per-lift score.** The global score (or the day's one
 override) remains the base. A per-lift
-score (`docs/LIFT-READINESS.md`, `DEC-LIFT-READY-01`) adds e1RM trend, RIR and VBT deviations;
+score (`docs/LIFT-ADJUSTMENT.md`, `DEC-LIFT-READY-01`) adds e1RM trend, RIR and VBT deviations;
 it can only lower a load. There is still no validated per-lift readiness questionnaire, so this
 is an assumption, not a measurement. The old `squat_readiness` / `bench_readiness` /
-`deadlift_readiness` fields are legacy labels and are excluded.
+`deadlift_adjustment` fields are legacy labels and are excluded.
 
 If per-lift readiness is wanted later, the honest version is a lift-specific **soreness/readiness
 rating** logged before the session, used as a bounded modifier and validated against the session

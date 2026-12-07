@@ -3035,7 +3035,7 @@ def _print_prescription(prescription) -> None:
                 continue
             print(f"    {item.exercise_id:<24} {entry['status']:<7}"
                   f" {entry['decayed_sets']:>5.1f} sets, last {entry['last_hours']:g}h ago")
-    lift_ready = (prescription.notes or {}).get("per_lift_readiness") or {}
+    lift_ready = (prescription.notes or {}).get("per_lift_adjustment") or {}
     if lift_ready:
         print("  per-lift performance adjustment (advisory; can only lower a load)")
         for item in prescription.items:

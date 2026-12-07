@@ -40,7 +40,7 @@ CORROBORATING = ("e1rm", "vbt")
 
 
 @dataclass(frozen=True)
-class LiftReadiness:
+class LiftAdjustment:
     """One lift's signed performance adjustment, its components and the trigger state."""
 
     exercise_id: str
@@ -115,14 +115,14 @@ def compute(
     on_date: str,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
-) -> dict[str, LiftReadiness]:
+) -> dict[str, LiftAdjustment]:
     """One adjustment per exercise, from history up to and including the date."""
     day = pd.Timestamp(on_date)
     entities = exercises.taxonomy().entities
     ids = list(dict.fromkeys(str(value) for value in exercise_ids))
 
-    def neutral(exercise_id: str) -> LiftReadiness:
-        return LiftReadiness(exercise_id, 0.0, False, {}, 0, None)
+    def neutral(exercise_id: str) -> LiftAdjustment:
+        return LiftAdjustment(exercise_id, 0.0, False, {}, 0, None)
 
     if sets is None or sets.empty:
         return {exercise_id: neutral(exercise_id) for exercise_id in ids}
@@ -130,7 +130,7 @@ def compute(
     frame = sets[sets["date"] <= day].copy()
     frame["canonical"] = [_canonical(str(value), entities) for value in frame["exercise_id"]]
 
-    out: dict[str, LiftReadiness] = {}
+    out: dict[str, LiftAdjustment] = {}
     for exercise_id in ids:
         hist = frame[frame["canonical"] == exercise_id]
         hist = hist[hist["is_working_set"].astype(bool)]
@@ -165,7 +165,7 @@ def compute(
             components["vbt"] = vbt
 
         adjustment, triggered = _adjustment(components)
-        out[exercise_id] = LiftReadiness(
+        out[exercise_id] = LiftAdjustment(
             exercise_id=exercise_id,
             adjustment=adjustment,
             triggered=triggered,
@@ -176,5 +176,5 @@ def compute(
     return out
 
 
-def as_dict(report: Mapping[str, LiftReadiness]) -> dict[str, dict[str, Any]]:
+def as_dict(report: Mapping[str, LiftAdjustment]) -> dict[str, dict[str, Any]]:
     return {key: value.as_dict() for key, value in report.items()}

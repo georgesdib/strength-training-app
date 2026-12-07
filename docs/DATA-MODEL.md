@@ -167,7 +167,7 @@ trap bar.
 | sleep, energy, mood, soreness, stress | 1–5, higher better, null when absent |
 | nutrition, hydration | legacy columns: no longer accepted or imported (`DEC-READINESS-20`); historical values are preserved, not read |
 | fat_pct | legacy column: no longer accepted or imported (`DEC-MEASURE-02`); body fat lives in `measurement.body_fat_pct` |
-| squat_readiness, bench_readiness, deadlift_readiness | 1–5 or null (legacy calibration labels) |
+| squat_readiness, bench_readiness, deadlift_adjustment | 1–5 or null (legacy calibration labels) |
 | hrv_ms, rhr_bpm, bodyweight_kg, grip_strength_kg | null when 0 sentinel |
 | wearable_score | 0–100 device-computed readiness; null when absent; 0 is a valid worst score |
 | merge_note | JSON: which duplicate rows were considered and why one won |
@@ -238,7 +238,7 @@ written into `readiness_day` or `readiness_entry`. No raw HealthKit time series 
 The latest row for a date wins; it replaces the computed score, and the value goes through the
 load-factor table but never bypasses a constraint or injury ceiling. Migration 0089 narrowed
 `scope` to `global` and deleted the non-global rows (none existed), so there is no per-pattern
-override. The legacy `squat_readiness`/`bench_readiness`/`deadlift_readiness` columns are
+override. The legacy `squat_readiness`/`bench_readiness`/`deadlift_adjustment` columns are
 calibration labels, not manual inputs.
 
 The full derivation — sentinels, merge, storage, and what actually moves a load — is

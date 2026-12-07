@@ -40,7 +40,7 @@ def extract(prescription) -> list[tuple[str, dict]]:
         detail: dict = {"items": sorted(set(changed.get(key, ())))}
         if key == "MOD-FAT-001":
             detail["readiness_trigger"] = notes.get("fatigue_trigger")
-            detail["per_lift_readiness"] = notes.get("per_lift_readiness")
+            detail["per_lift_adjustment"] = notes.get("per_lift_adjustment")
         elif key == "MOD-GAP-001":
             detail["gap_days"] = notes.get("gap_days")
             detail["gap_band"] = notes.get("gap_band")
@@ -77,7 +77,7 @@ def extract_plan(plan: dict) -> list[tuple[str, dict]]:
         detail: dict = {"items": sorted(set(changed.get(key, ())))}
         if key == "MOD-FAT-001":
             detail["readiness_trigger"] = notes.get("fatigue_trigger")
-            detail["per_lift_readiness"] = notes.get("per_lift_readiness")
+            detail["per_lift_adjustment"] = notes.get("per_lift_adjustment")
         elif key == "MOD-GAP-001":
             detail["gap_days"] = notes.get("gap_days")
             detail["gap_band"] = notes.get("gap_band")

@@ -2,29 +2,11 @@
  * Kept out of app.js so the workout lifecycle can evolve without touching the
  * prescription renderer. All reads/writes go through the same JSON API. */
 
-const WORKOUT_REQUIRED = ["sleep", "energy", "mood", "soreness", "stress"];
-const WORKOUT_OPTIONAL = ["hrv_ms", "rhr_bpm", "bodyweight_kg", "wearable_score"];
-const WORKOUT_LABELS = {
-  sleep: "Sleep", energy: "Energy", mood: "Mood", soreness: "Soreness", stress: "Stress",
-  hrv_ms: "HRV (ms)", rhr_bpm: "Resting HR",
-  bodyweight_kg: "Bodyweight (kg)", wearable_score: "Wearable (0-100)"
-};
 let workoutTimer = null;
 let activeWorkoutId = null;
 let workoutSetBusy = false;
 const WORKOUT_HISTORY_LIMIT = 5;
 let workoutHistoryState = {};
-
-function workoutField(key, required) {
-  var label = '<label>' + esc(WORKOUT_LABELS[key] || key);
-  if (WORKOUT_OPTIONAL.includes(key)) {
-    return label + '<input type="number" step="0.1" data-workout-field="' + key + '"' +
-      (required ? ' required' : '') + '></label>';
-  }
-  var options = readinessScaleOptions(key);
-  return label + '<select data-workout-field="' + key + '"' +
-    (required ? ' required' : '') + '>' + options + '</select></label>';
-}
 
 function openWorkoutStart() {
   var plan = window.__lastPrescription;
@@ -51,29 +33,9 @@ function openWorkoutStart() {
         ? " · target " + fmt(startTime.planned_minutes) + " min" : "") : "";
   $("#workout-start-summary").textContent =
     plan.for_date + " · " + (plan.session_type || "unknown") + startEstimate;
-  $("#workout-readiness-required").innerHTML =
-    WORKOUT_REQUIRED.map(function (key) { return workoutField(key, false); }).join("");
-  $("#workout-readiness-optional").innerHTML =
-    WORKOUT_OPTIONAL.map(function (key) { return workoutField(key, false); }).join("");
-  $("#workout-start-ack").checked = false;
-  $("#workout-start-ack-wrap").hidden = true;
-  $("#workout-start-msg").textContent = "Loading readiness…";
+  $("#workout-start-msg").textContent = "";
   setView("workout");
   if (typeof setWorkflowStep === "function") setWorkflowStep("active");
-  api("/api/readiness/" + encodeURIComponent(plan.for_date)).then(function (data) {
-    document.querySelectorAll("[data-workout-field]").forEach(function (input) {
-      input.value = data[input.dataset.workoutField] == null ? "" : data[input.dataset.workoutField];
-    });
-    $("#workout-readiness-note").value = data.note || "";
-    window.__workoutReadinessLoaded = data;
-    var scored = data.score && data.score.status === "ready";
-    $("#workout-start-ack-wrap").hidden = Boolean(scored);
-    $("#workout-start-msg").textContent = scored
-      ? ""
-      : "Readiness score unavailable; tick the acknowledgement to start with partial data.";
-  }).catch(function (error) {
-    $("#workout-start-msg").innerHTML = '<p class="warnbox">' + esc(error.message) + '</p>';
-  });
 }
 
 // A plan may already be waiting on the phone for today. The server refuses a silent second
@@ -106,30 +68,10 @@ function submitWorkoutStart(event) {
     $("#workout-start-msg").textContent = "Build a prescription first.";
     return;
   }
-  var readiness = {};
-  WORKOUT_REQUIRED.concat(WORKOUT_OPTIONAL).forEach(function (key) {
-    var input = document.querySelector('[data-workout-field="' + key + '"]');
-    if (input && input.value !== "") readiness[key] = input.value;
-  });
-  var acknowledge = $("#workout-start-ack").checked;
-  var loaded = window.__workoutReadinessLoaded || {};
-  var changed = WORKOUT_REQUIRED.some(function (key) {
-    return String(readiness[key]) !== String(loaded[key] || "");
-  });
-  if (changed && !window.confirm(
-    "Readiness changed after this prescription was built. Start with the existing plan? " +
-    "Cancel to go back and rebuild the prescription."
-  )) {
-    setView("workout");
-    return;
-  }
   $("#workout-start-msg").textContent = "Starting…";
   postWorkoutStart({
     date: plan.for_date,
     plan: plan,
-    readiness: readiness,
-    readiness_ack: acknowledge,
-    readiness_note: $("#workout-readiness-note").value || null,
     note: $("#workout-start-note").value || null
   }).then(function (data) {
     $("#workout-start-panel").hidden = true;
@@ -881,12 +823,9 @@ function renderWorkoutEnded(w) {
   var another = document.getElementById("workout-start-another");
   if (another) another.addEventListener("click", function () {
     another.disabled = true;
-    // A second fragment reuses the day plan and the first fragment's readiness snapshot.
     var body = {
       date: w.for_date,
-      plan: w.original_plan || w.plan,
-      readiness: w.readiness,
-      reuse_readiness: true
+      plan: w.original_plan || w.plan
     };
     if (w.prescription_id) body.prescription_id = w.prescription_id;
     postWorkoutStart(body)

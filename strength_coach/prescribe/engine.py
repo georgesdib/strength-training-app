@@ -34,7 +34,7 @@ from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import injury_signal as injury_signal_mod
-from strength_coach.features import lift_readiness as lift_readiness_feature
+from strength_coach.features import lift_adjustment as lift_adjustment_feature
 from strength_coach.features import recent_stress as recent_stress_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features.vbt_settings import VbtSettings
@@ -57,8 +57,7 @@ from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises as exercises_mod
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
-# Which readiness fields drive the modifier, and at what threshold, is config
-# (config/readiness.v1.yaml); this module no longer hardcodes either.
+# The only remaining load cap is the injury ceiling and the per-lift adjustment.
 
 
 def _primary_rir(items, primary_exercise: str | None) -> int | None:
@@ -378,28 +377,28 @@ def build_prescription(
                 primary_scheme = "strength"
 
     fallback_level = "full"
-    # Injury status is needed for the readiness ceiling, so compute it before applying the
-    # readiness factor. It is also used later for advisory warnings.
+    # Injury status is needed for the injury ceiling, so compute it before applying the
+    # per-lift adjustment. It is also used later for advisory warnings.
     injury = injury_signal_mod.compute(
         conn, for_date, ramp_week=context.block_week_index
     )
     vbt_cal = (
         vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
     )
-    (items, readiness_level, readiness_warnings, readiness_factors,
-     lift_readiness) = _apply_injury_and_lift(
+    (items, reduction_level, reduction_warnings, reduction_factors,
+     lift_adjustment) = _apply_injury_and_lift(
         conn, context, tuple(items), for_date, injury, calibration=vbt_cal,
     )
-    if readiness_level == "fatigue_reduced":
+    if reduction_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
-    warnings.extend(readiness_warnings)
+    warnings.extend(reduction_warnings)
     post_adjustment_primary_rir = _primary_rir(items, template.primary_exercise)
     post_flare_primary_rir = post_adjustment_primary_rir
 
     flare_note: dict[str, list[str]] = {}
     if context.symptom_flare is True:
-        # Effort hold runs after readiness; the erector dose ceiling follows it. Keeping the
-        # hold out of build_item stops a low-readiness case from solving load at a harder RIR
+        # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
+        # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
         items, flare_hold = _apply_back_flare_effort(tuple(items), context, thresholds)
         items, flare_dose = _apply_back_flare_dose(tuple(items), context, thresholds)
@@ -435,7 +434,7 @@ def build_prescription(
             config=resolved.continuity,
         )
     items, gap_level, gap_warnings, load_factors = _apply_continuity(
-        context, tuple(items), thresholds, prior_factors=readiness_factors,
+        context, tuple(items), thresholds, prior_factors=reduction_factors,
         calibration=continuity_cal,
     )
     if gap_level == "fatigue_reduced":
@@ -660,7 +659,7 @@ def build_prescription(
 
     # Deload runs after the minimum-session trim and before final validation. A planned
     # reduction must not restore work the minimum session removed (DEC-W3-02). Its load
-    # factor is compared with the cumulative readiness/continuity factor, never multiplied.
+    # factor is compared with the cumulative adjustment/continuity factor, never multiplied.
     deload_note = None
     if deload_decision is not None:
         primary = {
@@ -670,8 +669,8 @@ def build_prescription(
         items, deload_warning, deload_note, deload_level = deload_mod.apply_items(
             tuple(items), deload_decision, config=resolved.deload,
             # Use the item's current factor, including technique throttle. Passing only the
-            # readiness/continuity map made normal readiness multiply technique x deload
-            # while low readiness skipped technique, so a harder day could end up lighter.
+            # adjustment/continuity map made a normal adjustment multiply technique x deload
+            # while a low adjustment skipped technique, so a harder day could end up lighter.
             prior_load_factors={
                 item.exercise_id: item.load_factor for item in items
             },
@@ -753,7 +752,7 @@ def build_prescription(
         warnings.append(
             f"combined load reduction {worst['reduction_pct']:.1f}% on "
             f"{worst['exercise_id']} ({', '.join(worst['components'])}); "
-            "the 20% cap covers readiness+continuity only, not e1RM decay or deload"
+            "the 20% cap covers the per-lift adjustment+continuity only, not e1RM decay or deload"
         )
 
     # Injury signals are context, never policy: a flaring region adds a warning naming the
@@ -858,7 +857,7 @@ def build_prescription(
             # profiles) is recorded in docs/VBT-CALIBRATION.md.
             "vbt": vbt_note,
             "recent_stress": recent_stress_feature.as_dict(stress),
-            "per_lift_readiness": lift_readiness_feature.as_dict(lift_readiness),
+            "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
             "e1rm_calibration": {
                 key: {"factor": row.correction_factor, "reason": row.correction_reason}
                 for key, row in e1rm_factors.items()
@@ -968,7 +967,7 @@ def _apply_under_mev(
     licence to raise the primary strength dose. The MRV cap runs afterwards and can still
     remove a set if the result would exceed the ceiling.
 
-    `skip` names items a safety modifier already reduced this session. A readiness set cut is
+    `skip` names items a safety modifier already reduced this session. An earlier set cut is
     a recovery valve, so the progression must not undo it (DEC-VOLUME-33); the pattern stays
     under target for that week instead.
     """
@@ -1339,13 +1338,13 @@ def _apply_injury_and_lift(
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
-           dict[str, lift_readiness_feature.LiftReadiness]]:
-    """Apply the injury ceiling and the per-lift adjustment; nothing reads readiness.
+           dict[str, lift_adjustment_feature.LiftAdjustment]]:
+    """Apply the injury ceiling and the per-lift adjustment.
 
-    The ceiling is the only remaining load cap. The readiness factor, the sleep/energy
+    The ceiling is the only remaining load cap. The removed readiness factor, the sleep/energy
     floor and the set valve are gone; the per-lift prior can take one step down.
     """
-    lift_scores = lift_readiness_feature.compute(
+    lift_scores = lift_adjustment_feature.compute(
         context.sets,
         [item.exercise_id for item in items],
         for_date,
@@ -1467,7 +1466,7 @@ def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
 def _cap_automatic_load_stack(
     items: tuple[PrescriptionItem, ...], *, floor: float = 0.80,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Keep automatic load reductions (decay/readiness/continuity) at or above the floor.
+    """Keep automatic load reductions (decay/adjustment/continuity) at or above the floor.
 
     Deload and the explicit technique throttle run later, so a planned reduction can still go
     below this floor. This prevents the automatic stack from silently exceeding the 20% guard.
@@ -1556,8 +1555,8 @@ def _apply_continuity(
             prior = prior_factors.get(item.exercise_id, 1.0)
             applied = multiplier
             if prior * multiplier < 0.80:
-                # The readiness factor is already on the item; do not let the pair exceed the
-                # 20% combined cap. If readiness alone is beyond it, add nothing further.
+                # The per-lift adjustment is already on the item; do not let the pair exceed the
+                # 20% combined cap. If the adjustment alone is beyond it, add nothing further.
                 applied = min(1.0, 0.80 / prior)
                 capped = capped or applied > multiplier
             factors_out[item.exercise_id] = prior * applied
@@ -1572,7 +1571,7 @@ def _apply_continuity(
             ))
         elif multiplier < 1.0 and item.load_basis == "bodyweight_total":
             # Bodyweight work cannot shed load, so it loses a set instead. The factor still
-            # comes from the same readiness+continuity budget and must be bound here: a
+            # comes from the same adjustment+continuity budget and must be bound here: a
             # bodyweight item can be the first one in the loop (box jump), and reading
             # `applied` from the branch above left it unbound (DEC-W3-02).
             prior = prior_factors.get(item.exercise_id, 1.0)
@@ -1600,7 +1599,7 @@ def _apply_continuity(
     warnings = (
         f"MOD-GAP-001: {context.gap_days}-day gap; prescription amended "
         f"({'load reduced, ' if multiplier < 1 else ''}one extra RIR"
-        f"{'; combined readiness+continuity capped at 20%' if capped else ''}"
+        f"{'; combined adjustment+continuity capped at 20%' if capped else ''}"
         f"{calibration_note})",
     )
     return (tuple(out), "fatigue_reduced" if multiplier < 1 else "full", warnings,
@@ -2022,10 +2021,10 @@ def _apply_back_flare_effort(
     context: RuleContext,
     thresholds: config_mod.Thresholds,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Apply the back-flare main-lift effort hold after readiness.
+    """Apply the back-flare main-lift effort hold after the per-lift adjustment.
 
     The hold changes the displayed RIR, so the load must be solved at the final RIR. Applying
-    it inside build_item made a low-readiness item solve at RIR 3 and then display RIR 4,
+    it inside build_item made a low-adjustment item solve at RIR 3 and then display RIR 4,
     which left the load slightly high (DEC-BACK-03). A final RIR already at the hold level is
     reviewed unchanged rather than re-solved.
     """
@@ -2066,7 +2065,7 @@ def _apply_back_flare_dose(
     context: RuleContext,
     thresholds: config_mod.Thresholds,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Apply the weeks 1-3 erector dose as a ceiling after readiness has run.
+    """Apply the weeks 1-3 erector dose as a ceiling after the per-lift adjustment has run.
 
     Readiness may already have removed a set; the ceiling preserves that lower dose instead of
     restoring the third set (DEC-SPINE-07). A no-op item is marked `reviewed`, not cited.
@@ -2277,8 +2276,8 @@ def build_item(
         str(slot.quality_stop or QUALITY_STOP_DEFAULT) if power_exercise else None
     )
     flare = _resolve_flare_policy(slot, props, power_exercise, context)
-    # Back-flare effort is applied after readiness so its RIR bump cannot make the
-    # pre-readiness load basis harder than the shown final set (DEC-BACK-03).
+    # Back-flare effort is applied after the per-lift adjustment so its RIR bump cannot make the
+    # pre-adjustment load basis harder than the shown final set (DEC-BACK-03).
     effective_rir = None if power_exercise else slot.rir_low
     load: float | None
     refs: tuple[str, ...] = ()
@@ -2819,7 +2818,7 @@ def _apply_exposure_trim(
 
     Opt-in and off by default (DEC-EXPOSURE-02). The ratio is contested; this only ever
     removes non-essential accessory sets, never a main lift or essential item, and never a set
-    readiness already reduced or under-MEV just added today.
+    an earlier modifier reduced or under-MEV just added today.
     """
     if not enabled:
         return items, (), {"enabled": False, "applied": False}

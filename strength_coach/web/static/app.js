@@ -13,13 +13,13 @@ document.addEventListener("click", (event) => {
     applyScheduledDeloadDecision(element.dataset.decision);
   }
   else if (action === "open-workout-start") openWorkoutStart();
-  else if (action === "readiness-illness") recordIllness(element.dataset.event);
+  else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
     clearCachedPrescription();
     window.__lastPrescription = null;
     window.__prescriptionFromCache = false;
     $("#prescribe-result").innerHTML = "";
-    setWorkflowReadiness(window.__workflowReadinessData);
+    unlockPreview(window.__workflowReadinessData);
   }
 });
 
@@ -494,9 +494,9 @@ function renderTodayPriorities(data) {
     const illness = data.illness || {};
     box.innerHTML = illness.active
       ? `<strong>Active since ${esc(illness.started_on)} (day ${esc(illness.day_count)}).</strong>
-         <button type="button" class="ghost" data-action="readiness-illness" data-event="end">I'm better</button>`
+         <button type="button" class="ghost" data-action="illness" data-event="end">I'm better</button>`
       : `<span class="muted">No active illness episode.</span>
-         <button type="button" class="ghost" data-action="readiness-illness" data-event="start">I'm ill</button>`;
+         <button type="button" class="ghost" data-action="illness" data-event="start">I'm ill</button>`;
   }
 }
 
@@ -512,9 +512,8 @@ function openTodaySession() {
   requestAnimationFrame(() => {
     const active = $("#workout-active-panel");
     const start = $("#workout-start-panel");
-    const readiness = $("#workflow-readiness");
     const target = active && !active.hidden ? active
-      : start && !start.hidden ? start : readiness;
+      : start && !start.hidden ? start : null;
     if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }
@@ -614,7 +613,6 @@ async function loadRepVelocityProgress() {
       "<tr><td>" + esc(row.date) + "</td><td>" + esc(row.exercise_id) + "</td><td>" +
       (row.mean_loss_pct == null ? "—" : row.mean_loss_pct) + "</td><td>" +
       (row.srpe == null ? "—" : row.srpe) + "</td><td>" +
-      (row.readiness == null ? "—" : row.readiness) + "</td><td>" +
       (row.next ? (row.next.delta_pct + "% / " + row.next.days + "d") : "—") +
       "</td></tr>").join("");
     $("#rep-velocity-progress").innerHTML =
@@ -625,8 +623,8 @@ async function loadRepVelocityProgress() {
       "<tbody>" + corr + "</tbody></table>" +
       "<details><summary>Recent session/exercise rows</summary>" +
       "<table><thead><tr><th>Date</th><th>Exercise</th><th>Mean loss %</th><th>sRPE</th>" +
-      "<th>Readiness</th><th>Next e1RM</th></tr></thead><tbody>" +
-      (sessionRows || "<tr><td colspan='6' class='muted'>none</td></tr>") +
+      "<th>Next e1RM</th></tr></thead><tbody>" +
+      (sessionRows || "<tr><td colspan='5' class='muted'>none</td></tr>") +
       "</tbody></table></details>" +
       "<p class='muted'>" + esc(data.note) + "</p>";
   } catch (error) {
@@ -1559,14 +1557,11 @@ function restoreCachedPrescription() {
     return false;
   }
   renderPrescription(cached.plan, { fromCache: true, savedAt: cached.saved_at });
-  // A restored plan is a preview, not a new build: show it even before today's readiness
-  // is entered. The start form still enforces readiness and its acknowledgement.
+  // A restored plan is a preview, not a new build: show it immediately.
   var preview = $("#workflow-preview");
-  var lock = $("#workflow-lock");
   var content = $("#workflow-preview-content");
-  if (preview && lock && content) {
+  if (preview && content) {
     preview.classList.remove("locked");
-    lock.hidden = true;
     content.hidden = false;
     updateWorkflowStep();
   }
@@ -1641,7 +1636,7 @@ function renderPrescription(p, options = {}) {
       '. Load and RIR unchanged.</p>';
   }
   const stress = p.notes?.recent_stress || {};
-  const liftReady = p.notes?.per_lift_readiness || {};
+  const liftReady = p.notes?.per_lift_adjustment || {};
   const rows = p.items.map((item) => {
     const st = stress[item.exercise_id];
     const lr = liftReady[item.exercise_id];
@@ -1768,7 +1763,7 @@ function renderPrescription(p, options = {}) {
       <p class="prescription-dose">${item.sets} × ${item.reps_low}–${item.reps_high} @ ${fmt(item.load_kg)} kg</p>
       <p class="muted">${effort}${item.e1rm_source_sets == null ? "" : " · e1RM n " + item.e1rm_source_sets}</p>
       ${st ? `<p class="muted">stress: ${esc(st.status)} · ${st.decayed_sets} sets · ${st.last_hours}h</p>` : ""}
-      ${lr ? `<p class="muted">readiness: ${esc(lr.status)} · ${lr.score}</p>` : ""}
+      ${lr ? `<p class="muted">per-lift adjustment: ${esc(lr.status)} · ${lr.score}</p>` : ""}
       ${item.unknown_load_reason ? `<p class="muted">${esc(item.unknown_load_reason)}</p>` : ""}
       ${item.warmup && item.warmup.length ? `<p class="muted">warm-up: ${item.warmup.map((w) => `${Math.round(w.percent * 100)}% × ${w.reps} @ ${fmt(w.load_kg)} kg`).join(" · ")}</p>` : ""}
       ${setGroupsHtml(item)}
@@ -1798,7 +1793,7 @@ function renderPrescription(p, options = {}) {
     <div class="panel-head"><h2>${esc(p.for_date)} · ${esc(p.session_label || sessionLabel(p.session_type || "unknown"))}</h2>
       <span class="badge ${p.executable ? "" : "bad"}">${p.executable ? "executable" : "needs input"}</span></div>
     ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
-    <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>readiness</th><th>e1RM n</th><th>refs</th></tr></thead>
+    <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>per-lift adj.</th><th>e1RM n</th><th>refs</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="mobile-cards prescription-cards">${cards}</div>
     ${startAction}
@@ -2104,79 +2099,8 @@ async function loadFatigue() {
   }
 }
 
-/* --- readiness ---------------------------------------------------------- */
-const LABELS = { sleep: "Sleep", energy: "Energy", mood: "Mood", soreness: "Soreness",
-  stress: "Stress",
-  hrv_ms: "HRV (ms)", rhr_bpm: "Resting HR (bpm)",
-  bodyweight_kg: "Bodyweight (kg)",
-  wearable_score: "Wearable readiness (0-100)" };
-const EXTRA_LABELS = { bodyweight_kg: "Bodyweight (kg)",
-  wearable_score: "Wearable readiness (0-100)" };
-const EXTRA_FIELDS = Object.keys(EXTRA_LABELS);
-
-let readinessSchema = null;
-let readinessLabels = { ...LABELS };
-let readinessFieldMap = { date: "#readiness-date", values: "#readiness-fields" };
-
-function scaleOptions(metric) {
-  const min = Number(metric.scale_min ?? 1);
-  const max = Number(metric.scale_max ?? 5);
-  if (min === 1 && max === 5 && LABELS[metric.key] && metric.role === "core") {
-    return readinessScaleOptions(metric.key);
-  }
-  const options = [];
-  for (let value = min; value <= max; value += 1) {
-    options.push(`<option value="${value}">${value}</option>`);
-  }
-  return ['<option value="">—</option>'].concat(options).join("");
-}
-
-function metricInput(metric, required) {
-  const mark = required.includes(metric.key) ? " *" : "";
-  if (metric.role === "device") {
-    return `<label>${esc(metric.label)}${mark} <input type="number" step="0.1" min="0"
-      data-field="${metric.key}" placeholder="${esc(metric.unit || "")}"></label>`;
-  }
-  return `<label>${esc(metric.label)}${mark} <select data-field="${metric.key}">${scaleOptions(metric)}</select></label>`;
-}
-
-function extraInput(field) {
-  return `<label>${esc(EXTRA_LABELS[field])} <input type="number" step="0.1" min="0"
-    data-field="${field}" placeholder=""></label>`;
-}
-
-function renderReadinessForm(schema) {
-  readinessSchema = schema;
-  readinessLabels = { ...LABELS };
-  for (const metric of schema.metrics) readinessLabels[metric.key] = metric.label;
-  const required = schema.require_any_of || [];
-  const enabled = schema.metrics.filter((metric) => metric.enabled);
-  const core = enabled.filter((metric) => metric.role === "core")
-    .sort((a, b) => a.order - b.order);
-  const device = enabled.filter((metric) => metric.role === "device")
-    .sort((a, b) => a.order - b.order);
-  $("#readiness-fields").innerHTML = core.map((metric) => metricInput(metric, required)).join("");
-  $("#readiness-device").innerHTML =
-    device.map((metric) => metricInput(metric, required)).join("") +
-    EXTRA_FIELDS.map(extraInput).join("");
-  const note = $("#readiness-required-note");
-  if (note) {
-    const labels = required.map((key) => readinessLabels[key] || key);
-    note.textContent = labels.length > 0
-      ? "Required: at least one of " + labels.join(" or ") + "."
-      : "";
-  }
-  readinessFieldMap = { date: "#readiness-date", values: "#readiness-fields" };
-  for (const metric of schema.metrics) {
-    readinessFieldMap[metric.key] = `[data-field="${metric.key}"]`;
-  }
-  for (const field of EXTRA_FIELDS) {
-    readinessFieldMap[field] = `[data-field="${field}"]`;
-  }
-}
-
 /* --- workout workflow -------------------------------------------------- */
-const WORKFLOW_ORDER = ["readiness", "preview", "active", "post"];
+const WORKFLOW_ORDER = ["preview", "active", "post"];
 
 function setWorkflowStep(step) {
   const current = Math.max(0, WORKFLOW_ORDER.indexOf(step));
@@ -2200,8 +2124,8 @@ function updateWorkflowStep() {
   setWorkflowStep(step);
 }
 
-function setWorkflowReadiness(_data) {
-  // Readiness no longer gates the preview: there is nothing to wait for.
+function unlockPreview(_data) {
+  // The preview is always unlocked: there is nothing to wait for.
   window.__workflowReadinessData = null;
   const preview = $("#workflow-preview");
   const content = $("#workflow-preview-content");
@@ -2210,49 +2134,8 @@ function setWorkflowReadiness(_data) {
   updateWorkflowStep();
 }
 
-const readinessDateInput = $("#readiness-date");
-if (readinessDateInput) {
-  readinessDateInput.value = today();
-  readinessDateInput.addEventListener("change", () => loadReadiness(readinessDateInput.value));
-  loadReadiness(readinessDateInput.value);
-}
-
-async function loadReadiness(date) {
-  const dateInput = $("#readiness-date");
-  if (!date || !dateInput) return;
-  try {
-    const [data, schema] = await Promise.all([
-      api("/api/readiness/" + encodeURIComponent(date)),
-      api("/api/readiness/schema?date=" + encodeURIComponent(date)),
-    ]);
-    renderReadinessForm(schema);
-    renderRegistryEditor(schema);
-    loadRegistryHistory();
-    document.querySelectorAll("#readiness-form [data-field]").forEach((input) => {
-      const value = data[input.dataset.field];
-      input.value = value ?? "";
-    });
-    const illness = data.illness || {};
-    $("#readiness-illness").innerHTML = illness.active
-      ? `<strong>Active since ${esc(illness.started_on)} (day ${esc(illness.day_count)}).</strong>
-         <button type="button" class="ghost" data-action="readiness-illness" data-event="end">I'm better</button>`
-      : `<span class="muted">No active illness episode.</span>
-         <button type="button" class="ghost" data-action="readiness-illness" data-event="start">I'm ill</button>`;
-    const v = data.volume_valve || {};
-    $("#volume-enabled").checked = v.enabled !== false;
-    $("#volume-score").value = v.score_below ?? 0.5;
-    $("#volume-sets").value = v.sets ?? 1;
-    $("#volume-essential").checked = !!v.include_essential;
-    renderReadiness(data);
-  } catch (error) {
-    setWorkflowReadiness(null);
-    $("#readiness-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-}
-
 async function recordIllness(event) {
-  const readinessDate = $("#readiness-date");
-  const day = readinessDate?.value || window.__todayDate;
+  const day = window.__todayDate;
   if (!day) return;
   try {
     await api("/api/illness", {
@@ -2260,8 +2143,7 @@ async function recordIllness(event) {
       body: JSON.stringify({ date: day, action: event }),
     });
     notify(event === "start" ? "Illness episode started." : "Illness episode ended.");
-    if (readinessDate) await loadReadiness(day);
-    else await loadState();
+    await loadState();
   } catch (error) {
     notify(error.message, "error");
   }
@@ -2269,103 +2151,6 @@ async function recordIllness(event) {
 
 
 
-
-function renderRegistryEditor(schema) {
-  readinessRegistry = schema;
-  $("#registry-min-core").value = schema.min_core_fields;
-  $("#registry-wearable").value = schema.wearable_weight;
-  const required = new Set(schema.require_any_of || []);
-  const rows = schema.metrics.map((metric) => {
-    const device = metric.role === "device";
-    const core = metric.role === "core";
-    return `<tr data-key="${esc(metric.key)}">
-      <td>${esc(metric.label)}<br><span class="muted">${esc(metric.role)}</span></td>
-      <td><input type="checkbox" data-reg="enabled" ${metric.enabled ? "checked" : ""}></td>
-      <td><input type="number" data-reg="weight" step="0.05" min="0.05"
-        max="${device ? 1 : 2}" value="${metric.weight}"></td>
-      <td>${device ? `<input type="number" data-reg="baseline_days" min="1" value="${metric.baseline_days}">` : "—"}</td>
-      <td>${device ? `<input type="number" data-reg="min_readings" min="1" value="${metric.min_readings}">` : "—"}</td>
-      <td>${device ? `<input type="number" data-reg="slope" step="0.05" min="0.05" max="1" value="${metric.slope}">` : "—"}</td>
-      <td>${core ? `<input type="checkbox" data-reg="counts_as_core" ${metric.counts_as_core ? "checked" : ""}>` : "—"}</td>
-      <td>${core && metric.counts_as_core ? `<input type="checkbox" data-reg="required" ${required.has(metric.key) ? "checked" : ""}>` : "—"}</td>
-    </tr>`;
-  }).join("");
-  $("#registry-metrics").innerHTML = `<table><thead><tr><th>Metric</th><th>on</th>
-    <th>weight</th><th>baseline days</th><th>min readings</th><th>slope</th>
-    <th>counts as core</th><th>required (one of)</th></tr></thead><tbody>${rows}</tbody></table>`;
-}
-
-function registryPayloadFromForm() {
-  const metrics = readinessRegistry.metrics.map((metric) => {
-    const row = document.querySelector(`#registry-metrics tr[data-key="${metric.key}"]`);
-    const input = (name) => row.querySelector(`[data-reg="${name}"]`);
-    const device = metric.role === "device";
-    const core = metric.role === "core";
-    const entry = {
-      key: metric.key,
-      role: metric.role,
-      enabled: input("enabled").checked,
-      weight: Number(input("weight").value),
-      baseline_days: device ? Number(input("baseline_days").value) : 0,
-      counts_as_core: core ? input("counts_as_core").checked : false,
-      order: metric.order,
-    };
-    if (device) {
-      entry.min_readings = Number(input("min_readings").value);
-      entry.slope = Number(input("slope").value);
-    }
-    return entry;
-  });
-  const required = [...document.querySelectorAll("#registry-metrics tr")]
-    .filter((row) => {
-      const box = row.querySelector('[data-reg="required"]');
-      return box && box.checked;
-    }).map((row) => row.dataset.key);
-  return {
-    schema_version: readinessRegistry.schema_version,
-    min_core_fields: Number($("#registry-min-core").value),
-    require_any_of: required,
-    wearable_weight: Number($("#registry-wearable").value),
-    metrics,
-  };
-}
-
-async function loadRegistryHistory() {
-  const target = $("#registry-history");
-  if (!target) return;
-  try {
-    const data = await api("/api/readiness/registry/history");
-    target.innerHTML = "<table><thead><tr><th>version</th><th>effective</th>" +
-      "<th>metrics</th><th>min</th><th>note</th></tr></thead><tbody>" +
-      (data.versions || []).map((row) => `<tr><td>${row.registry_id}</td>
-        <td>${esc(row.effective_from)}</td><td>${row.metrics}</td>
-        <td>${row.min_core_fields ?? ""}</td><td>${esc(row.note || "")}</td></tr>`).join("") +
-      "</tbody></table>";
-  } catch (error) {
-    target.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-}
-
-
-
-
-
-
-function renderReadiness(data) {
-  if (!data || data.known === false || Object.keys(data).length === 0) {
-    setWorkflowReadiness(null);
-    renderReadinessScore(null, null);
-    $("#readiness-result").innerHTML = "<p class='empty'>No readiness for this date.</p>";
-    return;
-  }
-  setWorkflowReadiness(data);
-  const rows = Object.keys(readinessLabels).filter((field) => data[field] != null).map((field) => `
-    <tr><td>${esc(readinessLabels[field])}</td><td>${fmt(data[field])}</td>
-    <td><span class="badge">${esc(data.sources?.[field] || "import")}</span></td></tr>`).join("");
-  $("#readiness-result").innerHTML = `<div class="warnbox"><strong>Merged readiness</strong>
-    <table><thead><tr><th>Field</th><th>value</th><th>source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  renderReadinessScore(data.score, data.override);
-}
 
 /* --- import ------------------------------------------------------------- */
 $("#import-form").addEventListener("submit", async (event) => {
@@ -2406,34 +2191,6 @@ $("#import-form").addEventListener("submit", async (event) => {
     $("#import-result").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 });
-
-function renderReadinessScore(score, override) {
-  const badge = $("#readiness-score-badge");
-  const valueBox = $("#readiness-score-value");
-  const body = $("#readiness-score-body");
-  if (!valueBox || !body) return;
-  if (!score) {
-    if (badge) { badge.textContent = ""; badge.className = "badge"; }
-    valueBox.innerHTML = "";
-    body.innerHTML = "";
-    return;
-  }
-  if (badge) {
-    badge.textContent = score.status;
-    badge.className = "badge " + (score.status === "ready" ? "" : "warn");
-  }
-  valueBox.innerHTML = `<p class="readiness-value"><strong>${score.score == null ? "—" : fmt(score.score, 2)}</strong>
-    <span class="muted">${esc(score.basis || "")}</span></p>`;
-  const components = (score.components || []).map((c) => `
-    <tr><td>${esc(c.field)}</td><td>${fmt(c.value)}</td><td>${fmt(c.normalised, 2)}</td></tr>`).join("");
-  const overrideLine = override
-    ? `<p class="warnbox">Overridden to <strong>${fmt(override.value, 2)}</strong> · ${esc(override.reason || "")}
-       ${override.created_at ? " · " + esc(String(override.created_at).slice(0, 10)) : ""}</p>`
-    : "";
-  body.innerHTML = `${overrideLine}
-    <p class="muted">Bounded readiness heuristic; the no-readiness counterfactual is not validated.</p>
-    ${components ? `<table><thead><tr><th>Input</th><th>value</th><th>normalised</th></tr></thead><tbody>${components}</tbody></table>` : ""}`;
-}
 
 /* --- state -------------------------------------------------------------- */
 async function loadExposureStatus() {
@@ -3743,7 +3500,7 @@ function renderProgramme(entries, fromCache = false) {
     const stress = entry.prescription.notes?.recent_stress || {};
     const items = entry.prescription.items.map((item) => {
       const st = stress[item.exercise_id];
-      const lr = (entry.prescription.notes?.per_lift_readiness || {})[item.exercise_id];
+      const lr = (entry.prescription.notes?.per_lift_adjustment || {})[item.exercise_id];
       const tag = st && st.status === "high" ? " · high stress" :
         (st && st.status === "normal" ? " · normal stress" : "");
       const rtag = lr && lr.triggered ? ` · lift step ${lr.adjustment}` : "";
@@ -4614,12 +4371,12 @@ async function loadKpis(progress) {
 /* --- Narrate (INT-5) --------------------------------------------------- */
 const NARRATE_GUIDE = {
   get_weekly_review: {
-    text: "Explain the most recently completed Monday–Sunday week: activity, adherence, sessions, progression, volume, readiness coverage and programme state.",
+    text: "Explain the most recently completed Monday–Sunday week: activity, adherence, sessions, progression, volume and programme state.",
     usage: "Payload: {} for the latest completed week, or {\"week_end\":\"YYYY-MM-DD\"} for the week containing that date.",
     example: {},
   },
   get_training_overview: {
-    text: "Explain the four-week training overview: attendance, performance direction, volume coverage and readiness coverage.",
+    text: "Explain the four-week training overview: attendance, performance direction and volume coverage.",
     usage: "Payload: {} for the last four weeks, or {\"as_of\":\"YYYY-MM-DD\",\"window_weeks\":4}.",
     example: {},
   },

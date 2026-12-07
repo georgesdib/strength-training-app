@@ -13,19 +13,19 @@ already records what each lift did — e1RM, RIR and velocity — so the evidenc
 asking the athlete anything before the session. This module turns that evidence into one signed
 adjustment per lift.
 
-It does **not** ask for a lift-specific readiness rating, and it makes no claim that the
+It does **not** ask for a lift-specific preparedness rating, and it makes no claim that the
 adjustment is valid.
 
 ## 2. What the evidence supports
 
 | input | evidence | what it can and cannot say |
 |---|---|---|
-| **RIR / RPE-based autoregulation** | A systematic review of 14 studies found RIR/RPE-based autoregulation increased 1RM, but the methods and comparisons were heterogeneous (Larsen 2021, ref 106) | Effort is a legitimate adjustment input; RIR is not a validated per-lift readiness measure |
+| **RIR / RPE-based autoregulation** | A systematic review of 14 studies found RIR/RPE-based autoregulation increased 1RM, but the methods and comparisons were heterogeneous (Larsen 2021, ref 106) | Effort is a legitimate adjustment input; RIR is not a validated per-lift preparedness measure |
 | **Bar velocity** | Mean propulsive velocity in the squat is sensitive to acute fatigue, especially at 40% and 80% 1RM (Moura 2024, ref 107) | A performance/fatigue marker at a *standardised* load; the app's VBT data are sparse and not always at a fixed load |
 | **e1RM trend** | The load itself is derived from e1RM; a falling e1RM at similar RIR indicates impaired performance | Noisy because e1RM is an Epley+RIR estimate |
-| **Meta-session autoregulation** | A scoping review found subjective readiness measures often lacked validity evidence and fidelity was rarely reported (Ibrahim 2024, ref 108) | Strong caution: do not treat a per-lift adjustment as established |
+| **Meta-session autoregulation** | A scoping review found subjective preparedness measures often lacked validity evidence and fidelity was rarely reported (Ibrahim 2024, ref 108) | Strong caution: do not treat a per-lift adjustment as established |
 
-**Conclusion:** there is no validated per-lift readiness questionnaire or composite. Combining
+**Conclusion:** there is no validated per-lift preparedness questionnaire or composite. Combining
 recent RIR, velocity and e1RM is a **transparent assumption**, not a finding. That is why the
 adjustment can only lower a load.
 
@@ -58,12 +58,11 @@ adjustment = sum( w_i * (component_i - 0.5) ) / sum( w_i )
 - If it triggers, the engine takes **one step** down the factor ladder for that lift:
   `1.00 → 0.95` (RIR +1), `0.95 → 0.90` (RIR +1), `0.90 → 0.85` (RIR +2). Never two steps,
   never up, and the injury ceiling still applies afterwards.
-- The result is attached to `notes.per_lift_readiness` as
+- The result is attached to `notes.per_lift_adjustment` as
   `{adjustment, triggered, components, n_sets, last_date}` and cited on the affected items as
   `per_lift_adjustment:±x.xxx`; the warning says "per-lift adjustment applied". It is **not** a
   new rule and does not appear in the constitution.
-- While the global readiness score still exists, the adjustment is only computed on scored
-  days. The readiness removal makes it apply on every day; the injury ceiling is unchanged.
+- The adjustment applies on every day; the injury ceiling is unchanged.
 
 ## 5. Limitations
 

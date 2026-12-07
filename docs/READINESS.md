@@ -7,7 +7,7 @@ The four historical tables (`readiness_day`, `readiness_entry`, `readiness_overr
 `readiness_registry`) stay read-only; nothing rewrites or deletes them.
 
 What remains is the per-lift **performance adjustment**, which is retrospective and independent of
-preparedness: see [LIFT-READINESS.md](LIFT-READINESS.md). Illness is still captured on Today and
+preparedness: see [LIFT-ADJUSTMENT.md](LIFT-ADJUSTMENT.md). Illness is still captured on Today and
 drives `MOD-ILL-001`; see [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md).
 
 The audit trail for the removal lives in [DECISIONS.md](DECISIONS.md) (`DEC-READINESS-25`), and the
@@ -24,5 +24,5 @@ superseded derivation and evidence documents are kept as historical records:
 - **Decisions:** [DECISIONS.md](DECISIONS.md)
 - **Open questions:** [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)
 - **Roadmap:** [ROADMAP.md](../ROADMAP.md)
-- [LIFT-READINESS.md](LIFT-READINESS.md)
+- [LIFT-ADJUSTMENT.md](LIFT-ADJUSTMENT.md)
 - [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md)

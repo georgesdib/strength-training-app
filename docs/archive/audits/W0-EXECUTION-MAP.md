@@ -152,7 +152,7 @@ old post-build deload path is gone from the CLI and web callers.
 | domain arithmetic | `test_e1rm.py`, `test_load.py`, `test_rir.py`, `test_numeric.py` |
 | rules | `test_rules_loader.py`, `test_rules_policy.py` |
 | prescription | `test_prescribe.py`, `test_golden_prescription.py`, `test_session_types.py` |
-| readiness | `test_readiness*.py`, `test_lift_readiness.py` |
+| readiness | `test_readiness*.py`, `test_lift_adjustment.py` |
 | continuity | `test_continuity*.py` |
 | volume/MRV | `test_volume.py`, `test_progress.py` |
 | deload/minimum/W3 | `test_w3_interactions.py`, `test_minimum_session.py`, `test_programme.py` |

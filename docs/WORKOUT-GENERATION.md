@@ -76,7 +76,7 @@ Readiness combines available subjective inputs and optional device context accor
 
 Readiness can lower prescribed loads and allow more repetitions in reserve. Poor readiness can remove an accessory set under the implemented rule. Main-lift set reduction is a separate opt-in setting. A readiness score is not a validated per-lift readiness measurement, and the weights/cut-points are design assumptions. Readiness does not clear injuries, make an unsuitable exercise suitable, or override a hard constraint.
 
-For details, see [`READINESS-SCORE.md`](READINESS-SCORE.md) and [`LIFT-READINESS.md`](LIFT-READINESS.md).
+For details, see [`READINESS-SCORE.md`](READINESS-SCORE.md) and [`LIFT-ADJUSTMENT.md`](LIFT-ADJUSTMENT.md).
 
 ## 7. Volume, spinal cost and deload policy
 

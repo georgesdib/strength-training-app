@@ -527,7 +527,7 @@ def test_selection_c_is_never_automatic():
         assert prescription.notes["selection"]["applied"] is False
 
 
-def test_per_lift_readiness_can_only_lower_a_load():
+def test_per_lift_adjustment_can_only_lower_a_load():
     rows = BASE_HISTORY + [
         {"Date": "2024-01-06", "Exercise": "Trap Bar Deadlift", "Weight_Used": "100",
          "RIR": "0", "Reps_Done": "5"},
@@ -539,7 +539,7 @@ def test_per_lift_readiness_can_only_lower_a_load():
             store.connection, for_date="2024-01-08", session_type="hinge"
         )
 
-    entry = prescription.notes["per_lift_readiness"]["trap_bar_deadlift"]
+    entry = prescription.notes["per_lift_adjustment"]["trap_bar_deadlift"]
     assert entry["triggered"] is True
     assert entry["adjustment"] <= -0.15
     assert any("per-lift adjustment applied" in warning for warning in prescription.warnings)

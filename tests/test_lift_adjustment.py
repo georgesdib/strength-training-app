@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from strength_coach.features import lift_readiness, vbt_calibration
+from strength_coach.features import lift_adjustment, vbt_calibration
 from strength_coach.prescribe import load_guard
 
 
@@ -33,7 +33,7 @@ def rir_only(day, *, rir=2, count=3):
 
 
 def test_a_performance_drop_triggers_one_downward_step():
-    report = lift_readiness.compute(
+    report = lift_adjustment.compute(
         frame(rows("2024-01-01", rir=2, e1rm=120.0)
               + rows("2024-01-08", rir=0, e1rm=80.0)),
         ["ssb_squat"],
@@ -41,12 +41,12 @@ def test_a_performance_drop_triggers_one_downward_step():
     )
     entry = report["ssb_squat"]
     assert entry.triggered is True
-    assert entry.adjustment <= lift_readiness.TRIGGER_THRESHOLD
+    assert entry.adjustment <= lift_adjustment.TRIGGER_THRESHOLD
     assert set(entry.components) == {"e1rm", "rir"}
 
 
 def test_rir_alone_never_triggers():
-    report = lift_readiness.compute(
+    report = lift_adjustment.compute(
         frame(rir_only("2024-01-08", rir=0)),
         ["ssb_squat"],
         "2024-01-09",
@@ -58,7 +58,7 @@ def test_rir_alone_never_triggers():
 
 
 def test_missing_history_is_neutral():
-    entry = lift_readiness.compute(
+    entry = lift_adjustment.compute(
         pd.DataFrame(), ["ssb_squat"], "2024-01-09"
     )["ssb_squat"]
     assert entry.adjustment == 0.0
@@ -68,12 +68,12 @@ def test_missing_history_is_neutral():
 
 
 def test_adjustment_is_renormalised_by_the_weight_present():
-    alone = lift_readiness.compute(
+    alone = lift_adjustment.compute(
         frame(rows("2024-01-01", e1rm=100.0, rir=None)
               + rows("2024-01-08", e1rm=40.0, rir=None)),
         ["ssb_squat"], "2024-01-09",
     )["ssb_squat"]
-    with_others = lift_readiness.compute(
+    with_others = lift_adjustment.compute(
         frame(rows("2024-01-01", e1rm=100.0)
               + rows("2024-01-08", e1rm=40.0, rir=2)),
         ["ssb_squat"], "2024-01-09",
@@ -96,7 +96,7 @@ def test_a_vbt_component_can_corroborate_the_trigger():
         {**row, "velocity_present": True, "velocity_mps": 0.40}
         for row in rir_only("2024-01-08", rir=2)
     ]
-    report = lift_readiness.compute(
+    report = lift_adjustment.compute(
         frame(slow), ["ssb_squat"], "2024-01-09", calibration=calibration,
     )
     entry = report["ssb_squat"]

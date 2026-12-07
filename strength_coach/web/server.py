@@ -1215,11 +1215,12 @@ class Handler(BaseHTTPRequestHandler):
                     programme_context = programme_feature.header(
                         conn, clock["server_date"], live_plan=live_plan
                     )
+                    illness_state = illness_feature.state(conn, clock["server_date"])
                     payload = {
                         "date": clock["server_date"],
                         # MOD-ILL-001: Today renders the episode controls from this read, so an
                         # episode must be visible without an issued plan to preview.
-                        "illness": illness_feature.state(conn, clock["server_date"]),
+                        "illness": illness_state,
                         "active_workout": active_workout,
                         # R7: lets a cold launch render the plan area in one round trip.
                         # The client still reconciles against plans/current, which is the
@@ -1235,6 +1236,7 @@ class Handler(BaseHTTPRequestHandler):
                             plan=plan_payload.get("plan"),
                             programme=programme_context,
                             active_session=active_workout is not None,
+                            illness=bool(illness_state.get("active")),
                         ),
                     }
                 elif path == "/api/ios/v1/plans/current":

@@ -84,7 +84,7 @@ mapping layer.
 global score and the category overrides, not a validated instrument, and `LIM-62` closed as a
 design choice. Validation is therefore **not planned**: a lift-specific pre-session rating, a
 fixed-load velocity check, more measured e1RM tests and a prospective outcome test would all be
-needed, and [`docs/LIFT-READINESS.md`](docs/LIFT-READINESS.md) §6 records them as an explicit option
+needed, and [`docs/LIFT-ADJUSTMENT.md`](docs/LIFT-ADJUSTMENT.md) §6 records them as an explicit option
 rather than a schedule. Reopening needs a new owner decision, not a revived roadmap item.
 
 The policy is unchanged: the score can only lower a lift's load, never raise it, and never replaces

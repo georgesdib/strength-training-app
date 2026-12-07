@@ -363,7 +363,7 @@ def test_bootstrap_contract(ios):
     }
 
 
-def test_today_matches_the_existing_readiness_payload(ios):
+def test_today_payload_has_no_readiness(ios):
     token, _ = _paired(ios)
     status, today = _request(ios["base"], "/api/ios/v1/today", token=token)
     assert status == 200
@@ -377,6 +377,19 @@ def test_today_matches_the_existing_readiness_payload(ios):
         assert set(cue) == {"reason_code", "title", "body", "valid_until"}
         assert len(cue["title"]) <= 50
         assert len(cue["body"]) <= 300
+
+
+def test_today_coaching_recognises_an_active_illness(ios):
+    token, _ = _paired(ios)
+    status, _body = _request(
+        ios["base"], "/api/illness", method="POST",
+        payload={"date": ios["today"], "action": "start"},
+    )
+    assert status == 200
+    status, today = _request(ios["base"], "/api/ios/v1/today", token=token)
+    assert status == 200, today
+    assert today["illness"]["active"] is True
+    assert today["coaching"]["reason_code"] == "recover_illness"
 
 
 def test_history_matches_the_existing_service(ios):

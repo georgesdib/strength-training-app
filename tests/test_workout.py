@@ -1,4 +1,4 @@
-"""Live workout: required readiness, append-only sets, measured/manual end."""
+"""Live workout: optional snapshot, append-only sets, measured/manual end."""
 
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ def test_start_uses_the_latest_bodyweight_measurement(conn):
     assert started["readiness"]["bodyweight_kg"] == 82.5
 
 
-def test_start_does_not_require_a_readiness_snapshot(conn):
+def test_start_accepts_no_readiness_snapshot(conn):
     started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     assert started["readiness"] == {}
     assert workout.get(conn, started["workout_id"]) is not None

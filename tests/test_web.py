@@ -2391,7 +2391,7 @@ def test_a_prescribed_plan_is_cached_across_reloads(server):
     assert "selectionDiffers(cached.plan, currentPrescribeSelection" in js
     assert "discard-cached-prescription" in js
     assert "updateWorkflowStep();\n    restoreCachedPrescription();" in js
-    assert "function setWorkflowReadiness" in js
+    assert "function unlockPreview" in js
     assert "requestPrescription" in js
     assert "/api/prescribe/jobs" in js
     status, workout = get(server, "/static/workout.js")

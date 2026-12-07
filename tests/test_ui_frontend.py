@@ -68,6 +68,13 @@ def test_every_referenced_script_exists() -> None:
         assert (STATIC / src.removeprefix("/static/")).is_file(), src
 
 
+def test_static_scripts_do_not_call_removed_readiness_routes() -> None:
+    for path in STATIC.glob("*.js"):
+        source = path.read_text(encoding="utf-8")
+        assert "/api/readiness" not in source, path.name
+        assert "readiness_ack" not in source, path.name
+
+
 def test_top_level_script_selectors_exist_in_the_page() -> None:
     """A renamed or removed element must not abort app.js before the boot listener.
 
@@ -476,12 +483,12 @@ def test_checkbox_states_are_read_from_checked_not_value() -> None:
     assert "[data-block=\"force\"]" in app
 
 
-def test_illness_state_is_shown_and_recorded_from_the_readiness_page() -> None:
+def test_illness_state_is_shown_and_recorded_from_today() -> None:
     page = INDEX.read_text(encoding="utf-8")
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert 'id="today-illness"' in page
     assert "/api/illness" in app
-    assert 'data-action="readiness-illness"' in app
+    assert 'data-action="illness"' in app
     assert "recordIllness" in app
     assert "readiness/presets" not in app
 

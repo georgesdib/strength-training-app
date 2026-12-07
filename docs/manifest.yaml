@@ -362,7 +362,7 @@ documents:
   audience: public
   nav: true
 - id: lift-readiness
-  path: docs/LIFT-READINESS.md
+  path: docs/LIFT-ADJUSTMENT.md
   title: Per-lift readiness — evidence and implementation
   description: per-lift readiness evidence, components, weights and downward-only rule
   category: readiness

@@ -49,13 +49,13 @@ Manresa-Rocamora 2021 `10.3390/ijerph181910299`; Schaffarczyk 2026
 ### What is absent
 
 - **No validated per-lift readiness questionnaire.** `squat_readiness`, `bench_readiness` and
-  `deadlift_readiness` are self-ratings; treating them as measured lift readiness is a design
+  `deadlift_adjustment` are self-ratings; treating them as measured lift readiness is a design
   assumption, not a finding.
 - **No evidence for specific composite weights or cut-points.** Equal weights and the
   thresholds below are transparent starting points, not science.
 - **No evidence that grip strength tracks day-to-day readiness.** It is slow capacity.
 - **No validated per-lift readiness score.** A per-lift advisory score now combines the global
-  base with e1RM trend, RIR and VBT and can only lower a load (`docs/LIFT-READINESS.md`); it is
+  base with e1RM trend, RIR and VBT and can only lower a load (`docs/LIFT-ADJUSTMENT.md`); it is
   an assumption, not validation.
 - **No trial of a readiness score overriding an injury signal.** The safe rule is that it
   cannot: injury is a ceiling/veto, readiness is a down-adjustment.
@@ -208,11 +208,11 @@ replace the athlete's own report for an individual session
 ### 2.2 Per-lift readiness
 
 ```
-lift_readiness = min(global_readiness_or_override,
+lift_adjustment = min(global_readiness_or_override,
                      injury_ceiling_if_linked)
 ```
 
-- The old `squat_readiness` / `bench_readiness` / `deadlift_readiness` fields are **labels, not
+- The old `squat_readiness` / `bench_readiness` / `deadlift_adjustment` fields are **labels, not
   inputs** (section 2.8). They are not read here.
 - The day's one override (§2.9) replaces the global score before this ceiling. A per-pattern
   override, and the category vocabulary behind it, were removed on 2026-11-28
@@ -384,7 +384,7 @@ construct, not a target worth chasing.
 
 ## 2.8 Legacy per-lift readiness labels (black box)
 
-The three imported fields `squat_readiness`, `bench_readiness` and `deadlift_readiness` are
+The three imported fields `squat_readiness`, `bench_readiness` and `deadlift_adjustment` are
 **not inputs** in the new model. They are outputs of an older external calculation — training
 load plus other readiness data — whose formula is a black box. The athlete could override the
 old value, which is why it is a useful reference but not ground truth.

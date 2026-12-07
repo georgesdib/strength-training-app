@@ -632,7 +632,7 @@ future item should define whether an e1RM uses the total logged load, how band t
 through range, and whether these variants need a separate comparison rule.
 
 **Goal.** Choose among evidence-permitted exercises for a slot using the per-lift readiness
-score (`docs/LIFT-READINESS.md`), the recent-stress decay (option B), the strength
+score (`docs/LIFT-ADJUSTMENT.md`), the recent-stress decay (option B), the strength
 fitness-fatigue state (§4.16), injury links, equipment, rep range and rotation — without
 letting an unvalidated model override safety.
 
