@@ -18,6 +18,7 @@ import datetime
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from typing import Any
@@ -86,20 +87,48 @@ def _decision_from(data: Any):
     )
 
 
+def _log_phase(issued_plan_id: str, phase: str, elapsed: float) -> None:
+    """Write one plan-build phase timing line to the server log.
+
+    The root logger has only the in-memory UI buffer and no stream handler (the same reason
+    `web.server._error` prints), so a timing line has to go straight to stderr to reach the
+    journal. One line per phase, prefixed with the request id, makes a slow build followable
+    with `grep plan-build` without adding anything to the athlete-facing payload.
+    """
+    print(
+        f"plan-build {issued_plan_id} phase={phase} ms={int(elapsed * 1000)}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def build_plan(conn, row) -> tuple[str, str, str | None]:
     """Build one request through the shared deterministic path. No new calculation."""
+    issued_plan_id = str(row["issued_plan_id"])
+    clock = time.perf_counter()
+
+    def mark(phase: str) -> None:
+        """Log the duration of the phase that just finished and restart the phase clock."""
+        nonlocal clock
+        now = time.perf_counter()
+        _log_phase(issued_plan_id, phase, now - clock)
+        clock = now
+
     settings = ios_workflow.load_settings(row)
     inputs = ios_workflow.load_build_inputs(row)
     for_date = str(row["for_date"])
     requested = str(row["requested_session_type"] or "auto")
+    mark("inputs")
     session_type = (
         schedule_mod.next_session_type(conn, for_date)
         if requested in ("", "auto") else requested
     )
+    mark("schedule")
 
     # Reactive decisions remain automatic and are re-evaluated. Scheduled decisions are frozen
     # into the request so a later owner choice cannot change a plan already being built.
     resolved = settings_profile.feature_settings(conn, for_date)
+    mark("settings")
     deload_diagnostics: dict[str, Any] = {}
     reactive = deload_feature.reactive_decision(
         conn, for_date, config=resolved.deload, diagnostics=deload_diagnostics
@@ -114,6 +143,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     ):
         deload_decision = scheduled
     scheduled_suggestion = None
+    mark("deload")
 
     target_minutes = settings.get("minimum_target_minutes")
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
@@ -137,6 +167,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         # sends the boolean only; the web UI's pattern scope is not exposed there.
         technique_throttle=bool(settings.get("technique_throttle", False)),
     )
+    mark("prescribe")
     if scheduled_suggestion is not None:
         prescription = deload_mod.suggest(prescription, scheduled_suggestion)
     if recovery:
@@ -160,6 +191,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         raise PlanNotExecutable(prescription.constraint_vetoes)
     plan = _serialize_plan(prescription)
     resolved_type = str(plan["session_type"])
+    mark("serialize")
     try:
         # The loads an offline substitution may need. Built from the same facts and the same
         # resolver as the plan itself; a failure here must not cost the athlete the plan.
@@ -171,6 +203,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     except Exception:  # boundary: the plan is still valid without a catalogue
         LOGGER.warning("load catalogue failed for %s", row["issued_plan_id"])
         load_catalogue = None
+    mark("catalogue")
     return (
         json.dumps(plan, separators=(",", ":"), default=str),
         resolved_type,
@@ -224,10 +257,14 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
             _terminalise(conn, issued_plan_id, reason, at)
             return True
 
+        slot_started = time.perf_counter()
         if not semaphore.acquire(timeout=max(0.0, _remaining_seconds(row["request_expires_at"]))):
             _terminalise(conn, issued_plan_id, "expired", ios_workflow.now_iso())
             return True
         try:
+            # The slot is shared with the web forecast and resolver preview; a wait here is
+            # queueing, not build cost, so it gets its own line rather than inflating a phase.
+            _log_phase(issued_plan_id, "slot", time.perf_counter() - slot_started)
             at = ios_workflow.now_iso()
             # Check #2: the slot may have taken minutes. Re-read everything.
             reason = ios_workflow.is_eligible(conn, issued_plan_id, at)
@@ -246,11 +283,16 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
                 return True
             if ios_workflow.claim_request(conn, issued_plan_id, at) != 1:
                 return True
+            build_started = time.perf_counter()
             try:
                 plan_json, resolved_type, load_catalogue = build_plan(conn, current)
             except Exception as exc:  # boundary: record a safe code, never a traceback
                 code, message = _build_failure(exc)
                 details = _build_failure_details(exc)
+                _log_phase(
+                    issued_plan_id, f"failed:{code}",
+                    time.perf_counter() - build_started,
+                )
                 LOGGER.warning("iOS plan request %s failed: %s", issued_plan_id, code)
                 ios_workflow.fail_request(
                     conn, issued_plan_id, at_iso=ios_workflow.now_iso(),
@@ -277,6 +319,7 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
             if published != 1:
                 # Superseded while building: the plan is discarded, never published.
                 _terminalise(conn, issued_plan_id, "superseded", ready_iso)
+            _log_phase(issued_plan_id, "total", time.perf_counter() - build_started)
             return True
         finally:
             semaphore.release()
