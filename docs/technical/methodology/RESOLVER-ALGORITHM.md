@@ -59,7 +59,8 @@ A policy slot_pool replaces the catalogue for that slot. Power slots use their f
 Hard exclusions happen before ranking:
 
 - pattern not permitted for the slot;
-- constraint veto or active injury link;
+- constraint veto or an active injury exclusion: direct links for a level-1 (mild) flare,
+  every linked lift for level 2-3 (`DEC-INJURY-09`);
 - can_do = 0;
 - will_do = 0 or feels_bad = 1 when their block flags are on;
 - unavailable/unrated exercise when the unrated mode excludes it.
