@@ -7,6 +7,9 @@
 #   1. exposure  — which canonical exercises load a region, and how directly.
 #   2. recovery  — how long a symptom-free streak and how many tolerated loaded sessions are
 #                  needed before the app may *suggest* a suitability review.
+#   3. selection — availability and the generator exclude direct links for a mild (level-1)
+#                  flare and every linked lift for a full one (DEC-INJURY-09). Displays and
+#                  the local deload scope keep direct and indirect together.
 #
 # It is an exposure model, not a causal model (ASSUMPTION-10). "This lift loads that region"
 # is a mechanical statement; it does not claim the lift caused the injury. The evidence notes

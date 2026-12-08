@@ -285,6 +285,16 @@ ceiling and reducer are unchanged; a spinal-overload decision can still pre-empt
 one, but it is scoped to the spinal lifts. This decides which items a regional deload touches,
 never whether it fires.
 
+### 4.8 How selection and availability use the map
+
+The exposure map is not a blanket contraindication list. A **full flare** (level 2-3) excludes
+every linked lift, direct and indirect. A **mild flare** (level 1) excludes only the direct
+links; its indirect links stay eligible and the regional deload eases them
+(`DEC-INJURY-09`). A mild shoulder reading therefore removes pressing without deleting every
+pull, and a mild low-back reading removes hinges while leaving squats, which are indirect, to
+the back tier at RIR 2-4. Non-active regions contribute nothing, and an active region with no
+recorded level is treated as a full flare, so a missing field fails safe rather than opening.
+
 ---
 
 ## 5. Statuses

@@ -99,6 +99,45 @@ def test_no_main_lift_still_raises_the_typed_error():
         store.close()
 
 
+def test_a_mild_flare_keeps_the_family_it_does_not_load_directly():
+    """A level-1 reading removes direct loading, not the whole session.
+
+    The shoulder's direct press blocks the bench support, the low back's direct hinge blocks
+    the hinge main, and the squat (indirect low back) stays available for the mild back tier.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        for region in ("low_back", "core", "shoulder"):
+            repositories.append_symptom(
+                store.connection, logged_on=DAY, timing="pre_session",
+                region=region, level=1,
+            )
+        detail = schedule.availability(store.connection, DAY)
+        assert detail["squat"]["main_lift_available"] is True
+        assert detail["squat"]["modified_possible"] is True
+        assert detail["hinge"]["main_lift_available"] is False
+        assert detail["bench_squat"]["main_lift_available"] is False
+        assert schedule.next_session_type(store.connection, DAY) == "squat"
+    finally:
+        store.close()
+
+
+def test_a_full_flare_still_blocks_every_session():
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        for region in ("low_back", "core", "shoulder"):
+            repositories.append_symptom(
+                store.connection, logged_on=DAY, timing="pre_session",
+                region=region, level=2,
+            )
+        with pytest.raises(schedule.NoSessionAvailable):
+            schedule.next_session_type(store.connection, DAY)
+    finally:
+        store.close()
+
+
 def test_availability_reads_no_training_history(monkeypatch):
     """Availability must not build the whole-history rule context.
 

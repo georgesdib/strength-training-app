@@ -168,12 +168,7 @@ def generate(
     stress_config = recent_stress.StressConfig.load()
     stress = recent_stress.compute(context.sets, for_date, config=stress_config)
     suitability = queries.exercise_suitability(conn, as_of=for_date)
-    active_linked = {
-        exercise_id
-        for region in injury.regions
-        if region.status == injury_signal.STATUS_ACTIVE
-        for exercise_id in region.linked_exercises
-    }
+    active_linked = injury_signal.excluded_exercises(injury)
     main_slot = _main_slot(template, taxonomy)
     history = _choice_history(conn, session_type, for_date)
     volume_config = runtime.volume
@@ -508,12 +503,8 @@ def candidate_pools(
         injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
     if suitability is None:
         suitability = queries.exercise_suitability(conn, as_of=for_date)
-    active_linked = {
-        term
-        for region in injury.regions
-        if region.status == injury_signal.STATUS_ACTIVE
-        for term in region.linked_exercises
-    }
+    # A level-1 flare excludes direct links only; level 2-3 excludes every linked lift.
+    active_linked = injury_signal.excluded_exercises(injury)
     main_slot = _main_slot(template, taxonomy)
     if dwell_counts is None:
         dwell_counts = dwell_feature.counts(conn)
@@ -761,12 +752,7 @@ def session_availability(
     ramp_week = dated_state(conn, for_date).block_week_index
     suitability = queries.exercise_suitability(conn, as_of=for_date)
     injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
-    active_injury = {
-        term
-        for region in injury.regions
-        if region.status == injury_signal.STATUS_ACTIVE
-        for term in region.linked_exercises
-    }
+    active_injury = injury_signal.excluded_exercises(injury)
     dwell_counts = dwell_feature.counts(conn)
     out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
@@ -1094,7 +1080,8 @@ def _injury_component(
 
     The injury ceiling already covers every region except the low back, which DEC-INJURY-04
     deliberately leaves to the back-flare rules. The resolver weight is therefore a low-back
-    review/monitoring signal only; active low-back links are hard exclusions, not scores.
+    review/monitoring signal only; the active low-back exclusions are hard, not scores. A mild
+    flare excludes direct links only, a full flare every linked lift (DEC-INJURY-09).
     """
     region = injury.region("low_back") if injury is not None else None
     if region is None or region.status not in (

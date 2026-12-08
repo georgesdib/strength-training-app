@@ -68,6 +68,41 @@ def test_every_configured_region_is_reported():
     assert len(signal.as_dict()["regions"]) == 11
 
 
+def test_a_mild_flare_excludes_direct_links_only():
+    with store_with() as store:
+        log(store.connection, "2024-02-01", 1, region="low_back")
+        signal = injury_signal.compute(
+            store.connection, "2024-02-01", config=CONFIG
+        )
+
+    region = signal.region("low_back")
+    assert region.status == "active"
+    rule = CONFIG.regions["low_back"]
+    assert injury_signal.excluded_exercises(signal) == frozenset(
+        injury_signal.direct_linked_exercises(rule)
+    )
+    # A hinge loads the low back directly; a squat only indirectly, so it stays selectable
+    # for the level-1 back tier to hold at RIR 2-4.
+    assert "trap_bar_deadlift" in injury_signal.direct_linked_exercises(rule)
+    assert "ssb_squat" not in injury_signal.excluded_exercises(signal)
+    # The internal direct set must not widen the wire payload.
+    assert "direct_exercises" not in region.as_dict()
+
+
+def test_a_full_flare_excludes_every_linked_lift():
+    with store_with() as store:
+        log(store.connection, "2024-02-01", 2, region="low_back")
+        signal = injury_signal.compute(
+            store.connection, "2024-02-01", config=CONFIG
+        )
+
+    rule = CONFIG.regions["low_back"]
+    assert injury_signal.excluded_exercises(signal) == frozenset(
+        injury_signal.linked_exercises(rule)
+    )
+    assert "ssb_squat" in injury_signal.excluded_exercises(signal)
+
+
 def test_a_region_names_the_patterns_it_loads_not_just_canonical_lifts():
     # Curls are canonical now, but the region must still name the curl variants rather than
     # only pull-ups; this is what makes the biceps link useful after variant canonicalisation.

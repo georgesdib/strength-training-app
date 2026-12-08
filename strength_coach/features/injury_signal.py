@@ -44,6 +44,9 @@ DISCLAIMER = (
 STATUS_UNKNOWN = "unknown"
 STATUS_INSUFFICIENT = "insufficient"
 STATUS_ACTIVE = "active"
+#: A level-1 reading is the mild tier: the region is symptomatic but the athlete trains.
+#: Availability excludes only its direct links; a full flare excludes every linked lift.
+MILD_FLARE_LEVEL = 1
 STATUS_MONITORING = "monitoring"
 STATUS_REVIEW = "review"
 
@@ -333,6 +336,9 @@ class RegionSignal:
     symptomatic_load_sessions: int = 0
     latest_level: int | None = None
     linked_exercises: tuple[str, ...] = ()
+    #: Direct links only (the region is the target or a prime mover). Deliberately not part
+    #: of as_dict(): it changes availability, not the API payload the clients read.
+    direct_exercises: tuple[str, ...] = ()
     recommendation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -400,24 +406,53 @@ def _props_for(taxonomy: exercises.Taxonomy, exercise_id: str) -> Mapping[str, A
     return {}
 
 
-def linked_exercises(rule: RegionRule, taxonomy: exercises.Taxonomy | None = None) -> tuple[str, ...]:
-    """What loads this region, for display next to the signal.
-
-    Canonical entity ids plus `pattern:<family>` slugs for linked patterns that have no
-    entity of their own (rows, curls, swings). Without the slugs, the biceps region would
-    list only pull-ups and silently omit every curl.
-    """
-    taxonomy = taxonomy or exercises.taxonomy()
-    ids = {
-        exercise_id
-        for exercise_id in taxonomy.entities
-        if rule.weight(exercise_id, taxonomy.entities[exercise_id]) > 0
-    }
+def _linked_exercises(
+    rule: RegionRule,
+    taxonomy: exercises.Taxonomy,
+    *,
+    direct_only: bool,
+) -> tuple[str, ...]:
+    """Canonical ids and missing-pattern slugs for one side of the exposure map."""
+    ids: set[str] = set()
+    for exercise_id, props in taxonomy.entities.items():
+        weight = rule.weight(exercise_id, props)
+        if weight == 0 or (direct_only and weight != WEIGHT_DIRECT):
+            continue
+        ids.add(exercise_id)
     covered = {taxonomy.entities[i].get("pattern") for i in ids}
-    for pattern in set(rule.direct.patterns) | set(rule.indirect.patterns):
+    patterns = set(rule.direct.patterns)
+    if not direct_only:
+        patterns |= set(rule.indirect.patterns)
+    for pattern in patterns:
         if pattern not in covered:
             ids.add(f"pattern:{pattern}")
     return tuple(sorted(ids))
+
+
+def linked_exercises(rule: RegionRule, taxonomy: exercises.Taxonomy | None = None) -> tuple[str, ...]:
+    """Everything that loads this region, direct and indirect, for display and easing.
+
+    Canonical entity ids plus pattern slugs for linked patterns that have no entity of their
+    own (rows, curls, swings). Without the slugs, the biceps region would list only pull-ups
+    and silently omit every curl.
+    """
+    return _linked_exercises(
+        rule, taxonomy or exercises.taxonomy(), direct_only=False
+    )
+
+
+def direct_linked_exercises(
+    rule: RegionRule, taxonomy: exercises.Taxonomy | None = None
+) -> tuple[str, ...]:
+    """Direct links only: the region is the target or a prime mover there.
+
+    A mild flare excludes just these from availability. Indirect links are still exposure,
+    but they are braced/stabilising work that the local deload eases, not a contraindication
+    (DEC-INJURY-09).
+    """
+    return _linked_exercises(
+        rule, taxonomy or exercises.taxonomy(), direct_only=True
+    )
 
 
 def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
@@ -441,6 +476,31 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
         regions=signals,
         ramp_week=ramp_week,
     )
+
+
+def excluded_exercises(signal: InjurySignal) -> frozenset[str]:
+    """Exercises selection and availability must refuse for the signal's active regions.
+
+    A full flare (level 2-3) excludes everything the region's exposure map links, direct and
+    indirect, because the athlete reported more than a slight response. A mild flare
+    (level 1) excludes only the direct links: the region is the target or a prime mover
+    there, while an indirect link is braced/stabilising work the local deload eases. That
+    keeps a mild reading from deleting an entire session family -- a shoulder reading once
+    removed every pull -- and it lets the level-1 back tier and the regional deload act on a
+    session instead of there being none (DEC-INJURY-09).
+
+    Non-active regions add nothing. An active region with no recorded level is treated as a
+    full flare, so a missing field fails safe rather than opening.
+    """
+    terms: set[str] = set()
+    for region in signal.regions:
+        if region.status != STATUS_ACTIVE:
+            continue
+        if region.latest_level == MILD_FLARE_LEVEL:
+            terms.update(region.direct_exercises)
+        else:
+            terms.update(region.linked_exercises)
+    return frozenset(terms)
 
 
 def _aggregate_status(signals: Iterable[RegionSignal]) -> str:
@@ -473,6 +533,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         if str(e["region"]).lower() == rule.region and str(e["logged_on"]) <= on_date
     ])
     linked = linked_exercises(rule, taxonomy)
+    direct = direct_linked_exercises(rule, taxonomy)
     if not region_entries:
         return RegionSignal(
             region=rule.region, label=rule.label, status=STATUS_UNKNOWN,
@@ -481,7 +542,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
             window_days=rule.window_days(0),
             required_tolerated_sessions=rule.required_sessions(0),
             loaded_sessions=0, tolerated_sessions=0, unverified_sessions=0,
-            latest_level=None, linked_exercises=linked,
+            latest_level=None, linked_exercises=linked, direct_exercises=direct,
         )
 
     latest = region_entries[-1]
@@ -518,7 +579,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         loaded_sessions=len(loaded), tolerated_sessions=tolerated,
         unverified_sessions=unverified, flared_sessions=flared,
         symptomatic_load_sessions=symptomatic, latest_level=latest_level,
-        linked_exercises=linked,
+        linked_exercises=linked, direct_exercises=direct,
     )
 
     if age > rule.max_entry_age_days:
