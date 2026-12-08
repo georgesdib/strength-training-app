@@ -1,7 +1,10 @@
 """Weekly volume budget: target, projection, allocation and feasibility.
 
-This is step 1 of docs/archive/VOLUME-MODULATION-PLAN.md: it computes what the engine *would* do and
-changes no prescription. The engine hook and MOD-VOL-003 land later.
+`plan_session()` is the read-only preview that `report()` renders; it changes nothing. The engine
+changes items through `apply()`, which allocates per group under `MOD-VOL-003`, and the drop
+branch (`MOD-VOL-005`) replaces the session template through `plan_drop()` before the engine
+builds items. Both are live in strength_coach/prescribe/engine.py; the design is in
+docs/archive/VOLUME-MODULATION-PLAN.md.
 
 It lives in prescribe because it needs the session templates and the rolling schedule; the
 features layer may not import those. The weekly target is explicit config, pinned to the
@@ -1746,7 +1749,8 @@ def apply(
     warnings: list[str] = []
     if policy == "drop":
         warnings.append(
-            "MOD-VOL-003: main_lift_policy 'drop' is not implemented yet; preserving main lifts"
+            "MOD-VOL-003: main_lift_policy 'drop' acts at session level (MOD-VOL-005); "
+            "no drop triggered here, so main lifts keep their sets"
         )
     if main_changed:
         changes = ", ".join(
