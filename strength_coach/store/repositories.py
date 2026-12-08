@@ -853,7 +853,6 @@ def append_symptom(
     timing: str,
     region: str,
     level: int,
-    settled_within_48h: bool | None = None,
     note: str | None = None,
     attributed_session_id: str | None = None,
     attributed_exercise_id: str | None = None,
@@ -885,17 +884,16 @@ def append_symptom(
         cursor = conn.execute(
             """
             INSERT INTO symptom_log
-                (logged_on, timing, region, level, settled_within_48h, note,
+                (logged_on, timing, region, level, note,
                  attributed_session_id, attributed_exercise_id, onset_on,
                  attribution_confidence, side)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 logged_on,
                 timing,
                 region,
                 int(level),
-                None if settled_within_48h is None else (1 if settled_within_48h else 0),
                 note,
                 attribution.get("attributed_session_id"),
                 attribution.get("attributed_exercise_id"),

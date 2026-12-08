@@ -82,7 +82,7 @@ def store_with(rows, block_start=None):
 def log_flare(conn, date="2024-01-02"):
     repositories.append_symptom(
         conn, logged_on=date, timing="pre_session", region="low_back",
-        level=2, settled_within_48h=None,
+        level=2,
     )
 
 

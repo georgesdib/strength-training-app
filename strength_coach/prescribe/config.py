@@ -37,6 +37,7 @@ class Thresholds:
     back_flare_erector_sets: int
     back_flare_erector_added_kg: float
     back_flare_main_rir: int
+    back_flare_mild_main_rir: int
     test_min_interval_days: int = 28
     test_max_single_min_interval_days: int = 56
     continuity_short_days: int = 14
@@ -109,6 +110,9 @@ class Thresholds:
             back_flare_erector_sets=int(modifiers.get("back_flare_erector_sets", 3)),
             back_flare_erector_added_kg=float(modifiers.get("back_flare_erector_added_kg", 0)),
             back_flare_main_rir=int(modifiers.get("back_flare_main_rir", 3)),
+            back_flare_mild_main_rir=int(
+                modifiers.get("back_flare_mild_main_rir", 2)
+            ),
             test_min_interval_days=int(testing.get("min_interval_days", 28)),
             test_max_single_min_interval_days=int(
                 testing.get("max_single_min_interval_days", 56)
@@ -143,6 +147,7 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "back_flare_erector_sets": thresholds.back_flare_erector_sets,
         "back_flare_erector_added_kg": thresholds.back_flare_erector_added_kg,
         "back_flare_main_rir": thresholds.back_flare_main_rir,
+        "back_flare_mild_main_rir": thresholds.back_flare_mild_main_rir,
         "test_min_interval_days": thresholds.test_min_interval_days,
         "test_max_single_min_interval_days": thresholds.test_max_single_min_interval_days,
         "continuity_short_days": thresholds.continuity_short_days,

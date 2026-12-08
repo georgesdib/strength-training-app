@@ -103,7 +103,6 @@ def _completed_workout(conn) -> str:
         timing="post_session",
         region="core",
         level=1,
-        settled_within_48h=True,
         note="mild tightness",
         attributed_session_id=workout_id,
         attributed_exercise_id="trap_bar_deadlift",

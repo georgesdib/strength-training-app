@@ -275,7 +275,7 @@ def _back_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     # Use the shared flare definition so a settled level-1 reading is also not a false alarm.
     is_flare = bool(
         symptom
-        and flare_from(int(symptom["level"]), symptom.get("settled_within_48h")) is True
+        and flare_from(int(symptom["level"])) is True
     )
     status = "attention" if is_flare and symptom.get("logged_on") and (
         dt.date.fromisoformat(on_date) - dt.date.fromisoformat(str(symptom["logged_on"]))

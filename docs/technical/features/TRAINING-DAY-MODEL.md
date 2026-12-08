@@ -67,12 +67,11 @@ If `occurred_on` is corrected later, the fragment moves to the corresponding tra
 - Rolling medians, series-break detection and calibration use the day-level observation.
 - Invalid, degraded or excluded observations remain excluded under the existing rules.
 
-## 8. Readiness
+## 8. Readiness — retired
 
-- Readiness is recorded once per training day.
-- The second fragment reuses the day's effective readiness state.
-- The second fragment does not prompt for a second readiness entry and does not create a separate readiness context.
-- If multiple readiness rows already exist for a date, the existing latest/complete-row rules resolve the effective state.
+Daily readiness was removed from the decision path and from capture on 2026-12-06
+(`DEC-READINESS-25`), so a training day no longer has a readiness state to record or share. A
+second fragment shares the day's plan, block state and duration rules only.
 
 ## 9. Duration and time target
 
@@ -121,11 +120,10 @@ If `occurred_on` is corrected later, the fragment moves to the corresponding tra
 - Attendance and budget session counts use distinct dates.
 - Weekly volume, spinal and MRV accounting include both fragments once.
 - e1RM produces one day-level observation per exercise.
-- Readiness is shared by the day's fragments.
 - History groups fragments under one expandable day row.
 - Exposures stay separate and linked.
 - Rebuilding a plan on a day with fragments remains a single revision.
-- Tests cover same-date fragments, imported-plus-manual dates, different fragment types, duplicate e1RM, readiness reuse and attendance.
+- Tests cover same-date fragments, imported-plus-manual dates, different fragment types, duplicate e1RM, fragment sharing and attendance.
 
 ## Related
 

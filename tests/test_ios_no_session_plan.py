@@ -68,7 +68,6 @@ def _seed(path):
             settings={"session_type": "auto"},
             build_inputs={},
             readiness_json="{}",
-            readiness_ack=True,
             created_at=ios_workflow.iso(now),
             request_expires_at=ios_workflow.iso(now + datetime.timedelta(hours=1)),
         )

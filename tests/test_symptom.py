@@ -62,7 +62,7 @@ def declare_block(conn, start="2024-01-01"):
 def log(conn, date, level, settled=None):
     repositories.append_symptom(
         conn, logged_on=date, timing="pre_session", region="low_back",
-        level=level, settled_within_48h=settled,
+        level=level,
     )
 
 
@@ -70,19 +70,17 @@ def log(conn, date, level, settled=None):
 
 
 @pytest.mark.parametrize(
-    "level,settled,expected",
+    "level,expected",
     [
-        (0, None, False),
-        (1, True, False),
-        (1, False, True),
-        (1, None, True),   # unrecorded settlement fails safe (DEC-SYMPTOM-04)
-        (2, True, True),
-        (3, None, True),
-        (None, None, None),
+        (0, False),
+        (1, True),   # mild flare: effort-only (DEC-SYMPTOM-07/08)
+        (2, True),
+        (3, True),
+        (None, None),
     ],
 )
-def test_flare_definition(level, settled, expected):
-    assert flare_from(level, settled) is expected
+def test_flare_definition(level, expected):
+    assert flare_from(level) is expected
 
 
 def test_block_week_is_measured_from_the_declaration():
@@ -256,9 +254,8 @@ def test_back_flare_transforms_the_prescription():
     assert any("MOD-BACK-001" in w for w in prescription.warnings)
 
 
-def test_a_level_one_without_a_settlement_still_applies_the_modifier():
-    # The safety contract behind Q25: "did not settle" is an observation, so a level-1 reading
-    # needs an explicit settled=yes to be dismissed. Otherwise the modifier must apply.
+def test_a_level_one_is_a_mild_flare():
+    # No reading is ever dismissed by a settlement answer; a 0 row is the only settlement.
     with store_with(DAY_A_ROWS) as store:
         conn = store.connection
         log(conn, "2024-01-08", 1)
@@ -266,29 +263,14 @@ def test_a_level_one_without_a_settlement_still_applies_the_modifier():
 
     assert any("MOD-BACK-001" in w for w in prescription.warnings)
     squat = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
-    assert squat.rir_target == 3
-
-
-def test_a_settled_level_one_leaves_the_prescription_alone():
-    with store_with(DAY_A_ROWS) as store:
-        conn = store.connection
-        log(conn, "2024-01-08", 1, settled=True)
-        prescription = build_prescription(conn, for_date="2024-01-08", session_type="squat")
-
-    assert not any("MOD-BACK-001" in w for w in prescription.warnings)
-    squat = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
+    # Level 1 is a mild flare: effort-only hold at RIR 2, no erector dose cut (DEC-SYMPTOM-07).
     assert squat.rir_target == 2
 
 
-def test_cli_says_which_way_a_level_one_went(tmp_path, capsys):
+def test_cli_reports_a_level_one_as_a_mild_flare(tmp_path, capsys):
     path = tmp_path / "coach.db"
     assert cli.main(["--db", str(path), "symptom", "--date", "2024-01-25", "--level", "1"]) == 0
-    assert "no recorded 48 h settlement is a flare" in capsys.readouterr().out
-
-    assert cli.main(["--db", str(path), "symptom", "--date", "2024-01-26", "--level", "1",
-                     "--settled", "yes"]) == 0
-    out = capsys.readouterr().out
-    assert "settled within 48 h is not a flare" in out
+    assert "level 1 is a mild flare" in capsys.readouterr().out
 
 
 def test_no_flare_leaves_the_prescription_alone():

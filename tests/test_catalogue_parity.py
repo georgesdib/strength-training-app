@@ -108,7 +108,7 @@ def test_the_catalogue_matches_the_online_resolver_during_a_flare():
     with store_with() as conn:
         repositories.append_symptom(
             conn, logged_on=TODAY, timing="pre_session", region="low_back",
-            level=2, settled_within_48h=None,
+            level=2,
         )
         built = catalogue.build_catalogue(conn, for_date=TODAY, session_type="squat")
         _, items = _plan_item(conn)
@@ -121,7 +121,7 @@ def test_the_catalogue_caps_the_direct_erector_dose_like_the_resolver():
     with store_with() as conn:
         repositories.append_symptom(
             conn, logged_on=TODAY, timing="pre_session", region="low_back",
-            level=2, settled_within_48h=None,
+            level=2,
         )
         built = catalogue.build_catalogue(conn, for_date=TODAY, session_type="squat")
         resolved, _, _ = engine.resolve_replacement(

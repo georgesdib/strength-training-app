@@ -209,7 +209,7 @@ def _symptoms(conn, start: dt.date, end: dt.date) -> dict:
     for region, entries in by_region.items():
         flares = sum(
             1 for row in entries
-            if flare_from(int(row["level"]), row.get("settled_within_48h")) is True
+            if flare_from(int(row["level"])) is True
         )
         regions[region] = {
             "readings": len(entries),

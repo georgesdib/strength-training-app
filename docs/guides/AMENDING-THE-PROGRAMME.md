@@ -3,7 +3,7 @@
 This guide explains how to make a deliberate change to the programme: which exercises fill a
 session, how many accessory sets they receive, and the weekly volume targets behind them.
 
-It is **not** the automatic adaptation the app already performs. Readiness, deloads, continuity,
+It is **not** the automatic adaptation the app already performs. Deloads, continuity,
 injury constraints and the exposure trim are rules that act on the current prescription; they are
 not programme edits. Use this guide when you want to change the blueprint itself.
 
@@ -100,7 +100,7 @@ row, pull-up, knee-flexion, core or vertical-press slot normally needs a `requir
 change.
 
 With the resolver off, exercise selection follows the fixed template exactly and there is no
-required-pattern check; readiness, deload and volume modifiers still apply. Minimum-session
+required-pattern check; deload and volume modifiers still apply. Minimum-session
 fitting removes non-essential work first, so a session with fewer accessories may be harder to
 fit into 30 or 45 minutes; check the Workflow preview.
 
@@ -135,7 +135,7 @@ exercise list, the set counts and the time estimate. If the resolver is on, use 
 preview; it is read-only until **Start**.
 
 The **Programme** page is a forecast, not a promise. It uses the blueprint; the actual day's
-prescription is rebuilt from current readiness, constraints and modifiers.
+prescription is rebuilt from current constraints and modifiers.
 
 ## 3. Route B — repository config
 

@@ -38,7 +38,7 @@ def test_active_back_symptom_extends_lower_window_to_72_hours():
         )
         repositories.append_symptom(
             conn, logged_on="2026-01-01", timing="pre_session", region="low_back",
-            level=2, settled_within_48h=0,
+            level=2,
         )
         status = exposure.status(conn, "2026-01-02")
         assert status.active_back_symptom is True

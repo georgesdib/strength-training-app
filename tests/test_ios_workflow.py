@@ -254,7 +254,7 @@ def test_prescription_issue_queues_then_publishes_a_preview(ios):
     assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 1
 
 
-def test_prescription_requires_readiness_or_explicit_ack(ios):
+def test_prescription_issue_rejects_the_retired_ack(ios):
     token, _ = _paired(ios)
     store = db.Store(ios["path"])
     try:
@@ -267,25 +267,14 @@ def test_prescription_requires_readiness_or_explicit_ack(ios):
     finally:
         store.close()
 
-    # Readiness no longer gates a plan request: issuing without a score succeeds, and the
-    # supplied acknowledgement is still recorded when a client sends it.
+    # Readiness no longer gates a plan request. The retired acknowledgement is removed from
+    # the contract, so a client that still sends it is rejected like any unknown field.
     status, body = _issue(ios, token)
     assert status == 200, body
-    row = _row(
-        ios["path"],
-        "SELECT readiness_ack FROM ios_issued_plan WHERE issued_plan_id = ?",
-        (body["issued_plan_id"],),
-    )
-    assert row["readiness_ack"] == 0
-
     status, body = _issue(ios, token, body={"readiness_ack": True})
-    assert status == 200, body
-    row = _row(
-        ios["path"],
-        "SELECT readiness_ack FROM ios_issued_plan WHERE issued_plan_id = ?",
-        (body["issued_plan_id"],),
-    )
-    assert row["readiness_ack"] == 1
+    assert status == 400, body
+    assert body["code"] == "unknown_field"
+    assert "readiness_ack" in body["fields"]
 
 
 def test_prescription_supersedes_previous_live_plan(ios):
@@ -318,9 +307,11 @@ def test_prescription_issue_requires_idempotency_and_rejects_unknown_fields(ios)
     assert status == 400, body
     assert "session_type" in body["fields"]
 
+    # The retired readiness acknowledgement is no longer part of the request at all.
     status, body = _issue(ios, token, body={"readiness_ack": "yes"})
     assert status == 400, body
-    assert "readiness_ack" in body["fields"]
+    assert body["code"] == "unknown_field"
+    assert body["fields"]["readiness_ack"] == "not accepted"
 
 
 def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
@@ -1668,9 +1659,9 @@ def test_queue_selection_is_fifo(tmp_path):
             conn.execute(
                 "INSERT INTO ios_issued_plan "
                 "(issued_plan_id, device_id, status, requested_session_type, settings_json, "
-                " build_inputs_json, for_date, readiness_json, readiness_ack, created_at, "
+                " build_inputs_json, for_date, readiness_json, created_at, "
                 " request_expires_at) "
-                "VALUES (?, ?, 'queued', 'auto', '{}', '{}', '2026-01-02', '{}', 0, "
+                "VALUES (?, ?, 'queued', 'auto', '{}', '{}', '2026-01-02', '{}', "
                 "        ?, '2999-01-01T00:00:00+00:00')",
                 (plan_id, device, f"2026-01-02T0{order}:00:00+00:00"),
             )

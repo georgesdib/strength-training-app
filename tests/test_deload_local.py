@@ -64,7 +64,7 @@ def config_file(tmp_path, regions=("knee",)):
 def log(conn, day, level, *, region="knee", settled=None):
     repositories.append_symptom(
         conn, logged_on=day, timing="pre_session", region=region,
-        level=level, settled_within_48h=settled,
+        level=level,
     )
 
 
@@ -261,7 +261,7 @@ def test_two_regions_merge_into_one_modifier_application(tmp_path):
     assert [row.load_kg for row in out] == [90.0, 70.0]
 
 
-def test_a_full_decision_wins_and_the_regional_policy_is_not_evaluated(monkeypatch):
+def test_a_spinal_decision_wins_and_the_regional_policy_is_not_evaluated(monkeypatch):
     calls = []
 
     def local_spy(*args, **kwargs):
@@ -282,7 +282,8 @@ def test_a_full_decision_wins_and_the_regional_policy_is_not_evaluated(monkeypat
 
     assert found is not None
     assert found.trigger == "reactive"
-    assert found.scope == "full"
+    assert found.scope == "spinal_cost"
+    assert found.scope_source == "spinal"
     assert calls == []
 
 

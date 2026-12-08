@@ -1,7 +1,8 @@
 # Volume management — evidence and implementation
 
 **Status: v1 done (2026-10-20).** “Done” means the evidence check, ledger, configured
-landmarks, conservative MRV cap, readiness valve and UI/CLI/API are implemented. It does **not**
+landmarks, conservative MRV cap and UI/CLI/API are implemented. The readiness set valve named in
+the original v1 was retired on 2026-12-06 (`DEC-READINESS-25`). It does **not**
 mean individualized MRV (closed as not estimable), per-muscle volume or prospective validation;
 the under-MEV accessory progression is a separate deterministic rule (`MOD-VOL-002`). A separate scheduled/reactive deload policy is described
 in `DEC-PROGRAMME-05`.
@@ -51,7 +52,7 @@ measured individual constants.
     above the configured MRV;
   - under-MEV is reported; a separate accessory-only rule adds one set after three weeks below
     MEV (`MOD-VOL-002`);
-  - the readiness set valve remains a separate recovery rule.
+
 
 ---
 
@@ -159,16 +160,17 @@ set never reached the pattern that was actually under, so the rule re-fired inde
 
 This is a small deterministic progression, not an individual MRV or an experiment.
 
-**Precedence (`DEC-VOLUME-33`):** an item that readiness reduced this session is skipped, so
-an under-MEV week cannot undo the recovery valve by adding the set straight back. The pattern
-simply stays under target for that week. Safety modifiers run after volume elsewhere too (the
-spinal trim and the MRV cap), and this keeps that order consistent.
+**Historical precedence (`DEC-VOLUME-33`):** while the readiness valve existed, an item it
+reduced was skipped by the under-MEV top-up, so an under-MEV week could not undo the recovery
+valve by adding the set straight back. The valve is retired (`DEC-READINESS-25`), so that
+exemption no longer has a producer; safety modifiers still run after volume elsewhere (the spinal
+trim and the MRV cap).
 
-### Readiness valve
+### Readiness valve — retired
 
-The readiness set valve is separate: poor readiness removes one set from accessories and main
-lifts only when the athlete explicitly opts in (config `include_essential`, default false); it is editable on the
-Readiness page and recorded in the `MOD-FAT-001` warning.
+The readiness set valve was removed with readiness (`DEC-READINESS-25`). There is no readiness
+page, no `MOD-FAT-001` warning and no poor-readiness set cut; the volume rules that remain are
+the MRV cap, under-MEV progression, deload and the spinal trim.
 
 ---
 

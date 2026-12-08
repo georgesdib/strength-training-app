@@ -250,7 +250,8 @@ def build_resolver_shape(
     added_sets = 0
     if is_accessory:
         # Fill the target with additional sets after patterns are chosen. The final engine
-        # pass enforces the same cap after readiness/volume modifiers, so later trims still win.
+        # pass enforces the same cap after volume modifiers and the injury ceiling, so later trims
+        # still win.
         by_id = {slot.id: slot for slot in resized}
         while True:
             best_id = None

@@ -96,32 +96,40 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-09** — a loaded session is verified as tolerated by a symptom reading within
   7 days and no flare in that window. The direction (pain-guided progression) is supported in
   tendinopathy; the 7-day window is not measured (`DEC-INJURY-03`).
-- **ASSUMPTION-11** — the readiness composite uses equal weights over present subjective
-  fields as a transparent starting point; the weights are not validated.
-- **ASSUMPTION-12** — per-lift readiness is constructed from global readiness, an optional
-  self-rating and an injury ceiling; no validated per-lift instrument exists.
-- **ASSUMPTION-13** — the injury ceilings (active 0.50/0.60, monitoring 0.80/0.85) are design
-  choices, not measurements.
-- **ASSUMPTION-14** — readiness cut-points, load factors and the combined-reduction cap are
-  design choices, not findings; the cut-points and injury caps are approved for the plan.
-- **ASSUMPTION-15** — three core subjective fields are the minimum for a numeric score; a
-  design choice, not a finding.
-- **ASSUMPTION-18** — the old per-lift readiness values are a black-box reference, not ground
-  truth; calibration measures mimicry, not validity.
-- **ASSUMPTION-19** — overrides are bounded by constraints and injury ceilings; "override wins"
-  applies to the computed score only.
+> **Retired 2026-12-06:** the readiness composite, its weights, cut-points, per-lift score and
+> 20% cap were removed with readiness (`DEC-READINESS-25`). ASSUMPTION-11/12/14/15/18/21 below and
+> the readiness clause of ASSUMPTION-34 are historical records of that retired design;
+> ASSUMPTION-13's injury ceilings and the remaining injury assumptions still apply.
+
+- **ASSUMPTION-11** — *(historical)* the readiness composite used equal weights over present
+  subjective fields as a transparent starting point; the weights were not validated.
+- **ASSUMPTION-12** — *(historical)* per-lift readiness was constructed from global readiness,
+  an optional self-rating and an injury ceiling; no validated per-lift instrument existed. The
+  per-lift performance adjustment that replaced it is in `LIMITATIONS-62`.
+- **ASSUMPTION-13** — the injury ceiling (active 0.50/0.60) is a design choice, not a
+  measurement; monitoring no longer caps since `DEC-INJURY-07`.
+- **ASSUMPTION-14** — *(historical)* readiness cut-points, load factors and the
+  combined-reduction cap were design choices, not findings.
+- **ASSUMPTION-15** — *(historical)* three core subjective fields were the minimum for a
+  numeric score; a design choice, not a finding.
+- **ASSUMPTION-18** — *(historical)* the old per-lift readiness values were a black-box
+  reference, not ground truth; calibration measures mimicry, not validity.
+- **ASSUMPTION-19** — *(historical)* readiness overrides were bounded by constraints and injury
+  ceilings; "override wins" applied to the computed readiness score only. The override was
+  removed with readiness (`DEC-READINESS-25`).
 - **ASSUMPTION-20** — calibration features and the date split are design choices until tested.
-- **ASSUMPTION-21** — a 20% cap on combined readiness + continuity reduction is a guardrail,
-  not an evidence-based threshold.
+- **ASSUMPTION-21** — *(historical)* the 20% cap on combined readiness + continuity reduction
+  was a guardrail, not an evidence-based threshold; the continuity cap remains.
 - **ASSUMPTION-22** — main-lift load features are used only in calibration and only from data
   available before the session.
 - **ASSUMPTION-23** — the proposed core dose (2 sessions/week, 2-3 sets, 30-60 s holds,
   anti-extension + anti-rotation/lateral, progressed by load/leverage) is a synthesis of the
   evidence, not a validated minimum. The evidence gives no dose-response for this population
   (`docs/technical/methodology/CORE-TRAINING.md`).
-- **ASSUMPTION-34** — the readiness-drop gate for exercise substitution uses the prior 28 days,
-  a 10-reading minimum, an absolute 0.70 guard, a 0.10 median drop, and a 0.65 fallback; these
-  are policy choices, not validated cut-points (`DEC-SELECT-06`).
+- **ASSUMPTION-34** — *(historical)* the readiness-drop gate for exercise substitution used the
+  prior 28 days, a 10-reading minimum, an absolute 0.70 guard, a 0.10 median drop and a 0.65
+  fallback; these were policy choices, not validated cut-points (`DEC-SELECT-06`). The gate was
+  removed with readiness (`DEC-READINESS-25`).
 - **ASSUMPTION-35** — selection tax metadata (axial/systemic/skill/ROM) is ordinal and
   config-authoritative; unknown metadata blocks a “less taxing” claim (`DEC-SELECT-06`).
 - **ASSUMPTION-36** — the technique throttle's 90% load cap and RIR-3 floor are design
@@ -142,9 +150,10 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-30** — the continuity calibration minimums (5 returns/band, 12 total), 0.15
   bootstrap-width ceiling, 0.85 lower bound and 365-day cap are transparent defaults, not
   validated (`DEC-CONTINUITY-03`).
-- **ASSUMPTION-29** — the exercise-selection weights (readiness 0.35, stress 0.25,
-  rotation 0.20, preference 0.10, fatigue 0.10), 28-day rotation window and 0.15 injury
-  penalty are transparent defaults, not validated (`DEC-SELECT-01`).
+- **ASSUMPTION-29** — *(historical)* the exercise-selection weights and 28-day rotation window
+  were transparent defaults, not validated (`DEC-SELECT-01`). The readiness, rotation and
+  preference weights were retired (`DEC-READINESS-25`, `DEC-RESOLVER-10`); the 0.15 injury
+  penalty remains a transparent default.
 - **ASSUMPTION-28** — the fixed 42-day/4-day half-lives and the 8-observation/28-day minimums
   for the strength shadow model are assumptions, not fitted findings; the model never changes a
   load (`DEC-FFM-01`).
@@ -172,7 +181,7 @@ without conditioning on provenance penalises the athlete for following the presc
 
 - **ASSUMPTION-40** — the proposed volume budget's default weekly target is the six-session template average (51 targeted + 6 untargeted sets, 57 total), not a landmark value. It keeps a normal week unchanged; changing it is a programme decision (`docs/archive/VOLUME-MODULATION-PLAN.md`).
 - **ASSUMPTION-41** — the 30-set total cap and the per-pattern caps are fatigue-management choices, not measured maxima; the existing time estimate remains the practical limit.
-- **ASSUMPTION-42** — safety and recovery removals (readiness, deload, spinal trim, constraints) lower the effective weekly target; they do not lower the session cap or the MRV ceiling. Only scheduling shortfalls are reallocated.
+- **ASSUMPTION-42** — safety and recovery removals (deload, spinal trim, constraints, injury ceiling) lower the effective weekly target; they do not lower the session cap or the MRV ceiling. Only scheduling shortfalls are reallocated.
 - **ASSUMPTION-43** — the budget uses the ISO week and creates no cross-week debt.
 - **ASSUMPTION-44** — automatic top-ups are accessory-only; main-lift top-ups are opt-in.
 - **ASSUMPTION-45** — the proposed volume budget projects future sessions at template sets; the projection is recomputed on every build and is not a stored plan (`docs/archive/VOLUME-MODULATION-PLAN.md`).
@@ -185,7 +194,7 @@ without conditioning on provenance penalises the athlete for following the presc
 
 - **ASSUMPTION-52** — the exposure trim caps (1 set per item, 2 sets per session, floor 1 working set, non-essential accessories only) are coaching guardrails, not measured maxima.
 
-- **ASSUMPTION-53** — the substitution caps (one per slot, one per session) and the priority order injury > readiness > exposure > substitution are design choices; no trial compares them.
+- **ASSUMPTION-53** — the substitution caps (one per slot, one per session) and the priority order injury > exposure > substitution are design choices; no trial compares them.
 
 - **ASSUMPTION-54** — a VBT residual needs at least 5 comparable observations and the lift-scoped calibration target; this is a precision guard for a measured mean velocity, not a validated fatigue threshold.
 

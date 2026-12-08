@@ -400,8 +400,15 @@ def build_prescription(
         # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
         # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
-        items, flare_hold = _apply_back_flare_effort(tuple(items), context, thresholds)
-        items, flare_dose = _apply_back_flare_dose(tuple(items), context, thresholds)
+        mild = int(context.symptom_level or 0) == 1
+        items, flare_hold = _apply_back_flare_effort(
+            tuple(items), context, thresholds,
+            target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
+        )
+        if mild:
+            flare_dose = ()
+        else:
+            items, flare_dose = _apply_back_flare_dose(tuple(items), context, thresholds)
         held = list(flare_hold)
         reviewed = [item.exercise_id for item in items if item.flare == "reviewed"]
         parts = []
@@ -412,7 +419,8 @@ def build_prescription(
         if reviewed:
             parts.append("reviewed unchanged " + ", ".join(reviewed))
         warnings.append(
-            f"MOD-BACK-001: back flare (level {context.symptom_level}, {context.symptom_on}); "
+            f"MOD-BACK-001: {'mild ' if mild else ''}back flare "
+            f"(level {context.symptom_level}, {context.symptom_on}); "
             + ("; ".join(parts) if parts else "no item needed a change")
         )
         flare_note = {
@@ -2020,6 +2028,8 @@ def _apply_back_flare_effort(
     items: tuple[PrescriptionItem, ...],
     context: RuleContext,
     thresholds: config_mod.Thresholds,
+    *,
+    target_rir: int | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
     """Apply the back-flare main-lift effort hold after the per-lift adjustment.
 
@@ -2030,12 +2040,12 @@ def _apply_back_flare_effort(
     """
     out: list[PrescriptionItem] = []
     changed: list[str] = []
-    target_rir = int(thresholds.back_flare_main_rir)
+    hold_rir = int(target_rir if target_rir is not None else thresholds.back_flare_main_rir)
     for item in items:
         if item.flare != "hold" or item.effort_model == "quality" or item.rir_target is None:
             out.append(item)
             continue
-        target = max(int(item.rir_target), target_rir)
+        target = max(int(item.rir_target), hold_rir)
         if target == item.rir_target:
             out.append(replace(item, flare="reviewed"))
             continue

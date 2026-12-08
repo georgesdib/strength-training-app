@@ -257,11 +257,10 @@ the sequence — and does not touch staleness.
 
 ### 4.6 What clears a local deload
 
-A local reactive deload clears with a level 0 reading, or a level 1 recorded as settled within
-48 h. The wording is identical in the CLI, the dashboard card and the prescription warning, so
-it is one rule read in three places rather than three paraphrases of it. The rule is
-`flare_from(level, settled_within_48h)`: any other level, or an unsettled level 1, is still a
-flare and the deload stands.
+A local reactive deload clears with a level 0 reading. The wording is identical in the CLI, the
+dashboard card and the prescription warning, so it is one rule read in three places rather than
+three paraphrases of it. The rule is `flare_from(level)`: any positive level is a flare and the
+deload stands (`DEC-SYMPTOM-08`).
 
 ### 4.7 Attribution-scoped local deload
 
@@ -282,8 +281,9 @@ the region and in the evaluation diagnostics, so the fallback is visible, never 
 is exposed as `scope_source` (`mapped`, `attributed`, or `mixed` across regions) and
 `attribution` (lift, label, confidence, exposure date); the prescription warning and the Today
 banner name the attributed lift instead of claiming a whole-region cut. The trigger, clear rule,
-full-session precedence, ceiling and reducer are unchanged: this decides which items a regional
-deload touches, never whether it fires.
+ceiling and reducer are unchanged; a spinal-overload decision can still pre-empt the regional
+one, but it is scoped to the spinal lifts. This decides which items a regional deload touches,
+never whether it fires.
 
 ---
 

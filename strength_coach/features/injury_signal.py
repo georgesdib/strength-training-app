@@ -487,7 +487,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
     latest = region_entries[-1]
     latest_level = int(latest["level"])
     age = _days_between(str(latest["logged_on"]), on_date)
-    flares = [e for e in region_entries if flare_from(int(e["level"]), e["settled_within_48h"])]
+    flares = [e for e in region_entries if flare_from(int(e["level"]))]
     last_flare = str(flares[-1]["logged_on"]) if flares else None
     # The flare that ended the current streak is not evidence of a *recurring* problem; the
     # ones before it are. That is what the window scales on (ASSUMPTION-08).
@@ -529,7 +529,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
             **base,
         )
 
-    current_flare = flare_from(latest_level, latest["settled_within_48h"])
+    current_flare = flare_from(latest_level)
     if current_flare:
         return RegionSignal(
             status=STATUS_ACTIVE,
@@ -620,14 +620,14 @@ def _exposure_state(rule: RegionRule, entries: list[dict], day: str) -> str:
             and str(entry["timing"]) == "post_session"
         )
     ]
-    if any(flare_from(int(e["level"]), e["settled_within_48h"]) for e in followups):
+    if any(flare_from(int(e["level"])) for e in followups):
         return "flared"
     same_day_pre = [
         entry for entry in entries
         if str(entry["logged_on"])[:10] == day
         and str(entry["timing"]) == "pre_session"
     ]
-    if any(flare_from(int(e["level"]), e["settled_within_48h"]) for e in same_day_pre):
+    if any(flare_from(int(e["level"])) for e in same_day_pre):
         return "symptomatic_load"
     if followups:
         return "tolerated"

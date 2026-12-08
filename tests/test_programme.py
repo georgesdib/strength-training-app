@@ -110,7 +110,7 @@ def test_two_flaring_sessions_trigger_a_reactive_deload():
         for day in ("2024-01-01", "2024-01-03"):
             repositories.append_symptom(
                 conn, logged_on=day, timing="pre_session", region="low_back",
-                level=2, settled_within_48h=0,
+                level=2,
             )
         entries = programme.build_programme(
             conn, start="2024-01-04", weeks=1, per_week=3, start_session_type="squat",

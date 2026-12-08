@@ -341,10 +341,9 @@ function renderLocalDeloads(rows) {
   }).join("; ");
   const copy = attributed
     ? "Only the exercises you attributed are reduced; the rest of the region's work is " +
-      "unchanged. A level 0 reading, or a level 1 recorded as settled within 48 h, clears it; " +
-      "a stale reading keeps it and is flagged."
-    : "Only the exercises mapped to that region are reduced. A level 0 reading, or a level 1 " +
-      "recorded as settled within 48 h, clears it; a stale reading keeps it and is flagged.";
+      "unchanged. A level 0 reading clears it; a stale reading keeps it and is flagged."
+    : "Only the exercises mapped to that region are reduced. A level 0 reading clears it; " +
+      "a stale reading keeps it and is flagged.";
   target.innerHTML = "<div class='warnbox'><strong>Local deload active: " + detail +
     "</strong><p class='muted'>" + esc(copy) + "</p></div>";
 }
@@ -2292,13 +2291,12 @@ async function loadSymptomHistory(allRows) {
           esc(row.onset_on)
         : "";
       return "<tr><td>" + esc(row.logged_on) + "</td><td>" + esc(row.region) +
-        "</td><td>" + row.level + "</td><td>" +
-        (row.settled_within_48h == null ? "unknown" : (row.settled_within_48h ? "yes" : "no")) +
-        "</td><td>" + attribution + "</td><td>" + esc(row.note || "") + "</td></tr>";
+        "</td><td>" + row.level + "</td><td>" + attribution +
+        "</td><td>" + esc(row.note || "") + "</td></tr>";
     }).join("");
     box.innerHTML = "<p class='muted'>Showing " + data.shown + " of " + data.total +
       " entries, newest first.</p>" +
-      (rows ? "<div class='table-scroll'><table><thead><tr><th>Date</th><th>Region</th><th>Level</th><th>Settled 48h</th><th>Attribution</th><th>Note</th></tr></thead><tbody>" +
+      (rows ? "<div class='table-scroll'><table><thead><tr><th>Date</th><th>Region</th><th>Level</th><th>Attribution</th><th>Note</th></tr></thead><tbody>" +
         rows + "</tbody></table></div>" : "<p class='empty'>No symptom entries recorded.</p>");
     if (data.has_more && !allRows) {
       const button = document.createElement("button");
@@ -2479,8 +2477,7 @@ async function loadState() {
       ? "<div class='warnbox'><strong>Local deload active: " +
         localRows.map((row) => esc(row.label)).join(", ") +
         "</strong><p class='muted'>Mapped exercises are reduced one set at 90% load with +1 " +
-        "RIR; unrelated patterns are unchanged. A level 0 reading, or a level 1 recorded as " +
-        "settled within 48 h, clears it.</p></div>"
+        "RIR; unrelated patterns are unchanged. A level 0 reading clears it.</p></div>"
       : "";
     $("#state-summary").innerHTML = localNote + `
         <p>${esc(data.injury_signal?.summary || "")}</p>
@@ -2813,7 +2810,7 @@ function renderStateForms(data) {
     </div>
 
     <div class="panel" data-state-section="symptoms"><div class="panel-head"><h2>Symptom</h2></div>
-      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading drives the back rules; the whole history drives the injury signal. “Settled within 48 hours” clears a level-1 reading only when recorded as yes — unknown counts as not settled. When it settles, log a new level-0 reading.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md">Symptom logging</a></p>
+      <p class="section-help"><span>One 0-3 reading per region. Pre-session is the habit; use post-session when the pain happened during training. The latest reading at any timing drives the back rules; the whole history drives the injury signal. Any positive level is a flare (level 1 is mild: effort-only), and a later level-0 reading ends it.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md">Symptom logging</a></p>
       <form id="symptom-form" class="grid-fields">
         <label>Date<input data-symptom="date" type="date"></label>
         <label>Timing<select data-symptom="timing">
@@ -2823,7 +2820,6 @@ function renderStateForms(data) {
         </select></label>
         <label>Region<select data-symptom="region">${regionOptions}</select></label>
         <label>Level<select data-symptom="level"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
-        <label>Settled within 48 hours<select data-symptom="settled"><option value="unknown">unknown (not settled)</option><option value="yes">yes</option><option value="no">no</option></select></label>
         <label class="grow">Note<input data-symptom="note"></label>
         <details class="advanced choice-details">
           <summary>More details</summary>
@@ -3067,7 +3063,6 @@ function renderStateForms(data) {
       date: '[data-symptom="date"]',
       region: '[data-symptom="region"]',
       level: '[data-symptom="level"]',
-      settled: '[data-symptom="settled"]',
       timing: '[data-symptom="timing"]',
       onset_on: '[data-symptom="attribution_date"]',
       attributed_session_id: '[data-symptom="session"]',

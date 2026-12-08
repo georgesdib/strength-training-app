@@ -1,5 +1,10 @@
 # Strength programme review — 2026-10-20
 
+> **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
+> exists. Statements in this document that treat readiness as a live prescription input are
+> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+
 **Scope:** the strength programme only. Cardio, video, the LLM narrative and the web UI are out
 of scope. This is the evidence snapshot; implementation status is recorded in the note and table below.
 
@@ -27,7 +32,7 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:3eb2f0f731d19151 -->
+<!-- source:sha256:785c3117c33c1478 -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|

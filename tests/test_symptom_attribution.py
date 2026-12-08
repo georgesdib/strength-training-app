@@ -142,13 +142,13 @@ def test_attribution_is_append_only_and_latest_row_wins_for_display():
 
 def test_attribution_does_not_change_the_injury_signal():
     with store_with() as plain:
-        _log(plain, level=1, settled_within_48h=True)
+        _log(plain, level=1)
         before = injury_signal.compute(
             plain, "2024-01-16", config=injury_signal.InjuryConfig.load()
         )
     with store_with() as attributed:
         session_id = _sessions(attributed)[0]
-        _log(attributed, level=1, settled_within_48h=True,
+        _log(attributed, level=1,
              attributed_session_id=session_id, onset_on="2024-01-08",
              attribution_confidence="likely")
         after = injury_signal.compute(

@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.26.0"
+  version: "1.28.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -71,6 +71,10 @@ document:
       change: "MOD-FAT-001 is retired: preparedness no longer moves a load. The readiness score, its sleep/energy floor, the set valve and the per-lift score's readiness base are gone; the injury ceiling and the renormalised per-lift performance adjustment remain (DEC-READINESS-25, DEC-LIFT-READY-02). Exemption clauses that named a readiness set cut the reference."
     - version: "1.26.0"
       change: "MOD-VOL-003 caps the session to the effective weekly budget that is left in the reduce and drop policies: remaining = effective target minus effective completed sets, trimmed accessories first and then compounds to max(remaining, floor); preserve is not capped. The floor is main_lift_floor (now two) for a main lift or primary compound and the accessory floor otherwise, and zero in drop. The sumo deadlift joins the main-lift collection for the bench+hinge session (DEC-VOLUME-35, DEC-SPINE-10)."
+    - version: "1.28.0"
+      change: "MOD-DELOAD-001's automatic triggers are scoped. The full-session consecutive-flare trigger is retired: a back flare runs through the regional deload with the low-back map, never the whole session. The spinal-overload trigger now reduces only the high-fatigue spinal lifts that compose the weekly cost. A full-session deload remains only when the athlete applies the scheduled one (DEC-PROGRAMME-16)."
+    - version: "1.27.0"
+      change: "MOD-BACK-001 gains a mild tier and reads any timing. A level-1 flare holds main lifts at RIR 2-4 with no erector dose cut; level 2-3 keeps RIR 3-4 and the weeks 1-3 erector dose. The rule and the ramp gate now read the latest low-back reading at or before the build date regardless of timing, so a tweak logged during or after a session reaches the next build (DEC-SYMPTOM-07)."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
@@ -322,10 +326,13 @@ modifiers:
     implemented_by: "strength_coach/prescribe/deload.py::apply_items"
     title: "Scheduled or reactive low-volume deload"
     statement: >
-      When a deload is due — the configured block week or a reactive trigger — reduce one set
-      from each item (never below the configured minimum), reduce load by about 10% and add one
-      RIR. Keep the session's movement pattern; a deload is a low-volume week, not a new block.
-      A scheduled deload needs a declared block anchor.
+      A scheduled deload, when the athlete applies it, reduces one set from each item (never
+      below the configured minimum), reduces load by about 10% and adds one RIR across the
+      session. An automatic trigger never touches unrelated work: spinal overload reduces only
+      the high-fatigue spinal lifts that compose the weekly cost, and a symptom flare runs
+      through the regional deload on the region's mapped exercises. Keep the session's movement
+      pattern; a deload is a low-volume week, not a new block. A scheduled deload needs a
+      declared block anchor.
     when:
       any:
         - {input: deload.due, op: "==", value: true}
@@ -335,7 +342,7 @@ modifiers:
       rir_bump: 1
     availability:
       status: available
-      reason: "Config polices scheduled and reactive triggers (DEC-PROGRAMME-05, ASSUMPTION-32)."
+      reason: "Config polices scheduled and reactive triggers (DEC-PROGRAMME-05/16, ASSUMPTION-32)."
 
   - id: MOD-E1RM-001
     implemented_by: "strength_coach/features/e1rm_calibration.py::factors"
@@ -523,11 +530,14 @@ modifiers:
     implemented_by: "strength_coach/prescribe/engine.py::_apply_back_flare_dose"
     title: "Back symptom flare deload"
     statement: >
-      If back symptoms rise and do not settle in 24-48 h, cut direct-erector volume to at most
-      the weeks 1-3 dose, never restore a set removed by another earlier modifier,
-      and hold the session's essential items and any high-fatigue spinal lift at a target of at
-      least RIR 3 for a week. Each held item's load is re-solved from the same e1RM at that RIR,
-      never relabelled on a load solved for a lower RIR.
+      If back symptoms rise, respond at one of two tiers. A level-1 reading (mild) holds the
+      session's essential items and any high-fatigue spinal lift at a target of at least RIR 2
+      and leaves the erector dose alone. A level-2 or level-3 reading cuts direct-erector volume
+      to at most the weeks 1-3 dose, never restores a set removed by another earlier modifier,
+      and holds the same items at a target of at least RIR 3. Each held item's load is re-solved
+      from the same e1RM at that RIR, never relabelled on a load solved for a lower RIR. Both
+      tiers read the latest low-back reading at or before the build date at any timing
+      (DEC-SYMPTOM-07).
     when:
       any:
         - {input: symptom.back_flare, op: "==", value: true}
@@ -538,7 +548,7 @@ modifiers:
       duration_days: 7
     availability:
       status: available
-      reason: "Symptom input exists: symptom_log records a pre-session 0-3 back level (DEC-SYMPTOM-01/02)."
+      reason: "Symptom input exists: symptom_log records a 0-3 back level at any timing (DEC-SYMPTOM-01/02, DEC-SYMPTOM-07)."
 
   - id: MOD-SPINE-001
     implemented_by: "strength_coach/prescribe/engine.py::_apply_spinal_trim"

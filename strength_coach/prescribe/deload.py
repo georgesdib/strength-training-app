@@ -141,8 +141,16 @@ def apply_items(
             f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
             f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
             f"RIR +{cfg.rir_add}; {unchanged}. "
-            f"Clears with a level 0 reading, or a level 1 recorded as settled "
-            f"within 48 h."
+            f"Clears with a level 0 reading."
+        )
+    elif decision.scope == "spinal_cost":
+        warning = (
+            f"MOD-DELOAD-001: {label}{decision.reason}; "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}; in scope: {len(decision.exercise_ids)} high-fatigue "
+            f"spinal exercise(s); unrelated work unchanged. Clears when the weekly spinal "
+            f"cost returns under the cap."
         )
     else:
         warning = (

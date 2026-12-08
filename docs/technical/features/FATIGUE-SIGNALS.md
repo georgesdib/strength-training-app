@@ -1,5 +1,10 @@
 # FATIGUE SIGNALS — exposure, residuals, substitution and advisories
 
+> **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
+> exists. Statements in this document that treat readiness as a live prescription input are
+> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+
 **Status:** Phase 0 design and Phase 2 (Part A read-only) implemented, 2026-10-28.
 `features/exposure.py` computes the ratio with windows, coverage, dedup and abstention;
 `exposure ratio` (CLI), `GET /api/exposure` and the Prescribe **Exposure ratio** panel expose it.
@@ -73,7 +78,7 @@ depressed baseline.
 enables one downward action: trim non-essential accessory sets in the session whose group
 ratio is high (≥ 1.3, `ASSUMPTION-51`), at most 1 set per item, 2 sets per session, never
 below 1 working set, never essential work, never a main lift, and never an item already
-reduced by readiness or already topped up by under-MEV in the same session. Main lifts are
+topped up by under-MEV in the same session. Main lifts are
 outside this mechanism entirely.
 
 A deload week is a plan, not a fatigue event; the trim never turns a planned deload into a
@@ -140,7 +145,7 @@ Abstain and record why when no candidate qualifies. Suggestions are available th
 applying a substitution stays the existing explicit Workflow action, which rebuilds the item
 from the candidate's own history. No load is ever transferred.
 
-Priority when several signals qualify: injury/constraint > readiness > exposure > substitution.
+Priority when several signals qualify: injury/constraint > exposure > substitution.
 Hard exclusions and safety rules always win.
 
 ## 4. Part D — advisories (never modify)
@@ -161,8 +166,7 @@ unresponsive-progression finding is not automated; it stays a review observation
 
 ## 5. Where these sit in the engine
 
-Actual stages, in order (`prescribe/engine.py`): constraints → readiness (`_apply_readiness_score`)
-→ back flare → continuity → automatic-stack cap → volume budget (`volume_budget.apply`) →
+Actual stages, in order (`prescribe/engine.py`): constraints → back flare → continuity → automatic-stack cap → volume budget (`volume_budget.apply`) →
 compensation → VBT targets → under-MEV → MRV cap (`_apply_volume_cap`) → spinal trim →
 deload → minimum session → validation.
 
@@ -171,8 +175,7 @@ deload → minimum session → validation.
 - Part C produces *suggestions* at the selection stage; applying one is still the existing
   explicit path (`apply_selection`) and rebuilds through `build_item`.
 - Part A's trim, when enabled, is applied **after under-MEV and before the MRV cap**, with the
-  skip set (readiness-reduced + under-MEV-added ids) so no set is trimmed twice, and so
-  under-MEV cannot re-add what the trim removed. It is a registered modifier
+  skip set that prevents double-trimming, so under-MEV cannot re-add what the trim removed. It is a registered modifier
   (`MOD-EXP-001`) with a `prescription_modifier` row; it counts inside the existing 20%
   automatic-stack bookkeeping only if it changes load — it changes sets, so it is recorded with
   the set-change fields and does not enter the load stack.
@@ -227,7 +230,7 @@ the Phase 6 review can count triggers, abstentions and declines without recomput
 - Dedup of exposure rows that reference a counted set.
 - Abstention matrix: thin history, low RIR coverage, zero baseline, gap, deload, break.
 - Flag off ⇒ byte-identical prescription to the current engine (goldens unchanged).
-- Trim: accessory only, floors, caps, skip set, no double trim with MRV/readiness/under-MEV.
+- Trim: accessory only, floors, caps, skip set, no double trim with MRV/under-MEV.
 - Substitution: class A/B only, main lift never, unknown dimension abstains, stimulus
   preservation, own load/history, one per slot, deterministic priority, decline reason.
 - Residual: sign convention, leakage (no look-ahead), comparability, sparsity abstains.

@@ -630,7 +630,6 @@ view shows both kinds in one append-only ledger; the CLI exposes `e1rm withdraw`
 | timing | `pre_session` \| `post_session` \| `next_morning` |
 | region | one of the 11 configured regions (`low_back`, `biceps`, `knee`, `shoulder`, …); the list lives in `config/injuries.v1.yaml`, not in the schema |
 | level | 0–3 agreed scale (see INFO-REQUESTS §6); unchanged |
-| settled_within_48h | nullable boolean |
 | side | nullable; `left` \| `right` \| `bilateral` \| `central`. Validated at the write boundary against `config/symptoms.v1.yaml` |
 | note | |
 | attributed_session_id | nullable; one completed `session` row; validated in code, not a foreign key |
@@ -644,9 +643,12 @@ groupings are configured, and the scale itself never changed. The region is load
 decorative. Every back rule
 reads `low_back` only, so a knee reading cannot trigger `MOD-BACK-001` or reset the back
 signal. Multiple entries per day are allowed and the latest wins (migration 0005), so a
-correction is an insert. A reading is a **flare** at level >= 2, or at level 1 that did not
-settle within 48 hours (`DEC-SYMPTOM-02`); a level-1 reading with no recorded settlement
-counts as not settled (`DEC-SYMPTOM-04`). No reading is `unknown`, never "no flare".
+correction is an insert. A reading is a **flare** at any positive level: level 1 is mild
+(effort-only) and level 2-3 is full (`DEC-SYMPTOM-07`); a later level-0 reading is the only
+settlement (`DEC-SYMPTOM-08`). No reading is `unknown`, never "no flare".
+
+Migration `0093` (2026-12-08) dropped the retired `settled_within_48h` column; historical
+rows keep their level and note, and nothing reads a settlement answer any more.
 
 Migration 0047 adds the four nullable attribution columns. They are optional and display-only
 apart from one consumer: the local reactive deload may narrow its scope to the attributed lift
@@ -1020,7 +1022,7 @@ ios_issued_plan:
 | session_type | resolved session type |
 | plan_json | exact plan shown to the client; never supplied by the phone |
 | readiness_json | **legacy**: always `{}`; readiness no longer gates or is stored at start |
-| readiness_ack | **legacy**: accepted from an older client and recorded, but it acknowledges nothing |
+| readiness_ack | *(removed by migration `0092`)*: the retired acknowledgement. The plan request now rejects it as an unknown field |
 | created_at | UTC ISO-8601 |
 | request_expires_at / plan_expires_at | build deadline (default 15 min) and startable deadline (default 60 min, from `ready_at`) |
 | consumed_at | set atomically with workout creation |

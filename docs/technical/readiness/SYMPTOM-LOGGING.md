@@ -1,11 +1,11 @@
 # SYMPTOM LOGGING — the 0–3 reading, and what to log when it settles
 
-One number per region. Pre-session is the habit; when pain happens during a session, log it post-session — the regional signal and the local deload read every timing, while the back rules read pre-session only. Three consumers read the same rows, and
+One number per region. Pre-session is the habit; when pain happens during a session, log it post-session. Every consumer now reads any timing: the regional signal, the local deload and the back rules all take the latest reading at or before the build date. Three consumers read the same rows, and
 they read different things from them:
 
 | consumer | reads | so it needs |
 |---|---|---|
-| `MOD-BACK-001` (back flare) | the **latest** `low_back` pre-session reading at or before the session date | a reading from today, not from three weeks ago |
+| `MOD-BACK-001` (back flare) | the **latest** `low_back` reading at or before the session date, any timing | a reading from today, not from three weeks ago |
 | `PRG-EREC-001` (erector-ramp stability gate) | the same latest reading | the same |
 | injury signal (`features/injury_signal.py`) | the **whole history** for a region: flares, last flare date, streak, prior flares, tolerated sessions | the flare to stay in history after it settles |
 
@@ -23,29 +23,28 @@ for the same scale, not a threshold: `flare_from` alone decides what a flare is.
 
 ## 2. What counts as a flare
 
+Every positive reading is a flare, and a later level-0 reading is the only settlement
+(`DEC-SYMPTOM-08`). Level 1 is **mild**: the back rule holds main lifts at RIR 2-4 and leaves
+the erector dose alone. Level 2 or 3 keeps the full response — RIR 3-4 and the weeks 1-3
+erector dose (`DEC-SYMPTOM-07`).
+
 | reading | flare? |
 |---|---|
-| level `2` or `3` | **yes**, whatever `settled` says |
-| level `1` with `settled_within_48h = no` | **yes** |
-| level `1` with `settled_within_48h = yes` | no |
-| level `1` with `settled_within_48h = unknown` (the default) | **yes** — no settlement is recorded, so it is not settled (`DEC-SYMPTOM-04`) |
+| level `1` | **yes**, mild |
+| level `2` or `3` | **yes**, full |
 | level `0` | never |
 | no reading at all | `unknown`, never "no flare" |
 
-The Athlete page labels this field **Settled within 48 hours**; leaving it on `unknown` is the
-same as answering `no`.
+The retired **Settled within 48 hours** answer was removed on 2026-12-08: it could only be
+answered retrospectively, so live logging always left it unknown, and the 0 row already ends
+an episode. The definition lives in one place, `domain/symptoms.py::flare_from`.
 
-So `settled_within_48h` answers exactly one question, and only for a level-1 reading: *is it
-confirmed to have settled over the last two days?* Only a recorded `yes` clears it. An
-unrecorded answer counts as **not** settled, because a missing observation is not evidence that
-it settled (`DEC-SYMPTOM-04`). For level 2–3 the field is recorded but ignored, because
-severity already decides. The definition lives in one place, `domain/symptoms.py::flare_from`.
-
-On a flare, `MOD-BACK-001` holds the session's essential items and any high-fatigue spinal
-lift at a target of at least RIR 3 and re-solves their load from their own e1RM. Direct-erector
-work returns to **at most** the weeks 1–3 dose (3 sets at bodyweight); a set already removed by
-readiness stays removed. The prescription records which items were held, reviewed unchanged or
-given the dose in `notes["back_flare_review"]`.
+On a back flare, `MOD-BACK-001` holds the session's essential items and any high-fatigue spinal
+lift at a target of at RIR 2-4 (mild) or RIR 3-4 (full) and re-solves their load from their own
+e1RM. On a full flare, direct-erector work also returns to **at most** the weeks 1–3 dose
+(3 sets at bodyweight); a set already removed by another modifier stays removed. The
+prescription records which items were held, reviewed unchanged or given the dose in
+`notes["back_flare_review"]`.
 
 ## 3. Logging an episode
 
@@ -55,12 +54,9 @@ given the dose in `notes["back_flare_review"]`.
    strength-coach symptom --level 2 --note "sharp on flexion"
    ```
 
-   - level **≥ 2** — it is a flare now. `--settled no` is the honest value (it has not
-     settled), but it changes nothing; the flare comes from severity.
-   - level **1** — it is a flare until a settlement is recorded, so say which:
-     `--settled yes` if it has settled within 48 h (a niggle already on its way out),
-     `--settled no` if it has not. Omitting the flag (`unknown`) behaves like `no` and fails
-     safe.
+   - level **2 or 3** — a full flare.
+   - level **1** — a mild flare. It stays one until a level-0 reading; there is no settlement
+     answer to give.
 
 2. **It settles.** Log a **new reading with level 0** on the day it is gone:
 
@@ -70,24 +66,23 @@ given the dose in `notes["back_flare_review"]`.
 
    This is the reading that ends the current flare. From that date the next prescription no
    longer applies `MOD-BACK-001`, and the injury signal's clean streak starts — dated from
-   the **flare**, not from the clean reading. Leave `settled` alone on a 0 row: the question
-   belongs to the episode, not to the clean reading.
+   the **flare**, not from the clean reading.
 
-3. **A level-1 niggle that is still there at 48 h.** Log level 1 again with `--settled no`.
-   That reading is the flare; the erector ramp holds and the back modifier applies from that
-   date. This is the only case where you *must* set the field deliberately.
+3. **A niggle that is still there after 48 h.** Nothing needs doing: the level-1 row is still
+   the latest reading and still a flare. Log level 1 again only if you want today's date on
+   record; only the 0 ends it.
 
 4. **Wrong value on today's row?** Append another row for the same date and region; the
    latest wins (`symptom_for_date`). Never edit or delete — the triggers refuse.
 
 Worked example:
 
-| date | level | settled | why | effect from that date |
-|---|---|---|---|---|
-| 2026-10-26 | 2 | no | onset, sharp | flare: `MOD-BACK-001`, ramp holds |
-| 2026-10-28 | 0 | — | gone after two days | back rules clean; streak starts at the 26th |
-| 2026-11-03 | 1 | unknown | mild tightness, no settlement recorded | flare (fails safe) until a settled or clean reading |
-| 2026-11-05 | 1 | no | still present at 48 h | flare: ramp holds |
+| date | level | why | effect from that date |
+|---|---|---|---|
+| 2026-10-26 | 2 | onset, sharp | full flare: `MOD-BACK-001` at RIR 3-4, erector dose ceiling, ramp holds |
+| 2026-10-28 | 0 | gone after two days | back rules clean; streak starts at the 26th |
+| 2026-11-03 | 1 | mild tightness | mild flare: RIR 2-4, no dose cut, ramp holds |
+| 2026-11-05 | 0 | gone | back rules clean; streak starts at the 3rd |
 
 ## 4. How often to log
 
@@ -110,21 +105,20 @@ Worked example:
 
 - **Do not log 0 to "clear" a flare you still have.** It makes the safety gate pass by
   assertion, which is the failure mode the flare definition exists to prevent.
-- **Do not expect `--settled yes` to excuse a level 2.** Severity decides.
-- **Do not log post-session and expect the low-back rules to see it.** Only `pre_session` rows
-  drive `latest_symptom`. The regional injury signal and the local deload read every timing, so
-  post-session is the correct row for pain that happened during a session.
+- **A post-session row does reach the back rules** (`DEC-SYMPTOM-07`): the latest reading at or
+  before the build date wins whatever its timing. Log the 0 when the pain is gone; don't expect
+  an old morning zero to keep clearing a newer flare.
 - **Do not back-date a clean reading to before a session you already trained.** The row is
   dated, and the date is the evidence.
 - **Do not treat a character as a diagnosis.** "Clicking" or "tingling" is a description you
   chose. Nothing reads it, and it cannot trigger anything on its own (`DEC-SYMPTOM-05`).
 
-## 6. Why an unanswered settle question is a flare
+## 6. Why a level 1 is always a flare
 
-A level-1 reading with `settled` left at `unknown` counts as **not settled**, so it is a flare
-(`DEC-SYMPTOM-04`, closing Q25). The reason is the same one that makes a missing reading
-`unknown` rather than "no flare": a safety gate must not pass by silence. One conservative
-session is the cost, and the remedy is one word — record `--settled yes` when it has settled.
+There is no self-dismissal: a safety gate must not pass by silence, and the only observation
+that a flare ended is a later level-0 reading. A transient niggle is handled by the mild tier
+(effort-only, no erector dose cut) rather than by asking the athlete to predict the future at
+onset. If the pain is gone, log the 0 and the prescription is clean from that date.
 
 ## 7. Optional session and lift attribution
 
@@ -197,9 +191,11 @@ correlation label.
 **The local reactive deload.** Two consecutive *relevant* flaring exposures of a region
 (weighted working sets reaching its `min_session_load`) can reduce one set, 10% load and +1
 RIR on just the exercises that region loads. It runs for every region with `policy.deload:
-true`, which is every region in the shipped config. Full-session triggers run first and win,
-and the reducer compares against the factor already applied, so a flaring region's ceiling and
-the deload cannot multiply into a double load cut. An exposure with no reading is skipped, a
+true`, which is every region in the shipped config. The full-session consecutive-flare trigger
+was retired on 2026-12-08 (`DEC-PROGRAMME-16`): a back flare runs through this regional path with
+the low-back map. The spinal-overload trigger can pre-empt it, but it is scoped to the
+high-fatigue spinal lifts that compose the weekly cost, and the reducer compares against the
+factor already applied, so the ceiling and the deload cannot multiply into a double load cut. An exposure with no reading is skipped, a
 clear reading resets the sequence, and the deload ends when a later non-flare reading arrives —
 never because time passed. With `reactive.local.scope: attributed` (the default) the scope
 narrows to the lift(s) recorded on the qualifying readings when the attribution is

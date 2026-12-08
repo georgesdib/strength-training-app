@@ -393,8 +393,7 @@ def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
         "forbidden_exercises": planned,
     })
     code, body = post_status(server, "/api/workout/start", {
-        "date": today, "plan": plan, "readiness": {"sleep": 2},
-        "readiness_ack": True,
+        "date": today, "plan": plan,
     })
     assert code == 400, body
     assert "recorded constraint" in body.lower()
@@ -2328,12 +2327,11 @@ def test_the_athlete_page_shows_the_tests_needed_table(server):
     assert "#docs?doc=ROADMAP.md" in js
 
 
-def test_the_symptom_form_names_the_settle_window_and_links_the_workflow(server):
-    # The field label is the only place the 48-hour window is stated in the UI, and the
-    # workflow it belongs to is reachable from the same panel.
+def test_the_symptom_form_links_the_workflow(server):
+    # The retired settlement field is gone; the workflow it belonged to is still reachable.
     js = client_js(server)
-    assert "Settled within 48 hours" in js
-    assert 'data-symptom="settled"' in js
+    assert 'data-symptom="settled"' not in js
+    assert "Settled within 48 hours" not in js
     assert "#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md" in js
 
 

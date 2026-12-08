@@ -62,7 +62,7 @@ regions:
   low_back:
     label: "Low back"
     # Joins the injury signal; the back rules (MOD-BACK-001) keep reading this region
-    # directly. The whole-session flare trigger is unchanged, and a local deload on top of it
+    # directly. A local deload on top of it
     # cannot double the load cut: the reducer compares against the factor already applied.
     policy: {signal: true, deload: true}
     links:

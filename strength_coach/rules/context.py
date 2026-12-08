@@ -83,12 +83,13 @@ def dated_state(conn, on_date: str | None) -> DatedState:
     """The dated context fields as they stood on `on_date`; None means nothing is known."""
     if on_date is None:
         return DatedState(None, None, None, None, None)
-    symptom = queries.latest_symptom(conn, on_date)
+    # Any timing: a tweak logged during or after a session is evidence for the next build.
+    # Reading pre-session rows only let a stale morning zero mask an active flare
+    # (DEC-SYMPTOM-07).
+    symptom = queries.latest_region_symptom(conn, on_date, region="low_back")
     level = int(symptom["level"]) if symptom is not None else None
     on = str(symptom["logged_on"]) if symptom is not None else None
-    flare = _flare_from(
-        level, symptom["settled_within_48h"] if symptom is not None else None
-    )
+    flare = _flare_from(level)
     # The profile is versioned by effective date: the current row would let a later edit change
     # an earlier context (and therefore an earlier ramp week).
     profile = queries.athlete_profile(conn, as_of=on_date)
@@ -298,13 +299,13 @@ def _with_iso_week(sets: pd.DataFrame) -> pd.DataFrame:
     return sets.assign(iso_week=sets["date"].dt.strftime("%G-W%V"))
 
 
-def flare_from(level: int | None, settled_within_48h: int | None) -> bool | None:
+def flare_from(level: int | None) -> bool | None:
     """Whether a symptom reading counts as a flare.
 
     Re-exported from `domain.symptoms` so callers keep one import path and the definition
     cannot drift between the rule context and the injury signal.
     """
-    return _flare_from(level, settled_within_48h)
+    return _flare_from(level)
 
 
 def _gap_days(conn, on_date: str | None) -> int | None:

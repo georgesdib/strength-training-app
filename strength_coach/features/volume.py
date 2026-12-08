@@ -2,7 +2,8 @@
 
 This is a report, not a prescription controller. It answers "how much did each pattern get?"
 and compares the average to a broad config range, so volume drift is visible without inventing
-automatic set caps. The set valve under poor readiness remains a separate, explicit rule.
+automatic set caps. The readiness set valve was removed on 2026-12-06 (DEC-READINESS-25);
+no poor-readiness set cut exists.
 """
 
 from __future__ import annotations

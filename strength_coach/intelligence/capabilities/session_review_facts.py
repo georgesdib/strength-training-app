@@ -44,7 +44,6 @@ SYMPTOM_KEYS = (
     "timing",
     "region",
     "level",
-    "settled_within_48h",
     "side",
     "note",
     "attributed_session_id",

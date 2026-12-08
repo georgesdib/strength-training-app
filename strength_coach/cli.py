@@ -281,9 +281,6 @@ def main(argv: list[str] | None = None) -> int:
                               "--show defaults to all regions)")
     symptom.add_argument("--level", type=int, choices=(0, 1, 2, 3), default=None,
                          help="0 none, 1 awareness, 2 annoying, 3 limiting")
-    symptom.add_argument("--settled", choices=("yes", "no", "unknown"), default=None,
-                         help="settled within 48 hours? yes clears a level-1 reading; "
-                              "no and unknown both count as not settled")
     symptom.add_argument("--char", action="append", default=None, dest="characters",
                          help="character descriptor; repeatable (pain, stiffness, "
                               "muscle_soreness, ... — see config/symptoms.v1.yaml)")
@@ -1663,7 +1660,6 @@ def _cmd_symptom(args) -> int:
         region = requested or "low_back"
 
         on_date = args.date or datetime.date.today().isoformat()
-        settled = {"yes": True, "no": False, "unknown": None}.get(args.settled)
         try:
             repositories.append_symptom(
                 conn,
@@ -1671,7 +1667,6 @@ def _cmd_symptom(args) -> int:
                 timing=args.timing,
                 region=region,
                 level=args.level,
-                settled_within_48h=settled,
                 note=args.note,
                 attributed_session_id=args.session,
                 attributed_exercise_id=args.exercise,
@@ -1702,13 +1697,9 @@ def _cmd_symptom(args) -> int:
             else:
                 print(f"that is a flare: the {region} signal will show it as active")
         elif args.level == 1:
-            if settled is True:
-                print("level 1 that settled within 48 h is not a flare")
-            else:
-                print("level 1 with no recorded 48 h settlement is a flare "
-                      "(DEC-SYMPTOM-02, DEC-SYMPTOM-04)")
-        if args.level >= 2 or (args.level == 1 and settled is not True):
-            # Only a reading that is still a flare needs the "how do I close it" answer.
+            print("level 1 is a mild flare: effort-only hold at RIR 2, no erector dose cut")
+        if args.level >= 1:
+            # Every positive reading is a flare until a 0 arrives.
             print("when it settles, log a level-0 reading for that date; the flare stays in "
                   "history (docs/technical/readiness/SYMPTOM-LOGGING.md)")
         return 0
@@ -1723,11 +1714,8 @@ def _print_symptoms(conn, *, region: str | None = None) -> None:
         print(f"no symptom entries logged{where}; injury signals stay unknown until one exists")
         return
     print(f"{'date':<12}{'region':<12}{'timing':<14}{'level':>6}  "
-          f"{'settled<48h':<11} attribution / characters / note")
+          f"attribution / characters / note")
     for row in entries[-20:]:
-        settled = "-" if row["settled_within_48h"] is None else (
-            "yes" if row["settled_within_48h"] else "no"
-        )
         attribution = ""
         if row.get("attributed_session_id"):
             lift = row.get("attributed_exercise_id") or "session only"
@@ -1742,7 +1730,7 @@ def _print_symptoms(conn, *, region: str | None = None) -> None:
         if row.get("side"):
             parts.append(f"side {row['side']}")
         print(f"{row['logged_on']:<12}{row['region']:<12}{row['timing']:<14}"
-              f"{row['level']:>6}  {settled:<8} " + " · ".join(parts))
+              f"{row['level']:>6}  " + " · ".join(parts))
 
 
 def _cmd_injury(args) -> int:
@@ -1826,8 +1814,7 @@ def _cmd_deload(args) -> int:
                 if item["stale"]:
                     print("      evidence is stale; the deload stays until a reading arrives")
                 print(
-                    "      clears with a level 0 reading, or a level 1 recorded as settled "
-                    "within 48 h"
+                    "      clears with a level 0 reading"
                 )
         else:
             print(f"  local reactive deloads: none ({len(enabled)} region(s) enabled)")
@@ -2854,7 +2841,6 @@ def _import_state(conn, path: Path, *, force: bool) -> int:
             timing=str(entry["timing"]),
             region=str(entry["region"]),
             level=int(entry["level"]),
-            settled_within_48h=entry.get("settled_within_48h"),
             note=entry.get("note"),
         )
 

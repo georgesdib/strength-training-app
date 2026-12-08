@@ -1,5 +1,10 @@
 # TRAINING INTELLIGENCE — BACKEND IMPLEMENTATION
 
+> **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
+> exists. Statements in this document that treat readiness as a live prescription input are
+> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+
 **Status:** INT-1 foundation, INT-1b MCP transport, the audit remediation, INT-2 catalogue, INT-3
 weekly review (closed 2026-11-15), INT-4 native model surface, INT-5 server narration and INT-6
 server/web chat (closed 2026-11-15) are implemented. Read-only, provider-neutral, independently

@@ -41,7 +41,7 @@ It is never automatic and is not selected from the calendar.
 ## 3. Reduction order
 
 ```text
-1. automatic modifiers (readiness, continuity, deload, volume cap)
+1. automatic modifiers (continuity, deload, volume cap, injury ceiling)
 2. minimum-session tier
 3. warm-up attachment
 4. final validation
@@ -74,8 +74,8 @@ their planned count up to `accessory_max_sets`);
    permits;
 5. freeze that shape, then let the resolver choose exercises inside it;
 6. never remove an assigned exercise after the resolver search;
-7. after readiness/volume/top-up modifiers, apply the final `accessory_max_sets` cap before
-   validation.
+7. after volume/top-up modifiers and the injury ceiling, apply the final `accessory_max_sets`
+   cap before validation.
 
 The operation is deterministic and cites `MOD-MIN-001`. Optional patterns are ordered by
 last-trained date within `pattern_history_days` (default 84); ties keep template order. Required
@@ -95,7 +95,7 @@ type, produces the same effective `accessory` session. Its pool is drawn from no
 slots across all four templates, deduplicated by exercise and pattern; power work is optional
 and ranked last. A pattern is retained at most once. Accessory slots are capped by
 `accessory_max_sets` (default 4). The shape adds accessory sets only while the target fits; a
-final pass re-applies the cap after readiness, volume and top-up modifiers, so later modifiers
+final pass re-applies the cap after volume and top-up modifiers, so later modifiers
 may trim but cannot leave an accessory above the cap. Selecting the `accessory` session type
 **always** enables the time-shaped accessory mode, even when the “Minimum session” box is not
 ticked. Without a minimum target, the session uses the required
@@ -103,9 +103,9 @@ ticked. Without a minimum target, the session uses the required
 30/45/60 minimum target overrides it for that build, and the automatic MOD-TIME-001 fit then
 enforces the profile ceiling if it is lower. A profile target of 30 minutes therefore produces a
 30-minute accessory session without a hidden separate default. The target is a fill/cap goal, and the
-final estimate may be under it when readiness or volume limits remove sets. A readiness-reduced
-item is not directly re-added; the existing under-MEV skip list preserves that item-level rule,
-though another eligible accessory may still be topped up by the separate progression rule.
+final estimate may be under it when volume limits remove sets. A set removed by a safety
+modifier is not directly re-added by the time fit, though the separate under-MEV progression may
+still top up another eligible accessory.
 
 After MOD-MIN-001 and deload, the automatic **MOD-TIME-001** fit enforces the required profile
 maximum: accessory sets/exercises first, then essential/main-lift sets down to 2. It never removes
@@ -167,7 +167,7 @@ the clock. Nothing in the prescription changes.
 - a stored hard constraint vetoes an exercise.
 
 In those cases the prescription is unchanged and the note says why. The mode can only remove
-work; it cannot bypass an injury ceiling, readiness floor, deload, MRV cap or constraint.
+work; it cannot bypass an injury ceiling, deload, MRV cap or constraint.
 
 It is **not** provided when the session is already under the target. That status is
 `already_short`, with no set changes.
@@ -207,8 +207,8 @@ comparison shows planned versus actual sets.
 
 ## 8. Interaction rules
 
-- Readiness may already have removed accessory sets. The minimum tier reduces from the
-  current prescription and stops at the floors; it does not remove the same set twice.
+- The minimum tier reduces from the current prescription and stops at the floors; it does not
+  remove the same set twice.
 - A deload may already have reduced sets. The minimum tier can only reduce further to the
   floors, never below them, and never touches load.
 - The MRV cap and constraints are applied before the final validation.

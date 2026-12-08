@@ -1,7 +1,7 @@
 # INJURY CONFIG — changing which lifts load a region
 
 `config/injuries.v1.yaml` is the **only** place that says which exercises load a region. No
-module knows that a squat loads the knee: the signal, the readiness ceiling, exercise selection
+module knows that a squat loads the knee: the signal, the load ceiling, exercise selection
 and the local deload all read this file. If a mapping is wrong, the fix is here — not in code.
 
 This page is the how-to. The behaviour those mappings feed is in
@@ -149,7 +149,7 @@ Both off means the region is record-only.
 
 ```yaml
 reactive:
-  consecutive_flares: 2      # exposures needed, shared with the whole-session trigger
+  consecutive_flares: 2      # per-region flaring exposures needed (spinal has its own weeks)
   local:
     enabled: true
     scope: attributed        # attributed (default) or mapped
@@ -157,7 +157,9 @@ reactive:
 ```
 
 Set `local.enabled: false` to stop every regional deload without touching the per-region
-policy. The whole-session triggers (spinal cap, two flaring sessions) are unaffected.
+policy. The spinal trigger is unaffected as a trigger, but it now reduces only the
+high-fatigue spinal lifts that compose the weekly cost; the full-session consecutive-flare
+trigger is retired (`DEC-PROGRAMME-16`).
 `scope: attributed` narrows a regional deload to the lift(s) recorded on the qualifying flare
 readings; `scope: mapped` keeps the region map. See `INJURY-SIGNAL.md` §4.7 and
 `DEC-PROGRAMME-15`.

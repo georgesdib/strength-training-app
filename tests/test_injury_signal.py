@@ -44,7 +44,7 @@ def store_with(rows=None):
 def log(conn, day, level, *, region="low_back", settled=None, timing="pre_session"):
     repositories.append_symptom(
         conn, logged_on=day, timing=timing, region=region,
-        level=level, settled_within_48h=settled,
+        level=level,
     )
 
 

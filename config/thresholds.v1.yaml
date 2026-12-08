@@ -71,7 +71,11 @@ modifiers:
   # parameterised here so the numbers are not buried in code.
   back_flare_erector_sets: 3
   back_flare_erector_added_kg: 0
+  # Full flare (level 2-3): hold main lifts at RIR 3-4 and cut erector work to the weeks 1-3 dose.
   back_flare_main_rir: 3
+  # Mild flare (level 1): effort only -- hold at RIR 2-4, leave the erector dose alone
+  # (DEC-SYMPTOM-07). Softer than a full flare, still more conservative than training as written.
+  back_flare_mild_main_rir: 2
 
 continuity:
   # Detraining evidence: two weeks of cessation already reduces fast/eccentric strength, and

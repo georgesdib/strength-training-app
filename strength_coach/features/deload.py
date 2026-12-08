@@ -127,8 +127,9 @@ class DeloadDecision:
     trigger: str
     block_week: int | None = None
     # Scope is explicit so the reducer never applies a full deload and then tries to undo it.
-    # `full` keeps the historical behaviour: every item is reduced. `local` reduces only the
-    # items whose exercise id the triggering regions load.
+    # `full` reduces every item (scheduled deloads and the athlete's own choice). `local`
+    # reduces the items the triggering regions load; `spinal_cost` reduces the lifts that
+    # compose the weekly spinal cost. Automatic decisions are never full.
     scope: str = "full"
     regions: tuple[str, ...] = ()
     patterns: tuple[str, ...] = ()
@@ -444,27 +445,17 @@ def reactive_evaluation(
             failures=tuple(failures),
             spinal=spinal,
         )
-    flares = _flare_evaluation(conn, as_of, cfg)
-    if flares.get("status") == "activated":
-        return ReactiveEvaluation(
-            status="activated",
-            reason=flares.get("reason"),
-            trigger="consecutive_flares",
-            failures=tuple(failures),
-            spinal=spinal,
-            flares=flares,
-        )
+    # The consecutive-flare trigger is regional now (DEC-PROGRAMME-16): a back flare runs
+    # through the local deload with the region map, never as a whole-session deload.
     if failures or spinal.get("status") == "failed":
         return ReactiveEvaluation(
             status="failed",
             failures=tuple(failures),
             spinal=spinal,
-            flares=flares,
         )
     return ReactiveEvaluation(
         status="not_activated",
         spinal=spinal,
-        flares=flares,
     )
 
 
@@ -526,6 +517,13 @@ def _spinal_evaluation(
         "cap": cap,
         "costs": {week: costs[week] for week in selected},
         "reason": reason,
+        # The deload scope: the lifts whose high-fatigue spinal flag composes this cost. A
+        # spinal-overload deload never reduces unrelated work (DEC-PROGRAMME-16).
+        "exercise_ids": tuple(sorted(
+            exercise_id
+            for exercise_id, entity in (context.entities or {}).items()
+            if entity.get("high_fatigue_spinal", False)
+        )),
     }
 
 
@@ -536,53 +534,6 @@ def _week_start(week: str) -> dt.date:
         raise ValueError(f"invalid spinal week key {week!r}: {exc}") from exc
 
 
-def _flare_evaluation(conn, as_of: str, cfg: DeloadConfig) -> dict[str, Any]:
-    required = int(cfg.reactive_flares)
-    if required < 1:
-        raise ValueError("reactive consecutive_flares must be at least 1")
-    # Only the last N training days are read. Building every training-day record here dominated
-    # overview/programme latency; the distinct-date query preserves the same ordering and
-    # eligibility (non-voided sessions) without materialising the whole history.
-    recent_days = [
-        str(row["occurred_on"])
-        for row in conn.execute(
-            "SELECT DISTINCT occurred_on FROM session "
-            "WHERE occurred_on <= ? AND voided = 0 "
-            "ORDER BY occurred_on DESC LIMIT ?",
-            (as_of, required),
-        ).fetchall()
-    ]
-    recent_days.reverse()
-    if len(recent_days) < required:
-        return {
-            "status": "not_activated",
-            "trigger": "consecutive_flares",
-            "required_flares": required,
-            "available_days": len(recent_days),
-            "days": recent_days,
-            "reason": None,
-        }
-    flares = []
-    for occurred_on in recent_days:
-        entry = queries.latest_symptom(conn, occurred_on)
-        flares.append(
-            entry is not None
-            and flare_from(int(entry["level"]), entry["settled_within_48h"]) is True
-        )
-    activated = all(flares)
-    return {
-        "status": "activated" if activated else "not_activated",
-        "trigger": "consecutive_flares",
-        "required_flares": required,
-        "available_days": len(recent_days),
-        "days": recent_days,
-        "flares": flares,
-        "reason": (
-            f"{required} consecutive flaring sessions" if activated else None
-        ),
-    }
-
-
 def _days_between(day: str, as_of: str) -> int:
     return (dt.date.fromisoformat(as_of) - dt.date.fromisoformat(str(day)[:10])).days
 
@@ -591,7 +542,7 @@ def _entry_flare(entry: dict | None) -> bool | None:
     """Flare state of one reading: True, False, or None when there is no reading."""
     if entry is None:
         return None
-    return flare_from(int(entry["level"]), entry.get("settled_within_48h"))
+    return flare_from(int(entry["level"]))
 
 
 def _attribution_scope(
@@ -837,8 +788,7 @@ def local_decision(
     reason = "local reactive deload -- " + "; ".join(parts)
     if stale:
         reason += (
-            f"; evidence is stale for {', '.join(stale)} -- a level 0 reading, or a level 1 "
-            f"recorded as settled within 48 h, clears it"
+            f"; evidence is stale for {', '.join(stale)} -- a level 0 reading clears it"
         )
     return DeloadDecision(
         reason,
@@ -925,9 +875,8 @@ def reactive_decision(
 ) -> DeloadDecision | None:
     """Return an automatic reactive-deload decision for one date.
 
-    The two historical triggers run first and are unchanged. A full-scope decision wins, so a
-    regional deload never stacks on a whole-session one; the regional policy is evaluated only
-    when neither historical trigger fires.
+    The spinal trigger is evaluated first and pre-empts the regional policy. Its decision is
+    scoped to the lifts that compose the spinal cost, so no automatic deload is full-session.
 
     `diagnostics`, when provided, is filled with the structured evaluation, including a failed
     spinal trigger. A failure does not become a decision; the prescription caller can still
@@ -942,8 +891,17 @@ def reactive_decision(
     if evaluation.reason is not None:
         if diagnostics is not None:
             diagnostics["local"] = {"status": "not_evaluated"}
+        # A spinal-overload deload reduces the lifts that compose the spinal cost, not the
+        # whole session (DEC-PROGRAMME-16). The exercise set comes from the evaluation.
+        spinal = evaluation.spinal or {}
         return DeloadDecision(
-            evaluation.reason, "reactive", block_week=_block_week(conn, as_of)
+            evaluation.reason,
+            "reactive",
+            block_week=_block_week(conn, as_of),
+            scope="spinal_cost",
+            exercise_ids=tuple(spinal.get("exercise_ids") or ()),
+            scope_source="spinal",
+            policy="reactive.spinal.v1",
         )
     local_diagnostics: dict[str, Any] = {}
     decision = local_decision(

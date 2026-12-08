@@ -626,13 +626,6 @@ def _web_minimum_target(value, *, minimum_session: bool) -> int | None:
     return target
 
 
-def _settled(value):
-    if value in (None, "", "unknown"):
-        return None
-    return _truth(value)
-
-
-
 _PROGRAMME_JOBS: dict[str, dict[str, Any]] = {}
 _PROGRAMME_JOBS_LOCK = threading.Lock()
 # Resolver preview, Workflow prescription and programme forecasts are all CPU-bound. One
@@ -2307,7 +2300,7 @@ class Handler(BaseHTTPRequestHandler):
         config = self._ios_require_mutations()
         self._ios_closed_fields(
             body, {
-                "readiness_ack", "confirmations", "scheduled_deload_decision",
+                "confirmations", "scheduled_deload_decision",
                 "settings", "illness_recovery", "illness_ack",
             }
         )
@@ -2315,12 +2308,6 @@ class Handler(BaseHTTPRequestHandler):
         # The plan belongs to the pairing: a phone is its own pairing; a watch uses the phone
         # that minted it. Any non-revoked device in the pairing may start it.
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
-        acknowledge = body.get("readiness_ack", False)
-        if not isinstance(acknowledge, bool):
-            raise ios_workflow.IOSWorkflowError(
-                400, "validation_failed", "readiness_ack must be true or false",
-                fields={"readiness_ack": "must be true or false"},
-            )
         confirmations = body.get("confirmations") or {}
         if not isinstance(confirmations, dict):
             raise ios_workflow.IOSWorkflowError(
@@ -2560,12 +2547,10 @@ class Handler(BaseHTTPRequestHandler):
             build_inputs={
                 "scheduled_deload": scheduled_snapshot,
                 "drop_confirmed": confirmations.get("drop") is True,
-                "readiness_ack": acknowledge,
                 "illness_recovery": bool(recovery),
                 "illness_started_on": illness_state.get("started_on"),
             },
             readiness_json="{}",
-            readiness_ack=acknowledge,
             created_at=created_iso,
             request_expires_at=request_expires_at,
         )
@@ -7087,7 +7072,6 @@ class Handler(BaseHTTPRequestHandler):
                 timing=timing,
                 region=region,
                 level=level,
-                settled_within_48h=_settled(body.get("settled")),
                 note=body.get("note") or None,
                 attributed_session_id=(
                     body.get("attributed_session_id") or body.get("session")

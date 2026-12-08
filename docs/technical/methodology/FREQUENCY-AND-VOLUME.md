@@ -61,7 +61,6 @@ second.
 | weekly ledger (`features/volume.py`) | stored hard sets, 4-week window | report only (under/within/high/over) | no | no |
 | MRV cap (`MOD-VOL-001`) | stored 7-day pattern sets + proposed session | trims non-essential sets when the total exceeds MRV | only indirectly (fewer sessions → fewer stored sets) | only if the 7-day pattern total crosses MRV |
 | under-MEV (`MOD-VOL-002`) | stored sets over 3 weeks | +1 accessory set to the first non-essential item, max 8 | only after 3 stored weeks | no |
-| readiness (`MOD-FAT-001`) | today's sleep/energy/score | load/RIR, optional set cut | no | no — it is next-day state, not prior volume |
 | deload | schedule or two-week spinal/flare triggers | −1 set, −10% load, +1 RIR | no | no — "heavy" is not a trigger |
 | continuity (`MOD-GAP-001`) | gap since the last session | load/RIR ramp | no | no |
 | attendance | profile target | report only | no | no |
@@ -77,7 +76,8 @@ Three consequences matter:
    make-up concept anywhere in the codebase.
 3. **The automatic path cannot restore main-lift volume.** Under-MEV is accessory-only by
    design (`_apply_under_mev`), so the squat deficit in a 1/week week cannot be fixed by it
-   even after three weeks; the only main-lift set change is the opt-in readiness valve.
+   even after three weeks; there is no automatic main-lift set change (the opt-in readiness valve
+was retired on 2026-12-06).
 
 ## 4. The expectations, against the evidence
 
@@ -137,9 +137,10 @@ session and trims non-essential sets if the total exceeds the configured MRV. It
 essential item. It counts **hard sets**, not load, tonnage, RIR or session RPE, so a "heavy" low-rep
 session only matters through the sets it contained.
 
-Beyond that, recovery is handled by readiness (next-day state), reactive deload (the configured
-N consecutive weeks over the spinal cap, or the configured number of consecutive flares) and
-continuity. The week threshold is validated pairwise: N=1 is allowed and every adjacent pair in
+Beyond that, recovery is handled by reactive deload (N consecutive weeks over the spinal cap,
+scoped to the lifts that compose the cost; or the regional consecutive-flare trigger) and
+continuity. Readiness was retired
+on 2026-12-06 (`DEC-READINESS-25`). The week threshold is validated pairwise: N=1 is allowed and every adjacent pair in
 the selected sequence must be seven days apart. A failure to evaluate the spinal trigger is
 reported as a structured `failed` diagnostic and a `DELOAD-EVAL-FAILED` prescription warning;
 it is never treated as a negative result. The read-only overview, programme and weekly-review

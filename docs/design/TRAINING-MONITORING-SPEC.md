@@ -1,5 +1,10 @@
 # Training monitoring design specification
 
+> **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness
+> tool/route exists. Statements in this document that treat readiness as a live input or
+> capability are historical; the live statement is [`docs/READINESS.md`](../READINESS.md).
+
 **Strength performance, external dose, internal load, relative strength and specialised exposure**
 
 | Item | Value |

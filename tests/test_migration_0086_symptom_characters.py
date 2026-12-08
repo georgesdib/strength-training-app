@@ -17,7 +17,8 @@ def _before_0086(tmp_path):
     partial = tmp_path / "migrations"
     partial.mkdir()
     for path in sorted(db.MIGRATIONS_DIR.glob("*.sql")):
-        if path.name.startswith("0086"):
+        # 0086 is under test; 0093 drops a column the historical row still carries.
+        if path.name.startswith(("0086", "0093")):
             continue
         shutil.copy2(path, partial / path.name)
     return partial
@@ -42,7 +43,8 @@ def test_migration_preserves_readings_and_adds_append_only_description(tmp_path)
         row = conn.execute("SELECT * FROM symptom_log WHERE log_id = ?", (legacy_id,)).fetchone()
         assert row["level"] == 3
         assert row["note"] == "old row"
-        assert row["settled_within_48h"] == 0
+        # 0093 also ran: the retired settlement column is gone from the row.
+        assert "settled_within_48h" not in row
         assert row["side"] is None
         assert conn.execute("SELECT COUNT(*) FROM symptom_character").fetchone()[0] == 0
 
