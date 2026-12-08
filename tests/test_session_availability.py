@@ -11,7 +11,15 @@ import pytest
 from conftest import make_training
 
 from strength_coach import settings_profile
-from strength_coach.prescribe import build_prescription, resolver, schedule
+from strength_coach.features import injury_signal
+from strength_coach.prescribe import (
+    build_prescription,
+    generator,
+    resolver,
+    resolver_policy,
+    schedule,
+)
+from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, repositories
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
@@ -89,6 +97,69 @@ def test_no_main_lift_still_raises_the_typed_error():
         assert raised.value.reasons
     finally:
         store.close()
+
+
+def test_availability_reads_no_training_history(monkeypatch):
+    """Availability must not build the whole-history rule context.
+
+    Eligibility reads one dated field, the ramp week. Building a full RuleContext for each
+    identity cost seconds on the production database whenever no session type was available,
+    and that latency is what pushed the phone's 10 s longevity read over its budget.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="shoulder", level=3,
+        )
+
+        def _forbidden(*_args, **_kwargs):
+            raise AssertionError("availability built a full RuleContext")
+
+        monkeypatch.setattr(RuleContext, "from_store", classmethod(_forbidden))
+        available = generator.available_session_types(store.connection, DAY)
+        mains = generator.main_lift_availability(store.connection, DAY)
+    finally:
+        store.close()
+    # The active injury still blocks every full session and leaves the lower-body mains.
+    assert set(available) == set(schedule.SESSION_TYPES)
+    assert not any(available.values())
+    assert set(mains) == set(schedule.SESSION_TYPES)
+    assert any(mains.values())
+
+
+def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
+    """The four identities share one catalogue and one injury snapshot.
+
+    Loading the catalogue and computing the injury signal per identity parsed YAML and walked
+    every symptom entry four times in the same request.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="shoulder", level=3,
+        )
+        calls = {"catalogue": 0, "injury": 0}
+        original_catalogue = resolver_policy.load_candidate_catalogue
+        original_compute = injury_signal.compute
+
+        def _catalogue(policy):
+            calls["catalogue"] += 1
+            return original_catalogue(policy)
+
+        def _compute(*args, **kwargs):
+            calls["injury"] += 1
+            return original_compute(*args, **kwargs)
+
+        monkeypatch.setattr(resolver_policy, "load_candidate_catalogue", _catalogue)
+        monkeypatch.setattr(injury_signal, "compute", _compute)
+        generator.main_lift_availability(store.connection, DAY)
+    finally:
+        store.close()
+    assert calls == {"catalogue": 1, "injury": 1}
 
 
 def test_minimum_session_omits_the_blocked_support_slot(conn):

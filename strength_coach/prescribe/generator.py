@@ -29,6 +29,7 @@ from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
+from strength_coach.rules.context import dated_state
 from strength_coach.store import queries
 from strength_coach.utils import exercises
 
@@ -459,6 +460,11 @@ def candidate_pools(
     policy: resolver_policy.ResolverPolicy | None = None,
     settings: ResolverSettings | None = None,
     context: RuleContext | None = None,
+    ramp_week: int | None = None,
+    catalogue: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    injury: injury_signal.InjurySignal | None = None,
+    suitability: Mapping[str, dict] | None = None,
+    dwell_counts: Mapping[str, int] | None = None,
     template: templates.SessionTemplate | None = None,
     dwell_variant: str = "full",
     allow_empty_slots: bool = False,
@@ -473,6 +479,13 @@ def candidate_pools(
     Step 2's independent _score/_rank ordering is intentionally not applied here. Step 4's joint
     evaluator is authoritative for assignment quality; candidate order only supplies deterministic
     beam rank cost/tie-breaking. No Step 2 objective is double-counted.
+
+    Eligibility reads exactly one dated field from the rule context: the ramp week. A caller
+    that has no context pays only for that field (dated_state), never for the whole-history
+    RuleContext -- five of those builds were the production availability check's dominant
+    cost. The ramp_week and the precomputed eligibility inputs let a loop share one read
+    across identities instead of re-reading the catalogue, the injury signal, the ratings and
+    the dwell counters four times.
     """
     if session_type not in templates.SESSION_TYPES and template is None:
         raise GenerationError(
@@ -480,21 +493,21 @@ def candidate_pools(
         )
     policy = policy or resolver_policy.ResolverPolicy.load()
     settings = settings or ResolverSettings.load(conn, for_date)
-    if context is None:
-        runtime = settings_profile.feature_settings(conn, for_date)
-        context = RuleContext.from_store(
-            conn,
-            end=for_date,
-            rep_ranges=templates.all_rep_ranges(),
-            spinal_cap=runtime.spinal_cap,
-            spinal_costs=runtime.spinal_costs,
+    if ramp_week is None:
+        ramp_week = (
+            context.block_week_index
+            if context is not None
+            else dated_state(conn, for_date).block_week_index
         )
     template = template or templates.SessionTemplate.load(session_type)
-    catalogue = resolver_policy.load_candidate_catalogue(policy)
+    if catalogue is None:
+        catalogue = resolver_policy.load_candidate_catalogue(policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
-    injury = injury_signal.compute(conn, for_date, ramp_week=context.block_week_index)
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
+    if injury is None:
+        injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
+    if suitability is None:
+        suitability = queries.exercise_suitability(conn, as_of=for_date)
     active_linked = {
         term
         for region in injury.regions
@@ -502,7 +515,8 @@ def candidate_pools(
         for term in region.linked_exercises
     }
     main_slot = _main_slot(template, taxonomy)
-    dwell_counts = dwell_feature.counts(conn)
+    if dwell_counts is None:
+        dwell_counts = dwell_feature.counts(conn)
     last_used = _last_used(conn, before_date=for_date)
     choice_history = _choice_history(conn, session_type, for_date)
 
@@ -742,18 +756,11 @@ def session_availability(
     catalogue = resolver_policy.load_candidate_catalogue(policy)
     taxonomy = exercises.taxonomy().entities
     settings = ResolverSettings.load(conn, for_date)
-    runtime = settings_profile.feature_settings(conn, for_date)
-    context = RuleContext.from_store(
-        conn,
-        end=for_date,
-        rep_ranges=templates.all_rep_ranges(),
-        spinal_cap=runtime.spinal_cap,
-        spinal_costs=runtime.spinal_costs,
-    )
+    # The ramp week is the only context field this check reads, so it must not build the
+    # whole-history context: every "no session available" day paid seconds for that.
+    ramp_week = dated_state(conn, for_date).block_week_index
     suitability = queries.exercise_suitability(conn, as_of=for_date)
-    injury = injury_signal.compute(
-        conn, for_date, ramp_week=context.block_week_index
-    )
+    injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
     active_injury = {
         term
         for region in injury.regions
@@ -792,6 +799,13 @@ def main_lift_availability(
     """Whether each identity's main slot has at least one automatically eligible lift."""
     policy = policy or resolver_policy.ResolverPolicy.load()
     settings = ResolverSettings.load(conn, for_date)
+    # One ramp-week read and one eligibility snapshot shared by all four identities;
+    # eligibility needs no set history, and the catalogue/ratings do not change per identity.
+    ramp_week = dated_state(conn, for_date).block_week_index
+    catalogue = resolver_policy.load_candidate_catalogue(policy)
+    injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
+    dwell_counts = dwell_feature.counts(conn)
     out: dict[str, bool] = {}
     for session_type in templates.SESSION_TYPES:
         try:
@@ -801,6 +815,11 @@ def main_lift_availability(
                 session_type=session_type,
                 policy=policy,
                 settings=settings,
+                ramp_week=ramp_week,
+                catalogue=catalogue,
+                injury=injury,
+                suitability=suitability,
+                dwell_counts=dwell_counts,
                 allow_empty_slots=True,
             )
         except Exception:

@@ -288,6 +288,16 @@ time-in-zone alone 191 ms.
    variant would refine a tool description nothing reads. Refresh it only if MCP acquires a client. The transport is named per row in `intelligence/latency.py`.
 5. HTTP adds 10–15 % on this hardware (readiness: 377 ms HTTP vs 434 ms direct), so the two
    transports are not interchangeable when comparing.
+6. **A day with no available session type was far slower than the figures above (2026-12-08).**
+   The no-session path explains the failure instead of returning a type, and it built five
+   whole-history `RuleContext`s (four in `main_lift_availability`, one in `_availability_detail`)
+   only to read `block_week_index`: 12.2 s for `next_session_type` on the production database,
+   and 118 s for the last of the phone's retried requests once they queued. Eligibility now reads
+   the ramp week from `dated_state` and shares one candidate catalogue, injury signal, ratings and
+   dwell snapshot across the four identities; the same machine measured `main_lift_availability`
+   at 212 ms and `next_session_type` at 443 ms. The figures in this section were taken on a date
+   where the volume budget was the cost and this path was not exercised, so the two are not
+   directly comparable.
 
 ## 11. Python hot-path work (2026-11-18)
 
