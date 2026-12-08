@@ -13,7 +13,7 @@
 # watch_enabled gates minting a watch device; existing watch credentials are revoked explicitly.
 mutations_enabled: true
 watch_enabled: true
-issued_plan_ttl_seconds: 14400
+issued_plan_ttl_seconds: 36000
 plan_request_ttl_seconds: 900
 receipt_retention_days: 30
 idle_warn_seconds: 10800
