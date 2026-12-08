@@ -462,3 +462,32 @@ def test_a_region_with_no_links_at_all_still_fails(tmp_path):
 
     with pytest.raises(injury_signal.InjuryConfigError, match="no direct or indirect"):
         injury_signal.InjuryConfig.load(source)
+
+def test_a_continuation_reading_does_not_reset_the_episode():
+    # A flare logged on the following day continues the same episode: it must not zero the
+    # loaded evidence or count as a prior flare (DEC-SYMPTOM-09).
+    with store_with() as store:
+        conn = store.connection
+        log(conn, "2024-01-08", 1, timing="post_session")
+        log(conn, "2024-01-09", 1)
+        region = injury_signal.compute(
+            conn, "2024-01-10", config=CONFIG
+        ).region("low_back")
+
+    assert region.prior_flares == 0
+    assert region.loaded_sessions == 1
+    assert region.flared_sessions == 1
+
+
+def test_a_clear_reading_between_flares_starts_a_new_episode():
+    with store_with() as store:
+        conn = store.connection
+        log(conn, "2024-01-08", 1)
+        log(conn, "2024-01-09", 0)
+        log(conn, "2024-01-15", 1)
+        region = injury_signal.compute(
+            conn, "2024-01-16", config=CONFIG
+        ).region("low_back")
+
+    assert region.prior_flares == 1
+    assert region.window_days == CONFIG.regions["low_back"].window_days(1)

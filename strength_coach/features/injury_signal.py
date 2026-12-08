@@ -550,9 +550,12 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
     age = _days_between(str(latest["logged_on"]), on_date)
     flares = [e for e in region_entries if flare_from(int(e["level"]))]
     last_flare = str(flares[-1]["logged_on"]) if flares else None
-    # The flare that ended the current streak is not evidence of a *recurring* problem; the
-    # ones before it are. That is what the window scales on (ASSUMPTION-08).
-    prior_flares = max(0, len(flares) - 1) if flares else 0
+    episodes = _flare_episodes(region_entries)
+    # An episode is a run of flare readings with no level-0 between; a continuation reading is
+    # the same episode. The current episode (latest reading is a flare) is not a *prior* one,
+    # and its loaded window starts at its first reading, not at the latest (DEC-SYMPTOM-09).
+    completed_episodes = len(episodes) - 1 if latest_level > 0 and episodes else len(episodes)
+    prior_flares = max(0, completed_episodes)
     window = rule.window_days(prior_flares)
     required = rule.required_sessions(prior_flares)
 
@@ -564,7 +567,10 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         streak = max(0, _days_between(start, on_date))
         streak_summary = f"{streak} days since the last flare (or first clean entry)"
 
-    start = last_flare or str(region_entries[0]["logged_on"])
+    if latest_level > 0 and episodes:
+        start = str(episodes[-1][0]["logged_on"])
+    else:
+        start = last_flare or str(region_entries[0]["logged_on"])
     loaded = loaded_dates_for(conn, rule, start, on_date, taxonomy)
     states = {day: _exposure_state(rule, region_entries, day) for day in loaded}
     tolerated = sum(1 for state in states.values() if state == "tolerated")
@@ -662,6 +668,27 @@ def _dedupe_entries(entries: list[dict]) -> list[dict]:
         latest.values(),
         key=lambda item: (str(item["logged_on"])[:10], int(item["log_id"])),
     )
+
+
+def _flare_episodes(entries: list[dict]) -> list[list[dict]]:
+    """Split ordered readings into flare episodes; a level-0 reading ends a run.
+
+    A flare logged on a later day while the region is still flaring is a continuation of the
+    same episode, not a second flare. The streak/loaded window and the prior-flare scaling use
+    episodes, not rows, so a continuation cannot reset the recovery evidence or inflate the
+    review bar (DEC-SYMPTOM-09).
+    """
+    episodes: list[list[dict]] = []
+    run: list[dict] = []
+    for entry in entries:
+        if flare_from(int(entry["level"])) is True:
+            run.append(entry)
+        elif run:
+            episodes.append(run)
+            run = []
+    if run:
+        episodes.append(run)
+    return episodes
 
 
 def _exposure_state(rule: RegionRule, entries: list[dict], day: str) -> str:

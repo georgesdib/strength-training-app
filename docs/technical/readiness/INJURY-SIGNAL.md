@@ -82,11 +82,13 @@ A loaded date is classified in this order:
 claims that a session was "verified tolerated"; the stored API keys keep their historical
 names for compatibility.
 
-A flare on a later date starts a new streak, so the earlier loaded date is outside the
-current recovery window and is not counted as a separate `flared` exposure. The flare remains
-visible in the history and resets the count; `flared` here is the same-day post-session case.
-This is a consequence of counting only the current streak, not a claim that the earlier load
-was harmless.
+A **level-0 reading** ends an episode; a flare logged on a later day while the region is still
+flaring is a continuation of the same episode. The loaded window starts at the episode's first
+reading, so a continuation does not push the earlier loaded date out of the window
+(`DEC-SYMPTOM-09`). A new episode after a 0 starts a new streak, and a load that followed the
+first flare of an old episode is then outside the current recovery window. That is a
+consequence of counting only the current episode, not a claim that the earlier load was
+harmless.
 
 Four rules are deliberate:
 
@@ -127,7 +129,7 @@ design choice (`ASSUMPTION-09`).
 
 ---
 
-## 3. Why the window scales with prior flares
+## 3. Why the window scales with prior flare episodes
 
 Four weeks was never a finding. It is now the **base**, and it grows with the number of
 previous flares for that region:
@@ -137,8 +139,10 @@ window_days      = min(28 + 14 × prior_flares, 84)
 tolerated_needed = min( 4 +  2 × prior_flares, 12)
 ```
 
-`prior_flares` counts flares **before** the one that started the current streak. The flare
-that ended the streak is the event being recovered from, not evidence of a recurring problem.
+`prior_flares` counts **completed episodes** before the current one. A continuation reading on
+a later day is the same episode, so it neither resets the loaded evidence nor adds a prior
+flare; only a level-0 reading closes an episode (`DEC-SYMPTOM-09`). The episode being recovered
+from is not evidence of a recurring problem.
 
 The evidence for scaling is reasonably direct. In a prospective inception cohort of 250 people
 who had recovered from an episode of low back pain, 69% (95% CI 62-74) had a recurrence within
