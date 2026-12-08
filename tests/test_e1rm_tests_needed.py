@@ -17,6 +17,7 @@ MAIN_LIFTS = {
     "bench_press_pause",
     "competition_squat",
     "ssb_squat",
+    "sumo_deadlift",
     "trap_bar_deadlift",
 }
 

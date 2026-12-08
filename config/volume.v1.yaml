@@ -64,9 +64,10 @@ budget:
     core: 9.5
     erector_extension: 3
     power_jump: 9
-  # Opt-in reduce mode: keep at least this many sets of a filled group's main lift. A coaching
-  # assumption, configurable; preserve never trims a main lift (ASSUMPTION-49).
-  main_lift_floor: 3
+  # Opt-in reduce/drop weekly cap: the minimum sets the cap keeps for a main lift or a primary
+  # compound once a group has used its effective weekly budget. A coaching assumption,
+  # configurable; preserve is never capped (ASSUMPTION-49, DEC-VOLUME-35).
+  main_lift_floor: 2
   # Every allocation knob is config-backed; there is no hidden constant in the engine.
   trim_enabled: true
   top_up_enabled: true

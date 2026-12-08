@@ -179,7 +179,7 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-46** — the Settings range for the spinal cap (0–12) and per-exercise costs (0–5) is a guardrail, not a measured bound; values outside it require a config edit (`DEC-SPINE-06`, `docs/archive/VOLUME-MODULATION-PLAN.md`).
 - **ASSUMPTION-47** — cross-group compensation weights are inverse-similarity heuristics (squat and hinge similar, squat and bench less so) with a floor, not measured set equivalence; the mode is opt-in and `preserve` is the default (`docs/archive/VOLUME-MODULATION-PLAN.md`).
 - **ASSUMPTION-48** — the compensation slot pool (`dumbbell_bench_press`, `rdl`) and the similarity matrix are design heuristics, not measured equivalence; the slot is non-essential and the main lift stays in `preserve` (`docs/archive/VOLUME-MODULATION-PLAN.md` §4.2).
-- **ASSUMPTION-49** — the reduce floor default (three sets) is a coaching assumption, configurable, not a measured minimum; the main lift stays in the session (`docs/archive/VOLUME-MODULATION-PLAN.md` §4.2/§10).
+- **ASSUMPTION-49** — the reduce floor default (two sets) is a coaching assumption, configurable, not a measured minimum; the capped main lift stays in the session at its floor, and a filled group may therefore finish a set or two over its effective target.
 
 - **ASSUMPTION-51** — the exposure windows (acute 7 days, chronic the preceding 28), the 8-session and 80 % RIR-coverage minimums and the high-ratio threshold of 1.3 are design choices, not measured cut-points. The ratio is ACWR-shaped and contested; it is descriptive and the trim is off by default (`DEC-EXPOSURE-02`, `LIM-56`).
 

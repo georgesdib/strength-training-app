@@ -119,25 +119,25 @@ def test_high_band_follows_the_accounting_column():
 def test_reduce_floor_is_configurable_and_validated(tmp_path):
     source = volume_budget.BudgetConfig.load().source_path
     text = source.read_text(encoding="utf-8")
-    assert volume_budget.BudgetConfig.load().main_lift_floor == 3
+    assert volume_budget.BudgetConfig.load().main_lift_floor == 2
     zero = tmp_path / "zero.yaml"
     zero.write_text(
-        text.replace("  main_lift_floor: 3", "  main_lift_floor: 0"), encoding="utf-8"
+        text.replace("  main_lift_floor: 2", "  main_lift_floor: 0"), encoding="utf-8"
     )
     with pytest.raises(ValueError, match="main_lift_floor"):
         volume_budget.BudgetConfig.load(zero)
-    two = tmp_path / "two.yaml"
-    two.write_text(
-        text.replace("  main_lift_floor: 3", "  main_lift_floor: 2"), encoding="utf-8"
+    one = tmp_path / "one.yaml"
+    one.write_text(
+        text.replace("  main_lift_floor: 2", "  main_lift_floor: 1"), encoding="utf-8"
     )
-    assert volume_budget.BudgetConfig.load(two).main_lift_floor == 2
+    assert volume_budget.BudgetConfig.load(one).main_lift_floor == 1
 
 
 def test_all_budget_parameters_are_config_backed(tmp_path):
     source = volume_budget.BudgetConfig.load().source_path
     text = source.read_text(encoding="utf-8")
     changed = (
-        text.replace("  main_lift_floor: 3", "  main_lift_floor: 2")
+        text.replace("  main_lift_floor: 2", "  main_lift_floor: 1")
         .replace("  trim_enabled: true", "  trim_enabled: false")
         .replace("  top_up_enabled: true", "  top_up_enabled: false")
         .replace("  band_min: 1", "  band_min: 2")
@@ -152,7 +152,7 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
     path = tmp_path / "all.yaml"
     path.write_text(changed, encoding="utf-8")
     config = volume_budget.BudgetConfig.load(path)
-    assert config.main_lift_floor == 2
+    assert config.main_lift_floor == 1
     assert config.trim_enabled is False
     assert config.top_up_enabled is False
     assert config.band_min == 2
@@ -496,7 +496,7 @@ def test_the_budget_is_off_by_default_and_enabled_by_the_profile():
     assert on[2]["enabled"] is True
 
 
-def test_reduce_trims_only_a_filled_groups_main_lift():
+def test_reduce_caps_every_item_of_a_filled_group_accessories_first():
     rows = [
         {"exercise_id": "ssb_squat", "sets": 5, "essential": True, "main_lift": True,
          "key": "squat", "rest_s": 180},
@@ -505,29 +505,72 @@ def test_reduce_trims_only_a_filled_groups_main_lift():
         {"exercise_id": "split_squat", "sets": 4, "essential": False, "main_lift": False,
          "key": "squat", "rest_s": 90},
     ]
-    result = volume_budget.reduce_filled_main_lifts(
-        rows, completed={"squat": 10}, effective={"squat": 10}, floor=3,
+    result = volume_budget.cap_session_sets(
+        rows, completed={"squat": 10}, effective={"squat": 10},
+        config=volume_budget.BudgetConfig(), policy="reduce",
     )
-    assert result["rows"][0]["sets"] == 3
-    assert result["rows"][1]["sets"] == 3
-    assert result["rows"][2]["sets"] == 4
-    assert result["changed"] == [{"exercise_id": "ssb_squat", "key": "squat",
-                                  "delta": -2}]
+    # Remaining is zero: each squat item stops at its compound floor, the power set is untouched.
+    assert [row["sets"] for row in result["rows"]] == [2, 3, 2]
+    assert {row["exercise_id"] for row in result["changed"]} == {
+        "ssb_squat", "split_squat",
+    }
 
 
-def test_reduce_keeps_an_unfilled_lift_and_a_safety_cut():
+def test_the_cap_trims_accessories_before_compounds():
+    rows = [
+        {"exercise_id": "dumbbell_row", "sets": 4, "essential": False, "main_lift": False,
+         "key": "horizontal_pull", "rest_s": 90},
+        {"exercise_id": "dumbbell_chest_supported_row", "sets": 3, "essential": False,
+         "main_lift": False, "key": "horizontal_pull", "rest_s": 90},
+    ]
+    result = volume_budget.cap_session_sets(
+        rows, completed={"horizontal_pull": 9}, effective={"horizontal_pull": 9},
+        config=volume_budget.BudgetConfig(), policy="reduce",
+    )
+    # The plain accessory reaches its one-set floor before the primary compound is touched.
+    assert [row["sets"] for row in result["rows"]] == [2, 1]
+    assert [(row["exercise_id"], row["delta"]) for row in result["changed"]] == [
+        ("dumbbell_chest_supported_row", -2), ("dumbbell_row", -2),
+    ]
+
+
+def test_reduce_keeps_an_unfilled_group_and_a_safety_cut():
     rows = [
         {"exercise_id": "ssb_squat", "sets": 5, "essential": True, "main_lift": True,
          "key": "squat", "rest_s": 180},
         {"exercise_id": "bench_press", "sets": 4, "essential": True, "main_lift": True,
          "key": "horizontal_push", "rest_s": 180, "refs": ["MOD-FAT-001"]},
     ]
-    result = volume_budget.reduce_filled_main_lifts(
+    result = volume_budget.cap_session_sets(
         rows, completed={"squat": 4, "horizontal_push": 12},
-        effective={"squat": 10, "horizontal_push": 12}, floor=3,
+        effective={"squat": 10, "horizontal_push": 12},
+        config=volume_budget.BudgetConfig(), policy="reduce",
     )
     assert [row["sets"] for row in result["rows"]] == [5, 4]
     assert result["changed"] == []
+
+
+def test_preserve_and_drop_floor_behaviour():
+    rows = [
+        {"exercise_id": "ssb_squat", "sets": 4, "essential": True, "main_lift": True,
+         "key": "squat", "rest_s": 180},
+        {"exercise_id": "split_squat", "sets": 3, "essential": False, "main_lift": False,
+         "key": "squat", "rest_s": 90},
+    ]
+    preserved = volume_budget.cap_session_sets(
+        rows, completed={"squat": 6}, effective={"squat": 6},
+        config=volume_budget.BudgetConfig(), policy="preserve",
+    )
+    assert preserved["applied"] is False
+    assert [row["sets"] for row in preserved["rows"]] == [4, 3]
+    dropped = volume_budget.cap_session_sets(
+        rows, completed={"squat": 6}, effective={"squat": 6},
+        config=volume_budget.BudgetConfig(), policy="drop",
+    )
+    assert dropped["rows"] == []
+    assert {row["exercise_id"] for row in dropped["removed"]} == {
+        "ssb_squat", "split_squat",
+    }
 
 
 def test_reduce_mode_does_not_top_up_another_group():
@@ -537,11 +580,12 @@ def test_reduce_mode_does_not_top_up_another_group():
         {"exercise_id": "dumbbell_row", "sets": 1, "essential": False, "main_lift": False,
          "key": "horizontal_pull", "rest_s": 90},
     ]
-    reduced = volume_budget.reduce_filled_main_lifts(
-        rows, completed={"squat": 10}, effective={"squat": 10}, floor=3,
+    capped = volume_budget.cap_session_sets(
+        rows, completed={"squat": 10}, effective={"squat": 10},
+        config=volume_budget.BudgetConfig(), policy="reduce",
     )
     result = volume_budget.allocate_items(
-        reduced["rows"], effective=_effective(squat=10, horizontal_pull=9),
+        capped["rows"], effective=_effective(squat=10, horizontal_pull=9),
         completed={"squat": 10}, future_sets=[], persistent={},
         config=volume_budget.BudgetConfig(), time_cap_minutes=80,
         allow_top_up=False,
@@ -574,10 +618,10 @@ def test_reduce_engine_slice_honours_the_profile():
         store.close()
     reduced_ssb = next(i for i in reduced.items if i.exercise_id == "ssb_squat")
     preserved_ssb = next(i for i in preserved.items if i.exercise_id == "ssb_squat")
-    assert reduced_ssb.sets == 3
+    assert reduced_ssb.sets == 2
     assert "MOD-VOL-003" in reduced_ssb.rationale_refs
     assert preserved_ssb.sets == 4
-    assert reduced.notes["volume_budget"]["main_lift_reduce"]
+    assert reduced.notes["volume_budget"]["weekly_cap"]["changed"]
 
 
 def test_compensation_prefers_bench_over_hinge_in_one_slot():

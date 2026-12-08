@@ -129,7 +129,7 @@ class BudgetConfig:
     weekly_total: float | None = None
     weekly_target_effective: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_TARGET))
     weekly_total_effective: float | None = None
-    main_lift_floor: int = 3
+    main_lift_floor: int = 2
     compensation_enabled: bool = False
     compensation_apply: bool = False
     compensation_floor: float = 0.1
@@ -288,7 +288,7 @@ class BudgetConfig:
             yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
         )
         total = sum(targets.values())
-        floor = int(body.get("main_lift_floor", 3))
+        floor = int(body.get("main_lift_floor", 2))
         if floor < 1:
             raise ValueError("volume budget main_lift_floor must be at least 1")
         comp = body.get("compensation") or {}
@@ -718,39 +718,79 @@ def _delta(changes: list[dict[str, Any]], exercise_id: str, key: str, delta: int
     changes.append({"exercise_id": exercise_id, "key": key, "delta": delta})
 
 
-def reduce_filled_main_lifts(
+def cap_session_sets(
     rows: Sequence[Mapping[str, Any]],
     *,
-    completed: Mapping[str, int],
     effective: Mapping[str, float],
-    floor: int,
+    completed: Mapping[str, float],
+    config: BudgetConfig,
+    policy: str,
+    safety_keys: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Trim a filled group's main lift to the opt-in floor (step 2b).
+    """Trim a session to the effective weekly budget that is left (MOD-VOL-003).
 
-    "Filled" means the group had already reached its effective target before today. The lift
-    stays in the session; only sets are removed, never added. A safety cut is left alone.
+    Only the reduce and drop policies cap the session; preserve keeps its contract. The cap is
+    measured in effective sets, so the remaining budget is the effective weekly target minus the
+    effective sets already completed this week and indirect credit counts exactly as the report
+    counts it. Items are trimmed accessories first, then compounds, never below the floor, never
+    above their template sets and never a set a safety rule removed. The floor is the configured
+    main-lift floor for a main lift or primary compound, the accessory floor otherwise, and zero
+    in drop, where the item is then removed. A group whose own floor is reached keeps its sets:
+    the residue is an accepted overshoot, not a second trim.
     """
     out = [dict(row) for row in rows]
+    if policy not in {"reduce", "drop"}:
+        return {"rows": out, "changed": [], "removed": [], "remaining": {}, "applied": False}
+    mapping = config.indirect_by_group if config.set_accounting == "effective" else None
+    taxonomy = exercises.taxonomy()
+    remaining = {
+        key: float(effective.get(key, 0.0)) - float(completed.get(key, 0.0))
+        for key in MANAGED_KEYS
+        if float(effective.get(key, 0.0)) > 0
+    }
+
+    def compound(row: Mapping[str, Any]) -> bool:
+        entity = taxonomy.entities.get(str(row.get("exercise_id")), {}) or {}
+        return bool(
+            row.get("main_lift") or entity.get("main_lift") or entity.get("primary_compound")
+        )
+
+    def floor_for(row: Mapping[str, Any]) -> int:
+        if policy == "drop":
+            return 0
+        if compound(row):
+            return config.main_lift_floor
+        return config.min_accessory_sets
+
+    def refs_for(row: Mapping[str, Any]) -> tuple[str, ...]:
+        item = row.get("item")
+        return tuple(getattr(item, "rationale_refs", ()) or row.get("refs") or ())
+
     changed: list[dict[str, Any]] = []
-    keep = max(1, int(floor))
-    for row in out:
-        if not row.get("main_lift") or not row.get("key"):
+    ordered = sorted(
+        (index for index, row in enumerate(out) if row.get("key") in remaining),
+        key=lambda index: (compound(out[index]), -index),
+    )
+    for index in ordered:
+        row = out[index]
+        key = str(row["key"])
+        if key in safety_keys or SAFETY_REFS & set(refs_for(row)):
             continue
-        key = row["key"]
-        target = float(effective.get(key, 0))
-        if target <= 0 or float(completed.get(key, 0)) < target:
-            continue
-        refs = row.get("refs")
-        if refs is None and row.get("item") is not None:
-            refs = row["item"].rationale_refs
-        if SAFETY_REFS & set(refs or ()):
-            continue
-        current = int(row["sets"])
-        new = min(current, keep)
-        if new < current:
-            row["sets"] = new
-            _delta(changed, row["exercise_id"], key, new - current)
-    return {"rows": out, "changed": changed}
+        floor = max(0, floor_for(row))
+        while int(row["sets"]) > floor:
+            if pattern_sets(out, mapping).get(key, 0.0) <= max(remaining[key], 0.0):
+                break
+            row["sets"] = int(row["sets"]) - 1
+            _delta(changed, row["exercise_id"], key, -1)
+    removed = [row for row in out if int(row["sets"]) <= 0]
+    kept = [row for row in out if int(row["sets"]) > 0]
+    return {
+        "rows": kept,
+        "changed": changed,
+        "removed": removed,
+        "remaining": {key: round(value, 2) for key, value in remaining.items()},
+        "applied": True,
+    }
 
 
 def allocate_items(
@@ -1707,16 +1747,6 @@ def apply(
         projected_sessions=projected_sessions,
     )
     policy = str(profile.get("main_lift_policy") or "preserve")
-    main_changed: list[dict[str, Any]] = []
-    if policy == "reduce":
-        reduced = reduce_filled_main_lifts(
-            rows,
-            completed=data["completed"],
-            effective=data["effective_targets"],
-            floor=cfg.main_lift_floor,
-        )
-        rows = reduced["rows"]
-        main_changed = reduced["changed"]
     safety = {
         row["key"] for row in rows
         if row["key"] and SAFETY_REFS & set(row["item"].rationale_refs)
@@ -1736,27 +1766,41 @@ def apply(
         safety_keys=safety,
         allow_top_up=policy != "reduce",
     )
-    out = list(items)
-    for row in result["rows"]:
-        if int(row["sets"]) == int(row["item"].sets):
+    capped = cap_session_sets(
+        result["rows"],
+        effective=data["effective_targets"],
+        completed=data["completed"],
+        config=cfg,
+        policy=policy,
+        safety_keys=safety,
+    )
+    removed = {row.get("index") for row in capped["removed"]}
+    by_index = {
+        row["index"]: row
+        for row in capped["rows"]
+        if int(row["sets"]) != int(row["item"].sets)
+    }
+    out: list[Any] = []
+    for index, item in enumerate(items):
+        if index in removed:
             continue
-        refs = row["item"].rationale_refs
+        row = by_index.get(index)
+        if row is None:
+            out.append(item)
+            continue
+        refs = item.rationale_refs
         if "MOD-VOL-003" not in refs:
             refs = refs + ("MOD-VOL-003",)
-        out[row["index"]] = replace(
-            row["item"], sets=int(row["sets"]), rationale_refs=refs
-        )
+        out.append(replace(item, sets=int(row["sets"]), rationale_refs=refs))
     warnings: list[str] = []
-    if policy == "drop":
-        warnings.append(
-            "MOD-VOL-003: main_lift_policy 'drop' acts at session level (MOD-VOL-005); "
-            "no drop triggered here, so main lifts keep their sets"
-        )
-    if main_changed:
+    if capped["changed"]:
         changes = ", ".join(
-            f"{row['exercise_id']}{row['delta']:+d}" for row in main_changed
+            f"{row['exercise_id']}{row['delta']:+d}" for row in capped["changed"]
         )
-        warnings.append(f"MOD-VOL-003: main-lift reduce; {changes}")
+        warnings.append(f"MOD-VOL-003: weekly cap; {changes}")
+    if capped["removed"]:
+        names = ", ".join(str(row["exercise_id"]) for row in capped["removed"])
+        warnings.append(f"MOD-VOL-003: weekly cap removed {names}")
     if result["changed"]:
         changes = ", ".join(
             f"{row['exercise_id']}{row['delta']:+d}" for row in result["changed"]
@@ -1773,8 +1817,14 @@ def apply(
         "main_lift_policy": policy,
         "main_lift_floor": cfg.main_lift_floor,
         "actions": result["actions"],
-        "changed": main_changed + result["changed"],
-        "main_lift_reduce": main_changed,
+        "changed": result["changed"] + capped["changed"],
+        "weekly_cap": {
+            "policy": policy,
+            "remaining": capped["remaining"],
+            "changed": capped["changed"],
+            "removed": [str(row["exercise_id"]) for row in capped["removed"]],
+            "main_lift_floor": cfg.main_lift_floor,
+        },
         "blocked": result["blocked"],
         "top_up": result.get("top_up", True),
         "total_before": result["total_before"],

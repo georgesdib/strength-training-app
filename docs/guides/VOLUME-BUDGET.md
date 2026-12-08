@@ -45,7 +45,7 @@ Changing weekly targets, session caps, the MRV cap or landmarks also requires ty
 | per-pattern session cap | maximum planned sets for one movement group in a session |
 | tolerance | deadband around the weekly target; a per-group band is at least `band_min` |
 | band minimum | minimum per-group tolerance band in sets |
-| main-lift floor | minimum main-lift sets kept by reduce mode |
+| main-lift floor | minimum sets the weekly cap keeps for a main lift or primary compound (reduce only) |
 | accessory floor | minimum accessory sets kept when trimming |
 | top-up maximum | maximum sets added to one item |
 | trim above target / top up below target | enable each direction of the budget |
@@ -70,6 +70,19 @@ trim the template's fixed sets, which the time fit and the per-pattern trim redu
 also a raw-set number while the weekly target may be counted in effective sets, so the server
 checks that `session cap × sessions per week` can reach the weekly target. When it cannot, the
 panel shows a warning with the sessions per week (or the cap) the target needs.
+
+### Weekly cap (reduce and drop)
+
+In the opt-in `reduce` and `drop` policies the session is also capped by the **weekly budget that
+is left**: each group's remaining budget is its effective weekly target minus the effective sets
+already completed this week, and today's sets are trimmed until the group fits,
+`max(remaining, floor)`. The cap is measured in effective sets, so indirect credit counts the
+same way the report counts it; the floor is the main-lift floor for a main lift or primary
+compound and the accessory floor otherwise, and zero in drop, where the item is removed. Items
+are trimmed accessories first, then compounds, never below the floor, never an increase and never
+a set a safety rule removed. Because the group stops at its floor, a filled group can still end
+one or two sets over its target: that residue is accepted, not trimmed twice. `preserve` is not
+capped.
 
 ## 4. Volume policy
 

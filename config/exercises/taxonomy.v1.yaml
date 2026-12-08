@@ -179,7 +179,9 @@ entities:
     # the bench+hinge support lift from DEC-SPINE-05, so new logs need a direct name.
     log_names: ["Sumo Deadlift"]
     pattern: hinge
-    main_lift: false                # not a constitution main lift, but programmed in bench_hinge
+    # DEC-SPINE-10: the bench+hinge session programs it as its hinge main lift, so the
+    # volume budget, session main_lifts, e1RM coverage and regime checks treat it as one.
+    main_lift: true
     primary_compound: true          # it was a competition lift, so effort rules still apply
     primary_muscles: [glutes, hamstrings, erectors, upper_back]
     erector_family: true

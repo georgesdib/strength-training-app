@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.25.0"
+  version: "1.26.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -68,7 +68,9 @@ document:
     - version: "1.24.0"
       change: "MOD-FAT-001 no longer names a per-category readiness override: the readiness category concept was removed, leaving one global override per day (DEC-READINESS-23). The modifier's trigger, load factor, RIR bump and 20% combined cap are unchanged."
     - version: "1.25.0"
-      change: "MOD-FAT-001 is retired: preparedness no longer moves a load. The readiness score, its sleep/energy floor, the set valve and the per-lift score's readiness base are gone; the injury ceiling and the renormalised per-lift performance adjustment remain (DEC-READINESS-25, DEC-LIFT-READY-02). Exemption clauses that named a readiness set cut drop the reference."
+      change: "MOD-FAT-001 is retired: preparedness no longer moves a load. The readiness score, its sleep/energy floor, the set valve and the per-lift score's readiness base are gone; the injury ceiling and the renormalised per-lift performance adjustment remain (DEC-READINESS-25, DEC-LIFT-READY-02). Exemption clauses that named a readiness set cut the reference."
+    - version: "1.26.0"
+      change: "MOD-VOL-003 caps the session to the effective weekly budget that is left in the reduce and drop policies: remaining = effective target minus effective completed sets, trimmed accessories first and then compounds to max(remaining, floor); preserve is not capped. The floor is main_lift_floor (now two) for a main lift or primary compound and the accessory floor otherwise, and zero in drop. The sumo deadlift joins the main-lift collection for the bench+hinge session (DEC-VOLUME-35, DEC-SPINE-10)."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
@@ -421,12 +423,18 @@ modifiers:
     implemented_by: "strength_coach/prescribe/volume_budget.py::apply"
     title: "Weekly volume budget"
     statement: >
-      When enabled in the athlete profile, adjust non-essential accessory sets so each movement
-      group moves toward its effective weekly target, within the per-group session cap, total cap,
-      time cap and MRV. Never increase an essential item. In preserve, never trim one. In the
-      opt-in reduce mode (main_lift_policy: reduce), trim a filled group's taxonomy main lift to the
-      configured floor; the session type is unchanged and drop is outside this rule. A set removed
-      by deload or the spinal cap is exempt and must not be re-added.
+      When enabled in the athlete profile, adjust sets so each movement group moves toward its
+      effective weekly target, within the per-group session cap, total cap, time cap and MRV.
+      Never increase an essential item. In preserve, never trim one. In the opt-in reduce mode
+      (main_lift_policy: reduce) and in drop, the session is capped to the effective weekly budget
+      that is left: each group's remaining budget is its effective target minus the effective sets
+      already completed this week, and today's items are trimmed accessories first, then compounds,
+      down to max(remaining, floor). The floor is main_lift_floor for a main lift or primary
+      compound and the accessory floor otherwise; in drop the floor is zero and the item is
+      removed. A group that reaches its own floor keeps those sets, so a filled group can finish
+      slightly over target; the cap is not re-applied. The session type is unchanged by this rule.
+      A set removed by deload, the spinal cap or a readiness rule is exempt and must not be
+      re-added.
     when:
       any:
         - {input: volume_budget.enabled, op: "==", value: true}
@@ -434,7 +442,7 @@ modifiers:
       set_adjustment: non_essential_or_opt_in_main_reduce
     availability:
       status: available
-      reason: "Opt-in in athlete_profile; accessories by default, main-lift reduce only in the reduce mode (DEC-VOLUME-06/08/09/11)."
+      reason: "Opt-in in athlete_profile; accessories by default, the effective weekly cap only in reduce and drop, floors excepted (DEC-VOLUME-06/08/09/11/35)."
 
   - id: MOD-VOL-004
     implemented_by: "strength_coach/prescribe/engine.py::_apply_compensation"
