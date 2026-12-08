@@ -472,9 +472,10 @@
       <div class="panel">
         <div class="panel-head"><h2>Volume budget</h2>
           <span class="muted">read-only</span></div>
-        <p class="section-help"><span>Weekly target, session cap and the allocation the engine would make; the engine does not apply it yet.</span> <a class="doc-link" href="#docs?doc=docs/archive/VOLUME-MODULATION-PLAN.md">Volume plan</a></p>
+        <p class="section-help"><span>Weekly target, session cap and the allocation the engine makes when the profile enables the budget; this panel is a read-only preview of it.</span> <a class="doc-link" href="#docs?doc=docs/archive/VOLUME-MODULATION-PLAN.md">Volume plan</a></p>
         <p class="muted">The target is the six-session cycle average. Safety and recovery cuts lower
-          the effective target, not the session cap. This panel changes no prescription.</p>
+          the effective target, not the session cap. In reduce and drop the preview applies the
+          weekly cap, so it matches the built prescription; the panel itself writes nothing.</p>
         <div id="volume-budget"></div>
       </div>
     </section>
