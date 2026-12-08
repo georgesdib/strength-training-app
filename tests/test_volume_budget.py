@@ -358,6 +358,26 @@ def test_per_pattern_status_catches_a_group_deficit_the_total_hides():
     assert diag["squat"]["status"] == "within"
 
 
+def test_the_report_plan_carries_the_weekly_cap_for_reduce():
+    rows = [
+        {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
+         "RIR": "2", "Reps_Done": "5"}
+        for _ in range(10)
+    ]
+    store = store_with(rows)
+    try:
+        _profile(store.connection, enabled=True, policy="reduce")
+        data = volume_budget.report(store.connection, "2026-10-29", session_type="squat")
+    finally:
+        store.close()
+    # Ten squat sets are already logged, so the page promises the floor, not the template.
+    assert data["plan"]["action"] == "cap"
+    assert data["plan"]["policy"] == "reduce"
+    assert data["plan"]["capped"]
+    assert data["today"]["sets"]["squat"] == 2
+    assert data["main_lift_policy"] == "reduce"
+
+
 def test_report_includes_the_per_pattern_diagnosis():
     store = store_with()
     try:

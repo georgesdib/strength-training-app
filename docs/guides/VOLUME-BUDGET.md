@@ -82,7 +82,8 @@ compound and the accessory floor otherwise, and zero in drop, where the item is 
 are trimmed accessories first, then compounds, never below the floor, never an increase and never
 a set a safety rule removed. Because the group stops at its floor, a filled group can still end
 one or two sets over its target: that residue is accepted, not trimmed twice. `preserve` is not
-capped.
+capped. The week preview applies the same cap before it reports today's position, so the page
+cannot promise more sets than the prescription carries.
 
 ## 4. Volume policy
 

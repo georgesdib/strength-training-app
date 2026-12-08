@@ -949,11 +949,14 @@ def plan_session(
     effective: Mapping[str, float],
     config: BudgetConfig,
     time_cap_minutes: float,
+    policy: str = "preserve",
 ) -> dict[str, Any]:
-    """The read-only allocation: trim, top up, or keep today's template.
+    """The read-only allocation: trim, top up, cap, or keep today's template.
 
     The decision is made against the projected week and the effective target, never against
-    today's remainder alone. Only non-essential managed rows move; untargeted work is fixed.
+    today's remainder alone. Only non-essential managed rows move; untargeted work is fixed. In
+    reduce and drop the preview then applies the same effective weekly cap the engine applies, so
+    the page cannot promise more sets than the prescription will carry.
     """
     out = [dict(row) for row in rows]
     before = pattern_sets(out)
@@ -1027,10 +1030,20 @@ def plan_session(
             if not progressed:
                 break
 
+    capped = cap_session_sets(
+        out,
+        effective=effective,
+        completed=completed,
+        config=config,
+        policy=policy,
+    )
+    out = capped["rows"]
+    if capped["changed"] or capped["removed"]:
+        action = "cap"
     after = pattern_sets(out)
     projected_after = projection(completed, after, future_sets)
     total_after = sum(projected_after.values())
-    if not added and not trimmed:
+    if not added and not trimmed and not capped["changed"] and not capped["removed"]:
         action = "keep"
     return {
         "action": action,
@@ -1038,6 +1051,10 @@ def plan_session(
         "after": after,
         "added": added,
         "trimmed": trimmed,
+        "capped": capped["changed"],
+        "removed": [str(row["exercise_id"]) for row in capped["removed"]],
+        "remaining": capped["remaining"],
+        "policy": policy,
         "projected_before": projected_before,
         "projected_after": projected_after,
         "total_before": round(total_before_sets, 1),
@@ -1493,6 +1510,22 @@ def report(
     ]
 
     today_sets = pattern_sets(today_rows, mapping)
+    policy = str(profile.get("main_lift_policy") or "preserve")
+    limits = band(effective, cfg.tolerance)
+    plan = None
+    if today_rows:
+        # The plan is the page's promise about today, so it carries the same cap the engine
+        # applies; the week projection below then counts the capped sets, not the template.
+        plan = plan_session(
+            today_rows,
+            completed=completed,
+            future_sets=future_sets,
+            effective=effective,
+            config=cfg,
+            time_cap_minutes=time_cap,
+            policy=policy,
+        )
+        today_sets = dict(plan["after"])
     projected = projection(completed, today_sets, future_sets)
     # The four-week ledger is the persistence check: one phase week is not a deficit.
     ledger_start = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=28)).isoformat()
@@ -1517,17 +1550,6 @@ def report(
         config=cfg,
         persistent=persistent,
     )
-    limits = band(effective, cfg.tolerance)
-    plan = None
-    if today_rows:
-        plan = plan_session(
-            today_rows,
-            completed=completed,
-            future_sets=future_sets,
-            effective=effective,
-            config=cfg,
-            time_cap_minutes=time_cap,
-        )
     if today_rows:
         compensation = simulate_compensation(
             session_type=str(today_type),
@@ -1570,6 +1592,7 @@ def report(
         "completed": completed,
         "projection": projected,
         "per_pattern": per_pattern,
+        "main_lift_policy": policy,
         "total_target": round(cfg.total_for(cfg.set_accounting), 1),
         "total_effective": round(sum(effective.values()), 1),
         "total_projected": round(sum(projected.values()), 1),
