@@ -103,6 +103,19 @@ def test_profile_target_override_is_preserved_and_the_total_is_derived():
     )
 
 
+def test_high_band_follows_the_accounting_column():
+    cfg = volume_budget.BudgetConfig.load()
+    hard_total = sum(cfg.weekly_target.values())
+    effective_total = sum(cfg.weekly_target_effective.values())
+    assert hard_total != effective_total
+    assert cfg.high_band("hard") == pytest.approx(round(hard_total * (1 + cfg.tolerance), 1))
+    assert cfg.high_band("effective") == pytest.approx(
+        round(effective_total * (1 + cfg.tolerance), 1)
+    )
+    # The default is the config's own accounting.
+    assert cfg.high_band() == pytest.approx(cfg.high_band(cfg.set_accounting))
+
+
 def test_reduce_floor_is_configurable_and_validated(tmp_path):
     source = volume_budget.BudgetConfig.load().source_path
     text = source.read_text(encoding="utf-8")

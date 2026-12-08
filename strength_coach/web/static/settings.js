@@ -222,9 +222,16 @@ function updateVolumeTotals() {
   const capSumBox = $("#settings-volume-cap-sum");
   const capSum = [...document.querySelectorAll("[data-volume-cap]")]
     .reduce((sum, node) => sum + Number(node.value || 0), 0);
+  // The band bounds the column the engine plans against, so it follows set accounting.
+  const accountingNode = document.querySelector(
+    '[data-volume-policy="volume.ledger.set_accounting"]'
+  );
+  const accounting = (accountingNode && accountingNode.value)
+    || (window.__volumeSettings || {}).accounting || "hard";
+  const basis = accounting === "effective" ? effective : total;
   if (totalBox) totalBox.textContent = fmt(total, 1);
   if (effectiveBox) effectiveBox.textContent = fmt(effective, 1);
-  if (highBox) highBox.textContent = fmt(total * (1 + tolerance), 1);
+  if (highBox) highBox.textContent = fmt(basis * (1 + tolerance), 1) + " (" + accounting + ")";
   if (capSumBox) capSumBox.textContent = fmt(capSum, 0);
 }
 

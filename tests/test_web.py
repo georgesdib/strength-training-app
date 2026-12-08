@@ -1242,6 +1242,8 @@ def test_volume_settings_endpoint_reads_effective_budget_and_policy(server):
     assert data["policy"]["volume.ledger.coverage"] == "unknown"
     assert data["athlete"]["main_lift_policy"] == "preserve"
     assert data["source"] in ("config", "local overlay", "profile")
+    assert data["accounting"] == "hard"
+    assert not [warning for warning in data["warnings"] if warning.startswith("Session cap")]
 
 
 def test_volume_policy_changes_do_not_need_typed_confirmation(server):
@@ -1251,6 +1253,21 @@ def test_volume_policy_changes_do_not_need_typed_confirmation(server):
     })
     assert saved["policy"]["volume.ledger.coverage"] == "complete"
     assert saved["source"] == "profile"
+
+
+def test_volume_settings_high_band_follows_accounting_and_warns_about_the_cap(server):
+    saved = post(server, "/api/settings/volume", {
+        "policy": {"volume.ledger.set_accounting": "effective"},
+        "budget": {"session_cap": {"total": 21}},
+        "reason": "cap below the effective target",
+        "confirm_text": "VOLUME",
+    })
+    effective_total = sum(saved["budget"]["weekly_target_effective"].values())
+    assert saved["accounting"] == "effective"
+    assert saved["high_band"] == pytest.approx(round(effective_total * 1.1, 1))
+    cap_warnings = [w for w in saved["warnings"] if w.startswith("Session cap")]
+    assert cap_warnings, saved["warnings"]
+    assert "21" in cap_warnings[0] and "effective" in cap_warnings[0]
 
 
 def test_volume_settings_requires_reason_and_high_impact_confirmation(server):

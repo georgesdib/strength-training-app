@@ -65,6 +65,12 @@ session, not the sum of the per-pattern caps. The panel shows that sum as a diag
 because a session does not contain every movement pattern and the two limits serve different
 purposes.
 
+The cap bounds what the budget may *add* (top-ups, compensation slots, drop slots); it does not
+trim the template's fixed sets, which the time fit and the per-pattern trim reduce instead. It is
+also a raw-set number while the weekly target may be counted in effective sets, so the server
+checks that `session cap × sessions per week` can reach the weekly target. When it cannot, the
+panel shows a warning with the sessions per week (or the cap) the target needs.
+
 ## 4. Volume policy
 
 | control | what it changes |
@@ -95,7 +101,9 @@ session. It is active only when the budget is enabled and the athlete's main-lif
 The Prescribe **Confirm drop in competition window** checkbox appears only when this policy is
 active and the selected date is inside the competition window. Outside it the control is hidden.
 
-The high band is derived from the weekly target and tolerance; it is not a separate setting.
+The high band is derived from the weekly target and tolerance; it is not a separate setting. It
+bounds the accounting column the engine plans against — hard or effective — so it moves when set
+accounting changes.
 
 ## 6. Compensation
 

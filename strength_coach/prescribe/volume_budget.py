@@ -175,6 +175,16 @@ class BudgetConfig:
     def total_for(self, accounting: str) -> float:
         return sum(float(value) for value in self.targets_for(accounting).values())
 
+    def high_band(self, accounting: str | None = None) -> float:
+        """Upper tolerance band for the column the budget plans against.
+
+        The hard and effective columns differ by the configured indirect credit, so a band
+        derived from the wrong column sits below the target it is meant to bound. Callers pass
+        the resolved accounting when a profile override changes it.
+        """
+        basis = accounting or self.set_accounting
+        return round(self.total_for(basis) * (1.0 + self.tolerance), 1)
+
     def as_config_dict(self) -> dict[str, Any]:
         """The YAML-shaped budget block, for a validated settings panel."""
         return {

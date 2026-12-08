@@ -265,17 +265,19 @@ def state(conn, on_date: str) -> dict[str, Any]:
 
     row = latest(conn, on_date)
     overrides = row["overrides"] if row else {}
+    resolved = resolved_registry(overrides)
     budget_config = BudgetConfig.load(conn=conn, on_date=on_date)
     budget = budget_snapshot(budget_config)
-    budget["high_band"] = round(
-        budget_config.total_target() * (1.0 + budget_config.tolerance), 1
+    # The band bounds the column the engine plans against; a policy override can change it.
+    budget["high_band"] = budget_config.high_band(
+        str(resolved.get("volume.ledger.set_accounting") or budget_config.set_accounting)
     )
     return {
         "profile_id": row["profile_id"] if row else None,
         "effective_from": row["effective_from"] if row else None,
         "reason": row["reason"] if row else None,
         "overrides": overrides,
-        "resolved": resolved_registry(overrides),
+        "resolved": resolved,
         "budget": budget,
         "history": history(conn),
     }

@@ -4480,15 +4480,34 @@ class Handler(BaseHTTPRequestHandler):
             source = "local overlay"
         else:
             source = "config"
+        # The profile can switch the accounting column, and the band must follow it: a band
+        # derived from the hard column sits below the effective target it is meant to bound.
+        accounting = str(
+            state["resolved"].get("volume.ledger.set_accounting") or cfg.set_accounting
+        )
         warnings = []
         if overlay.is_file():
             warnings.append(
                 "config/volume.local.yaml is present. Profile values override it, but it still "
                 "supplies any values the profile does not set."
             )
+        sessions_per_week = max(1, int(athlete.get("sessions_per_week_target") or 3))
+        reach = volume_budget_mod.feasibility(
+            cfg.targets_for(accounting), cfg, current_frequency=sessions_per_week
+        )
+        if not reach["reachable"]:
+            target_total = cfg.total_for(accounting)
+            cap = int(cfg.session_cap_total)
+            warnings.append(
+                f"Session cap {cap} x {sessions_per_week} sessions/week = "
+                f"{cap * sessions_per_week} sets, below the {round(target_total, 1)}-set "
+                f"{accounting} weekly target. Reaching it needs {reach['min_sessions']} "
+                f"sessions/week or a cap of {math.ceil(target_total / sessions_per_week)}."
+            )
         return {
             "date": day,
             "source": source,
+            "accounting": accounting,
             "budget": cfg.as_config_dict(),
             "policy": policy,
             "policy_overrides": policy_overrides,
@@ -4503,7 +4522,7 @@ class Handler(BaseHTTPRequestHandler):
                 "effective_from": state.get("effective_from"),
                 "reason": state.get("reason"),
             },
-            "high_band": round(cfg.total_target() * (1.0 + cfg.tolerance), 1),
+            "high_band": cfg.high_band(accounting),
             "has_local_overlay": overlay.is_file(),
             "warnings": warnings,
         }

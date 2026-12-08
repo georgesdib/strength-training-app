@@ -27,7 +27,7 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
         "max_slots_per_group": cfg.drop_max_slots_per_group,
         "technique_minutes": cfg.drop_technique_minutes,
         "tolerance": cfg.tolerance,
-        "high_band": round(cfg.total_target() * (1.0 + cfg.tolerance), 1),
+        "high_band": cfg.high_band(),
         "slots": {
             group: [dict(entry) for entry in entries]
             for group, entries in cfg.drop_slots.items()
