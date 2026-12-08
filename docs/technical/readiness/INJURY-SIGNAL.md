@@ -274,7 +274,7 @@ qualifying flare readings when all of these hold:
 - the lift is in the region's linked set (the exposure map);
 - the region's evidence is fresh (a stale reading keeps the map, as it keeps the deload);
 - the region is not the low back, which always keeps the map because the whole-session back
-  response owns that flare and the low back has no readiness ceiling.
+  response owns that flare and the low back has no injury ceiling.
 
 The union across the qualifying run is the scope. If no attribution is usable, or the setting is
 `mapped`, the region map applies. An unusable attribution is listed in `attribution_notes` under
@@ -330,9 +330,9 @@ this signal and to the local deload, and how to verify it — is
 Every region is in the signal and in the local deload, and `policy` is how either is taken
 out for one region without a code change (`DEC-SYMPTOM-06`):
 
-- `signal: false` removes the region from `compute()`: no `RegionSignal`, no readiness
-  ceiling, no exercise-selection penalty and no review certificate. It still logs, and the
-  local deload still reads its links.
+- `signal: false` removes the region from `compute()`: no `RegionSignal`, no load ceiling,
+  no exercise-selection penalty and no review certificate. It still logs, and the local deload
+  still reads its links.
 - `deload: false` keeps the signal but never lets the region ease a prescription.
 
 Both flags are read where the signal is built, so a disabled region stays selectable in the
@@ -360,12 +360,13 @@ a silent region that never loads.
 
 ---
 
-The readiness score uses this signal as a **ceiling**, never an average: a high readiness score
-cannot raise a lift above its region's injury status. The ceiling is applied on days with **no
-numeric readiness score too** (`DEC-INJURY-04`), so a flaring non-back region caps its lifts
-rather than only warning. The low back is excluded from the ceiling because `MOD-BACK-001` owns
-that flare; the advisory warning for a flaring region still excludes it for the same reason.
-See [`READINESS-SCORE.md`](../../archive/readiness/READINESS-SCORE.md) §2.2 and §2.6.
+The prescription uses this signal as a **ceiling**, never an average: nothing can raise a lift
+above its region's injury status. It is applied on **every** prescription, not only on days with
+a numeric readiness score (`DEC-INJURY-04`), so a flaring non-back region caps its lifts rather
+than only warning. Readiness was retired on 2026-12-06 (`DEC-READINESS-25`), so the ceiling now
+stands on its own rather than being one input to a score. The low back is excluded because
+`MOD-BACK-001` owns that flare; the advisory warning for a flaring region excludes it for the same
+reason.
 
 ## Related
 

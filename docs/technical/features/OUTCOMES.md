@@ -96,8 +96,8 @@ persisting it, so a deload shown only in the web response is not provenance. The
 ## 7. Readiness feedback report — retired
 
 Removed with readiness itself (`DEC-READINESS-25`): the CLI command, the `/api/readiness/feedback`
-route and the Outcomes panel are gone. The feature module and its report remain in the codebase
-unexposed until the cleanup pass deletes it. The historical description below is kept for context.
+route, the feature module and the Outcomes panel are gone. The historical description below is
+kept for context.
 
 For each `MOD-FAT-001` reduction in the window it included:
 

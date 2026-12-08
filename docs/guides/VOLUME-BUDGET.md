@@ -83,7 +83,9 @@ are trimmed accessories first, then compounds, never below the floor, never an i
 a set a safety rule removed. Because the group stops at its floor, a filled group can still end
 one or two sets over its target: that residue is accepted, not trimmed twice. `preserve` is not
 capped. The week preview applies the same cap before it reports today's position, so the page
-cannot promise more sets than the prescription carries.
+cannot promise more sets than the prescription carries. When the drop policy is active the preview
+also runs the same drop decision from the current profile flags and shows the technique or
+`volume_fill_<original>` session it would build, or that the drop is held.
 
 ## 4. Volume policy
 

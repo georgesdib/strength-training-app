@@ -1,5 +1,9 @@
 # Fatigue, fitness, and strength: evidence and options
 
+> **Readiness retired 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`). Statements below that treat readiness as a live input are historical; the
+> live statement is [`docs/READINESS.md`](../../READINESS.md).
+
 **Status: research note (2026-10-20; shadow prototype 2026-10-20).** A per-lift fitness–fatigue
 shadow model is implemented and displayed, but **no prescription reads it**; the retrospective
 walk-forward check lost to persistence, so it remains descriptive. This note records the
@@ -7,8 +11,9 @@ evidence, the limits and the alternatives.
 
 Short answer: **a workout does contribute to fatigue, but the evidence for a strength-specific
 fitness-fatigue model is not strong enough to let one change prescriptions.** A shadow model now
-fits per-lift fitness/fatigue state for display; it does not read into a load. The app also
-captures the practical consequence through self-reported readiness.
+fits per-lift fitness/fatigue state for display; it does not read into a load. The app used to
+capture the practical consequence through self-reported readiness; that score is retired and no
+wellness input feeds a load now.
 
 ---
 
@@ -179,11 +184,13 @@ screen. See [RETROSPECTIVE-VALIDATION.md](RETROSPECTIVE-VALIDATION.md).
 
 ## 5. Options
 
-### A. Status quo — readiness only (**recommended**)
+### A. Status quo — readiness only (superseded 2026-12-06)
 
-Keep the current design: readiness is the athlete's integrated fatigue signal, and the gap rules
-handle long breaks. No modelled fatigue, no new failure mode. The cost is that a hard session is
-not automatically reflected in the next prescription unless the athlete reports it.
+The recommendation was to keep readiness as the athlete's integrated fatigue signal, with the gap
+rules handling long breaks. That design was removed (`DEC-READINESS-25`) after the data check
+found no usable relationship between the wellness fields and performance, so no modelled fatigue
+and no wellness score remains. The recent-stress indicator (option B) is the advisory that
+survived, and the injury signal carries load-response context.
 
 ### B. Advisory recent-stress indicator (applied 2026-10-20)
 

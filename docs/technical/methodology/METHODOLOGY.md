@@ -23,8 +23,6 @@ validated options. The system must still produce a safe prescription with no LLM
 ```text
 athlete state / constraints / injury context
         ↓
-readiness (date-scoped; global plus one override; per-lift downward only)
-        ↓
 session type (squat, hinge, bench_squat, bench_hinge)
         ↓
 exercise selection (validated substitutions only)
@@ -33,7 +31,7 @@ e1RM / load (selector, formula, tests, overrides, calibration, decay)
         ↓
 RIR target
         ↓
-readiness / continuity / deload / volume / MRV modifiers
+continuity / deload / volume / MRV modifiers, injury ceiling
         ↓
 optional user-selected minimum session (MOD-MIN-001)
         ↓
@@ -52,8 +50,8 @@ The order matters. A later convenience cannot silently undo an earlier safety ru
 restrictive applicable rule wins.
 
 An optional deterministic resolver may choose exercises for a slot before the load/RIR/modifier
-steps when `resolver.enabled` is explicitly enabled. It uses the same safety, readiness, volume
-and validation pipeline; the blueprint remains the fallback and the flag remains off by default.
+steps when `resolver.enabled` is explicitly enabled. It uses the same safety, volume and
+validation pipeline; the blueprint remains the fallback and the flag remains off by default.
 The forecast is always the blueprint/expected pattern (option c), never a generated future list.
 
 ## 3. Non-negotiables
@@ -64,22 +62,21 @@ The forecast is always the blueprint/expected pattern (option c), never a genera
 3. The LLM may never veto a rule.
 4. Missing data is `unknown`, never zero or normal.
 5. Prescriptions, critiques, calibrations and provenance are append-only.
-6. A hard constraint or injury ceiling cannot be overridden by readiness, selection, deload
-   or minimum-session mode.
+6. A hard constraint or injury ceiling cannot be overridden by selection, deload or
+   minimum-session mode.
 7. Config, not code, owns thresholds, templates, exercise taxonomy and rule documents.
 8. A change that alters a prescribed load or set count needs a decision record, tests and docs.
-9. No automatic rubric retuning or readiness-weight tuning.
+9. No automatic rubric or policy retuning.
 10. No medical diagnosis, treatment, clearance or injury prediction.
 
-## 4. Readiness policy
+## 4. Readiness — retired
 
-Readiness is date-scoped. The score can reduce load and add RIR; accessory set reduction is
-automatic under poor readiness. **Main-lift set reduction is opt-in** (`DEC-READINESS-12`).
-The current/future readiness gate remains mandatory. Readiness feedback is descriptive and
-does not tune the policy.
-
-The no-readiness counterfactual is not identifiable from the retrospective log; see
-[`READINESS-AUDIT.md`](../../archive/READINESS-AUDIT.md).
+Readiness was removed from the training decision path on 2026-12-06 (`DEC-READINESS-25`) and
+its capture was removed afterwards: there is no daily form, score, gate, set valve or readiness
+weight, so no modifier reads compiled preparedness. Preparedness is expressed through the
+injury signal (a flare caps the lifts that load the region) and the one-step per-lift performance
+adjustment. The retirement rationale — no validated relationship, the 0.95 factor inside
+rounding noise — is in [`docs/READINESS.md`](../../READINESS.md).
 
 ## 5. Volume and minimum sessions
 
@@ -102,7 +99,7 @@ partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
 - prescribe rehabilitation or medical care;
 - let the LLM compute, invent or veto a load/RIR/velocity number;
 - silently turn missing data into zero or “normal”;
-- automatically retune safety rules, readiness weights or the rubric;
+- automatically retune safety rules, policy weights or the rubric;
 - automatically clear an injury;
 - prescribe cardio;
 - run as a hosted, multi-user, cloud or authenticated service;
@@ -111,7 +108,7 @@ partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
 ## 7. Known limitations
 
 - Historical imported logs lack reliable timestamps and include late/backfilled entries.
-- Readiness weights are fixed and unvalidated; the no-readiness counterfactual is unavailable.
+- Readiness is retired; its weights were unvalidated and the counterfactual was never identifiable.
 - The full W3 modifier-interaction matrix is still open.
 - The minimum-session target is a planning estimate, not measured duration.
 - e1RM is an estimate with individual and variant error.
@@ -141,6 +138,7 @@ partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
 | 1.0.0 | 2026-10-23 | First canonical summary after outcomes, readiness, feedback, minimum session and parity work |
 | 1.1.0 | 2026-11-03 | Deterministic optional resolver: generated-session snapshot provenance, top-set role handling, fixed forecast boundary and default-off rollout controls |
 | 1.2.0 | 2026-11-28 | Required Max session minutes, no fallbacks, and automatic MOD-TIME-001 fitting (accessories first, then main-lift sets to floor 2; partial if unreachable) |
+| 1.3.0 | 2026-12-06 | Readiness retired from the decision path (`DEC-READINESS-25`): the score, gate, set valve and readiness weight removed; injury ceiling and per-lift adjustment remain |
 
 ## Related
 

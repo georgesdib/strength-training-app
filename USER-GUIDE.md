@@ -269,7 +269,7 @@ personal training values from screenshots or pasted logs before sharing.
 - [Web UI](docs/technical/features/WEB-UI.md) — UI behaviour, pages and deployment details.
 - [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
 - [Session templates](docs/guides/SESSION-TEMPLATES.md) — template configuration and validation.
-- [Readiness score](docs/archive/readiness/READINESS-SCORE.md) — score inputs, assumptions and limitations.
+- [Readiness (retired)](docs/READINESS.md) — why the daily score was removed and what replaced it.
 - [Injury signal](docs/technical/readiness/INJURY-SIGNAL.md) — symptom signal design and caveats.
 - [Volume management](docs/technical/methodology/VOLUME-MANAGEMENT.md) — volume landmarks, MRV cap and limitations.
 - [Volume budget guide](docs/guides/VOLUME-BUDGET.md) — how to use the consolidated Volume budget settings panel.

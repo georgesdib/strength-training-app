@@ -15,10 +15,9 @@ The system is designed to work without an LLM. With the model disabled or unavai
 | Input | What it contributes | Important limitation |
 |---|---|---|
 | Athlete state and goals | Programme context, current block, constraints and preferences | Must be kept current by the athlete |
-| Exercise suitability and hard constraints | Removes or restricts exercises the athlete has ruled out | A high readiness score cannot override a hard constraint |
+| Exercise suitability and hard constraints | Removes or restricts exercises the athlete has ruled out | A preference cannot masquerade as a medical restriction, or the reverse |
 | Training history | Recent sets, reps, loads, session sequence and exercise exposure | Imports may contain backfilled data and may lack reliable timestamps |
 | e1RM data and overrides | Load estimates for the relevant lift or permitted variant | An e1RM is an estimate; variants may not be directly comparable |
-| Readiness | Day-specific downward adjustments to load/effort and, under configured rules, accessory volume | Weights and cut-points are not validated individual thresholds |
 | Symptom/injury context | Conservative ceilings or warnings for exercises linked to a symptomatic region | This is not diagnosis, medical clearance or an injury predictor |
 | Programme templates | The session's slots, exercises, sets, rep ranges, RIR, rest and load source | Template edits require validation and may change prescriptions |
 | Configuration and rule set | Increments, rounding, volume landmarks, spinal-cost limits and other policies | These are explicit design choices, not all empirically validated |
@@ -31,17 +30,16 @@ Cardio and body measurements can be recorded as context, but the app does not pr
 
 The canonical flow is documented in [`METHODOLOGY.md`](METHODOLOGY.md). In broad terms:
 
-1. **Resolve athlete state and constraints.** The engine loads current goals, suitability ratings, explicit exclusions, block information and other state. Hard constraints are policy boundaries, not suggestions.
-2. **Resolve readiness for the requested date.** The readiness record is date-scoped. If a score is unavailable, the UI requires the supported acknowledgement rather than silently treating missing data as normal. Readiness may only move the prescription in a more conservative direction.
-3. **Choose the session type.** The rolling sequence uses four canonical types: `squat`, `hinge`, `bench_squat`, and `bench_hinge`. A user may select a supported type. The Programme view is a projection; the actual day's prescription is built when requested.
-4. **Select exercises within the template.** Each session type has ordered slots. Some slots allow variants. The selector may choose only configured alternatives that satisfy the app's comparability and suitability rules; it does not freely invent exercises.
-5. **Resolve the load source.** A slot may use an e1RM-based load, double progression, or bodyweight according to its configuration. The engine uses the relevant stored estimate, permitted override, or recent performance data. It applies the configured formula and rounds down to valid loading increments.
-6. **Set reps and effort targets.** Rep ranges and RIR windows come from the selected template and programme rules. RIR means estimated repetitions in reserve; it is not a directly measured value.
-7. **Apply modifiers in a defined order.** Readiness, continuity-related logic where applicable, deload policy, volume management, spinal-load constraints, an explicit minimum session and the required MOD-TIME-001 time fit are applied according to the methodology. A later convenience must not undo an earlier safety rule.
-8. **Build warm-up guidance.** The system may include a standardised warm-up ramp derived from the working prescription.
-9. **Validate the candidate.** The prescription is checked against hard constraints, effort windows, spinal-cost limits, template requirements and whether the resulting session is executable.
-10. **Attach advisories and provenance.** The output can include e1RM plausibility, injury-signal and recent-stress advisories. The prescription records the rules or stored sets supporting its values.
-11. **Return the prescription and optional explanation.** Numeric values come from Python. Any LLM narrative is supplementary and does not replace the structured output.
+1. **Resolve athlete state and constraints.** The engine loads current suitability ratings, explicit exclusions, block information and other state. Hard constraints are policy boundaries, not suggestions.
+2. **Choose the session type.** The rolling sequence uses four canonical types: `squat`, `hinge`, `bench_squat`, and `bench_hinge`. A user may select a supported type. The Programme view is a projection; the actual day's prescription is built when requested.
+3. **Select exercises within the template.** Each session type has ordered slots. Some slots allow variants. The selector may choose only configured alternatives that satisfy the app's comparability and suitability rules; it does not freely invent exercises.
+4. **Resolve the load source.** A slot may use an e1RM-based load, double progression, or bodyweight according to its configuration. The engine uses the relevant stored estimate, permitted override, or recent performance data. It applies the configured formula and rounds down to valid loading increments.
+5. **Set reps and effort targets.** Rep ranges and RIR windows come from the selected template and programme rules. RIR means estimated repetitions in reserve; it is not a directly measured value.
+6. **Apply modifiers in a defined order.** Continuity-related logic where applicable, deload policy, volume management, spinal-load constraints, the injury ceiling, an explicit minimum session and the required MOD-TIME-001 time fit are applied according to the methodology. A later convenience must not undo an earlier safety rule.
+7. **Build warm-up guidance.** The system may include a standardised warm-up ramp derived from the working prescription.
+8. **Validate the candidate.** The prescription is checked against hard constraints, effort windows, spinal-cost limits, template requirements and whether the resulting session is executable.
+9. **Attach advisories and provenance.** The output can include e1RM plausibility, injury-signal and recent-stress advisories. The prescription records the rules or stored sets supporting its values.
+10. **Return the prescription and optional explanation.** Numeric values come from Python. Any LLM narrative is supplementary and does not replace the structured output.
 
 The most restrictive applicable rule wins. Missing information should remain `unknown`; it must not be silently converted to zero or a normal result.
 
@@ -70,13 +68,17 @@ The app deliberately does not treat every exercise variant as interchangeable. A
 
 The exact formulas, selection windows, thresholds and rounding rules are implementation/configuration details. Consult the current code, rules and [`METHODOLOGY.md`](METHODOLOGY.md) for those details rather than relying on a general explanation as a formula specification.
 
-## 6. Readiness: a modifier, not the programme
+## 6. Readiness — retired, and what moved a load instead
 
-Readiness combines available subjective inputs and optional device context according to a fixed configured policy. The core subjective fields include sleep, energy, mood, soreness and stress. HRV and resting heart rate are interpreted relative to an athlete-specific baseline when enough data exists. An optional wearable score can be blended in, but it is not a replacement for the subjective inputs.
+The daily readiness score was removed from the decision path on 2026-12-06 (`DEC-READINESS-25`)
+and its capture was removed afterwards. No daily form, score, gate, set valve or readiness
+weight remains, so this pipeline has no readiness step. The reasoning is recorded in
+[`docs/READINESS.md`](../../READINESS.md).
 
-Readiness can lower prescribed loads and allow more repetitions in reserve. Poor readiness can remove an accessory set under the implemented rule. Main-lift set reduction is a separate opt-in setting. A readiness score is not a validated per-lift readiness measurement, and the weights/cut-points are design assumptions. Readiness does not clear injuries, make an unsuitable exercise suitable, or override a hard constraint.
-
-For details, see [`READINESS-SCORE.md`](../../archive/readiness/READINESS-SCORE.md) and [`LIFT-ADJUSTMENT.md`](../readiness/LIFT-ADJUSTMENT.md).
+What still moves a load is independent of that score: the **injury ceiling** (a flaring region
+caps the lifts that load it), the **one-step per-lift performance adjustment** from the lift's
+own e1RM/RIR/velocity history, continuity, deload, volume and the time fit. None of them clears
+a constraint or makes an unsuitable exercise suitable.
 
 ## 7. Volume, spinal cost and deload policy
 
@@ -121,22 +123,21 @@ recorded, such as in live workout mode. See [`MINIMUM-SESSION.md`](MINIMUM-SESSI
 The app has distinct reports that should not be conflated:
 
 - **Rubric calibration** compared engine scores with human marks; it is retired (`DEC-EVAL-09`) and the historical rows stay read-only.
-- **Readiness calibration** compares the readiness score with historical readiness labels.
 - **Baseline shadow** compares the current HRV/RHR baseline approach with an alternative trend projection.
 
-These are diagnostic reports. They do not automatically retune the rubric, readiness weights, safety thresholds or programme policy. Importing history alone does not produce human calibration labels; review sessions first if you want rubric agreement to be measured.
+These are diagnostic reports. They do not automatically retune the rubric, safety thresholds or programme policy. Importing history alone does not produce human calibration labels; review sessions first if you want rubric agreement to be measured.
 
 The reports describe agreement with available labels. They do not establish that the rubric predicts future performance, prevents injury, or improves health outcomes.
 
 ## 11. Evidence status and limitations
 
-The app is evidence-informed, not prospectively validated as a complete coaching system. Some components have research support at a broad level, but exact implementation details often remain design assumptions. Examples include readiness weights and cut-points, movement-pattern volume landmarks, the ordinal spinal-cost scale, some selection rules and the interaction of multiple modifiers.
+The app is evidence-informed, not prospectively validated as a complete coaching system. Some components have research support at a broad level, but exact implementation details often remain design assumptions. Examples include movement-pattern volume landmarks, the ordinal spinal-cost scale, some selection rules and the interaction of multiple modifiers.
 
 Important limitations include:
 
 - imported logs may contain backfilled entries and unreliable timestamps;
 - e1RM estimates contain individual and variant error;
-- missing data can limit readiness and injury interpretation;
+- missing data can limit injury and volume interpretation;
 - symptom entries are self-reported and may be absent;
 - retrospective agreement with human marks is not prospective validation;
 - single-athlete observational records cannot establish causation;
@@ -222,23 +223,24 @@ It demonstrates that the engine:
 - calculates main-lift loads from an RIR-adjusted e1RM and the template's rep/RIR target, then rounds down to the available increment;
 - uses the configured progression source for accessories and preserves bodyweight semantics;
 - applies the under-MEV accessory top-up: the four-set accessories in §12.3 are not the template's three sets, because `MOD-VOL-002` added one set to each;
-- reports readiness as unknown when no dated row exists, rather than inventing a score or claiming a readiness downgrade;
+- reports the injury signal as unknown when no reading exists, rather than inventing a status;
 - records provenance, a time estimate and the spinal-cost position for the run;
-- can attach a readiness modifier and re-solve loads when the required dated input exists.
+- can apply the injury ceiling and the one-step per-lift adjustment and re-solve loads.
 
 It does **not** demonstrate that the e1RM equation, readiness policy, volume landmarks, or complete programme have been prospectively validated, nor that the prescription is optimal for an individual. Those are separate empirical questions.
 
-### 12.6 The poor-readiness comparison
+### 12.6 The poor-readiness comparison — retired
 
-The poor-readiness run in §12.4 uses the same fixture and date with one addition: `Sleep = 2` for `2024-01-08`. The engine raises the target RIR to 3, applies the 5% readiness load multiplier after re-solving, and removes one set from each non-essential slot. The `under_mev` note is false, so the under-MEV top-up does not restore the cut sets.
-
-The named regression test `tests/test_prescribe.py::test_a_readiness_set_cut_is_not_undone_by_the_under_mev_top_up` covers the same cut-versus-top-up interaction on the `squat` session, where the accessory is below MEV; it is not the hinge run shown here. The precise load change and final prescription should always be read from that run's output, not inferred from a readiness score alone. The rule is intentionally conservative, and the threshold is not a validated individual fatigue threshold.
+Removed with readiness (`DEC-READINESS-25`). The old `Sleep = 2` fixture no longer changes a
+load or a set count, and the named regression test was deleted with the modifier. The
+injury-ceiling and per-lift-adjustment paths are the load-level checks that remain, and neither
+reads a wellness score.
 
 ## Related
 
 - **Methodology:** [METHODOLOGY.md](METHODOLOGY.md)
 - **Template structure:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md)
-- **Readiness:** [READINESS-SCORE.md](../../archive/readiness/READINESS-SCORE.md)
+- **Readiness (retired):** [READINESS.md](../../READINESS.md)
 - **Injury signal:** [INJURY-SIGNAL.md](../readiness/INJURY-SIGNAL.md)
 - **Volume:** [VOLUME-MANAGEMENT.md](VOLUME-MANAGEMENT.md)
 - **Minimum session:** [MINIMUM-SESSION.md](MINIMUM-SESSION.md)

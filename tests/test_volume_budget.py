@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import make_training
 
-from strength_coach import cli
+from strength_coach import cli, settings_profile
 from strength_coach.features import programme
 from strength_coach.prescribe import build_prescription, volume_budget
 from strength_coach.store import db, importer, queries, repositories
@@ -376,6 +376,44 @@ def test_the_report_plan_carries_the_weekly_cap_for_reduce():
     assert data["plan"]["capped"]
     assert data["today"]["sets"]["squat"] == 2
     assert data["main_lift_policy"] == "reduce"
+
+
+def test_report_uses_the_profile_set_accounting():
+    store = store_with()
+    try:
+        settings_profile.save(
+            store.connection,
+            set_values={"volume.ledger.set_accounting": "effective"},
+            effective_from=TODAY,
+            reason="effective accounting",
+        )
+        data = volume_budget.report(store.connection, TODAY, session_type="squat")
+    finally:
+        store.close()
+    effective_total = sum(volume_budget.BudgetConfig.load().weekly_target_effective.values())
+    assert data["main_lift_policy"] == "preserve"
+    assert data["total_target"] == pytest.approx(round(effective_total, 1))
+
+
+def test_report_previews_the_drop_replacement():
+    rows = [
+        {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
+         "RIR": "2", "Reps_Done": "5"}
+        for _ in range(10)
+    ]
+    store = store_with(rows)
+    try:
+        _profile(store.connection, enabled=True, policy="drop")
+        data = volume_budget.report(
+            store.connection, "2026-10-29", session_type="bench_squat"
+        )
+    finally:
+        store.close()
+    # Ten squat sets fill the group, so the page shows the replacement the engine will build.
+    assert data["drop"]["applied"] is True
+    assert data["drop"]["note"]["filled_groups"] == ["squat"]
+    assert data["today"]["session_type"] == "volume_fill_bench_squat"
+    assert data["today"]["sets"].get("squat", 0) == 0
 
 
 def test_report_includes_the_per_pattern_diagnosis():

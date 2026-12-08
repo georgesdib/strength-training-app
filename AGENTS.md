@@ -13,8 +13,7 @@ Output discipline and high-risk approval rules are defined by the workspace `../
 
 ## Authority
 
-The server is authoritative for readiness, prescriptions, loads, sets, progression and
-scoring. The LLM may explain or propose, never compute or veto the rules. The iOS client
+The server is authoritative for prescriptions, loads, sets, progression and scoring. The LLM may explain or propose, never compute or veto the rules. The iOS client
 must not define training policy.
 
 ## Wording
@@ -32,7 +31,6 @@ must not define training policy.
 
 - The constitution (`docs/technical/reference/RULES-FORMAT.md`, `config/rules/`) is the source of truth.
 - Never let the LLM do arithmetic, invent thresholds, or override policy.
-- Readiness is 1–5, higher is better; stress 5 means no stress.
 - 0 is column-specific. Never apply a global sentinel rule.
 - Prescriptions, critiques, calibrations and rule versions are append-only.
 - Never deduplicate repeated training sets.

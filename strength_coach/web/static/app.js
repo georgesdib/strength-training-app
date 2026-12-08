@@ -3412,6 +3412,14 @@ async function loadVolumeBudget() {
           ? `${esc(comp.selected.exercise_id)} into ${esc(comp.selected.group)} at ${fmt(comp.selected.sets, 1)} sets (weight ${fmt(comp.selected.weight, 2)})`
           : esc(comp.status)}. No prescription change.</p>`
       : "";
+    const drop = data.drop || null;
+    const dropLine = drop
+      ? `<p class="muted">Drop: ${drop.applied
+          ? `${esc(drop.session_type)} replaces ${esc(
+              (drop.note && drop.note.original_session_type) || "today's session"
+            )}; ${fmt(drop.note.freed_sets, 1)} sets freed`
+          : `held — ${esc((drop.note && drop.note) || drop.status)}`}. No prescription change from this panel.</p>`
+      : "";
     $("#volume-budget").innerHTML = `
       <p class="muted">Week ${esc(data.week.start)} to ${esc(data.week.end)} · target ${fmt(data.total_target, 1)} ·
         exempt ${fmt(Object.values(data.exempt).reduce((a, b) => a + b, 0), 1)} ·
@@ -3425,6 +3433,7 @@ async function loadVolumeBudget() {
       <tbody>${rows}</tbody></table>
       ${blockedLine}
       ${planLine}
+      ${dropLine}
       ${compLine}
       <p class="muted">${esc(data.note)}</p>`;
   } catch (error) {

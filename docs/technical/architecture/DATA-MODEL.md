@@ -125,8 +125,9 @@ prescription and records the same provenance in the same transaction.
 | created_at | timestamp |
 
 Append-only. An episode does not expire at midnight; the athlete ends it. While active it drives
-the illness coaching cue and requires an explicit plan choice (`MOD-ILL-001`). Illness is not a
-readiness input and does not change the score. The old display-only context flags are gone.
+the illness coaching cue and requires an explicit plan choice (`MOD-ILL-001`). It is not a
+readiness input (the score is retired) and changes a plan only through that explicit choice. The
+old display-only context flags are gone.
 
 ## 3e. `volume_exemption` — safety cuts that lower the weekly target
 
@@ -159,7 +160,12 @@ trap bar.
 | reason | TEXT | `null_date` \| `unknown_exercise` |
 | created_at | TEXT | set by the store |
 
-## 5. `readiness_day`
+## 5. `readiness_day` — **retired, history only**
+
+> **Retired 2026-12-06** (`DEC-READINESS-25`). The daily readiness subsystem was removed from
+> the training decision path and then from capture: no form, route, importer, query or rule
+> reads it. The tables in §5–§5.3a remain read-only so historical rows stay readable; nothing
+> writes or deletes them. The live statement is [`docs/READINESS.md`](../../READINESS.md).
 
 | column | notes |
 |---|---|
@@ -172,10 +178,10 @@ trap bar.
 | wearable_score | 0–100 device-computed readiness; null when absent; 0 is a valid worst score |
 | merge_note | JSON: which duplicate rows were considered and why one won |
 
-Duplicate-readiness merge rule is DQ-RD-01; implemented as most-complete-row, ties to the
-latest (`DEC-READINESS-01`, `ingest/readiness.py`). The imported `composite`/`composite_basis`
-columns were removed by migration 0050: no export column fed them, nothing read them, and the
-app computes its own non-authoritative score.
+Duplicate-readiness merge rule was DQ-RD-01: most-complete row, ties to the latest
+(`DEC-READINESS-01`). Its implementation, `ingest/readiness.py`, was deleted with the
+retirement, so the imported rows are read by nothing. The `composite`/`composite_basis`
+columns were removed by migration 0050: no export column fed them and no score used them.
 
 ### 5.1 `readiness_entry` (append-only)
 
@@ -189,13 +195,13 @@ app computes its own non-authoritative score.
 | recorded_at | when it was entered |
 | note | optional |
 
-The closed `field` CHECK was removed by migration 0082 so a registry-added metric needs no
-schema change; validation now lives in the request/registry layer and rejects unknown, disabled
-or legacy fields. Manual readings are one row per field, never an update. `queries.readiness_day` overlays the
-latest entry per (date, field) over the imported `readiness_day` row, so a manual value wins
-**per field** and the imported fields around it survive (`DEC-READINESS-03`). The returned
-dict includes `sources` and `manual_merge_note` (imported value, manual value, winner) so the
-override is auditable. `readiness_day` remains the imported, derived row.
+The closed `field` CHECK was removed by migration 0082 so a registry-added metric needed no
+schema change; validation lived in the retired registry layer. Manual readings were one row per
+field, never an update: the latest entry won **per field** over the imported `readiness_day` row,
+and the imported fields around it survived (`DEC-READINESS-03`). The retired query returned
+`sources` and `manual_merge_note` (imported value, manual value, winner) so the override was
+auditable. **No reader or writer remains** — `queries.readiness_day` was deleted — so the table
+is history only.
 
 
 ### 5.1a `healthkit_readiness` (append-only, Phase 3A)
@@ -214,14 +220,15 @@ override is auditable. `readiness_day` remains the imported, derived row.
 | source_model, source_manufacturer | optional HealthKit device metadata |
 | imported_at | UTC ISO-8601 import time |
 
-Migration 0055 rebuilds the table to add `bodyweight_kg` to the field check while preserving rows.
+Migration 0055 rebuilt the table to add `bodyweight_kg` to the field check while preserving rows.
 One immutable identity is device + field + sample_id. Identical complete observations are no-ops;
-any changed value, timestamp or provenance attribute is a conflict. The latest observation per
-date/field is selected by sample_at, imported_at and observation_id. HealthKit is a middle
-precedence layer: manual `readiness_entry` > `healthkit_readiness` > imported
-`readiness_day`. The one canonical readiness query (used by readiness day, series, history,
-scoring and HRV/RHR baseline eligibility) applies the merge; HealthKit observations are never
-written into `readiness_day` or `readiness_entry`. No raw HealthKit time series is stored.
+any changed value, timestamp or provenance attribute is a conflict.
+
+**History only.** The table is no longer read or written by the readiness path: the iOS HealthKit
+route still accepts `bodyweight_kg` samples, but it writes them to the `measurement` log, not
+here. Historically it was the middle precedence layer (manual `readiness_entry` >
+`healthkit_readiness` > imported `readiness_day`), applied by a canonical readiness query that
+was deleted with the retirement. No raw HealthKit time series is stored.
 
 ### 5.2 `readiness_override` (append-only)
 
@@ -235,15 +242,17 @@ written into `readiness_day` or `readiness_entry`. No raw HealthKit time series 
 | source | user |
 | created_at | when entered |
 
-The latest row for a date wins; it replaces the computed score, and the value goes through the
-load-factor table but never bypasses a constraint or injury ceiling. Migration 0089 narrowed
-`scope` to `global` and deleted the non-global rows (none existed), so there is no per-pattern
-override. The legacy `squat_readiness`/`bench_readiness`/`deadlift_adjustment` columns are
-calibration labels, not manual inputs.
+Historically the latest row for a date replaced the computed score and its value went through the
+load-factor table without bypassing a constraint or injury ceiling. Migration 0089 narrowed
+`scope` to `global` and deleted the non-global rows (none existed), so there was no per-pattern
+override. **Nothing reads this table now** (`DEC-READINESS-25`). The legacy
+`squat_readiness`/`bench_readiness`/`deadlift_adjustment` columns are calibration labels, not
+manual inputs.
 
-The full derivation — sentinels, merge, storage, and what actually moves a load — is
-[`docs/READINESS.md`](../../READINESS.md). Which fields drive MOD-FAT-001, the threshold and the merge
-tie-break are config (`config/readiness.v1.yaml`, `DEC-READINESS-04`).
+The retired derivation — sentinels, merge, storage and what moved a load — is
+[`docs/READINESS.md`](../../READINESS.md). The overlay no longer replaces anything: no score is
+computed and nothing reads this table. `config/readiness.v1.yaml` and `MOD-FAT-001` were removed
+with `DEC-READINESS-25`.
 
 ### 5.3 `readiness_registry` (append-only, date-effective)
 
@@ -256,12 +265,12 @@ tie-break are config (`config/readiness.v1.yaml`, `DEC-READINESS-04`).
 | note | optional, why the version exists |
 | created_at | when appended |
 
-The latest row with `effective_from <= date` wins. The seed (version 1, 1970-01-01) reproduces
-the pre-registry score; every edit appends a version effective today and history is never
-updated. The payload is validated in code: keys must exist in `metric_definition`, role bounds
-are core 0.05-2.0 and device 0.05-1.0, a device metric needs its own baseline/readings/slope,
-and `require_any_of` must name enabled core metrics. `metric_definition` supplies label, scale
-and direction; the registry supplies only the operational fields. See
+Historically the latest row with `effective_from <= date` won. The seed (version 1, 1970-01-01)
+reproduced the pre-registry score; every edit appended a version effective the same day and
+history was never updated. The payload was validated in code: keys had to exist in
+`metric_definition`, role bounds were core 0.05–2.0 and device 0.05–1.0, a device metric needed
+its own baseline/readings/slope, and `require_any_of` had to name enabled core metrics.
+**No version is written or read now** (`DEC-READINESS-25`); the registry is history. See
 [`READINESS-SCORE.md`](../../archive/readiness/READINESS-SCORE.md) section 2.1b1.
 
 ### 5.3a `readiness_setting` (historical, no longer written)
@@ -551,9 +560,9 @@ It is consumed by the periodic **measurement** path (`features/measurements.py`,
 refused rather than reinterpreted.
 
 `bodyweight_kg` is the one metric that is also a load-basis input: a bodyweight movement's
-total mass needs the latest value at or before the session date, and `workout.start` reads it
-into the stored readiness snapshot when that snapshot has none. Its `higher_is_better` flag is
-display-only; bodyweight never changes a prescribed load or RIR.
+total mass needs the latest value at or before the session date, read from the measurement log
+by the load solver (`workout.start` no longer carries a readiness snapshot). Its
+`higher_is_better` flag is display-only; bodyweight never changes a prescribed load or RIR.
 
 A metric that is split after rows exist (grip into hands, `DEC-GRIP-02`) keeps those rows
 under their old key, because `measurement` is append-only. `legacy_aliases` in
@@ -565,10 +574,10 @@ also be a configured metric, and its target must exist; the stored row keeps its
 (grip right/left) as independent series. It is not stored in `metric_definition`, never merges
 the values, and the config refuses a self-link, a chain or a pair with different units.
 
-**It is not the live readiness-score driver.** The score reads the `readiness_registry`
-(documented above); `metric_definition` supplies only the metric's label, scale and direction.
-The table has no weight/role, baseline or slope columns. Adding a metric still needs its
-definition row plus a registry version; `readiness registry define` and **Settings → Readiness inputs → Add a new input** create both atomically.
+**It never drove the readiness score.** The retired score read the `readiness_registry` in §5.3;
+`metric_definition` supplies only the metric's label, scale and direction, and the table has no
+weight/role, baseline or slope columns. Both the registry and the score are gone
+(`DEC-READINESS-25`), so a new metric now needs only its definition row.
 
 A future dynamic composite would need at least:
 
@@ -725,7 +734,7 @@ until completion.
 | status | `in_progress` \| `completed` \| `abandoned` |
 | plan_json | frozen prescription payload; later regeneration cannot rewrite it. Items may carry an optional structured `vbt` target (target/band, rep count, RIR band, scope/family, sample size, method version, calibration id) |
 | plan_modified_json | **legacy only** — the last in-workout edit of an old client; null for frozen plans and never written after start (`DEC-RESOLVER-23`) |
-| readiness_json | validated readiness fields as supplied; a score-ready snapshot or an explicitly acknowledged partial snapshot |
+| readiness_json | **legacy**: always the empty object `{}` since the 2026-12-06 retirement; old rows keep the snapshot they were started with |
 | started_at / ended_at | ISO timestamps |
 | duration_measured_s / duration_min / duration_source | measured timer and optional manual override |
 | session_rpe / session_rpe_recorded | required unless explicitly not recorded |
@@ -1010,8 +1019,8 @@ ios_issued_plan:
 | for_date | server-local YYYY-MM-DD; start is today-only |
 | session_type | resolved session type |
 | plan_json | exact plan shown to the client; never supplied by the phone |
-| readiness_json | validated readiness values for workout.start |
-| readiness_ack | 0/1; explicit start without a complete score |
+| readiness_json | **legacy**: always `{}`; readiness no longer gates or is stored at start |
+| readiness_ack | **legacy**: accepted from an older client and recorded, but it acknowledges nothing |
 | created_at | UTC ISO-8601 |
 | request_expires_at / plan_expires_at | build deadline (default 15 min) and startable deadline (default 60 min, from `ready_at`) |
 | consumed_at | set atomically with workout creation |

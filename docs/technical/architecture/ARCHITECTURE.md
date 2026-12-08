@@ -18,8 +18,8 @@ the plan.
                     └──────────────────┬──────────────────────────┘
                                        ▼
         ┌──────────────────────────────┴───────────────────────────┐
-        │ features   tonnage · e1RM · exposure ratio (planned) · readiness     │
-        │            score · injury signal · weekly spinal cost · erector dose │
+        │ features   tonnage · e1RM · exposure ratio (planned) · injury signal │
+        │            weekly spinal cost · erector dose · per-lift adjustment  │
         │ vbt        calibration records (versioned)               │
         └──────────────────────────────┬───────────────────────────┘
                                        ▼
@@ -125,7 +125,7 @@ place. DataFrames are for computation; SQLite is for memory.
 ## Local web UI
 
 `strength_coach/web/` is a thin HTTP layer above the same core. It serialises prescriptions,
-critiques, readiness score/overrides and calibration; it never computes a load or a score. The server binds to
+critiques, the injury signal, athlete state and calibration; it never computes a load or a score. The server binds to
 0.0.0.0 and has no authentication; it is intended for the home LAN only. The CLI remains
 the automation surface. Authentication, per-user data and TLS are not planned (`DEC-WEB-04`).
 

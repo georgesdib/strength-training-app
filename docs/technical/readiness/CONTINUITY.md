@@ -110,8 +110,9 @@ The single back summary was replaced on 2026-10-19 by a general signal plus one 
   84 days and 12 sessions.
 - A loaded session is **tolerated** only when a reading exists in the 7 days after it and no
   reading in that window is a flare. An unlogged session is `unverified` and never counts.
-- Readiness is **excluded**: it already drives `MOD-FAT-001` and is the wrong signal for a
-  structural judgement.
+- Readiness was **excluded** while it existed — it was the wrong signal for a structural
+  judgement — and is now retired (`DEC-READINESS-25`); this signal is the only load-response
+  context the app carries.
 - The signal may **recommend** reviewing a suitability rating; it never sets one, never clears
   a constraint, and never substitutes a lift.
 - Every display carries: *"Not medical clearance. A symptom-free streak is weak evidence; the

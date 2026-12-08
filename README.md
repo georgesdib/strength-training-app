@@ -1,15 +1,14 @@
 # Evidence-Based Strength Coach
 
 A local-first strength-coaching tool built around a **fixed methodology**. It ingests
-training and readiness logs, critiques the most recent session against explicit programme
-rules, prescribes the next session, and explains both with citations to the exact rules used.
+training logs, critiques the most recent session against explicit programme rules, prescribes the next session, and explains both with citations to the exact rules used.
 
 **New here? Start with the [user guide](USER-GUIDE.md).** The canonical method summary is
 [`docs/technical/methodology/METHODOLOGY.md`](docs/technical/methodology/METHODOLOGY.md); public/private documentation rules are in
 [`docs/technical/reference/PRIVACY.md`](docs/technical/reference/PRIVACY.md).
 
-For a plain-English explanation of how a prescription is assembled—from athlete state and
-readiness through exercise selection, load calculation, modifiers and validation—see
+For a plain-English explanation of how a prescription is assembled—from athlete state through
+exercise selection, load calculation, modifiers and validation—see
 [`docs/technical/methodology/WORKOUT-GENERATION.md`](docs/technical/methodology/WORKOUT-GENERATION.md).
 
 **Design principle:** *Python writes the what, the LLM writes the why.* All arithmetic,
@@ -22,7 +21,7 @@ LLM call fails entirely.
 ## Status
 
 **v2.1.0 is released.** The full slice runs:
-import → readiness → prescribe a day → run it → read the session report. Days
+import → prescribe a day → run it → read the session report. Days
 are prescribable through rolling session types (squat, hinge, bench+squat, bench+hinge); athlete
 state, constraints, suitability, e1RM overrides, symptoms and the exercise catalogue are editable
 in the CLI and local web UI; the LLM can narrate or propose within the rules; VBT targets attach
@@ -93,7 +92,8 @@ source .venv/bin/activate           # so `strength-coach` is on PATH
 ./run-web.sh                              # local web UI at http://127.0.0.1:8000
 ```
 
-The tools read `data/raw/training_log.csv` and `data/raw/readiness.csv`. See
+The tools read `data/raw/training_log.csv`; the readiness CSV frame was retired on 2026-12-06
+(`DEC-READINESS-25`). See
 [`data/README.md`](data/README.md) for the expected schema. Use `--no-git` to leave `.git` out
 of the export; the default archive contains private health data and is not encrypted.
 
@@ -254,7 +254,7 @@ data/                          your exports (git-ignored)
 strength_coach/
   utils/                       permanent shared helpers (pure, tested)
   domain/                      pure domain arithmetic (e1RM, load)
-  ingest/                      cleaning, flags, quarantine, sessions, readiness merge
+  ingest/                      cleaning, flags, quarantine, sessions
   store/                       SQLite migrations, append-only repositories, read queries
   features/                    derived features, baselines, VBT calibration
   rules/                       constitution loader, predicates, policy verdicts

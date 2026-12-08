@@ -473,6 +473,11 @@ def template_rows(session_type: str) -> list[dict[str, Any]]:
         template = minimum_session.build_accessory_template()
     else:
         template = templates.SessionTemplate.load(session_type)
+    return _rows_for_template(template)
+
+
+def _rows_for_template(template) -> list[dict[str, Any]]:
+    """Budget rows for an already loaded session template."""
     taxonomy = exercises.taxonomy()
     rows: list[dict[str, Any]] = []
     for slot in template.slots:
@@ -1306,6 +1311,7 @@ def plan_drop(
     data = report(
         conn, on_date, config=cfg, session_type=session_type,
         projected_items=projected_items, projected_sessions=projected_sessions,
+        with_drop=False,
     )
     effective = data["effective_targets"]
     projected = data["projection"]
@@ -1448,14 +1454,28 @@ def report(
     projected_items: Iterable[Mapping[str, Any]] = (),
     session_items: Iterable[Mapping[str, Any]] = (),
     projected_sessions: int = 0,
+    with_drop: bool = True,
 ) -> dict[str, Any]:
     """Read-only weekly budget for a date. Writes nothing.
 
     `session_items` is the actual shaped session for an open date. It replaces the template
-    projection for today's rows; future sessions still use their templates.
+    projection for today's rows; future sessions still use their templates. When `config` is not
+    supplied the profile's resolved set accounting and drop flags decide the numbers, so the
+    report matches the engine. `with_drop` lets `plan_drop` call in without recursing.
     """
     actual_today_rows = list(session_items)
     cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
+    if config is None:
+        from strength_coach import settings_profile
+
+        accounting = str(
+            settings_profile.state(conn, on_date)["resolved"].get(
+                "volume.ledger.set_accounting"
+            )
+            or cfg.set_accounting
+        )
+        if accounting != cfg.set_accounting:
+            cfg = replace(cfg, set_accounting=accounting)
     start, end = week_bounds(on_date)
     profile = queries.athlete_profile(conn, as_of=on_date) or {}
     target_frequency = int(profile.get("sessions_per_week_target") or 3)
@@ -1496,6 +1516,26 @@ def report(
         today_type = session_type or schedule.next_session_type(conn, str(on_date))
         today_rows = actual_today_rows or template_rows(today_type)
         prior = [today_type]
+
+    drop_note = None
+    if (
+        with_drop
+        and not today_done
+        and not revision
+        and today_type
+        and str(profile.get("main_lift_policy") or "preserve") == "drop"
+    ):
+        # The preview has to show what the engine will build, so it runs the same drop
+        # decision from the current profile flags. A missing confirmation (competition
+        # window) is reported as held rather than silently previewed as dropped.
+        drop_plan = plan_drop(conn, str(on_date), str(today_type), config=cfg)
+        if drop_plan.get("applied"):
+            today_type = str(drop_plan["session_type"])
+            today_rows = _rows_for_template(drop_plan["template"])
+            prior = [today_type]
+            drop_note = drop_plan
+        elif drop_plan.get("status") == "competition_confirmation":
+            drop_note = drop_plan
 
     future_types: list[str] = []
     for _ in range(future_count):
@@ -1593,6 +1633,7 @@ def report(
         "projection": projected,
         "per_pattern": per_pattern,
         "main_lift_policy": policy,
+        "drop": drop_note,
         "total_target": round(cfg.total_for(cfg.set_accounting), 1),
         "total_effective": round(sum(effective.values()), 1),
         "total_projected": round(sum(projected.values()), 1),
@@ -1693,6 +1734,7 @@ def week_panel(
         conn, on_date, config=cfg, session_type=report_type,
         projected_items=projected_items, session_items=rows,
         projected_sessions=projected_sessions,
+        with_drop=False,
     )
     today_sets = pattern_sets(rows)
     after = projection(data["completed"], today_sets, ())
@@ -1768,6 +1810,7 @@ def apply(
         projected_items=rows if same_date else projected_items,
         session_items=rows,
         projected_sessions=projected_sessions,
+        with_drop=False,
     )
     policy = str(profile.get("main_lift_policy") or "preserve")
     safety = {

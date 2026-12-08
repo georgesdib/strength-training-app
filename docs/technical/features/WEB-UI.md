@@ -57,7 +57,7 @@ links for every view. Run `python tools/check_ui_docs.py` to validate the contra
 
 The page uses a **collapsible left menu**: the ☰ button opens it, and ×, the backdrop or Escape closes it. Navigation groups existing destinations into **Today**, **Training**, **Progress**, **Health & Longevity**, **Programme Intelligence**, and **Administration**; **Programme Intelligence** nests **Prescribe**, while **Administration** nests **Athlete**, **Settings** and **Docs** as collapsible submenus, each with its own sub-navigation row; the Docs entries are the manifest categories. Selecting a view opens its area, and the submenu that holds it, and collapses the others. The selected area is announced through `aria-current`. Groups organize existing workflows rather than duplicate their forms.
 
-- **Today** — an active-workout-aware Start/Continue action, readiness and block context, a read-only Programme panel (trained week, DUP, deload calendar week, competition; no LLM narrative), review/form-follow-up shortcuts, recent sessions, periodic review prompts, and a compact descriptive progress snapshot. The longer form follow-up is collapsed; detailed analytics are in Progress, Performance, Outcomes, and Review. The review list is fed by `config/reviews.v1.yaml`; acknowledging one writes an append-only human record and changes no threshold or flag.
+- **Today** — an active-workout-aware Start/Continue action, illness and block context, a read-only Programme panel (trained week, DUP, deload calendar week, competition; no LLM narrative), review/form-follow-up shortcuts, recent sessions, periodic review prompts, and a compact descriptive progress snapshot. The longer form follow-up is collapsed; detailed analytics are in Progress, Performance, Outcomes, and Review. The review list is fed by `config/reviews.v1.yaml`; acknowledging one writes an append-only human record and changes no threshold or flag.
 - **Progress** — an integrated 4/8/12-week workspace combining the retained main-lift change table and sRPE coverage with selectable e1RM trajectories (raw daily best, trailing 3-observation median, best/latest context), selected-exercise working load/reps (basis/unit separated), weekly working sets by movement pattern and selected exercise, a hard/effective pattern-group control, weekly working sets/RIR/tonnage/residuals, exercise training dates, an observed-day calendar, and recorded training days by rolling 7-day period. A configured weekly target appears only as a reference, not a saved schedule. The existing cross-lift ratio keeps its fixed 56-day lookback. An on-demand selected-lift panel reuses read-only lagged hard-set/session-load associations; an execution panel compares original plan set totals with logged set rows for one completed app-tracked workout. Logged rows are matched by the frozen plan item index where available and do not measure adherence. A separate **Prescription adherence over time** panel sums each metric's own numerator and denominator across completed app-tracked workouts: original and final set completion, repetition/load/RIR target attainment, weekly or monthly periods, exercise comparison and per-workout drill-down into History. Periods and exercises below the documented small-sample guard remain in the tables but are omitted from the trend charts. These are descriptive, not causal or prescriptive. Missing observations stay missing; charts do not interpolate. Imported sessions without frozen app-workout plans are unavailable for plan comparison. Exercise Explorer analytics cover the complete selected date range, while exact completed-session records load in duplicate-safe 50-session pages with no 50-session history cap; “All history” clears both date bounds. Pattern-group effective sets use the existing direct 1.0 plus configured indirect 0.25 credit, and match the profile's accounting setting unless the Progress control overrides it for the report. Bodyweight history uses observed readiness dates only and is shown in Outcomes; missing dates are never filled. Strength, Performance and Outcomes details remain linked for further drill-down.
 - **Outcomes** — read-only 4/8/12-week strength review, attendance, grouped volume and **Form trend**; no prescription effect.
 ### Legacy
@@ -66,7 +66,7 @@ The **Legacy** page holds reports kept for audit and historical context: **Prosp
 
 - **Performance** — raw e1RM session bests, rolling median, series breaks, separate degraded observations, descriptive dose and explicitly configured relative-strength ratios with source-aware add/edit/delete/reset management; filters apply server-side. A read-only **[Monitoring analysis](MONITORING-ANALYSIS.md)** section runs on demand and reports dose, lagged associations, coverage and calibration transparency. Optional per-rep velocity analysis is also here. A read-only **VBT target performance** panel reports frozen-target residual cohorts, weekly residuals, band and actual/prescribed RIR evidence, within-set rep velocity drift and per-set drill-down. The e1RM chart is the same weekly chart as the Exercises panel — per-rep VBT, pooled VBT and the computed Epley+RIR e1RM — for the same lift; the VBT weekly history is shown in full, not clipped to the selected date range, and the table below lists the Epley observations inside the range. Cohorts stay split by exercise, scope/family, rep count, target RIR band and comparison basis (line vs median), so a load-adjusted residual is never pooled with a delta against the flat target; no cross-exercise score, prediction interval, load recommendation or autoregulation is produced. Shared SVG chart helpers support date-scaled lines, grouped bars, references/bands, exact tooltips, and keyboard/touch series toggles without adding a chart dependency. Charts show labelled axes and legends; clicking or keyboard-activating a chart opens a larger dialog with the same axes and legend. No load targets, diagnosis, decay or calibration change; VBT target bands are descriptive comparisons, and equipment changes cannot be detected because equipment is not stored.
 - **Longevity** — the canonical deterministic assessment from `GET /api/cardio/summary`, not a second four-week average: last completed week's aerobic adequacy (below, within or above the WHO 150–300 band as context) and remaining minutes where assessable; current-week progress with no completed-week verdict; classification coverage and unclassified minutes; latest VO₂max with value, unit, date, source/method and `current`/`stale`/`absent`. Optional **time in zone** is requested with its own checkbox and shows elapsed-time integration, covered/workout/unobserved minutes and temporal coverage; optional **volume headroom** is requested separately and is labelled training-volume context, never a strength-preservation claim. Unknown or insufficient data is explicit; absence of VO₂max is not poor fitness. Historical measurements, readiness, symptoms and bodyweight history live in their own views; this panel does not reproduce Apple Health history charts.
-- **Import** — upload the training and readiness CSVs; parsed in memory, hashed and stored in
+- **Import** — upload the training CSV; parsed in memory, hashed and stored in
   SQLite, never written to the repository. New cumulative exports are overlap-matched against
   stored rows, so old history is not duplicated. An **After the import** panel states the
   procedure: check the report; importing alone does not require a review or a calibration.
@@ -82,18 +82,15 @@ The **Legacy** page holds reports kept for audit and historical context: **Prosp
   follow-ups use that session's facts plus the stored review text, inherit the same consent, and
   are cleared when the session selection changes.
 - **Workout** — guided preview → start → active workout → post-workout comparison; owns the prescription preview. When a stored constraint refuses part of the plan, the preview lists the `CONSTRAINT_VETO:` items and start is refused until the constraint is replaced or retired.
-- **Readiness** — under **Settings**: the versioned **Readiness inputs** registry editor (per-metric enabled/weight/
-  baseline, minimum core fields, wearable blend, preview and history) plus **Add a new input**,
-  which creates the catalogue definition and registry version together, and the shadow baseline
-  report; the daily log and score overrides live in Workflow; the **Illness** panel starts and
-  ends an append-only episode (the plan request then needs an explicit recovery choice); the
-  **Volume valve** sets the
-  poor-readiness accessory set reduction; the volume ledger and MRV cap are on Prescribe. A
-  current workout is refused until readiness is ready.
+- **Illness** — the Today panel starts and ends an append-only episode; while one is active it
+  drives the coaching cue and a normal plan request needs an explicit recovery choice
+  (`MOD-ILL-001`). The readiness surfaces that formerly sat here — the inputs registry, the
+  volume valve, the calibration report and the daily log — were removed with the subsystem on
+  2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../READINESS.md).
 - **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav submenu; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
-  rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, readiness as a bounded heuristic, MEV/MAV/MRV
+  rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence
-  limits. A `recent stress` column, a `readiness` column, the **strength fatigue diagnostic**
+  limits. A `recent stress` column, the **strength fatigue diagnostic**
   panel (predictive form rejected; per-lift + overall state is descriptive context with 95% intervals,
   R²/status; no load effect), the **weekly volume** panel (hard sets by pattern against MEV/MAV/MRV landmarks; the MRV cap trims accessory sets; a separate heavy-spinal-set count at RIR ≤ 1 is context only; week/date controls), the **continuity calibration** panel (per-band returns/fixed/applied and the
   `allow_relax_fixed` setting, with an as-of date), the **strength fatigue diagnostic** date control and the **retrospective validation** maximum-dates control (integer 1–100, default 12, server-validated; invalid values are rejected rather than clamped). The session is chosen by the rolling emphasis rule;
@@ -125,7 +122,7 @@ the same lift.
   record: a measured test from a set (kg x reps, which registers a high-intensity exposure and
   rejects a 1RM until the interval allows it) or a direct override. Both append; nothing is edited.
   **Start another session today** creates a second fragment on the same date, linked to the same
-  day plan and the first fragment's readiness snapshot; it does not create a second plan.
+  day plan; it does not create a second plan.
 - **Workout → per-exercise history** — every planned lift has a **History** toggle. It lazily shows
   the last five completed sessions (newest first) with set number, load × reps and RIR, and a
   **Show more** control for the next five. It includes declared history equivalents (currently
@@ -271,8 +268,7 @@ browser check is not a passed browser check.
 1. Load `/`, open every primary nav view, and confirm the console has no errors and no static
    request 404s.
 2. Open a docs deep link from a panel and from the Docs view; use the browser Back button.
-3. Save readiness for today, reload, and confirm the values and date survive. Start and end an
-   illness episode and confirm the state and coaching cue change.
+3. Start and end an illness episode and confirm the state and coaching cue change.
 4. Generate a prescription, inspect warnings and the volume panel, then start a workout.
 5. Add one set, then double-click the Add set button; confirm only one set appears. Edit a set,
    remove one, and end the workout.
@@ -282,7 +278,7 @@ browser check is not a passed browser check.
    completion beside target attainment, expandable exercise/per-set detail, prescription
    changes, unmatched work and data-quality notes. An imported or voided session must show the
    explicit unavailable reason, not zeros.
-8. Import a small training/readiness pair; check the preview, apply it, then re-import to confirm
+8. Import a small training export; check the preview, apply it, then re-import to confirm
    the idempotency message rather than duplicate rows.
 9. Stop the server or block one request and confirm the UI shows an error instead of silently
    succeeding.
@@ -296,11 +292,10 @@ Run at 440 x 956 and 956 x 440 CSS pixels, in both orientations:
 2. Confirm the set logger is the first actionable section after the workout header. Add two
    sets of the same lift and check that the exercise and values persist, with the planned
    target and next set number visible.
-3. Check that readiness endpoint labels are visible; stress and soreness must read 5 = none.
-   Confirm Today shows the illness state and its start/end action.
+3. Confirm Today shows the illness state and its start/end action.
 4. Open the menu and a details dialog; confirm focus moves in, Tab stays inside the menu,
    Escape/close restores focus, and dialog text is readable in light and dark themes.
-5. Rotate during a partial readiness form and a partial set entry; values must survive.
+5. Rotate during an open plan-edit dialog and a partial set entry; values must survive.
 6. Confirm the Today "Start today's session" action opens the current Workflow stage.
 7. Check that removing a set or planned exercise asks first, and that the error message is
    announced and the offending field is marked invalid.
