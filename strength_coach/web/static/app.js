@@ -1491,7 +1491,8 @@ async function recordCompensationE1rm(exerciseId) {
 function postponeDefault() {
   const date = new Date();
   date.setDate(date.getDate() + 7);
-  return date.toISOString().slice(0, 10);
+  // Local calendar day: a UTC slice shifts the date west of UTC, and the picker is local.
+  return formatLocalDate(date);
 }
 
 /* Move the scheduled deload week; unlike defer this re-anchors the cycle. */
