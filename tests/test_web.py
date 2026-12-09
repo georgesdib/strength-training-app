@@ -4151,3 +4151,24 @@ def test_standing_acceptance_applies_to_the_next_prescription(server):
         "date": "2024-02-05", "session_type": "squat",
     })
     assert prescribed["notes"]["deload"]["trigger"] == "scheduled"
+
+
+def test_standing_postponement_moves_the_scheduled_week(server):
+    _profile_2024(server)
+    moved = post(server, "/api/deload/postpone", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "postponed_until": "2024-02-19",
+        "operation_id": "web-postpone-1",
+    })
+    assert moved["ok"] is True
+    # The original window is gone, and the shifted one carries the event.
+    original = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert "deload_suggestion" not in original["notes"]
+    shifted = post(server, "/api/prescribe", {
+        "date": "2024-02-19", "session_type": "squat",
+    })
+    assert shifted["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+    assert shifted["scheduled_deload"]["window_starts_on"] == "2024-02-19"

@@ -486,7 +486,79 @@ def consume_unissued_deferral(
     )
 
 
+def postpone_scheduled_deload(
+    conn,
+    *,
+    event: DeloadDecision,
+    postponed_until: str,
+    recorded_on: str,
+    operation_id: str,
+    config: DeloadConfig | None = None,
+) -> dict[str, Any]:
+    """Move the scheduled deload week to `postponed_until`, re-anchoring the cycle.
+
+    This is not a snooze: the anchor moves, so this block's deload and every later one follow
+    the new date. The record is append-only and keyed by the operation id, so a retry cannot
+    move the schedule twice (DEC-PROGRAMME-19).
+    """
+    cfg = config or DeloadConfig.load()
+    if not event.event_id or not event.schedule_anchor:
+        raise ScheduledDeloadDecisionError(
+            "scheduled deload event is incomplete",
+            code="deload_event_changed", status=409,
+        )
+    current = queries.latest_scheduled_deload_decision(conn, event.event_id)
+    if current is not None and current["decision"] in {"accepted", "dismissed"}:
+        raise ScheduledDeloadDecisionError(
+            "this scheduled deload already has a final decision",
+            code="decision_already_final", status=409,
+        )
+    try:
+        target = dt.date.fromisoformat(str(postponed_until))
+        today = dt.date.fromisoformat(str(recorded_on))
+    except ValueError as exc:
+        raise ScheduledDeloadDecisionError(
+            "postponed_until must be an ISO date",
+            code="validation_failed", status=400,
+        ) from exc
+    if target <= today:
+        raise ScheduledDeloadDecisionError(
+            "postponed_until must be after today",
+            code="validation_failed", status=400,
+        )
+    if target > today + dt.timedelta(weeks=cfg.every_weeks + 2):
+        raise ScheduledDeloadDecisionError(
+            f"postponed_until must be within {cfg.every_weeks + 2} weeks",
+            code="validation_failed", status=400,
+        )
+    operation = operation_id.strip()
+    existing = queries.scheduled_deload_postponement_by_operation(conn, operation)
+    if existing is not None:
+        if existing["postponed_until"] != target.isoformat():
+            raise ScheduledDeloadDecisionError(
+                "operation_id was already used for a different postponement",
+                code="idempotency_conflict", status=409,
+            )
+        return {
+            "ok": True,
+            "event_id": event.event_id,
+            "postponed_until": existing["postponed_until"],
+        }
+    repositories.append_scheduled_deload_postponement(
+        conn,
+        postponed_until=target.isoformat(),
+        recorded_on=today.isoformat(),
+        operation_id=operation,
+    )
+    return {
+        "ok": True,
+        "event_id": event.event_id,
+        "postponed_until": target.isoformat(),
+    }
+
+
 def reactive_reason(
+
     conn, as_of: str, *, history: History | None = None,
     config: DeloadConfig | None = None,
 ) -> str | None:

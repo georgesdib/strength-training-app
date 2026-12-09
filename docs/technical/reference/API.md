@@ -282,6 +282,13 @@ A decision taken this way is stored against the sentinel issuer `unissued`; the 
 appends a second deferred row carrying its own id, so the deferral covers exactly that prescription
 and the one after it asks again (`DEC-PROGRAMME-19`).
 
+`POST /api/deload/postpone` and `POST /api/ios/v1/deload/postpone` are the fourth choice:
+`{event_id, postponed_until}` writes a `scheduled_deload_postponement` row (migration 0085,
+append-only, keyed by operation id). It re-anchors the schedule rather than spending a
+prescription: the deload week moves to the chosen date and every later block follows it. The target
+must be after today and within `every_weeks + 2` weeks. A final accept or dismiss still refuses
+further changes (`DEC-PROGRAMME-20`).
+
 `POST /api/ios/v1/prescriptions` sends
 `scheduled_deload_decision: {event_id, decision, expected_decision_id}`; the idempotency header is
 the operation identity. The synchronous web `POST /api/prescribe` accepts the same event/decision

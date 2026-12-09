@@ -13,6 +13,7 @@ document.addEventListener("click", (event) => {
     applyScheduledDeloadDecision(element.dataset.decision);
   }
   else if (action === "deload-decide") decideStandingDeload(element.dataset);
+  else if (action === "deload-postpone") postponeStandingDeload(element.dataset);
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
@@ -404,7 +405,12 @@ async function loadOverview() {
         button("accept", "Accept deload") +
         button("defer", "Defer one prescription") +
         button("dismiss", "Dismiss for this block") +
-        "</div></div>";
+        "</div>" +
+        "<div class='grid-fields'><label>Postpone to <input type='date' " +
+        "id='deload-postpone-date' value='" + postponeDefault() + "'></label>" +
+        "<button type='button' data-action='deload-postpone'" + attrs +
+        ">Postpone to this date</button></div>" +
+        "</div>";
     } else if (scheduledDeload && scheduledDeload.decision === "deferred") {
       scheduledCard = "<div class='card'><div class='label'>Scheduled deload</div>" +
         "<div class='value'>deferred</div><div class='sub'>applies to your next prescription" +
@@ -1480,6 +1486,38 @@ async function recordCompensationE1rm(exerciseId) {
   } catch (error) {
     $("#comp-e1rm-msg").textContent = error.message;
   }
+}
+
+function postponeDefault() {
+  const date = new Date();
+  date.setDate(date.getDate() + 7);
+  return date.toISOString().slice(0, 10);
+}
+
+/* Move the scheduled deload week; unlike defer this re-anchors the cycle. */
+async function postponeStandingDeload(dataset) {
+  const input = document.getElementById("deload-postpone-date");
+  const until = input ? input.value : "";
+  if (!until) return;
+  try {
+    await api("/api/deload/postpone", {
+      method: "POST",
+      body: JSON.stringify({
+        event_id: dataset.eventId,
+        postponed_until: until,
+        operation_id: (typeof crypto !== "undefined" && crypto.randomUUID)
+          ? crypto.randomUUID().toLowerCase()
+          : "postpone-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+      }),
+    });
+  } catch (error) {
+    const target = document.getElementById("today-priorities");
+    if (target) {
+      target.innerHTML = "<div class='warnbox'>" + esc(error.message) + "</div>";
+    }
+    return;
+  }
+  await loadOverview();
 }
 
 /* Decide from the standing card, without building a prescription first. */

@@ -1485,6 +1485,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._ios_mutation(
                         conn, device, path, body, config, self._ios_deload_decision,
                     )
+                elif path == "/api/ios/v1/deload/postpone":
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(
+                        conn, device, path, body, config, self._ios_postpone_deload,
+                    )
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
@@ -4141,6 +4147,17 @@ class Handler(BaseHTTPRequestHandler):
                     })
                 else:
                     self._json(200, result)
+            elif path == "/api/deload/postpone":
+                try:
+                    result = self._with_conn(
+                        lambda c: self._postpone_deload(c, body)
+                    )
+                except deload_feature.ScheduledDeloadDecisionError as exc:
+                    self._json(exc.status, {
+                        "ok": False, "code": exc.code, "message": str(exc),
+                    })
+                else:
+                    self._json(200, result)
             elif path == "/api/workout/start":
                 self._json(200, self._with_conn(lambda c: self._workout_start(c, body)))
             elif path.startswith("/api/workout/"):
@@ -5994,6 +6011,49 @@ class Handler(BaseHTTPRequestHandler):
         payload["input_hash"] = resolved.input_hash
         payload["scheduled_suggestion"] = suggestion_reason
         return payload
+
+    def _postpone_deload(self, conn, body: dict) -> dict:
+        """Move the scheduled deload week to a chosen date — the fourth standing choice.
+
+        Unlike defer, this re-anchors the cycle: this block's deload and every later one
+        follow the new date (DEC-PROGRAMME-19).
+        """
+        day = str(body.get("date") or datetime.date.today().isoformat())
+        event_id = str(body.get("event_id") or "").strip()
+        postponed_until = str(body.get("postponed_until") or "").strip()
+        if not postponed_until:
+            raise deload_feature.ScheduledDeloadDecisionError(
+                "postponed_until is required",
+                code="validation_failed", status=400,
+            )
+        resolved = settings_profile.feature_settings(conn, day)
+        scheduled = deload_feature.scheduled_decision(
+            conn, day, config=resolved.deload, include_deferred=True
+        )
+        if scheduled is None or scheduled.event_id != event_id:
+            raise deload_feature.ScheduledDeloadDecisionError(
+                "there is no scheduled deload event to postpone",
+                code="deload_event_changed", status=409,
+            )
+        operation_id = str(body.get("operation_id") or "").strip() or uuid.uuid4().hex
+        return deload_feature.postpone_scheduled_deload(
+            conn,
+            event=scheduled,
+            postponed_until=postponed_until,
+            recorded_on=day,
+            operation_id=operation_id,
+            config=resolved.deload,
+        )
+
+    def _ios_postpone_deload(self, conn, device: dict, body: dict) -> dict:
+        """iOS route for moving the scheduled deload week."""
+        self._ios_closed_fields(body, {"event_id", "postponed_until"})
+        try:
+            return self._postpone_deload(conn, body)
+        except deload_feature.ScheduledDeloadDecisionError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                exc.status, exc.code, str(exc)
+            ) from exc
 
     def _record_deload_decision(self, conn, body: dict) -> dict:
         """Record a scheduled-deload decision without issuing a prescription.

@@ -816,6 +816,25 @@ def append_declared_break(
     return int(cursor.lastrowid)
 
 
+def append_scheduled_deload_postponement(
+    conn: sqlite3.Connection,
+    *,
+    postponed_until: str,
+    recorded_on: str,
+    operation_id: str,
+) -> int:
+    """Re-anchor the scheduled-deload clock; append-only, keyed by operation id."""
+    cursor = conn.execute(
+        """
+        INSERT INTO scheduled_deload_postponement (
+            operation_id, recorded_on, postponed_until
+        ) VALUES (?, ?, ?)
+        """,
+        (str(operation_id), str(recorded_on), str(postponed_until)),
+    )
+    return int(cursor.lastrowid)
+
+
 def append_scheduled_deload_decision(
     conn: sqlite3.Connection,
     *,
