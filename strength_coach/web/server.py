@@ -1479,6 +1479,12 @@ class Handler(BaseHTTPRequestHandler):
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(conn, device, path, body, config, self._ios_illness)
+                elif path == "/api/ios/v1/deload/decision":
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(
+                        conn, device, path, body, config, self._ios_deload_decision,
+                    )
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
@@ -4124,6 +4130,17 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             if path == "/api/import":
                 self._json(200, self._with_conn(lambda c: self._import(c, body)))
+            elif path == "/api/deload/decision":
+                try:
+                    result = self._with_conn(
+                        lambda c: self._record_deload_decision(c, body)
+                    )
+                except deload_feature.ScheduledDeloadDecisionError as exc:
+                    self._json(exc.status, {
+                        "ok": False, "code": exc.code, "message": str(exc),
+                    })
+                else:
+                    self._json(200, result)
             elif path == "/api/workout/start":
                 self._json(200, self._with_conn(lambda c: self._workout_start(c, body)))
             elif path.startswith("/api/workout/"):
@@ -5978,7 +5995,67 @@ class Handler(BaseHTTPRequestHandler):
         payload["scheduled_suggestion"] = suggestion_reason
         return payload
 
+    def _record_deload_decision(self, conn, body: dict) -> dict:
+        """Record a scheduled-deload decision without issuing a prescription.
+
+        The standing card must be able to accept, defer or dismiss before a workout is
+        requested. A deferral taken here is spent by the next issuance
+        (DEC-PROGRAMME-19).
+        """
+        day = str(body.get("date") or datetime.date.today().isoformat())
+        event_id = str(body.get("event_id") or "").strip()
+        decision = str(body.get("decision") or "")
+        expected = body.get("expected_decision_id")
+        if isinstance(expected, bool) or (
+            expected is not None and not isinstance(expected, int)
+        ):
+            raise deload_feature.ScheduledDeloadDecisionError(
+                "expected_decision_id must be an integer or null",
+                code="validation_failed", status=400,
+            )
+        resolved = settings_profile.feature_settings(conn, day)
+        scheduled = deload_feature.scheduled_decision(
+            conn, day, config=resolved.deload, include_deferred=True
+        )
+        if scheduled is None or scheduled.event_id != event_id:
+            raise deload_feature.ScheduledDeloadDecisionError(
+                "there is no scheduled deload event to decide",
+                code="deload_event_changed", status=409,
+            )
+        operation_id = (
+            str(body.get("operation_id") or "").strip() or uuid.uuid4().hex
+        )
+        decision_id = deload_feature.record_scheduled_decision(
+            conn,
+            event=scheduled,
+            decision=decision,
+            expected_decision_id=expected,
+            operation_id=operation_id,
+            issuance_id=None,
+            decided_at=datetime.datetime.now(datetime.UTC).isoformat(),
+        )
+        return {
+            "ok": True,
+            "decision_id": decision_id,
+            "event_id": scheduled.event_id,
+            "decision": deload_feature.owner_decision_label(
+                {"accept": "accepted", "defer": "deferred",
+                 "dismiss": "dismissed"}.get(decision)
+            ),
+        }
+
+    def _ios_deload_decision(self, conn, device: dict, body: dict) -> dict:
+        """iOS route for a decision taken outside an issuance."""
+        self._ios_closed_fields(body, {"event_id", "decision", "expected_decision_id"})
+        try:
+            return self._record_deload_decision(conn, body)
+        except deload_feature.ScheduledDeloadDecisionError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                exc.status, exc.code, str(exc)
+            ) from exc
+
     def _prescribe(self, conn, body: dict) -> dict:
+
         for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
         if _truth(body.get("minimum_accessories_only")) and requested_type in (
@@ -6061,6 +6138,11 @@ class Handler(BaseHTTPRequestHandler):
         # One identity per build: this request is a distinct issuance, which is what makes a
         # deferral from an earlier one ask again.
         request_issuance_id = uuid.uuid4().hex
+        # A deferral taken from the standing card (no prescription yet) is spent by this
+        # issuance: the question does not come back until the one after it.
+        scheduled = deload_feature.consume_unissued_deferral(
+            conn, scheduled, issuance_id=request_issuance_id
+        )
         pending_decision_write = None
         if decision_request is not None and not isinstance(decision_request, dict):
             raise FieldError(

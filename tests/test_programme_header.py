@@ -266,6 +266,7 @@ def test_header_surfaces_a_due_event_while_a_local_deload_is_active(monkeypatch)
         "window_starts_on": "2024-01-15",
         "window_ends_on": "2024-01-21",
         "decision": None,
+        "decision_id": None,
         "pending": True,
     }
     assert "scheduled deload due 2024-01-15 to 2024-01-21" in header["deload"]["reason"]

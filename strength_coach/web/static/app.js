@@ -12,6 +12,7 @@ document.addEventListener("click", (event) => {
   else if (action === "scheduled-deload-decision") {
     applyScheduledDeloadDecision(element.dataset.decision);
   }
+  else if (action === "deload-decide") decideStandingDeload(element.dataset);
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
@@ -388,15 +389,30 @@ async function loadOverview() {
           : "symptom-driven; mapped exercises reduced — a level 0 reading clears it"]);
     }
     const scheduledDeload = data.programme_header?.deload?.scheduled;
+    let scheduledCard = "";
     if (scheduledDeload && scheduledDeload.pending) {
-      cards.push(["Scheduled deload", "due",
-        "block week " + (data.block_week ?? "unknown") + " · window " +
-        scheduledDeload.window_starts_on + " to " + scheduledDeload.window_ends_on +
-        " · decide when you build a prescription"]);
+      const attrs = " data-event-id=\"" + esc(scheduledDeload.event_id) +
+        "\" data-decision-id=\"" + esc(String(scheduledDeload.decision_id ?? "")) + "\"";
+      const button = (decision, label) =>
+        "<button type='button' data-action='deload-decide' data-decision='" + decision +
+        "'" + attrs + ">" + label + "</button>";
+      scheduledCard = "<div class='card'><div class='label'>Scheduled deload</div>" +
+        "<div class='value'>due</div><div class='sub'>block week " +
+        esc(String(data.block_week ?? "unknown")) + " \u00b7 window " +
+        esc(scheduledDeload.window_starts_on) + " to " + esc(scheduledDeload.window_ends_on) +
+        "</div><div class='grid-fields'>" +
+        button("accept", "Accept deload") +
+        button("defer", "Defer one prescription") +
+        button("dismiss", "Dismiss for this block") +
+        "</div></div>";
+    } else if (scheduledDeload && scheduledDeload.decision === "deferred") {
+      scheduledCard = "<div class='card'><div class='label'>Scheduled deload</div>" +
+        "<div class='value'>deferred</div><div class='sub'>applies to your next prescription" +
+        "</div></div>";
     }
     $("#cards").innerHTML = cards.map(([label, value, sub]) => `
       <div class="card"><div class="label">${esc(label)}</div>
-      <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join("");
+      <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join("") + scheduledCard;
     renderLocalDeloads(locals);
     renderProgrammeHeader(data.programme_header);
     renderFormFollowup(formEval);
@@ -1464,6 +1480,32 @@ async function recordCompensationE1rm(exerciseId) {
   } catch (error) {
     $("#comp-e1rm-msg").textContent = error.message;
   }
+}
+
+/* Decide from the standing card, without building a prescription first. */
+async function decideStandingDeload(dataset) {
+  const decision = dataset.decision;
+  if (!["accept", "defer", "dismiss"].includes(decision)) return;
+  const payload = {
+    event_id: dataset.eventId,
+    decision: decision,
+    expected_decision_id: dataset.decisionId ? Number(dataset.decisionId) : null,
+    operation_id: (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID().toLowerCase()
+      : "deload-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+  };
+  try {
+    await api("/api/deload/decision", {
+      method: "POST", body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    const target = document.getElementById("today-priorities");
+    if (target) {
+      target.innerHTML = "<div class='warnbox'>" + esc(error.message) + "</div>";
+    }
+    return;
+  }
+  await loadOverview();
 }
 
 async function applyScheduledDeloadDecision(decision) {

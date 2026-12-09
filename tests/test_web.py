@@ -4102,3 +4102,52 @@ def test_retiring_a_constraint_twice_is_refused(server):
     })
     assert code == 400, body
     assert "constraint_id" in json.loads(body).get("fields", {})
+
+
+EVENT_6_WEEKS = "scheduled:2024-01-01:2024-02-05"
+
+
+def _profile_2024(server) -> None:
+    post(server, "/api/state/profile", {
+        "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
+        "block_start_date": "2024-01-01",
+    })
+
+
+def test_standing_deferral_is_recorded_without_a_prescription(server):
+    _profile_2024(server)
+    decided = post(server, "/api/deload/decision", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "decision": "defer",
+        "expected_decision_id": None,
+        "operation_id": "web-standing-defer",
+    })
+    assert decided["ok"] is True
+
+    first = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert "deload" not in first["notes"]
+    assert "deload_suggestion" not in first["notes"]
+
+    second = post(server, "/api/prescribe", {
+        "date": "2024-02-06", "session_type": "squat",
+    })
+    assert second["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+
+
+def test_standing_acceptance_applies_to_the_next_prescription(server):
+    _profile_2024(server)
+    post(server, "/api/deload/decision", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "decision": "accept",
+        "expected_decision_id": None,
+        "operation_id": "web-standing-accept",
+    })
+    prescribed = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert prescribed["notes"]["deload"]["trigger"] == "scheduled"

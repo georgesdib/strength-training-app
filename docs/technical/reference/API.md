@@ -274,6 +274,14 @@ without issuing a prescription, the same way a reactive deload is. `pending` is 
 decision exists. When a reactive deload is also active, `reason` appends the due window, which is
 what surfaces it in clients that render the header text alone (`DEC-PROGRAMME-18`).
 
+`POST /api/deload/decision` (web) and `POST /api/ios/v1/deload/decision` (phone) record
+accept, defer or dismiss from that standing card, without a prescription. The body is
+`{event_id, decision, expected_decision_id}` plus `operation_id` on the web route; the iOS route
+takes its operation id from `Idempotency-Key` and returns `{ok, decision_id, event_id, decision}`.
+A decision taken this way is stored against the sentinel issuer `unissued`; the next issuance
+appends a second deferred row carrying its own id, so the deferral covers exactly that prescription
+and the one after it asks again (`DEC-PROGRAMME-19`).
+
 `POST /api/ios/v1/prescriptions` sends
 `scheduled_deload_decision: {event_id, decision, expected_decision_id}`; the idempotency header is
 the operation identity. The synchronous web `POST /api/prescribe` accepts the same event/decision

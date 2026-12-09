@@ -9,7 +9,7 @@ the prescription layer.
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,13 @@ ATTRIBUTION_SCOPE_CONFIDENCES = frozenset({"likely", "strong"})
 ATTRIBUTION_SCOPE_EXCLUDED_REGIONS = frozenset({"low_back"})
 
 LOCAL_SCOPE_VALUES = ("attributed", "mapped")
+
+#: Sentinel for a decision recorded before any prescription was requested. The append-only
+#: ledger needs a value in `consumed_by_issuance_id`, and inventing a real-looking issuance id
+#: would be a worse lie than naming the state: a deferral taken from the standing card applies
+#: to the next issuance, which consumes it by appending a second deferred row.
+UNCONSUMED_ISSUANCE = "unissued"
+
 
 #: Human labels for the diagnostics shown when an attribution was present but not used.
 ATTRIBUTION_NOTE_LABELS = {
@@ -264,6 +271,10 @@ def deferral_reconsiderable(
         return False
     if issuance_id is None:
         return False
+    if scheduled.owner_reconsider_after == UNCONSUMED_ISSUANCE:
+        # Taken from the standing card before any prescription existed: the next issuance
+        # spends it rather than asking again immediately.
+        return False
     return issuance_id != scheduled.owner_reconsider_after
 
 
@@ -361,7 +372,7 @@ def record_scheduled_decision(
     decision: str,
     expected_decision_id: int | None,
     operation_id: str,
-    issuance_id: str,
+    issuance_id: str | None,
     decided_at: str,
 ) -> int:
     choice_map = {"accept": "accepted", "defer": "deferred", "dismiss": "dismissed"}
@@ -416,6 +427,7 @@ def record_scheduled_decision(
             status=409,
         )
 
+    consumed = (issuance_id or "").strip() or UNCONSUMED_ISSUANCE
     return repositories.append_scheduled_deload_decision(
         conn,
         event_id=event.event_id,
@@ -425,10 +437,52 @@ def record_scheduled_decision(
         decision=persisted,
         decided_at=decided_at,
         operation_id=operation,
-        consumed_by_issuance_id=issuance_id,
+        consumed_by_issuance_id=consumed,
         reconsider_after_issuance_id=(
-            issuance_id if persisted == "deferred" else None
+            consumed if persisted == "deferred" else None
         ),
+    )
+
+
+def consume_unissued_deferral(
+    conn, scheduled: DeloadDecision | None, *, issuance_id: str,
+) -> DeloadDecision | None:
+    """Spend a deferral taken from the standing card on the next issuance.
+
+    The ledger is append-only, so "this issuance used the deferral" is recorded by appending a
+    second deferred row for the same event rather than updating the first. The schedule is
+    untouched: same event id, same window.
+    """
+    if scheduled is None or scheduled.owner_decision != "deferred":
+        return scheduled
+    if scheduled.owner_reconsider_after != UNCONSUMED_ISSUANCE:
+        return scheduled
+    # Idempotency: a retried request with the same issuance id must not append twice.
+    latest = queries.latest_scheduled_deload_decision(conn, scheduled.event_id)
+    if latest is not None and latest["consumed_by_issuance_id"] == issuance_id:
+        return replace(
+            scheduled,
+            owner_decision_id=int(latest["decision_id"]),
+            owner_reconsider_after=issuance_id,
+        )
+    now = dt.datetime.now(dt.UTC).isoformat()
+    decision_id = repositories.append_scheduled_deload_decision(
+        conn,
+        event_id=scheduled.event_id,
+        schedule_anchor=scheduled.schedule_anchor,
+        window_starts_on=scheduled.window_starts_on,
+        window_ends_on=scheduled.window_ends_on,
+        decision="deferred",
+        decided_at=now,
+        operation_id=f"deferral-at-issuance:{scheduled.owner_decision_id}:{issuance_id}",
+        consumed_by_issuance_id=issuance_id,
+        reconsider_after_issuance_id=issuance_id,
+    )
+    return replace(
+        scheduled,
+        owner_decision_id=int(decision_id),
+        owner_reconsider_after=issuance_id,
+        owner_decided_on=now[:10],
     )
 
 

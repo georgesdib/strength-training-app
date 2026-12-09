@@ -284,6 +284,7 @@ def header(
             "window_starts_on": scheduled.window_starts_on,
             "window_ends_on": scheduled.window_ends_on,
             "decision": scheduled.owner_decision,
+            "decision_id": scheduled.owner_decision_id,
             "pending": pending_scheduled,
         }
         if scheduled is not None else None
