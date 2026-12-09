@@ -228,20 +228,21 @@ def suggestion_copy(
     were currently unreduced, which is what made the old suppression look safe.
     """
     cfg = config or DeloadConfig.load()
-    effects = f"fewer sets, load x{cfg.load_multiplier:.2f}, RIR +{cfg.rir_add}"
-    scope = ""
-    if local is not None:
-        labels = sorted({
-            str(row["label"]) for row in local.attribution if row.get("label")
-        })
-        what = ", ".join(labels) if labels else "the affected lifts"
-        scope = (
-            f" A local deload is already reducing {what};"
-            " accepting extends it to every item."
+    effects = (
+        f"fewer sets, load x{cfg.load_multiplier:.2f}, RIR +{cfg.rir_add}"
+    )
+    if local is None:
+        return (
+            f"{scheduled.reason}. Accepting applies the full deload"
+            f" -- {effects} -- for the rest of the window."
         )
+    labels = sorted({
+        str(row["label"]) for row in local.attribution if row.get("label")
+    })
+    what = ", ".join(labels) if labels else "the affected lifts"
     return (
-        f"{scheduled.reason}.{scope}"
-        f" Accepting applies {effects} for the rest of the window."
+        f"{scheduled.reason}. A local deload is already reducing {what};"
+        f" accepting applies the full deload -- {effects} -- for the rest of the window."
     )
 
 

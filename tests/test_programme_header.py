@@ -223,7 +223,7 @@ def test_header_reports_a_deferral_alongside_the_active_local_deload(monkeypatch
 def test_suggestion_copy_names_the_local_deload_already_in_force() -> None:
     text = deload.suggestion_copy(_scheduled(), _reactive_local())
     assert "already reducing Ab Wheel" in text
-    assert "accepting extends it to every item" in text
+    assert "accepting applies the full deload" in text
     assert "load x0.90" in text
 
 
