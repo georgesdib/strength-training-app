@@ -387,6 +387,13 @@ async function loadOverview() {
           ? "symptom-driven; scoped to your attributed lift(s) — a level 0 reading clears it"
           : "symptom-driven; mapped exercises reduced — a level 0 reading clears it"]);
     }
+    const scheduledDeload = data.programme_header?.deload?.scheduled;
+    if (scheduledDeload && scheduledDeload.pending) {
+      cards.push(["Scheduled deload", "due",
+        "block week " + (data.block_week ?? "unknown") + " · window " +
+        scheduledDeload.window_starts_on + " to " + scheduledDeload.window_ends_on +
+        " · decide when you build a prescription"]);
+    }
     $("#cards").innerHTML = cards.map(([label, value, sub]) => `
       <div class="card"><div class="label">${esc(label)}</div>
       <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join("");

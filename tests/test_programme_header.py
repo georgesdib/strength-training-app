@@ -247,3 +247,25 @@ def test_forecast_annotates_the_event_while_a_local_deload_is_active(monkeypatch
     assert entries[0].deload_applied is True
     assert entries[0].deload_suggestion is not None
     assert "already reducing" in entries[0].deload_suggestion
+
+
+def test_header_surfaces_a_due_event_while_a_local_deload_is_active(monkeypatch) -> None:
+    with store_with() as store:
+        monkeypatch.setattr(
+            deload, "scheduled_decision", lambda *args, **kwargs: _scheduled()
+        )
+        monkeypatch.setattr(
+            deload, "reactive_decision", lambda *args, **kwargs: _reactive_local()
+        )
+        header = programme.header(store.connection, "2024-01-15")
+    assert header["deload"]["status"] == "active"
+    assert header["deload"]["trigger"] == "reactive_local"
+    # Standing state: the due event is exposed without any prescription request.
+    assert header["deload"]["scheduled"] == {
+        "event_id": "scheduled:2024-01-01:2024-01-15",
+        "window_starts_on": "2024-01-15",
+        "window_ends_on": "2024-01-21",
+        "decision": None,
+        "pending": True,
+    }
+    assert "scheduled deload due 2024-01-15 to 2024-01-21" in header["deload"]["reason"]

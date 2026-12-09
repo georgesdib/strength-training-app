@@ -268,6 +268,12 @@ Deferred and dismissed decisions leave the reactive decision in place. The heade
 `trigger: scheduled` with `decision: accepted` after acceptance, and keeps `status: active` with
 the reactive trigger when a reactive deload is active while the event is deferred (`DEC-PROGRAMME-17`).
 
+`programme_header.deload.scheduled` carries the standing state of an open event —
+`{event_id, window_starts_on, window_ends_on, decision, pending}` — so a due deload is visible
+without issuing a prescription, the same way a reactive deload is. `pending` is true only while no
+decision exists. When a reactive deload is also active, `reason` appends the due window, which is
+what surfaces it in clients that render the header text alone (`DEC-PROGRAMME-18`).
+
 `POST /api/ios/v1/prescriptions` sends
 `scheduled_deload_decision: {event_id, decision, expected_decision_id}`; the idempotency header is
 the operation identity. The synchronous web `POST /api/prescribe` accepts the same event/decision

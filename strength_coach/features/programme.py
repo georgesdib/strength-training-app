@@ -262,6 +262,33 @@ def header(
         trigger = None
         reason = None
 
+
+
+    # A due scheduled event is standing state, not a request: it has to be visible without
+    # building a prescription, the same way a reactive deload is. The block is additive so
+    # older clients ignore it; the reason carries the fact for clients that only render
+    # `reason` (DEC-PROGRAMME-18).
+    pending_scheduled = (
+        scheduled is not None
+        and not accepted
+        and scheduled.owner_decision is None
+    )
+    if pending_scheduled and reactive is not None:
+        reason = (
+            f"{reason}; scheduled deload due "
+            f"{scheduled.window_starts_on} to {scheduled.window_ends_on}"
+        )
+    scheduled_block = (
+        {
+            "event_id": scheduled.event_id,
+            "window_starts_on": scheduled.window_starts_on,
+            "window_ends_on": scheduled.window_ends_on,
+            "decision": scheduled.owner_decision,
+            "pending": pending_scheduled,
+        }
+        if scheduled is not None else None
+    )
+
     calendar_week = None
     if anchor is not None:
         try:
@@ -279,6 +306,7 @@ def header(
         "decision": (
             scheduled.owner_decision if scheduled is not None else None
         ),
+        "scheduled": scheduled_block,
         # "none" alone cannot tell a clean evaluation from one that never ran. Readers that
         # depend on the safety check (the coaching cue, the reports) can now tell them apart.
         "evaluation": {
