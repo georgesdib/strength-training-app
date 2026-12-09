@@ -615,6 +615,29 @@ def latest_scheduled_deload_decision(conn, event_id: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
+def exposure_symptom(conn, day: str, *, region: str) -> dict | None:
+    """The reading that belongs to one loaded exposure.
+
+    A session's response is logged on the session day (any timing) or the next morning.
+    "Latest at or before" is the wrong question here: it let one old reading describe
+    several exposures, and let a stale clear reading end a sequence it never observed
+    (DEC-PROGRAMME-21).
+    """
+    row = conn.execute(
+        "SELECT * FROM symptom_log WHERE region = ? AND logged_on = ? "
+        "ORDER BY log_id DESC LIMIT 1",
+        (str(region), str(day)),
+    ).fetchone()
+    if row is not None:
+        return dict(row)
+    row = conn.execute(
+        "SELECT * FROM symptom_log WHERE region = ? AND logged_on = date(?, '+1 day') "
+        "AND timing = 'next_morning' ORDER BY log_id DESC LIMIT 1",
+        (str(region), str(day)),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def latest_pending_scheduled_deload_deferral(
     conn, *, not_before_window: str | None = None,
 ) -> dict | None:

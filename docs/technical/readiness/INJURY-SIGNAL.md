@@ -259,6 +259,18 @@ this support a claim?" and "should the easing still apply?". `lookback_days` in
 `config/deload.v1.yaml` is a different bound — how far back a flaring exposure still counts in
 the sequence — and does not touch staleness.
 
+### 4.5a Which reading belongs to which session
+
+The regional sequence is built from *loaded exposures*, and each one has its own reading: a
+symptom logged on the session day (any timing) or the next morning as `next_morning`. A loaded
+session with neither is unknown and is skipped, so the walk continues to the older exposures.
+
+The reading is never taken as "the latest reading at or before that date". Doing that made one
+old flare describe two different sessions, and let a clear reading from weeks earlier end a
+sequence it never observed (`DEC-PROGRAMME-21`). The distinction matters because the two
+mistakes push in opposite directions: one manufactures a deload, the other hides a real
+sequence.
+
 ### 4.6 What clears a local deload
 
 A local reactive deload clears with a level 0 reading. The wording is identical in the CLI, the

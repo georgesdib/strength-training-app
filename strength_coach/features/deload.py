@@ -766,6 +766,18 @@ def _note(item: dict, reason: str, **extra: Any) -> dict:
     return {"exposure_on": item["exposure_on"], "reason": reason, **extra}
 
 
+def _exposure_reading(conn, day: str, rule) -> dict | None:
+    """The reading for one loaded exposure, or None when that exposure has no evidence.
+
+    Bound to the exposure by construction: a reading describes the session it followed,
+    so it is the same day (any timing) or the next morning. Age is deliberately not a
+    reason to drop it: stale evidence keeps the deload and is flagged, because missing is
+    not recovery (DEC-PROGRAMME-14). What age must not do is let one reading describe a
+    different exposure (DEC-PROGRAMME-21).
+    """
+    return queries.exposure_symptom(conn, day, region=rule.region)
+
+
 def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
                      injury_config: injury_signal.InjuryConfig | None = None,
                      ) -> tuple[list[dict], dict[str, Any]]:
@@ -814,7 +826,7 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
         loaded = injury_signal.loaded_dates_for(conn, rule, start, as_of, taxonomy)
         run: list[dict] = []
         for day in sorted(loaded, reverse=True):
-            entry = queries.latest_region_symptom(conn, day, region=rule.region)
+            entry = _exposure_reading(conn, day, rule)
             state = _entry_flare(entry)
             if state is None:
                 continue          # unknown exposure: no evidence either way

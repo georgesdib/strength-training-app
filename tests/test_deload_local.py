@@ -614,3 +614,40 @@ def test_invalid_local_scope_is_rejected(tmp_path):
     path.write_text("reactive:\n  local:\n    scope: guessed\n", encoding="utf-8")
     with pytest.raises(ValueError, match="reactive.local.scope"):
         deload.DeloadConfig.load(path)
+
+
+def test_one_reading_cannot_describe_two_exposures(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        log(store.connection, "2024-01-01", 1)
+        # One flare two days before the first session says nothing about the second.
+        assert decision(store, config, as_of="2024-01-08") is None
+
+
+def test_a_stale_clear_reading_does_not_end_the_sequence(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([
+        ("2024-01-02", SQUAT), ("2024-01-04", SQUAT), ("2024-01-08", SQUAT),
+    ]) as store:
+        log(store.connection, "2023-12-15", 0)
+        log(store.connection, "2024-01-02", 1)
+        log(store.connection, "2024-01-08", 1)
+        found = decision(store, config, as_of="2024-01-08")
+
+    assert found is not None
+    assert [row["exposure_on"] for row in found.evidence[0]["exposures"]] == [
+        "2024-01-08", "2024-01-02",
+    ]
+
+
+def test_next_morning_reading_belongs_to_the_previous_session(tmp_path):
+    config = config_file(tmp_path)
+    with store_with([("2024-01-04", SQUAT), ("2024-01-08", SQUAT)]) as store:
+        for day in ("2024-01-05", "2024-01-09"):
+            repositories.append_symptom(
+                store.connection, logged_on=day, timing="next_morning",
+                region="knee", level=1,
+            )
+        found = decision(store, config, as_of="2024-01-09")
+
+    assert found is not None
