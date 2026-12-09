@@ -150,3 +150,100 @@ def test_weekly_review_programme_section_carries_the_header() -> None:
     assert section.value["deload_calendar_week"] == 3
     assert section.method == "strength_coach.features.programme.header"
 
+
+
+def _scheduled(owner_decision: str | None = None, owner_decision_id: int | None = None):
+    """A due scheduled event with a persisted owner decision, for header precedence."""
+    return deload.DeloadDecision(
+        reason="scheduled deload (block week 3; every 2 weeks)",
+        trigger="scheduled",
+        block_week=3,
+        event_id="scheduled:2024-01-01:2024-01-15",
+        schedule_anchor="2024-01-01",
+        window_starts_on="2024-01-15",
+        window_ends_on="2024-01-21",
+        owner_decision=owner_decision,
+        owner_decision_id=owner_decision_id,
+    )
+
+
+def _reactive_local():
+    """A local reactive deload covering one attributed lift."""
+    return deload.DeloadDecision(
+        reason="local reactive deload -- Core (2024-01-10 level 1)",
+        trigger="reactive_local",
+        block_week=3,
+        scope="local",
+        regions=("core",),
+        exercise_ids=("ab_wheel",),
+        attribution=(
+            {
+                "region": "core",
+                "exercise_id": "ab_wheel",
+                "label": "Ab Wheel",
+                "confidence": "strong",
+            },
+        ),
+    )
+
+
+def test_header_prefers_an_accepted_scheduled_decision_over_a_local_reactive_one(
+    monkeypatch,
+) -> None:
+    with store_with() as store:
+        monkeypatch.setattr(
+            deload, "scheduled_decision", lambda *args, **kwargs: _scheduled("accepted", 7)
+        )
+        monkeypatch.setattr(
+            deload, "reactive_decision", lambda *args, **kwargs: _reactive_local()
+        )
+        header = programme.header(store.connection, "2024-01-15")
+    assert header["deload"]["status"] == "active"
+    assert header["deload"]["trigger"] == "scheduled"
+    assert header["deload"]["decision"] == "accepted"
+    assert header["deload"]["event_id"] == "scheduled:2024-01-01:2024-01-15"
+
+
+def test_header_reports_a_deferral_alongside_the_active_local_deload(monkeypatch) -> None:
+    with store_with() as store:
+        monkeypatch.setattr(
+            deload, "scheduled_decision", lambda *args, **kwargs: _scheduled("deferred", 9)
+        )
+        monkeypatch.setattr(
+            deload, "reactive_decision", lambda *args, **kwargs: _reactive_local()
+        )
+        header = programme.header(store.connection, "2024-01-15")
+    # The local deload is genuinely active, so "none" would be wrong even though the
+    # scheduled event is deferred and no longer actionable.
+    assert header["deload"]["status"] == "active"
+    assert header["deload"]["trigger"] == "reactive_local"
+    assert header["deload"]["decision"] == "deferred"
+
+
+def test_suggestion_copy_names_the_local_deload_already_in_force() -> None:
+    text = deload.suggestion_copy(_scheduled(), _reactive_local())
+    assert "already reducing Ab Wheel" in text
+    assert "accepting extends it to every item" in text
+    assert "load x0.90" in text
+
+
+def test_suggestion_copy_without_a_local_deload_has_no_overlap_sentence() -> None:
+    text = deload.suggestion_copy(_scheduled())
+    assert "already reducing" not in text
+    assert "Accepting applies" in text
+
+
+def test_forecast_annotates_the_event_while_a_local_deload_is_active(monkeypatch) -> None:
+    with store_with() as store:
+        monkeypatch.setattr(
+            deload, "scheduled_decision", lambda *args, **kwargs: _scheduled()
+        )
+        monkeypatch.setattr(
+            deload, "reactive_decision", lambda *args, **kwargs: _reactive_local()
+        )
+        entries = programme.build_programme(
+            store.connection, start="2024-01-15", weeks=1, per_week=1
+        )
+    assert entries[0].deload_applied is True
+    assert entries[0].deload_suggestion is not None
+    assert "already reducing" in entries[0].deload_suggestion

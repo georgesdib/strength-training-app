@@ -215,6 +215,36 @@ def owner_decision_label(owner_decision: str | None) -> str:
     return OWNER_DECISION_LABELS.get(owner_decision, "awaiting")
 
 
+def suggestion_copy(
+    scheduled: DeloadDecision,
+    local: DeloadDecision | None = None,
+    *,
+    config: DeloadConfig | None = None,
+) -> str:
+    """Copy for a due scheduled event, naming any local deload already in force.
+
+    A scheduled decision is not an alternative to a reactive local one: the local decision
+    reduces fewer items at the same depth. Saying so stops the copy reading as if the session
+    were currently unreduced, which is what made the old suppression look safe.
+    """
+    cfg = config or DeloadConfig.load()
+    effects = f"fewer sets, load x{cfg.load_multiplier:.2f}, RIR +{cfg.rir_add}"
+    scope = ""
+    if local is not None:
+        labels = sorted({
+            str(row["label"]) for row in local.attribution if row.get("label")
+        })
+        what = ", ".join(labels) if labels else "the affected lifts"
+        scope = (
+            f" A local deload is already reducing {what};"
+            " accepting extends it to every item."
+        )
+    return (
+        f"{scheduled.reason}.{scope}"
+        f" Accepting applies {effects} for the rest of the window."
+    )
+
+
 def deferral_reconsiderable(
     scheduled: DeloadDecision | None, *, issuance_id: str | None = None,
 ) -> bool:

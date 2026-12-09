@@ -260,9 +260,13 @@ always asks again, because every request is a new issuance; `programme.header` a
 describe state rather than a request and pass no issuance, so a deferral in force reports
 `status: none` and is not an actionable suggestion. The two views therefore agree: the header
 stops suggesting while the deferral is in force, and the next request is exactly what ends it.
-Reactive triggers remain automatic and take precedence over accepted, deferred or dismissed
-scheduled state. When a reactive trigger is present, issuance does not wait for scheduled-deload
-confirmation.
+Reactive triggers remain automatic, but they no longer suppress the scheduled question: a local
+reactive decision is narrower, not stricter, than the scheduled one (it reduces one region's
+lifts at the same depth). Issuance therefore asks whenever the event is open, and accepting it
+applies the full-scope scheduled decision for that issuance instead of the reactive one.
+Deferred and dismissed decisions leave the reactive decision in place. The header reports
+`trigger: scheduled` with `decision: accepted` after acceptance, and keeps `status: active` with
+the reactive trigger when a reactive deload is active while the event is deferred (`DEC-PROGRAMME-17`).
 
 `POST /api/ios/v1/prescriptions` sends
 `scheduled_deload_decision: {event_id, decision, expected_decision_id}`; the idempotency header is

@@ -15,20 +15,31 @@ from strength_coach.prescribe import loads, warmup
 from strength_coach.prescribe.models import Prescription, PrescriptionItem
 
 
-def suggest(prescription: Prescription, decision: DeloadDecision | None) -> Prescription:
-    """Record a scheduled deload as a suggestion, without changing the session."""
+def suggest(
+    prescription: Prescription,
+    decision: DeloadDecision | None,
+    *,
+    reason: str | None = None,
+) -> Prescription:
+    """Record a scheduled deload as a suggestion, without changing the session.
+
+    `reason` lets the caller add the context only it has (for example a local reactive
+    deload already in force on part of the session). The policy copy is composed in
+    `features.deload.suggestion_copy`; this layer never invents wording.
+    """
     if decision is None:
         return prescription
+    text = reason or decision.reason
     return replace(
         prescription,
         warnings=prescription.warnings + (
-            f"deload suggested: {decision.reason}; train as planned unless confirmed",
+            f"deload suggested: {text}; train as planned unless confirmed",
         ),
         notes={
             **prescription.notes,
             "deload_suggestion": {
                 "trigger": decision.trigger,
-                "reason": decision.reason,
+                "reason": text,
                 "block_week": decision.block_week,
                 "applied": False,
             },

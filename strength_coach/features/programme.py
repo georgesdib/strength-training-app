@@ -146,17 +146,21 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
         )
         # A deferral is not presentable here: this forecast is not a prescription request, so
         # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
-        suggests_deload = (
-            reactive is None
-            and scheduled is not None
-            and scheduled.owner_decision is None
-        )
-        if suggests_deload:
-            prescription = deload_mod.suggest(prescription, scheduled)
+        # A reactive local deload no longer suppresses the annotation: it is narrower, not
+        # stricter, than the scheduled decision, so the forecast must not imply the week is
+        # already reduced everywhere (DEC-PROGRAMME-14).
+        scheduled_suggestion = None
+        if scheduled is not None and scheduled.owner_decision is None:
+            scheduled_suggestion = deload_feature.suggestion_copy(
+                scheduled, reactive, config=resolved.deload
+            )
+            prescription = deload_mod.suggest(
+                prescription, scheduled, reason=scheduled_suggestion
+            )
         out.append(ProgrammeEntry(
             date.isoformat(), prescription, prescription.session_type,
             reactive.reason if reactive else None,
-            deload_suggestion=scheduled.reason if suggests_deload else None,
+            deload_suggestion=scheduled_suggestion,
             deload_applied=reactive is not None,
         ))
         for item in prescription.items:
@@ -230,18 +234,22 @@ def header(
     )
     live_notes = (live_plan or {}).get("notes") or {}
     live_deload = live_notes.get("deload") if isinstance(live_notes, Mapping) else None
-    if reactive is not None:
+    accepted = scheduled is not None and scheduled.owner_decision == "accepted"
+    if accepted:
+        # An accepted scheduled decision applies the full deload, so it is the active one even
+        # when a local reactive decision also qualifies: full scope subsumes local scope and
+        # only one decision ever reaches the reducer.
         status: str | None = "active"
+        trigger = scheduled.trigger
+        reason = scheduled.reason
+    elif reactive is not None:
+        status = "active"
         trigger = reactive.trigger
         reason = reactive.reason
     elif isinstance(live_deload, Mapping) and live_deload:
         status = "active"
         trigger = live_deload.get("trigger")
         reason = live_deload.get("reason")
-    elif scheduled is not None and scheduled.owner_decision == "accepted":
-        status = "active"
-        trigger = scheduled.trigger
-        reason = scheduled.reason
     elif scheduled is not None:
         # One rule with issuance and the nudge: a deferral is not an actionable suggestion while
         # it is in force; the next prescription issuance presents it again.

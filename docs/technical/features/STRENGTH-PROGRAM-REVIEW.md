@@ -76,7 +76,7 @@ Counted spinal cost: **4** for the first week (squat, hinge, bench+squat) and **
 - Main-lift load: solved from the lift's own e1RM (Epley + RIR) with a bounded measured-test
   calibration and age decay.
 - Undulation: 4-week cycle (strength / strength / maximal / strength; accessory / volume /
-  accessory / volume), only when a block anchor is declared. A scheduled deload week is configured every 6 weeks; reactive triggers still override it.
+  accessory / volume), only when a block anchor is declared. A scheduled deload week is configured every 6 weeks; reactive triggers still run automatically, but no longer suppress the scheduled question — accepting the scheduled event applies the full-scope deload (`DEC-PROGRAMME-17`).
 - Readiness and continuity can reduce load and add RIR; poor readiness can also remove one
   accessory set. The combined readiness + continuity load reduction is capped at 20%. The
   fitness-fatigue model does **not** change loads.

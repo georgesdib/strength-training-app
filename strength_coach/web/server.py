@@ -2439,17 +2439,19 @@ class Handler(BaseHTTPRequestHandler):
         )
         if scheduled is not None and ask_again:
             if decision_request is None:
-                # A reactive deload already applies automatically, so asking about the
-                # scheduled one would only delay a decision the athlete cannot change.
-                if reactive is None:
-                    pending["scheduled_deload"] = {
-                        "reason": scheduled.reason,
-                        "event_id": scheduled.event_id,
-                        "decision_id": scheduled.owner_decision_id,
-                        "window_starts_on": scheduled.window_starts_on,
-                        "window_ends_on": scheduled.window_ends_on,
-                        "scheduled": True,
-                    }
+                # A reactive local deload is narrower, not stricter: it reduces one region's
+                # lifts at the same depth while the scheduled decision reduces every item.
+                # Suppressing the question here silently skipped the block's deload.
+                pending["scheduled_deload"] = {
+                    "reason": deload_feature.suggestion_copy(
+                        scheduled, reactive, config=resolved.deload
+                    ),
+                    "event_id": scheduled.event_id,
+                    "decision_id": scheduled.owner_decision_id,
+                    "window_starts_on": scheduled.window_starts_on,
+                    "window_ends_on": scheduled.window_ends_on,
+                    "scheduled": True,
+                }
             elif decision_request.get("event_id") != scheduled.event_id:
                 raise ios_workflow.IOSWorkflowError(
                     409, "deload_event_changed",
@@ -5886,8 +5888,10 @@ class Handler(BaseHTTPRequestHandler):
         )
         deload_decision = reactive
         scheduled_suggestion = None
-        if reactive is None and scheduled is not None:
+        if scheduled is not None:
             if scheduled.owner_decision == "accepted":
+                # Full scope subsumes the local reactive scope, and only one decision ever
+                # reaches the reducer, so the overlap cannot compound (DEC-PROGRAMME-14).
                 deload_decision = scheduled
             elif scheduled.owner_decision in (None, "deferred"):
                 scheduled_suggestion = scheduled
@@ -5923,8 +5927,16 @@ class Handler(BaseHTTPRequestHandler):
                 "details": exc.details,
             }
         prescription = resolved.prescription
-        if scheduled_suggestion is not None:
-            prescription = deload_mod.suggest(prescription, scheduled_suggestion)
+        suggestion_reason = (
+            deload_feature.suggestion_copy(
+                scheduled_suggestion, reactive, config=resolved_settings.deload
+            )
+            if scheduled_suggestion is not None else None
+        )
+        if scheduled_suggestion is not None and suggestion_reason is not None:
+            prescription = deload_mod.suggest(
+                prescription, scheduled_suggestion, reason=suggestion_reason
+            )
         assignment = dict(resolved.assignment)
         choices = []
         for slot in resolved.pools.template.slots:
@@ -5963,9 +5975,7 @@ class Handler(BaseHTTPRequestHandler):
         payload["catalogue_digest"] = resolved.catalogue_digest
         payload["template_digest"] = resolved.template_digest
         payload["input_hash"] = resolved.input_hash
-        payload["scheduled_suggestion"] = (
-            scheduled_suggestion.reason if scheduled_suggestion is not None else None
-        )
+        payload["scheduled_suggestion"] = suggestion_reason
         return payload
 
     def _prescribe(self, conn, body: dict) -> dict:
@@ -6103,21 +6113,26 @@ class Handler(BaseHTTPRequestHandler):
             owner_decision = (
                 scheduled.owner_decision if scheduled is not None else None
             )
-        if reactive is not None:
+        # An accepted scheduled decision applies the full deload and subsumes a local reactive
+        # scope; only one decision reaches the reducer, so the overlap cannot compound.
+        if scheduled is not None and owner_decision == "accepted":
+            deload_decision = scheduled
+        elif reactive is not None:
             deload_decision = reactive
-        elif scheduled is not None:
-            # This build is a fresh issuance (minted above), so a deferral asks again here;
-            # the same rule the programme header and the nudge use.
-            asks_again = decision_request is None and (
+        # This build is a fresh issuance (minted above), so a deferral asks again here; the
+        # same rule the programme header and the nudge use.
+        if (
+            scheduled is not None
+            and owner_decision != "accepted"
+            and decision_request is None
+            and (
                 owner_decision is None
                 or deload_feature.deferral_reconsiderable(
                     scheduled, issuance_id=request_issuance_id
                 )
             )
-            if owner_decision == "accepted":
-                deload_decision = scheduled
-            elif asks_again:
-                scheduled_suggestion = scheduled
+        ):
+            scheduled_suggestion = scheduled
         prescription = build_prescription(
             conn, for_date=for_date, session_type=session_type,
             apply_selection=apply_selection,
@@ -6150,8 +6165,16 @@ class Handler(BaseHTTPRequestHandler):
                     },
                 },
             )
-        if scheduled_suggestion is not None:
-            prescription = deload_mod.suggest(prescription, scheduled_suggestion)
+        suggestion_reason = (
+            deload_feature.suggestion_copy(
+                scheduled_suggestion, reactive, config=resolved.deload
+            )
+            if scheduled_suggestion is not None else None
+        )
+        if scheduled_suggestion is not None and suggestion_reason is not None:
+            prescription = deload_mod.suggest(
+                prescription, scheduled_suggestion, reason=suggestion_reason
+            )
         if pending_decision_write is not None and scheduled is not None:
             issue_id, request = pending_decision_write
             try:
@@ -6171,7 +6194,7 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "event_id": scheduled.event_id,
                 "decision_id": decision_id,
-                "reason": scheduled.reason,
+                "reason": suggestion_reason or scheduled.reason,
                 "window_starts_on": scheduled.window_starts_on,
                 "window_ends_on": scheduled.window_ends_on,
                 "owner_decision": owner_decision,

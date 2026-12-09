@@ -135,12 +135,10 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     )
     scheduled_snapshot = inputs.get("scheduled_deload")
     scheduled = _decision_from(scheduled_snapshot)
+    # An accepted scheduled decision applies the full deload, which subsumes a local reactive
+    # scope; only one decision reaches the reducer, so the overlap cannot compound.
     deload_decision = reactive
-    if (
-        deload_decision is None
-        and scheduled is not None
-        and scheduled.owner_decision == "accepted"
-    ):
+    if scheduled is not None and scheduled.owner_decision == "accepted":
         deload_decision = scheduled
     scheduled_suggestion = None
     mark("deload")

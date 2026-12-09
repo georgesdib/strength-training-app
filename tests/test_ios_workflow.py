@@ -401,7 +401,7 @@ def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
     assert accepted_inputs["scheduled_deload"]["owner_decision"] == "accepted"
 
 
-def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypatch):
+def test_reactive_deload_no_longer_hides_the_scheduled_question(ios, monkeypatch):
     token, _ = _paired(ios)
     scheduled = DeloadDecision(
         reason="test scheduled deload",
@@ -413,14 +413,32 @@ def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypat
         window_ends_on="2026-02-11",
     )
     reactive = DeloadDecision(
-        reason="test reactive deload",
-        trigger="reactive",
+        reason="local reactive deload -- Core",
+        trigger="reactive_local",
         block_week=6,
+        scope="local",
+        regions=("core",),
+        exercise_ids=("ab_wheel",),
     )
+    def scheduled_decision(conn, *args, **kwargs):
+        stored = queries.latest_scheduled_deload_decision(conn, scheduled.event_id)
+        return DeloadDecision(
+            reason=scheduled.reason,
+            trigger=scheduled.trigger,
+            block_week=scheduled.block_week,
+            event_id=scheduled.event_id,
+            schedule_anchor=scheduled.schedule_anchor,
+            window_starts_on=scheduled.window_starts_on,
+            window_ends_on=scheduled.window_ends_on,
+            owner_decision=stored["decision"] if stored else None,
+            owner_decision_id=(
+                int(stored["decision_id"]) if stored else None
+            ),
+        )
     monkeypatch.setattr(
         web_server.deload_feature,
         "scheduled_decision",
-        lambda *args, **kwargs: scheduled,
+        scheduled_decision,
     )
     monkeypatch.setattr(
         web_server.deload_feature,
@@ -428,9 +446,23 @@ def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypat
         lambda *args, **kwargs: reactive,
     )
 
+    # The local deload is narrower, not stricter, so the question is still asked.
     status, body = _issue(ios, token)
-    assert status == 200, body
-    assert body["plan"]["notes"]["deload"]["trigger"] == "reactive"
+    assert status == 409, body
+    assert body["code"] == "confirmation_required"
+    assert "scheduled_deload" in body["details"]
+    assert "already reducing" in body["details"]["scheduled_deload"]["reason"]
+
+    # Accepting applies the full-scope scheduled decision, not the local one.
+    status, accepted = _issue(ios, token, key=uuid.uuid4().hex, body={
+        "scheduled_deload_decision": {
+            "event_id": scheduled.event_id,
+            "decision": "accept",
+            "expected_decision_id": None,
+        },
+    })
+    assert status == 200, accepted
+    assert accepted["plan"]["notes"]["deload"]["trigger"] == "scheduled"
 
 
 def test_drop_confirmation_is_independent_of_deload_confirmation(ios, monkeypatch):

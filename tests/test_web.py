@@ -1559,6 +1559,48 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     assert "deload_suggestion" not in subsequent["notes"]
 
 
+def test_prescribe_still_asks_for_the_scheduled_deload_while_a_local_one_is_active(
+    server, monkeypatch,
+):
+    post(server, "/api/state/profile", {
+        "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
+        "block_start_date": "2024-01-01",
+    })
+    monkeypatch.setattr(
+        web_server.deload_feature,
+        "reactive_decision",
+        lambda *args, **kwargs: web_server.deload_feature.DeloadDecision(
+            reason="local reactive deload -- Core (2024-01-10 level 1)",
+            trigger="reactive_local",
+            scope="local",
+            regions=("core",),
+            exercise_ids=("ab_wheel",),
+        ),
+    )
+    suggested = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    # The local decision is narrower, not stricter: the question is still presented, and the
+    # copy says the local cut is already applied.
+    assert suggested["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+    assert "already reducing" in suggested["notes"]["deload_suggestion"]["reason"]
+    assert suggested["scheduled_deload"]["event_id"] == "scheduled:2024-01-01:2024-02-05"
+
+    applied = post(server, "/api/prescribe", {
+        "date": "2024-02-05",
+        "session_type": "squat",
+        "scheduled_deload_decision": {
+            "event_id": suggested["scheduled_deload"]["event_id"],
+            "decision": "accept",
+            "expected_decision_id": None,
+            "operation_id": "web-accept-over-local",
+        },
+    })
+    # Accepting applies the full-scope scheduled decision, not the local one.
+    assert applied["notes"]["deload"]["trigger"] == "scheduled"
+
+
 def test_dismissed_scheduled_deload_is_not_suggested_again_for_its_block(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
