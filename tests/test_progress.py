@@ -223,6 +223,33 @@ def test_injury_free_uses_the_latest_entry_not_the_worst():
     assert result["injury_free_weeks"] == 1
 
 
+def test_injury_free_carries_a_region_flared_before_the_window():
+    import datetime as dt
+
+    from strength_coach.features import attendance
+
+    store = db.Store(":memory:")
+    try:
+        # The back flares before the window and is never resolved; a knee entry inside the
+        # window is the only row the query returns. The carried-in state must keep the week
+        # from counting as free.
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-03", timing="pre_session",
+            region="low_back", level=3,
+        )
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-10", timing="pre_session",
+            region="knee", level=0,
+        )
+        result = attendance.summary(
+            store.connection, start=dt.date(2024, 1, 8), end=dt.date(2024, 1, 14),
+            weeks=1, target_per_week=3,
+        )
+    finally:
+        store.close()
+    assert result["injury_free_weeks"] == 0
+
+
 def test_injury_free_counts_only_complete_calendar_weeks():
     import datetime as dt
 

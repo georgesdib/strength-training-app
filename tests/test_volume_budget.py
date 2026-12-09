@@ -682,6 +682,38 @@ def test_reduce_engine_slice_honours_the_profile():
     assert reduced.notes["volume_budget"]["weekly_cap"]["changed"]
 
 
+def test_allocate_items_projects_with_the_effective_mapping():
+    cfg = volume_budget.BudgetConfig(
+        set_accounting="effective",
+        indirect_by_group={"squat": {"core": 0.25}},
+    )
+    rows = [{"exercise_id": "ssb_squat", "sets": 4, "essential": True,
+             "main_lift": True, "key": "squat", "rest_s": 180}]
+    result = volume_budget.allocate_items(
+        rows, effective=_effective(squat=8, core=6), completed={}, future_sets=[],
+        persistent={}, config=cfg, time_cap_minutes=300,
+    )
+    # The squat sets credit core from the first projection and the final one alike.
+    assert result["projected_before"]["core"] == 1.0
+    assert result["projected_after"]["core"] == 1.0
+    assert result["total_before"] == 5.0
+
+
+def test_plan_session_projects_with_the_effective_mapping():
+    cfg = volume_budget.BudgetConfig(
+        set_accounting="effective",
+        indirect_by_group={"squat": {"core": 0.25}},
+    )
+    rows = [{"exercise_id": "ssb_squat", "sets": 4, "essential": True,
+             "main_lift": True, "key": "squat", "rest_s": 180}]
+    plan = volume_budget.plan_session(
+        rows, completed={}, future_sets=[], effective=_effective(squat=8, core=6),
+        config=cfg, time_cap_minutes=300,
+    )
+    assert plan["before"]["core"] == 1.0
+    assert plan["after"]["core"] == 1.0
+
+
 def test_compensation_prefers_bench_over_hinge_in_one_slot():
     rows = [
         {"exercise_id": "ssb_squat", "sets": 5, "essential": True, "rest_s": 180,

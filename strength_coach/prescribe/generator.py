@@ -1228,7 +1228,9 @@ def _omission_diagnostic(
     """Explain one empty slot without over-attributing it to an active injury.
 
     Injury is causal only when at least one candidate that the injury excludes would be
-    admissible with that exclusion removed. A pool can be empty for hard constraints,
+    *automatic* with that exclusion removed. A candidate that would still need confirmation
+    (unrated with unrated_mode=confirm) or be excluded on suitability does not make the injury
+    the cause; its own reason is reported instead. A pool can be empty for hard constraints,
     permitted patterns, ratings or preferences, and those causes keep their own label.
     """
     if not pool:
@@ -1238,22 +1240,32 @@ def _omission_diagnostic(
             "excluded": {},
         }
     injury_causal = False
+    without_injury: dict[str, int] = {}
     for exercise_id in pool:
         if not _injury_excludes(exercise_id, active_injury, taxonomy):
             continue
-        state, _reason = _candidate_class(
+        state, reason = _candidate_class(
             exercise_id, permitted, vetoed, set(), suitability, settings, taxonomy
         )
-        if state == AUTO or (state == SUGGESTION and exercise_id not in suitability):
+        if state == AUTO:
             injury_causal = True
             break
+        if state == SUGGESTION:
+            without_injury[reason] = without_injury.get(reason, 0) + 1
     if injury_causal:
         cause = "injury"
     else:
-        groups = {
-            _OMISSION_CAUSE[code]
+        # The injury codes describe what blocked the pool *with* the injury; they must not
+        # outvote the reason the candidates would still be blocked without it.
+        codes = {
+            code: count
             for code, count in reasons.items()
-            if count and code != "eligible" and code in _OMISSION_CAUSE
+            if count and code not in {"eligible", "active_injury"}
+        }
+        for code, count in without_injury.items():
+            codes[code] = codes.get(code, 0) + count
+        groups = {
+            _OMISSION_CAUSE[code] for code in codes if code in _OMISSION_CAUSE
         }
         cause = groups.pop() if len(groups) == 1 else "mixed"
     return {

@@ -268,6 +268,30 @@ def test_an_active_injury_keeps_the_injury_modified_label():
     assert all(item["cause"] == "injury" for item in note["omitted_slots"])
 
 
+def test_omission_does_not_blame_an_injury_when_the_candidate_only_needs_confirmation():
+    from dataclasses import replace
+
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+    from strength_coach.utils import exercises
+
+    store = db.Store(":memory:")
+    try:
+        settings = replace(
+            ResolverSettings.load(store.connection, DAY),
+            require_can_do=True, unrated_mode="confirm",
+        )
+    finally:
+        store.close()
+    taxonomy = exercises.taxonomy().entities
+    # Without the injury the candidate is still only a suggestion (unrated, needs
+    # confirmation), so the injury is not the cause of the empty slot.
+    result = generator._omission_diagnostic(
+        ["trap_bar_deadlift"], {"hinge"}, set(), {"trap_bar_deadlift"}, {},
+        settings, taxonomy, {"active_injury": 1},
+    )
+    assert result["cause"] == "suitability"
+
+
 def test_requested_bench_session_still_fails(conn):
     with pytest.raises(resolver.ResolverBuildError):
         build_prescription(conn, for_date=DAY, session_type="bench_squat")

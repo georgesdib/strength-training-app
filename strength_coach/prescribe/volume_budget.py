@@ -819,7 +819,7 @@ def allocate_items(
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
     bands = per_pattern_band(effective, config.tolerance, config.band_min)
     limits = band(effective, config.tolerance)
-    projected = projection(completed, pattern_sets(out), future_sets)
+    projected = projection(completed, pattern_sets(out, mapping), future_sets)
     before_projected = dict(projected)
     before_total = sum(before_projected.values())
     total = before_total
@@ -928,7 +928,7 @@ def allocate_items(
         ):
             blocked.append(f"{key}: under, no capacity")
 
-    after = pattern_sets(out)
+    after = pattern_sets(out, mapping)
     projected_after = projection(completed, after, future_sets)
     return {
         "rows": out,
@@ -964,7 +964,8 @@ def plan_session(
     the page cannot promise more sets than the prescription will carry.
     """
     out = [dict(row) for row in rows]
-    before = pattern_sets(out)
+    mapping = config.indirect_by_group if config.set_accounting == "effective" else None
+    before = pattern_sets(out, mapping)
     projected = projection(completed, before, future_sets)
     projected_before = dict(projected)
     total_before_sets = sum(projected_before.values())
@@ -979,7 +980,7 @@ def plan_session(
 
     def recompute() -> None:
         nonlocal projected, projected_total
-        projected = projection(completed, pattern_sets(out), future_sets)
+        projected = projection(completed, pattern_sets(out, mapping), future_sets)
         projected_total = sum(projected.values())
 
     if projected_total > limits["high"] and config.trim_enabled:
@@ -1018,7 +1019,7 @@ def plan_session(
             progressed = False
             for index in candidates:
                 key = out[index]["key"]
-                current = pattern_sets(out)
+                current = pattern_sets(out, mapping)
                 if current[key] >= config.session_cap_pattern.get(key, 0):
                     continue
                 if sum(row["sets"] for row in out) >= config.session_cap_total:
@@ -1045,7 +1046,7 @@ def plan_session(
     out = capped["rows"]
     if capped["changed"] or capped["removed"]:
         action = "cap"
-    after = pattern_sets(out)
+    after = pattern_sets(out, mapping)
     projected_after = projection(completed, after, future_sets)
     total_after = sum(projected_after.values())
     if not added and not trimmed and not capped["changed"] and not capped["removed"]:
@@ -1736,7 +1737,8 @@ def week_panel(
         projected_sessions=projected_sessions,
         with_drop=False,
     )
-    today_sets = pattern_sets(rows)
+    mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
+    today_sets = pattern_sets(rows, mapping)
     after = projection(data["completed"], today_sets, ())
     groups = {}
     for key in MANAGED_KEYS:

@@ -676,6 +676,24 @@ def symptom_entries(conn, *, since: str | None = None,
     return rows
 
 
+def symptom_levels_before(conn, *, before: str) -> dict[str, int]:
+    """The latest recorded level per region strictly before `before`.
+
+    A symptom level is a persistent state: the row stands until a newer row for the same region
+    replaces it. A reporting window needs that carried-in state, otherwise a region that flared
+    before the window looks resolved because it has no row inside it.
+    """
+    rows = conn.execute(
+        "SELECT region, level FROM symptom_log WHERE logged_on < ? "
+        "ORDER BY logged_on, log_id",
+        (str(before),),
+    ).fetchall()
+    levels: dict[str, int] = {}
+    for row in rows:
+        levels[str(row["region"])] = int(row["level"])
+    return levels
+
+
 def _symptom_characters(conn, log_ids: list[int]) -> dict[int, list[str]]:
     found: dict[int, list[str]] = {}
     # Chunked because SQLite caps bound parameters; the history view can ask for everything.
