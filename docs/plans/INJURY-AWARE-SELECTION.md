@@ -188,6 +188,9 @@ Verification: `./check.sh full` passes (2705 tests), as do `ruff`, the targeted 
 `test_resolver_settings`), the documentation tests and the portfolio suite. The 12-week shadow
 replay is **not yet run**; it is the remaining validation item and does not change live behaviour.
 
+The `strength-coach-web` service was restarted on 2026-12-12 and serves the new Resolver key
+(30 Resolver settings in `/api/settings`).
+
 ## Related
 
 - [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md)
