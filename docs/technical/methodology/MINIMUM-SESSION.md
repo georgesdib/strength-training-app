@@ -141,8 +141,8 @@ not by itself evidence of an injury.
 When **no main lift at all** is eligible, the build falls back to the existing `accessory`
 identity with a 30-minute target instead of returning a dead end (`DEC-RESOLVER-41`). The plan has
 no main lift, carries `injury_modified.fallback: accessory_only`, names the requested session,
-the blocked main pattern and the active regions, and adds a warning. The automatic scheduler and
-the iOS worker use the same fallback when no session type is available. Other resolver failures
+the blocked main pattern and the active regions, and adds a warning. The automatic scheduler, the iOS worker and the CLI use
+the same fallback when no session type is available. Other resolver failures
 still raise; no main lift is restored or substituted.
 
 ## 4. Time estimate

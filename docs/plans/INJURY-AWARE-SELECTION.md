@@ -126,8 +126,8 @@ When no main lift is eligible (for example, a mild back flare removes every hing
 day), the resolver reports `no_main_lift`. The engine then issues the existing **accessory**
 session identity with a **30-minute** target instead of failing the request. The plan carries an
 `injury_modified` note naming the requested session, the blocked pattern, the active regions and
-`fallback: accessory_only`, plus a warning. Web auto scheduling and the iOS worker do the same
-when the scheduler has no session type at all. No main lift is restored or substituted; other
+`fallback: accessory_only`, plus a warning. Web auto scheduling, the iOS worker and the CLI do
+the same when the scheduler has no session type at all. No main lift is restored or substituted; other
 resolver errors still raise.
 
 ### 3.6 Switch
@@ -194,7 +194,7 @@ Effort: roughly 2–3 server days including tests and the shadow run.
 | `strength_coach/prescribe/generator.py` | Stable candidate pre-order by regional risk while a region is active, so the safer lift reaches the beam |
 | `strength_coach/prescribe/resolver.py` | Passes the setting into every beam evaluation; compares omitted required patterns on their volume-ledger key, so `core_anti_extension`/`squat_unilateral` are recognised and the injury-modified session builds instead of failing; flags `no_main_lift` |
 | `strength_coach/prescribe/engine.py` | `_accessory_fallback`: 30-minute accessory-only plan with the blocked pattern, active regions and `fallback: accessory_only` |
-| `strength_coach/web/server.py`, `web/ios_plan_worker.py` | Catch `NoSessionAvailable` for auto scheduling and use the same accessory fallback |
+| `strength_coach/web/server.py`, `web/ios_plan_worker.py`, `cli.py` | Catch `NoSessionAvailable` for auto scheduling and use the same accessory fallback |
 | `strength_coach/settings_registry.py`, `prescribe/resolver_settings.py` | `resolver.injury_preference.enabled`, default on |
 | `tests/test_injury_preference.py` | Regional load, unknown demand, max across regions, config validation, override and score |
 | `tests/test_resolver_wiring.py` | Level-1 back flare prefers the low-axial squat support; required top set becomes `fallback`/`safety_override` |

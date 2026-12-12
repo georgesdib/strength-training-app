@@ -71,6 +71,7 @@ from strength_coach.prescribe import (
 )
 from strength_coach.prescribe import config as prescribe_config
 from strength_coach.prescribe import deload as deload_mod
+from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import shadow as shadow_feature
@@ -672,10 +673,17 @@ def _cmd_run(args) -> int:
         if args.selection_confirm and not args.apply_selection:
             print("--selection-confirm requires --apply-selection")
             return 2
-        session_type = (
-            schedule_mod.next_session_type(conn, args.date)
-            if args.session_type == "auto" else args.session_type
-        )
+        accessory_fallback = False
+        try:
+            session_type = (
+                schedule_mod.next_session_type(conn, args.date)
+                if args.session_type == "auto" else args.session_type
+            )
+        except schedule_mod.NoSessionAvailable:
+            session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
+            accessory_fallback = True
+            args.minimum_session = True
+            args.target_minutes = 30
         # Resolve deload before building: the engine must apply it before minimum session and
         # final validation, not after validation.
         resolved = settings_profile.feature_settings(conn, args.date)
@@ -716,6 +724,29 @@ def _cmd_run(args) -> int:
             deload_decision=deload_decision,
             drop_confirmed=args.drop_confirm,
         )
+        if accessory_fallback:
+            active = list(injury_signal_mod.compute(conn, args.date).active_regions)
+            prescription = replace(
+                prescription,
+                notes={
+                    **prescription.notes,
+                    "injury_modified": {
+                        "applied": True,
+                        "label": "Injury-modified accessory session",
+                        "cause": "injury" if active else "mixed",
+                        "fallback": "accessory_only",
+                        "requested_session_type": args.session_type,
+                        "omitted_slots": [],
+                        "omitted_required_patterns": [],
+                        "active_regions": active,
+                        "target_minutes": 30,
+                        "reason": "no full session type is available",
+                    },
+                },
+                warnings=prescription.warnings + (
+                    "accessory-only session: no full session type is available",
+                ),
+            )
         if scheduled_suggestion is not None:
             prescription = deload_mod.suggest(prescription, scheduled_suggestion)
 
