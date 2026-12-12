@@ -1308,9 +1308,9 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert status == 200
     registry = json.loads(body)["registry"]
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
-    # 30 since resolver.full_evaluations was added; the panel renders the group generically,
-    # so this count is the guard that a new Resolver setting reaches the UI.
-    assert len(resolver) == 29
+    # 30 since resolver.injury_preference.enabled was added; the panel renders the group
+    # generically, so this count is the guard that a new Resolver setting reaches the UI.
+    assert len(resolver) == 30
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
     assert all(
         setting["key"] != "resolver.top_set.preserve_total_sets"

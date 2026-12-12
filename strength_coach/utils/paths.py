@@ -50,6 +50,7 @@ SHADOW_YAML = "shadow.v1.yaml"
 PROGRAMME_RULES_YAML = "rules/programme.v1.yaml"
 THRESHOLDS_YAML = "thresholds.v1.yaml"
 INJURIES_YAML = "injuries.v1.yaml"
+INJURY_PREFERENCE_YAML = "injury-preference.v1.yaml"
 CARDIO_YAML = "cardio.v1.yaml"
 MEASUREMENTS_YAML = "measurements.v1.yaml"
 STRESS_YAML = "stress.v1.yaml"
@@ -92,6 +93,10 @@ def thresholds_yaml() -> Path:
 
 def injuries_yaml() -> Path:
     return config_dir(INJURIES_YAML)
+
+
+def injury_preference_yaml() -> Path:
+    return config_dir(INJURY_PREFERENCE_YAML)
 
 
 def symptoms_yaml() -> Path:

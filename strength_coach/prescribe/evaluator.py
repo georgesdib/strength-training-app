@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from strength_coach.features import injury_preference
 from strength_coach.prescribe import build_prescription, role_quality, templates
 from strength_coach.prescribe.models import Prescription
 
@@ -27,6 +28,10 @@ ISSUE_PENALTY = 10.0
 NON_EXECUTABLE_PENALTY = 2.0
 SPINAL_OVER_PENALTY = 3.0
 TIME_OVER_PENALTY = 1.0
+# Soft policy weight for an active-region load. It orders otherwise valid assignments; it is
+# not a utility and never changes feasibility. Calibrated so a level-1 back flare can prefer a
+# low-axial squat without overriding volume or time.
+INJURY_LOAD_WEIGHT = 2.0
 VOLUME_ERROR_WEIGHT = 2.0
 WARNING_PENALTY = 0.05
 SESSION_REPLACED_PENALTY = 5.0
@@ -112,6 +117,10 @@ class EvaluationComponents:
     time_over_planned: bool
     time_over_minutes: float
     warnings: int
+    # Soft injury preference: highest active-region load (0-1) and its region. Zero means no
+    # active mapped region, not "safe".
+    injury_load: float = 0.0
+    injury_region: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -124,6 +133,8 @@ class EvaluationComponents:
             "time_over_planned": self.time_over_planned,
             "time_over_minutes": round(self.time_over_minutes, 4),
             "warnings": self.warnings,
+            "injury_load": round(self.injury_load, 6),
+            "injury_region": self.injury_region,
         }
 
 
@@ -150,6 +161,7 @@ class AssignmentEvaluation:
             *vector,
             round(self.components.volume_error, 6),
             round(self.components.time_over_minutes, 3),
+            round(self.components.injury_load, 6),
             self.components.warnings,
             round(self.score, 6),
             self.assignment,
@@ -335,7 +347,12 @@ def _volume_error(prescription: Prescription) -> float:
     return error / total if total > 0 else 0.0
 
 
-def _components(prescription: Prescription) -> EvaluationComponents:
+def _components(
+    prescription: Prescription,
+    *,
+    injury_load: float = 0.0,
+    injury_region: str | None = None,
+) -> EvaluationComponents:
     spinal = prescription.notes.get("spinal_cap") or {}
     time = prescription.notes.get("session_time") or {}
     estimated = time.get("estimated_minutes")
@@ -355,6 +372,8 @@ def _components(prescription: Prescription) -> EvaluationComponents:
         time_over_planned=bool(time.get("over_planned")) or over_minutes > 0,
         time_over_minutes=over_minutes,
         warnings=len(prescription.warnings),
+        injury_load=injury_load,
+        injury_region=injury_region,
     )
 
 
@@ -390,7 +409,48 @@ def score_components(components: EvaluationComponents) -> tuple[float, tuple[str
     if components.warnings:
         score += WARNING_PENALTY * components.warnings
         reasons.append(f"{components.warnings} warning(s)")
+    if components.injury_load:
+        score += INJURY_LOAD_WEIGHT * components.injury_load
+        region = components.injury_region or "active"
+        reasons.append(
+            f"{region} load {components.injury_load:.2f} while the region is active"
+        )
     return round(score, 6), tuple(reasons)
+
+
+def _safety_top_set(
+    prescription: Prescription,
+    injury_load: injury_preference.InjuryLoad,
+    *,
+    eligible_lifts: Sequence[str],
+    primary_exercise: str | None,
+) -> tuple[Prescription, str | None]:
+    """Waive an unsatisfied top set when the safety preference kept the safer lift.
+
+    Only the ``outside_policy`` outcome is rewritten: a top set blocked for a missing load or a
+    design reason keeps its real status. The rewrite is additive on the wire (a reason code).
+    """
+    if not injury_load.active:
+        return prescription, None
+    if primary_exercise is not None and primary_exercise in eligible_lifts:
+        return prescription, None
+    top_set = prescription.notes.get("top_set") or {}
+    if (
+        top_set.get("status") != "unsatisfied"
+        or top_set.get("reason_code") != "outside_policy"
+    ):
+        return prescription, None
+    notes = dict(prescription.notes)
+    notes["top_set"] = {
+        **top_set,
+        "status": "fallback",
+        "reason_code": "safety_override",
+        "reason": (
+            f"active {injury_load.region} injury preference: the lower-load lift is not "
+            "top-set eligible, so the top set is waived"
+        ),
+    }
+    return replace(prescription, notes=notes), injury_load.region
 
 
 def evaluate_assignment(
@@ -402,6 +462,7 @@ def evaluate_assignment(
     candidate_pools: Mapping[str, Sequence[str]],
     inputs: EvaluationInputs | None = None,
     history: History | None = None,
+    injury_preference_enabled: bool = True,
 ) -> AssignmentEvaluation:
     """Run one complete, validated assignment through the real engine read-only.
 
@@ -421,10 +482,11 @@ def evaluate_assignment(
     from strength_coach.prescribe import generator, resolver_policy
     from strength_coach.utils import exercises
 
+    policy = build_inputs.resolver_policy or resolver_policy.ResolverPolicy.load()
     structural_violations = generator.required_pattern_violations(
         template,
         dict(validated),
-        build_inputs.resolver_policy or resolver_policy.ResolverPolicy.load(),
+        policy,
         exercises.taxonomy().entities,
     )
     build_kwargs = build_inputs.as_build_kwargs()
@@ -438,8 +500,29 @@ def evaluate_assignment(
         use_resolver=False,
         **build_kwargs,
     )
-    components = _components(prescription)
+    injury_load = (
+        injury_preference.regional_load(prescription)
+        if injury_preference_enabled
+        else injury_preference.InjuryLoad(0.0, None, {})
+    )
+    components = _components(
+        prescription,
+        injury_load=injury_load.load,
+        injury_region=injury_load.region,
+    )
     score, reasons = score_components(components)
+    safety_region = None
+    if injury_preference_enabled and injury_load.active:
+        prescription, safety_region = _safety_top_set(
+            prescription,
+            injury_load,
+            eligible_lifts=policy.top_set.eligible_lifts,
+            primary_exercise=template.primary_exercise,
+        )
+        if safety_region is not None:
+            reasons += (
+                f"top set waived to spare the active {safety_region} region",
+            )
     actual = tuple(item.exercise_id for item in prescription.items)
     expected = tuple(exercise_id for _slot_id, exercise_id in validated)
     assignment_preserved = actual == expected
@@ -472,7 +555,11 @@ def evaluate_assignment(
         if after < low or after > high:
             band_penalty = 1
     top_set = prescription.notes.get("top_set") or {}
-    intent_penalty = 1 if top_set.get("status") == "unsatisfied" else 0
+    intent_penalty = (
+        0
+        if safety_region is not None
+        else (1 if top_set.get("status") == "unsatisfied" else 0)
+    )
     quality = None
     if (
         conn is not None

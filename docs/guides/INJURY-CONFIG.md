@@ -130,7 +130,10 @@ It also means future lifts need only the flag, not a config edit in two files.
 ```
 
 Checklist: the id is new and lowercase; every pattern/flag/muscle/id exists; the label is what
-you want the CLI and UI to print. There is no migration — regions are config, not schema.
+you want the CLI and UI to print; and the same region exists in
+`config/injury-preference.v1.yaml` with its demand weights — the preference loader refuses an
+unmapped region rather than silently skipping the soft ranking. There is no migration — regions
+are config, not schema.
 
 ### 3.6 Take one consumer off a region
 

@@ -1,6 +1,6 @@
 # LIMITATIONS REGISTER
 
-**Status:** living register, updated 2026-12-07. It is the only public place accepted
+**Status:** living register, updated 2026-12-12. It is the only public place accepted
 limitations are listed; the roadmap keeps no second table. Private historical-data limitations
 are kept in the git-ignored private record only.
 **Purpose:** keep every known limitation from the audits in one place so later work can revisit
@@ -91,6 +91,7 @@ This register does not override the detailed audit reports. It indexes them.
 
 | LIM-78 | The local reactive deload's **two-consecutive-exposures** trigger is an operational convention, not an empirical threshold, and the region exposure maps are mechanical (`ASSUMPTION-10`): `core` covers 14 catalogue exercises, so a core reading can scope most of a session. The mappings say what a lift loads, never what caused the symptom. **Closed 2026-11-29:** `DEC-PROGRAMME-15` narrows the scope to the athlete-attributed lift(s) when a usable attribution exists, so the map is the fallback rather than the sole authority; the two-consecutive/21-day trigger convention is accepted as a design choice | closed 2026-11-29 (design choice; scope fix implemented) | `DEC-PROGRAMME-14`, `DEC-PROGRAMME-15`, `docs/technical/readiness/INJURY-SIGNAL.md` §4.7 | never under this decision; a different trigger, lookback or scope rule is a new decision |
 | LIM-79 | **No athlete override** exists for a reactive deload, local or full. Deviation is possible and visible as actual-vs-planned sets, but the decision is not recorded as a choice, so a session that trained through a deload looks identical to one that followed it. A 0-1 symptom reading is the only way to clear a local deload | accepted (design choice 2026-11-28) | `DEC-PROGRAMME-14`, plan discussion | an athlete-facing override with a dated, append-only acknowledgement becomes worth the extra state |
+| LIM-80 | The injury-aware selection preference is an **ordinal policy assumption, not a risk model**: the region-to-demand weights in `config/injury-preference.v1.yaml` are reviewed judgement, the demand ratings are provisional, the link map is mechanical not causal, and no outcome data shows that preferring a lower regional load speeds recovery or improves performance. It only orders otherwise eligible lifts while a region is active; hard exclusions and the spinal cap remain the safety boundary, and `resolver.injury_preference.enabled` switches it off | accepted (design choice 2026-12-12) | `DEC-RESOLVER-40`, [plan](../../plans/INJURY-AWARE-SELECTION.md) | prospective recovery/performance data, or a validated region-specific load model |
 
 ## Rules
 

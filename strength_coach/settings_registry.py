@@ -378,6 +378,10 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.eligibility.feels_bad_blocks", "Resolver", "feels_bad blocks auto", "bool",
            True, "settings profile (registry defaults)", "prescription_policy",
            "feels_bad=1 is suggestion-only, not auto-selected."),
+        _d("resolver.injury_preference.enabled", "Resolver", "Spare active injuries", "bool",
+           True, "settings profile (registry defaults)", "prescription_policy",
+           "Penalise lifts that load an active region; soft only, never a hard exclusion or an "
+           "injury boost. See docs/plans/INJURY-AWARE-SELECTION.md."),
         _d("resolver.coverage.priority", "Resolver", "Coverage priority", "str", "balanced",
            "settings profile (registry defaults)", "prescription_policy",
            "balanced, under_target or strict pattern-coverage preference.",

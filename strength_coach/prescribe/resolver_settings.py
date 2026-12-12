@@ -27,6 +27,7 @@ class ResolverSettings:
     unrated_mode: str
     will_do_blocks: bool
     feels_bad_blocks: bool
+    injury_preference_enabled: bool
     coverage_priority: str
     under_target_weight: float
     over_target_weight: float
@@ -67,6 +68,9 @@ class ResolverSettings:
             unrated_mode=str(values["resolver.eligibility.unrated_mode"]),
             will_do_blocks=bool(values["resolver.eligibility.will_do_blocks"]),
             feels_bad_blocks=bool(values["resolver.eligibility.feels_bad_blocks"]),
+            injury_preference_enabled=bool(
+                values["resolver.injury_preference.enabled"]
+            ),
             coverage_priority=str(values["resolver.coverage.priority"]),
             under_target_weight=float(values["resolver.coverage.under_target_weight"]),
             over_target_weight=float(values["resolver.coverage.over_target_weight"]),

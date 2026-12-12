@@ -130,6 +130,7 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [AFC.md](plans/AFC.md) — compatibility pointer; canonical plan in the [portfolio docs/plans](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md) (AFC-2, AFC-2i, AFC-3 first cut and AFC-4 implemented 2026-11-13)
 - [HIGH-INTENSITY-EXPOSURE-PLAN.md](plans/HIGH-INTENSITY-EXPOSURE-PLAN.md) (Phase 3 pending)
 - [INJURY-ATTRIBUTION-PLAN.md](plans/INJURY-ATTRIBUTION-PLAN.md) (Phases 1-2 closed; Phase 3 removed)
+- [INJURY-AWARE-SELECTION.md](plans/INJURY-AWARE-SELECTION.md) — **implemented 2026-12-12**: automatic soft ranking by active-region load and the required-top-set safety override
 - [LLM-INTEGRATION-PLAN.md](plans/LLM-INTEGRATION-PLAN.md) — **superseded as a forward plan** 2026-11-14 by the portfolio [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md); retained for the outbound-data inventory, the evaluation gates, the selector retirement and the withdrawn proposer (closed 2026-11-17)
 - [WEAKNESS-TARGETING-PLAN.md](plans/WEAKNESS-TARGETING-PLAN.md) (gated)
 

@@ -571,8 +571,10 @@ in the StrengthApp repository.
 > retires the five plan-edit routes, replaces the request `top_set` boolean with `top_set_intent`,
 > adds `programme_header` to Today and execution substitutions/additions. Implemented
 > 2026-11-20: the plan-edit routes are gone, the plan is frozen and `execution` is live; the
-> request accepts `top_set_intent` and the plan payload carries the frozen `top_set` outcome.
-> `programme_header` (WP4) is still pending; this table describes the routes that remain.
+> request accepts `top_set_intent` and the plan payload carries the frozen `top_set` outcome;
+> `reason_code` may be `safety_override` when the injury preference waived a top set for an
+> ineligible but lower-load primary lift (`DEC-RESOLVER-40`). `programme_header` (WP4) is still
+> pending; this table describes the routes that remain.
 
 | route | auth | payload |
 |---|---|---|

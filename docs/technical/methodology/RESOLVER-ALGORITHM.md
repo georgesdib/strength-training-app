@@ -125,9 +125,17 @@ Finalist comparison is lexicographic:
    in the configured order. Missing data is neutral.
 4. Volume closeness inside the band: the symmetric volume error is the sum of per-group absolute
    deviations divided by the sum of targets.
-5. Recovery/practicality: time over the planned target, then warnings.
+5. Recovery/practicality: time over the planned target, then the active-region injury load,
+   then warnings.
 6. The old additive score is retained only as a transparent fallback in the key.
 7. Rank cost, then stable assignment order.
+
+The active-region injury load is the highest per-region weighted demand over the session's
+working sets, normalised 0-1 (`features/injury_preference.py`). It applies only when a region is
+`active`; the reviewed region-to-demand weights live in `config/injury-preference.v1.yaml`, and
+unknown demand is neutral. It is a soft penalty, never a feasibility term or a candidate filter,
+and `resolver.injury_preference.enabled` can switch it off. See `DEC-RESOLVER-40` and the
+[plan](../../plans/INJURY-AWARE-SELECTION.md).
 
 The role-quality snapshot is response-only. It records each role's slots, exercise and class
 values, plus the flattened vector and limitations. It is not a training target.
@@ -241,7 +249,10 @@ This is a set configuration, not extra volume. The groups are ordered and carry 
 on the wire; group_index is the identity.
 
 Status is applied, not_applicable, fallback or unsatisfied. blocked_by_design is not a failure;
-unexpected blockers are fallback under preferred and unsatisfied under required.
+unexpected blockers are fallback under preferred and unsatisfied under required. When the
+injury preference chose a lower-load primary lift that is not top-set eligible, `outside_policy`
+becomes fallback with reason `safety_override` under either intent — safety outranks the optional
+structure (`DEC-RESOLVER-40`).
 
 ### 8.3 Warm-up ramps
 

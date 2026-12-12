@@ -1,0 +1,232 @@
+"""Soft, regional injury preference for resolver assignment scoring.
+
+The hard safety boundary is the injury signal's exclusion set; this module only scores how
+much a built prescription loads each *active* region, so the beam can prefer a lift that spares
+the sore region when everything else is equal. It never filters a candidate, never vetoes, and
+never boosts a lift; a penalty of zero means "no preference", not "safe".
+
+The model is a reviewed policy assumption, not a measurement: region -> demand dimension
+weights live in config/injury-preference.v1.yaml, demand levels come from the evidence-graded
+catalogue, and an unknown demand is neutral.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from strength_coach.features import demands, injury_signal
+from strength_coach.prescribe.models import Prescription
+from strength_coach.utils import paths
+
+SCHEMA_VERSION = "1.0.0"
+
+
+class InjuryPreferenceError(ValueError):
+    """The injury-preference configuration is invalid."""
+
+
+@dataclass(frozen=True)
+class InjuryLoad:
+    """The highest active-region load for one prescription, plus the per-region detail."""
+
+    load: float
+    region: str | None
+    by_region: Mapping[str, float] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "load": round(self.load, 6),
+            "region": self.region,
+            "by_region": {key: round(value, 6) for key, value in self.by_region.items()},
+        }
+
+    @property
+    def active(self) -> bool:
+        return self.load > 0.0 and self.region is not None
+
+
+@dataclass(frozen=True)
+class InjuryPreferenceConfig:
+    """Validated region -> demand weights and level values."""
+
+    levels: Mapping[str, float]
+    regions: Mapping[str, Mapping[str, float]]
+    reviewed_on: str
+    digest: str
+    source_path: Path
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> InjuryPreferenceConfig:
+        source = Path(path or paths.injury_preference_yaml())
+        if not source.exists():
+            # A missing file is "no preference configured", not an error: the resolver stays
+            # exactly as it was before the feature existed.
+            return cls(
+                levels=_default_levels(),
+                regions={},
+                reviewed_on="",
+                digest="",
+                source_path=source,
+            )
+        body = source.read_text(encoding="utf-8")
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        return _parse(str(source), digest, body)
+
+
+def _default_levels() -> Mapping[str, float]:
+    return {"high": 1.0, "moderate": 0.5, "low": 0.0, "unknown": 0.5}
+
+
+@lru_cache(maxsize=8)
+def _parse(source_name: str, digest: str, body: str) -> InjuryPreferenceConfig:
+    raw = yaml.safe_load(body) or {}
+    if not isinstance(raw, Mapping):
+        raise InjuryPreferenceError(f"{source_name}: the file must be an object")
+    schema = str(raw.get("schema_version") or "")
+    if schema != SCHEMA_VERSION:
+        raise InjuryPreferenceError(
+            f"{source_name}: schema_version must be {SCHEMA_VERSION!r}, got {schema!r}"
+        )
+    reviewed = str(raw.get("reviewed_on") or "")
+    try:
+        dt.date.fromisoformat(reviewed)
+    except ValueError as exc:
+        raise InjuryPreferenceError(
+            f"{source_name}: reviewed_on must be an ISO date, got {reviewed!r}"
+        ) from exc
+
+    levels_raw = raw.get("levels") or {}
+    unknown_levels = sorted(set(map(str, levels_raw)) - set(demands.LEVELS))
+    if unknown_levels:
+        raise InjuryPreferenceError(
+            f"{source_name}: unknown demand levels {unknown_levels}"
+        )
+    levels = _default_levels()
+    for name, value in levels_raw.items():
+        levels[str(name)] = _bounded_float(value, f"levels.{name}", source_name)
+
+    injuries = injury_signal.InjuryConfig.load()
+    expected = set(injuries.regions)
+    regions_raw = raw.get("regions") or {}
+    if not isinstance(regions_raw, Mapping):
+        raise InjuryPreferenceError(f"{source_name}: regions must be an object")
+    mapped = {str(key) for key in regions_raw}
+    missing = sorted(expected - mapped)
+    extra = sorted(mapped - expected)
+    if missing:
+        raise InjuryPreferenceError(
+            f"{source_name}: no preference mapping for region(s) {missing}"
+        )
+    if extra:
+        raise InjuryPreferenceError(
+            f"{source_name}: unknown region(s) {extra}"
+        )
+
+    regions: dict[str, Mapping[str, float]] = {}
+    for region, weights_raw in regions_raw.items():
+        if not isinstance(weights_raw, Mapping) or not weights_raw:
+            raise InjuryPreferenceError(
+                f"{source_name}: region {region!r} needs at least one dimension"
+            )
+        weights: dict[str, float] = {}
+        for dimension, value in weights_raw.items():
+            dimension = str(dimension)
+            if dimension not in demands.DIMENSIONS:
+                raise InjuryPreferenceError(
+                    f"{source_name}: region {region!r} has unknown dimension "
+                    f"{dimension!r}"
+                )
+            weights[dimension] = _bounded_float(
+                value, f"regions.{region}.{dimension}", source_name
+            )
+        if not any(weight > 0 for weight in weights.values()):
+            raise InjuryPreferenceError(
+                f"{source_name}: region {region!r} has no positive weight"
+            )
+        regions[str(region)] = weights
+    return InjuryPreferenceConfig(
+        levels=levels,
+        regions=regions,
+        reviewed_on=reviewed,
+        digest=digest,
+        source_path=Path(source_name),
+    )
+
+
+def _bounded_float(value: Any, where: str, source: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise InjuryPreferenceError(
+            f"{source}: {where} must be a number, got {value!r}"
+        ) from exc
+    if not 0.0 <= number <= 1.0:
+        raise InjuryPreferenceError(
+            f"{source}: {where} must be between 0 and 1, got {number}"
+        )
+    return number
+
+
+def regional_load(
+    prescription: Prescription,
+    *,
+    config: InjuryPreferenceConfig | None = None,
+    catalogue: demands.DemandCatalogue | None = None,
+) -> InjuryLoad:
+    """Score the prescription's load on every active, mapped region.
+
+    The returned load is the maximum over active regions, normalised by the session's total
+    working sets. It is a soft ordinal score, not a physiological quantity.
+    """
+    cfg = config or InjuryPreferenceConfig.load()
+    if not cfg.regions:
+        return InjuryLoad(0.0, None, {})
+    signal = prescription.notes.get("injury_signal") or {}
+    states = signal.get("regions") or {}
+    if not states:
+        return InjuryLoad(0.0, None, {})
+    total_sets = sum(max(0, int(item.sets or 0)) for item in prescription.items)
+    if total_sets <= 0:
+        return InjuryLoad(0.0, None, {})
+    active = []
+    for region, weights in cfg.regions.items():
+        state = states.get(region)
+        if not isinstance(state, Mapping) or state.get("status") != injury_signal.STATUS_ACTIVE:
+            continue
+        linked = set(map(str, state.get("linked_exercises") or ()))
+        if not linked or sum(weights.values()) <= 0:
+            continue
+        active.append((region, weights, linked))
+    if not active:
+        # No active region: do not parse the demand catalogue, which every plan would pay for.
+        return InjuryLoad(0.0, None, {})
+    catalogue = catalogue or demands.load()
+
+    by_region: dict[str, float] = {}
+    for region, weights, linked in active:
+        weight_total = sum(weights.values())
+        weighted = 0.0
+        for item in prescription.items:
+            sets = max(0, int(item.sets or 0))
+            if sets == 0 or item.exercise_id not in linked:
+                continue
+            score = 0.0
+            for dimension, weight in weights.items():
+                score += weight * cfg.levels.get(catalogue.level(item.exercise_id, dimension), 0.0)
+            weighted += sets * (score / weight_total)
+        load = weighted / total_sets
+        if load > 0:
+            by_region[region] = round(min(1.0, load), 6)
+
+    if not by_region:
+        return InjuryLoad(0.0, None, {})
+    region = max(sorted(by_region), key=lambda name: by_region[name])
+    return InjuryLoad(load=by_region[region], region=region, by_region=by_region)

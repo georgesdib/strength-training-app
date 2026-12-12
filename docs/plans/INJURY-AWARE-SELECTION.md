@@ -1,9 +1,10 @@
 # INJURY-AWARE LIFT PREFERENCE — plan
 
-**Status:** **proposed 2026-12-12; awaiting owner approval. Nothing implemented.** The owner
-asked for generated prescriptions to rank lifts by back-friendliness and, more generally,
-injury-friendliness. Scope decisions already taken by the owner: **all regions**, **automatic in
-generated prescriptions**, and **the safety preference overrides a required top set**.
+**Status:** **implemented 2026-12-12** (`DEC-RESOLVER-40`; the [implementation record](#8-implementation-record-2026-12-12)
+lists the files and verification). The owner asked for generated prescriptions to rank lifts by
+back-friendliness and, more generally, injury-friendliness. Scope decisions: **all regions**,
+**automatic in generated prescriptions**, and **the safety preference overrides a required top
+set**.
 
 **Canonical location:** this file, backend repository. The change is server-side selection policy;
 it has no client, schema, API-shape or migration requirement.
@@ -63,7 +64,8 @@ level_value        = high 1.0, moderate 0.5, low 0.0, unknown 0.5 (neutral assum
 regional_load      = Σ(sets × risk) / Σ(sets)        # normalised 0–1 per region
 ```
 
-`region_weights` is a new, reviewed table. A starter mapping:
+`region_weights` is a new, reviewed table in `config/injury-preference.v1.yaml` (the loader
+refuses a region present in the injury config but missing here). A starter mapping:
 
 | Region | axial_spinal | trunk_stability | local_muscular |
 |---|---|---|---|
@@ -79,13 +81,15 @@ regional_load      = Σ(sets × risk) / Σ(sets)        # normalised 0–1 per r
 | hamstring | — | — | 1.0 |
 | lower_leg | — | — | 1.0 |
 
-These weights are an **assumption**, not evidence. The table lives beside the region links so one
-review can change both together. Demands that are `unknown` score neutral, so an unrated lift is not
-silently treated as the safest choice.
+These weights are an **assumption** (`ASSUMPTION-60`), not evidence. The table lives beside the
+region links so one review can change both together. Demands that are `unknown` score neutral, so
+an unrated lift is not silently treated as the safest choice.
 
 ### 3.3 Penalty in the beam
 
-Add one component to `score_components` in `prescribe/evaluator.py`:
+The load is a component in `score_components` **and** a lexicographic dimension in
+`AssignmentEvaluation.quality_key` after volume/time and before warnings, so it decides between
+otherwise equal finalists instead of only breaking a tie on the additive score.
 
 ```text
 penalty = INJURY_LOAD_WEIGHT × max(regional_load over active regions)
@@ -121,9 +125,9 @@ tunable is a follow-up if calibration shows a need.
 
 | WP | Work | Files |
 |---|---|---|
-| WP0 | Decision record and the region→demand weight table; the settings key | `docs/technical/decisions/DECISIONS.md`, `config/injuries.v1.yaml`, `settings_registry.py` |
-| WP1 | Risk function with unit tests: link weight, demand levels, unknown neutral, normalisation, max across regions | new `strength_coach/prescribe/injury_preference.py`, `tests/test_injury_preference.py` |
-| WP2 | Beam integration, reasons and diagnostics | `prescribe/evaluator.py`, `tests/test_evaluator.py` |
+| WP0 | Decision record and the region→demand weight table; the settings key | `docs/technical/decisions/DECISIONS.md`, `config/injury-preference.v1.yaml`, `settings_registry.py` |
+| WP1 | Risk function with unit tests: link weight, demand levels, unknown neutral, normalisation, max across regions | new `strength_coach/features/injury_preference.py`, `tests/test_injury_preference.py` |
+| WP2 | Beam integration, reasons and diagnostics | `prescribe/evaluator.py`, `tests/test_injury_preference.py`, `tests/test_resolver_wiring.py` |
 | WP3 | Calibration fixtures and the weight; the level-1 back squat scenario | `tests/test_resolver_wiring.py` or a focused resolver test |
 | WP4 | Top-set `safety_override` propagation and tests | `prescribe/top_set.py`, `prescribe/resolver.py`, `tests/test_top_set*.py` |
 | WP5 | Documentation: resolver algorithm, injury signal, API note, limitations row; shadow replay report | `docs/technical/methodology/RESOLVER-ALGORITHM.md`, `docs/technical/readiness/INJURY-SIGNAL.md`, `LIMITATIONS-REGISTER.md`, `API.md` |
@@ -164,6 +168,25 @@ No migration, no schema change, no iOS change.
 4. Rollback is the switch or a revert of the evaluator term; no stored data changes.
 
 Effort: roughly 2–3 server days including tests and the shadow run.
+
+## 8. Implementation record (2026-12-12)
+
+| File | Change |
+|---|---|
+| `config/injury-preference.v1.yaml` | New reviewed region→demand weights; all 11 regions mapped; unknown = 0.5 |
+| `strength_coach/features/injury_preference.py` | New loader, validator and session-level regional-load function; loads the demand catalogue, scores only `active` regions and reports the maximum |
+| `strength_coach/prescribe/evaluator.py` | Load component, score penalty and lexicographic placement; `safety_override` rewrite for an unsatisfied `outside_policy` top set |
+| `strength_coach/prescribe/resolver.py` | Passes the setting into every beam evaluation |
+| `strength_coach/settings_registry.py`, `prescribe/resolver_settings.py` | `resolver.injury_preference.enabled`, default on |
+| `tests/test_injury_preference.py` | Regional load, unknown demand, max across regions, config validation, override and score |
+| `tests/test_resolver_wiring.py` | Level-1 back flare prefers the low-axial squat support; required top set becomes `fallback`/`safety_override` |
+| `docs/technical/methodology/RESOLVER-ALGORITHM.md`, `docs/technical/readiness/INJURY-SIGNAL.md`, `docs/technical/reference/LIMITATIONS-REGISTER.md`, `docs/technical/reference/SANITY-CHECKS.md` | Behaviour, safety boundary, `LIM-80` and `ASSUMPTION-60` |
+| Portfolio `docs/contracts/IOS-R7-CONTRACT.md` | `safety_override` added to the frozen top-set reason codes |
+
+Verification: `./check.sh full` passes (2705 tests), as do `ruff`, the targeted suites
+(`test_injury_preference`, `test_resolver_wiring`, `test_evaluator`, `test_settings_registry`,
+`test_resolver_settings`), the documentation tests and the portfolio suite. The 12-week shadow
+replay is **not yet run**; it is the remaining validation item and does not change live behaviour.
 
 ## Related
 

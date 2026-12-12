@@ -13,6 +13,7 @@ from strength_coach import history, settings_profile, workout
 from strength_coach.features import programme
 from strength_coach.prescribe import (
     build_prescription,
+    evaluator,
     generator,
     resolver,
     resolver_policy,
@@ -231,6 +232,90 @@ def test_unrated_suggestions_do_not_block_start_when_can_do_is_not_required(monk
             instance.connection, for_date="2024-01-15", plan=payload,
         )
     assert started["status"] == "in_progress"
+
+
+def test_level_one_back_flare_prefers_the_low_axial_squat() -> None:
+    """A level-1 back flare keeps the squat family but penalises the axial choice."""
+    with store() as instance:
+        repositories.append_symptom(
+            instance.connection,
+            logged_on="2024-01-15",
+            timing="pre_session",
+            region="low_back",
+            level=1,
+        )
+        # Bench + squat has no erector slot, so a level-1 back flare leaves the whole
+        # template feasible; the squat support pool is where the preference is visible.
+        pools = generator.candidate_pools(
+            instance.connection, for_date="2024-01-15", session_type="bench_squat"
+        )
+        assert "ssb_squat" in pools.pools["squat_support"]
+        assert "belt_squat" in pools.pools["squat_support"]
+        base = {
+            slot.id: pools.pools[slot.id][0] for slot in pools.template.slots
+        }
+        ssb = {**base, "squat_support": "ssb_squat"}
+        belt = {**base, "squat_support": "belt_squat"}
+        inputs = EvaluationInputs()
+        high = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=ssb,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+        )
+        low = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=belt,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+        )
+        off = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=belt,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+            injury_preference_enabled=False,
+        )
+    assert low.components.injury_load < high.components.injury_load
+    assert low.quality_key < high.quality_key
+    assert off.components.injury_load == 0.0
+
+
+def test_required_top_set_yields_to_the_injury_preference() -> None:
+    with store() as instance:
+        repositories.append_symptom(
+            instance.connection,
+            logged_on="2024-01-15",
+            timing="pre_session",
+            region="low_back",
+            level=1,
+        )
+        # Drop the erector slot (a direct back link) so the level-1 flare leaves a feasible
+        # template; the point under test is the top-set decision, not slot omission.
+        full = templates.SessionTemplate.load("squat")
+        slots = tuple(slot for slot in full.slots if slot.id != "erector")
+        base = replace(full, slots=slots)
+        pools = {slot.id: tuple(slot.exercises) for slot in slots}
+        pools["squat_main"] = ("ssb_squat", "belt_squat")
+        assignment = {slot.id: pools[slot.id][0] for slot in slots}
+        assignment["squat_main"] = "belt_squat"
+        evaluated = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pools,
+            inputs=EvaluationInputs(top_set_intent="required"),
+        )
+    top_set = evaluated.prescription.notes["top_set"]
+    assert top_set["status"] == "fallback"
+    assert top_set["reason_code"] == "safety_override"
 
 
 def test_enabled_resolver_rejects_selection_override(monkeypatch) -> None:

@@ -1,0 +1,51 @@
+# Injury-aware selection preference.
+#
+# When a region is active (the latest reading is above 0), the resolver may prefer a lift that
+# loads that region less. This is a PENALTY on regional loading, never a boost and never a hard
+# exclusion; the injury link map and the hard exclusions remain the safety boundary.
+#
+# These weights are an ordinal policy assumption, not a measurement (reviewed 2026-12-12).
+# They map each region to the demand dimensions that best represent its loading, using the
+# evidence-graded demand catalogue. The resolver normalises the weighted demand to 0-1 and
+# averages it over the session's working sets; the beam adds that load as a soft penalty.
+#
+# A region present in config/injuries.v1.yaml must appear here; the loader refuses an unmapped
+# region so a new region cannot silently opt out of the preference.
+
+schema_version: "1.0.0"
+reviewed_on: "2026-12-12"
+
+# Demand level -> risk value. Unknown is neutral: an unrated lift is neither treated as the
+# safest nor as the riskiest option.
+levels:
+  high: 1.0
+  moderate: 0.5
+  low: 0.0
+  unknown: 0.5
+
+# Region -> demand dimension weights. Only dimensions in the demand catalogue are allowed.
+regions:
+  low_back:
+    axial_spinal: 1.0
+    trunk_stability: 0.5
+  upper_back:
+    axial_spinal: 0.5
+    trunk_stability: 1.0
+  core:
+    trunk_stability: 1.0
+  shoulder:
+    local_muscular: 1.0
+  biceps:
+    local_muscular: 1.0
+  forearm:
+    local_muscular: 1.0
+  knee:
+    local_muscular: 1.0
+  hip_groin:
+    local_muscular: 1.0
+  quadriceps:
+    local_muscular: 1.0
+  hamstring:
+    local_muscular: 1.0
+  lower_leg:
+    local_muscular: 1.0

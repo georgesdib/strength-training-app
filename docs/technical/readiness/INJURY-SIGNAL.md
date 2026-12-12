@@ -311,6 +311,16 @@ pull, and a mild low-back reading removes hinges while leaving squats, which are
 the back tier at RIR 2-4. Non-active regions contribute nothing, and an active region with no
 recorded level is treated as a full flare, so a missing field fails safe rather than opening.
 
+When a region is `active`, the resolver also applies a **soft** preference among the lifts that
+remain eligible. It scores the prescription's load on each active region from the demand
+catalogue, using the reviewed region-to-demand weights in
+`config/injury-preference.v1.yaml`, and adds a small penalty to the beam score; the highest
+active-region load is the one reported. It cannot exclude a lift, boost one, or change
+feasibility, and it does nothing for `monitoring` or `review` statuses. Unknown demand is neutral.
+If the lower-load primary lift is not top-set eligible, a requested top set becomes `fallback`
+with reason `safety_override` (`DEC-RESOLVER-40`,
+[plan](../../plans/INJURY-AWARE-SELECTION.md)).
+
 ---
 
 ## 5. Statuses
@@ -341,10 +351,13 @@ it were recovering from one (amendment to `DEC-INJURY-04`). Only `active` caps.
 1. Append a region to `config/injuries.v1.yaml` with its `links` and, if it needs different
    numbers, any of the window keys. A region that is only being *recorded* needs no links at
    all and can start `policy: {signal: false, deload: false}`.
-2. Log against it: `strength-coach symptom --region <name> --level <0-3>`. What to
+2. Add the same region to `config/injury-preference.v1.yaml` with its demand weights. The
+   preference loader refuses a region present in the signal config but missing there, so a new
+   region cannot silently skip the soft preference.
+3. Log against it: `strength-coach symptom --region <name> --level <0-3>`. What to
    write in `settled`, and which reading ends a flare, is in
    [SYMPTOM-LOGGING.md](SYMPTOM-LOGGING.md).
-3. If the region needs a movement the taxonomy cannot express, add the property to the
+4. If the region needs a movement the taxonomy cannot express, add the property to the
    taxonomy (and document it in [DATA-MODEL.md](../architecture/DATA-MODEL.md)), not a special case in code.
 
 How to change an existing mapping — which clause to use, what a pattern/flag/id change does to

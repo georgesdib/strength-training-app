@@ -663,7 +663,10 @@ def _build_resolved(
             ),
             inputs=inputs,
             evaluator=_stage_evaluator,
-            evaluator_kwargs={"history": history},
+            evaluator_kwargs={
+                "history": history,
+                "injury_preference_enabled": settings.injury_preference_enabled,
+            },
         )
     except _PrescriptionEvaluationError as exc:
         raise ResolverBuildError(

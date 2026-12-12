@@ -774,7 +774,7 @@ documents:
 - id: injury-aware-selection-plan
   path: docs/plans/INJURY-AWARE-SELECTION.md
   title: INJURY-AWARE LIFT PREFERENCE — plan
-  description: 'proposed automatic resolver ranking of lift choices by active-region load, with a required-top-set safety override; penalty-only, all regions, no migration'
+  description: 'automatic resolver ranking of lift choices by active-region load, with a required-top-set safety override; penalty-only, all regions, no migration'
   category: plans
   status: plan
   audience: public
