@@ -120,7 +120,8 @@ excluding every bench-support lift), that slot and its required pattern are drop
 making the whole session family unavailable. This applies only when the athlete explicitly
 requested a minimum session; the automatic scheduler never does it.
 
-- The main lift is never dropped. If the main slot has no candidate, the build fails.
+- The main lift is never dropped from a normal session. If the main slot has no candidate,
+  the build does not fail: it issues an **accessory-only** plan (below).
 - The omission is recorded in the prescription's `minimum_session` note as `modification`
   (`applied`, `label`, `cause`), `omitted_slots: [{slot, cause, reason, excluded}]` and
   `omitted_required_patterns`. The same facts are mirrored at the top level: `injury_modified`
@@ -135,8 +136,14 @@ selects it and the resolver drops only the blocked slots, keeping full sets. The
 the same modification note, named `injury_modified` only when an active injury is the cause and
 `modified_session` otherwise. A hard constraint, a permitted-pattern limit, an unrated/can-do
 policy or a will-do/feels-bad preference keeps its own neutral label: an empty candidate pool is
-not by itself evidence of an injury. A requested bench family whose main lift is blocked still
-fails; there is no substitution between families.
+not by itself evidence of an injury.
+
+When **no main lift at all** is eligible, the build falls back to the existing `accessory`
+identity with a 30-minute target instead of returning a dead end (`DEC-RESOLVER-41`). The plan has
+no main lift, carries `injury_modified.fallback: accessory_only`, names the requested session,
+the blocked main pattern and the active regions, and adds a warning. The automatic scheduler and
+the iOS worker use the same fallback when no session type is available. Other resolver failures
+still raise; no main lift is restored or substituted.
 
 ## 4. Time estimate
 

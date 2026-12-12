@@ -15,7 +15,7 @@ from strength_coach.features import injury_signal
 from strength_coach.prescribe import (
     build_prescription,
     generator,
-    resolver,
+    minimum_session,
     resolver_policy,
     schedule,
 )
@@ -292,9 +292,12 @@ def test_omission_does_not_blame_an_injury_when_the_candidate_only_needs_confirm
     assert result["cause"] == "suitability"
 
 
-def test_requested_bench_session_still_fails(conn):
-    with pytest.raises(resolver.ResolverBuildError):
-        build_prescription(conn, for_date=DAY, session_type="bench_squat")
+def test_requested_bench_session_falls_back_to_accessories(conn):
+    prescription = build_prescription(conn, for_date=DAY, session_type="bench_squat")
+    assert prescription.session_type == minimum_session.ACCESSORY_SESSION_TYPE
+    note = prescription.notes["injury_modified"]
+    assert note["fallback"] == "accessory_only"
+    assert note["requested_session_type"] == "bench_squat"
 
 
 def test_worker_maps_the_failure_to_a_named_code():

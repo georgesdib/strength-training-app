@@ -120,7 +120,17 @@ is not top-set eligible:
 
 This is additive on the wire (`reason_code` is a string), so no client change is needed.
 
-### 3.5 Switch
+### 3.5 No main lift at all — accessory-only fallback
+
+When no main lift is eligible (for example, a mild back flare removes every hinge on a hinge
+day), the resolver reports `no_main_lift`. The engine then issues the existing **accessory**
+session identity with a **30-minute** target instead of failing the request. The plan carries an
+`injury_modified` note naming the requested session, the blocked pattern, the active regions and
+`fallback: accessory_only`, plus a warning. Web auto scheduling and the iOS worker do the same
+when the scheduler has no session type at all. No main lift is restored or substituted; other
+resolver errors still raise.
+
+### 3.6 Switch
 
 A settings-profile key `resolver.injury_preference.enabled` (default **on**) lets the owner turn the
 ranking off without a code change. The weight stays an internal assumption first; exposing it as a
@@ -182,7 +192,9 @@ Effort: roughly 2–3 server days including tests and the shadow run.
 | `strength_coach/features/injury_preference.py` | New loader, validator and session-level regional-load function; loads the demand catalogue, scores only `active` regions and reports the maximum |
 | `strength_coach/prescribe/evaluator.py` | Load component, score penalty and lexicographic placement; `safety_override` rewrite for an unsatisfied `outside_policy` top set |
 | `strength_coach/prescribe/generator.py` | Stable candidate pre-order by regional risk while a region is active, so the safer lift reaches the beam |
-| `strength_coach/prescribe/resolver.py` | Passes the setting into every beam evaluation; compares omitted required patterns on their volume-ledger key, so `core_anti_extension`/`squat_unilateral` are recognised and the injury-modified session builds instead of failing |
+| `strength_coach/prescribe/resolver.py` | Passes the setting into every beam evaluation; compares omitted required patterns on their volume-ledger key, so `core_anti_extension`/`squat_unilateral` are recognised and the injury-modified session builds instead of failing; flags `no_main_lift` |
+| `strength_coach/prescribe/engine.py` | `_accessory_fallback`: 30-minute accessory-only plan with the blocked pattern, active regions and `fallback: accessory_only` |
+| `strength_coach/web/server.py`, `web/ios_plan_worker.py` | Catch `NoSessionAvailable` for auto scheduling and use the same accessory fallback |
 | `strength_coach/settings_registry.py`, `prescribe/resolver_settings.py` | `resolver.injury_preference.enabled`, default on |
 | `tests/test_injury_preference.py` | Regional load, unknown demand, max across regions, config validation, override and score |
 | `tests/test_resolver_wiring.py` | Level-1 back flare prefers the low-axial squat support; required top set becomes `fallback`/`safety_override` |
@@ -206,6 +218,11 @@ policy check, not outcome evidence.
 
 The `strength-coach-web` service was restarted on 2026-12-12 and serves the new Resolver key
 (30 Resolver settings in `/api/settings`).
+
+Boundary check (2026-12-07, live copy): requesting the hinge session returned `session_type:
+accessory` with `fallback: accessory_only`, the blocked `hinge` pattern, the three active regions
+and a 30-minute target; the plan contained the safe row, hip-extension and split-squat work and no
+main lift.
 
 ## Related
 

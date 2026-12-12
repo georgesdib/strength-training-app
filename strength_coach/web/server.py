@@ -6125,10 +6125,17 @@ class Handler(BaseHTTPRequestHandler):
                 "accessories-only minimum session requires an explicit session type",
                 {"session_type": "choose a session type for accessory-only minimum"},
             )
-        session_type = (
-            schedule_mod.next_session_type(conn, for_date)
-            if requested_type in (None, "", "auto") else str(requested_type)
-        )
+        accessory_fallback = False
+        try:
+            session_type = (
+                schedule_mod.next_session_type(conn, for_date)
+                if requested_type in (None, "", "auto") else str(requested_type)
+            )
+        except schedule_mod.NoSessionAvailable:
+            # No main lift is eligible at all. Keep the athlete training with the safe
+            # accessory slots instead of returning a dead end (DEC-RESOLVER-41).
+            session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
+            accessory_fallback = True
         illness_state = illness_feature.state(conn, for_date)
         illness_recovery = _truth(body.get("illness_recovery"))
         illness_ack = _truth(body.get("illness_ack"))
@@ -6168,6 +6175,10 @@ class Handler(BaseHTTPRequestHandler):
             body.get("target_minutes"),
             minimum_session=minimum_session or minimum_accessories_only,
         )
+        if accessory_fallback:
+            minimum_session = True
+            minimum_accessories_only = True
+            target_minutes = 30
         top_set_raw = body.get("top_set_intent")
         if top_set_raw in (None, ""):
             top_set_intent = None
@@ -6290,6 +6301,29 @@ class Handler(BaseHTTPRequestHandler):
             drop_confirmed=_truth(body.get("drop_confirmed")),
             top_set_intent="off" if illness_recovery else top_set_intent,
         )
+        if accessory_fallback:
+            active = list(injury_signal.compute(conn, for_date).active_regions)
+            prescription = dataclasses.replace(
+                prescription,
+                notes={
+                    **prescription.notes,
+                    "injury_modified": {
+                        "applied": True,
+                        "label": "Injury-modified accessory session",
+                        "cause": "injury" if active else "mixed",
+                        "fallback": "accessory_only",
+                        "requested_session_type": "auto",
+                        "omitted_slots": [],
+                        "omitted_required_patterns": [],
+                        "active_regions": active,
+                        "target_minutes": 30,
+                        "reason": "no full session type is available",
+                    },
+                },
+                warnings=prescription.warnings + (
+                    "accessory-only session: no full session type is available",
+                ),
+            )
         if illness_recovery:
             prescription = dataclasses.replace(
                 prescription,

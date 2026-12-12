@@ -25,8 +25,10 @@ from typing import Any
 
 from strength_coach import ios_config, settings_profile
 from strength_coach.features import deload as deload_feature
+from strength_coach.features import injury_signal
 from strength_coach.prescribe import build_prescription, catalogue
 from strength_coach.prescribe import deload as deload_mod
+from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe.time_fit import SessionTargetRequired
 from strength_coach.store import db, ios_workflow
@@ -119,10 +121,17 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     for_date = str(row["for_date"])
     requested = str(row["requested_session_type"] or "auto")
     mark("inputs")
-    session_type = (
-        schedule_mod.next_session_type(conn, for_date)
-        if requested in ("", "auto") else requested
-    )
+    accessory_fallback = False
+    try:
+        session_type = (
+            schedule_mod.next_session_type(conn, for_date)
+            if requested in ("", "auto") else requested
+        )
+    except schedule_mod.NoSessionAvailable:
+        # No main lift is eligible at all; keep a safe accessory-only session instead of
+        # failing the request (DEC-RESOLVER-41).
+        session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
+        accessory_fallback = True
     mark("schedule")
 
     # Reactive decisions remain automatic and are re-evaluated. Scheduled decisions are frozen
@@ -143,7 +152,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     scheduled_suggestion = None
     mark("deload")
 
-    target_minutes = settings.get("minimum_target_minutes")
+    target_minutes = 30 if accessory_fallback else settings.get("minimum_target_minutes")
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
     # explicitly chose "train normally". The recovery shape is the fixed-template minimum
     # session (reduced volume, no top set); the athlete still chose to train, so this is not a
@@ -166,6 +175,29 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         technique_throttle=bool(settings.get("technique_throttle", False)),
     )
     mark("prescribe")
+    if accessory_fallback:
+        active = list(injury_signal.compute(conn, for_date).active_regions)
+        prescription = dataclasses.replace(
+            prescription,
+            notes={
+                **prescription.notes,
+                "injury_modified": {
+                    "applied": True,
+                    "label": "Injury-modified accessory session",
+                    "cause": "injury" if active else "mixed",
+                    "fallback": "accessory_only",
+                    "requested_session_type": requested,
+                    "omitted_slots": [],
+                    "omitted_required_patterns": [],
+                    "active_regions": active,
+                    "target_minutes": 30,
+                    "reason": "no full session type is available",
+                },
+            },
+            warnings=prescription.warnings + (
+                "accessory-only session: no full session type is available",
+            ),
+        )
     if scheduled_suggestion is not None:
         prescription = deload_mod.suggest(prescription, scheduled_suggestion)
     if recovery:

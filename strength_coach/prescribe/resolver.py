@@ -625,6 +625,20 @@ def _build_resolved(
                 cause=exc,
                 details={"for_date": for_date, "session_type": session_type},
             ) from exc
+        if (
+            session_type != minimum_session.ACCESSORY_SESSION_TYPE
+            and (detail.main_slot is None or not detail.pools.get(detail.main_slot.id))
+        ):
+            raise ResolverBuildError(
+                "pool_generation",
+                f"no automatically eligible candidate for the {session_type} main lift",
+                cause=exc,
+                details={
+                    "for_date": for_date,
+                    "session_type": session_type,
+                    "no_main_lift": True,
+                },
+            ) from exc
         pruned = _prune_empty_slots(detail, base_template, policy, session_type)
         if pruned is None:
             raise ResolverBuildError(

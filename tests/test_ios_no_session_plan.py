@@ -16,7 +16,6 @@ import uuid
 from conftest import make_training
 
 from strength_coach import settings_profile
-from strength_coach.prescribe import schedule
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
@@ -84,7 +83,7 @@ def _get(base, path, token):
         return json.loads(response.read().decode("utf-8"))
 
 
-def test_worker_persists_and_api_returns_no_session_reasons(tmp_path):
+def test_worker_builds_an_accessory_fallback_when_no_session_is_available(tmp_path):
     path = tmp_path / "coach.db"
     device = _seed(path)
 
@@ -92,13 +91,13 @@ def test_worker_persists_and_api_returns_no_session_reasons(tmp_path):
 
     with db.Store(path) as store:
         row = store.connection.execute(
-            "SELECT status, error_code, error_details_json FROM ios_issued_plan"
+            "SELECT status, session_type, plan_json FROM ios_issued_plan"
         ).fetchone()
-    assert row["status"] == "error"
-    assert row["error_code"] == "no_session_available"
-    persisted = json.loads(row["error_details_json"])
-    assert set(persisted["reasons"]) == set(schedule.SESSION_TYPES)
-    assert persisted["suggestions"] == list(schedule.NO_SESSION_SUGGESTIONS)
+    assert row["status"] == "ready"
+    assert row["session_type"] == "accessory"
+    plan = json.loads(row["plan_json"])
+    assert plan["session_type"] == "accessory"
+    assert plan["notes"]["injury_modified"]["fallback"] == "accessory_only"
 
     httpd = create_server(path, "127.0.0.1", 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -106,15 +105,11 @@ def test_worker_persists_and_api_returns_no_session_reasons(tmp_path):
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         token = device["token"]
-        plan = _get(base, "/api/ios/v1/plans/current", token)
-        assert plan["status"] == "error"
-        assert plan["error"]["code"] == "no_session_available"
-        assert set(plan["error"]["reasons"]) == set(schedule.SESSION_TYPES)
-        assert plan["error"]["suggestions"] == list(schedule.NO_SESSION_SUGGESTIONS)
+        current = _get(base, "/api/ios/v1/plans/current", token)
+        assert current["status"] == "ready"
 
         today = _get(base, "/api/ios/v1/today", token)
-        assert today["plan"]["error"]["code"] == "no_session_available"
-        assert set(today["plan"]["error"]["reasons"]) == set(schedule.SESSION_TYPES)
+        assert today["plan"]["status"] == "ready"
     finally:
         httpd.shutdown()
         httpd.server_close()

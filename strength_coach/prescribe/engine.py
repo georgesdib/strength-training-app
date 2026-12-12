@@ -101,6 +101,63 @@ def _top_set_rir_bumps(
     return adjustment, None
 
 
+def _accessory_fallback(
+    conn,
+    *,
+    for_date: str,
+    requested_session_type: str,
+    options,
+    resolver_mod,
+) -> Prescription:
+    """Build the safe accessory-only session used when no main lift is eligible."""
+    fallback_options = replace(
+        options,
+        minimum_session=True,
+        minimum_accessories_only=True,
+        minimum_target_minutes=30,
+    )
+    resolved = resolver_mod.build_resolved(
+        conn,
+        for_date=for_date,
+        session_type=minimum_session_mod.ACCESSORY_SESSION_TYPE,
+        inputs=fallback_options,
+    )
+    signal = injury_signal_mod.compute(conn, for_date)
+    active = list(signal.active_regions)
+    base = templates.SessionTemplate.load(requested_session_type)
+    main_slot = next(
+        (slot for slot in base.slots if base.primary_exercise in slot.exercises),
+        None,
+    )
+    pattern = (
+        exercises_mod.taxonomy().entities.get(base.primary_exercise) or {}
+    ).get("pattern")
+    note = {
+        "applied": True,
+        "label": "Injury-modified accessory session",
+        "cause": "injury" if active else "mixed",
+        "fallback": "accessory_only",
+        "requested_session_type": requested_session_type,
+        "omitted_slots": [
+            {
+                "slot": main_slot.id if main_slot is not None else None,
+                "cause": "injury" if active else "mixed",
+                "reason": "no automatically eligible main lift",
+            }
+        ],
+        "omitted_required_patterns": [pattern] if pattern else [],
+        "active_regions": active,
+        "target_minutes": 30,
+    }
+    notes = dict(resolved.prescription.notes)
+    notes["injury_modified"] = note
+    warnings = resolved.prescription.warnings + (
+        f"accessory-only session: no eligible main lift for the requested "
+        f"{requested_session_type!r} session",
+    )
+    return replace(resolved.prescription, notes=notes, warnings=warnings)
+
+
 def build_prescription(
     conn,
     *,
@@ -218,12 +275,28 @@ def build_prescription(
             projected_items=projected_items,
             projected_sessions=projected_sessions,
         )
-        return resolver.build_resolved(
-            conn,
-            for_date=for_date,
-            session_type=session_type,
-            inputs=options,
-        ).prescription
+        requested_type = session_type
+        try:
+            resolved = resolver.build_resolved(
+                conn,
+                for_date=for_date,
+                session_type=session_type,
+                inputs=options,
+            )
+        except resolver.ResolverBuildError as exc:
+            if (
+                exc.details.get("no_main_lift")
+                and requested_type != minimum_session_mod.ACCESSORY_SESSION_TYPE
+            ):
+                return _accessory_fallback(
+                    conn,
+                    for_date=for_date,
+                    requested_session_type=requested_type,
+                    options=options,
+                    resolver_mod=resolver,
+                )
+            raise
+        return resolved.prescription
 
     if minimum_accessories_only:
         raise ValueError(
