@@ -186,7 +186,7 @@ Effort: roughly 2–3 server days including tests and the shadow run.
 | `strength_coach/settings_registry.py`, `prescribe/resolver_settings.py` | `resolver.injury_preference.enabled`, default on |
 | `tests/test_injury_preference.py` | Regional load, unknown demand, max across regions, config validation, override and score |
 | `tests/test_resolver_wiring.py` | Level-1 back flare prefers the low-axial squat support; required top set becomes `fallback`/`safety_override` |
-| `tools/injury_preference_shadow.py` | Read-only 12-week shadow replay: copy the database, build each active date twice (setting off/on), compare main lift, injury load, volume/time and top-set status |
+| `tools/injury_preference_shadow.py` | Read-only 12-week shadow replay: copy the database, build each active date twice (setting off/on), compare main lift, injury load, volume/time and top-set status; tries every session type and reports a date with no buildable full session as unavailable, not as an error |
 | `docs/technical/methodology/RESOLVER-ALGORITHM.md`, `docs/technical/readiness/INJURY-SIGNAL.md`, `docs/technical/reference/LIMITATIONS-REGISTER.md`, `docs/technical/reference/SANITY-CHECKS.md` | Behaviour, safety boundary, `LIM-80` and `ASSUMPTION-60` |
 | Portfolio `docs/contracts/IOS-R7-CONTRACT.md` | `safety_override` added to the frozen top-set reason codes |
 
@@ -195,8 +195,10 @@ Verification: `./check.sh full` passes (2706 tests), as do `ruff`, the targeted 
 `test_resolver_settings`), the documentation tests and the portfolio suite.
 
 **12-week shadow replay** (`tools/injury_preference_shadow.py`, 2026-12-12): 12 active dates,
-9 evaluated, 3 skipped because a core-active day could not form the minimum-session shape. The
-main lift changed on **2 of 9** evaluated dates — SSB squat → hack squat on 2026-12-10 and
+9 evaluated, and 3 with **no full session available** — every session type failed under the
+combined active regions (a core-active day cannot cover its core pattern, and the same day's back
+and shoulder links remove the alternative mains). The tool now tries each session type and reports
+those dates as unavailable rather than as errors. The main lift changed on **2 of 9** evaluated dates — SSB squat → hack squat on 2026-12-10 and
 2026-12-11, the two low-back flare days — with no accessory change and no volume/time difference.
 The first replay attempt returned zero changes because the beam never evaluated the safer
 candidate; candidate pools are now pre-ordered by risk when a region is active (below), and the

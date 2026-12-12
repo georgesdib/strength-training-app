@@ -36,6 +36,14 @@ from strength_coach.prescribe.evaluator import EvaluationInputs
 from strength_coach.store import db
 
 
+class NoSessionAvailable(RuntimeError):
+    """No full session type can be built for the date under the current constraints."""
+
+    def __init__(self, failures: list[str]) -> None:
+        self.failures = tuple(failures)
+        super().__init__("; ".join(failures))
+
+
 def _copy_database(source: Path) -> tuple[Path, tempfile.TemporaryDirectory]:
     """SQLite backup, not a file copy, so a WAL database cannot miss committed pages."""
     staging = tempfile.TemporaryDirectory(prefix="injury-shadow-")
@@ -114,6 +122,39 @@ def _summary_row(
     }
 
 
+def _build_pair(conn, day: str, settings):
+    """Build the off/on pair, trying another session type if the scheduled one cannot be shaped."""
+    scheduled = None
+    try:
+        scheduled = schedule.next_session_type(conn, day)
+    except Exception:  # noqa: BLE001 - no available session is not fatal to the replay
+        scheduled = None
+    order = [type_ for type_ in (scheduled, *schedule.SESSION_TYPES) if type_]
+    order = list(dict.fromkeys(order))
+    failures: list[str] = []
+    inputs = EvaluationInputs()
+    for session_type in order:
+        try:
+            off = resolver_mod.build_resolved(
+                conn,
+                for_date=day,
+                session_type=session_type,
+                inputs=inputs,
+                settings=replace(settings, injury_preference_enabled=False),
+            )
+            on = resolver_mod.build_resolved(
+                conn,
+                for_date=day,
+                session_type=session_type,
+                inputs=inputs,
+                settings=replace(settings, injury_preference_enabled=True),
+            )
+            return session_type, scheduled, off, on, None
+        except Exception as exc:  # noqa: BLE001 - try the next session type
+            failures.append(f"{session_type}: {type(exc).__name__}: {exc}")
+    raise NoSessionAvailable(failures)
+
+
 def _run(args: argparse.Namespace) -> int:
     source = Path(args.db)
     if not source.exists():
@@ -124,6 +165,7 @@ def _run(args: argparse.Namespace) -> int:
     target, staging = _copy_database(source)
     rows: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    unavailable: list[dict[str, str]] = []
     active_days = 0
     evaluated = 0
     try:
@@ -144,34 +186,28 @@ def _run(args: argparse.Namespace) -> int:
                 if args.limit is not None and evaluated >= args.limit:
                     continue
                 try:
-                    session_type = schedule.next_session_type(conn, day_text)
                     settings = resolver_settings.ResolverSettings.load(conn, day_text)
                     if not settings.enabled:
                         continue
-                    inputs = EvaluationInputs()
-                    off = resolver_mod.build_resolved(
-                        conn,
-                        for_date=day_text,
-                        session_type=session_type,
-                        inputs=inputs,
-                        settings=replace(settings, injury_preference_enabled=False),
+                    session_type, scheduled, off, on, _failure = _build_pair(
+                        conn, day_text, settings
                     )
-                    on = resolver_mod.build_resolved(
-                        conn,
-                        for_date=day_text,
-                        session_type=session_type,
-                        inputs=inputs,
-                        settings=replace(settings, injury_preference_enabled=True),
-                    )
-                    rows.append(_summary_row(day_text, active, session_type, off, on))
+                    row = _summary_row(day_text, active, session_type, off, on)
+                    row["scheduled_session_type"] = scheduled
+                    row["session_fallback"] = session_type != scheduled
+                    rows.append(row)
                     evaluated += 1
                     if not args.quiet:
-                        row = rows[-1]
+                        marker = "" if session_type == scheduled else f" (fallback from {scheduled})"
                         print(
-                            f"{day_text} {session_type}: "
+                            f"{day_text} {session_type}{marker}: "
                             f"{row['main_off']} -> {row['main_on']} "
                             f"load {row['injury_load_off']} -> {row['injury_load_on']}"
                         )
+                except NoSessionAvailable as exc:
+                    unavailable.append({"date": day_text, "reason": str(exc)})
+                    if not args.quiet:
+                        print(f"{day_text} no full session available: {exc}", file=sys.stderr)
                 except Exception as exc:  # noqa: BLE001 - report the date, keep the replay going
                     errors.append({"date": day_text, "error": f"{type(exc).__name__}: {exc}"})
                     if not args.quiet:
@@ -192,6 +228,10 @@ def _run(args: argparse.Namespace) -> int:
         "active_days": active_days,
         "evaluated_days": evaluated,
         "errors": errors,
+        "unavailable_dates": unavailable,
+        "session_fallback_days": sum(
+            1 for row in rows if row.get("session_fallback")
+        ),
         "any_change_days": len(changed),
         "main_change_days": len(main_changed),
         "main_transitions": dict(transitions),
@@ -205,7 +245,9 @@ def _run(args: argparse.Namespace) -> int:
         return 0
     print(
         f"active days: {active_days}; evaluated: {evaluated}; "
-        f"main changes: {len(main_changed)}; any changes: {len(changed)}; errors: {len(errors)}"
+        f"main changes: {len(main_changed)}; any changes: {len(changed)}; "
+        f"session fallbacks: {report['session_fallback_days']}; "
+        f"no-session: {len(unavailable)}; errors: {len(errors)}"
     )
     return 0 if not errors else 1
 
