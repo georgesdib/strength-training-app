@@ -2947,6 +2947,8 @@ def _print_state(conn) -> None:
             print(f"    recommendation  {region.recommendation}")
         if region.linked_exercises:
             print(f"    loaded by       {', '.join(region.linked_exercises)}")
+        if region.irritant_exercises:
+            print(f"    provoked by     {', '.join(region.irritant_exercises)}")
     print(f"\n  disclaimer        {signal.disclaimer}")
 
 

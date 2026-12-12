@@ -210,6 +210,8 @@ without conditioning on provenance penalises the athlete for following the presc
 
 - **ASSUMPTION-60** — the injury-preference weights (`config/injury-preference.v1.yaml`) map each region to demand dimensions by reviewed judgement, and unknown demand is valued at 0.5. They are an ordinal ordering assumption, not measured risk coefficients; the demand catalogue is provisional and the link map is mechanical (`DEC-RESOLVER-40`, `LIM-80`).
 
+- **ASSUMPTION-61** — an irritant link is a judgement, not a measurement: "this lift provokes that region by position" is classified from the athlete's report, not a measured property; the exclusion is ungraded (any active reading, unlike the mild/full load tiers); and an irritants-only region is accepted although, having no exposure, it can never earn a review certificate. First entry: `competition_squat` → `shoulder` (2026-12-12, `DEC-INJURY-10`).
+
 - **ASSUMPTION-58** — the Phase 0 decision thresholds (10-percentage-point risk difference, OR > 1 with a CI excluding 1, 0.5-MAD next-session shift, 40 % channel agreement with kappa ≥ 0.10, a 5–40 % trigger rate, and 20 session-lifts with 15 trigger sets) are usefulness bars fixed before the analysis, not measured cut-points; the 8-pair H2 floor is an implementation guard. They are pre-registered in `docs/PERFORMANCE-CARRYOVER-PHASE0.md`, and the result may not be re-read against a different rule.
 
 - **ASSUMPTION-50** — the knee-flexion landmarks (MEV 3 / MAV 4–8 / MRV 10), the 6-set weekly target, the 4-set session cap and the 63-set weekly total are coaching estimates chosen to fit the two-exposure template, not measurements; MEV 3 is a maintenance floor, not a validated minimum (`docs/archive/VOLUME-MODULATION-PLAN.md` §13, `DEC-KNEEFLEX-01`).

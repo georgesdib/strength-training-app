@@ -460,7 +460,9 @@ def test_a_region_with_no_links_at_all_still_fails(tmp_path):
     source = tmp_path / "injuries.yaml"
     source.write_text(yaml.safe_dump(raw))
 
-    with pytest.raises(injury_signal.InjuryConfigError, match="no direct or indirect"):
+    with pytest.raises(
+        injury_signal.InjuryConfigError, match="no direct, indirect or irritant"
+    ):
         injury_signal.InjuryConfig.load(source)
 
 def test_a_continuation_reading_does_not_reset_the_episode():

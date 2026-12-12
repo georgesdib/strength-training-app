@@ -321,6 +321,50 @@ If the lower-load primary lift is not top-set eligible, a requested top set beco
 with reason `safety_override` (`DEC-RESOLVER-40`,
 [plan](../../plans/INJURY-AWARE-SELECTION.md)).
 
+### 4.9 Provocation: a lift that irritates without loading it
+
+Not every aggravating lift is a load link. The low-bar competition squat does not train the
+shoulder, but the bar sits on the posterior shoulder in a position that demands shoulder
+extension and external rotation, so the **position** provokes the region while the region is
+never the loaded tissue. The exposure map cannot express that: calling it a `direct` link would
+make every squat session count as shoulder load and earn shoulder recovery evidence it did not
+earn.
+
+So a region may declare a third relationship:
+
+```yaml
+shoulder:
+  links:
+    direct:    {patterns: [horizontal_push, vertical_push, ...]}
+    indirect:  {patterns: [horizontal_pull, vertical_pull, ...]}
+    irritants: {exercises: [competition_squat]}
+```
+
+The clause takes the same four selectors and the same load-time vocabulary checks as `direct`
+and `indirect`, including pattern slugs, so `patterns: [squat]` would exclude the whole family.
+Three rules differ from a load link, and each is the point:
+
+- **Ungraded.** A provoked lift is excluded at any `active` reading, level 1 included. A mild
+  flare spares an indirect *load* because that work can be eased; a provocation cannot, because
+  the position does not become safer at a lighter weight (`DEC-INJURY-10`).
+- **Never exposure.** It is absent from `linked_exercises`, `weight()` returns 0 for it, and it
+  never enters the deload scope. It adds no loaded session, no tolerated-session evidence and no
+  effect on the review certificate. An irritant can never make a region look trained.
+- **Visible.** The region payload carries `irritant_exercises`, the Athlete → Injury table
+  renders it as `provoked by`, and the CLI prints the same line, so the athlete can see why a
+  lift disappeared from a session.
+
+The claim is mechanical in the same sense as the load map, and equally not a causal claim
+(`ASSUMPTION-10`): "this position provokes that region" is not "this lift caused the injury".
+Classifying a lift as provoking is the athlete's or coach's judgement rather than a measured
+property (`ASSUMPTION-61`).
+
+An **irritants-only** region is legal: a region whose only job is excluding a provoking lift is
+coherent, and demanding a loading link would force an exposure claim the athlete does not have.
+It can only ever report a flare or plain `monitoring`, because it has no exposure to build the
+review certificate from. It still needs a row in `config/injury-preference.v1.yaml`, because
+that loader requires every region; the row is inert for a region with no load links.
+
 ---
 
 ## 5. Statuses
@@ -350,7 +394,9 @@ it were recovering from one (amendment to `DEC-INJURY-04`). Only `active` caps.
 
 1. Append a region to `config/injuries.v1.yaml` with its `links` and, if it needs different
    numbers, any of the window keys. A region that is only being *recorded* needs no links at
-   all and can start `policy: {signal: false, deload: false}`.
+   all and can start `policy: {signal: false, deload: false}`. Use `links.irritants` when a lift
+   provokes the region by position without loading it (§4.9); it counts as a link for
+   validation but never as exposure.
 2. Add the same region to `config/injury-preference.v1.yaml` with its demand weights. The
    preference loader refuses a region present in the signal config but missing there, so a new
    region cannot silently skip the soft preference.

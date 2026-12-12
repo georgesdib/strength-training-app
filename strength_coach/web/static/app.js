@@ -2499,10 +2499,19 @@ async function loadState() {
     const suitability = Object.entries(data.suitability).map(([exercise, rating]) => `
       <tr><td>${esc(exercise)}</td><td>${rating.can_do ? "yes" : "no"}</td>
       <td>${rating.will_do ? "yes" : "no"}</td><td>${rating.feels_bad ? "yes" : "no"}</td></tr>`).join("");
+    const exerciseLabel = (id) => {
+      const found = (opts.exercises || []).find((row) => row.value === id);
+      return found ? found.label : id;
+    };
     const regions = Object.values(data.injury_signal?.regions || {});
+    const irritantNote = regions.some((r) => (r.irritant_exercises || []).length)
+      ? "<p class='muted'>A lift under <em>provoked by</em> is excluded while that region is " +
+        "active even though it does not load it. It is never counted as loading, so it earns " +
+        "no recovery evidence.</p>"
+      : "";
     const injuryRows = regions.length ? `<div class="table-scroll"><table class="injury-table"><thead><tr><th>Region</th><th>Status</th>
       <th>No flare recorded</th><th>Window</th></tr></thead><tbody>` + regions.map((r) => `
-      <tr><td><strong>${esc(r.label)}</strong><div class="muted">${esc(r.summary)}</div></td>
+      <tr><td><strong>${esc(r.label)}</strong><div class="muted">${esc(r.summary)}</div>${(r.irritant_exercises || []).length ? `<div class="muted">provoked by: ${esc((r.irritant_exercises || []).map(exerciseLabel).join(", "))}</div>` : ""}</td>
       <td>${esc(r.status)}</td><td>${r.tolerated_sessions}/${r.required_tolerated_sessions}
       <div class="muted">of ${r.loaded_sessions} loaded · ${r.flared_sessions} flared · ${r.symptomatic_load_sessions} symptomatic load · ${r.unverified_sessions} unverified</div></td>
       <td>${r.window_days} d</td></tr>`).join("") + "</tbody></table></div>"
@@ -2570,6 +2579,7 @@ async function loadState() {
     $("#state-summary").innerHTML = localNote + `
         <p>${esc(data.injury_signal?.summary || "")}</p>
         ${injuryRows}
+        ${irritantNote}
         ${attributionBlock}
         ${logOnlyNote}
         <p class="muted">${esc(data.injury_signal?.disclaimer || "")}</p>`;

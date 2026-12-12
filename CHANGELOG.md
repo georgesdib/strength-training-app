@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A lift can provoke a region without loading it.** A region may now declare a third `links.irritants`
+  clause for a position that irritates it while the lift does not load that region; the low-bar
+  competition squat is seeded against the shoulder. A provoked lift is excluded at any active
+  reading (level 1 included), adds no loaded or tolerated-session evidence and never enters the
+  deload scope, and the Athlete → Injury table, the region payload (`irritant_exercises`) and the
+  CLI report it as `provoked by` (`DEC-INJURY-10`, `ASSUMPTION-61`).
+
 ## [2.1.0] — 2026-12-05
 
 Version 2.1.0 aligns the portfolio, backend and iOS repositories on one release line: the same

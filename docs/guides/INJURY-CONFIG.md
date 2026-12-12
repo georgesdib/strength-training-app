@@ -15,6 +15,7 @@ This page is the how-to. The behaviour those mappings feed is in
 | `regions.<id>.label` | CLI, API, UI | display name only; the id never changes |
 | `links.direct` | signal + deload | weight **2** per working set |
 | `links.indirect` | signal + deload | weight **1** per working set |
+| `links.irritants` | selection only | excluded at any active reading; **no** weight, never exposure |
 | `min_session_load` | signal + deload | weighted sets a session needs to count as an exposure (default 2) |
 | `base_symptom_free_days` etc. | signal | recovery window and tolerated-session requirement |
 | `max_entry_age_days` | signal + deload | a reading older than this cannot speak for today |
@@ -42,6 +43,9 @@ direct:
   `config/exercises/taxonomy.v1.yaml` aborts the load.
 - All four are ORed. `direct` wins over `indirect`; a lift that matches both is counted once,
   as direct.
+- `irritants` uses the same matcher and the same validation, but it is not a load link and
+  `weight()` ignores it. A lift that matches both a load clause and `irritants` is still a load
+  exposure; the irritant clause only adds the exclusion.
 
 A session is an **exposure** for the region when `sum(working sets × weight) >= min_session_load`
 over that date. On the default of 2, one direct set or two indirect sets is enough.
@@ -167,6 +171,33 @@ trigger is retired (`DEC-PROGRAMME-16`).
 readings; `scope: mapped` keeps the region map. See `INJURY-SIGNAL.md` §4.7 and
 `DEC-PROGRAMME-15`.
 
+### 3.8 A lift provokes a region without loading it
+
+Some lifts irritate a region by **position** while the region is not the loaded tissue. The
+low-bar competition squat does not train the shoulder, but the bar sits on the posterior
+shoulder and the setup demands shoulder extension and external rotation, so the position — not
+the weight — is the problem. A load link cannot express that: claiming `direct` would make
+every squat session count as shoulder exposure.
+
+Use `irritants` instead:
+
+```yaml
+shoulder:
+  links:
+    direct:   {patterns: [horizontal_push, ...]}
+    indirect: {patterns: [horizontal_pull, ...]}
+    irritants: {exercises: [competition_squat]}   # same four selectors as the load clauses
+```
+
+Effect: while the shoulder is `active` — level 1 included — `competition_squat` is excluded
+from selection and availability. It adds **no** weight, so no shoulder load, no tolerated-session
+evidence and no deload scope. The Athlete → Injury table shows it as `provoked by`, the CLI
+prints it the same way, and the region payload carries `irritant_exercises`.
+
+An irritants-only region validates, because forcing a loading link would demand an exposure
+claim the athlete does not have (`DEC-INJURY-10`). It can only ever report a flare or plain
+`monitoring`: with no exposure there is nothing to earn the review certificate from.
+
 ## 4. Verifying a change
 
 ```bash
@@ -211,8 +242,9 @@ up touching half the catalogue.
 ## 6. Before you commit a mapping change
 
 1. `strength-coach injury --region <id> --show` — does the lift list look right?
-2. Does the change belong in `direct` or `indirect`? Direct changes the ceiling and the deload
-   weight; indirect is a gentler claim.
+2. Does the change belong in `direct`, `indirect` or `irritants`? Direct changes the ceiling
+   and the deload weight; indirect is a gentler claim; `irritants` is a different axis
+   altogether and must not be used to mean "loads it a little".
 3. Did you keep the region's id and label stable? History and the API key off the id.
 4. If you added a pattern or flag, is it in the taxonomy and documented in
    [DATA-MODEL.md](../technical/architecture/DATA-MODEL.md)?
