@@ -809,6 +809,7 @@ def allocate_items(
     time_cap_minutes: float,
     safety_keys: Iterable[str] = (),
     allow_top_up: bool = True,
+    blocked_volume: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Per-group allocation used by the engine (step 2).
 
@@ -826,6 +827,7 @@ def allocate_items(
     safety = set(safety_keys)
     changed: list[dict[str, Any]] = []
     blocked: list[str] = []
+    blocked_injury: list[dict[str, str]] = []
     actions: dict[str, str] = {}
 
     def recompute() -> None:
@@ -900,6 +902,11 @@ def allocate_items(
         if not candidates:
             blocked.append(f"{key}: under, no non-essential capacity")
             continue
+        if blocked_volume and key in blocked_volume:
+            # An active region's direct links must not receive added volume (DEC-INJURY-12).
+            # A trim above is still allowed; only the top-up is refused.
+            blocked_injury.append({"key": key, "region": blocked_volume[key]})
+            continue
         while projected.get(key, 0.0) < low:
             current = float(sum(row["sets"] for row in out if row.get("key") == key))
             if current >= cap:
@@ -935,6 +942,7 @@ def allocate_items(
         "actions": actions,
         "changed": changed,
         "blocked": blocked,
+        "injury_blocked": blocked_injury,
         "projected_before": before_projected,
         "projected_after": projected_after,
         "total_before": round(before_total, 1),
@@ -1780,8 +1788,13 @@ def apply(
     config: BudgetConfig | None = None,
     projected_items: Iterable[Mapping[str, Any]] = (),
     projected_sessions: int = 0,
+    blocked_volume: Mapping[str, str] | None = None,
 ) -> tuple[tuple, tuple[str, ...], dict[str, Any]]:
-    """Apply the per-group budget to a session's items. No-op unless the profile enables it."""
+    """Apply the per-group budget to a session's items. No-op unless the profile enables it.
+
+    `blocked_volume` maps a movement pattern to the active region whose direct links load it.
+    Such a pattern may still be trimmed (reduce/drop) but is never topped up (DEC-INJURY-12).
+    """
     cfg = config or BudgetConfig.load(conn=conn, on_date=for_date)
     profile = queries.athlete_profile(conn, as_of=for_date) or {}
     if "volume_budget_enabled" in profile:
@@ -1833,6 +1846,7 @@ def apply(
         time_cap_minutes=time_cap,
         safety_keys=safety,
         allow_top_up=policy != "reduce",
+        blocked_volume=blocked_volume,
     )
     capped = cap_session_sets(
         result["rows"],
@@ -1880,6 +1894,14 @@ def apply(
     )
     if result["blocked"] and (result["changed"] or outside):
         warnings.append("MOD-VOL-003: " + "; ".join(result["blocked"]))
+    if result.get("injury_blocked"):
+        warnings.append(
+            "MOD-INJURY-001: no added volume on "
+            + ", ".join(
+                f"{row['key']} ({row['region'].replace('_', ' ')})"
+                for row in result["injury_blocked"]
+            )
+        )
     note = {
         "enabled": True,
         "main_lift_policy": policy,
@@ -1894,6 +1916,7 @@ def apply(
             "main_lift_floor": cfg.main_lift_floor,
         },
         "blocked": result["blocked"],
+        "injury_blocked": result.get("injury_blocked", []),
         "top_up": result.get("top_up", True),
         "total_before": result["total_before"],
         "total_after": result["total_after"],

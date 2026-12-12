@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.29.0"
+  version: "1.30.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -77,6 +77,8 @@ document:
       change: "MOD-BACK-001 gains a mild tier and reads any timing. A level-1 flare holds main lifts at RIR 2-4 with no erector dose cut; level 2-3 keeps RIR 3-4 and the weeks 1-3 erector dose. The rule and the ramp gate now read the latest low-back reading at or before the build date regardless of timing, so a tweak logged during or after a session reaches the next build (DEC-SYMPTOM-07)."
     - version: "1.29.0"
       change: "MOD-INJURY-001 caps working sets on a lift that loads an active non-back region: main_lift and accessory caps are separate params (both 5). Over-cap accessory volume moves to another eligible exercise in the same pattern, or is dropped with a warning; the low back stays with MOD-BACK-001 and the load ceiling stays load-only (DEC-INJURY-11)."
+    - version: "1.30.0"
+      change: "MOD-INJURY-001 is redefined: the per-exercise set cap and its spillover are withdrawn. While a region is active, a pattern whose direct links load it receives no added volume from MOD-VOL-003 or MOD-VOL-002; trimming is still allowed, indirect links are unaffected, and the low back is included because MOD-BACK-001 never limits set dose (DEC-INJURY-12 supersedes DEC-INJURY-11)."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
@@ -643,29 +645,22 @@ modifiers:
       reason: "Automatic planning-time fit; the estimate is not measured duration (DEC-TIME-01, LIM-47)."
 
   - id: MOD-INJURY-001
-    implemented_by: "strength_coach/prescribe/engine.py::_apply_injury_set_cap"
-    title: "Active-injury set cap"
+    implemented_by: "strength_coach/prescribe/engine.py::_active_injury_volume_keys"
+    title: "No added volume on a pattern an active injury loads directly"
     statement: >
-      While a region other than the low back is active, an exercise that loads it may not
-      exceed the configured number of working sets in one session. The main_lift cap applies
-      to the session's essential slot; the accessory cap applies to every other working item.
-      The cap is a ceiling, never a target: it removes sets from the capped item and never
-      rewrites load, reps or RIR. Excess accessory volume moves to another eligible exercise in
-      the same movement pattern rather than being discarded; if no such exercise exists the
-      sets are dropped and the warning names them. A capped main lift is never split. The low
-      back is excluded because MOD-BACK-001 owns that response, and the injury load ceiling
-      stays a separate, load-and-RIR-only lever (DEC-INJURY-11). A monitored region contributes
-      nothing.
+      While a region is active, a movement pattern whose direct links load it must not receive
+      added sets from the weekly volume budget (MOD-VOL-003) or the under-MEV progression
+      (MOD-VOL-002). The rule removes nothing by itself: the template's sets stand, and the
+      budget, MRV or spinal cap may still trim the pattern. Indirect links are not blocked --
+      their load is eased by the injury ceiling and they stay eligible -- so a mild shoulder
+      reading does not freeze every pull. The low back is included, because this lever adds
+      volume and MOD-BACK-001 never limits the set dose. Only an active flare applies;
+      monitoring contributes nothing (DEC-INJURY-12 supersedes DEC-INJURY-11).
     when:
       any:
-        - {input: injury.active_regions, op: ">", value: 0}
+        - {input: injury.active_direct_patterns, op: ">", value: 0}
     then:
-      set_reduction: injury_linked_cap
-    params:
-      # Owner-set thresholds, not measured maxima. Separate knobs so the primary structure and
-      # the assistance work can diverge later without a code change.
-      main_lift: 5
-      accessory: 5
+      block_additive_volume: active_direct_patterns
     availability:
       status: available
-      reason: "Active non-back region exposure map plus the configured per-session cap (DEC-INJURY-11)."
+      reason: "Active-region direct links mapped to volume targets (DEC-INJURY-12)."

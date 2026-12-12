@@ -368,31 +368,28 @@ It can only ever report a flare or plain `monitoring`, because it has no exposur
 review certificate from. It still needs a row in `config/injury-preference.v1.yaml`, because
 that loader requires every region; the row is inert for a region with no load links.
 
-### 4.10 The active-injury set cap
+### 4.10 No added volume on a pattern an active injury loads directly
 
-The load ceiling (§5) shortens a lift's load and raises its RIR; it never limits how many sets
-are done. That left the weekly volume budget and under-MEV free to stack a large accessory dose
-on a lift whose region was flaring — the motivating case was seven seated-cable-row sets on a
-mild shoulder flare. `MOD-INJURY-001` is the set-side lever (`DEC-INJURY-11`).
+The load ceiling (§5) shortens a lift's load and raises its RIR; `MOD-BACK-001` owns the
+back's effort and erector dose. Neither limits how much **volume** a session adds, so the weekly
+budget and under-MEV could stack a large accessory dose on a pattern that was flaring — the
+motivating case was seven seated-cable-row sets on a mild shoulder flare. `MOD-INJURY-001`
+closes that gap (`DEC-INJURY-12`).
 
-While a **non-back** region is `active`, a lift its exposure map links may not exceed the
-configured number of working sets in one session. The constitution carries two params:
-`main_lift` for the session's essential slot and `accessory` for every other working item
-(both 5 when introduced; separate so the two can diverge without a code change). The cap only
-removes sets — load, reps and RIR are untouched — and a monitored region contributes nothing,
-matching the load ceiling's "only an active flare caps" rule.
+While a region is `active`, a movement pattern whose **direct** links load it receives no
+*added* volume: `MOD-VOL-003` will not top it up and `MOD-VOL-002` will not add its accessory
+set. The rule removes nothing by itself. The template's sets stand, and the budget, MRV cap or
+spinal cap may still trim the pattern — the gate blocks additions, not training.
 
-Over-cap **accessory** volume is not thrown away: it moves to another eligible exercise in the
-same volume pattern, so a single 7-set row becomes 5 sets of one row and 2 of another. The
-candidate comes from the resolver's candidate catalogue in blueprint order and is skipped when
-it is already in the session, excluded by an active injury, vetoed by a stored constraint or
-suitability rating, or cannot be solved to a real load (an unknown load is refused, never
-guessed). When no candidate is left the sets are dropped and the warning says how many and from
-which exercise. A capped **main lift** is never split: its overage is dropped, because the main
-lift is the session's identity.
+Only direct links are blocked. An indirect link is braced/stabilising work that the injury
+ceiling already eases, so it stays eligible for added volume; a mild shoulder reading therefore
+freezes the presses without freezing every pull. The low back is included, unlike the load
+ceiling, because this lever adds volume and `MOD-BACK-001` never limits the set dose.
+Monitoring contributes nothing, matching the rest of the signal.
 
-The low back is excluded, for the same reason the load ceiling excludes it: `MOD-BACK-001`
-owns the back response (a second set-side rule would double-handle the same flare).
+The gate is reported by the budget and by under-MEV as
+`MOD-INJURY-001: no added volume on <pattern> (<region>)`, so a short week on a flaring
+pattern is explainable from the session's warnings.
 
 ---
 
