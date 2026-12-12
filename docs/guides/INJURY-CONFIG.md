@@ -175,24 +175,78 @@ readings; `scope: mapped` keeps the region map. See `INJURY-SIGNAL.md` §4.7 and
 
 Some lifts irritate a region by **position** while the region is not the loaded tissue. The
 low-bar competition squat does not train the shoulder, but the bar sits on the posterior
-shoulder and the setup demands shoulder extension and external rotation, so the position — not
+shoulder in a setup that needs shoulder extension and external rotation, so the position — not
 the weight — is the problem. A load link cannot express that: claiming `direct` would make
 every squat session count as shoulder exposure.
 
-Use `irritants` instead:
+There is **no UI editor** for this relationship. The Athlete → Injury table *shows* it
+(`provoked by`) so the athlete can see why a lift disappeared, but adding or removing one is a
+config change in `config/injuries.v1.yaml`.
 
-```yaml
-shoulder:
-  links:
-    direct:   {patterns: [horizontal_push, ...]}
-    indirect: {patterns: [horizontal_pull, ...]}
-    irritants: {exercises: [competition_squat]}   # same four selectors as the load clauses
-```
+#### Adding one
+
+1. **Find the canonical id.** The display name is not the id, and "low bar squat" is not an id
+   at all — the low-bar lift is `competition_squat`:
+
+   ```bash
+   strength-coach exercise list | grep -i squat
+   ```
+
+2. **Add or extend `links.irritants` under the region:**
+
+   ```yaml
+   shoulder:
+     links:
+       direct:   {patterns: [horizontal_push, ...]}
+       indirect: {patterns: [horizontal_pull, ...]}
+       irritants: {exercises: [competition_squat]}   # same four selectors as the load clauses
+   ```
+
+   The four selectors are the ones in §2 (`patterns`, `muscles`, `flags`, `exercises`) and are
+   ORed, so several lifts go in one `exercises` list. `patterns` works too, but a pattern covers
+   the whole family: `patterns: [squat]` would exclude every squat variant, which is rarely what
+   "the low-bar one hurts" means.
+
+3. **Validate.** Any unknown id, pattern, muscle or flag aborts the load with the offending name.
+   That is deliberate — a typo would otherwise read as "nothing provokes this region".
+
+   ```bash
+   strength-coach injury --region shoulder --show
+   ```
+
+   prints `shoulder loads (...)` and, when configured, `shoulder provokes (1): competition_squat`.
+
+4. **Check the effect.** The exclusion applies while the region's latest reading is `active`:
+
+   ```bash
+   strength-coach symptom --region shoulder --level 1 --timing pre_session
+   strength-coach state            # each region, with "provoked by" under its status
+   ```
 
 Effect: while the shoulder is `active` — level 1 included — `competition_squat` is excluded
 from selection and availability. It adds **no** weight, so no shoulder load, no tolerated-session
 evidence and no deload scope. The Athlete → Injury table shows it as `provoked by`, the CLI
 prints it the same way, and the region payload carries `irritant_exercises`.
+
+#### Three ways this goes wrong
+
+- **Using the display name.** `Low Bar Squat` is not an id; the load fails with
+  `unknown exercises ['Low Bar Squat']`.
+- **Filing it under `direct` "so it gets excluded".** That is a different, false claim: every
+  squat session then counts as shoulder load, earns shoulder tolerated-session evidence, enters
+  the shoulder deload scope, and a full shoulder flare deletes the squat. The exclusion is no
+  stronger than the irritant one — it is the same exclusion plus a wrong exposure record.
+- **Expecting it to fire on a clean reading.** An irritant is excluded at any `active` reading
+  and at no other status. With no recent reading the region is `unknown` or `insufficient`
+  and nothing is excluded.
+
+#### Choosing the right clause
+
+Use `direct`/`indirect` when the lift actually loads the region. Use `irritants` when it only
+provokes it. Use an **athlete constraint** (Athlete → Add constraint, `kind: contraindication`,
+`severity: hard_exclude`, `forbidden_exercises: [competition_squat]`) instead when the lift must
+be excluded **regardless of symptom state** — a constraint is a standing veto, while an irritant
+follows the region's status.
 
 An irritants-only region validates, because forcing a loading link would demand an exposure
 claim the athlete does not have (`DEC-INJURY-10`). It can only ever report a flare or plain
@@ -202,7 +256,7 @@ claim the athlete does not have (`DEC-INJURY-10`). It can only ever report a fla
 
 ```bash
 strength-coach injury                     # every region: policy, status, mapped-lift count
-strength-coach injury --region core --show  # the exact ids the region now loads
+strength-coach injury --region core --show  # the exact ids the region loads and provokes
 strength-coach deload status --date 2026-11-28  # what a regional deload would do today
 strength-coach symptom --show             # the readings those mappings consume
 ```
@@ -214,8 +268,9 @@ Then the focused tests:
 ```
 
 `tests/test_injury_signal.py` pins the shipped policy matrix and rejects unknown
-patterns/flags/muscles/ids; `tests/test_deload_local.py` covers the regional trigger and the
-reducer's scope.
+patterns/flags/muscles/ids; `tests/test_irritant_links.py` pins the provocation rules — excluded
+at level 1, absent from the load map, absent from the client's load payload; `tests/test_deload_local.py`
+covers the regional trigger and the reducer's scope.
 
 ## 5. What a mapping change can move
 

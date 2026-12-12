@@ -359,6 +359,9 @@ The claim is mechanical in the same sense as the load map, and equally not a cau
 Classifying a lift as provoking is the athlete's or coach's judgement rather than a measured
 property (`ASSUMPTION-61`).
 
+There is no UI editor: the Athlete → Injury table displays the link, and adding or removing one
+is a config change — the step-by-step is [INJURY-CONFIG.md](../../guides/INJURY-CONFIG.md) §3.8.
+
 An **irritants-only** region is legal: a region whose only job is excluding a provoking lift is
 coherent, and demanding a loading link would force an exposure claim the athlete does not have.
 It can only ever report a flare or plain `monitoring`, because it has no exposure to build the

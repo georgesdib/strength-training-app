@@ -158,6 +158,7 @@ regions:
       # rotation, so the position -- not the weight -- is the irritant. Excluded at any active
       # reading, including a level-1 niggle, because a lighter set repeats the same position.
       # No exposure is claimed, so a squat session never counts as shoulder loading.
+      # To add or remove one: docs/guides/INJURY-CONFIG.md §3.8 (there is no UI editor).
       irritants:
         exercises: [competition_squat]
 

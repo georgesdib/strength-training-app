@@ -1796,6 +1796,12 @@ def _cmd_injury(args) -> int:
                 print(f"\n{rule.region} loads ({len(injury_signal_mod.linked_exercises(rule))}):")
                 for exercise_id in injury_signal_mod.linked_exercises(rule):
                     print(f"  {exercise_id}")
+                # Provocations are listed apart from loads: they are excluded, never counted.
+                provoked = injury_signal_mod.irritant_exercises(rule)
+                if provoked:
+                    print(f"{rule.region} provokes ({len(provoked)}):")
+                    for exercise_id in provoked:
+                        print(f"  {exercise_id}")
         return 0
     finally:
         store.close()
