@@ -412,6 +412,28 @@ def test_hinge_main_pool_includes_sumo() -> None:
         store.close()
 
 
+def test_hinge_main_pool_can_choose_the_conventional_deadlift() -> None:
+    store = db.Store(":memory:")
+    try:
+        _rate_defaults(store.connection, "hinge")
+        # Make the two original hinges unavailable, then rate the newly pooled conventional
+        # pull (DEC-RESOLVER-39).
+        _rate(
+            store.connection, "trap_bar_deadlift", can_do=False, rated_on="2026-10-31"
+        )
+        _rate(store.connection, "sumo_deadlift", can_do=False, rated_on="2026-10-31")
+        _rate(store.connection, "conventional_deadlift", rated_on="2026-10-31")
+        session = generator.generate(
+            store.connection,
+            for_date="2026-11-01",
+            session_type="hinge",
+            settings=_strict(**{"resolver.dwell.probability": 1.0}),
+        )
+        assert session.template.primary_exercise == "conventional_deadlift"
+    finally:
+        store.close()
+
+
 def test_bench_hinge_support_pool_includes_the_trap_bar() -> None:
     policy = resolver_policy.ResolverPolicy.load()
     assert policy.slot_pools["bench_hinge"]["hinge_support"] == (

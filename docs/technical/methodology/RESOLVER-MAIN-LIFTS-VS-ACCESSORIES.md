@@ -133,11 +133,16 @@ slot_pools:
     hinge_main:
       - trap_bar_deadlift
       - sumo_deadlift
+      - conventional_deadlift
       - deadlift_w_bands
       - deadlift_w_chains
       - deadlift_w_chains_off_blocks
       - deficit_deadlift_w_chains
 ```
+
+Conventional deadlift was added to the pool and to the top-set list on 2026-12-12
+(`DEC-RESOLVER-39`). It remains a `primary_compound`, not a main lift; its higher spinal cost (3)
+stays in the weekly cap.
 
 `bench_hinge/hinge_support` similarly has an explicit pool: sumo first, then trap bar. The pool
 is the entire search space. Nothing outside it can be prescribed by the resolver.

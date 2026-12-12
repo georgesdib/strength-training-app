@@ -47,6 +47,7 @@ def test_default_policy_loads_and_hashes() -> None:
     assert policy.slot_pools["hinge"]["hinge_main"] == (
         "trap_bar_deadlift",
         "sumo_deadlift",
+        "conventional_deadlift",
         "deadlift_w_bands",
         "deadlift_w_chains",
         "deadlift_w_chains_off_blocks",
@@ -54,7 +55,7 @@ def test_default_policy_loads_and_hashes() -> None:
     )
     assert policy.redundancy.max_per_pattern == 2
     assert "ssb_squat" in policy.top_set.eligible_lifts
-    assert "conventional_deadlift" not in policy.top_set.eligible_lifts
+    assert "conventional_deadlift" in policy.top_set.eligible_lifts
 
 
 def test_digest_changes_with_content() -> None:
@@ -221,13 +222,13 @@ def test_top_set_eligible_lifts_must_be_main_lifts() -> None:
 
 
 def test_top_set_accepts_a_classified_primary_compound() -> None:
-    # DEC-RESOLVER-13: conventional_deadlift is a primary compound, so it passes the
-    # classification gate even though the shipped policy list does not opt it in.
+    # DEC-RESOLVER-08: a primary compound passes the classification gate; the explicit list
+    # is what opts it in. Belt squat is classified but not shipped in the list.
     raw = yaml.safe_load(_base_text())
-    raw["top_set"]["eligible_lifts"].append("conventional_deadlift")
+    raw["top_set"]["eligible_lifts"].append("belt_squat")
     policy = ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
-    assert "conventional_deadlift" in policy.top_set.eligible_lifts
-    assert "conventional_deadlift" not in ResolverPolicy.from_text(_base_text()).top_set.eligible_lifts
+    assert "belt_squat" in policy.top_set.eligible_lifts
+    assert "belt_squat" not in ResolverPolicy.from_text(_base_text()).top_set.eligible_lifts
 
 
 def test_candidate_catalogue_must_have_the_expected_structure(tmp_path) -> None:
