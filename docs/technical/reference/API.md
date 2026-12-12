@@ -297,8 +297,11 @@ fields plus `operation_id` in that object. The iOS route returns
 volume-drop choice is represented only by `confirmations.drop`. The server validates the event and
 expected latest decision id, appends the choice to `scheduled_deload_decision` (migration 0087),
 and freezes the decision in `build_inputs_json` before queueing. Repeated operations cannot append
-a second decision. Migration-0085 date postponements remain historical schedule re-anchors, but
-new date-based postponement requests are retired.
+a second decision. An open event can also be decided without an issuance through `POST
+/api/deload/decision` and `POST /api/ios/v1/deload/decision`. Migration-0085 date postponements
+were retired and restored on 2026-12-09 as the fourth standing choice: `POST /api/deload/postpone`
+and `POST /api/ios/v1/deload/postpone` with `{event_id, postponed_until}` move the deload week and
+re-anchor the cycle; existing rows remain part of the effective anchor.
 
 ### No scheduled session type available
 

@@ -186,8 +186,10 @@ the MRV cap, under-MEV progression, deload and the spinal trim.
 - When a scheduled deload is due, the backend persists an event-scoped **accept**, **defer** or
   **dismiss** decision. Accept applies the deload; defer skips the prescription consuming that
   choice and presents the same event again at the next distinct eligible issuance; dismiss closes
-  only that scheduled block. No arbitrary time-based snooze is used. Declared breaks still reset
-  the schedule, and reactive deloads remain automatic and take precedence.
+  only that scheduled block. A fourth choice, **Postpone to this date**, moves the deload week and
+  re-anchors the cycle. No arbitrary time-based snooze is used. Declared breaks still reset the
+  schedule; reactive deloads remain automatic, and an accepted scheduled decision outranks a
+  reactive one for that issuance.
 - Volume management does not itself trigger a deload; the deload policy is separate.
 - Frequency is not used to redistribute weekly volume: `programme --sessions-per-week` changes
   which days are projected, not the per-session dose. See

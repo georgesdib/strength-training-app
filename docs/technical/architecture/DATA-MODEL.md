@@ -953,14 +953,15 @@ cannot resurface two blocks later.
 
 Acceptance applies the scheduled deload from the consuming prescription on, for the rest of that
 scheduled deload week. Dismissal suppresses that event, and a later scheduled block has a new event
-id. Reactive deloads remain automatic, do not wait for scheduled confirmation, and take precedence.
-`build_inputs_json` freezes the scheduled event and decision for the asynchronous iOS worker; the
-worker does not re-read a changed scheduled decision.
+id. Reactive deloads remain automatic and do not wait for scheduled confirmation, but an accepted
+scheduled decision outranks them for that issuance; deferred and dismissed decisions leave the
+reactive one in place. `build_inputs_json` freezes the scheduled event and decision for the
+asynchronous iOS worker; the worker does not re-read a changed scheduled decision.
 
 Migration `0085_deload_schedule_postponement.sql` and its append-only
-`scheduled_deload_postponement` rows are retained as historical schedule re-anchors. New
-date-based postponement requests are retired; those legacy rows remain part of effective schedule
-anchor calculation for backwards compatibility.
+`scheduled_deload_postponement` rows store the fourth standing choice, restored 2026-12-09: a
+postponement moves the deload week and re-anchors the cycle, and existing rows remain part of the
+effective schedule anchor calculation.
 
 ## 19. `ios_device` / `ios_pairing_code` — iPhone credentials
 
