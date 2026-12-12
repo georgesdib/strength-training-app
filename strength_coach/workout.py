@@ -1925,6 +1925,25 @@ def _change_matches_payload(
     )
 
 
+def _same_substitute(
+    row: Mapping[str, Any], plan_item_index: int, exercise_id: str
+) -> bool:
+    """True when one performed set is an annotated substitution to this exercise.
+
+    Both columns carry the slot for an annotated substitution (DEC-RESOLVER-23). A set
+    attributed only by `prescription_item_index` is planned work, and a set annotated to a
+    different exercise is a different substitution: neither may be relabelled by a late event.
+    """
+    substituted = row["substitutes_plan_item_index"]
+    if substituted is None:
+        return False
+    try:
+        slot = int(substituted)
+    except (TypeError, ValueError):
+        return False
+    return slot == int(plan_item_index) and str(row["exercise_id"]) == exercise_id
+
+
 def record_execution_change(
     conn,
     workout_id: str,
@@ -1947,7 +1966,10 @@ def record_execution_change(
     A substitution takes its shape from the frozen plan item and a load solved from the
     replacement's own history; an addition takes the athlete's reps/RIR and the same solver.
     Duplicating a client_event_id returns the view unchanged, and reusing it for different
-    content is rejected, so a delayed replay can never rewrite history.
+    content is rejected, so a delayed replay can never rewrite history. A substitution whose
+    response was lost is confirmed late when every set already on the slot is an annotated
+    substitution to the same exercise; any planned or different-substitute set still rejects
+    it, because the replacement never takes over a partly completed slot.
     """
     if kind not in EXECUTION_CHANGE_TYPES:
         raise ValueError("kind must be substitution or addition")
@@ -2024,17 +2046,29 @@ def record_execution_change(
                 raise ValueError("event_id was already used for a different change")
             return execution_view(conn, workout_id)
 
+        late_confirmation = False
         if kind == "substitution":
             performed = conn.execute(
-                "SELECT 1 FROM workout_set WHERE workout_id = ? AND "
-                "(prescription_item_index = ? OR substitutes_plan_item_index = ?) "
-                "LIMIT 1",
+                "SELECT exercise_id, prescription_item_index, "
+                "substitutes_plan_item_index FROM workout_set "
+                "WHERE workout_id = ? AND "
+                "(prescription_item_index = ? OR substitutes_plan_item_index = ?)",
                 (workout_id, identity, identity),
-            ).fetchone()
-            if performed is not None:
-                raise ValueError(
-                    "cannot substitute a plan item after sets have been logged"
-                )
+            ).fetchall()
+            if performed:
+                # A change whose response was lost can arrive after the sets it already
+                # produced. Confirm it only when every set on the slot is an annotated
+                # substitution to this same exercise; a planned set or a different
+                # substitute means the slot was performed as something else, so the late
+                # event must not take it over.
+                if not all(
+                    _same_substitute(row, identity, exercise_id)
+                    for row in performed
+                ):
+                    raise ValueError(
+                        "cannot substitute a plan item after sets have been logged"
+                    )
+                late_confirmation = True
 
         prefill = _change_prefill(
             conn,
@@ -2064,6 +2098,9 @@ def record_execution_change(
             **slot_key,
             **prefill,
         }
+        if late_confirmation:
+            # Audit only: this event confirms sets that were already annotated to it.
+            payload["late_confirmation"] = True
         if device_id:
             payload["device_id"] = str(device_id)
         try:

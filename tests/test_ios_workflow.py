@@ -1372,6 +1372,45 @@ def test_ios_execution_change_prefills_and_replays_idempotently(ios):
     assert execution["execution"] == body["execution"]
 
 
+def test_ios_late_substitution_is_confirmed_after_its_own_sets(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    items = workout["plan"]["items"]
+    first = items[0]
+    other = next(
+        item["exercise_id"] for item in items[1:]
+        if item["exercise_id"] != first["exercise_id"]
+    )
+    status, logged = _add_set(
+        ios, token, workout["workout_id"], first,
+        exercise_id=other,
+        plan_item_index=0,
+        substitutes_plan_item_index=0,
+    )
+    assert status == 200, logged
+    assert logged["sets"][0]["substitutes_plan_item_index"] == 0
+    status, body = _request(
+        ios["base"],
+        f"/api/ios/v1/workouts/{workout['workout_id']}/execution",
+        method="POST",
+        payload={
+            "event_id": str(uuid.uuid4()),
+            "change": "substitution",
+            "plan_item_index": 0,
+            "exercise_id": other,
+        },
+        token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200, body
+    change = body["execution"]["substitutions"][0]
+    assert change["exercise_id"] == other
+    assert change["late_confirmation"] is True
+
+
 def test_ios_execution_events_are_idempotent_and_analysable(ios):
     token, _ = _paired(ios)
     status, issued = _issue(ios, token)

@@ -102,6 +102,85 @@ def test_a_substitution_is_rejected_after_a_set_was_logged(conn, monkeypatch):
         )
 
 
+def test_a_late_substitution_is_confirmed_when_its_own_sets_are_logged(conn, monkeypatch):
+    _patch_solver(monkeypatch, _solved_item(55.0))
+    started = _started(conn)
+    workout.add_set(
+        conn, started["workout_id"], exercise_id="bench_press",
+        load_kg=55.0, reps=5, rir=2, set_index=1,
+        plan_item_index=0, substitutes_plan_item_index=0,
+    )
+    view = workout.record_execution_change(
+        conn, started["workout_id"], client_event_id=str(uuid.uuid4()),
+        kind="substitution", exercise_id="bench_press", plan_item_index=0,
+    )
+    change = view["substitutions"][0]
+    assert change["exercise_id"] == "bench_press"
+    assert change["late_confirmation"] is True
+    assert view["watermark"] == change["event_id"]
+
+
+def test_a_late_substitution_is_rejected_for_a_different_substitute(conn):
+    started = _started(conn)
+    workout.add_set(
+        conn, started["workout_id"], exercise_id="incline_press",
+        load_kg=40.0, reps=5, rir=2, set_index=1,
+        plan_item_index=0, substitutes_plan_item_index=0,
+    )
+    with pytest.raises(ValueError, match="after sets have been logged"):
+        workout.record_execution_change(
+            conn, started["workout_id"], client_event_id=str(uuid.uuid4()),
+            kind="substitution", exercise_id="bench_press",
+            plan_item_index=0,
+        )
+
+
+def test_a_late_substitution_is_rejected_when_a_planned_set_shares_the_slot(
+    conn, monkeypatch
+):
+    _patch_solver(monkeypatch, _solved_item(55.0))
+    started = _started(conn)
+    workout.add_set(
+        conn, started["workout_id"], exercise_id="trap_bar_deadlift",
+        load_kg=150.0, reps=5, rir=2, set_index=1, plan_item_index=0,
+    )
+    workout.add_set(
+        conn, started["workout_id"], exercise_id="bench_press",
+        load_kg=55.0, reps=5, rir=2, set_index=1,
+        plan_item_index=0, substitutes_plan_item_index=0,
+    )
+    with pytest.raises(ValueError, match="after sets have been logged"):
+        workout.record_execution_change(
+            conn, started["workout_id"], client_event_id=str(uuid.uuid4()),
+            kind="substitution", exercise_id="bench_press",
+            plan_item_index=0,
+        )
+
+
+def test_a_late_replay_of_an_accepted_change_stays_idempotent(conn, monkeypatch):
+    _patch_solver(monkeypatch, _solved_item(55.0))
+    started = _started(conn)
+    event_id = str(uuid.uuid4())
+    first = workout.record_execution_change(
+        conn, started["workout_id"], client_event_id=event_id,
+        kind="substitution", exercise_id="bench_press", plan_item_index=0,
+    )
+    workout.add_set(
+        conn, started["workout_id"], exercise_id="bench_press",
+        load_kg=55.0, reps=5, rir=2, set_index=1,
+        plan_item_index=0, substitutes_plan_item_index=0,
+    )
+    replay = workout.record_execution_change(
+        conn, started["workout_id"], client_event_id=event_id,
+        kind="substitution", exercise_id="bench_press", plan_item_index=0,
+    )
+    assert replay == first
+    count = conn.execute(
+        "SELECT COUNT(*) FROM workout_event WHERE event_type = 'substitution'"
+    ).fetchone()[0]
+    assert count == 1
+
+
 def test_a_matching_set_index_is_idempotent_only_for_the_same_payload(conn):
     started = _started(conn)
     kwargs = dict(
