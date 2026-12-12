@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -175,6 +175,69 @@ def _bounded_float(value: Any, where: str, source: str) -> float:
     return number
 
 
+def _active_rules(
+    signal: Mapping[str, Any], cfg: InjuryPreferenceConfig
+) -> list[tuple[str, Mapping[str, float], set[str]]]:
+    """Active regions that have both a positive weight row and linked exercises."""
+    states = signal.get("regions") or {}
+    active: list[tuple[str, Mapping[str, float], set[str]]] = []
+    for region, weights in cfg.regions.items():
+        state = states.get(region)
+        if not isinstance(state, Mapping) or state.get("status") != injury_signal.STATUS_ACTIVE:
+            continue
+        linked = set(map(str, state.get("linked_exercises") or ()))
+        if not linked or sum(weights.values()) <= 0:
+            continue
+        active.append((region, weights, linked))
+    return active
+
+
+def _risk_for(
+    exercise_id: str,
+    active: list[tuple[str, Mapping[str, float], set[str]]],
+    cfg: InjuryPreferenceConfig,
+    catalogue: demands.DemandCatalogue,
+) -> tuple[float, str | None]:
+    best_load = 0.0
+    best_region: str | None = None
+    for region, weights, linked in active:
+        if exercise_id not in linked:
+            continue
+        score = 0.0
+        for dimension, weight in weights.items():
+            score += weight * cfg.levels.get(
+                catalogue.level(exercise_id, dimension), 0.0
+            )
+        load = score / sum(weights.values())
+        if load > best_load:
+            best_load = load
+            best_region = region
+    return best_load, best_region
+
+
+def exercise_risk(
+    exercise_ids: Sequence[str],
+    *,
+    signal: Mapping[str, Any],
+    config: InjuryPreferenceConfig | None = None,
+    catalogue: demands.DemandCatalogue | None = None,
+) -> dict[str, tuple[float, str | None]]:
+    """Risk of one exercise per active region, for candidate pre-ordering.
+
+    The same weighted demand as `regional_load`, but for a single working set. Candidates with
+    no link to an active region score zero; unrelated exercises keep their relative order.
+    """
+    cfg = config or InjuryPreferenceConfig.load()
+    active = _active_rules(signal, cfg) if cfg.regions else []
+    if not active:
+        return {}
+    catalogue = catalogue or demands.load()
+    return {
+        exercise_id: _risk_for(exercise_id, active, cfg, catalogue)
+        for exercise_id in exercise_ids
+    }
+
+
 def regional_load(
     prescription: Prescription,
     *,
@@ -196,15 +259,7 @@ def regional_load(
     total_sets = sum(max(0, int(item.sets or 0)) for item in prescription.items)
     if total_sets <= 0:
         return InjuryLoad(0.0, None, {})
-    active = []
-    for region, weights in cfg.regions.items():
-        state = states.get(region)
-        if not isinstance(state, Mapping) or state.get("status") != injury_signal.STATUS_ACTIVE:
-            continue
-        linked = set(map(str, state.get("linked_exercises") or ()))
-        if not linked or sum(weights.values()) <= 0:
-            continue
-        active.append((region, weights, linked))
+    active = _active_rules(signal, cfg)
     if not active:
         # No active region: do not parse the demand catalogue, which every plan would pay for.
         return InjuryLoad(0.0, None, {})

@@ -113,6 +113,15 @@ def test_config_refuses_an_unmapped_region(tmp_path) -> None:
         injury_preference.InjuryPreferenceConfig.load(source)
 
 
+def test_exercise_risk_ranks_belt_squat_below_ssb() -> None:
+    signal = _prescription(_item("ssb_squat")).notes["injury_signal"]
+    risks = injury_preference.exercise_risk(
+        ["ssb_squat", "belt_squat"], signal=signal
+    )
+    assert risks["belt_squat"][0] < risks["ssb_squat"][0]
+    assert risks["ssb_squat"][1] == "low_back"
+
+
 def test_safety_override_rewrites_only_outside_policy() -> None:
     load = injury_preference.InjuryLoad(0.3, "low_back", {"low_back": 0.3})
     top_set = {

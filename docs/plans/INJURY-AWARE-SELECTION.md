@@ -103,6 +103,11 @@ penalty = INJURY_LOAD_WEIGHT × max(regional_load over active regions)
   overriding volume, time or structural failures;
 - every reason is visible: “spared low-back loading (regional load 0.14)”.
 
+Because the beam explores by candidate rank, the candidate pools are also **pre-ordered by the
+same risk** (stable, lower first) when an active region is present. Without that, a safer lift can
+be pruned by the beam width before it is ever evaluated; the evaluator ranking then chooses among
+the sessions that were actually built.
+
 ### 3.4 Required top set yields to safety
 
 The owner accepted that safety outranks a **required** top set. When the penalty-selected main lift
@@ -176,17 +181,26 @@ Effort: roughly 2–3 server days including tests and the shadow run.
 | `config/injury-preference.v1.yaml` | New reviewed region→demand weights; all 11 regions mapped; unknown = 0.5 |
 | `strength_coach/features/injury_preference.py` | New loader, validator and session-level regional-load function; loads the demand catalogue, scores only `active` regions and reports the maximum |
 | `strength_coach/prescribe/evaluator.py` | Load component, score penalty and lexicographic placement; `safety_override` rewrite for an unsatisfied `outside_policy` top set |
+| `strength_coach/prescribe/generator.py` | Stable candidate pre-order by regional risk while a region is active, so the safer lift reaches the beam |
 | `strength_coach/prescribe/resolver.py` | Passes the setting into every beam evaluation |
 | `strength_coach/settings_registry.py`, `prescribe/resolver_settings.py` | `resolver.injury_preference.enabled`, default on |
 | `tests/test_injury_preference.py` | Regional load, unknown demand, max across regions, config validation, override and score |
 | `tests/test_resolver_wiring.py` | Level-1 back flare prefers the low-axial squat support; required top set becomes `fallback`/`safety_override` |
+| `tools/injury_preference_shadow.py` | Read-only 12-week shadow replay: copy the database, build each active date twice (setting off/on), compare main lift, injury load, volume/time and top-set status |
 | `docs/technical/methodology/RESOLVER-ALGORITHM.md`, `docs/technical/readiness/INJURY-SIGNAL.md`, `docs/technical/reference/LIMITATIONS-REGISTER.md`, `docs/technical/reference/SANITY-CHECKS.md` | Behaviour, safety boundary, `LIM-80` and `ASSUMPTION-60` |
 | Portfolio `docs/contracts/IOS-R7-CONTRACT.md` | `safety_override` added to the frozen top-set reason codes |
 
-Verification: `./check.sh full` passes (2705 tests), as do `ruff`, the targeted suites
+Verification: `./check.sh full` passes (2706 tests), as do `ruff`, the targeted suites
 (`test_injury_preference`, `test_resolver_wiring`, `test_evaluator`, `test_settings_registry`,
-`test_resolver_settings`), the documentation tests and the portfolio suite. The 12-week shadow
-replay is **not yet run**; it is the remaining validation item and does not change live behaviour.
+`test_resolver_settings`), the documentation tests and the portfolio suite.
+
+**12-week shadow replay** (`tools/injury_preference_shadow.py`, 2026-12-12): 12 active dates,
+9 evaluated, 3 skipped because a core-active day could not form the minimum-session shape. The
+main lift changed on **2 of 9** evaluated dates — SSB squat → hack squat on 2026-12-10 and
+2026-12-11, the two low-back flare days — with no accessory change and no volume/time difference.
+The first replay attempt returned zero changes because the beam never evaluated the safer
+candidate; candidate pools are now pre-ordered by risk when a region is active (below), and the
+second replay is the result above. This is an ordinal policy check, not outcome evidence.
 
 The `strength-coach-web` service was restarted on 2026-12-12 and serves the new Resolver key
 (30 Resolver settings in `/api/settings`).

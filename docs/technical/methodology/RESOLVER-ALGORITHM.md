@@ -134,8 +134,10 @@ The active-region injury load is the highest per-region weighted demand over the
 working sets, normalised 0-1 (`features/injury_preference.py`). It applies only when a region is
 `active`; the reviewed region-to-demand weights live in `config/injury-preference.v1.yaml`, and
 unknown demand is neutral. It is a soft penalty, never a feasibility term or a candidate filter,
-and `resolver.injury_preference.enabled` can switch it off. See `DEC-RESOLVER-40` and the
-[plan](../../plans/INJURY-AWARE-SELECTION.md).
+and `resolver.injury_preference.enabled` can switch it off. Because the beam explores by candidate
+rank, an active region also pre-orders each candidate pool by the same per-exercise risk (stable,
+lower first) before dwell ordering; otherwise the safer lift can be pruned before evaluation. See
+`DEC-RESOLVER-40` and the [plan](../../plans/INJURY-AWARE-SELECTION.md).
 
 The role-quality snapshot is response-only. It records each role's slots, exercise and class
 values, plus the flattened vector and limitations. It is not a training target.

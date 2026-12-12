@@ -22,7 +22,7 @@ import pandas as pd
 from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
-from strength_coach.features import injury_signal, recent_stress, volume
+from strength_coach.features import injury_preference, injury_signal, recent_stress, volume
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -536,8 +536,18 @@ def candidate_pools(
     ordered: dict[str, tuple[str, ...]] = {}
     suggestions_by_slot: dict[str, tuple[str, ...]] = {}
     omission: dict[str, Mapping[str, Any]] = {}
+    injury_risks: Mapping[str, tuple[float, str | None]] = {}
+    if settings.injury_preference_enabled:
+        # The beam explores by candidate rank. Under an active region, put the lower-load
+        # candidates first so a safer lift reaches the finalists instead of being pruned.
+        injury_risks = injury_preference.exercise_risk(
+            sorted({exercise_id for ids in auto_by_slot.values() for exercise_id in ids}),
+            signal=injury.as_dict(),
+        )
     for index, slot in enumerate(template.slots):
         auto = list(auto_by_slot[slot.id])
+        if injury_risks:
+            auto.sort(key=lambda exercise_id: injury_risks.get(exercise_id, (0.0, None))[0])
         role = _slot_role(slot, main_slot)
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
         hint, _sessions_since_change = _last_choice(choice_history, index)
