@@ -368,6 +368,32 @@ It can only ever report a flare or plain `monitoring`, because it has no exposur
 review certificate from. It still needs a row in `config/injury-preference.v1.yaml`, because
 that loader requires every region; the row is inert for a region with no load links.
 
+### 4.10 The active-injury set cap
+
+The load ceiling (§5) shortens a lift's load and raises its RIR; it never limits how many sets
+are done. That left the weekly volume budget and under-MEV free to stack a large accessory dose
+on a lift whose region was flaring — the motivating case was seven seated-cable-row sets on a
+mild shoulder flare. `MOD-INJURY-001` is the set-side lever (`DEC-INJURY-11`).
+
+While a **non-back** region is `active`, a lift its exposure map links may not exceed the
+configured number of working sets in one session. The constitution carries two params:
+`main_lift` for the session's essential slot and `accessory` for every other working item
+(both 5 when introduced; separate so the two can diverge without a code change). The cap only
+removes sets — load, reps and RIR are untouched — and a monitored region contributes nothing,
+matching the load ceiling's "only an active flare caps" rule.
+
+Over-cap **accessory** volume is not thrown away: it moves to another eligible exercise in the
+same volume pattern, so a single 7-set row becomes 5 sets of one row and 2 of another. The
+candidate comes from the resolver's candidate catalogue in blueprint order and is skipped when
+it is already in the session, excluded by an active injury, vetoed by a stored constraint or
+suitability rating, or cannot be solved to a real load (an unknown load is refused, never
+guessed). When no candidate is left the sets are dropped and the warning says how many and from
+which exercise. A capped **main lift** is never split: its overage is dropped, because the main
+lift is the session's identity.
+
+The low back is excluded, for the same reason the load ceiling excludes it: `MOD-BACK-001`
+owns the back response (a second set-side rule would double-handle the same flare).
+
 ---
 
 ## 5. Statuses

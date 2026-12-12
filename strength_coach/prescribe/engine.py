@@ -27,6 +27,7 @@ import pandas as pd
 
 from strength_coach import settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import continuity_calibration, test_cadence, vbt_calibration
 from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
@@ -58,6 +59,8 @@ from strength_coach.utils import exercises as exercises_mod
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
+# MOD-INJURY-001's threshold lives in the constitution; this id is only the lookup key.
+INJURY_SET_CAP_MODIFIER = "MOD-INJURY-001"
 
 
 def _primary_rir(items, primary_exercise: str | None) -> int | None:
@@ -626,6 +629,16 @@ def build_prescription(
         context, tuple(items), for_date, conn=conn, config=resolved.volume,
     )
     warnings.extend(under_warnings)
+    # The injury set cap is the set-side safety lever (MOD-INJURY-001). It runs after every
+    # additive volume rule so a set it removes cannot be re-added, and before the trims that
+    # may still remove more. Its spillover adds an exercise, so it must precede the exposure,
+    # MRV and spinal trims that have to see the new item (DEC-INJURY-11).
+    items, injury_cap_warnings, injury_cap_note = _apply_injury_set_cap(
+        context, tuple(items), for_date, document, injury,
+        conn=conn, session_type=session_type, template=template, thresholds=thresholds,
+        decisions=decisions, calibration_factors=e1rm_factors,
+    )
+    warnings.extend(injury_cap_warnings)
     # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
     # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
     profile = queries.athlete_profile(conn, as_of=for_date) or {}
@@ -954,6 +967,7 @@ def build_prescription(
                 continuity_cal.as_dict() if continuity_cal is not None else None
             ),
             "injury_signal": injury.as_dict(),
+            "injury_set_cap": injury_cap_note,
             "policy_outcome": policy_result.outcome,
             "e1rm_window_days": thresholds.e1rm_window_days,
             "back_flare": bool(context.symptom_flare),
@@ -1372,6 +1386,292 @@ def _apply_spinal_trim(
         "cost_before": cost,
         "cost_after": current,
     }
+
+
+def _injury_set_cap_params(document) -> tuple[int, int] | None:
+    """MOD-INJURY-001's (main-lift, accessory) working-set caps, or None when absent.
+
+    The constitution is the only place a hard constraint may be declared, so the thresholds
+    are read from the modifier rather than duplicated in Python. A document without the
+    modifier disables the cap: an older constitution must not silently inherit a new number.
+    """
+    for modifier in document.modifiers:
+        if str(modifier.get("id")) != INJURY_SET_CAP_MODIFIER:
+            continue
+        params = modifier.get("params") or {}
+        main_cap = int(params.get("main_lift", 0))
+        accessory_cap = int(params.get("accessory", 0))
+        if main_cap < 1 or accessory_cap < 1:
+            raise ValueError(
+                f"{INJURY_SET_CAP_MODIFIER}: main_lift and accessory must be >= 1; "
+                f"got {main_cap} and {accessory_cap}"
+            )
+        return main_cap, accessory_cap
+    return None
+
+
+def _apply_injury_set_cap(
+    context: RuleContext,
+    items: tuple[PrescriptionItem, ...],
+    for_date: str,
+    document,
+    signal: injury_signal_mod.InjurySignal,
+    *,
+    conn=None,
+    session_type: str | None = None,
+    template=None,
+    thresholds=None,
+    decisions=None,
+    calibration_factors=None,
+) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict]:
+    """Cap working sets on lifts that load an active non-back injury region.
+
+    The load ceiling (DEC-INJURY-04) shortens a lift's load and raises its RIR; it never limits
+    how many sets are done. That left the volume budget and under-MEV free to stack seven sets
+    on a lift whose region was flaring. This is the set-side lever: for an active region, any
+    exercise its exposure map links is capped at the configured main-lift or accessory number of
+    working sets (DEC-INJURY-11).
+
+    The capped item's excess accessory volume is *not thrown away*: it moves to another
+    eligible exercise in the same movement pattern (a row becomes two rows), because the weekly
+    budget wanted the volume and only the per-exercise dose is unsafe. If no other exercise is
+    available the excess is dropped and the warning says so. A capped main lift is never split;
+    its overage is dropped, because the main lift is the session's identity.
+
+    It runs after the additive volume rules, because it is a veto rather than an allocation: a
+    set the cap removes must not be re-added by MOD-VOL-002/003, and the later exposure, MRV,
+    spinal, minimum-session, deload and time-fit steps may still remove more. The later
+    `_resize_top_set_groups` reconciles a structured item's back-off group to the new total.
+    The low back is skipped on purpose: MOD-BACK-001 owns that flare, and a second set-side
+    response would double-handle it (the same reason the load ceiling skips it).
+
+    Monitored regions contribute nothing, matching the load ceiling: only a live flare caps.
+    Nothing here changes load, reps or RIR, and sets are only ever reduced.
+    """
+    caps = _injury_set_cap_params(document)
+    if caps is None:
+        return items, (), {
+            "enabled": False,
+            "reason": f"{INJURY_SET_CAP_MODIFIER} is not in the constitution",
+        }
+    main_cap, accessory_cap = caps
+
+    # exercise id / `pattern:<family>` slug -> the region that makes it capped. First active
+    # region wins, which is deterministic because the signal preserves configuration order.
+    limits: dict[str, str] = {}
+    for region in signal.regions:
+        if region.status != injury_signal_mod.STATUS_ACTIVE:
+            continue
+        if region.region == "low_back":
+            continue
+        for linked in region.linked_exercises:
+            limits.setdefault(str(linked), region.region)
+
+    out = list(items)
+    capped: list[dict[str, Any]] = []
+    spilled: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    can_spill = (
+        conn is not None and session_type is not None and template is not None
+        and thresholds is not None
+    )
+    for index, item in enumerate(tuple(items)):
+        pattern = context.entity(item.exercise_id).get("pattern")
+        keys = [item.exercise_id]
+        if pattern:
+            keys.append(f"pattern:{pattern}")
+        region = next((limits[key] for key in keys if key in limits), None)
+        if region is None:
+            continue
+        cap = main_cap if item.essential else accessory_cap
+        if int(item.sets) <= cap:
+            continue
+        excess = int(item.sets) - cap
+        out[index] = replace(
+            item,
+            sets=cap,
+            rationale_refs=tuple(item.rationale_refs) + (INJURY_SET_CAP_MODIFIER,),
+        )
+        kind = "main lift" if item.essential else "accessory"
+        capped.append({
+            "exercise_id": item.exercise_id,
+            "region": region,
+            "kind": kind,
+            "sets_before": int(item.sets),
+            "sets_after": cap,
+        })
+        warnings.append(
+            f"{INJURY_SET_CAP_MODIFIER}: {region.replace('_', ' ')} is active; "
+            f"{item.exercise_id} capped at {cap} set(s) ({kind})"
+        )
+        if item.essential:
+            # The main lift is the session's identity; splitting it is not a substitution.
+            dropped.append({
+                "exercise_id": item.exercise_id, "region": region, "sets": excess,
+                "reason": "main-lift overage is not moved",
+            })
+            warnings.append(
+                f"{INJURY_SET_CAP_MODIFIER}: {item.exercise_id} is a main lift; its {excess} "
+                "over-cap set(s) are removed, not moved to another exercise"
+            )
+            continue
+        if not can_spill:
+            dropped.append({
+                "exercise_id": item.exercise_id, "region": region, "sets": excess,
+                "reason": "no build context",
+            })
+            warnings.append(
+                f"{INJURY_SET_CAP_MODIFIER}: no build context to move {excess} set(s) from "
+                f"{item.exercise_id}; stopped at {cap}"
+            )
+            continue
+        moved, leftover, spill_warnings = _spill_injury_sets(
+            conn, context, out, item, excess, accessory_cap, for_date, session_type,
+            template, thresholds, decisions, calibration_factors, signal,
+        )
+        warnings.extend(spill_warnings)
+        spilled.extend(moved)
+        if leftover:
+            pattern_key = volume_budget_mod.pattern_key(item.exercise_id) or "matching"
+            dropped.append({
+                "exercise_id": item.exercise_id, "region": region, "sets": leftover,
+                "reason": "no other eligible exercise in the pattern",
+            })
+            warnings.append(
+                f"{INJURY_SET_CAP_MODIFIER}: no other eligible {pattern_key} exercise to take "
+                f"{leftover} set(s) from {item.exercise_id}; stopped at {cap}"
+            )
+
+    return tuple(out), tuple(warnings), {
+        "enabled": True,
+        "main_lift": main_cap,
+        "accessory": accessory_cap,
+        "applied": bool(capped),
+        "capped": capped,
+        "spilled": spilled,
+        "dropped": dropped,
+    }
+
+
+def _spill_injury_sets(
+    conn,
+    context: RuleContext,
+    out: list[PrescriptionItem],
+    source: PrescriptionItem,
+    excess: int,
+    cap: int,
+    for_date: str,
+    session_type: str,
+    template,
+    thresholds,
+    decisions,
+    calibration_factors,
+    signal: injury_signal_mod.InjurySignal,
+) -> tuple[list[dict[str, Any]], int, tuple[str, ...]]:
+    """Move capped accessory volume to another eligible exercise in the same pattern.
+
+    The weekly budget asked for the sets; only the per-exercise dose is unsafe. Candidates come
+    from the resolver's candidate catalogue for the session type, so the ordering is the same
+    blueprint the selector uses, then filtered by the hard rules: same volume pattern, not
+    already in the session, not excluded by an active injury, not vetoed by a stored constraint
+    or suitability rating, and solvable to a real load (an unknown load is refused, never
+    guessed). The new item inherits the source item's final reps/RIR and rest, so the flare's
+    effort response carries over without applying the injury ceiling a second time.
+
+    Returns (spills, leftover, warnings). `leftover` is the volume no candidate could take;
+    the caller reports it and stops at the cap (DEC-INJURY-11).
+    """
+    key = volume_budget_mod.pattern_key(source.exercise_id)
+    if key is None:
+        return [], excess, ()
+    present = {row.exercise_id for row in out}
+    excluded = injury_signal_mod.excluded_exercises(signal)
+    try:
+        catalogue = resolver_policy.load_candidate_catalogue(
+            resolver_policy.ResolverPolicy.load()
+        )
+    except Exception:
+        # The catalogue is a best-effort source for a *relocation*; the cap itself already
+        # holds, so a broken selection file must not turn a safety ceiling into a crash.
+        return [], excess, ()
+    order: list[str] = []
+    for slot_ids in (catalogue.get(session_type) or {}).values():
+        for exercise_id in slot_ids:
+            if exercise_id not in order:
+                order.append(exercise_id)
+    candidates = [
+        exercise_id for exercise_id in order
+        if exercise_id != source.exercise_id
+        and exercise_id not in present
+        and exercise_id not in excluded
+        and volume_budget_mod.pattern_key(exercise_id) == key
+    ]
+    if not candidates:
+        return [], excess, ()
+    vetoed = set(constraints_mod.evaluate(conn, candidates, as_of=for_date).vetoed_ids)
+    suitability = queries.exercise_suitability(conn, as_of=for_date)
+    moved: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    remaining = excess
+    for exercise_id in candidates:
+        if remaining <= 0:
+            break
+        if exercise_id in vetoed:
+            continue
+        rating = suitability.get(exercise_id)
+        if rating is not None:
+            flags = suitability_values(rating)
+            if not flags["can_do"] or not flags["will_do"] or flags["feels_bad"]:
+                continue
+        sets = min(remaining, cap)
+        slot = templates.Slot(
+            id=f"injury_spill:{exercise_id}",
+            sets=sets,
+            reps_low=int(source.reps_low),
+            reps_high=int(source.reps_high),
+            rir_low=source.rir_target,
+            rir_high=source.rir_target,
+            rest_s=source.rest_s,
+            essential=False,
+            load_source="double_progression",
+            exercise=exercise_id,
+        )
+        new_item, build_warnings = build_item(
+            conn, context, slot, len(out), thresholds, for_date, decisions, template,
+            calibration_factors=calibration_factors, exercise_id=exercise_id,
+        )
+        if new_item.load_kg is None or new_item.unknown_load_reason is not None:
+            # A manual e1RM can satisfy a lift with no working history; otherwise refuse it.
+            retry_slot = replace(slot, load_source="e1rm")
+            retry, retry_warnings = build_item(
+                conn, context, retry_slot, len(out), thresholds, for_date, decisions,
+                template, calibration_factors=calibration_factors,
+                exercise_id=exercise_id,
+            )
+            if retry.load_kg is None or retry.unknown_load_reason is not None:
+                continue
+            new_item = retry
+            build_warnings = tuple(build_warnings) + tuple(retry_warnings)
+        # The new item inherits the source's final effort target, so the flare's RIR bump is
+        # already in it. Applying the injury ceiling again here would double-apply it.
+        new_item = replace(
+            new_item,
+            rationale_refs=tuple(new_item.rationale_refs) + (INJURY_SET_CAP_MODIFIER,),
+        )
+        out.append(new_item)
+        present.add(exercise_id)
+        warnings.extend(build_warnings)
+        warnings.append(
+            f"{INJURY_SET_CAP_MODIFIER}: {sets} set(s) of {key} moved from "
+            f"{source.exercise_id} to {exercise_id} (cap {cap})"
+        )
+        moved.append({
+            "exercise_id": exercise_id, "from": source.exercise_id, "sets": sets,
+            "pattern": key,
+        })
+        remaining -= sets
+    return moved, remaining, tuple(warnings)
 
 
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,

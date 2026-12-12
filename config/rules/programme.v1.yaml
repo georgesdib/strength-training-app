@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.28.0"
+  version: "1.29.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -75,6 +75,8 @@ document:
       change: "MOD-DELOAD-001's automatic triggers are scoped. The full-session consecutive-flare trigger is retired: a back flare runs through the regional deload with the low-back map, never the whole session. The spinal-overload trigger now reduces only the high-fatigue spinal lifts that compose the weekly cost. A full-session deload remains only when the athlete applies the scheduled one (DEC-PROGRAMME-16)."
     - version: "1.27.0"
       change: "MOD-BACK-001 gains a mild tier and reads any timing. A level-1 flare holds main lifts at RIR 2-4 with no erector dose cut; level 2-3 keeps RIR 3-4 and the weeks 1-3 erector dose. The rule and the ramp gate now read the latest low-back reading at or before the build date regardless of timing, so a tweak logged during or after a session reaches the next build (DEC-SYMPTOM-07)."
+    - version: "1.29.0"
+      change: "MOD-INJURY-001 caps working sets on a lift that loads an active non-back region: main_lift and accessory caps are separate params (both 5). Over-cap accessory volume moves to another eligible exercise in the same pattern, or is dropped with a warning; the low back stays with MOD-BACK-001 and the load ceiling stays load-only (DEC-INJURY-11)."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
@@ -639,3 +641,31 @@ modifiers:
     availability:
       status: available
       reason: "Automatic planning-time fit; the estimate is not measured duration (DEC-TIME-01, LIM-47)."
+
+  - id: MOD-INJURY-001
+    implemented_by: "strength_coach/prescribe/engine.py::_apply_injury_set_cap"
+    title: "Active-injury set cap"
+    statement: >
+      While a region other than the low back is active, an exercise that loads it may not
+      exceed the configured number of working sets in one session. The main_lift cap applies
+      to the session's essential slot; the accessory cap applies to every other working item.
+      The cap is a ceiling, never a target: it removes sets from the capped item and never
+      rewrites load, reps or RIR. Excess accessory volume moves to another eligible exercise in
+      the same movement pattern rather than being discarded; if no such exercise exists the
+      sets are dropped and the warning names them. A capped main lift is never split. The low
+      back is excluded because MOD-BACK-001 owns that response, and the injury load ceiling
+      stays a separate, load-and-RIR-only lever (DEC-INJURY-11). A monitored region contributes
+      nothing.
+    when:
+      any:
+        - {input: injury.active_regions, op: ">", value: 0}
+    then:
+      set_reduction: injury_linked_cap
+    params:
+      # Owner-set thresholds, not measured maxima. Separate knobs so the primary structure and
+      # the assistance work can diverge later without a code change.
+      main_lift: 5
+      accessory: 5
+    availability:
+      status: available
+      reason: "Active non-back region exposure map plus the configured per-session cap (DEC-INJURY-11)."
