@@ -58,13 +58,18 @@ def _minimum_required_patterns(
     for slot_id, patterns in candidate_patterns.items():
         bucket = retained_patterns if slot_id in retained_ids else omitted_patterns
         bucket.update(pattern for pattern in patterns.values() if pattern)
+    # Compare on the volume-ledger key, not the raw taxonomy pattern: aliases such as
+    # core_anti_extension -> core and squat_unilateral -> squat would otherwise look missing
+    # even when an omitted slot carried them.
+    retained_keys = {volume_feature.volume_target_key(p) for p in retained_patterns}
+    omitted_keys = {volume_feature.volume_target_key(p) for p in omitted_patterns}
     kept: list[str] = []
     dropped: list[str] = []
     for pattern in required.get(session_type, ()):
         key = volume_feature.volume_target_key(pattern)
-        if key in retained_patterns:
+        if key in retained_keys:
             kept.append(pattern)
-        elif key in omitted_patterns:
+        elif key in omitted_keys:
             dropped.append(pattern)
         else:
             raise ResolverBuildError(

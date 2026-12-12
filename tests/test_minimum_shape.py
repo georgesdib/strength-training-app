@@ -168,6 +168,18 @@ def test_required_patterns_use_candidate_patterns_not_slot_defaults():
     assert retained == {"vertical_pull"}
 
 
+def test_required_pattern_alias_matches_an_omitted_slot() -> None:
+    kept, dropped, _retained, _omitted = resolver._minimum_required_patterns(
+        {"squat": ("core_anti_extension",)},
+        "squat",
+        set(),
+        {"core_anti_extension"},
+        {"core_anti_extension": {"ab_wheel": "core_anti_extension"}},
+    )
+    assert kept == []
+    assert dropped == ["core_anti_extension"]
+
+
 def test_required_pattern_not_supported_by_any_candidate_is_an_error():
     with pytest.raises(resolver.ResolverBuildError, match="cannot cover required pattern"):
         resolver._minimum_required_patterns(
