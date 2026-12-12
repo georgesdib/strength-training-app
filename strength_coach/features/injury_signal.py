@@ -109,6 +109,10 @@ class RegionRule:
     label: str
     direct: ExerciseLink
     indirect: ExerciseLink
+    #: Lifts that provoke the region without loading it -- a position, not a dose. They are
+    #: excluded whenever the region is active, at any flare level, and never enter the exposure
+    #: evidence (DEC-INJURY-10). Required: every rule states its provocations, even if empty.
+    irritants: ExerciseLink
     base_symptom_free_days: int
     days_per_prior_flare: int
     max_symptom_free_days: int
@@ -123,10 +127,6 @@ class RegionRule:
     # suppressing exercises or easing prescriptions (DEC-SYMPTOM-06).
     signal_enabled: bool = True
     deload_enabled: bool = True
-    #: Lifts that provoke the region without loading it -- a position, not a dose. They are
-    #: excluded whenever the region is active, at any flare level, and never enter the exposure
-    #: evidence (DEC-INJURY-10).
-    irritants: ExerciseLink = ExerciseLink()
 
     def weight(self, exercise_id: str, props: Mapping[str, Any]) -> int:
         if self.direct.matches(exercise_id, props):
@@ -349,6 +349,9 @@ class RegionSignal:
     loaded_sessions: int
     tolerated_sessions: int
     unverified_sessions: int
+    #: Provoking links only (positional, not load). Exposed to clients because the athlete
+    #: should be able to see *why* a lift is gone, but never counted as exposure.
+    irritant_exercises: tuple[str, ...]
     flared_sessions: int = 0
     symptomatic_load_sessions: int = 0
     latest_level: int | None = None
@@ -356,9 +359,6 @@ class RegionSignal:
     #: Direct links only (the region is the target or a prime mover). Deliberately not part
     #: of as_dict(): it changes availability, not the API payload the clients read.
     direct_exercises: tuple[str, ...] = ()
-    #: Provoking links only (positional, not load). Exposed to clients because the athlete
-    #: should be able to see *why* a lift is gone, but never counted as exposure.
-    irritant_exercises: tuple[str, ...] = ()
     recommendation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
