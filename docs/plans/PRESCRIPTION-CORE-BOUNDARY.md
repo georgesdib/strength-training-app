@@ -575,6 +575,16 @@ narrowly (below).
   behaviour reference. Diffing "old vs new" was written before that was known.
 - **`apply_selection` is out of scope** and rejected by the CLI with a clear error.
 
+**WP4 complete 2026-12-13.** `core.py` holds the pure half (gather, build, payload, render) and
+`core_cli.py` the adapter that opens the store, so the guard covers a module that is genuinely
+free of ambient reads. `tests/test_prescribe_core.py` pins parity, determinism, agreement with
+`build_prescription`, and the guard itself; the guard was mutation-checked by adding
+`import sqlite3` to `core.py` and confirming the test fails.
+
+**Evidence:** `pytest tests/test_prescribe_core.py` — 4 passed. `pytest tests/ -m golden` — 27
+passed, hashes unchanged. `pytest tests/test_resolver_golden.py` — 9 passed, unchanged.
+`pytest tests/ -p no:randomly` — 2882 passed. `ruff check strength_coach tests` clean.
+
 ### WP5 — Adopt at the call sites (1–2 days)
 
 - Point `server.py`, `ios_plan_worker.py` and `cli.py` at the adapter.
