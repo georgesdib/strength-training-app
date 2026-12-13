@@ -1105,12 +1105,18 @@ def simulate_compensation(
     effective: Mapping[str, float],
     projected: Mapping[str, float],
     config: BudgetConfig,
+    blocked_volume: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Read-only preview of the 9a compensation slot. Never changes a prescription.
 
     Freed sets are the non-essential sets of a group that was already filled before today. The
     one optional slot is filled from the best-weighted receiver that is under target and has
     session headroom. Nothing here is applied; `apply` is reserved for 9b.
+
+    `blocked_volume` maps a movement pattern to the active region whose direct links load it.
+    A blocked pattern is never a receiver: compensation is an additive step, so it obeys the
+    same injury gate as the budget top-up and under-MEV (DEC-INJURY-13). Blocked candidates are
+    listed in `injury_blocked` and the next eligible receiver may still be selected.
     """
     if not config.compensation_enabled:
         return {
@@ -1170,6 +1176,7 @@ def simulate_compensation(
             ),
         }
     candidates: list[dict[str, Any]] = []
+    injury_blocked: list[dict[str, str]] = []
     for slot in config.compensation_slots.get(session_type, ()):
         group = str(slot["group"])
         if group in freed:
@@ -1177,6 +1184,10 @@ def simulate_compensation(
         target = float(effective.get(group, 0))
         shortfall = target - float(projected.get(group, 0))
         if target <= 0 or shortfall <= 0:
+            continue
+        if blocked_volume and group in blocked_volume:
+            # An active region's direct links must not receive added volume (DEC-INJURY-13).
+            injury_blocked.append({"key": group, "region": blocked_volume[group]})
             continue
         session_headroom = max(
             0, config.session_cap_pattern.get(group, 0) - today_sets.get(group, 0)
@@ -1217,8 +1228,13 @@ def simulate_compensation(
             "freed": freed,
             "source": source,
             "candidates": [],
+            "injury_blocked": injury_blocked,
             "selected": None,
-            "note": "A group is filled, but no slot receiver is under target with headroom.",
+            "note": (
+                "A group is filled, but every receiver is blocked by an active injury."
+                if injury_blocked
+                else "A group is filled, but no slot receiver is under target with headroom."
+            ),
         }
 
     total_weight = sum(float(row["weight"]) for row in candidates)
@@ -1233,6 +1249,7 @@ def simulate_compensation(
         "freed": freed,
         "source": source,
         "candidates": candidates,
+        "injury_blocked": injury_blocked,
         "selected": selected,
         "note": (
             "Read-only 9a preview; the engine applies this slot only when the budget is on."

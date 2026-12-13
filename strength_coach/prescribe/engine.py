@@ -683,6 +683,7 @@ def build_prescription(
             calibration_factors=e1rm_factors,
             projected_items=projected_items,
             projected_sessions=projected_sessions,
+            blocked_volume=blocked_volume,
         )
         warnings.extend(compensation_warnings)
 
@@ -2319,8 +2320,15 @@ def _apply_compensation(
     calibration_factors,
     projected_items=(),
     projected_sessions=0,
+    blocked_volume=None,
 ):
-    """Apply the selected 9b compensation slot. Only a real, executable load is added."""
+    """Apply the selected 9b compensation slot. Only a real, executable load is added.
+
+    `blocked_volume` maps a pattern to the active region whose direct links load it. The slot
+    is additive like the budget top-up and under-MEV, so a blocked pattern is never a receiver:
+    the simulation skips it and tries the next eligible one (DEC-INJURY-13). Without this gate
+    compensation could re-add volume the injury had just refused.
+    """
     if not budget_note.get("enabled") or not config.compensation_apply:
         return tuple(items), (), {
             "status": "disabled",
@@ -2353,6 +2361,7 @@ def _apply_compensation(
         effective=data["effective_targets"],
         projected=projected,
         config=config,
+        blocked_volume=blocked_volume,
     )
     if selection.get("status") != "simulated" or not selection.get("selected"):
         return tuple(items), (), {

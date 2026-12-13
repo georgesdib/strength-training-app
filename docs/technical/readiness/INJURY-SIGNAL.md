@@ -377,9 +377,16 @@ motivating case was seven seated-cable-row sets on a mild shoulder flare. `MOD-I
 closes that gap (`DEC-INJURY-12`).
 
 While a region is `active`, a movement pattern whose **direct** links load it receives no
-*added* volume: `MOD-VOL-003` will not top it up and `MOD-VOL-002` will not add its accessory
-set. The rule removes nothing by itself. The template's sets stand, and the budget, MRV cap or
-spinal cap may still trim the pattern — the gate blocks additions, not training.
+*added* volume: `MOD-VOL-003` will not top it up, `MOD-VOL-002` will not add its accessory set,
+and `MOD-VOL-004` will not select it as a compensation receiver. The rule removes nothing by
+itself. The template's sets stand, and the budget, MRV cap or spinal cap may still trim the
+pattern — the gate blocks additions, not training.
+
+Compensation is the third additive step, so a blocked pattern is skipped as a receiver and the
+next eligible one may take the slot; when no receiver is eligible the slot is not applied. The
+skip is recorded in the compensation note's `injury_blocked` list rather than repeated as a
+warning, because the budget or under-MEV already names the pattern when either tries to add to
+it (`DEC-INJURY-13`).
 
 Only direct links are blocked. An indirect link is braced/stabilising work that the injury
 ceiling already eases, so it stays eligible for added volume; a mild shoulder reading therefore
@@ -389,7 +396,8 @@ Monitoring contributes nothing, matching the rest of the signal.
 
 The gate is reported by the budget and by under-MEV as
 `MOD-INJURY-001: no added volume on <pattern> (<region>)`, so a short week on a flaring
-pattern is explainable from the session's warnings.
+pattern is explainable from the session's warnings. The compensation skip is visible in the
+prescription's compensation note instead (see above).
 
 ---
 

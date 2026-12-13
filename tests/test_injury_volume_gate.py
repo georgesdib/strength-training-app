@@ -3,7 +3,8 @@
 The injury ceiling changes load and RIR; MOD-BACK-001 owns effort and erector dose. Neither
 limits how much volume a session adds, so the budget and under-MEV used to stack sets on a
 flaring pattern. These tests pin the gate: direct links block *additions* only, indirect links
-stay eligible, and trimming is still allowed (DEC-INJURY-12).
+stay eligible, and trimming is still allowed (DEC-INJURY-12). The compensation slot is the
+third additive step and obeys the same gate (DEC-INJURY-13).
 """
 
 from __future__ import annotations
@@ -181,6 +182,102 @@ def test_the_engine_withholds_volume_from_a_direct_pattern_but_not_an_indirect_o
         "MOD-INJURY-001: no added volume on vertical_push (shoulder)" in w
         for w in prescription.warnings
     )
+
+
+def _compensation_rows():
+    """A squat session with a filled non-essential accessory, so 9b has a donor group."""
+    return [
+        {"exercise_id": "ssb_squat", "sets": 5, "essential": True, "rest_s": 180,
+         "key": "squat"},
+        {"exercise_id": "split_squat", "sets": 3, "essential": False, "rest_s": 90,
+         "key": "squat"},
+    ]
+
+
+def test_compensation_skips_a_blocked_receiver_and_takes_the_next():
+    result = volume_budget.simulate_compensation(
+        session_type="squat",
+        rows=_compensation_rows(),
+        completed={"squat": 10},
+        effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
+        projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
+        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        blocked_volume={"horizontal_push": "shoulder"},
+    )
+
+    assert result["status"] == "simulated"
+    # The blocked press group is not a receiver; the eligible hinge slot still is.
+    assert result["selected"]["group"] == "hinge"
+    assert [row["group"] for row in result["candidates"]] == ["hinge"]
+    assert result["injury_blocked"] == [
+        {"key": "horizontal_push", "region": "shoulder"}
+    ]
+
+
+def test_compensation_adds_nothing_when_every_receiver_is_blocked():
+    result = volume_budget.simulate_compensation(
+        session_type="squat",
+        rows=_compensation_rows(),
+        completed={"squat": 10},
+        effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
+        projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
+        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        blocked_volume={"horizontal_push": "shoulder", "hinge": "low_back"},
+    )
+
+    assert result["status"] == "no_receiver"
+    assert result["selected"] is None
+    assert {row["key"] for row in result["injury_blocked"]} == {
+        "horizontal_push", "hinge"
+    }
+
+
+def _hinge_prescription(*, shoulder_level: int | None = None):
+    """A hinge session with a filled squat group, so 9b would add a bench press."""
+    rows = [
+        {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
+         "RIR": "2", "Reps_Done": "5"}
+        for _ in range(10)
+    ] + [
+        {"Date": "2026-10-26", "Exercise": "Dumbbell Bench Press", "Weight_Used": "20",
+         "RIR": "2", "Reps_Done": "10"}
+        for _ in range(2)
+    ]
+    training = make_training(rows)
+    store = db.Store(":memory:")
+    try:
+        conn = store.connection
+        importer.import_export(
+            conn, training, training_sha256=importer.sha256_frame(training),
+        )
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01", block_start_date="2024-01-01",
+            sessions_per_week_target=1, max_session_minutes=60,
+            volume_budget_enabled=True,
+        )
+        if shoulder_level is not None:
+            repositories.append_symptom(
+                conn, logged_on="2026-10-28", timing="pre_session", region="shoulder",
+                level=shoulder_level,
+            )
+        return build_prescription(
+            conn, for_date="2026-10-29", session_type="hinge", use_resolver=False,
+        )
+    finally:
+        store.close()
+
+
+def test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern():
+    prescription = _hinge_prescription(shoulder_level=1)
+
+    assert not any(
+        item.exercise_id == "dumbbell_bench_press" for item in prescription.items
+    )
+    note = prescription.notes["compensation"]
+    assert note["status"] == "no_receiver"
+    assert note["selection"]["injury_blocked"] == [
+        {"key": "horizontal_push", "region": "shoulder"}
+    ]
 
 
 def test_without_a_flare_the_same_press_is_topped_up():
