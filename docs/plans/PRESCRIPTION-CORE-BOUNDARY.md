@@ -1,6 +1,7 @@
 # Prescription core boundary — plan
 
-**Status:** WP1–WP4 complete 2026-12-13. WP5 superseded — see §5. No open questions (§10).
+**Status:** WP1–WP4 complete 2026-12-13, with one WP3 deliverable clause unmet (§5, WP3 note).
+WP5 superseded — see §5. No open questions (§10).
 **Branch:** `rust-port` (server repository).
 **Scope:** server-only. No iOS change, no contract change, no Rust.
 
@@ -410,7 +411,9 @@ handles frames structurally, so the fingerprint is still exact.
   (`warmup`, `selection_tax`, `technique_throttle`, `undulation`, `volume_settings`) and finishing
   with `engine.py` and `resolver.py`.
 - Re-key the four caches (§3.4) onto injected documents.
-- **Deliverable:** the core has no `conn`, no file reads, no clock.
+- **Deliverable:** the core has no `conn`, no file reads, no clock. **Met for `conn` and the
+  clock; not met for file reads** — see the note after phase 18, and the follow-up plan it
+  names.
 - **Behaviour must be byte-identical.**
 
 **Decisions taken (2026-12-13):**
@@ -550,17 +553,35 @@ running rule evaluation during gathering, inverting the pipeline. Selection is o
 defines training policy, and nothing in WP4 needs it, so it stays adapter-only: the adapter
 path supports it, and `build_from_inputs` raises a clear error rather than pretending.
 
-**Remaining in WP3:** nothing from the units this phase took on. Still open from phase 12's
-list, and not touched here:
+**The deliverable has three clauses. Two are met; the third is not.**
 
-- the 63 `load()`/`taxonomy()` sites, mostly `else` fallbacks on paths where no document was
-  supplied;
-- the catalogue consumers (`catalogue`, `fatigue_selection`) that still call
-  `Taxonomy.load()` rather than `Taxonomy.from_document`.
+*No `conn`* — met. Zero `store.conn` bridges, held by
+`test_the_core_has_no_connection_bridges` with `MAX_BRIDGES = 0`. The `store.conn` occurrences
+that remain are inside `StoreView`'s own named reads, which is the seam's implementation.
 
-Both are file reads, not `conn` reads, so they do not block a document-only build; they do
-block the §4.4 import guard from covering the whole package, which is why the guard is scoped
-narrowly (below).
+*No clock* — met on the build path. The two `dt.date.today()` calls are in
+`schedule._availability_detail` and `schedule.availability`, the availability helpers the UI
+uses; `next_session_type` already requires an explicit date. The third is a filename stamp in
+`resolver_admin`, which §8 excludes.
+
+*No file reads* — **not met.** A document build still reads `config/` from disk:
+
+- 40 no-argument `.load()` calls and 26 `exercises.taxonomy()` calls inside `prescribe/`
+  — 102 sites across 28 files (`grep -rn '\.load(\|taxonomy()' strength_coach/prescribe`).
+- Two are unconditional rather than `config or …` fallbacks, so they run on every build:
+  `MinimumSessionConfig.load()` and `Schemes.load()` in `engine.py`.
+- `test_a_document_build_needs_no_connection` closes the *store*, not the *config directory*.
+  It proves the build has no database dependency; it does not prove it has no ambient one.
+
+This does not block a port, which would supply `config/` from its own resources. It costs
+**replay fidelity** — a saved document replayed against a different `config/` yields a different
+prescription, silently — and **guard coverage**: 11 files in `prescribe/` reach `utils.paths`,
+which is why the §4.4 guard covers three modules rather than the package.
+
+Deferred to `PRESCRIPTION-CONFIG-INJECTION.md`, which inherits this plan's seam and its
+no-hash-moves rule. An earlier draft of this paragraph cited "63 sites, mostly `else` fallbacks,
+and `Taxonomy.load()` in `catalogue`/`fatigue_selection`"; the counts were stale and those two
+consumers call `exercises.taxonomy()`, not `Taxonomy.load()`.
 
 ### WP4 — CLI and parity harness (2 days) — **complete 2026-12-13**
 
