@@ -221,9 +221,13 @@ problems, both recorded here so nobody retries it:
 1. **Three of four session types produce hashes identical to the fixed-template hashes.** With
    `resolver.enabled: True` on the golden fixture, `squat`, `hinge` and `bench_hinge` all land on
    the same plan as the fixed template, so hashing them adds no resolver coverage at all.
-2. **`bench_squat` is resolver-infeasible on that fixture** —
-   `ResolverBuildError: no feasible assignment found among 4 evaluated`. Recorded as a WP1 finding;
-   not investigated further, and not treated as a resolver defect.
+2. **`bench_squat` fails through the resolver on that fixture** —
+   `ResolverBuildError: no feasible assignment found among 4 evaluated`. This is a statement
+   about *that fixture under the resolver*, not about `bench_squat`. The session type is
+   prescribable: it is one of the four golden session types and its fixed-template hash passes.
+   The cause is not established. Widening the beam width does not change the outcome, and the
+   diagnostic names beam-width pruning and a slot cap, so neither "search budget" nor "injury
+   veto" has been confirmed. Recorded as an open finding; not investigated further.
 
 The `evaluator_ab` cases are the right source because they patch `candidate_pools` and
 `ResolverPolicy.load` to force assignments the fixed template would not choose, so the resolver's
