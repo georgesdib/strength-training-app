@@ -8,7 +8,7 @@ an essential exercise. The estimate is a planning target, not a measured duratio
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -39,7 +39,13 @@ def required_target(conn, for_date: str) -> int:
     A missing profile, a NULL value and a non-positive value all fail. There is no
     implicit fallback: the athlete must choose the ceiling.
     """
-    profile = queries.athlete_profile(conn, as_of=for_date) or {}
+    return _target_from_profile(
+        queries.athlete_profile(conn, as_of=for_date) or {}, for_date,
+    )
+
+
+def _target_from_profile(profile: Mapping[str, Any], for_date: str) -> int:
+    """The required positive target from one profile row; no implicit fallback."""
     value = profile.get("max_session_minutes")
     if value is None:
         raise SessionTargetRequired(str(for_date))
@@ -50,6 +56,11 @@ def required_target(conn, for_date: str) -> int:
     if minutes <= 0:
         raise SessionTargetRequired(str(for_date))
     return minutes
+
+
+def required_target_from_store(store, for_date: str) -> int:
+    """The required positive profile target, read through the view."""
+    return _target_from_profile(store.athlete_profile(as_of=for_date) or {}, for_date)
 
 
 def _change(item: PrescriptionItem, sets: int) -> PrescriptionItem:

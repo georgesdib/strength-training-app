@@ -88,6 +88,7 @@ def default_session_target(monkeypatch, request):
     from strength_coach.prescribe import time_fit
 
     real = time_fit.required_target
+    real_from_store = time_fit.required_target_from_store
 
     def with_default(conn, for_date):
         try:
@@ -95,7 +96,16 @@ def default_session_target(monkeypatch, request):
         except time_fit.SessionTargetRequired:
             return 120
 
+    def with_default_from_store(store, for_date):
+        try:
+            return real_from_store(store, for_date)
+        except time_fit.SessionTargetRequired:
+            return 120
+
+    # Both entry points: the build reads through the view, and a test that calls the
+    # conn-facing adapter directly must see the same default.
     monkeypatch.setattr(time_fit, "required_target", with_default)
+    monkeypatch.setattr(time_fit, "required_target_from_store", with_default_from_store)
 
 
 @pytest.fixture(scope="session")

@@ -255,7 +255,7 @@ class StoreView:
 
     def required_target(self) -> int:
         """The athlete's required maximum session time for this date."""
-        return time_fit_mod.required_target(self.conn, self.for_date)
+        return time_fit_mod.required_target_from_store(self, self.for_date)
 
     def injury_signal(self, ramp_week: int | None = None) -> Any:
         return injury_signal_feature.compute(
@@ -285,8 +285,8 @@ class StoreView:
         return selection_mod.select(self.conn, context, self.for_date, session_type)
 
     def constraints(self, exercise_ids: Collection[str]) -> Any:
-        return constraints_mod.evaluate(
-            self.conn, list(exercise_ids), as_of=self.for_date,
+        return constraints_mod.evaluate_from_store(
+            self, list(exercise_ids), as_of=self.for_date,
         )
 
     def exposure_report(self) -> exposure_feature.ExposureReport:

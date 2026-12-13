@@ -12,6 +12,7 @@ permission (AGENTS.md §3.12).
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from strength_coach.domain.athlete_state import suitability_values
@@ -45,8 +46,28 @@ def evaluate(conn, exercise_ids: list[str], *, as_of: str | None = None) -> Cons
     `as_of` bounds both to the state recorded on or before that date, so a constraint or a
     rating entered later cannot veto (or permit) a retrospective selection (DEC-STATE-04).
     """
-    rules = queries.athlete_constraints(conn, as_of=as_of)
-    ratings = queries.exercise_suitability(conn, as_of=as_of)
+    return _evaluate(
+        queries.athlete_constraints(conn, as_of=as_of),
+        queries.exercise_suitability(conn, as_of=as_of),
+        exercise_ids,
+    )
+
+
+def evaluate_from_store(
+    store, exercise_ids: list[str], *, as_of: str | None = None,
+) -> ConstraintReport:
+    """Apply stored constraints and suitability, read through the view."""
+    return _evaluate(
+        store.athlete_constraints(as_of=as_of),
+        store.exercise_suitability(as_of=as_of),
+        exercise_ids,
+    )
+
+
+def _evaluate(
+    rules: list[dict], ratings: Mapping[str, dict], exercise_ids: list[str],
+) -> ConstraintReport:
+    """The shared body: one report from the stored rules and ratings."""
     if not rules and not ratings:
         # Unrecorded state: report it, do not infer "nothing is wrong".
         return ConstraintReport(status=STATUS_NONE)
