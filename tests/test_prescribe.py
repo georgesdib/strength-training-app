@@ -862,3 +862,48 @@ def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
     assert cap_issues
     assert "trap_bar_deadlift" in cap_issues[0]
     assert "back_extension" in cap_issues[0]
+
+
+# --- the input document ----------------------------------------------------
+
+
+def test_build_from_inputs_matches_the_conn_adapter():
+    """The document path and the connection path produce the same prescription.
+
+    `build_prescription` gathers the document and then calls `build_from_inputs`, so the two
+    must agree on every field. This is the parity check that keeps the seam honest: a document
+    that lost a dated fact would change the plan here, not silently in production.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import gather
+    from strength_coach.prescribe.inputs import (
+        SCHEMA_VERSION,
+        HistoryInputs,
+        PrescriptionInputs,
+    )
+    from strength_coach.prescribe.store_view import StoreView
+
+    rows = week_sessions("2024-01-02", "2024-01-04", "2024-01-09", "2024-01-11")
+    with store_with(rows) as store:
+        direct = build_prescription(store.connection, for_date="2024-01-15", session_type="squat")
+        view = StoreView.from_connection(store.connection, "2024-01-15")
+        history = gather.history_inputs(store.connection)
+        document = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date="2024-01-15",
+            session_type="squat",
+            history=HistoryInputs(sets=history.sets, sessions=history.sessions),
+            profile=gather.profile_inputs(store.connection, "2024-01-15"),
+            dated=gather.dated_state_inputs(store.connection, "2024-01-15"),
+            config=view.config,
+            catalogue=gather.catalogue_inputs(),
+            document=None,
+        )
+        from_document = engine_mod.build_from_inputs(document, store=view)
+
+    assert from_document.for_date == direct.for_date
+    assert from_document.session_type == direct.session_type
+    assert from_document.items == direct.items
+    assert from_document.warnings == direct.warnings
+    assert from_document.issues == direct.issues
+    assert from_document.notes == direct.notes

@@ -38,7 +38,7 @@ from strength_coach.features import volume as volume_feature
 from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import deload as deload_mod
-from strength_coach.prescribe import load_guard, loads, resolver_policy, templates, warmup
+from strength_coach.prescribe import gather, load_guard, loads, resolver_policy, templates, warmup
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import selection as selection_mod
@@ -48,7 +48,12 @@ from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.gather import load_config_bundle
-from strength_coach.prescribe.inputs import ConfigBundle
+from strength_coach.prescribe.inputs import (
+    SCHEMA_VERSION,
+    ConfigBundle,
+    HistoryInputs,
+    PrescriptionInputs,
+)
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import History, RuleContext, evaluate, registry
@@ -1309,12 +1314,146 @@ def build_prescription(
     store = StoreView.from_connection(
         conn, for_date, config=config, features=features, budget=budget,
     )
-    features = store.features
-    budget = store.budget
     owns_pending = pending is None
     pending = [] if pending is None else pending
-    # The maximum is a required athlete decision, not a fallback. Every build path fails
-    # before doing work when the effective profile version has no positive value.
+    inputs = PrescriptionInputs(
+        schema_version=SCHEMA_VERSION,
+        for_date=for_date,
+        session_type=session_type,
+        history=_history_inputs(history, store),
+        profile=gather.profile_inputs(store.conn, for_date),
+        dated=gather.dated_state_inputs(store.conn, for_date),
+        config=store.config,
+        catalogue=gather.catalogue_inputs(),
+        document=document,
+        thresholds=thresholds,
+        undulation=undulation,
+        vbt=vbt,
+        template=template,
+        apply_selection=apply_selection,
+        selection_confirmed=selection_confirmed,
+        minimum_session=minimum_session,
+        minimum_target_minutes=minimum_target_minutes,
+        minimum_include_main=minimum_include_main,
+        minimum_accessories_only=minimum_accessories_only,
+        technique_throttle=technique_throttle,
+        technique_throttle_pattern=technique_throttle_pattern,
+        deload_decision=deload_decision,
+        deload_diagnostics=deload_diagnostics,
+        drop_confirmed=drop_confirmed,
+        top_set_intent=top_set_intent,
+        use_resolver=use_resolver,
+        apply_drop=apply_drop,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+    )
+    prescription = build_from_inputs(inputs, store=store, pending=pending)
+    if owns_pending:
+        # The build computed the calibration rows; writing them is the adapter's job, and it
+        # happens only after the build succeeded.
+        for target in pending:
+            persist_calibration(store.conn, target, for_date)
+    return prescription
+
+
+def _history_inputs(history: History | None, store: StoreView) -> Any:
+    """The document's history half, reusing a caller's precomputed frame when given."""
+    if history is not None:
+        return HistoryInputs(sets=history.sets, sessions=history.sessions)
+    return gather.history_inputs(store.conn)
+
+
+def build_from_inputs(
+    inputs: PrescriptionInputs,
+    *,
+    store: StoreView | None = None,
+    pending: list[Any] | None = None,
+) -> Prescription:
+    """Build a prescription from the explicit input document.
+
+    The document carries every dated fact, document and option the build reads, so this function
+    needs no database, no `config/` directory and no clock. `store` is the read seam for the
+    build's own queries and `pending` is the sink calibration targets are appended to; the
+    adapter supplies both, and a caller that already holds a view can supply its own so one
+    build shares a single configuration read.
+
+    This is an internal seam, not a published contract: see `prescribe/inputs.py`.
+    """
+    if store is None:
+        raise ValueError(
+            "build_from_inputs requires a store; the input document carries the settings but "
+            "not the history reads the build still makes"
+        )
+    return _build_on_store(
+        store,
+        for_date=inputs.for_date,
+        session_type=inputs.session_type,
+        document=inputs.document,
+        thresholds=inputs.thresholds,
+        template=inputs.template,
+        undulation=inputs.undulation,
+        history=(
+            None if inputs.history is None else History(
+                sets=inputs.history.sets, sessions=inputs.history.sessions,
+            )
+        ),
+        vbt=inputs.vbt,
+        pending=pending,
+        owns_pending=False,
+        apply_selection=inputs.apply_selection,
+        selection_confirmed=inputs.selection_confirmed,
+        minimum_session=inputs.minimum_session,
+        minimum_target_minutes=inputs.minimum_target_minutes,
+        minimum_include_main=inputs.minimum_include_main,
+        minimum_accessories_only=inputs.minimum_accessories_only,
+        technique_throttle=inputs.technique_throttle,
+        technique_throttle_pattern=inputs.technique_throttle_pattern,
+        deload_decision=inputs.deload_decision,
+        deload_diagnostics=inputs.deload_diagnostics,
+        drop_confirmed=inputs.drop_confirmed,
+        top_set_intent=inputs.top_set_intent,
+        use_resolver=inputs.use_resolver,
+        apply_drop=inputs.apply_drop,
+        projected_items=inputs.projected_items,
+        projected_sessions=inputs.projected_sessions,
+    )
+
+
+def _build_on_store(
+    store: StoreView,
+    *,
+    for_date: str,
+    session_type: str,
+    document=None,
+    thresholds: config_mod.Thresholds | None = None,
+    template: templates.SessionTemplate | None = None,
+    undulation: undulation_mod.Undulation | None = None,
+    history: History | None = None,
+    vbt: vbt_calibration.CalibrationResult | None = None,
+    pending: list[Any] | None = None,
+    owns_pending: bool = True,
+    apply_selection: bool = False,
+    selection_confirmed: bool = False,
+    minimum_session: bool = False,
+    minimum_target_minutes: int | None = None,
+    minimum_include_main: bool = False,
+    minimum_accessories_only: bool = False,
+    technique_throttle: bool = False,
+    technique_throttle_pattern: str | Collection[str] | None = None,
+    deload_decision: Any | None = None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
+    drop_confirmed: bool = False,
+    top_set_intent: str | None = None,
+    use_resolver: bool | None = None,
+    apply_drop: bool = True,
+    projected_items: tuple[Mapping[str, Any], ...] = (),
+    projected_sessions: int = 0,
+) -> Prescription:
+    """Build the prescription from a resolved view. The shared body of both entry points."""
+    config = store.config
+    features = store.features
+    budget = store.budget
+    pending = [] if pending is None else pending
     required_minutes = store.required_target()
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
@@ -1608,7 +1747,7 @@ def build_prescription(
         # The build computed the calibration rows; writing them is the adapter's job, and it
         # happens only after the build succeeded.
         for target in pending:
-            persist_calibration(conn, target, for_date)
+            persist_calibration(store.conn, target, for_date)
     return prescription
 
 

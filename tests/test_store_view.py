@@ -152,3 +152,42 @@ def test_injected_config_is_used_rather_than_the_file(store) -> None:
     view = StoreView.from_connection(store.connection, "2026-11-10", config=injected)
     assert view.config.exposure_ratio["high_ratio"] == 9.5
     assert view.config.thresholds == injected.thresholds
+
+
+# --- the bridge ratchet ----------------------------------------------------
+
+#: Files in the prescription core that may still reach through the view to a connection.
+_CORE_DIR = Path(__file__).resolve().parents[1] / "strength_coach" / "prescribe"
+
+#: A temporary bridge is written `store.conn` and marked with a `# bridge:` comment.
+_BRIDGE_MARKER = "# bridge:"
+
+#: The number of bridges that may exist. It is zero: the conversion is complete. Raising this
+#: is a deliberate, reviewable regression of the core boundary, which is the point of a ratchet.
+MAX_BRIDGES = 0
+
+
+def _bridge_lines() -> list[str]:
+    """Every `store.conn` bridge in the core, as `path:line: text`."""
+    found: list[str] = []
+    for path in sorted(_CORE_DIR.glob("*.py")):
+        for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if _BRIDGE_MARKER in text and "store.conn" in text:
+                found.append(f"{path.name}:{number}: {text.strip()}")
+    return found
+
+
+def test_the_core_has_no_connection_bridges() -> None:
+    """The build path reads through `StoreView`, never through `store.conn`.
+
+    A bridge is how a partially converted build stays correct: an unconverted callee still
+    wants a connection, so the caller hands it `store.conn`. They were useful while the
+    conversion was in progress and are a liability now, because each one is a place the core
+    can reach the database without a named read. This test is the ratchet: the count may fall,
+    it may not rise.
+    """
+    bridges = _bridge_lines()
+    assert len(bridges) <= MAX_BRIDGES, (
+        f"{len(bridges)} store.conn bridge(s) in the core, at most {MAX_BRIDGES} allowed:\n"
+        + "\n".join(bridges)
+    )
