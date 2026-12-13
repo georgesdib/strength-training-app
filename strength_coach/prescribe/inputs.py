@@ -1,0 +1,243 @@
+"""The prescription engine's explicit input document.
+
+`build_prescription(conn, ...)` reads three things the caller never passes: the SQLite
+connection, the `config/` directory and (in one narrow path) the clock. This module defines the
+document that replaces all three, so the engine can be called with data alone.
+
+Scope note: this is an **internal seam**, not a published contract. It is versioned by
+`SCHEMA_VERSION` so a stored document can be rejected rather than misread, but it is not a
+compatibility surface for external consumers.
+
+The document is deliberately one object with nested types rather than several. One object is
+simpler to hash, simpler to pass to the forecast's twelve builds, and makes "which inputs did
+this prescription use" a single question.
+
+Nothing here reads a database, a file or the clock. Construction is the caller's job; see
+`gather.py` for the adapter that builds one from a live connection.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, is_dataclass
+from types import MappingProxyType
+from typing import Any
+
+from strength_coach.prescribe.canonical import canonical_json
+
+# Bumped when the document's shape changes in a way an older reader would misread. A stored
+# document carrying a different version is rejected, never coerced.
+SCHEMA_VERSION = "prescription-inputs-v1"
+
+
+class PrescriptionInputsError(ValueError):
+    """The input document is malformed, incomplete or from an unsupported schema version."""
+
+
+def _freeze(value: Any) -> Any:
+    """Recursively freeze mappings and sequences so an input document cannot be mutated.
+
+    A frozen document is what makes the boundary trustworthy: if a caller could mutate the
+    config after construction, two builds from one document could disagree, and the input hash
+    would no longer describe the build.
+    """
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(_freeze(item) for item in value)
+    return value
+
+
+@dataclass(frozen=True)
+class ConfigBundle:
+    """Every configuration document the engine reads, pre-parsed.
+
+    The documents are held as parsed mappings rather than paths because a path is an ambient
+    dependency: it resolves through the working tree, and a file edited between two builds would
+    silently change the second one.
+
+    `volume` is the **merged** document, including any `volume.local.yaml` overlay. The overlay is
+    part of the input, not ambient state, so the core must never re-read it.
+    """
+
+    thresholds: Mapping[str, Any]
+    volume: Mapping[str, Any]
+    volume_indirect: Mapping[str, Any]
+    warmup: Mapping[str, Any]
+    minimum_session: Mapping[str, Any]
+    role_quality: Mapping[str, Any]
+    selection_comparability: Mapping[str, Any]
+    selection_tax: Mapping[str, Any]
+    technique_throttle: Mapping[str, Any]
+    undulation: Mapping[str, Any]
+    variants: Mapping[str, Any]
+    programme_rules: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        for info in fields(self):
+            object.__setattr__(self, info.name, _freeze(getattr(self, info.name)))
+
+
+@dataclass(frozen=True)
+class CatalogueInputs:
+    """Exercise taxonomy, demands and overrides, pre-parsed.
+
+    Held separately from `ConfigBundle` because the catalogue is large and changes on its own
+    cadence; a caller that already has one should not rebuild it per prescription.
+    """
+
+    taxonomy: Mapping[str, Any]
+    demands: Mapping[str, Any]
+    overrides: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        for info in fields(self):
+            object.__setattr__(self, info.name, _freeze(getattr(self, info.name)))
+
+
+@dataclass(frozen=True)
+class ProfileInputs:
+    """The athlete profile row and the resolved settings registry values for one date.
+
+    `values` is the flattened registry key/value mapping (`resolver.enabled`,
+    `resolver.weights.fatigue`, …) that `settings_profile.resolved_registry` produces. Holding
+    the flattened form rather than the raw overrides means the core never has to know how
+    defaults and overrides merge.
+    """
+
+    profile_id: int | None
+    max_session_minutes: int | None
+    values: Mapping[str, Any]
+    overrides: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "values", _freeze(self.values))
+        object.__setattr__(self, "overrides", _freeze(self.overrides))
+
+
+@dataclass(frozen=True)
+class DatedStateInputs:
+    """Dated context fields as they stood on the build date.
+
+    Mirrors `rules.context.DatedState`, which is already the single place the point-in-time rule
+    lives. Duplicating the fields here rather than importing that dataclass keeps this module
+    free of a `rules` dependency, so the boundary does not drag the rule engine in with it.
+    """
+
+    symptom_flare: bool | None = None
+    symptom_level: int | None = None
+    symptom_on: str | None = None
+    block_week_index: int | None = None
+    gap_days: int | None = None
+
+
+@dataclass(frozen=True)
+class HistoryInputs:
+    """The enriched training history the build reads.
+
+    `sets` and `sessions` are the two frames `rules.context.History` carries. They are typed
+    `Any` because the engine consumes them as pandas frames and converting them to records here
+    would change the arithmetic; the JSON representation handles them structurally (see
+    `canonical.py`).
+    """
+
+    sets: Any
+    sessions: Any
+
+
+@dataclass(frozen=True)
+class PrescriptionInputs:
+    """Everything `build_from_inputs` needs, with no ambient dependencies.
+
+    Build options mirror today's `build_prescription` keyword arguments so the adapter is a
+    straight translation and no call site has to change its meaning.
+    """
+
+    schema_version: str
+    for_date: str
+    session_type: str
+
+    # Dated state, read at or before `for_date`.
+    history: HistoryInputs
+    profile: ProfileInputs
+    dated: DatedStateInputs
+
+    # Static documents, pre-parsed and immutable.
+    config: ConfigBundle
+    catalogue: CatalogueInputs
+    document: Any  # rules.loader.RuleDocument
+
+    # Derived inputs the caller may precompute and share across builds.
+    thresholds: Any = None
+    undulation: Any = None
+    vbt: Any = None
+    template: Any = None
+
+    # Build options.
+    apply_selection: bool = False
+    selection_confirmed: bool = False
+    minimum_session: bool = False
+    minimum_target_minutes: int | None = None
+    minimum_include_main: bool = False
+    minimum_accessories_only: bool = False
+    technique_throttle: bool = False
+    technique_throttle_pattern: str | tuple[str, ...] | None = None
+    deload_decision: Any = None
+    deload_diagnostics: Any = None
+    drop_confirmed: bool = False
+    top_set_intent: str | None = None
+    use_resolver: bool | None = None
+    apply_drop: bool = True
+    projected_items: tuple[Mapping[str, Any], ...] = ()
+    projected_sessions: int = 0
+
+    def __post_init__(self) -> None:
+        if self.schema_version != SCHEMA_VERSION:
+            raise PrescriptionInputsError(
+                f"unsupported input schema {self.schema_version!r}; "
+                f"this build reads {SCHEMA_VERSION!r}"
+            )
+        if not self.for_date:
+            raise PrescriptionInputsError("for_date is required")
+        if not self.session_type:
+            raise PrescriptionInputsError("session_type is required")
+        object.__setattr__(self, "projected_items", _freeze(self.projected_items))
+
+    def fingerprint(self) -> str:
+        """The canonical JSON body of this document.
+
+        Two documents with the same fingerprint describe the same build. This is the key the
+        programme cache should use instead of the database file-mtime proxy.
+        """
+        return canonical_json(self, path="prescription_inputs")
+
+
+def _to_json_value(value: Any) -> Any:
+    """Convert a frozen document into plain JSON-compatible data.
+
+    `MappingProxyType` and `frozenset` are not JSON types, so they are unwrapped here. The
+    canonical form in `canonical.py` handles them directly; this is for the readable
+    representation a human or a test inspects.
+    """
+    if isinstance(value, Mapping):
+        return {str(key): _to_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_json_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_to_json_value(item) for item in value), key=repr)
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            info.name: _to_json_value(getattr(value, info.name)) for info in fields(value)
+        }
+    return value
+
+
+def to_json(inputs: PrescriptionInputs) -> dict[str, Any]:
+    """The readable JSON representation of an input document.
+
+    Distinct from `fingerprint()`: this form is for inspection and debugging, and is not
+    guaranteed byte-stable. Use `fingerprint()` for anything that must be reproducible.
+    """
+    return _to_json_value(inputs)

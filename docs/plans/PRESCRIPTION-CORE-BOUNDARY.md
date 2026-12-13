@@ -60,7 +60,7 @@ verified WP1 inventory, with reachability from `build_prescription` marked:
 | `evaluator.py` | 6 | 0 | 0 | Yes |
 | `minimum_session.py` | 6 | 2 | 0 | Yes |
 | `role_quality.py` | 6 | 2 | 0 | Yes |
-| `dwell_ab.py` | 6 | 0 | 0 | No — unreferenced |
+| `dwell_ab.py` | 6 | 0 | 0 | No — WP7b experiment harness, test-only |
 | `generated.py` | 5 | 0 | 0 | Yes |
 | `beam.py` | 4 | 0 | 0 | Yes |
 | `fatigue_selection.py` | 4 | 0 | 0 | Yes |
@@ -73,9 +73,12 @@ verified WP1 inventory, with reachability from `build_prescription` marked:
 | `selection_tax.py` | 0 | 1 | 0 | Yes |
 | `technique_throttle.py` | 0 | 1 | 0 | Yes |
 | `undulation.py` | 0 | 1 | 0 | Yes |
-| `demand_scope.py` | 0 | 1 | 0 | No — CLI only |
-| `volume_settings.py` | 0 | 1 | 0 | No — web only |
-| `resolver_admin.py` | 0 | 0 | 1 | No — admin tooling |
+| `demand_scope.py` | 0 | 1 | 0 | No — CLI and build tooling |
+| `volume_settings.py` | 0 | 1 | 0 | No — web route |
+| `resolver_admin.py` | 0 | 0 | 1 | No — admin routes and CLI |
+
+"Not on the build path" means WP3 does not have to thread the boundary through the module. All
+four are live code with callers; none is dead.
 
 Fourteen of these import the store directly:
 
@@ -332,12 +335,32 @@ resolver baseline and rejected — see §3.5 for why.
 **Evidence:** `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
 tests/test_resolver_policy.py` — 67 passed. `ruff check` clean.
 
-### WP2 — Define the input schema (2 days)
+### WP2 — Define the input schema (2 days) — **complete 2026-12-13**
 
-- Define `PrescriptionInputs` and its nested types.
-- Define the JSON representation, including the `Decimal` and float rules from §6.
-- **Deliverable:** the dataclasses plus a round-trip test (`inputs -> JSON -> inputs` is identity).
-- **No behaviour change.**
+- Defined `PrescriptionInputs` and its nested types in `strength_coach/prescribe/inputs.py`:
+  `ConfigBundle`, `CatalogueInputs`, `ProfileInputs`, `DatedStateInputs`, `HistoryInputs`.
+- Defined the JSON representation. The canonical form is **not** new: `_canonical` and
+  `_dtype_info` were extracted from `resolver.py` into `strength_coach/prescribe/canonical.py`,
+  so the fingerprint and the input document share one serializer. Two serializers would drift,
+  and a drifted serializer changes a prescription fingerprint without changing a prescription.
+  `resolver.py` keeps `_canonical`/`_dtype_info` as aliases, so its call sites are unchanged.
+- **Deliverable:** `inputs.py`, `canonical.py` and `tests/test_prescription_inputs.py` (18 tests).
+- **No behaviour change.** The extraction is verified by the WP1 resolver baseline: all nine
+  hashes are byte-identical after it.
+
+**Decisions taken:** internal seam, not a published contract (versioned by `SCHEMA_VERSION` so a
+stored document is rejected rather than misread). One document with nested types, not several.
+
+**Evidence:** `pytest tests/test_prescription_inputs.py` — 18 passed.
+`pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
+tests/test_resolver_policy.py tests/test_resolver_provenance.py tests/test_resolver_settings.py`
+— 76 passed. `pytest tests/test_prescribe.py tests/test_prescribe_integration.py
+tests/test_prescription_persistence.py tests/test_evaluator.py tests/test_evaluator_ab.py`
+— 65 passed. `ruff check` clean.
+
+**Note for WP3:** `HistoryInputs.sets`/`sessions` are typed `Any` because the engine consumes them
+as pandas frames and converting them to records would change the arithmetic. The canonical form
+handles frames structurally, so the fingerprint is still exact.
 
 ### WP3 — Thread the boundary through the engine (3–5 days)
 

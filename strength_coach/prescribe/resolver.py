@@ -8,14 +8,10 @@ not own scheduler/UI concerns.
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
-import math
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
-from decimal import Decimal
-from pathlib import PurePath
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -31,6 +27,7 @@ from strength_coach.prescribe import (
     templates,
 )
 from strength_coach.prescribe import time_fit as time_fit_mod
+from strength_coach.prescribe.canonical import canonical, dtype_info
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -242,112 +239,10 @@ class ResolvedPrescription:
     generated_session: dict
 
 
-def _dtype_info(dtype) -> dict:
-    info = {
-        "type": f"{type(dtype).__module__}.{type(dtype).__qualname__}",
-        "str": str(dtype),
-    }
-    if hasattr(dtype, "categories"):
-        info["categories"] = _canonical(
-            list(dtype.categories), path="dtype.categories"
-        )
-        info["ordered"] = bool(getattr(dtype, "ordered", False))
-    return info
-
-
-def _canonical(value, *, path: str = "input"):
-    """Deterministically canonicalise supported build inputs.
-
-    Unsupported objects fail rather than being stringified with an unstable repr. Dataframes and
-    known dataclasses are represented structurally; mappings are sorted by canonical key.
-    """
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, float):
-        if math.isnan(value):
-            return {"__type__": "float", "value": "nan"}
-        if math.isinf(value):
-            return {
-                "__type__": "float",
-                "value": "inf" if value > 0 else "-inf",
-            }
-        if value == 0:
-            return (
-                {"__type__": "float", "value": "-0.0"}
-                if math.copysign(1.0, value) < 0
-                else 0.0
-            )
-        return value
-    if isinstance(value, Decimal):
-        return {"__type__": "decimal", "value": str(value)}
-    if isinstance(value, PurePath):
-        return {"__type__": "path", "name": value.name}
-    if isinstance(value, (dt.date, dt.datetime)):
-        return {"__type__": type(value).__name__, "value": value.isoformat()}
-    if isinstance(value, bytes):
-        return {"__type__": "bytes", "hex": value.hex()}
-    if isinstance(value, Mapping):
-        items = [
-            [_canonical(key, path=f"{path}.key"), _canonical(item, path=f"{path}.{key}")]
-            for key, item in value.items()
-        ]
-        items.sort(key=lambda pair: json.dumps(pair[0], sort_keys=True))
-        return {"__type__": "mapping", "items": items}
-    if isinstance(value, (list, tuple)):
-        return {
-            "__type__": "sequence",
-            "items": [
-                _canonical(item, path=f"{path}[{index}]")
-                for index, item in enumerate(value)
-            ],
-        }
-    if isinstance(value, (set, frozenset)):
-        items = [_canonical(item, path=f"{path}[]") for item in value]
-        items.sort(key=lambda item: json.dumps(item, sort_keys=True))
-        return {"__type__": "set", "items": items}
-    module = type(value).__module__
-    if module.startswith("pandas") and type(value).__name__ in {"NAType", "NaTType"}:
-        return {"__type__": "pandas_missing", "name": type(value).__name__}
-    if module.startswith("pandas") and type(value).__name__ == "DataFrame":
-        return {
-            "__type__": "dataframe",
-            "columns": [
-                {
-                    "name": _canonical(column, path=f"{path}.columns[{index}]"),
-                    "dtype": _dtype_info(value.columns.dtype),
-                }
-                for index, column in enumerate(value.columns)
-            ],
-            "column_names": _canonical(
-                list(value.columns.names), path=f"{path}.column_names"
-            ),
-            "index": {
-                "type": f"{type(value.index).__module__}.{type(value.index).__qualname__}",
-                "dtype": _dtype_info(value.index.dtype),
-                "names": _canonical(list(value.index.names), path=f"{path}.index.names"),
-                "values": _canonical(
-                    list(value.index), path=f"{path}.index.values"
-                ),
-            },
-            "dtypes": [
-                _dtype_info(dtype) for dtype in value.dtypes
-            ],
-            "data": _canonical(value.to_numpy().tolist(), path=f"{path}.data"),
-            "attrs": _canonical(value.attrs, path=f"{path}.attrs"),
-        }
-    if is_dataclass(value) and not isinstance(value, type):
-        return {
-            "__type__": f"{type(value).__module__}.{type(value).__qualname__}",
-            "fields": {
-                field.name: _canonical(
-                    getattr(value, field.name), path=f"{path}.{field.name}"
-                )
-                for field in fields(value)
-            },
-        }
-    if module.startswith("numpy") and hasattr(value, "item"):
-        return _canonical(value.item(), path=path)
-    raise TypeError(f"{path}: unsupported fingerprint input {type(value).__name__}")
+# Canonicalisation lives in `canonical.py` so the fingerprint and the core-boundary input
+# document share one serializer. The private aliases keep this module's call sites unchanged.
+_canonical = canonical
+_dtype_info = dtype_info
 
 
 def _snapshot_slots(pools, assignment: tuple[tuple[str, str], ...]) -> list[dict]:
