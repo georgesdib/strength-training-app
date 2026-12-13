@@ -1560,13 +1560,18 @@ def _drop_preview(
 
 def _future_session_types(
     conn, on_date: str, count: int, prior: Sequence[str],
+    config_stamp: tuple[int, ...] | None = None,
 ) -> list[str]:
-    """List the next session types the schedule would choose after ``prior``."""
+    """List the next session types the schedule would choose after ``prior``.
+
+    `config_stamp` is forwarded to the schedule so the core-boundary path can supply it from
+    injected documents rather than the shipped files.
+    """
     types: list[str] = []
     history = list(prior)
     for _ in range(count):
         next_type = schedule.next_session_type(
-            conn, str(on_date), prior_types=tuple(history)
+            conn, str(on_date), prior_types=tuple(history), config_stamp=config_stamp,
         )
         types.append(next_type)
         history.append(next_type)
@@ -1580,6 +1585,7 @@ def report(
     session_items: Iterable[Mapping[str, Any]] = (),
     projected_sessions: int = 0,
     with_drop: bool = True,
+    config_stamp: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
     """Read-only weekly budget for a date. Writes nothing.
 
@@ -1649,7 +1655,9 @@ def report(
         )
         if drop_rows is not None:
             today_rows = drop_rows
-    future_types = _future_session_types(conn, on_date, future_count, prior)
+    future_types = _future_session_types(
+        conn, on_date, future_count, prior, config_stamp=config_stamp,
+    )
     future_sets = [
         pattern_sets(template_rows(session_type), mapping)
         for session_type in future_types

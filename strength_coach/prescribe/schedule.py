@@ -175,8 +175,13 @@ def _choose_family(recent: list[str], targets: dict[str, int]) -> str:
     )
 
 
-def _schedule_stamp(conn) -> tuple[int, int, tuple[int, ...]]:
-    """Database and config stamp that makes a per-connection schedule cache safe."""
+def _schedule_stamp(conn, config_stamp: tuple[int, ...] | None = None):
+    """Database and config stamp that makes a per-connection schedule cache safe.
+
+    `config_stamp` is supplied by the core-boundary path, which holds the template and policy
+    documents as data and must not read a file. When it is None the stamp is read from the
+    shipped config files, which is what every other caller wants.
+    """
     try:
         data_version = int(conn.execute("PRAGMA data_version").fetchone()[0])
     except Exception:
@@ -185,6 +190,8 @@ def _schedule_stamp(conn) -> tuple[int, int, tuple[int, ...]]:
         changes = int(conn.total_changes)
     except Exception:
         changes = -1
+    if config_stamp is not None:
+        return data_version, changes, tuple(config_stamp)
     mtimes = []
     for path in (paths.session_types_yaml(), paths.template_resolver_yaml()):
         try:
@@ -244,18 +251,24 @@ def _availability_cached(conn, before: str | None) -> dict[str, bool]:
         return value
 
 
-def next_session_type(conn, before: str, *, prior_types=()) -> str:
+def next_session_type(
+    conn, before: str, *, prior_types=(), config_stamp: tuple[int, ...] | None = None,
+) -> str:
     """Choose the next type from recent training days plus any forecast choices.
 
     Results are memoised across connections by database identity, SQLite's data version, the
-    connection's write count and the template/policy file mtimes. A writer or config edit
+    connection's write count and the template/policy config stamp. A writer or config edit
     changes the key; within one database revision every request reuses the same choice.
+
+    `config_stamp` lets the core-boundary path supply the stamp from its injected documents
+    instead of the shipped files, so the engine reads no file. Callers that pass nothing keep
+    the file-mtime behaviour.
     """
     prior = tuple(str(item) for item in prior_types)
     database = _database_key(conn)
     if not database:
         return _next_session_type_uncached(conn, before, prior_types=prior)
-    data_version, changes, config_stamp = _schedule_stamp(conn)
+    data_version, changes, config_stamp = _schedule_stamp(conn, config_stamp)
     key = (database, before, prior, data_version, changes, config_stamp)
     with _SCHEDULE_CACHE_LOCK:
         cached = _SCHEDULE_CACHE.get(key)
