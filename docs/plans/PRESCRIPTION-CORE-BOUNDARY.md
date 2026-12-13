@@ -485,8 +485,12 @@ tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolver_provenance.py`
 — 77 passed. `ruff check` clean.
 
-**Remaining in WP3:** the configuration half is document-driven and the build path no longer
-writes, but the read surface still ends at the connection. Left:
+**Remaining in WP3 (measured 2026-12-13 after phase 12):** the configuration half is
+document-driven, the build path no longer writes, and the resolver path reads no template or
+policy file. **300 `conn` references** remain across the build-path modules (`engine` 91,
+`generator` 57, `volume_budget` 47, `schedule` 31, `resolver` 26, and 50 across the rest), plus
+63 `load()`/`taxonomy()` sites that are mostly `else` fallbacks on paths where no document was
+supplied. Left:
 
 - thread `StoreView` through the modules, leaves first, replacing `conn` arguments. The view
   exists and is tested (`prescribe/store_view.py`); the conversion is the next unit of work.
