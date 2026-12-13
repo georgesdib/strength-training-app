@@ -12,9 +12,15 @@ from strength_coach import settings_registry
 from strength_coach.features import dwell
 from strength_coach.prescribe import generator, resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext, loader
 from strength_coach.store import db, repositories
 from strength_coach.utils import exercises, paths
+
+
+def _view(conn, for_date):
+    """The read seam the generator reads through."""
+    return StoreView.from_connection(conn, for_date)
 
 
 def _settings(**overrides) -> ResolverSettings:
@@ -630,9 +636,7 @@ def test_history_merges_workout_and_prescription_by_date() -> None:
             "competition_squat",
             for_date="2026-10-29",
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "ssb_squat"
         assert history[1][1] == "competition_squat"
         assert all(entry.get(1) != "front_squat" for entry in history)
@@ -659,9 +663,7 @@ def test_completed_workout_with_empty_mapping_blocks_prescription() -> None:
             "front_squat",
             for_date="2026-10-30",
         )
-        assert generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        ) == []
+        assert _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01") == []
     finally:
         store.close()
 
@@ -682,9 +684,7 @@ def test_completed_workout_with_malformed_mapping_blocks_prescription() -> None:
             "front_squat",
             for_date="2026-10-30",
         )
-        assert generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        ) == []
+        assert _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01") == []
     finally:
         store.close()
 
@@ -698,9 +698,7 @@ def test_prescription_is_used_only_without_a_completed_workout() -> None:
             "front_squat",
             for_date="2026-10-29",
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "front_squat"
     finally:
         store.close()
@@ -715,9 +713,7 @@ def test_multiple_prescriptions_on_one_date_are_deterministic() -> None:
         _prescription(
             store.connection, "p-b", "competition_squat", for_date="2026-10-29"
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "competition_squat"
         assert all(entry.get(1) != "front_squat" for entry in history)
     finally:

@@ -23,14 +23,13 @@ from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
 from strength_coach.features import injury_preference, injury_signal, recent_stress, volume
-from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
 from strength_coach.rules.context import dated_state
-from strength_coach.store import queries
 from strength_coach.utils import exercises
 
 # A lift with no entry inside the recent-stress window has had no recent hard work, so it
@@ -161,7 +160,7 @@ class _GenerationState:
 
 
 def _prepare_generation(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -181,11 +180,11 @@ def _prepare_generation(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
     policy = policy or resolver_policy.ResolverPolicy.load()
-    settings = settings or ResolverSettings.load(conn, for_date)
-    runtime = runtime or settings_profile.feature_settings(conn, for_date)
+    settings = settings or store.resolver_settings
+    runtime = runtime or store.features
     if context is None:
         context = RuleContext.from_store(
-            conn,
+            store.conn,  # bridge: RuleContext.from_store is not converted yet
             end=for_date,
             rep_ranges=templates.all_rep_ranges(),
             spinal_cap=runtime.spinal_cap,
@@ -200,13 +199,13 @@ def _prepare_generation(
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
     accounting = context.prior_to(for_date)
-    injury = injury_signal.compute(conn, for_date, ramp_week=context.block_week_index)
+    injury = store.injury_signal(ramp_week=context.block_week_index)
     stress_config = recent_stress.StressConfig.load()
     stress = recent_stress.compute(context.sets, for_date, config=stress_config)
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
+    suitability = store.exercise_suitability(as_of=for_date)
     active_linked = injury_signal.excluded_exercises(injury)
     main_slot = _main_slot(template, taxonomy)
-    history = _choice_history(conn, session_type, for_date)
+    history = store.choice_history(session_type, for_date)
     volume_config = runtime.volume
     rule = _spinal_rule()
     week_start, week_end = _week_bounds(for_date)
@@ -219,12 +218,10 @@ def _prepare_generation(
         candidates = _candidate_ids(session_type, slot, policy, catalogue)
         pools[slot.id] = candidates
         all_candidates.update(candidates)
-    veto_report = constraints_mod.evaluate(
-        conn, sorted(all_candidates), as_of=for_date
-    )
+    veto_report = store.constraints(sorted(all_candidates))
     vetoed = {exercise_id for exercise_id, _reason in veto_report.vetoes}
 
-    dwell_counts = dwell_feature.counts(conn)
+    dwell_counts = store.dwell_counts()
     return _GenerationState(
         policy=policy,
         settings=settings,
@@ -252,7 +249,6 @@ def _prepare_generation(
 
 
 def _select_slots(
-    conn,
     state: _GenerationState,
     session_type: str,
     for_date: str,
@@ -287,8 +283,6 @@ def _select_slots(
     choices: dict[str, _SlotChoice] = {}
     warnings: list[str] = []
     suggestions: list[str] = []
-
-    dwell_counts = dwell_feature.counts(conn)
 
     for index, slot in enumerate(template.slots):
         role = _slot_role(slot, main_slot)
@@ -356,7 +350,7 @@ def _select_slots(
             if not candidates:
                 candidates = list(auto)
             ranked = _rank(
-                conn, candidates, slot, selected, template, accounting,
+                candidates, slot, selected, template, accounting,
                 injury, stress, stress_config, suitability, dwell_counts, settings,
                 volume_config, policy, rule, taxonomy, current_spinal, spinal_cap,
                 last_id, week_start, week_end,
@@ -388,7 +382,7 @@ def _select_slots(
             score=score,
             reasons=reasons,
             alternatives=_alternatives(
-                conn, auto, slot, selected, template, accounting, injury, stress,
+                auto, slot, selected, template, accounting, injury, stress,
                 stress_config, suitability, dwell_counts, settings, volume_config, policy,
                 rule, taxonomy, current_spinal, spinal_cap, last_id, chosen, week_start,
                 week_end,
@@ -400,7 +394,6 @@ def _select_slots(
 
 
 def _assemble_generated_session(
-    conn,
     state: _GenerationState,
     session_type: str,
     for_date: str,
@@ -433,7 +426,7 @@ def _assemble_generated_session(
     week_end = state.week_end
     selected, choices, repair_warnings = _repair_required(
         template, main_slot, pools, selected, choices, policy, suitability, dwell_counts,
-        vetoed, active_linked, taxonomy, settings, conn, accounting, injury,
+        vetoed, active_linked, taxonomy, settings, accounting, injury,
         stress, stress_config, volume_config, rule, current_spinal, spinal_cap, session_type,
         week_start, week_end,
     )
@@ -503,7 +496,7 @@ def generate(
     path: production builds dispatch through ``engine.build_prescription``.
     """
     state = _prepare_generation(
-        conn,
+        StoreView.from_connection(conn, for_date),
         for_date=for_date,
         session_type=session_type,
         policy=policy,
@@ -513,34 +506,11 @@ def generate(
         templates_body=templates_body,
     )
     selected, choices, warnings, suggestions = _select_slots(
-        conn, state, session_type, for_date
+        state, session_type, for_date
     )
     return _assemble_generated_session(
-        conn, state, session_type, for_date, selected, choices, warnings, suggestions,
+        state, session_type, for_date, selected, choices, warnings, suggestions,
     )
-
-def _last_used(conn, *, before_date: str) -> dict[str, str]:
-    """Most recent working date per exercise, stable across shaped templates.
-
-    The pre-build dwell layer keys its draw on the exercise the slot last used, not on slot
-    order, because a minimum-session shape can renumber or omit slots. A lift with no history is
-    absent, so the draw has no effect for that slot.
-    """
-    rows = conn.execute(
-        """
-        SELECT exercise_id, MAX(occurred_on) AS last_used
-          FROM clean_set
-         WHERE occurred_on < ? AND is_working_set = 1
-         GROUP BY exercise_id
-        """,
-        (str(before_date),),
-    ).fetchall()
-    return {
-        str(row["exercise_id"]): str(row["last_used"])
-        for row in rows
-        if row["last_used"] is not None
-    }
-
 
 def _dwell_ordered_pool(
     candidates: Sequence[str],
@@ -730,8 +700,9 @@ def candidate_pools(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
+    store = StoreView.from_connection(conn, for_date)
     policy = policy or resolver_policy.ResolverPolicy.load()
-    settings = settings or ResolverSettings.load(conn, for_date)
+    settings = settings or store.resolver_settings
     if ramp_week is None:
         ramp_week = (
             context.block_week_index
@@ -748,16 +719,16 @@ def candidate_pools(
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
     if injury is None:
-        injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
+        injury = store.injury_signal(ramp_week=ramp_week)
     if suitability is None:
-        suitability = queries.exercise_suitability(conn, as_of=for_date)
+        suitability = store.exercise_suitability(as_of=for_date)
     # A level-1 flare excludes direct links only; level 2-3 excludes every linked lift.
     active_linked = injury_signal.excluded_exercises(injury)
     main_slot = _main_slot(template, taxonomy)
     if dwell_counts is None:
-        dwell_counts = dwell_feature.counts(conn)
-    last_used = _last_used(conn, before_date=for_date)
-    choice_history = _choice_history(conn, session_type, for_date)
+        dwell_counts = store.dwell_counts()
+    last_used = store.last_used(before_date=for_date)
+    choice_history = store.choice_history(session_type, for_date)
 
     raw_pools: dict[str, tuple[str, ...]] = {}
     all_candidates: set[str] = set()
@@ -767,9 +738,7 @@ def candidate_pools(
         all_candidates.update(candidates)
     vetoed = {
         exercise_id
-        for exercise_id, _reason in constraints_mod.evaluate(
-            conn, sorted(all_candidates), as_of=for_date
-        ).vetoes
+        for exercise_id, _reason in store.constraints(sorted(all_candidates)).vetoes
     }
 
     available, reason, auto_by_slot = _structure_check(
@@ -972,17 +941,18 @@ def session_availability(
     required patterns can be assigned to distinct permitted slots. Suggestions, unrated
     confirmation and scoring are intentionally not part of this check.
     """
+    store = StoreView.from_connection(conn, for_date)
     policy = policy or resolver_policy.ResolverPolicy.load()
     catalogue = resolver_policy.load_candidate_catalogue(policy)
     taxonomy = exercises.taxonomy().entities
-    settings = ResolverSettings.load(conn, for_date)
+    settings = store.resolver_settings
     # The ramp week is the only context field this check reads, so it must not build the
     # whole-history context: every "no session available" day paid seconds for that.
     ramp_week = dated_state(conn, for_date).block_week_index
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
-    injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
+    suitability = store.exercise_suitability(as_of=for_date)
+    injury = store.injury_signal(ramp_week=ramp_week)
     active_injury = injury_signal.excluded_exercises(injury)
-    dwell_counts = dwell_feature.counts(conn)
+    dwell_counts = store.dwell_counts()
     out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
         template = templates.SessionTemplate.load(session_type)
@@ -995,7 +965,7 @@ def session_availability(
             for slot in template.slots
         }
         all_candidates = sorted({item for ids in pools.values() for item in ids})
-        report = constraints_mod.evaluate(conn, all_candidates, as_of=for_date)
+        report = store.constraints(all_candidates)
         vetoed = {exercise_id for exercise_id, _reason in report.vetoes}
         available, reason, _auto = _structure_check(
             template, policy, main_slot, pools, vetoed, active_injury,
@@ -1012,15 +982,16 @@ def main_lift_availability(
     policy: resolver_policy.ResolverPolicy | None = None,
 ) -> dict[str, bool]:
     """Whether each identity's main slot has at least one automatically eligible lift."""
+    store = StoreView.from_connection(conn, for_date)
     policy = policy or resolver_policy.ResolverPolicy.load()
-    settings = ResolverSettings.load(conn, for_date)
+    settings = store.resolver_settings
     # One ramp-week read and one eligibility snapshot shared by all four identities;
     # eligibility needs no set history, and the catalogue/ratings do not change per identity.
     ramp_week = dated_state(conn, for_date).block_week_index
     catalogue = resolver_policy.load_candidate_catalogue(policy)
-    injury = injury_signal.compute(conn, for_date, ramp_week=ramp_week)
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
-    dwell_counts = dwell_feature.counts(conn)
+    injury = store.injury_signal(ramp_week=ramp_week)
+    suitability = store.exercise_suitability(as_of=for_date)
+    dwell_counts = store.dwell_counts()
     out: dict[str, bool] = {}
     for session_type in templates.SESSION_TYPES:
         try:
@@ -1182,60 +1153,6 @@ def _plan_mapping(plan_json: str) -> dict[int, str]:
             order = index
         mapping[order] = str(item["exercise_id"])
     return mapping
-
-
-def _choice_history(conn, session_type: str, before_date: str) -> list[dict[int, str]]:
-    """Recent session choices, newest first, merged by date.
-
-    A completed workout is the performed record for its date. A prescription supplies the
-    fallback only when no completed workout exists for that same date, so a plan and its
-    performed session are never counted twice.
-    """
-    by_date: dict[str, dict[int, str]] = {}
-    completed_dates: set[str] = set()
-    rows = conn.execute(
-        """
-        SELECT for_date, plan_json FROM workout_session
-         WHERE session_type = ? AND for_date < ? AND status = 'completed'
-         ORDER BY for_date DESC, started_at DESC
-         LIMIT 52
-        """,
-        (session_type, before_date),
-    ).fetchall()
-    for row in rows:
-        mapping = _plan_mapping(row["plan_json"])
-        date = str(row["for_date"])
-        completed_dates.add(date)
-        if mapping and date not in by_date:
-            by_date[date] = mapping
-
-    rows = conn.execute(
-        """
-        SELECT p.prescription_id, p.for_date, pi.order_index, pi.exercise_id
-          FROM prescription p
-          JOIN prescription_item pi ON pi.prescription_id = p.prescription_id
-         WHERE p.session_type = ? AND p.for_date < ?
-         ORDER BY p.for_date DESC, p.created_at DESC, p.prescription_id DESC,
-                  pi.order_index ASC
-         LIMIT 520
-        """,
-        (session_type, before_date),
-    ).fetchall()
-    grouped: dict[str, tuple[str, dict[int, str]]] = {}
-    for row in rows:
-        prescription = str(row["prescription_id"])
-        date = str(row["for_date"])
-        if prescription not in grouped:
-            grouped[prescription] = (date, {})
-        grouped[prescription][1][int(row["order_index"])] = str(row["exercise_id"])
-    prescription_by_date: dict[str, dict[int, str]] = {}
-    for date, mapping in grouped.values():
-        if mapping and date not in prescription_by_date:
-            prescription_by_date[date] = mapping
-    for date, mapping in prescription_by_date.items():
-        if date not in completed_dates:
-            by_date[date] = mapping
-    return [by_date[date] for date in sorted(by_date, reverse=True)]
 
 
 def _last_choice(history: Sequence[Mapping[int, str]], index: int) -> tuple[str | None, int]:
@@ -1691,7 +1608,6 @@ def _redundancy_penalty(
 
 
 def _score(
-    conn,
     exercise_id: str,
     slot: templates.Slot,
     selected: Mapping[str, str],
@@ -1790,7 +1706,6 @@ def _rank_key(
 
 
 def _rank(
-    conn,
     candidates: Sequence[str],
     slot: templates.Slot,
     selected: Mapping[str, str],
@@ -1820,7 +1735,7 @@ def _rank(
     """
     scored = [
         _score(
-            conn, exercise_id, slot, selected, template, accounting, injury,
+            exercise_id, slot, selected, template, accounting, injury,
             stress, stress_config, suitability, dwell_counts, settings, volume_config, policy,
             rule, taxonomy, current_spinal, spinal_cap, last_id, week_start, week_end,
         )
@@ -1831,7 +1746,6 @@ def _rank(
 
 
 def _alternatives(
-    conn,
     candidates: Sequence[str],
     slot: templates.Slot,
     selected: Mapping[str, str],
@@ -1858,7 +1772,7 @@ def _alternatives(
     if not candidates:
         return ()
     ranked = _rank(
-        conn, candidates, slot, selected, template, accounting, injury,
+        candidates, slot, selected, template, accounting, injury,
         stress, stress_config, suitability, dwell_counts, settings, volume_config, policy,
         rule, taxonomy, current_spinal, spinal_cap, last_id, week_start, week_end,
     )
@@ -1918,7 +1832,6 @@ def _repair_required(
     active_linked: set[str],
     taxonomy: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
-    conn,
     accounting: RuleContext,
     injury,
     stress: Mapping[str, recent_stress.StressEntry],
@@ -1970,7 +1883,7 @@ def _repair_required(
             partial = dict(selected)
             partial.pop(slot.id, None)
             ranked = _rank(
-                conn, candidates, slot, partial, template, accounting, injury,
+                candidates, slot, partial, template, accounting, injury,
                 stress, stress_config, suitability, dwell_counts, settings, volume_config,
                 policy, rule, taxonomy, current_spinal, spinal_cap, None, week_start, week_end,
             )
@@ -1981,7 +1894,7 @@ def _repair_required(
                 score=chosen.score,
                 reasons=("required-pattern repair",) + chosen.reasons,
                 alternatives=_alternatives(
-                    conn, candidates, slot, partial, template, accounting,
+                    candidates, slot, partial, template, accounting,
                     injury, stress, stress_config, suitability, dwell_counts, settings,
                     volume_config, policy, rule, taxonomy, current_spinal, spinal_cap, None,
                     chosen.exercise_id, week_start, week_end,
