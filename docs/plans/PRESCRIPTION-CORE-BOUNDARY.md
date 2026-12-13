@@ -449,7 +449,11 @@ the adapter earlier is the cheaper correction.
    the settings the build actually used rather than a fresh copy, which also removes a drift
    risk. The technique-throttle and minimum-session stages take the injected document too.
 
-**Evidence (phases 1–6):** `pytest tests/test_feature_documents.py` — 13 passed.
+7. Two more documents joined `ConfigBundle`: `schemes` and `exposure_ratio` (the descriptive
+   acute:chronic config, not the high-intensity guard). `SCHEMA_VERSION` moved to
+   `prescription-inputs-v3`. The engine's scheme pick and exposure trim now read them.
+
+**Evidence (phases 1–7):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
@@ -458,8 +462,11 @@ tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolve
 
 **Remaining in WP3:** the configuration half of the build path is now document-driven. Left:
 
-- grow `ConfigBundle` with the three documents still read by name on the build path
-  (`templates`, `schemes`, `exposure.v1.yaml`) and thread them;
+- convert `templates` and `resolver_policy`. Both are `lru_cache`d on the file body and both
+  stamp a SHA-256 provenance digest into the prescription, so the document must carry the body
+  (or the digest) verbatim; the parsed form alone cannot reproduce the digest. Converting them
+  also needs a template-set value object, because `all_rep_ranges()` loads every session type.
+  Deferred rather than rushed: neither threatens correctness today.
 - replace `conn` with injected data, module by module: the ten query functions plus the feature
   reads that take a connection (`injury_signal.compute`, `exposure.status`,
   `test_cadence.status`, `e1rm_calibration.factors`, `selection.select`, `constraints.evaluate`,

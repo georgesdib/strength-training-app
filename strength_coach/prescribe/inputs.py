@@ -27,7 +27,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v2"
+SCHEMA_VERSION = "prescription-inputs-v3"
 
 
 class PrescriptionInputsError(ValueError):
@@ -83,6 +83,9 @@ class ConfigBundle:
     fatigue: Mapping[str, Any]
     test_cadence: Mapping[str, Any]
     exposure: Mapping[str, Any]
+    # Rep- scheme and acute:chronic exposure documents, also read by name today.
+    schemes: Mapping[str, Any]
+    exposure_ratio: Mapping[str, Any]
 
     def __post_init__(self) -> None:
         for info in fields(self):

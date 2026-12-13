@@ -26,12 +26,13 @@ from strength_coach.features import (
     deload,
     e1rm_calibration,
     e1rm_decay,
+    exposure,
     fatigue_fitness,
     high_intensity_exposure,
     test_cadence,
     volume,
 )
-from strength_coach.prescribe import volume_budget
+from strength_coach.prescribe import schemes, volume_budget
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.store import db
 from strength_coach.utils import paths, yaml_files
@@ -66,6 +67,16 @@ DOCUMENT_LOADS = [
         id="exposure",
     ),
 ]
+
+
+def test_schemes_and_exposure_ratio_from_document_match_load() -> None:
+    """The two remaining single-document configs build identically from files or documents."""
+    assert schemes.Schemes.from_document(
+        yaml_files.load_yaml_file(paths.schemes_yaml())
+    ) == schemes.Schemes.load()
+    assert exposure.ExposureConfig.from_document(
+        yaml_files.load_yaml_file(paths.exposure_yaml())
+    ) == replace(exposure.ExposureConfig.load(), source_path=Path())
 
 
 @pytest.mark.parametrize(("config_type", "source"), DOCUMENT_LOADS)

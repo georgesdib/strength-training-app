@@ -57,9 +57,14 @@ class ExposureConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ExposureConfig:
-        source = Path(path or paths.exposure_yaml())
-        raw = yaml_files.load_yaml_file(source) if source.is_file() else {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ExposureConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
         raw = raw or {}
         trim = raw.get("trim") or {}
         return cls(
@@ -74,8 +79,14 @@ class ExposureConfig:
             trim_max_sets_per_session=int(trim.get("max_sets_per_session", 2)),
             trim_max_sets_per_item=int(trim.get("max_sets_per_item", 1)),
             trim_floor_sets=int(trim.get("floor_sets", 1)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ExposureConfig:
+        source = Path(path or paths.exposure_yaml())
+        raw = yaml_files.load_yaml_file(source) if source.is_file() else {}
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)

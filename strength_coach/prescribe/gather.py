@@ -80,4 +80,6 @@ def load_config_bundle() -> ConfigBundle:
         fatigue=_read(paths.fatigue_fitness_yaml()),
         test_cadence=_read(paths.config_dir("test-cadence.v1.yaml")),
         exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
+        schemes=_read(paths.schemes_yaml()),
+        exposure_ratio=_optional(paths.exposure_yaml()),
     )

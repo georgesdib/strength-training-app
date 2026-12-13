@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import yaml
 
@@ -80,11 +81,13 @@ class Schemes:
         return True
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> Schemes:
-        source = Path(path or paths.schemes_yaml())
-        if not source.exists():
-            raise SchemeError(f"rep schemes file not found: {source}")
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None) -> Schemes:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         schemes: dict[str, Scheme] = {}
         for name, entry in (raw.get("schemes") or {}).items():
             reps = entry.get("reps") or []
@@ -103,6 +106,13 @@ class Schemes:
             schemes=MappingProxyType(schemes),
             maximal_hinge_allowed=bool(raw.get("maximal_hinge_allowed", False)),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> Schemes:
+        source = Path(path or paths.schemes_yaml())
+        if not source.exists():
+            raise SchemeError(f"rep schemes file not found: {source}")
+        return cls.from_document(yaml.safe_load(source.read_text(encoding="utf-8")))
 
 
 def all_schemes() -> Schemes:

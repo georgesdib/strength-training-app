@@ -55,6 +55,8 @@ def _config(**overrides) -> ConfigBundle:
         "fatigue": {},
         "test_cadence": {},
         "exposure": {},
+        "schemes": {},
+        "exposure_ratio": {},
     }
     base.update(overrides)
     return ConfigBundle(**base)

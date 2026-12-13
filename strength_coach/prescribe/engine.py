@@ -482,13 +482,20 @@ def _apply_undulation_week(
     return items, dup_plan, undulation_warnings
 
 
-def _scheme_for_week(items, template: templates.SessionTemplate, dup_plan, resolved) -> str | None:
+def _scheme_for_week(
+    items, template: templates.SessionTemplate, dup_plan, resolved,
+    config: ConfigBundle | None = None,
+) -> str | None:
     """Pick the primary lift's scheme, falling back to strength when it cannot apply."""
     primary_scheme: str | None = None
     if dup_plan:
         primary_scheme = str(dup_plan.get("main") or "") or None
         if primary_scheme is not None:
-            schemes = schemes_mod.Schemes.load()
+            schemes = (
+                schemes_mod.Schemes.from_document(config.schemes)
+                if config is not None
+                else schemes_mod.Schemes.load()
+            )
             primary_item = next(
                 (item for item in items if item.exercise_id == template.primary_exercise),
                 None,
@@ -788,6 +795,7 @@ def _apply_volume_trims(
     document,
     resolved,
     blocked_volume,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any], list[str]]:
     """Run the ordered set-volume trims before validation.
 
@@ -810,6 +818,10 @@ def _apply_volume_trims(
         context, tuple(items), for_date, conn=conn,
         enabled=bool(profile.get("exposure_trim_enabled")),
         skip=set(under_note.get("exercise_ids") or ()),
+        config=(
+            exposure_ratio_feature.ExposureConfig.from_document(config.exposure_ratio)
+            if config is not None else None
+        ),
     )
     trim_warnings.extend(exposure_warnings)
     items, volume_warnings, volume_note = _apply_volume_cap(
@@ -1429,7 +1441,7 @@ def build_prescription(
     )
     warnings.extend(undulation_warnings)
     base_primary_rir = _primary_rir(items, template.primary_exercise)
-    primary_scheme = _scheme_for_week(items, template, dup_plan, resolved)
+    primary_scheme = _scheme_for_week(items, template, dup_plan, resolved, config=config)
     (
         items, injury, blocked_volume, vbt_cal, fallback_level,
         reduction_factors, lift_adjustment, post_adjustment_primary_rir,
@@ -1467,7 +1479,7 @@ def build_prescription(
     )
 
     items, trim_notes, trim_warnings = _apply_volume_trims(
-        conn, context, items, for_date, document, resolved, blocked_volume,
+        conn, context, items, for_date, document, resolved, blocked_volume, config=config,
     )
     warnings.extend(trim_warnings)
     under_note = trim_notes["under_mev"]
