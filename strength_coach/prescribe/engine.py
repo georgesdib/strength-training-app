@@ -120,10 +120,11 @@ def _accessory_fallback(
         minimum_target_minutes=30,
     )
     resolved = resolver_mod.build_resolved(
-        store.conn,  # bridge: resolver.build_resolved is not converted yet
+        store.conn,
         for_date=for_date,
         session_type=minimum_session_mod.ACCESSORY_SESSION_TYPE,
         inputs=fallback_options,
+        store=store,
     )
     signal = store.injury_signal()
     active = list(signal.active_regions)
@@ -377,10 +378,11 @@ def _build_with_resolver(
     requested_type = session_type
     try:
         resolved = resolver.build_resolved(
-            store.conn,  # bridge: resolver.build_resolved is not converted yet
+            store.conn,
             for_date=for_date,
             session_type=session_type,
             inputs=options,
+            store=store,
         )
     except resolver.ResolverBuildError as exc:
         if (

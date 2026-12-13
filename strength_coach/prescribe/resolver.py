@@ -15,7 +15,6 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
-from strength_coach import settings_profile
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import beam as beam_mod
 from strength_coach.prescribe import generated as generated_snapshot
@@ -26,13 +25,12 @@ from strength_coach.prescribe import (
     role_quality,
     templates,
 )
-from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe.canonical import canonical, dtype_info
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import History
-from strength_coach.store import queries
 from strength_coach.utils import exercises
 
 
@@ -322,16 +320,21 @@ def build_resolved(
     policy=None,
     settings: ResolverSettings | None = None,
     beam_config: beam_mod.BeamConfig | None = None,
+    store: StoreView | None = None,
 ) -> ResolvedPrescription:
     """Run the resolver inside one shared clean-set snapshot.
 
     The beam evaluates four complete assignments and each nested build reads the same
     history. The snapshot makes those reads one query per distinct filter for this build,
     without creating a cross-request cache.
+
+    `store` is the caller's read seam when it already has one (the engine's build). Passing it
+    keeps the build's single configuration read instead of resolving the settings again.
     """
-    with queries.clean_sets_snapshot(conn):
+    store = store or StoreView.from_connection(conn, for_date)
+    with store.snapshot():
         return _build_resolved(
-            conn,
+            store,
             for_date=for_date,
             session_type=session_type,
             inputs=inputs,
@@ -347,7 +350,7 @@ def _templates_body(inputs) -> str | None:
 
 
 def _resolver_setup(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -363,7 +366,7 @@ def _resolver_setup(
     request from a direct caller (preview/CLI) also supplies the minimum-session guards that
     the web form normally sends.
     """
-    settings = settings or ResolverSettings.load(conn, for_date)
+    settings = settings or store.resolver_settings
     effective_beam_config = beam_config or beam_mod.BeamConfig(
         max_full_evaluations=settings.full_evaluations
     )
@@ -398,7 +401,7 @@ def _resolver_setup(
 
 
 def _apply_minimum_session_shape(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -416,7 +419,7 @@ def _apply_minimum_session_shape(
         return None, inputs, policy
     try:
         shape = minimum_session.build_resolver_shape(
-            conn,
+            store.conn,  # bridge: minimum_session is not converted yet
             for_date=for_date,
             session_type=session_type,
             target_minutes=inputs.minimum_target_minutes or 45,
@@ -443,7 +446,8 @@ def _apply_minimum_session_shape(
         )
         try:
             all_pools = generator.candidate_pools(
-                conn, for_date=for_date, session_type=session_type,
+                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
+                for_date=for_date, session_type=session_type,
                 policy=permissive, settings=settings, allow_empty_slots=True,
                 templates_body=_templates_body(inputs),
             )
@@ -520,7 +524,7 @@ def _apply_minimum_session_shape(
 
 
 def _candidate_pools_with_fallback(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -538,7 +542,7 @@ def _candidate_pools_with_fallback(
     """
     try:
         pools = generator.candidate_pools(
-            conn,
+            store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
             for_date=for_date,
             session_type=session_type,
             policy=policy,
@@ -556,7 +560,7 @@ def _candidate_pools_with_fallback(
         )
         try:
             detail = generator.candidate_pools(
-                conn,
+                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
                 for_date=for_date,
                 session_type=session_type,
                 policy=policy,
@@ -596,7 +600,7 @@ def _candidate_pools_with_fallback(
         inputs = replace(inputs, resolver_policy=policy)
         try:
             pools = generator.candidate_pools(
-                conn,
+                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
                 for_date=for_date,
                 session_type=session_type,
                 policy=policy,
@@ -614,7 +618,7 @@ def _candidate_pools_with_fallback(
 
 
 def _search_assignments(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -628,10 +632,10 @@ def _search_assignments(
     The enriched history is loaded once and shared by every full evaluation; the engine slices
     it to ``for_date`` itself, so finalists do not repeat the same queries and enrichment.
     """
-    history = History.load(conn)
+    history = History.load(store.conn)  # bridge: History.load is not converted yet
     try:
         return beam_mod.search(
-            conn,
+            store.conn,  # bridge: beam.search is not converted yet
             for_date=for_date,
             base_template=pools.template,
             candidates=pools.pools,
@@ -706,7 +710,7 @@ def _validated_best(*, result, pools: generator.CandidatePools, policy, session_
 
 
 def _prescription_input_hash(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -721,7 +725,7 @@ def _prescription_input_hash(
     try:
         # The build's own settings when they were injected: hashing a fresh copy would let the
         # fingerprint describe settings the prescription was not built from.
-        resolved_settings = inputs.features or settings_profile.feature_settings(conn, for_date)
+        resolved_settings = inputs.features or store.features
         return prescription_input_fingerprint(
             for_date=for_date,
             session_type=session_type,
@@ -870,7 +874,7 @@ def _apply_resolver_notes(
 
 
 def _build_resolved(
-    conn,
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -886,9 +890,9 @@ def _build_resolved(
     beam search, final-integrity checks, provenance and notes. The evaluator's winning build
     is the final prescription; it is never rebuilt here.
     """
-    time_fit_mod.required_target(conn, for_date)
+    store.required_target()
     inputs, policy, settings, effective_beam_config = _resolver_setup(
-        conn,
+        store,
         for_date=for_date,
         session_type=session_type,
         inputs=inputs,
@@ -898,7 +902,7 @@ def _build_resolved(
     )
     requested_inputs = inputs
     shape, inputs, policy = _apply_minimum_session_shape(
-        conn,
+        store,
         for_date=for_date,
         session_type=session_type,
         inputs=inputs,
@@ -906,7 +910,7 @@ def _build_resolved(
         settings=settings,
     )
     pools, policy, inputs, modification_note = _candidate_pools_with_fallback(
-        conn,
+        store,
         for_date=for_date,
         session_type=session_type,
         inputs=inputs,
@@ -915,7 +919,7 @@ def _build_resolved(
         shape=shape,
     )
     result = _search_assignments(
-        conn,
+        store,
         for_date=for_date,
         session_type=session_type,
         pools=pools,
@@ -927,7 +931,7 @@ def _build_resolved(
         result=result, pools=pools, policy=policy, session_type=session_type,
     )
     input_hash = _prescription_input_hash(
-        conn,
+        store,
         for_date=for_date,
         session_type=session_type,
         best=best,
