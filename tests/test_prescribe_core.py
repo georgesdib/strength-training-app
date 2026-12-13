@@ -28,7 +28,7 @@ import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import core
-from strength_coach.prescribe.engine import build_prescription
+from strength_coach.prescribe.engine import build_from_inputs, build_prescription
 from strength_coach.store import db, importer, repositories
 
 ROWS = [
@@ -64,6 +64,32 @@ def store(tmp_path):
         effective_from="2000-01-01",
         sessions_per_week_target=3,
         max_session_minutes=120,
+    )
+    # Populate the dated reads too, so "every field is gathered" is tested against a document
+    # with something in it rather than an empty one.
+    from strength_coach.utils import exercises
+
+    for exercise_id in exercises.taxonomy().entities:
+        repositories.append_exercise_suitability(
+            instance.connection,
+            exercise_id=exercise_id,
+            rated_on="2024-01-01",
+            can_do=True,
+            will_do=True,
+            feels_bad=False,
+        )
+    repositories.append_e1rm_override(
+        instance.connection,
+        exercise_id="safety_squat_bar",
+        e1rm_kg=120.0,
+        effective_from="2024-01-01",
+        source="user",
+    )
+    repositories.append_declared_break(
+        instance.connection,
+        starts_on="2023-12-20",
+        ends_on="2023-12-27",
+        reason="holiday",
     )
     try:
         yield instance, path
@@ -157,3 +183,127 @@ def test_the_guarded_modules_import_nothing_ambient() -> None:
     assert offenders == [], "the core reached for an ambient dependency:\n" + "\n".join(
         offenders
     )
+
+
+# --- gathering completeness ------------------------------------------------
+
+#: Fields that are legitimately empty on this fixture, with the reason.
+#:
+#: Each entry is a fact about the fixture, not about the gatherer. The list is deliberately
+#: short: a field that could be populated here should be, so the test proves gathering rather
+#: than proving an exemption.
+_EMPTY_BY_DESIGN = {
+    # Nothing is recorded in these tables on this fixture.
+    "constraints": "no athlete constraint row",
+    "e1rm_withdrawals": "no override was withdrawn",
+    "volume_exemptions": "no exemption recorded",
+    "high_intensity_exposures": "no exposure recorded",
+    # The build date has no recorded session, so this is a genuinely empty frame and the
+    # "revision" note is correctly absent.
+    "same_date_sessions": "no session on the build date",
+    # Calibration factors need per-lift history in the window; the fixture is one lift.
+    "e1rm_factors": "no calibrated lift in the window",
+    # Dwell state is written by workout completion, which this fixture never does.
+    "dwell_counts": "no workout has been completed",
+    # Choice history is empty for a session type with no completed workout.
+    "choice_history": "no completed session of this type before the date",
+}
+
+
+def _is_empty(value) -> bool:
+    """Whether a gathered value carries nothing, without relying on its truthiness.
+
+    A pandas frame raises on `bool`, so emptiness is asked of the object rather than coerced.
+    """
+    if value is None:
+        return True
+    if hasattr(value, "empty"):
+        return bool(value.empty)
+    return value == [] or value == {} or value == ()
+
+
+def test_gathering_fills_every_document_field(store) -> None:
+    """Every `ConfigBundle` and `DerivedInputs` field is populated by the gatherers.
+
+    A field added to either document without being gathered would default to empty and the
+    build would silently read nothing. That is the drift risk this test exists for: the
+    programme cache key will hash `ConfigBundle`, so a document that is read but never gathered
+    would reproduce exactly the stale-key bug the key change is meant to fix.
+    """
+    from dataclasses import fields as dataclass_fields
+
+    from strength_coach.prescribe.inputs import ConfigBundle, DerivedInputs
+
+    instance, _path = store
+    document = core.document_for(
+        instance.connection, for_date="2024-01-15", session_type="squat",
+    )
+
+    empty_bundle = [
+        info.name
+        for info in dataclass_fields(ConfigBundle)
+        if not getattr(document.config, info.name)
+    ]
+    assert empty_bundle == [], (
+        "ConfigBundle fields the gatherer left empty: " + ", ".join(empty_bundle)
+    )
+
+    empty_derived = []
+    for info in dataclass_fields(DerivedInputs):
+        if _is_empty(getattr(document.derived, info.name)) and info.name not in (
+            _EMPTY_BY_DESIGN
+        ):
+            empty_derived.append(info.name)
+    assert empty_derived == [], (
+        "DerivedInputs fields the gatherer left empty: " + ", ".join(empty_derived)
+    )
+
+
+def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
+    """`DocumentView` has no connection and cannot acquire one.
+
+    The `apply_selection` exception is deliberate; letting the document view fall back to a
+    connection would quietly undo the boundary instead of surfacing the gap.
+    """
+    from strength_coach.prescribe.inputs import SCHEMA_VERSION, PrescriptionInputs
+    from strength_coach.prescribe.store_view import DocumentView
+
+    instance, _path = store
+    document = core.document_for(
+        instance.connection, for_date="2024-01-15", session_type="squat",
+    )
+    view = DocumentView.from_inputs(document)
+    assert view.conn is None
+
+    # Constructing one with a connection is rejected outright.
+    with pytest.raises(ValueError, match="must not hold a connection"):
+        DocumentView(
+            conn=instance.connection,
+            for_date=document.for_date,
+            config=document.config,
+            features=view.features,
+            resolver_settings=view.resolver_settings,
+            budget=view.budget,
+            derived=document.derived,
+        )
+
+    # Selection is the one read a document cannot serve, and it says so.
+    with pytest.raises(NotImplementedError, match="adapter-only"):
+        view.selection(context=None, session_type="squat")
+
+    # And a document build that asks for it is refused before any work happens.
+    selecting = PrescriptionInputs(
+        schema_version=SCHEMA_VERSION,
+        for_date=document.for_date,
+        session_type=document.session_type,
+        history=document.history,
+        profile=document.profile,
+        dated=document.dated,
+        config=document.config,
+        catalogue=document.catalogue,
+        derived=document.derived,
+        document=None,
+        apply_selection=True,
+    )
+    with pytest.raises(ValueError, match="live rule context"):
+        build_from_inputs(selecting)
