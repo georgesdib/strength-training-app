@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from strength_coach.utils import paths, yaml_files
 
@@ -34,11 +35,13 @@ class Undulation:
         return self.weeks.get(position)
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> Undulation:
-        source = Path(path or paths.undulation_yaml())
-        if not source.exists():
-            return cls(enabled=False, cycle_weeks=0, weeks=MappingProxyType({}))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None) -> Undulation:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         cycle = int(raw.get("cycle_weeks", 0))
         raw_weeks = raw.get("weeks") or {}
         weeks: dict[int, Mapping[str, str]] = {}
@@ -56,3 +59,10 @@ class Undulation:
             cycle_weeks=cycle,
             weeks=MappingProxyType(weeks),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> Undulation:
+        source = Path(path or paths.undulation_yaml())
+        if not source.exists():
+            return cls(enabled=False, cycle_weeks=0, weeks=MappingProxyType({}))
+        return cls.from_document(yaml_files.load_yaml_file(source))

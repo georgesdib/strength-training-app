@@ -6,8 +6,10 @@ The values are config assumptions, not measurements. Unknown metadata never coun
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -47,13 +49,14 @@ class TaxConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> TaxConfig:
-        source = Path(path or paths.config_dir("selection-tax.v1.yaml"))
-        if not source.exists():
-            return cls({}, source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None, *, source: Path | None = None) -> TaxConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
         out = {}
-        for exercise_id, values in (raw.get("exercises") or {}).items():
+        for exercise_id, values in ((raw or {}).get("exercises") or {}).items():
             try:
                 tax = Tax(
                     axial=int(values["axial"]), systemic=int(values["systemic"]),
@@ -63,7 +66,15 @@ class TaxConfig:
                 continue
             if all(1 <= value <= 3 for value in tax.as_dict().values()):
                 out[str(exercise_id)] = tax
-        return cls(out, source)
+        return cls(out, source or Path())
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> TaxConfig:
+        source = Path(path or paths.config_dir("selection-tax.v1.yaml"))
+        if not source.exists():
+            return cls({}, source)
+        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        return cls.from_document(raw, source=source)
 
     def for_exercise(self, exercise_id: str) -> Tax | None:
         return self.exercises.get(str(exercise_id))

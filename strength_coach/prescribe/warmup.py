@@ -7,8 +7,10 @@ rounded down to the item's increment, so a deload or readiness reduction also up
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from strength_coach.prescribe import loads
 from strength_coach.prescribe.models import PrescriptionItem, WarmupSet
@@ -30,9 +32,13 @@ class WarmupConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> WarmupConfig:
-        source = Path(path or paths.config_dir("warmup.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None, *, source: Path | None = None) -> WarmupConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         percents = tuple(float(x) for x in raw.get("percents", [0.50, 0.70, 0.85]))
         reps = tuple(int(x) for x in raw.get("reps", [5, 3, 2]))
         if len(percents) != len(reps):
@@ -50,8 +56,13 @@ class WarmupConfig:
             apply_to_essential=bool(raw.get("apply_to_essential", True)),
             bar_kg=bar_kg,
             bar_reps=bar_reps,
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> WarmupConfig:
+        source = Path(path or paths.config_dir("warmup.v1.yaml"))
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 def for_item(

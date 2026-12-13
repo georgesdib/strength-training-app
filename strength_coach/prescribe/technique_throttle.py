@@ -33,9 +33,15 @@ class TechniqueThrottleConfig:
     rir_cap: int = 4
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> TechniqueThrottleConfig:
-        source = Path(path or paths.config_dir("technique-throttle.v1.yaml"))
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None,
+    ) -> TechniqueThrottleConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         multiplier = float(raw.get("load_multiplier", 0.90))
         floor = int(raw.get("rir_floor", 3))
         cap = int(raw.get("rir_cap", 4))
@@ -47,6 +53,12 @@ class TechniqueThrottleConfig:
         if not 1 <= cap <= 5:
             raise ValueError("rir_cap must be between 1 and 5")
         return cls(load_multiplier=multiplier, rir_floor=floor, rir_cap=cap)
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> TechniqueThrottleConfig:
+        source = Path(path or paths.config_dir("technique-throttle.v1.yaml"))
+        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        return cls.from_document(raw)
 
 
 def _scope_patterns(
