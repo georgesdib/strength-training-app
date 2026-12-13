@@ -723,6 +723,26 @@ def _database_revision(conn) -> list[list[str | int]]:
     return revision
 
 
+def _config_digest() -> str:
+    """Digest of every configuration document the forecast build reads.
+
+    This replaces a hand-maintained list of four paths. The build reads 24 documents, so the
+    list was missing twenty of them: editing `e1rm-calibration.v1.yaml` — which changes every
+    prescribed load — did not invalidate the forecast. Hashing the bundle the build itself
+    gathers means the key cannot drift from what the build reads, and the gathering-completeness
+    test in `tests/test_prescribe_core.py` keeps the bundle honest.
+
+    Parsing is memoised per file stamp by `yaml_files`, so repeated calls in one process re-read
+    only what changed. This is the same cost class as the four file reads it replaces.
+    """
+    from strength_coach.prescribe.canonical import canonical_json
+    from strength_coach.prescribe.gather import load_config_bundle
+
+    return hashlib.sha256(
+        canonical_json(load_config_bundle(), path="config").encode("utf-8")
+    ).hexdigest()
+
+
 def programme_cache_key(conn, body: dict) -> str:
     request = _programme_request(body)
     day = request["start"] or datetime.date.today().isoformat()
@@ -733,16 +753,7 @@ def programme_cache_key(conn, body: dict) -> str:
         "request": request,
         "database_revision": _database_revision(conn),
         "profile": state,
-        "config": {
-            relative: hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
-            for relative in (
-                "config/templates/session-types.v1.yaml",
-                "config/volume.v1.yaml",
-                "config/deload.v1.yaml",
-                "config/rules/programme.v1.yaml",
-            )
-            if (ROOT / relative).is_file()
-        },
+        "config": _config_digest(),
     }
     return hashlib.sha256(
         json.dumps(material, sort_keys=True, default=str).encode("utf-8")
