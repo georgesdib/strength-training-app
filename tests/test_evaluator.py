@@ -317,6 +317,7 @@ def test_shared_input_contract_covers_every_build_input() -> None:
         "config",
         "features",
         "budget",
+        "pending",
         "apply_selection",
         "selection_confirmed",
         "minimum_session",

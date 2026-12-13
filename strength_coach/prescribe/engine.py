@@ -334,6 +334,7 @@ def _build_with_resolver(
     config: ConfigBundle,
     features,
     budget,
+    pending: list[Any],
 ) -> Prescription:
     """Build through the resolver, falling back to an accessory-only session if needed.
 
@@ -366,6 +367,7 @@ def _build_with_resolver(
         config=config,
         features=features,
         budget=budget,
+        pending=pending,
     )
     requested_type = session_type
     try:
@@ -1265,6 +1267,7 @@ def build_prescription(
     config: ConfigBundle | None = None,
     features: Any | None = None,
     budget: volume_budget_mod.BudgetConfig | None = None,
+    pending: list[Any] | None = None,
     apply_selection: bool = False,
     selection_confirmed: bool = False,
     minimum_session: bool = False,
@@ -1288,13 +1291,18 @@ def build_prescription(
     callers that build more than one prescription from the same past and settings (the programme
     forecast, the resolver's candidate evaluation): none of them change per entry, so recomputing
     them is waste. `features` and `budget` are derived from `config`; supplying them lets one
-    resolver build share a single configuration read across every candidate.
+    resolver build share a single configuration read across every candidate. `pending` is the
+    sink the build appends VBT calibration targets to; the outermost caller leaves it unset and
+    this function persists them, while the resolver passes one sink so candidate evaluations
+    record rows without each writing them mid-search.
     `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
     the evaluator and forecast) and `True` requires the resolver.
     """
     config = config or load_config_bundle()
     features = features or settings_profile.feature_settings(conn, for_date, config=config)
     budget = budget or _budget_config(conn, for_date, config)
+    owns_pending = pending is None
+    pending = [] if pending is None else pending
     # The maximum is a required athlete decision, not a fallback. Every build path fails
     # before doing work when the effective profile version has no positive value.
     required_minutes = time_fit_mod.required_target(conn, for_date)
@@ -1343,6 +1351,7 @@ def build_prescription(
             config=config,
             features=features,
             budget=budget,
+            pending=pending,
         )
     if minimum_accessories_only:
         raise ValueError(
@@ -1474,8 +1483,8 @@ def build_prescription(
     )
     warnings.extend(volume_warnings)
     items, calibration_ids, vbt_note = _attach_vbt_targets(
-        conn, context, tuple(items), for_date, fallback_level,
-        calibration=vbt_cal, vbt_settings=resolved.vbt,
+        context, tuple(items), for_date, fallback_level,
+        calibration=vbt_cal, vbt_settings=resolved.vbt, pending=pending,
     )
 
     items, trim_notes, trim_warnings = _apply_volume_trims(
@@ -1517,7 +1526,7 @@ def build_prescription(
         deload_diagnostics,
     )
     warnings.extend(final_warnings)
-    return Prescription(
+    prescription = Prescription(
         for_date=for_date,
         session_type=session_type,
         fallback_level=fallback_level,
@@ -1588,6 +1597,12 @@ def build_prescription(
             },
         },
     )
+    if owns_pending:
+        # The build computed the calibration rows; writing them is the adapter's job, and it
+        # happens only after the build succeeded.
+        for target in pending:
+            persist_calibration(conn, target, for_date)
+    return prescription
 
 
 # Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/technical/features/VBT-EVIDENCE.md).
@@ -2397,8 +2412,8 @@ def _pooled_covers(target, item) -> bool:
 
 
 def _rep_targets(
-    conn, result, item, primary, for_date: str, ids: list[str],
-    *, policy: Mapping[str, Any] | None = None,
+    result, item, primary, for_date: str, ids: list[str],
+    *, policy: Mapping[str, Any] | None = None, pending: list[Any],
 ):
     """Freeze the calibration target for every other rep count the prescription allows.
 
@@ -2421,7 +2436,8 @@ def _rep_targets(
         if target is None:
             continue
         value, entry_low, entry_high, basis = _target_values(target, item)
-        calibration_id = _persist_calibration(conn, target, for_date)
+        pending.append(target)
+        calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
         entries.append(VbtTarget(
             target_mps=float(value),
@@ -2469,7 +2485,6 @@ def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings)
 
 
 def _attach_vbt_targets(
-    conn,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     for_date: str,
@@ -2477,8 +2492,13 @@ def _attach_vbt_targets(
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
     vbt_settings: VbtSettings | None = None,
+    pending: list[Any],
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict[str, Any]]:
     """Attach velocity targets from the per-lift calibration, when it is trustworthy.
+
+    Each target is appended to `pending` rather than written: the core computes the id and the
+    row, and the adapter persists them once the build succeeds (or, on the resolver path, once
+    the outermost build finishes).
 
     The calibration needs 12 sets across 3 sessions per lift before it produces a target; with
     the current export that is often unavailable, and the honest answer is "no target" rather
@@ -2529,10 +2549,11 @@ def _attach_vbt_targets(
             out.append(item)
             continue
         value, low, high, basis = _target_values(target, item)
-        calibration_id = _persist_calibration(conn, target, for_date)
+        pending.append(target)
+        calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
         per_rep = _rep_targets(
-            conn, result, item, target, for_date, ids, policy=policy
+            result, item, target, for_date, ids, policy=policy, pending=pending,
         )
         out.append(
             replace(
@@ -2592,12 +2613,13 @@ def _attach_vbt_targets(
     return tuple(out), unique_ids, note
 
 
-def _persist_calibration(conn, target, for_date: str) -> str:
-    """Store the target (append-only) and return a stable id for the prescription to cite.
+def calibration_id_for(target, for_date: str) -> str:
+    """The content-addressed id of one calibration target on one build date.
 
     The id covers every piece of target provenance, not only the numeric median and sample
     size: a lift target and a family target with coincidentally equal numbers are different
-    objects. Existing rows are never updated; a changed target creates a new id.
+    objects. It is a pure function of the target, so the core can cite an id it will not
+    itself persist.
     """
     params_hash = json.dumps(
         target.params, sort_keys=True, separators=(",", ":"), default=str
@@ -2612,40 +2634,54 @@ def _persist_calibration(conn, target, for_date: str) -> str:
         f"{target.fit_method}|{target.velocity_rep_coef}|{target.reps_min}|{target.reps_max}|"
         f"{target.window_start}|{params_hash}|{for_date}"
     )
-    calibration_id = "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    return "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def calibration_row(target, for_date: str) -> dict[str, Any]:
+    """The append-only row for one target; the adapter writes it, the core only describes it."""
+    return dict(
+        exercise_id=target.exercise_id,
+        vbt_family=target.vbt_family,
+        scope=target.scope if target.scope in ("lift", "family") else "global_prior",
+        rep_count=target.rep_count,
+        rir_band=target.rir_band,
+        velocity_median=target.velocity_median,
+        velocity_mad=target.velocity_mad,
+        velocity_low=target.velocity_low,
+        velocity_high=target.velocity_high,
+        n_sets=target.n_sets,
+        n_sessions=target.n_sessions,
+        method_version=target.method_version,
+        params=target.params,
+        window_start=target.window_start,
+        window_end=for_date,
+        source=str(target.source),
+        velocity_slope=target.velocity_slope,
+        velocity_intercept=target.velocity_intercept,
+        velocity_rir_coef=target.velocity_rir_coef,
+        velocity_residual_mad=target.velocity_residual_mad,
+        load_min=target.load_min,
+        load_max=target.load_max,
+        fit_method=target.fit_method,
+        velocity_rep_coef=target.velocity_rep_coef,
+        reps_min=target.reps_min,
+        reps_max=target.reps_max,
+        )
+
+
+def persist_calibration(conn, target, for_date: str) -> str:
+    """Ensure the target's append-only row exists and return its id.
+
+    Writing is the adapter's job: a build computes the id and the row, and this is what puts
+    it in the store. The existence check keeps the append idempotent across a retried build.
+    """
+    calibration_id = calibration_id_for(target, for_date)
     existing = conn.execute(
         "SELECT 1 FROM vbt_calibration WHERE calibration_id = ?", (calibration_id,)
     ).fetchone()
     if existing is None:
         repositories.append_calibration(
-            conn,
-            calibration_id=calibration_id,
-            exercise_id=target.exercise_id,
-            vbt_family=target.vbt_family,
-            scope=target.scope if target.scope in ("lift", "family") else "global_prior",
-            rep_count=target.rep_count,
-            rir_band=target.rir_band,
-            velocity_median=target.velocity_median,
-            velocity_mad=target.velocity_mad,
-            velocity_low=target.velocity_low,
-            velocity_high=target.velocity_high,
-            n_sets=target.n_sets,
-            n_sessions=target.n_sessions,
-            method_version=target.method_version,
-            params=target.params,
-            window_start=target.window_start,
-            window_end=for_date,
-            source=str(target.source),
-            velocity_slope=target.velocity_slope,
-            velocity_intercept=target.velocity_intercept,
-            velocity_rir_coef=target.velocity_rir_coef,
-            velocity_residual_mad=target.velocity_residual_mad,
-            load_min=target.load_min,
-            load_max=target.load_max,
-            fit_method=target.fit_method,
-            velocity_rep_coef=target.velocity_rep_coef,
-            reps_min=target.reps_min,
-            reps_max=target.reps_max,
+            conn, calibration_id=calibration_id, **calibration_row(target, for_date),
         )
     return calibration_id
 
@@ -3300,11 +3336,15 @@ def resolve_replacement(
     items, _ = _apply_back_flare_effort((item,), context, resolved.thresholds)
     items, _ = _apply_back_flare_dose(items, context, resolved.thresholds)
     item = warmup.attach(items, config=resolved.warmup)[0]
+    pending: list[Any] = []
     items, _, vbt_note = _attach_vbt_targets(
-        conn, context, (item,), for_date, "full",
+        context, (item,), for_date, "full",
         calibration=_calibration_for(context, for_date, resolved.vbt),
         vbt_settings=resolved.vbt,
+        pending=pending,
     )
+    for target in pending:
+        persist_calibration(conn, target, for_date)
     return items[0], warnings, vbt_note
 
 

@@ -459,27 +459,36 @@ the adapter earlier is the cheaper correction.
    half waits on deciding what `CatalogueInputs.taxonomy` means (taxonomy entities or the raw
    catalogue document), so it is not guessed.
 
-**Evidence (phases 1–8):** `pytest tests/test_feature_documents.py` — 13 passed.
+9. `prescribe/store_view.py` defines `StoreView`, the read-only surface the core is allowed to
+   use: the ten queries the build actually calls, plus the resolved settings, budget, resolver
+   settings and the feature decisions that need a date. It has no `execute`, cursor or write
+   method, so an arbitrary query cannot be reached by accident. Every method delegates to the
+   existing implementation, which is what keeps the conversion behaviour-preserving.
+10. The one write inside a build is lifted out. `_persist_calibration` split into
+    `calibration_id_for` (pure), `calibration_row` (pure) and `persist_calibration` (adapter).
+    `_attach_vbt_targets` appends targets to a `pending` sink instead of writing;
+    `build_prescription` persists them only when it is the outermost caller. The resolver passes
+    one shared sink, so candidate evaluations record rows without any of them writing mid-search —
+    and a build that raises leaves no row behind.
+
+**Evidence (phases 1–10):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
 tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolver_provenance.py`
 — 77 passed. `ruff check` clean.
 
-**Remaining in WP3:** the configuration half of the build path is now document-driven. Left:
+**Remaining in WP3:** the configuration half is document-driven and the build path no longer
+writes, but the read surface still ends at the connection. Left:
 
+- thread `StoreView` through the modules, leaves first, replacing `conn` arguments. The view
+  exists and is tested (`prescribe/store_view.py`); the conversion is the next unit of work.
 - convert `templates` and `resolver_policy`. Both are `lru_cache`d on the file body and both
   stamp a SHA-256 provenance digest into the prescription, so the document must carry the body
   (or the digest) verbatim; the parsed form alone cannot reproduce the digest. Converting them
   also needs a template-set value object, because `all_rep_ranges()` loads every session type.
   Deferred rather than rushed: neither threatens correctness today.
-- replace `conn` with injected data, module by module: the ten query functions plus the feature
-  reads that take a connection (`injury_signal.compute`, `exposure.status`,
-  `test_cadence.status`, `e1rm_calibration.factors`, `selection.select`, `constraints.evaluate`,
-  `time_fit.required_target`, `resolver_settings.load`, the profile-budget overlay);
-- gather the catalogue half once its shape is decided, and lift the calibration write out of
-  the build (`_persist_calibration` writes during a build; a pure core must return the decision
-  and let the adapter persist it and attach the ids);
+- gather the catalogue half once `CatalogueInputs.taxonomy` has a decided shape.
 - add `build_from_inputs`; make `build_prescription` the adapter.
 
 The leaf phases went smoothly, so the adapter moves ahead of the module-by-module `conn`

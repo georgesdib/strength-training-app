@@ -359,12 +359,12 @@ def test_calibration_ids_distinguish_lift_and_family_scope():
     store = db.Store(":memory:")
     try:
         conn = store.connection
-        lift_id = engine._persist_calibration(
+        lift_id = engine.persist_calibration(
             conn,
             vbt_calibration.CalibrationTarget(**base, scope="lift"),
             "2024-01-22",
         )
-        family_id = engine._persist_calibration(
+        family_id = engine.persist_calibration(
             conn,
             vbt_calibration.CalibrationTarget(**base, scope="family"),
             "2024-01-22",
@@ -412,3 +412,54 @@ def test_family_scope_metadata_reaches_the_plan_item(monkeypatch):
     assert item["vbt"]["family"] == "squat"
     assert row["scope"] == "family"
     assert row["vbt_family"] == "squat"
+
+
+def test_a_build_with_a_shared_sink_writes_nothing():
+    """The core reports calibration rows; only the outermost caller writes them.
+
+    The resolver shares one sink across candidate evaluations, so no candidate may write
+    mid-search. The prescription still cites the ids it computed.
+    """
+    from strength_coach.prescribe import engine
+
+    sink: list = []
+    with store_with(rows_with_velocity()) as store:
+        conn = store.connection
+        prescription = build_prescription(
+            conn, for_date="2024-01-22", session_type="squat", pending=sink,
+        )
+        written = conn.execute("SELECT COUNT(*) FROM vbt_calibration").fetchone()[0]
+        squat = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
+
+    assert prescription.calibration_ids
+    assert squat.vbt is not None
+    assert squat.vbt.calibration_id == prescription.calibration_ids[0]
+    assert len(sink) == 1
+    assert written == 0
+
+    with store_with(rows_with_velocity()) as store:
+        conn = store.connection
+        ids = [engine.persist_calibration(conn, target, "2024-01-22") for target in sink]
+        # Persisting twice is idempotent: the id is content-addressed.
+        again = [engine.persist_calibration(conn, target, "2024-01-22") for target in sink]
+        written = conn.execute("SELECT COUNT(*) FROM vbt_calibration").fetchone()[0]
+    assert ids == again == list(prescription.calibration_ids)
+    assert written == 1
+
+
+def test_the_calibration_row_describes_the_target_the_core_cited():
+    """The row the adapter writes is derived from the same target that produced the id."""
+    from strength_coach.prescribe import engine
+
+    target = vbt_calibration.CalibrationTarget(
+        exercise_id="ssb_squat", rep_count=3, rir_band=(2, 3),
+        velocity_median=0.40, velocity_low=0.38, velocity_high=0.42,
+        n_sets=18, n_sessions=3, velocity_mad=0.01, vbt_family="squat",
+        method_version=vbt_calibration.METHOD_VERSION, params={"k": 2.0}, scope="lift",
+    )
+    row = engine.calibration_row(target, "2024-01-22")
+    assert row["exercise_id"] == "ssb_squat"
+    assert row["scope"] == "lift"
+    assert engine.calibration_id_for(target, "2024-01-22") != engine.calibration_id_for(
+        target, "2024-01-23"
+    )

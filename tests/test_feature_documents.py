@@ -132,9 +132,8 @@ def _store():
 
 def test_gathered_history_matches_the_engine_reader() -> None:
     """The document's frames are the frames `History.load` reads today."""
-    from strength_coach.rules.context import History
-
     from strength_coach.prescribe.gather import history_inputs
+    from strength_coach.rules.context import History
 
     store = _store()
     try:
@@ -148,9 +147,8 @@ def test_gathered_history_matches_the_engine_reader() -> None:
 
 def test_gathered_dated_state_matches_the_rule_context() -> None:
     """The document's dated fields are the ones the rule context derives today."""
-    from strength_coach.rules.context import dated_state
-
     from strength_coach.prescribe.gather import dated_state_inputs
+    from strength_coach.rules.context import dated_state
 
     store = _store()
     try:

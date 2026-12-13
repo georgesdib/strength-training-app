@@ -59,6 +59,9 @@ class EvaluationInputs:
     config: Any = None
     features: Any = None
     budget: Any = None
+    # The sink candidate evaluations append calibration targets to. The resolver shares one, so
+    # a search records rows without any candidate writing mid-flight.
+    pending: Any = None
     apply_selection: bool = False
     selection_confirmed: bool = False
     minimum_session: bool = False
@@ -94,6 +97,7 @@ class EvaluationInputs:
             "config": self.config,
             "features": self.features,
             "budget": self.budget,
+            "pending": self.pending,
             "apply_selection": self.apply_selection,
             "selection_confirmed": self.selection_confirmed,
             "minimum_session": self.minimum_session,
