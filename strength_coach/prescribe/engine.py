@@ -58,7 +58,7 @@ from strength_coach.prescribe.inputs import (
     override_in_force,
 )
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
-from strength_coach.prescribe.store_view import StoreView
+from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
 from strength_coach.rules.loader import load_document_text
@@ -1398,18 +1398,19 @@ def build_from_inputs(
 
     This is an internal seam, not a published contract: see `prescribe/inputs.py`.
     """
-    if store is None:
-        raise ValueError(
-            "build_from_inputs requires a store; the input document carries the settings but "
-            "not the history reads the build still makes"
-        )
     if inputs.derived is None:
         raise ValueError(
             "build_from_inputs requires the derived block; gather it with "
             "gather.derived_inputs so the build reads no dated state of its own"
         )
+    if inputs.apply_selection and store is None:
+        raise ValueError(
+            "apply_selection needs the build's live rule context, which only the adapter can "
+            "supply; build through build_prescription for a confirmed selection"
+        )
+    view = store if store is not None else DocumentView.from_inputs(inputs)
     return _build_on_store(
-        store,
+        view,
         derived=inputs.derived,
         for_date=inputs.for_date,
         session_type=inputs.session_type,

@@ -18,8 +18,10 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
+
+import pandas as pd
 
 from strength_coach import settings_profile
 from strength_coach.features import dwell as dwell_feature
@@ -319,4 +321,273 @@ class StoreView:
         return exposure_feature.compute(self.conn, self.for_date, config)
 
 
-__all__ = ["StoreView"]
+__all__ = ["StoreView", "DocumentView"]
+
+
+@dataclass(frozen=True)
+class DocumentView:
+    """A `StoreView` whose reads come from an input document instead of a database.
+
+    The build path was converted to read through a view, so the seam it uses is already
+    narrow. This is the second implementation of that seam: same method names, same return
+    shapes, but every value comes from `PrescriptionInputs` and `DerivedInputs`.
+
+    It exists so `build_from_inputs` can run with no connection at all. Two reads cannot be
+    served this way and raise rather than guess:
+
+    - `snapshot()` scopes a database cache; there is nothing to scope.
+    - `selection()` needs the build's live rule context and the dated state behind it, which
+      is produced *inside* the build. Selection stays an adapter-only feature.
+
+    `conn` is `None` by construction. Anything that reaches for it is a bug this type is
+    meant to surface, not a shortcut it should quietly support.
+    """
+
+    conn: Any
+    for_date: str
+    config: ConfigBundle
+    features: Any
+    resolver_settings: ResolverSettings
+    budget: volume_budget_mod.BudgetConfig
+    derived: Any
+
+    def __post_init__(self) -> None:
+        # The whole point of this type: a document build cannot reach a database. Holding a
+        # connection here would let one read silently succeed and hide the leak.
+        if self.conn is not None:
+            raise ValueError("a DocumentView must not hold a connection")
+
+    @classmethod
+    def from_inputs(cls, inputs: Any) -> DocumentView:
+        """Build the view from an input document and its derived block."""
+        from strength_coach import settings_profile
+
+        if inputs.derived is None:
+            raise ValueError("a document view needs the derived block")
+        profile = inputs.profile
+        features = settings_profile.features_from_documents(
+            profile.values,
+            profile.overrides,
+            inputs.config,
+            profile_id=profile.profile_id,
+        )
+        return cls(
+            conn=None,
+            for_date=inputs.for_date,
+            config=inputs.config,
+            features=features,
+            resolver_settings=ResolverSettings.from_values(profile.values),
+            budget=volume_budget_mod.BudgetConfig.from_document(
+                inputs.config.volume,
+                inputs.config.volume_indirect,
+                profile_budget=_budget_overrides(profile.overrides),
+            ),
+            derived=inputs.derived,
+        )
+
+    # --- dated read-throughs, served from the document -----------------------
+
+    def athlete_profile(self, *, as_of: str | None = None) -> dict | None:
+        return self.derived.profile
+
+    def athlete_constraints(self, *, as_of: str | None = None) -> list[dict]:
+        return list(self.derived.constraints)
+
+    def exercise_suitability(self, *, as_of: str | None = None) -> Mapping[str, dict]:
+        return self.derived.suitability
+
+    def sessions(self, *, start: str | None = None, end: str | None = None) -> Any:
+        return _slice_sessions(self.derived.sessions, start=start, end=end)
+
+    def clean_sets(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        exercise_ids: Sequence[str] | None = None,
+    ) -> Any:
+        return _slice_clean_sets(
+            self.derived.clean_sets, start=start, end=end, exercise_ids=exercise_ids,
+        )
+
+    def session_clean_sets(self, session_id: str) -> list[dict]:
+        raise NotImplementedError(
+            "the document does not carry per-session set rows; session_clean_sets is a "
+            "role-quality read that stays on the adapter path"
+        )
+
+    def volume_exemptions(self, *, start: str, end: str) -> list[dict]:
+        return [
+            row for row in self.derived.volume_exemptions
+            if str(start) <= str(row["effective_on"]) <= str(end)
+        ]
+
+    def declared_breaks(self) -> list[dict]:
+        return list(self.derived.declared_breaks)
+
+    def e1rm_override(self, exercise_id: str, on_date: str) -> dict | None:
+        from strength_coach.prescribe.inputs import override_in_force
+
+        return override_in_force(
+            self.derived.e1rm_overrides, self.derived.e1rm_withdrawals,
+            exercise_id, on_date,
+        )
+
+    def e1rm_override_by_id(self, override_id: int) -> dict | None:
+        for row in self.derived.e1rm_overrides:
+            if int(row["override_id"]) == int(override_id):
+                return row
+        return None
+
+    def latest_region_symptom(self, on_or_before: str, *, region: str) -> dict | None:
+        """The carried symptom reading, as a row the dated-state derivation can read.
+
+        The document holds the derived dated state rather than the raw log, so this
+        reconstructs the one row that derivation actually uses.
+        """
+        dated = self.derived.dated
+        if dated is None or dated.symptom_level is None:
+            return None
+        return {
+            "level": dated.symptom_level,
+            "logged_on": dated.symptom_on,
+            "region": region,
+        }
+
+    def e1rm_overrides(self) -> list[dict]:
+        return list(self.derived.e1rm_overrides)
+
+    def high_intensity_exposures(self, *, end: str | None = None, days: int = 7) -> list[dict]:
+        return list(self.derived.high_intensity_exposures)
+
+    def training_days(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        include_voided: bool = False,
+        with_exercises: bool = True,
+    ) -> list[dict]:
+        return [
+            day for day in self.derived.training_days
+            if (start is None or str(day["date"]) >= str(start))
+            and (end is None or str(day["date"]) <= str(end))
+        ]
+
+    def dwell_counts(self) -> dict[str, int]:
+        return dict(self.derived.dwell_counts)
+
+    def last_used(self, *, before_date: str) -> dict[str, str]:
+        return dict(self.derived.last_used)
+
+    def choice_history(self, session_type: str, before_date: str) -> list[dict[int, str]]:
+        return list(self.derived.choice_history)
+
+    def previous_choices(
+        self, *, session_type: str, before_date: str, slot_ids: tuple[str, ...] = (),
+    ) -> dict[int, str]:
+        raise NotImplementedError(
+            "previous_choices reads performed sets; it stays on the adapter path"
+        )
+
+    def generated_snapshot(self, prescription_id: str | None) -> dict[str, Any] | None:
+        raise NotImplementedError("the document carries no prescription rows")
+
+    def settings_state(self) -> dict[str, Any]:
+        return self.derived.settings_state
+
+    def latest_profile_version(self) -> dict[str, Any] | None:
+        return self.derived.profile
+
+    def budget_overrides(self) -> dict[str, Any]:
+        return _budget_overrides(self.derived.profile.get("overrides", {}))
+
+    def last_session_before(self, *, before: str) -> str | None:
+        return self.derived.last_session_before
+
+    def session_dates(self, *, start: str, end: str) -> list[str]:
+        return list(self.derived.session_dates)
+
+    def measured_override_dates(self, start: str, end: str) -> list[str]:
+        return [
+            str(row["effective_from"]) for row in self.derived.e1rm_overrides
+            if str(row.get("source")) == "measured"
+            and str(start) <= str(row["effective_from"]) <= str(end)
+        ]
+
+    def break_weeks(self, start: str, end: str) -> set[tuple[int, int]]:
+        from strength_coach.features import breaks
+
+        return breaks.break_weeks_from_rows(self.derived.declared_breaks, start, end)
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """No database cache to scope: the document is already one snapshot."""
+        yield
+
+    # --- resolved decisions --------------------------------------------------
+
+    def required_target(self) -> int:
+        return self.derived.required_minutes
+
+    def injury_signal(self, ramp_week: int | None = None) -> Any:
+        return replace(self.derived.injury_signal, ramp_week=ramp_week)
+
+    def exposure_status(self) -> Any:
+        return self.derived.exposure_status
+
+    def test_cadence_status(self) -> Any:
+        return self.derived.test_cadence
+
+    def e1rm_factors(self, *, window_days: int) -> Mapping[str, Any]:
+        return self.derived.e1rm_factors
+
+    def selection(self, context: RuleContext, session_type: str) -> Any:
+        raise NotImplementedError(
+            "exercise selection needs the build's live rule context; it is adapter-only"
+        )
+
+    def constraints(self, exercise_ids: Collection[str]) -> Any:
+        return constraints_mod.evaluate_from_records(
+            self.derived.constraints, self.derived.suitability, list(exercise_ids),
+        )
+
+    def exposure_report(self) -> exposure_feature.ExposureReport:
+        return self.derived.exposure_report
+
+
+def _budget_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """The stored budget overrides, minus the retired total keys."""
+    from strength_coach import settings_profile
+
+    budget = (overrides or {}).get("budget")
+    return settings_profile._without_budget_totals(budget) if isinstance(budget, dict) else {}
+
+
+def _slice_sessions(frame: Any, *, start: str | None, end: str | None) -> Any:
+    """The session frame narrowed to a date range, matching `queries.sessions`."""
+    if frame is None or frame.empty:
+        return frame
+    out = frame
+    if start is not None:
+        out = out[out["occurred_on"] >= pd.Timestamp(start)]
+    if end is not None:
+        out = out[out["occurred_on"] <= pd.Timestamp(end)]
+    return out
+
+
+def _slice_clean_sets(
+    frame: Any, *, start: str | None, end: str | None,
+    exercise_ids: Sequence[str] | None,
+) -> Any:
+    """The clean-set frame narrowed to a date range and exercise set."""
+    if frame is None or frame.empty:
+        return frame
+    out = frame
+    if start is not None:
+        out = out[out["date"] >= pd.Timestamp(start)]
+    if end is not None:
+        out = out[out["date"] <= pd.Timestamp(end)]
+    if exercise_ids is not None:
+        out = out[out["exercise_id"].isin(tuple(exercise_ids))]
+    return out

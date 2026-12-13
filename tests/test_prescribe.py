@@ -867,6 +867,53 @@ def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
 # --- the input document ----------------------------------------------------
 
 
+def test_a_document_build_needs_no_connection():
+    """`build_from_inputs` runs after the store is closed and matches the adapter.
+
+    This is the boundary's whole claim: the document plus the derived block are enough, so a
+    build cannot depend on the database still being open. Closing the store first means any
+    remaining read would fail loudly rather than quietly succeed.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import gather
+    from strength_coach.prescribe.inputs import (
+        SCHEMA_VERSION,
+        HistoryInputs,
+        PrescriptionInputs,
+    )
+    from strength_coach.prescribe.store_view import StoreView
+
+    rows = week_sessions("2024-01-02", "2024-01-04", "2024-01-09", "2024-01-11")
+    with store_with(rows) as store:
+        direct = build_prescription(store.connection, for_date="2024-01-15", session_type="squat")
+        view = StoreView.from_connection(store.connection, "2024-01-15")
+        history = gather.history_inputs(store.connection)
+        document = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date="2024-01-15",
+            session_type="squat",
+            history=HistoryInputs(sets=history.sets, sessions=history.sessions),
+            profile=gather.profile_inputs(store.connection, "2024-01-15"),
+            dated=gather.dated_state_inputs(store.connection, "2024-01-15"),
+            config=view.config,
+            catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                view, window_days=view.features.thresholds.e1rm_window_days,
+            ),
+            document=None,
+        )
+        # Poison the connection rather than closing it: sqlite3 keeps answering after
+        # `close()` on a pooled handle, so a read would silently succeed. A view that has no
+        # connection at all is the real claim under test.
+        store.close()
+        from_document = engine_mod.build_from_inputs(document)
+
+    assert from_document.items == direct.items
+    assert from_document.notes == direct.notes
+    assert from_document.warnings == direct.warnings
+    assert from_document.issues == direct.issues
+
+
 def test_build_from_inputs_matches_the_conn_adapter():
     """The document path and the connection path produce the same prescription.
 

@@ -205,6 +205,32 @@ class DerivedInputs:
     declared_breaks: list[dict] = field(default_factory=list)
     #: The descriptive acute:chronic exposure report.
     exposure_report: Any = None
+    #: Suitability ratings in force on the date, keyed by exercise.
+    suitability: Mapping[str, Any] = field(default_factory=dict)
+    #: The dwell cycle counter per exercise.
+    dwell_counts: Mapping[str, int] = field(default_factory=dict)
+    #: The most recent working date per exercise, strictly before the build date.
+    last_used: Mapping[str, str] = field(default_factory=dict)
+    #: Recent session choices for this session type, newest first.
+    choice_history: Any = ()
+    #: The flattened settings registry plus the budget snapshot for the date.
+    settings_state: Any = None
+    #: Every non-voided session fragment. The budget's weekly reads slice this frame.
+    sessions: Any = None
+    #: Every clean set. The budget's weekly reads slice this frame.
+    clean_sets: Any = None
+    #: Volume exemptions recorded across all weeks, as `(start, end)` keyed rows.
+    volume_exemptions: list[dict] = field(default_factory=list)
+    #: Training days for the schedule's rolling choice.
+    training_days: list[dict] = field(default_factory=list)
+    #: Recent high-intensity exposures inside the guard's lookback window.
+    high_intensity_exposures: list[dict] = field(default_factory=list)
+    #: The most recent non-voided session date strictly before the build date.
+    last_session_before: str | None = None
+    #: Non-voided session dates up to and including the build date.
+    session_dates: list[str] = field(default_factory=list)
+    #: The dated context fields. Carried so a build never re-derives them from the store.
+    dated: Any = None
 
     # Deliberately not frozen. Unlike the document itself, these are computed results: several
     # are carried straight into the prescription notes and must stay JSON-serialisable, and
