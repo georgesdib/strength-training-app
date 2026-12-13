@@ -313,6 +313,13 @@ def _changed_slots(a: dict[str, str] | None, b: dict[str, str] | None) -> list[s
 
 
 def _run_case(name: str) -> dict:
+    """
+    Run one synthetic A/B case through the resolved build and summarise both rankings.
+
+    Each case seeds an in-memory store from its fixed rows, forces the required-pattern policy
+    empty (so the comparison is about quality, not coverage), stubs the candidate pools, then
+    reports the classic and role-quality winners, their changed slots and every finalist.
+    """
     case = CASES[name]
     rows = list(case["rows"])
     if case.get("seed"):

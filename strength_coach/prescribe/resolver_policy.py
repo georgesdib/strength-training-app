@@ -217,6 +217,7 @@ def _check_duplicate_keys(
 
 @lru_cache(maxsize=8)
 def _parse(body: str, source_path: Path, digest: str) -> ResolverPolicy:
+    """Parse one policy document, rejecting unknown keys before they silently do nothing."""
     raw = _load_yaml(body, source_path.name)
     if not isinstance(raw, Mapping):
         raise ResolverPolicyError(f"{source_path.name}: top level must be a mapping")
@@ -410,6 +411,7 @@ def _slot_pools(
     where: str,
     allowed: Mapping[str, tuple[str, ...]],
 ) -> dict[str, dict[str, tuple[str, ...]]]:
+    """Parse and validate the per-session slot-pool overrides against the templates."""
     body = _mapping(value, f"{where}: slot_pools")
     slots_by_session = _slots_by_session()
     templates_by_session = {

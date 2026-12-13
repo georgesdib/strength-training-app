@@ -37,6 +37,7 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
 
 
 def _validated_slots(raw: Any) -> dict[str, list[dict[str, Any]]]:
+    """Validate the editable drop-slot candidates against the taxonomy and set bounds."""
     if not isinstance(raw, dict):
         raise ValueError("drop slots must be an object keyed by movement group")
     taxonomy = exercises.taxonomy().entities
@@ -81,6 +82,7 @@ def _validated_slots(raw: Any) -> dict[str, list[dict[str, Any]]]:
 
 
 def save_drop(payload: dict[str, Any], *, base_path: str | Path | None = None) -> dict[str, Any]:
+    """Validate and persist the drop overlay without touching the read-only base config."""
     base, overlay = _locations(base_path)
     current = load_drop(base)
     enabled = bool(payload.get("enabled", current["enabled"]))

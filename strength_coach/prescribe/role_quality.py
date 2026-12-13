@@ -101,6 +101,11 @@ class RoleQualityConfig:
 
     @classmethod
     def load(cls) -> RoleQualityConfig:
+        """Load the role-quality configuration from YAML, falling back to class defaults.
+
+        Every field is read defensively so a missing section keeps the documented default
+        rather than changing how roles are compared.
+        """
         raw = yaml_files.load_yaml_file(paths.config_dir(CONFIG_NAME)) or {}
         specificity = raw.get("specificity") or {}
         classes = specificity.get("classes") or {}

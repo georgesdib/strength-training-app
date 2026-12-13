@@ -240,26 +240,13 @@ class BudgetConfig:
             },
         }
 
-    @classmethod
-    def load(
-        cls, path: str | Path | None = None, *,
-        conn=None, on_date: str | None = None,
-        profile_budget: Mapping[str, Any] | None = None,
-    ) -> BudgetConfig:
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
-        # Copied: the profile overrides below are merged into this document, and the parsed
-        # file is shared with every other caller.
-        raw = copy.deepcopy(yaml_files.load_yaml_file(source)) or {}
-        overlay = source.with_name("volume.local.yaml")
-        if overlay.is_file():
-            _deep_merge(raw, yaml_files.load_yaml_file(overlay) or {})
-        if profile_budget is None and conn is not None and on_date is not None:
-            from strength_coach.settings_profile import budget_overrides
-            profile_budget = budget_overrides(conn, on_date)
-        if profile_budget:
-            budget_raw = raw.setdefault("budget", {})
-            _deep_merge(budget_raw, dict(profile_budget))
-        body = raw.get("budget") or {}
+    @staticmethod
+    def _parse_targets(body: Mapping[str, Any]) -> tuple[dict[str, float], float, dict[str, float], float]:
+        """Parse and validate the configured and effective weekly targets.
+
+        ``weekly_total`` is derived from the per-target values; a profile version that still
+        carries a total is ignored rather than validated.
+        """
         targets = {
             str(key): float(value)
             for key, value in (body.get("weekly_target") or DEFAULT_TARGET).items()
@@ -283,14 +270,11 @@ class BudgetConfig:
         # A total is derived, never read from the file or the profile. Old profile versions
         # may still contain weekly_total keys; they are ignored rather than validated.
         effective_total = sum(effective_targets.values())
-        indirect_path = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
-        )
-        total = sum(targets.values())
-        floor = int(body.get("main_lift_floor", 2))
-        if floor < 1:
-            raise ValueError("volume budget main_lift_floor must be at least 1")
+        return targets, sum(targets.values()), effective_targets, effective_total
+
+    @staticmethod
+    def _parse_compensation(body: Mapping[str, Any]):
+        """Parse the compensation slot definition and its similarity matrix."""
         comp = body.get("compensation") or {}
         comp_enabled = bool(comp.get("enabled", False))
         comp_apply = bool(comp.get("apply", False))
@@ -342,6 +326,11 @@ class BudgetConfig:
             if not parsed:
                 raise ValueError(f"compensation slot for {session!r} is empty")
             slots[str(session)] = tuple(parsed)
+        return comp_enabled, comp_apply, comp_floor, similarity, slots
+
+    @staticmethod
+    def _parse_drop(body: Mapping[str, Any]):
+        """Parse the competition-volume-drop configuration."""
         drop = body.get("drop") or {}
         drop_enabled = bool(drop.get("enabled", True))
         drop_days = int(drop.get("competition_confirm_days", 7))
@@ -374,6 +363,11 @@ class BudgetConfig:
             if not parsed_drop:
                 raise ValueError(f"drop slot for {group!r} is empty")
             drop_slots[str(group)] = tuple(parsed_drop)
+        return drop_enabled, drop_days, drop_max, drop_minutes, drop_slots
+
+    @staticmethod
+    def _parse_limits(body: Mapping[str, Any]):
+        """Parse the budget's remaining limits, tolerances and session caps."""
         band_min = float(body.get("band_min", 1.0))
         if band_min < 0:
             raise ValueError("volume budget band_min must be non-negative")
@@ -408,6 +402,56 @@ class BudgetConfig:
         warmup = float(body.get("warmup_estimate_minutes", 5.0))
         if warmup < 0:
             raise ValueError("volume budget warm-up estimate must be non-negative")
+        return (
+            band_min, min_sets, max_sets, set_seconds, per_pattern, total_cap, tolerance,
+            warmup,
+        )
+
+    @classmethod
+    def load(
+        cls, path: str | Path | None = None, *,
+        conn=None, on_date: str | None = None,
+        profile_budget: Mapping[str, Any] | None = None,
+    ) -> BudgetConfig:
+        """Load the volume budget from config, then apply the stored profile overlay.
+
+        The base document is copied before merges because the parsed YAML is shared. A
+        profile's budget overrides are merged into ``budget`` only; each section is then
+        validated by its parser so a malformed value fails at load, not mid-build.
+        """
+        source = Path(path or paths.config_dir("volume.v1.yaml"))
+        # Copied: the profile overrides below are merged into this document, and the parsed
+        # file is shared with every other caller.
+        raw = copy.deepcopy(yaml_files.load_yaml_file(source)) or {}
+        overlay = source.with_name("volume.local.yaml")
+        if overlay.is_file():
+            _deep_merge(raw, yaml_files.load_yaml_file(overlay) or {})
+        if profile_budget is None and conn is not None and on_date is not None:
+            from strength_coach.settings_profile import budget_overrides
+            profile_budget = budget_overrides(conn, on_date)
+        if profile_budget:
+            budget_raw = raw.setdefault("budget", {})
+            _deep_merge(budget_raw, dict(profile_budget))
+        body = raw.get("budget") or {}
+        targets, total, effective_targets, effective_total = cls._parse_targets(body)
+        indirect_path = paths.config_dir("volume-indirect.v1.yaml")
+        indirect_raw = (
+            yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
+        )
+        total = sum(targets.values())
+        floor = int(body.get("main_lift_floor", 2))
+        if floor < 1:
+            raise ValueError("volume budget main_lift_floor must be at least 1")
+        (
+            comp_enabled, comp_apply, comp_floor, similarity, slots,
+        ) = cls._parse_compensation(body)
+        (
+            drop_enabled, drop_days, drop_max, drop_minutes, drop_slots,
+        ) = cls._parse_drop(body)
+        (
+            band_min, min_sets, max_sets, set_seconds, per_pattern, total_cap, tolerance,
+            warmup,
+        ) = cls._parse_limits(body)
         return cls(
             enabled=bool(body.get("enabled", False)),
             set_accounting=str((body.get("ledger") or {}).get("set_accounting", "hard")),
@@ -838,6 +882,8 @@ def allocate_items(
     total_over = total > limits["high"]
     total_under = total < limits["low"]
 
+    # Only a per-group band breach can produce an action. The total band decides whether to
+    # act on it, unless the four-week ledger independently agrees with the same direction.
     for key in MANAGED_KEYS:
         target = float(effective.get(key, 0))
         value = float(projected.get(key, 0))
@@ -907,6 +953,8 @@ def allocate_items(
             # A trim above is still allowed; only the top-up is refused.
             blocked_injury.append({"key": key, "region": blocked_volume[key]})
             continue
+        # Top up one set at a time and re-project after each, so the pattern cap, the total
+        # session cap and the time cap all see the real cumulative effect.
         while projected.get(key, 0.0) < low:
             current = float(sum(row["sets"] for row in out if row.get("key") == key))
             if current >= cap:
@@ -1130,6 +1178,8 @@ def simulate_compensation(
             "note": "9a simulation is disabled in config.",
         }
 
+    # A group is a source only when today's completed work already met its target. Its freed
+    # sets are the non-essential sets that could move, never the essential work.
     freed: dict[str, int] = {}
     for key in MANAGED_KEYS:
         target = float(effective.get(key, 0))
@@ -1175,6 +1225,9 @@ def simulate_compensation(
                 "9b does not add compensation volume."
             ),
         }
+    # A receiver must be under its effective target and have room in the session, the total
+    # session cap and the weekly high band. An injury-blocked pattern is skipped, and the next
+    # eligible receiver may still win.
     candidates: list[dict[str, Any]] = []
     injury_blocked: list[dict[str, str]] = []
     for slot in config.compensation_slots.get(session_type, ()):
@@ -1193,6 +1246,8 @@ def simulate_compensation(
             0, config.session_cap_pattern.get(group, 0) - today_sets.get(group, 0)
         )
         total_headroom = max(0, config.session_cap_total - session_total)
+        # The slot cannot exceed the freed volume, its configured size, the group shortfall,
+        # either session cap, or the weekly headroom.
         sets = int(
             min(
                 freed_total,
@@ -1237,6 +1292,8 @@ def simulate_compensation(
             ),
         }
 
+    # Weight is inverse similarity to the source group: the less similar receiver gets the
+    # larger share, with the configured floor preventing a zero weight.
     total_weight = sum(float(row["weight"]) for row in candidates)
     for row in candidates:
         row["share"] = round(float(row["weight"]) / total_weight, 2)
@@ -1474,6 +1531,48 @@ def plan_drop(
     }
 
 
+def _drop_preview(
+    conn,
+    on_date: str,
+    today_type: str,
+    *,
+    profile: Mapping[str, Any],
+    config: BudgetConfig,
+    prior: list[str],
+) -> tuple[str, list[dict[str, Any]] | None, dict[str, Any] | None, list[str]]:
+    """Preview the engine's competition drop from the current profile flags.
+
+    The report must show what the engine will build, so it runs the same drop decision. A
+    missing confirmation (competition window) is reported as held, never silently previewed
+    as dropped. Returns the (possibly renamed) type, replacement rows when applied, the note
+    and the updated future-type history.
+    """
+    if str(profile.get("main_lift_policy") or "preserve") != "drop":
+        return today_type, None, None, prior
+    drop_plan = plan_drop(conn, str(on_date), str(today_type), config=config)
+    if drop_plan.get("applied"):
+        renamed = str(drop_plan["session_type"])
+        return renamed, _rows_for_template(drop_plan["template"]), drop_plan, [renamed]
+    if drop_plan.get("status") == "competition_confirmation":
+        return today_type, None, drop_plan, prior
+    return today_type, None, None, prior
+
+
+def _future_session_types(
+    conn, on_date: str, count: int, prior: Sequence[str],
+) -> list[str]:
+    """List the next session types the schedule would choose after ``prior``."""
+    types: list[str] = []
+    history = list(prior)
+    for _ in range(count):
+        next_type = schedule.next_session_type(
+            conn, str(on_date), prior_types=tuple(history)
+        )
+        types.append(next_type)
+        history.append(next_type)
+    return types
+
+
 def report(
     conn, on_date: str, *, config: BudgetConfig | None = None,
     session_type: str | None = None,
@@ -1544,32 +1643,13 @@ def report(
         prior = [today_type]
 
     drop_note = None
-    if (
-        with_drop
-        and not today_done
-        and not revision
-        and today_type
-        and str(profile.get("main_lift_policy") or "preserve") == "drop"
-    ):
-        # The preview has to show what the engine will build, so it runs the same drop
-        # decision from the current profile flags. A missing confirmation (competition
-        # window) is reported as held rather than silently previewed as dropped.
-        drop_plan = plan_drop(conn, str(on_date), str(today_type), config=cfg)
-        if drop_plan.get("applied"):
-            today_type = str(drop_plan["session_type"])
-            today_rows = _rows_for_template(drop_plan["template"])
-            prior = [today_type]
-            drop_note = drop_plan
-        elif drop_plan.get("status") == "competition_confirmation":
-            drop_note = drop_plan
-
-    future_types: list[str] = []
-    for _ in range(future_count):
-        next_type = schedule.next_session_type(
-            conn, str(on_date), prior_types=tuple(prior)
+    if with_drop and not today_done and not revision and today_type:
+        today_type, drop_rows, drop_note, prior = _drop_preview(
+            conn, on_date, str(today_type), profile=profile, config=cfg, prior=prior,
         )
-        future_types.append(next_type)
-        prior.append(next_type)
+        if drop_rows is not None:
+            today_rows = drop_rows
+    future_types = _future_session_types(conn, on_date, future_count, prior)
     future_sets = [
         pattern_sets(template_rows(session_type), mapping)
         for session_type in future_types
@@ -1795,6 +1875,94 @@ def week_panel(
     }
 
 
+def _budget_rows(context, items) -> list[dict[str, Any]]:
+    """Shape prescription items into the rows the allocator and report consume.
+
+    Each row keeps its original index so a removed or resized row can be mapped back to the
+    caller's item, and resolves the movement-pattern key used by the volume ledger.
+    """
+    rows: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        entity = context.entity(item.exercise_id) or {}
+        pattern = entity.get("pattern")
+        key = volume_feature.volume_target_key(str(pattern)) if pattern else None
+        rows.append({
+            "index": index,
+            "item": item,
+            "exercise_id": item.exercise_id,
+            "sets": int(item.sets),
+            "essential": bool(item.essential),
+            "main_lift": bool(entity.get("main_lift")),
+            "rest_s": int(item.rest_s or 0),
+            "key": key,
+        })
+    return rows
+
+
+def _apply_budget_rows(items, capped) -> list[Any]:
+    """Rebuild the item tuple from the capped rows, dropping removed items.
+
+    A resized item cites MOD-VOL-003 so the change is visible in its rationale. An untouched
+    item is returned as the same object, preserving identity for later stages.
+    """
+    removed = {row.get("index") for row in capped["removed"]}
+    by_index = {
+        row["index"]: row
+        for row in capped["rows"]
+        if int(row["sets"]) != int(row["item"].sets)
+    }
+    out: list[Any] = []
+    for index, item in enumerate(items):
+        if index in removed:
+            continue
+        row = by_index.get(index)
+        if row is None:
+            out.append(item)
+            continue
+        refs = item.rationale_refs
+        if "MOD-VOL-003" not in refs:
+            refs = refs + ("MOD-VOL-003",)
+        out.append(replace(item, sets=int(row["sets"]), rationale_refs=refs))
+    return out
+
+
+def _budget_warnings(result, capped) -> list[str]:
+    """Describe every set change, weekly-cap action and injury volume block.
+
+    A blocked action is only warned when something changed or the week already sits outside
+    its band, so a blocked no-op does not add noise to the session.
+    """
+    warnings: list[str] = []
+    if capped["changed"]:
+        changes = ", ".join(
+            f"{row['exercise_id']}{row['delta']:+d}" for row in capped["changed"]
+        )
+        warnings.append(f"MOD-VOL-003: weekly cap; {changes}")
+    if capped["removed"]:
+        names = ", ".join(str(row["exercise_id"]) for row in capped["removed"])
+        warnings.append(f"MOD-VOL-003: weekly cap removed {names}")
+    if result["changed"]:
+        changes = ", ".join(
+            f"{row['exercise_id']}{row['delta']:+d}" for row in result["changed"]
+        )
+        warnings.append(f"MOD-VOL-003: volume budget; {changes}")
+    outside = (
+        result["total_before"] < result["target_low"]
+        or result["total_before"] > result["target_high"]
+    )
+    if result["blocked"] and (result["changed"] or outside):
+        warnings.append("MOD-VOL-003: " + "; ".join(result["blocked"]))
+    if result.get("injury_blocked"):
+        warnings.append(
+            "MOD-INJURY-001: no added volume on "
+            + ", ".join(
+                f"{row['key']} ({row['region'].replace('_', ' ')})"
+                for row in result["injury_blocked"]
+            )
+        )
+    return warnings
+
+
 def apply(
     items,
     *,
@@ -1821,21 +1989,7 @@ def apply(
     if not enabled:
         return tuple(items), (), {"enabled": False}
 
-    rows: list[dict[str, Any]] = []
-    for index, item in enumerate(items):
-        entity = context.entity(item.exercise_id) or {}
-        pattern = entity.get("pattern")
-        key = volume_feature.volume_target_key(str(pattern)) if pattern else None
-        rows.append({
-            "index": index,
-            "item": item,
-            "exercise_id": item.exercise_id,
-            "sets": int(item.sets),
-            "essential": bool(item.essential),
-            "main_lift": bool(entity.get("main_lift")),
-            "rest_s": int(item.rest_s or 0),
-            "key": key,
-        })
+    rows = _budget_rows(context, items)
     same_date = not queries.sessions(conn, start=for_date, end=for_date).empty
     data = report(
         conn, for_date, config=cfg, session_type=session_type,
@@ -1873,52 +2027,8 @@ def apply(
         policy=policy,
         safety_keys=safety,
     )
-    removed = {row.get("index") for row in capped["removed"]}
-    by_index = {
-        row["index"]: row
-        for row in capped["rows"]
-        if int(row["sets"]) != int(row["item"].sets)
-    }
-    out: list[Any] = []
-    for index, item in enumerate(items):
-        if index in removed:
-            continue
-        row = by_index.get(index)
-        if row is None:
-            out.append(item)
-            continue
-        refs = item.rationale_refs
-        if "MOD-VOL-003" not in refs:
-            refs = refs + ("MOD-VOL-003",)
-        out.append(replace(item, sets=int(row["sets"]), rationale_refs=refs))
-    warnings: list[str] = []
-    if capped["changed"]:
-        changes = ", ".join(
-            f"{row['exercise_id']}{row['delta']:+d}" for row in capped["changed"]
-        )
-        warnings.append(f"MOD-VOL-003: weekly cap; {changes}")
-    if capped["removed"]:
-        names = ", ".join(str(row["exercise_id"]) for row in capped["removed"])
-        warnings.append(f"MOD-VOL-003: weekly cap removed {names}")
-    if result["changed"]:
-        changes = ", ".join(
-            f"{row['exercise_id']}{row['delta']:+d}" for row in result["changed"]
-        )
-        warnings.append(f"MOD-VOL-003: volume budget; {changes}")
-    outside = (
-        result["total_before"] < result["target_low"]
-        or result["total_before"] > result["target_high"]
-    )
-    if result["blocked"] and (result["changed"] or outside):
-        warnings.append("MOD-VOL-003: " + "; ".join(result["blocked"]))
-    if result.get("injury_blocked"):
-        warnings.append(
-            "MOD-INJURY-001: no added volume on "
-            + ", ".join(
-                f"{row['key']} ({row['region'].replace('_', ' ')})"
-                for row in result["injury_blocked"]
-            )
-        )
+    out = _apply_budget_rows(items, capped)
+    warnings = _budget_warnings(result, capped)
     note = {
         "enabled": True,
         "main_lift_policy": policy,

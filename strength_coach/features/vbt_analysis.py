@@ -441,7 +441,16 @@ def _compare_item(
     flags: Sequence[str] = (),
     ordinal: int = 0,
 ) -> dict[str, Any]:
+    """Compare one performed set with the velocity target on its plan item.
+
+    Every exclusion is recorded as a reason and the set is still returned with what was
+    observed. A rep- or effort-gated set has no applicable band, so it gets no within/outside
+    verdict even though the issued band remains visible as provenance. Comparability is the
+    absence of a hard reason, never a separate guess.
+    """
     reasons: list[str] = []
+    # A substituted set has no target for its own exercise; grading it against the original
+    # lift would describe a load the athlete did not do.
     if row.get("substitutes_plan_item_index") is not None:
         return _missing_result(
             row,
@@ -474,6 +483,7 @@ def _compare_item(
         reasons.append("invalid_velocity")
     actual_rir = _integer(row.get("rir"))
     working = _integer(row.get("is_working_set"))
+    # Warm-ups (and RIR 6, the app's warm-up marker) are context, never graded work.
     if working == 0 or actual_rir == 6:
         reasons.append("warm_up")
     if target is None:
@@ -631,6 +641,8 @@ def _compare_item(
         and actual is not None and low is not None and high is not None
         else None
     )
+    # A set beyond the item's prescribed count stays visible as an extra set rather than
+    # being discarded or silently folded into the last planned set.
     extra_set = bool(
         _integer(row.get("set_index")) is not None
         and _integer(item.get("sets")) is not None

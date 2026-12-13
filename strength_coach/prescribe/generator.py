@@ -128,21 +128,52 @@ class _SlotChoice:
     pending_rating: bool
 
 
-def generate(
+@dataclass(frozen=True)
+class _GenerationState:
+    """Read-only inputs resolved once for a whole session-generation pass.
+
+    Bundling the template, policy, history and weekly constraints keeps the per-slot decision
+    and the final assembly on the same snapshot instead of re-querying them per slot.
+    """
+
+    policy: Any
+    settings: Any
+    template: Any
+    catalogue_digest: str
+    taxonomy: Mapping[str, Mapping[str, Any]]
+    accounting: Any
+    injury: Any
+    stress: Any
+    stress_config: Any
+    suitability: Any
+    active_linked: Any
+    main_slot: Any
+    history: Any
+    volume_config: Any
+    rule: Any
+    week_start: str
+    week_end: str
+    current_spinal: float
+    spinal_cap: float
+    pools: dict[str, tuple[str, ...]]
+    vetoed: set[str]
+    dwell_counts: Any
+
+
+def _prepare_generation(
     conn,
     *,
     for_date: str,
     session_type: str,
-    policy: resolver_policy.ResolverPolicy | None = None,
-    settings: ResolverSettings | None = None,
-    context: RuleContext | None = None,
-    runtime: settings_profile.FeatureSettings | None = None,
-) -> GeneratedSession:
-    """Choose a complete exercise list for one session.
+    policy: resolver_policy.ResolverPolicy | None,
+    settings: ResolverSettings | None,
+    context: RuleContext | None,
+    runtime: settings_profile.FeatureSettings | None,
+) -> _GenerationState:
+    """Load every input the slot decisions share, once per session.
 
-    The caller supplies the date and session type. The context and runtime values are
-    optional precomputed inputs for tests and forecast callers; when absent they are loaded
-    from the store. This function never writes to the store.
+    The context, policy and runtime values are optional precomputed inputs for tests and
+    forecast callers; when absent they are loaded from the store. This function never writes.
     """
     if session_type not in templates.SESSION_TYPES:
         raise GenerationError(
@@ -188,6 +219,65 @@ def generate(
     )
     vetoed = {exercise_id for exercise_id, _reason in veto_report.vetoes}
 
+    dwell_counts = dwell_feature.counts(conn)
+    return _GenerationState(
+        policy=policy,
+        settings=settings,
+        template=template,
+        catalogue_digest=catalogue_digest,
+        taxonomy=taxonomy,
+        accounting=accounting,
+        injury=injury,
+        stress=stress,
+        stress_config=stress_config,
+        suitability=suitability,
+        active_linked=active_linked,
+        main_slot=main_slot,
+        history=history,
+        volume_config=volume_config,
+        rule=rule,
+        week_start=week_start,
+        week_end=week_end,
+        current_spinal=current_spinal,
+        spinal_cap=spinal_cap,
+        pools=pools,
+        vetoed=vetoed,
+        dwell_counts=dwell_counts,
+    )
+
+
+def _select_slots(
+    conn,
+    state: _GenerationState,
+    session_type: str,
+    for_date: str,
+) -> tuple[dict[str, str], dict[str, _SlotChoice], list[str], list[str]]:
+    """Choose one exercise per template slot and return the choices and their warnings.
+
+    A slot with no automatically eligible candidate fails the session rather than substituting
+    silently; the error names the slot, its default and any suggestion that needs a rating.
+    """
+    template = state.template
+    main_slot = state.main_slot
+    pools = state.pools
+    policy = state.policy
+    settings = state.settings
+    taxonomy = state.taxonomy
+    accounting = state.accounting
+    injury = state.injury
+    stress = state.stress
+    stress_config = state.stress_config
+    suitability = state.suitability
+    active_linked = state.active_linked
+    history = state.history
+    volume_config = state.volume_config
+    rule = state.rule
+    week_start = state.week_start
+    week_end = state.week_end
+    current_spinal = state.current_spinal
+    spinal_cap = state.spinal_cap
+    vetoed = state.vetoed
+    dwell_counts = state.dwell_counts
     selected: dict[str, str] = {}
     choices: dict[str, _SlotChoice] = {}
     warnings: list[str] = []
@@ -301,6 +391,41 @@ def generate(
             pending_rating=_pending_rating(chosen, suitability, settings),
         )
 
+    return selected, choices, warnings, suggestions
+
+
+def _assemble_generated_session(
+    conn,
+    state: _GenerationState,
+    session_type: str,
+    for_date: str,
+    selected: dict[str, str],
+    choices: dict[str, _SlotChoice],
+    warnings: list[str],
+    suggestions: list[str],
+) -> GeneratedSession:
+    """Repair required-pattern coverage and assemble the immutable generated session."""
+    template = state.template
+    main_slot = state.main_slot
+    pools = state.pools
+    catalogue_digest = state.catalogue_digest
+    policy = state.policy
+    settings = state.settings
+    suitability = state.suitability
+    dwell_counts = state.dwell_counts
+    vetoed = state.vetoed
+    active_linked = state.active_linked
+    taxonomy = state.taxonomy
+    accounting = state.accounting
+    injury = state.injury
+    stress = state.stress
+    stress_config = state.stress_config
+    volume_config = state.volume_config
+    rule = state.rule
+    current_spinal = state.current_spinal
+    spinal_cap = state.spinal_cap
+    week_start = state.week_start
+    week_end = state.week_end
     selected, choices, repair_warnings = _repair_required(
         template, main_slot, pools, selected, choices, policy, suitability, dwell_counts,
         vetoed, active_linked, taxonomy, settings, conn, accounting, injury,
@@ -351,6 +476,41 @@ def generate(
 
 
 
+
+
+
+def generate(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    policy: resolver_policy.ResolverPolicy | None = None,
+    settings: ResolverSettings | None = None,
+    context: RuleContext | None = None,
+    runtime: settings_profile.FeatureSettings | None = None,
+) -> GeneratedSession:
+    """Choose a complete exercise list for one session.
+
+    The caller supplies the date and session type. The context and runtime values are
+    optional precomputed inputs for tests and forecast callers; when absent they are loaded
+    from the store. This function never writes to the store. It is the reference assembly
+    path: production builds dispatch through ``engine.build_prescription``.
+    """
+    state = _prepare_generation(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        policy=policy,
+        settings=settings,
+        context=context,
+        runtime=runtime,
+    )
+    selected, choices, warnings, suggestions = _select_slots(
+        conn, state, session_type, for_date
+    )
+    return _assemble_generated_session(
+        conn, state, session_type, for_date, selected, choices, warnings, suggestions,
+    )
 
 def _last_used(conn, *, before_date: str) -> dict[str, str]:
     """Most recent working date per exercise, stable across shaped templates.
@@ -447,6 +607,82 @@ def _dwell_ordered_pool(
     return [exercise_id for key in class_order for exercise_id in classes[key]]
 
 
+def _order_candidate_pools(
+    template: templates.SessionTemplate,
+    *,
+    main_slot,
+    auto_by_slot: Mapping[str, Sequence[str]],
+    raw_pools: Mapping[str, Sequence[str]],
+    vetoed: set[str],
+    active_linked: set[str],
+    suitability,
+    policy,
+    taxonomy,
+    choice_history,
+    dwell_counts,
+    last_used,
+    settings,
+    injury,
+    for_date: str,
+    session_type: str,
+    dwell_variant: str,
+) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, Mapping[str, Any]]]:
+    """Order each slot's eligible candidates and record suggestions and empty-pool causes.
+
+    Ordering is the bounded dwell rule: under an active region the lower-load candidates are
+    placed first so a safer lift survives beam pruning; otherwise the dwell factor reorders
+    within a structural class. A slot left with no ordered candidate records an omission
+    diagnostic so a fallback can name why, instead of appearing as a silent empty pool.
+    """
+    ordered: dict[str, tuple[str, ...]] = {}
+    suggestions_by_slot: dict[str, tuple[str, ...]] = {}
+    omission: dict[str, Mapping[str, Any]] = {}
+    injury_risks: Mapping[str, tuple[float, str | None]] = {}
+    if settings.injury_preference_enabled:
+        injury_risks = injury_preference.exercise_risk(
+            sorted({exercise_id for ids in auto_by_slot.values() for exercise_id in ids}),
+            signal=injury.as_dict(),
+        )
+    for index, slot in enumerate(template.slots):
+        auto = list(auto_by_slot[slot.id])
+        if injury_risks:
+            auto.sort(key=lambda exercise_id: injury_risks.get(exercise_id, (0.0, None))[0])
+        role = _slot_role(slot, main_slot)
+        permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
+        hint, _sessions_since_change = _last_choice(choice_history, index)
+        ordered[slot.id] = tuple(_dwell_ordered_pool(
+            auto,
+            for_date=for_date,
+            session_type=session_type,
+            slot_id=slot.id,
+            patterns={
+                exercise_id: _pattern_key(exercise_id, taxonomy)
+                for exercise_id in auto
+            },
+            counts=dwell_counts,
+            last_used=last_used,
+            settings=settings,
+            last_choice_hint=hint,
+            variant=dwell_variant,
+        ))
+        _auto_check, suggestions, exclusions = _classify_candidates(
+            raw_pools[slot.id],
+            permitted,
+            vetoed,
+            active_linked,
+            suitability,
+            settings,
+            taxonomy,
+        )
+        suggestions_by_slot[slot.id] = tuple(suggestions)
+        if not ordered[slot.id]:
+            omission[slot.id] = _omission_diagnostic(
+                raw_pools[slot.id], permitted, vetoed, active_linked, suitability,
+                settings, taxonomy, exclusions,
+            )
+    return ordered, suggestions_by_slot, omission
+
+
 def candidate_pools(
     conn,
     *,
@@ -533,54 +769,25 @@ def candidate_pools(
             f"{session_type}: {reason}", session_type=session_type
         )
 
-    ordered: dict[str, tuple[str, ...]] = {}
-    suggestions_by_slot: dict[str, tuple[str, ...]] = {}
-    omission: dict[str, Mapping[str, Any]] = {}
-    injury_risks: Mapping[str, tuple[float, str | None]] = {}
-    if settings.injury_preference_enabled:
-        # The beam explores by candidate rank. Under an active region, put the lower-load
-        # candidates first so a safer lift reaches the finalists instead of being pruned.
-        injury_risks = injury_preference.exercise_risk(
-            sorted({exercise_id for ids in auto_by_slot.values() for exercise_id in ids}),
-            signal=injury.as_dict(),
-        )
-    for index, slot in enumerate(template.slots):
-        auto = list(auto_by_slot[slot.id])
-        if injury_risks:
-            auto.sort(key=lambda exercise_id: injury_risks.get(exercise_id, (0.0, None))[0])
-        role = _slot_role(slot, main_slot)
-        permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
-        hint, _sessions_since_change = _last_choice(choice_history, index)
-        ordered[slot.id] = tuple(_dwell_ordered_pool(
-            auto,
-            for_date=for_date,
-            session_type=session_type,
-            slot_id=slot.id,
-            patterns={
-                exercise_id: _pattern_key(exercise_id, taxonomy)
-                for exercise_id in auto
-            },
-            counts=dwell_counts,
-            last_used=last_used,
-            settings=settings,
-            last_choice_hint=hint,
-            variant=dwell_variant,
-        ))
-        _auto_check, suggestions, exclusions = _classify_candidates(
-            raw_pools[slot.id],
-            permitted,
-            vetoed,
-            active_linked,
-            suitability,
-            settings,
-            taxonomy,
-        )
-        suggestions_by_slot[slot.id] = tuple(suggestions)
-        if not ordered[slot.id]:
-            omission[slot.id] = _omission_diagnostic(
-                raw_pools[slot.id], permitted, vetoed, active_linked, suitability,
-                settings, taxonomy, exclusions,
-            )
+    ordered, suggestions_by_slot, omission = _order_candidate_pools(
+        template,
+        main_slot=main_slot,
+        auto_by_slot=auto_by_slot,
+        raw_pools=raw_pools,
+        vetoed=vetoed,
+        active_linked=active_linked,
+        suitability=suitability,
+        policy=policy,
+        taxonomy=taxonomy,
+        choice_history=choice_history,
+        dwell_counts=dwell_counts,
+        last_used=last_used,
+        settings=settings,
+        injury=injury,
+        for_date=for_date,
+        session_type=session_type,
+        dwell_variant=dwell_variant,
+    )
 
     return CandidatePools(
         template=template,
@@ -1441,6 +1648,12 @@ def _redundancy_penalty(
     policy: resolver_policy.ResolverPolicy,
     taxonomy: Mapping[str, Mapping[str, Any]],
 ) -> float:
+    """
+    Penalise a candidate that repeats a pattern or muscle emphasis already in the session.
+
+    The penalty is subtracted from the weighted score; it never removes a candidate, so a
+    constrained pool still has a usable ranking.
+    """
     patterns: Counter[str] = Counter()
     muscles: Counter[str] = Counter()
     for current in template.slots:
@@ -1488,6 +1701,13 @@ def _score(
     week_start: str,
     week_end: str,
 ) -> _Candidate:
+    """Score one candidate for the standalone generation path.
+
+    Fatigue, spinal, injury and dwell components are normalised by the configured weights;
+    coverage nudges toward the week's least-covered patterns and redundancy penalises a second
+    lift doing the same work. The returned reasons mirror the arithmetic so the preview can
+    explain the choice without re-deriving it.
+    """
     stress_value = _stress_component(exercise_id, stress, stress_config)
     candidate_spinal = _provisional_spinal_delta(
         rule, accounting, week_start, template, selected, slot, exercise_id, current_spinal
@@ -1580,6 +1800,12 @@ def _rank(
     week_start: str,
     week_end: str,
 ) -> tuple[_Candidate, ...]:
+    """
+    Score every candidate for one slot and return them ordered best first.
+
+    Each candidate carries the reasons that produced its score, so the preview can explain the
+    choice without re-deriving the components.
+    """
     scored = [
         _score(
             conn, exercise_id, slot, selected, template, accounting, injury,
@@ -1616,6 +1842,7 @@ def _alternatives(
     week_start: str,
     week_end: str,
 ) -> tuple[str, ...]:
+    """Return the ranked runners-up after ``chosen`` for the preview payload."""
     if not candidates:
         return ()
     ranked = _rank(
@@ -1624,6 +1851,46 @@ def _alternatives(
         rule, taxonomy, current_spinal, spinal_cap, last_id, week_start, week_end,
     )
     return tuple(item.exercise_id for item in ranked if item.exercise_id != chosen)[:5]
+
+
+def _repair_candidates(
+    slot: templates.Slot,
+    pool: Sequence[str],
+    permitted,
+    vetoed: set[str],
+    active_linked: set[str],
+    suitability,
+    settings,
+    taxonomy,
+    dwell_counts,
+    missing: set[str],
+) -> list[str]:
+    """Return eligible candidates whose pattern covers one of the missing requirements.
+
+    The dwell rule is applied first so the repair respects the same rotation as generation;
+    the slot's blueprint default is the only non-dwell fallback, and only when it is still
+    automatically eligible.
+    """
+    auto, _slot_suggestions, _exclusions = _classify_candidates(
+        pool, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+    )
+    auto, _fallback = _apply_dwell_exclusion(auto, dwell_counts, settings.dwell_target)
+    candidates = [
+        exercise_id for exercise_id in auto if _pattern_key(exercise_id, taxonomy) in missing
+    ]
+    if candidates:
+        return candidates
+    default_id = _default_id(slot)
+    if (
+        default_id is not None
+        and default_id in pool
+        and _candidate_class(
+            default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+        )[0] == AUTO
+        and _pattern_key(default_id, taxonomy) in missing
+    ):
+        return [default_id]
+    return []
 
 
 def _repair_required(
@@ -1652,6 +1919,12 @@ def _repair_required(
     week_start: str,
     week_end: str,
 ) -> tuple[dict[str, str], dict[str, _SlotChoice], list[str]]:
+    """Reassign accessory slots until the policy's required patterns are covered.
+
+    Each pass repairs one uncovered pattern with the best eligible accessory, then re-checks
+    the whole assignment. A pattern that cannot be repaired after every slot has been tried
+    raises rather than shipping an incomplete session.
+    """
     required = {
         volume.volume_target_key(pattern)
         for pattern in policy.required_patterns[session_type]
@@ -1676,24 +1949,10 @@ def _repair_required(
             auto, _fallback = _apply_dwell_exclusion(
                 auto, dwell_counts, settings.dwell_target
             )
-            candidates = [
-                exercise_id
-                for exercise_id in auto
-                if _pattern_key(exercise_id, taxonomy) in missing
-            ]
-            if not candidates:
-                default_id = _default_id(slot)
-                if (
-                    default_id is not None
-                    and default_id in pools[slot.id]
-                    and _candidate_class(
-                        default_id, permitted, vetoed, active_linked, suitability, settings,
-                        taxonomy,
-                    )[0]
-                    == AUTO
-                    and _pattern_key(default_id, taxonomy) in missing
-                ):
-                    candidates = [default_id]
+            candidates = _repair_candidates(
+                slot, pools[slot.id], permitted, vetoed, active_linked, suitability,
+                settings, taxonomy, dwell_counts, missing,
+            )
             if not candidates:
                 continue
             partial = dict(selected)

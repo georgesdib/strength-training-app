@@ -333,6 +333,12 @@ def _workout_rows(conn, start: str, end: str, exercise_id: str | None) -> list[M
 
 
 def _drift(conn, start: str, end: str, exercise_id: str | None) -> dict[str, Any]:
+    """Compare rep-level velocity drift across completed working sets in a date range.
+
+    Superseded, voided and replacement sets are excluded at the SQL level. A rep override
+    replaces the stored velocity for that set/rep rather than being averaged with it, and a
+    set flagged for a rep typo is skipped: both would distort the drift.
+    """
     sql = (
         "SELECT r.clean_set_id, r.rep_index, r.velocity_mps, s.exercise_id, s.set_id, "
         "s.reps, s.is_working_set, s.flags, s.load_basis, w.for_date "
@@ -363,6 +369,7 @@ def _drift(conn, start: str, end: str, exercise_id: str | None) -> dict[str, Any
     if exercise_id:
         override_sql += " AND s.exercise_id = ?"
         override_params.append(exercise_id)
+    # Overrides are keyed by set and rep: the corrected value wins, it is never averaged in.
     overrode = {
         (int(row["set_id"]), int(row["rep_index"])): float(row["velocity_mps"])
         for row in conn.execute(override_sql, override_params).fetchall()
@@ -372,6 +379,7 @@ def _drift(conn, start: str, end: str, exercise_id: str | None) -> dict[str, Any
         set_id = int(row["clean_set_id"])
         if int(row["is_working_set"] or 0) != 1:
             continue
+        # A flagged rep count cannot be trusted for a per-rep drift comparison.
         if "REPS_TYPO" in _flags(row["flags"]):
             continue
         key = (str(row["exercise_id"]), set_id)

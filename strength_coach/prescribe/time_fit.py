@@ -73,6 +73,12 @@ def _note(
     removed_exercises: list[str],
     items: tuple[PrescriptionItem, ...],
 ) -> dict[str, Any]:
+    """
+    Build the time-fit note for the prescription.
+
+    Trimming and reaching the target are separate answers: a partial fit reports that sets were
+    removed and that the session is still over target.
+    """
     return {
         "target_minutes": int(target_minutes),
         "before_minutes": before,

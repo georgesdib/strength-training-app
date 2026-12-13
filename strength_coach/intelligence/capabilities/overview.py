@@ -140,11 +140,19 @@ def _deload_value(
 def overview(
     conn: sqlite3.Connection, request: OverviewRequest, execution: ExecutionContext
 ) -> Envelope:
+    """Build the read-only overview envelope for the requested window.
+
+    Each fact block names its basis, method and sample size; a block without enough data is
+    gated as insufficient rather than reported as a zero. Nothing here prescribes or scores
+    the athlete.
+    """
     day = request.as_of.isoformat()
     weeks = request.window_weeks
     days = 7 * weeks
     start = (request.as_of - dt.timedelta(days=days - 1)).isoformat()
 
+    # One dashboard read feeds every fact block, so attendance, coverage and performance are
+    # computed from the same snapshot.
     dashboard = progress.dashboard(conn, day, weeks=weeks, include_session_ids=True)
     deload_diagnostics: dict[str, object] = {}
     deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)

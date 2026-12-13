@@ -446,21 +446,24 @@ def build_resolved(
         )
 
 
-def _build_resolved(
+def _resolver_setup(
     conn,
     *,
     for_date: str,
     session_type: str,
     inputs: EvaluationInputs,
-    policy=None,
-    settings: ResolverSettings | None = None,
-    beam_config: beam_mod.BeamConfig | None = None,
-) -> ResolvedPrescription:
-    """Run the generator/beam/evaluator path and return the already-built final prescription."""
-    time_fit_mod.required_target(conn, for_date)
+    policy,
+    settings: ResolverSettings | None,
+    beam_config: beam_mod.BeamConfig | None,
+) -> tuple[EvaluationInputs, Any, ResolverSettings, beam_mod.BeamConfig]:
+    """Resolve the effective settings, policy and beam configuration for one build.
+
+    The beam width stays fixed; only how many finalists get a full evaluation is a setting,
+    and its effective value is frozen into ``generated_session.beam_config``. An accessory-only
+    request from a direct caller (preview/CLI) also supplies the minimum-session guards that
+    the web form normally sends.
+    """
     settings = settings or ResolverSettings.load(conn, for_date)
-    # The beam width stays fixed; only how many finalists get a full evaluation is a setting.
-    # Its value is frozen into generated_session.beam_config on every prescription.
     effective_beam_config = beam_config or beam_mod.BeamConfig(
         max_full_evaluations=settings.full_evaluations
     )
@@ -488,111 +491,147 @@ def _build_resolved(
             "prescription_evaluation", str(exc), cause=exc,
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
-    shape = None
-    modification_note: dict[str, Any] | None = None
-    requested_inputs = inputs
-    if inputs.minimum_session:
+    return inputs, policy, settings, effective_beam_config
+
+
+def _apply_minimum_session_shape(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    inputs: EvaluationInputs,
+    policy,
+    settings: ResolverSettings,
+):
+    """Shape a minimum session and relax required-pattern coverage to match it.
+
+    Returns ``(shape, inputs, policy)``; ``shape`` is ``None`` for a normal session. A slot the
+    athlete can no longer perform may be dropped, but only because the athlete asked for a
+    minimum session, and never when it is the main lift.
+    """
+    if not inputs.minimum_session:
+        return None, inputs, policy
+    try:
+        shape = minimum_session.build_resolver_shape(
+            conn,
+            for_date=for_date,
+            session_type=session_type,
+            target_minutes=inputs.minimum_target_minutes or 45,
+            include_main=inputs.minimum_include_main,
+            accessories_only=inputs.minimum_accessories_only,
+        )
+    except Exception as exc:
+        raise ResolverBuildError(
+            "dispatch", f"minimum-session shape failed: {exc}", cause=exc,
+            details={"for_date": for_date, "session_type": session_type},
+        ) from exc
+    required = dict(policy.required_patterns)
+    if session_type == minimum_session.ACCESSORY_SESSION_TYPE:
+        # Accessory-only has no main-lift coverage contract. Its candidate pools still go
+        # through the normal eligibility and redundancy checks below.
+        required[session_type] = ()
+        shape.note["retained_patterns"] = sorted(shape.retained_patterns)
+        shape.note["omitted_required_patterns"] = []
+    else:
+        empty_required = dict(policy.required_patterns)
+        empty_required[session_type] = ()
+        permissive = replace(
+            policy, required_patterns=MappingProxyType(empty_required)
+        )
         try:
-            shape = minimum_session.build_resolver_shape(
-                conn,
-                for_date=for_date,
-                session_type=session_type,
-                target_minutes=inputs.minimum_target_minutes or 45,
-                include_main=inputs.minimum_include_main,
-                accessories_only=inputs.minimum_accessories_only,
+            all_pools = generator.candidate_pools(
+                conn, for_date=for_date, session_type=session_type,
+                policy=permissive, settings=settings, allow_empty_slots=True,
             )
         except Exception as exc:
             raise ResolverBuildError(
-                "dispatch", f"minimum-session shape failed: {exc}", cause=exc,
+                "pool_generation",
+                f"candidate pools for minimum-session shape failed: {exc}",
+                cause=exc,
                 details={"for_date": for_date, "session_type": session_type},
             ) from exc
-        required = dict(policy.required_patterns)
-        if session_type == minimum_session.ACCESSORY_SESSION_TYPE:
-            # Accessory-only has no main-lift coverage contract. Its candidate pools still go
-            # through the normal eligibility and redundancy checks below.
-            required[session_type] = ()
-            shape.note["retained_patterns"] = sorted(shape.retained_patterns)
-            shape.note["omitted_required_patterns"] = []
-        else:
-            empty_required = dict(policy.required_patterns)
-            empty_required[session_type] = ()
-            permissive = replace(
-                policy, required_patterns=MappingProxyType(empty_required)
-            )
-            try:
-                all_pools = generator.candidate_pools(
-                    conn, for_date=for_date, session_type=session_type,
-                    policy=permissive, settings=settings, allow_empty_slots=True,
-                )
-            except Exception as exc:
-                raise ResolverBuildError(
-                    "pool_generation",
-                    f"candidate pools for minimum-session shape failed: {exc}",
-                    cause=exc,
-                    details={"for_date": for_date, "session_type": session_type},
-                ) from exc
-            # An explicit minimum session may drop a slot the athlete can no longer do:
-            # an upper-body injury can leave the essential bench-support slot with no
-            # eligible candidate, which would otherwise make a lower-body session
-            # impossible. The main lift is never dropped, and this path only runs when the
-            # athlete asked for a minimum session, so it is never an automatic choice.
-            main_slot = all_pools.main_slot
-            main_id = main_slot.id if main_slot is not None else None
-            kept_slots = []
-            omitted_slot_objects = []
-            for slot in shape.template.slots:
-                if not (all_pools.pools.get(slot.id) or ()) and slot.id != main_id:
-                    omitted_slot_objects.append(slot)
-                    continue
-                kept_slots.append(slot)
-            if omitted_slot_objects:
-                omitted_slots = [
-                    {
-                        "slot": slot.id,
-                        **(dict(all_pools.omission.get(slot.id) or {}) or _UNKNOWN_OMISSION),
-                    }
-                    for slot in omitted_slot_objects
-                ]
-                shape = replace(
-                    shape,
-                    template=replace(shape.template, slots=tuple(kept_slots)),
-                    note={
-                        **shape.note,
-                        "omitted_slots": omitted_slots,
-                    },
-                )
-                # An empty pool has no candidate patterns; use the omitted slot's blueprint
-                # patterns so the required-pattern filter can drop them deliberately.
-                taxonomy = exercises.taxonomy().entities
-                patterns_view = {
-                    slot_id: dict(patterns)
-                    for slot_id, patterns in all_pools.candidate_patterns.items()
+        # An explicit minimum session may drop a slot the athlete can no longer do:
+        # an upper-body injury can leave the essential bench-support slot with no
+        # eligible candidate, which would otherwise make a lower-body session
+        # impossible. The main lift is never dropped, and this path only runs when the
+        # athlete asked for a minimum session, so it is never an automatic choice.
+        main_slot = all_pools.main_slot
+        main_id = main_slot.id if main_slot is not None else None
+        kept_slots = []
+        omitted_slot_objects = []
+        for slot in shape.template.slots:
+            if not (all_pools.pools.get(slot.id) or ()) and slot.id != main_id:
+                omitted_slot_objects.append(slot)
+                continue
+            kept_slots.append(slot)
+        if omitted_slot_objects:
+            omitted_slots = [
+                {
+                    "slot": slot.id,
+                    **(dict(all_pools.omission.get(slot.id) or {}) or _UNKNOWN_OMISSION),
                 }
-                for slot in omitted_slot_objects:
-                    bucket = patterns_view.setdefault(slot.id, {})
-                    for exercise_id in slot.exercises:
-                        pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
-                        if pattern:
-                            bucket[exercise_id] = pattern
-            else:
-                patterns_view = all_pools.candidate_patterns
-            retained_ids = {slot.id for slot in shape.template.slots}
-            omitted_ids = {slot.id for slot in all_pools.template.slots} - retained_ids
-            kept, dropped, retained_patterns, _omitted_patterns = _minimum_required_patterns(
-                required, session_type, retained_ids, omitted_ids, patterns_view,
+                for slot in omitted_slot_objects
+            ]
+            shape = replace(
+                shape,
+                template=replace(shape.template, slots=tuple(kept_slots)),
+                note={
+                    **shape.note,
+                    "omitted_slots": omitted_slots,
+                },
             )
-            required[session_type] = tuple(kept)
-            shape.note["retained_patterns"] = sorted(retained_patterns)
-            shape.note["omitted_required_patterns"] = sorted(dropped)
-            if omitted_slot_objects:
-                shape.note["modification"] = _modification_payload(
-                    omitted_slots, sorted(dropped)
-                )
-        policy = replace(policy, required_patterns=MappingProxyType(required))
-        inputs = replace(
-            inputs, minimum_session=False, minimum_accessories_only=False,
-            resolver_policy=policy,
+            # An empty pool has no candidate patterns; use the omitted slot's blueprint
+            # patterns so the required-pattern filter can drop them deliberately.
+            taxonomy = exercises.taxonomy().entities
+            patterns_view = {
+                slot_id: dict(patterns)
+                for slot_id, patterns in all_pools.candidate_patterns.items()
+            }
+            for slot in omitted_slot_objects:
+                bucket = patterns_view.setdefault(slot.id, {})
+                for exercise_id in slot.exercises:
+                    pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
+                    if pattern:
+                        bucket[exercise_id] = pattern
+        else:
+            patterns_view = all_pools.candidate_patterns
+        retained_ids = {slot.id for slot in shape.template.slots}
+        omitted_ids = {slot.id for slot in all_pools.template.slots} - retained_ids
+        kept, dropped, retained_patterns, _omitted_patterns = _minimum_required_patterns(
+            required, session_type, retained_ids, omitted_ids, patterns_view,
         )
+        required[session_type] = tuple(kept)
+        shape.note["retained_patterns"] = sorted(retained_patterns)
+        shape.note["omitted_required_patterns"] = sorted(dropped)
+        if omitted_slot_objects:
+            shape.note["modification"] = _modification_payload(
+                omitted_slots, sorted(dropped)
+            )
+    policy = replace(policy, required_patterns=MappingProxyType(required))
+    inputs = replace(
+        inputs, minimum_session=False, minimum_accessories_only=False,
+        resolver_policy=policy,
+    )
+    return shape, inputs, policy
+
+
+def _candidate_pools_with_fallback(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    inputs: EvaluationInputs,
+    policy,
+    settings: ResolverSettings,
+    shape,
+):
+    """Generate candidate pools, pruning empty non-main slots when a pool cannot be built.
+
+    A blocked support slot must not discard an otherwise trainable session: keep the main lift
+    and every safe slot, retry with the pruned template, and return the omission note so the
+    prescription records why the session is shorter. Returns
+    ``(pools, policy, inputs, modification_note)``.
+    """
     try:
         pools = generator.candidate_pools(
             conn,
@@ -602,6 +641,7 @@ def _build_resolved(
             settings=settings,
             template=shape.template if shape else None,
         )
+        return pools, policy, inputs, None
     except Exception as exc:
         # A blocked support slot must not discard an otherwise trainable session. Keep the
         # main lift and every safe slot, and record the omission in the prescription note.
@@ -665,12 +705,27 @@ def _build_resolved(
                 cause=retry,
                 details={"for_date": for_date, "session_type": session_type},
             ) from retry
-    # The beam evaluates four complete assignments over the same past. Loading the enriched
-    # history once and handing it to every evaluation replaces four independent queries plus
-    # four re-enrichments of the same frame; the engine slices it to `for_date` itself.
+        return pools, policy, inputs, modification_note
+
+
+def _search_assignments(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    pools: generator.CandidatePools,
+    inputs: EvaluationInputs,
+    settings: ResolverSettings,
+    effective_beam_config: beam_mod.BeamConfig,
+):
+    """Run the bounded beam over the candidate pools and return its result.
+
+    The enriched history is loaded once and shared by every full evaluation; the engine slices
+    it to ``for_date`` itself, so finalists do not repeat the same queries and enrichment.
+    """
     history = History.load(conn)
     try:
-        result = beam_mod.search(
+        return beam_mod.search(
             conn,
             for_date=for_date,
             base_template=pools.template,
@@ -699,6 +754,15 @@ def _build_resolved(
             "assignment_search", f"assignment search failed: {exc}", cause=exc,
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
+
+
+def _validated_best(*, result, pools: generator.CandidatePools, policy, session_type: str):
+    """Return the beam winner only if the final build preserved what was searched.
+
+    A finalist is evaluated through the normal prescription pipeline, so a winner that lost
+    its assignment, replaced the session or changed its type means the resolver would publish
+    a plan the athlete did not ask for. That is a build failure, not a silent fallback.
+    """
     if result.best is None:
         raise ResolverBuildError(
             "assignment_search",
@@ -733,10 +797,25 @@ def _build_resolved(
             f"does not match requested {session_type!r}",
             beam_result=result,
         )
+    return best
 
+
+def _prescription_input_hash(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    best,
+    pools: generator.CandidatePools,
+    inputs: EvaluationInputs,
+    settings: ResolverSettings,
+    effective_beam_config: beam_mod.BeamConfig,
+    result,
+) -> str:
+    """Fingerprint the material inputs so a stored snapshot can be checked for drift."""
     try:
         resolved_settings = settings_profile.feature_settings(conn, for_date)
-        input_hash = prescription_input_fingerprint(
+        return prescription_input_fingerprint(
             for_date=for_date,
             session_type=session_type,
             assignment=best.assignment,
@@ -754,19 +833,25 @@ def _build_resolved(
             "final_integrity", f"prescription fingerprint failed: {exc}", cause=exc,
             beam_result=result,
         ) from exc
-    # A suggestion only blocks the start when an explicit can_do is required. With the
-    # default auto_requires_can_do=false, unrated candidates are startable and the resolver
-    # must not resurrect a pending confirmation the generator deliberately cleared.
-    pending_ratings = (
-        sorted({
-            exercise_id
-            for slot in pools.template.slots
-            if (exercise_id := dict(best.assignment).get(slot.id))
-            and exercise_id in pools.suggestions.get(slot.id, ())
-        })
-        if settings.require_can_do
-        else []
-    )
+
+
+def _generated_session_snapshot(
+    *,
+    for_date: str,
+    session_type: str,
+    best,
+    pools: generator.CandidatePools,
+    input_hash: str,
+    pending_ratings: list[str],
+    effective_beam_config: beam_mod.BeamConfig,
+    result,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build and validate the generated-session snapshot plus its metadata twin.
+
+    The snapshot is the immutable audit record of the build. ``metadata`` is the same payload
+    without the request identity, plus the pending confirmations and the snapshot itself, and
+    is what the prescription note carries.
+    """
     generated_session = {
         "for_date": for_date,
         "session_type": session_type,
@@ -819,7 +904,19 @@ def _build_resolved(
         "pending_ratings": pending_ratings,
         "generated_session": generated_session,
     }
-    notes = dict(best.prescription.notes)
+    return generated_session, metadata
+
+
+def _apply_resolver_notes(
+    *,
+    prescription: Prescription,
+    modification_note: dict[str, Any] | None,
+    shape,
+    requested_inputs: EvaluationInputs,
+    metadata: dict[str, Any],
+) -> Prescription:
+    """Attach modification, minimum-session and resolver notes, then add their warnings."""
+    notes = dict(prescription.notes)
     modification = modification_note
     if modification is None and shape is not None:
         modification = shape.note.get("modification")
@@ -831,7 +928,7 @@ def _build_resolved(
         notes[key] = dict(modification)
     if shape is not None:
         note = dict(shape.note)
-        after = minimum_session.estimate_minutes(best.prescription.items)
+        after = minimum_session.estimate_minutes(prescription.items)
         note["after_minutes"] = after
         note["status"] = "applied" if after <= note["target_minutes"] else "partial"
         note["reason"] = (
@@ -842,7 +939,7 @@ def _build_resolved(
         )
         notes["minimum_session"] = note
     notes["resolver"] = metadata
-    warnings = tuple(best.prescription.warnings)
+    warnings = tuple(prescription.warnings)
     injury_modification = notes.get("injury_modified")
     neutral_modification = notes.get("modified_session")
     applied_modification = injury_modification or neutral_modification
@@ -862,7 +959,107 @@ def _build_resolved(
         warnings += (
             "Top set not applied: accessory-only minimum session has no main lift",
         )
-    prescription = replace(best.prescription, notes=notes, warnings=warnings)
+    return replace(prescription, notes=notes, warnings=warnings)
+
+
+def _build_resolved(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    inputs: EvaluationInputs,
+    policy=None,
+    settings: ResolverSettings | None = None,
+    beam_config: beam_mod.BeamConfig | None = None,
+) -> ResolvedPrescription:
+    """Run the generator/beam/evaluator path and return the already-built final prescription.
+
+    Each stage is a named helper so a failure is attributed to one resolver phase: setup,
+    minimum-session shaping, candidate pools with the injury-modified fallback, the bounded
+    beam search, final-integrity checks, provenance and notes. The evaluator's winning build
+    is the final prescription; it is never rebuilt here.
+    """
+    time_fit_mod.required_target(conn, for_date)
+    inputs, policy, settings, effective_beam_config = _resolver_setup(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        inputs=inputs,
+        policy=policy,
+        settings=settings,
+        beam_config=beam_config,
+    )
+    requested_inputs = inputs
+    shape, inputs, policy = _apply_minimum_session_shape(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        inputs=inputs,
+        policy=policy,
+        settings=settings,
+    )
+    pools, policy, inputs, modification_note = _candidate_pools_with_fallback(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        inputs=inputs,
+        policy=policy,
+        settings=settings,
+        shape=shape,
+    )
+    result = _search_assignments(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        pools=pools,
+        inputs=inputs,
+        settings=settings,
+        effective_beam_config=effective_beam_config,
+    )
+    best = _validated_best(
+        result=result, pools=pools, policy=policy, session_type=session_type,
+    )
+    input_hash = _prescription_input_hash(
+        conn,
+        for_date=for_date,
+        session_type=session_type,
+        best=best,
+        pools=pools,
+        inputs=inputs,
+        settings=settings,
+        effective_beam_config=effective_beam_config,
+        result=result,
+    )
+    # A suggestion only blocks the start when an explicit can_do is required. With the
+    # default auto_requires_can_do=false, unrated candidates are startable and the resolver
+    # must not resurrect a pending confirmation the generator deliberately cleared.
+    pending_ratings = (
+        sorted({
+            exercise_id
+            for slot in pools.template.slots
+            if (exercise_id := dict(best.assignment).get(slot.id))
+            and exercise_id in pools.suggestions.get(slot.id, ())
+        })
+        if settings.require_can_do
+        else []
+    )
+    generated_session, metadata = _generated_session_snapshot(
+        for_date=for_date,
+        session_type=session_type,
+        best=best,
+        pools=pools,
+        input_hash=input_hash,
+        pending_ratings=pending_ratings,
+        effective_beam_config=effective_beam_config,
+        result=result,
+    )
+    prescription = _apply_resolver_notes(
+        prescription=best.prescription,
+        modification_note=modification_note,
+        shape=shape,
+        requested_inputs=requested_inputs,
+        metadata=metadata,
+    )
     return ResolvedPrescription(
         prescription=prescription,
         assignment=best.assignment,

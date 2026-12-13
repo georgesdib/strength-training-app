@@ -175,6 +175,15 @@ def compute(
     excluded_weeks: Iterable[int] = (),
     reset_weeks: Iterable[int] = (),
 ) -> dict:
+    """Compute rolling calendar-window volume for each landmark group.
+
+    The window is the current ISO week plus the configured preceding weeks. Weeks may be
+    excluded or reset; a reset week breaks the evidence chain and is not counted as a training
+    week. Patterns are judged as a *landmark group*, not individually, and effective accounting
+    adds indirect sets to the receiving group. The returned coverage block states the
+    denominator and which weeks were observed, so a sparse ledger is visible rather than read
+    as zero training.
+    """
     cfg = config or VolumeConfig.load()
     if sets.empty or "date" not in sets or "exercise_id" not in sets:
         return {"from": on_date, "to": on_date, "weeks": [], "patterns": [],
@@ -207,9 +216,11 @@ def compute(
     excluded = {int(week) for week in excluded_weeks}
     resets = {int(week) for week in reset_weeks}
     labels = [week for week in calendar_labels if week not in excluded]
+    # Unknown coverage cannot claim an unobserved week as zero; only observed weeks count.
     if cfg.ledger_coverage == "unknown":
         labels = [week for week in observed if week not in excluded]
     training_weeks = len((set(observed) - resets) & set(labels))
+    # A reset (zero/missed/break) week deliberately does not count as training evidence.
     denominator = max(1, len(labels))
     # Two passes: collect the raw patterns, then judge each *landmark group* as a whole.
     # Judging a raw pattern against a merged landmark is what made a low hanging_leg_raise
@@ -300,6 +311,7 @@ def compute(
             "average": round(total / denominator, 2),
             "effective_average": round(effective_total / denominator, 2),
         })
+    # Report zero weeks explicitly; the caller must see a sparse ledger, not infer it.
     zero_weeks = [week for week in labels if week not in set(observed)]
     return {
         "from": start.date().isoformat(),

@@ -888,6 +888,12 @@ def summary(
 def _summary_payload(
     conn, workout_id: str, *, include_ratios: bool
 ) -> dict[str, Any]:
+    """Build the read-only summary of a completed workout.
+
+    Everything is derived from the clean-set frame and the session row; nothing is written.
+    A missing metric stays None (or unavailable) rather than becoming zero, and ratios are
+    only included when the caller asked for them.
+    """
     data = get(conn, workout_id)
     if data is None:
         raise ValueError("workout not found")
@@ -895,6 +901,8 @@ def _summary_payload(
         raise WorkoutNotCompleted("workout must be completed before a summary is available")
     session_id = str(data["workout_id"])
     for_date = str(data["for_date"])
+    # The summary reads the same clean-set frame as every other consumer; it never re-reads
+    # the raw import or recomputes a set from the plan.
     frame = queries.clean_sets(conn, start=for_date, end=for_date)
     if not frame.empty:
         frame = frame[frame["session_id"].astype(str).eq(session_id)].copy()
@@ -917,6 +925,7 @@ def _summary_payload(
         excluded_set_kinds=excluded_set_kinds,
     )
     actual_ids = sorted({str(value) for value in frame["exercise_id"]}) if not frame.empty else []
+    # Each exercise is summarised from its own rows; missing measurements remain unavailable.
     per_exercise = []
     for exercise_id in actual_ids:
         exercise_sets = frame[frame["exercise_id"].astype(str).eq(exercise_id)]

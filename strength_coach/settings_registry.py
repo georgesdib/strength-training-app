@@ -94,6 +94,13 @@ def _d(key, group, label, kind, default, source, classification, description, **
 
 
 def _definitions() -> tuple[SettingDefinition, ...]:
+    """Return the declarative registry of every editable setting.
+
+    Each entry names its key, UI group, type, default, owning config file and guard class.
+    The order is the UI order. This is a data table, deliberately not split: a reader can
+    scan every key and its default in one place, and the guard class is what prevents an
+    unsafe category from being edited freely.
+    """
     items = [
         _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
            "templates/undulation.v1.yaml", "prescription_policy",
@@ -519,6 +526,11 @@ def _spinal_defaults_for_stamp(
 
 
 def _snapshot_values() -> dict[str, Any]:
+    """Flatten every feature config file into the registry's default values.
+
+    This is the "no overrides" snapshot. Stored profile overrides are applied later by
+    ``resolved_registry``; loading all files here keeps that merge free of per-key I/O.
+    """
     undulation = undulation_mod.Undulation.load()
     raw_undulation = yaml.safe_load(
         paths.undulation_yaml().read_text(encoding="utf-8")

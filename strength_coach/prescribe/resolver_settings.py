@@ -54,6 +54,7 @@ class ResolverSettings:
 
     @classmethod
     def from_values(cls, values: Mapping[str, object]) -> ResolverSettings:
+        """Build settings from the flattened key/value pairs stored in the athlete profile."""
         weights = {
             key: float(values[f"resolver.weights.{key}"])
             for key in ("fatigue", "spinal", "injury", "dwell")

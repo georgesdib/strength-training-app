@@ -133,6 +133,13 @@ async def _run(
 def register_tools(
     server: Any, *, db_path: Path, config: IntelligenceConfig
 ) -> None:
+    """Register the read-only MCP tools on ``server``.
+
+    Every tool declares a read-only annotation and delegates through ``_run`` to the same
+    capability envelope the HTTP API uses. The tool description is part of the model-facing
+    contract: it states exclusions (notes, symptoms, form ratings) and that missing data is
+    reported as no_data, never as zero.
+    """
     @server.tool(
         name="get_training_overview",
         description=(

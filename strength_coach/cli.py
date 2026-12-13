@@ -92,6 +92,16 @@ from strength_coach.utils import io_utils, ios_credentials, paths
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line and run the matching command handler."""
+    return _dispatch(_build_parser().parse_args(argv))
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the full command-line parser.
+
+    Kept separate from dispatch so the argument surface can be inspected or extended
+    without touching command execution.
+    """
     parser = argparse.ArgumentParser(prog="strength-coach", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--db", default=None, help="database path (default: data/coach.db)")
@@ -582,7 +592,15 @@ def main(argv: list[str] | None = None) -> int:
     deload_cmd.add_argument("action", nargs="?", choices=("status",), default="status")
     deload_cmd.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _dispatch(args: argparse.Namespace) -> int:
+    """Run the handler registered for the parsed command.
+
+    A command unknown to the table is a programming error, not user input: every
+    parser subcommand must have an entry here.
+    """
     handlers = {
         "import": _cmd_import,
         "run": _cmd_run,
@@ -640,6 +658,12 @@ def _cmd_import(args) -> int:
 
 
 def _cmd_run(args) -> int:
+    """Prescribe one date from the latest stored session and print the result.
+
+    Re-running without ``--force`` is a no-op so the append-only prescription history is not
+    duplicated. Argument combinations are validated before any work, and the deload decision
+    is resolved before the single deterministic build.
+    """
     store = db.Store(args.db)
     try:
         conn = store.connection
@@ -797,6 +821,12 @@ def _cmd_run(args) -> int:
 
 
 def _cmd_resolver(args) -> int:
+    """Run the resolver administration subcommands.
+
+    Read-only actions (validate, show) print their result and change nothing; a malformed
+    policy or unavailable state returns 2. Restore and preview are explicit subcommands, so
+    an accidental flag cannot rewrite the live policy.
+    """
     if args.resolver_action == "validate":
         path = Path(args.file) if args.file else None
         try:

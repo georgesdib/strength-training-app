@@ -277,6 +277,12 @@ def _build_uncached(
     conn, *, week_end: dt.date, include_observations: bool = True,
     today: dt.date | None = None,
 ) -> WeeklyReview:
+    """Assemble one ISO week's review from attendance, adherence and session rows.
+
+    A week whose end is not before today is marked incomplete rather than compared as a final
+    result. Each section carries its method and sample size, and a section with no usable data
+    is gated as insufficient instead of silently reporting zero.
+    """
     monday, sunday = week_bounds(week_end)
     complete = week_end < (today or dt.date.today())
     start, end = monday.isoformat(), sunday.isoformat()
@@ -289,6 +295,7 @@ def _build_uncached(
     session_types = Counter(str(row.get("session_type")) for row in rows)
     srpe = sum(1 for row in rows if row.get("session_rpe_recorded") or row.get("session_rpe") is not None)
 
+    # Attendance owns the target; a missing target is reported as None, never as zero.
     attendance_report = attendance.summary(conn, start=monday, end=sunday, weeks=1)
     report.sections["activity"] = Section(
         value={
@@ -303,6 +310,7 @@ def _build_uncached(
         gate="signal" if completed else "insufficient",
     )
 
+    # Adherence is available only when the final plan has data to compare against.
     adherence_report = adherence_analytics.analytics(
         conn, {"from": start, "to": end, "group_by": "week"}
     )

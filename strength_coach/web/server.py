@@ -931,6 +931,69 @@ def _prescribe_job_cleanup() -> None:
         _PRESCRIBE_JOBS.pop(oldest, None)
 
 
+def _web_scheduled_decision(
+    scheduled, decision_request, issuance_id: str,
+) -> tuple[str | None, tuple[str, dict] | None]:
+    """Validate the web form's scheduled-deload decision for this build.
+
+    Returns the owner decision the build must apply and, when the athlete answered, the
+    write to record after a successful build. The event identity is checked against the
+    current event so a stale form cannot decide a different deload.
+    """
+    pending_decision_write = None
+    if decision_request is not None and not isinstance(decision_request, dict):
+        raise FieldError(
+            "scheduled_deload_decision must be an object",
+            {"scheduled_deload_decision": "must be an object"},
+        )
+    if decision_request is not None:
+        required = {
+            "event_id", "decision", "expected_decision_id", "operation_id",
+        }
+        unknown = set(decision_request) - required
+        missing = required - set(decision_request)
+        if unknown or missing:
+            details = {
+                key: "not accepted" for key in sorted(unknown)
+            }
+            details.update({key: "required" for key in sorted(missing)})
+            raise FieldError(
+                "invalid scheduled-deload decision fields",
+                details,
+            )
+        if scheduled is None or decision_request["event_id"] != scheduled.event_id:
+            raise FieldError(
+                "scheduled deload event changed; refresh and try again",
+                {"event_id": "does not match the current scheduled event"},
+            )
+        expected_id = decision_request["expected_decision_id"]
+        if expected_id is not None and (
+            isinstance(expected_id, bool) or not isinstance(expected_id, int)
+        ):
+            raise FieldError(
+                "expected_decision_id must be an integer or null",
+                {"expected_decision_id": "must be an integer or null"},
+            )
+        if not isinstance(decision_request["decision"], str) \
+                or decision_request["decision"] not in {
+                    "accept", "defer", "dismiss",
+                }:
+            raise FieldError(
+                "decision must be accept, defer, or dismiss",
+                {"decision": "must be accept, defer, or dismiss"},
+            )
+        pending_decision_write = (issuance_id, decision_request)
+        owner_decision = {
+            "accept": "accepted",
+            "defer": "deferred",
+            "dismiss": "dismissed",
+        }.get(decision_request["decision"])
+    else:
+        owner_decision = (
+            scheduled.owner_decision if scheduled is not None else None
+        )
+    return owner_decision, pending_decision_write
+
 def _run_prescribe_job(job_id: str, db_path, body: dict) -> None:
     try:
         with db.Store(db_path) as store:
@@ -1132,6 +1195,10 @@ class Handler(BaseHTTPRequestHandler):
         return ios_devices.authenticate(conn, token)
 
     def _ios_get(self, path: str) -> None:
+        """Serve one authenticated read-only iOS request.
+
+        Routes are grouped by feature family; each returns the iOS response envelope.
+        """
         # Authentication runs before route dispatch: an unknown iOS path is 401 without a
         # token and 404 with one, so the facade does not become a route oracle.
         try:
@@ -1437,7 +1504,13 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, "internal server error")
 
     def _ios_post(self) -> None:
+        """Serve one authenticated mutating iOS request.
+
+        Mutations require the pairing's mutation capability and an idempotency key. The route table
+        is grouped by feature family; each branch delegates to a validated handler.
+        """
         path = unquote(urlparse(self.path).path)
+
         try:
             with db.Store(self.db_path) as store:
                 device = self._ios_authenticate(store.connection)
@@ -2308,18 +2381,13 @@ class Handler(BaseHTTPRequestHandler):
             )
         return {"illness": illness_feature.state(conn, day)}
 
-    def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
-        config = self._ios_require_mutations()
-        self._ios_closed_fields(
-            body, {
-                "confirmations", "scheduled_deload_decision",
-                "settings", "illness_recovery", "illness_ack",
-            }
-        )
-        settings = self._ios_request_settings(body)
-        # The plan belongs to the pairing: a phone is its own pairing; a watch uses the phone
-        # that minted it. Any non-revoked device in the pairing may start it.
-        pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
+    @staticmethod
+    def _ios_confirmations(body: dict) -> dict:
+        """Validate the drop-confirmation map sent with a plan request.
+
+        Only known confirmations are accepted and each must be an explicit boolean: an
+        ambiguous value must not be read as consent to a training decision.
+        """
         confirmations = body.get("confirmations") or {}
         if not isinstance(confirmations, dict):
             raise ios_workflow.IOSWorkflowError(
@@ -2339,9 +2407,15 @@ class Handler(BaseHTTPRequestHandler):
                     400, "validation_failed", f"{key} must be true or false",
                     fields={key: "must be true or false"},
                 )
+        return confirmations
 
-        today = datetime.date.today().isoformat()
+    @staticmethod
+    def _ios_illness_decision(conn, body: dict, today: str):
+        """Load the illness state and require one explicit choice while an episode is active.
 
+        Recovery and acknowledgement are the athlete's decision; the server never chooses
+        either on their behalf.
+        """
         illness_state = illness_feature.state(conn, today)
         recovery = body.get("illness_recovery", False)
         illness_ack = body.get("illness_ack", False)
@@ -2361,8 +2435,15 @@ class Handler(BaseHTTPRequestHandler):
                     "can_train": True,
                 },
             )
+        return illness_state, recovery, illness_ack
 
-        decision_request = body.get("scheduled_deload_decision")
+    @staticmethod
+    def _ios_scheduled_decision(decision_request):
+        """Validate the optional scheduled-deload decision before it can be recorded.
+
+        The decision is checked field by field here so a malformed request fails with a 400
+        before any state is mutated.
+        """
         if decision_request is not None:
             if not isinstance(decision_request, dict):
                 raise ios_workflow.IOSWorkflowError(
@@ -2418,6 +2499,99 @@ class Handler(BaseHTTPRequestHandler):
                     "expected_decision_id must be an integer or null",
                     fields={"expected_decision_id": "must be an integer or null"},
                 )
+        return decision_request
+
+    def _scheduled_decision_snapshot(
+        self, conn, scheduled, decision_request, operation_id: str, issued_plan_id: str,
+    ):
+        """Record an owner's scheduled-deload decision and freeze what the build must see.
+
+        A decision is recorded once, keyed by the operation and issuance, and the snapshot
+        keeps the resulting owner decision even if the event changes later. With no decision
+        the current event state is frozen instead, so the background build cannot observe a
+        later edit.
+        """
+        if scheduled is not None and decision_request is not None:
+            try:
+                decision_id = deload_feature.record_scheduled_decision(
+                    conn,
+                    event=scheduled,
+                    decision=decision_request.get("decision"),
+                    expected_decision_id=decision_request.get(
+                        "expected_decision_id"
+                    ),
+                    operation_id=operation_id,
+                    issuance_id=issued_plan_id,
+                    decided_at=ios_workflow.iso(ios_workflow.now()),
+                )
+            except deload_feature.ScheduledDeloadDecisionError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    exc.status, exc.code, str(exc)
+                ) from exc
+            selected_decision = str(decision_request.get("decision") or "")
+            owner_decision = {
+                "accept": "accepted",
+                "defer": "deferred",
+                "dismiss": "dismissed",
+            }.get(selected_decision)
+            return {
+                "reason": scheduled.reason,
+                "trigger": scheduled.trigger,
+                "block_week": scheduled.block_week,
+                "event_id": scheduled.event_id,
+                "schedule_anchor": scheduled.schedule_anchor,
+                "window_starts_on": scheduled.window_starts_on,
+                "window_ends_on": scheduled.window_ends_on,
+                "owner_decision": owner_decision,
+                "owner_decision_id": decision_id,
+            }
+        if scheduled is not None:
+            return {
+                "reason": scheduled.reason,
+                "trigger": scheduled.trigger,
+                "block_week": scheduled.block_week,
+                "event_id": scheduled.event_id,
+                "schedule_anchor": scheduled.schedule_anchor,
+                "window_starts_on": scheduled.window_starts_on,
+                "window_ends_on": scheduled.window_ends_on,
+                "owner_decision": scheduled.owner_decision,
+                "owner_decision_id": scheduled.owner_decision_id,
+                "decision_label": deload_feature.owner_decision_label(
+                    scheduled.owner_decision
+                ),
+            }
+        return None
+
+    def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
+        """Queue one plan request for background construction and return 202.
+
+        The handler validates the request, resolves illness and scheduled-deload decisions, and
+        freezes the build inputs before enqueueing. It never builds inline: the worker builds from
+        the persisted request, and the phone polls ``/plans/current`` for the result.
+        """
+        config = self._ios_require_mutations()
+
+        self._ios_closed_fields(
+            body, {
+                "confirmations", "scheduled_deload_decision",
+                "settings", "illness_recovery", "illness_ack",
+            }
+        )
+        settings = self._ios_request_settings(body)
+        # The plan belongs to the pairing: a phone is its own pairing; a watch uses the phone
+        # that minted it. Any non-revoked device in the pairing may start it.
+        pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
+        confirmations = self._ios_confirmations(body)
+
+        today = datetime.date.today().isoformat()
+
+        illness_state, recovery, illness_ack = self._ios_illness_decision(
+            conn, body, today
+        )
+
+        decision_request = self._ios_scheduled_decision(
+            body.get("scheduled_deload_decision")
+        )
         resolved = settings_profile.feature_settings(conn, today)
         reactive = deload_feature.reactive_decision(
             conn, today, config=resolved.deload
@@ -2489,57 +2663,9 @@ class Handler(BaseHTTPRequestHandler):
         operation_id = ios_workflow.normalize_operation_id(
             self.headers.get("Idempotency-Key", "")
         )
-        if scheduled is not None and decision_request is not None:
-            try:
-                decision_id = deload_feature.record_scheduled_decision(
-                    conn,
-                    event=scheduled,
-                    decision=decision_request.get("decision"),
-                    expected_decision_id=decision_request.get(
-                        "expected_decision_id"
-                    ),
-                    operation_id=operation_id,
-                    issuance_id=issued_plan_id,
-                    decided_at=ios_workflow.iso(ios_workflow.now()),
-                )
-            except deload_feature.ScheduledDeloadDecisionError as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    exc.status, exc.code, str(exc)
-                ) from exc
-            selected_decision = str(decision_request.get("decision") or "")
-            owner_decision = {
-                "accept": "accepted",
-                "defer": "deferred",
-                "dismiss": "dismissed",
-            }.get(selected_decision)
-            scheduled_snapshot = {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": owner_decision,
-                "owner_decision_id": decision_id,
-            }
-        elif scheduled is not None:
-            scheduled_snapshot = {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": scheduled.owner_decision,
-                "owner_decision_id": scheduled.owner_decision_id,
-                "decision_label": deload_feature.owner_decision_label(
-                    scheduled.owner_decision
-                ),
-            }
-        else:
-            scheduled_snapshot = None
+        scheduled_snapshot = self._scheduled_decision_snapshot(
+            conn, scheduled, decision_request, operation_id, issued_plan_id
+        )
 
         created = ios_workflow.now()
         created_iso = ios_workflow.iso(created)
@@ -2781,6 +2907,11 @@ class Handler(BaseHTTPRequestHandler):
         return details if isinstance(details, dict) else {}
 
     def _ios_start(self, conn, device: dict, body: dict) -> dict:
+        """Start the workout bound to an issued plan for either device in the pairing.
+
+        The plan's execution identity is bound here; a completed plan is never reopened, and a
+        different execution id is a conflict. Identity and state decide a start, never elapsed time.
+        """
         # Either device of the pairing may start (S5); the watch's execution writes are the
         # read-only surface, not the start.
         self._ios_closed_fields(body, {"issued_plan_id", "execution_id", "started_at"})
@@ -2924,23 +3055,14 @@ class Handler(BaseHTTPRequestHandler):
             )
         return data
 
-    def _ios_workout_set(self, conn, workout_id: str, body: dict) -> dict:
-        self._ios_closed_fields(body, {
-            "exercise_id", "load_kg", "reps", "rir", "velocity_mps",
-            "set_index", "plan_item_index", "substitutes_plan_item_index",
-            "rep_velocities", "performed_at", "origin_device_id",
-        })
-        data = self._ios_workout(conn, workout_id, allow_completed=True)
-        if data["status"] == "completed" and reconciliation.state(
-            conn, workout_id
-        )["state"] == "none":
-            # A session that never expected another device keeps the old contract exactly:
-            # a set against a completed workout is 409 workout_not_active, not a validation
-            # error. Only a session with an open reconciliation window accepts late work.
-            raise ios_workflow.IOSWorkflowError(
-                409, "workout_not_active", "workout is not in progress",
-                details={"status": data["status"]},
-            )
+    def _ios_set_payload(self, conn, workout_id: str, body: dict) -> dict:
+        """Validate one iOS set payload and return the values ``workout.add_set`` accepts.
+
+        Ranges are checked here rather than in the model so a malformed request is a 400 with
+        field details. An origin device must still be live and belong to the workout's pairing;
+        per-rep velocities must map onto real reps without duplicates. ``performed_at`` is the
+        device's timestamp and is validated by the model against the session bounds.
+        """
         exercise_id = body.get("exercise_id")
         if not isinstance(exercise_id, str) or not exercise_id.strip():
             raise ios_workflow.IOSWorkflowError(
@@ -3087,21 +3209,49 @@ class Handler(BaseHTTPRequestHandler):
                     "rep_index": rep_index,
                     "velocity_mps": rep_velocity,
                 })
+        return {
+            "exercise_id": exercise_id.strip(),
+            "load_kg": load,
+            "reps": reps,
+            "rir": rir,
+            "velocity": velocity,
+            "set_index": set_index,
+            "plan_item_index": plan_item_index,
+            "substitutes_plan_item_index": substitutes_plan_item_index,
+            "rep_velocities": rep_velocities,
+            "performed_at": performed_at,
+            "origin_device_id": origin_device_id,
+        }
+
+    def _ios_workout_set(self, conn, workout_id: str, body: dict) -> dict:
+        """Append one performed set for the authenticated iOS device.
+
+        A completed session only accepts a late set while a reconciliation window is open; a
+        never-reconciled session keeps the old 409 contract. The model decides late versus
+        normal from the session state, so this handler only validates and forwards.
+        """
+        self._ios_closed_fields(body, {
+            "exercise_id", "load_kg", "reps", "rir", "velocity_mps",
+            "set_index", "plan_item_index", "substitutes_plan_item_index",
+            "rep_velocities", "performed_at", "origin_device_id",
+        })
+        data = self._ios_workout(conn, workout_id, allow_completed=True)
+        if data["status"] == "completed" and reconciliation.state(
+            conn, workout_id
+        )["state"] == "none":
+            # A session that never expected another device keeps the old contract exactly:
+            # a set against a completed workout is 409 workout_not_active, not a validation
+            # error. Only a session with an open reconciliation window accepts late work.
+            raise ios_workflow.IOSWorkflowError(
+                409, "workout_not_active", "workout is not in progress",
+                details={"status": data["status"]},
+            )
+        payload = self._ios_set_payload(conn, workout_id, body)
         try:
             return workout.add_set(
                 conn, workout_id,
-                exercise_id=exercise_id.strip(),
-                load_kg=load,
-                reps=reps,
-                rir=rir,
-                velocity=velocity,
+                **payload,
                 source="manual",
-                set_index=set_index,
-                plan_item_index=plan_item_index,
-                substitutes_plan_item_index=substitutes_plan_item_index,
-                rep_velocities=rep_velocities,
-                performed_at=performed_at,
-                origin_device_id=origin_device_id,
                 # The model decides: in-progress is normal, completed is late (D8), and an
                 # abandoned session is still refused.
                 late=True,
@@ -3501,7 +3651,15 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- routes -----------------------------------------------------------
     def do_GET(self) -> None:
+        """Serve one read-only GET request.
+
+        iOS routes are delegated to ``_ios_get`` before the browser API table, so the two
+        authentication and error contracts never mix. Every remaining branch is a thin delegation
+        to a feature function; a parse or domain error is rendered by the shared handler as the
+        JSON error envelope.
+        """
         path = unquote(urlparse(self.path).path)
+
         self._request_started_at = time.monotonic()
         if path.startswith("/api/ios/v1/workouts/") and path.endswith("/summary"):
             message = f"iOS workout summary started: {path}"
@@ -3518,6 +3676,7 @@ class Handler(BaseHTTPRequestHandler):
                                  mimetypes.guess_type(path)[0] or "application/octet-stream")
             elif path == "/api/settings":
                 self._json(200, self._with_conn(lambda c: self._settings(c)))
+            # --- settings, resolver policy and prescription jobs ---
             elif path == "/api/settings/ios":
                 self._json(200, ios_config.describe_config())
             elif path == "/api/settings/monitoring":
@@ -3563,6 +3722,7 @@ class Handler(BaseHTTPRequestHandler):
                 )))
             elif path == "/api/overview":
                 self._json(200, self._with_conn(self._overview))
+            # --- active workout, performance and monitoring ---
             elif path == "/api/workout/active":
                 self._json(200, self._with_conn(
                     lambda c: {"workout": workout.active_workout(c)}
@@ -3613,6 +3773,7 @@ class Handler(BaseHTTPRequestHandler):
                 )))
             elif path == "/api/performance/relationship-options":
                 self._json(200, self._relationship_options())
+            # --- performance relationships ---
             elif path == "/api/performance/relationships":
                 self._json(200, self._relationship_list())
             elif path == "/api/monitoring-analysis":
@@ -3623,6 +3784,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     raise ValueError("as_of must be YYYY-MM-DD") from exc
                 self._json(200, self._monitoring_analysis(as_of))
+            # --- history, execution timing and exercise history ---
             elif path == "/api/sessions":
                 self._json(200, self._with_conn(lambda c: _session_rows(c, 40)))
             elif path == "/api/history":
@@ -3711,6 +3873,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     raise ValueError("date must be YYYY-MM-DD") from exc
                 self._json(200, self._with_conn(lambda c: self._vbt_status(c, day)))
+            # --- derived state, cardio and body measurements ---
             elif path == "/api/state":
                 self._json(200, self._with_conn(self._state))
             elif path == "/api/state/e1rm":
@@ -3755,6 +3918,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: self._measurements(c, query)
                 ))
+            # --- volume, fatigue, exposure and adherence analytics ---
             elif path == "/api/fatigue":
                 day = parse_qs(urlparse(self.path).query).get("date", [None])[0]
                 self._json(200, self._with_conn(
@@ -3896,6 +4060,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: test_cadence_feature.status(c, day)
                 ))
+            # --- reviews, nudge and analysis status ---
             elif path == "/api/reviews":
                 query = parse_qs(urlparse(self.path).query)
                 day = query.get("date", [None])[0]
@@ -3972,6 +4137,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: self._selection(c, day, session_type, include_different)
                 ))
+            # --- background job status, logs and options ---
             elif path.startswith("/api/programme/jobs/"):
                 job_id = path.rsplit("/", 1)[-1]
                 try:
@@ -4004,6 +4170,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"logs": records})
             elif path == "/api/options":
                 self._json(200, options_mod.canonical_options())
+            # --- exercise catalogue, templates and docs ---
             elif path == "/api/exercises/catalog":
                 catalogue = demands_feature.load()
                 payload = exercise_admin.catalog()
@@ -4068,6 +4235,7 @@ class Handler(BaseHTTPRequestHandler):
                     "docs": "docs/guides/SESSION-TEMPLATES.md",
                     "summary_stale": current != programme_summary.render(),
                 })
+            # --- intelligence knowledge and narrative ---
             elif path == "/api/intelligence/knowledge/status":
                 from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
                 from strength_coach.intelligence.knowledge.index import status as knowledge_status
@@ -4125,7 +4293,14 @@ class Handler(BaseHTTPRequestHandler):
         self._error(405, "method not allowed")
 
     def do_POST(self) -> None:
+        """Serve one mutating POST request.
+
+        iOS mutations are delegated to ``_ios_post``; browser mutations follow below. Branches are
+        grouped by feature family and call the same functions the CLI uses, so behaviour has one
+        implementation.
+        """
         path = unquote(urlparse(self.path).path)
+
         if path == "/api/ios/v1/pair":
             self._ios_pair()
             return
@@ -4134,6 +4309,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             body = self._body()
+            # --- import, deload and workout mutations ---
             if path == "/api/import":
                 self._json(200, self._with_conn(lambda c: self._import(c, body)))
             elif path == "/api/deload/decision":
@@ -4248,6 +4424,7 @@ class Handler(BaseHTTPRequestHandler):
                 ))
             elif path == "/api/settings/llm/test":
                 self._json(200, self._test_llm())
+            # --- intelligence narration, review and chat ---
             elif path == "/api/intelligence/narrate":
                 self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
             elif path == "/api/intelligence/review":
@@ -4274,6 +4451,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError, KnowledgeConfigError) as exc:
                     raise FieldError(str(exc), {"settings": str(exc)}) from exc
                 self._json(200, self._retrieval_settings(config))
+            # --- programme, illness, cardio and measurements ---
             elif path == "/api/prescribe":
                 self._json(200, self._with_conn(lambda c: self._prescribe(c, body)))
             elif path == "/api/illness":
@@ -4301,6 +4479,7 @@ class Handler(BaseHTTPRequestHandler):
                 value = _truth(body.get("allow_relax_fixed"))
                 cfg = continuity_calibration.save_allow_relax_fixed(value)
                 self._json(200, {"allow_relax_fixed": cfg.allow_relax_fixed})
+            # --- templates, exercises and stored state ---
             elif path == "/api/templates/restore":
                 backups = sorted(TEMPLATE_BACKUPS.glob("session-types-*.yaml"))
                 if not backups:
@@ -6115,7 +6294,12 @@ class Handler(BaseHTTPRequestHandler):
             ) from exc
 
     def _prescribe(self, conn, body: dict) -> dict:
+        """Build one prescription from the web form and persist the issued plan.
 
+        The handler validates the request shape first, then resolves the session type and
+        deload decision before calling the single deterministic builder. Validation is
+        deliberately separate from the build so an invalid form never starts a session.
+        """
         for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
         if _truth(body.get("minimum_accessories_only")) and requested_type in (
@@ -6146,6 +6330,7 @@ class Handler(BaseHTTPRequestHandler):
                 "(illness_recovery) or confirm training (illness_ack)",
                 code="illness_decision_required",
             )
+        # --- optional session-shaping requests ---
         apply_selection = _truth(body.get("apply_selection"))
         selection_confirmed = _truth(body.get("selection_confirmed")) and apply_selection
         minimum_session = _truth(body.get("minimum_session")) or illness_recovery
@@ -6191,6 +6376,7 @@ class Handler(BaseHTTPRequestHandler):
                 "top_set_intent must be off, preferred or required",
                 {"top_set_intent": "must be off, preferred or required"},
             )
+        # --- deload decision, resolved before the build ---
         # Resolve deload before building: it must run before minimum session and final
         # validation, not after validation.
         resolved = settings_profile.feature_settings(conn, for_date)
@@ -6214,58 +6400,9 @@ class Handler(BaseHTTPRequestHandler):
         scheduled = deload_feature.consume_unissued_deferral(
             conn, scheduled, issuance_id=request_issuance_id
         )
-        pending_decision_write = None
-        if decision_request is not None and not isinstance(decision_request, dict):
-            raise FieldError(
-                "scheduled_deload_decision must be an object",
-                {"scheduled_deload_decision": "must be an object"},
-            )
-        if decision_request is not None:
-            required = {
-                "event_id", "decision", "expected_decision_id", "operation_id",
-            }
-            unknown = set(decision_request) - required
-            missing = required - set(decision_request)
-            if unknown or missing:
-                details = {
-                    key: "not accepted" for key in sorted(unknown)
-                }
-                details.update({key: "required" for key in sorted(missing)})
-                raise FieldError(
-                    "invalid scheduled-deload decision fields",
-                    details,
-                )
-            if scheduled is None or decision_request["event_id"] != scheduled.event_id:
-                raise FieldError(
-                    "scheduled deload event changed; refresh and try again",
-                    {"event_id": "does not match the current scheduled event"},
-                )
-            expected_id = decision_request["expected_decision_id"]
-            if expected_id is not None and (
-                isinstance(expected_id, bool) or not isinstance(expected_id, int)
-            ):
-                raise FieldError(
-                    "expected_decision_id must be an integer or null",
-                    {"expected_decision_id": "must be an integer or null"},
-                )
-            if not isinstance(decision_request["decision"], str) \
-                    or decision_request["decision"] not in {
-                        "accept", "defer", "dismiss",
-                    }:
-                raise FieldError(
-                    "decision must be accept, defer, or dismiss",
-                    {"decision": "must be accept, defer, or dismiss"},
-                )
-            pending_decision_write = (request_issuance_id, decision_request)
-            owner_decision = {
-                "accept": "accepted",
-                "defer": "deferred",
-                "dismiss": "dismissed",
-            }.get(decision_request["decision"])
-        else:
-            owner_decision = (
-                scheduled.owner_decision if scheduled is not None else None
-            )
+        owner_decision, pending_decision_write = _web_scheduled_decision(
+            scheduled, decision_request, request_issuance_id
+        )
         # An accepted scheduled decision applies the full deload and subsumes a local reactive
         # scope; only one decision reaches the reducer, so the overlap cannot compound.
         if scheduled is not None and owner_decision == "accepted":
@@ -6286,6 +6423,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         ):
             scheduled_suggestion = scheduled
+        # --- single deterministic build ---
         prescription = build_prescription(
             conn, for_date=for_date, session_type=session_type,
             apply_selection=apply_selection,

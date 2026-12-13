@@ -127,6 +127,13 @@ def _slot_candidates(
     cap: int,
     structure: BeamStructure | None,
 ) -> tuple[tuple[str, ...], int, bool]:
+    """
+    Return one slot's capped, de-duplicated candidate tuple.
+
+    The count reports ids removed by the cap and the flag reports whether the cap applied.
+    Candidates that cover a required pattern are kept ahead of the cap, so structural coverage
+    cannot be lost to truncation.
+    """
     raw = candidates.get(slot.id)
     if raw is None:
         raise BeamEligibilityError(slot.id, "eligible candidate pool is missing")
@@ -153,27 +160,19 @@ def _slot_candidates(
     )
 
 
-def search(
-    conn,
-    *,
-    for_date: str,
+def _prepare_slot_specs(
     base_template,
     candidates: Mapping[str, Sequence[str]],
-    config: BeamConfig | None = None,
-    structure: BeamStructure | None = None,
-    inputs: EvaluationInputs | None = None,
-    evaluator: Callable[..., AssignmentEvaluation] = evaluate_assignment,
-    evaluator_kwargs: Mapping[str, Any] | None = None,
-) -> BeamResult:
-    """Search complete assignments and evaluate the final beam only.
+    config: BeamConfig,
+    structure: BeamStructure | None,
+) -> tuple[list, dict[str, set[str]], dict[str, dict[str, str | None]], int, bool, tuple]:
+    """Truncate each slot's pool and precompute the patterns the beam may still assign.
 
-    The cheap partial order is the sum of each candidate's position in its supplied slot pool.
-    Callers must therefore pass candidates in their preferred deterministic order. The full
-    evaluator sees only complete assignments and makes the final choice by post-pipeline score.
-    No wall-clock, random element, or blueprint fallback is used.
+    The slot cap is applied before the search so width and evaluation budgets stay meaningful;
+    a truncation that makes the required patterns unreachable fails here, before any build.
+    Returns the slot specs, the capped patterns and lookup, the removed-candidate count, the
+    cap flag, and the required pattern tuple.
     """
-    cfg = config or BeamConfig()
-    working = evaluator_kwargs or {}
     known = {slot.id for slot in base_template.slots}
     if not known:
         raise BeamError("template has no slots")
@@ -187,7 +186,7 @@ def search(
     candidate_cap_applied = False
     for slot in base_template.slots:
         slot_candidates, removed, capped = _slot_candidates(
-            slot, candidates, cfg.max_candidates_per_slot, structure
+            slot, candidates, config.max_candidates_per_slot, structure
         )
         slot_specs.append((slot, slot_candidates))
         candidate_ids_removed += removed
@@ -211,7 +210,28 @@ def search(
             raise BeamError(
                 "candidate pools cannot satisfy required patterns after truncation"
             )
+    return (
+        slot_specs, capped_patterns, capped_lookup, candidate_ids_removed,
+        candidate_cap_applied, required,
+    )
 
+
+def _run_beam(
+    base_template,
+    slot_specs: list,
+    config: BeamConfig,
+    structure: BeamStructure | None,
+    capped_patterns: dict[str, set[str]],
+    capped_lookup: dict[str, dict[str, str | None]],
+    required: tuple,
+) -> tuple[list[_Partial], int, int]:
+    """Expand and prune complete-assignment beam levels, one template slot at a time.
+
+    The cheap order cost is the sum of each candidate's rank in its supplied pool, so callers
+    must pass candidates in their preferred deterministic order. A structural filter removes
+    partial assignments whose remaining slots cannot cover the required patterns; the width
+    truncation happens after that filter so it never discards the only viable branch.
+    """
     beam: list[_Partial] = [_Partial((), 0, (), frozenset())]
     pruned = 0
     structural_pruned = 0
@@ -258,8 +278,8 @@ def search(
         expanded.sort(
             key=lambda item: (item.order_cost, item.ranks, item.assignment)
         )
-        pruned += max(0, len(expanded) - cfg.width)
-        beam = expanded[: cfg.width]
+        pruned += max(0, len(expanded) - config.width)
+        beam = expanded[: config.width]
         if not beam:
             raise BeamError(
                 "no partial assignment can satisfy the remaining required patterns"
@@ -267,22 +287,30 @@ def search(
 
     if structure is not None:
         before = len(beam)
-        beam = [
-            item for item in beam
-            if len(item.covered) == len(required)
-        ]
+        beam = [item for item in beam if len(item.covered) == len(required)]
         structural_pruned += before - len(beam)
         if not beam:
-            raise BeamError(
-                "no complete assignment satisfies the required patterns"
-            )
+            raise BeamError("no complete assignment satisfies the required patterns")
+    return beam, pruned, structural_pruned
 
-    final_assignments_pruned = max(0, len(beam) - cfg.max_full_evaluations)
-    evaluation_budget_applied = final_assignments_pruned > 0
-    final = beam[: cfg.max_full_evaluations]
-    ranks_by_assignment = {
-        partial.assignment: partial.ranks for partial in final
-    }
+
+def _evaluate_finalists(
+    conn,
+    *,
+    for_date: str,
+    base_template,
+    candidates: Mapping[str, Sequence[str]],
+    inputs: EvaluationInputs | None,
+    evaluator: Callable[..., AssignmentEvaluation],
+    working: Mapping[str, Any],
+    final: Sequence[_Partial],
+) -> tuple[list[AssignmentEvaluation], dict[tuple, tuple[int, ...]]]:
+    """Run the full evaluator on each surviving complete assignment exactly once.
+
+    Only the finalists reach the real prescription pipeline; every evaluation shares the
+    caller's precomputed inputs, so the search cost stays bounded.
+    """
+    ranks_by_assignment = {partial.assignment: partial.ranks for partial in final}
     evaluated: list[AssignmentEvaluation] = []
     for partial in final:
         evaluated.append(
@@ -296,7 +324,51 @@ def search(
                 **working,
             )
         )
+    return evaluated, ranks_by_assignment
 
+
+def search(
+    conn,
+    *,
+    for_date: str,
+    base_template,
+    candidates: Mapping[str, Sequence[str]],
+    config: BeamConfig | None = None,
+    structure: BeamStructure | None = None,
+    inputs: EvaluationInputs | None = None,
+    evaluator: Callable[..., AssignmentEvaluation] = evaluate_assignment,
+    evaluator_kwargs: Mapping[str, Any] | None = None,
+) -> BeamResult:
+    """Search complete assignments and evaluate the final beam only.
+
+    The cheap partial order is the sum of each candidate's position in its supplied slot pool.
+    Callers must therefore pass candidates in their preferred deterministic order. The full
+    evaluator sees only complete assignments and makes the final choice by post-pipeline score.
+    No wall-clock, random element, or blueprint fallback is used.
+    """
+    cfg = config or BeamConfig()
+    working = evaluator_kwargs or {}
+    (
+        slot_specs, capped_patterns, capped_lookup, candidate_ids_removed,
+        candidate_cap_applied, _required,
+    ) = _prepare_slot_specs(base_template, candidates, cfg, structure)
+    beam, pruned, structural_pruned = _run_beam(
+        base_template, slot_specs, cfg, structure, capped_patterns, capped_lookup,
+        _required,
+    )
+    final_assignments_pruned = max(0, len(beam) - cfg.max_full_evaluations)
+    evaluation_budget_applied = final_assignments_pruned > 0
+    final = beam[: cfg.max_full_evaluations]
+    evaluated, ranks_by_assignment = _evaluate_finalists(
+        conn,
+        for_date=for_date,
+        base_template=base_template,
+        candidates=candidates,
+        inputs=inputs,
+        evaluator=evaluator,
+        working=working,
+        final=final,
+    )
     if not evaluated:
         raise BeamError("beam produced no complete assignment to evaluate")
 

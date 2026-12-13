@@ -30,6 +30,12 @@ VARIANTS = (
 
 
 def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> dict:
+    """
+    Run one dwell A/B variant in a throwaway in-memory store and return its metrics.
+
+    The imported previous-choice rows are removed so the comparison isolates pool ordering
+    rather than the role-quality specificity class.
+    """
     training = ab._training(rows)
     store = db.Store(":memory:")
     try:

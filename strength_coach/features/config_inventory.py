@@ -95,11 +95,17 @@ def revision(groups: list[dict[str, Any]]) -> str:
 
 
 def _monitoring_group() -> dict[str, Any]:
+    """Inventory the frozen monitoring definitions for the web UI.
+
+    These parameters are intentionally read-only during Phase 5A; each row names its source
+    so the UI can explain why no edit is offered.
+    """
     cfg = monitoring.MonitoringConfig.load()
     raw = _load(paths.config_dir("monitoring.v1.yaml"))
     rows = []
 
     def add(key, label, value, dotted, unit=None, edit="phase5a_locked"):
+        # Resolve the source for this row: local overlay, canonical file, or Python default.
         _, configured = _mapping(raw, dotted)
         source, source_kind = (
             (_relative(paths.config_dir("monitoring.v1.yaml")), "canonical_config")
@@ -430,6 +436,12 @@ def _budget_total_provenance(
 
 
 def _prescription_group() -> dict[str, Any]:
+    """Inventory the read-only prescription and volume parameters for the web UI.
+
+    Source precedence is reported per row: a local override wins, then the canonical config
+    file, then the Python default. The group is read-only by design; the reason is carried in
+    every row so the UI does not offer an edit that would bypass a policy document.
+    """
     threshold_path = paths.thresholds_yaml()
     volume_path = paths.config_dir("volume.v1.yaml")
     thresholds = Thresholds.load()

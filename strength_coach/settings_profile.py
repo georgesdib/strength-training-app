@@ -344,11 +344,18 @@ class FeatureSettings:
 
 
 def feature_settings(conn, on_date: str) -> FeatureSettings:
+    """Resolve every feature setting for a date from the stored overrides and defaults.
+
+    The registry defines which keys exist; this function only merges the latest stored
+    overrides on top of each feature's YAML defaults and returns immutable config objects.
+    It computes no training decision and writes nothing.
+    """
     row = latest(conn, on_date)
     overrides = row["overrides"] if row else {}
     values = resolved_registry(overrides)
     from strength_coach.prescribe.volume_budget import BudgetConfig
 
+    # Each block below applies only its own overrides, so a missing key keeps the YAML default.
     undulation = undulation_feature.Undulation.load()
     if "undulation.enabled" in overrides or "undulation.cycle_weeks" in overrides:
         weeks = undulation.weeks
@@ -361,6 +368,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
             weeks=weeks,
         )
 
+    # --- scheduled and reactive deload ---
     deload = deload_feature.DeloadConfig.load()
     deload = replace(
         deload,
@@ -378,6 +386,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         rir_add=int(values["deload.prescription.rir_add"]),
     )
 
+    # --- weekly volume ledger, landmarks and under-MEV progression ---
     volume = volume_feature.VolumeConfig.load()
     landmarks = dict(volume.landmarks or {})
     for group in settings_registry.LANDMARK_GROUPS:
@@ -399,6 +408,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         under_mev_max_sets=int(values["volume.under_mev.max_sets_per_item"]),
     )
 
+    # --- e1RM estimation and plausibility ---
     thresholds = Thresholds.load()
     thresholds = replace(
         thresholds,
@@ -413,6 +423,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         ),
     )
 
+    # --- velocity-based training and load decay ---
     vbt = _vbt_settings(values)
 
     decay = decay_feature.DecayConfig.load()

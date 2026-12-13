@@ -94,6 +94,7 @@ class SessionTemplate:
 @lru_cache(maxsize=8)
 def _parse_session_template(session_type: str, source_name: str, digest: str,
                             body: str) -> SessionTemplate:
+    """Parse one session type's prescription block into an immutable template."""
     raw = yaml.safe_load(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
@@ -184,6 +185,7 @@ def validate_text(body: str) -> dict[str, Any]:
 
 
 def _parse_slot(entry: Mapping[str, Any], day: str) -> Slot:
+    """Parse one slot entry, validating its load source, flare policy and rep range."""
     where = f"{day}: slot {entry.get('id', '<unnamed>')}"
     exercise = entry.get("exercise")
     variants = tuple(str(v) for v in (entry.get("exercise_variants") or ()))
