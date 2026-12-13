@@ -42,31 +42,40 @@ disagree" structurally impossible.
 
 ### 3.1 Hidden input 1 — the database
 
-352 `conn` references across 21 files in `strength_coach/prescribe/`:
+352 `conn` references across 21 files in `strength_coach/prescribe/`. The table below is the
+verified WP1 inventory, with reachability from `build_prescription` marked:
 
-| File | `conn` refs |
-|---|---|
-| `engine.py` | 96 |
-| `generator.py` | 57 |
-| `volume_budget.py` | 47 |
-| `schedule.py` | 38 |
-| `resolver.py` | 26 |
-| `evaluator_ab.py` | 11 |
-| `shadow.py` | 9 |
-| `selection.py` | 9 |
-| `persistence.py` | 7 |
-| `role_quality.py` | 6 |
-| `minimum_session.py` | 6 |
-| `evaluator.py` | 6 |
-| `dwell_ab.py` | 6 |
-| `catalogue.py` | 6 |
-| `generated.py` | 5 |
-| `fatigue_selection.py` | 4 |
-| `beam.py` | 4 |
-| `constraints.py` | 3 |
-| `time_fit.py` | 2 |
-| `resolver_settings.py` | 2 |
-| `load_guard.py` | 2 |
+| File | `conn` | config | clock | On the build path? |
+|---|---|---|---|---|
+| `engine.py` | 96 | 0 | 0 | **Yes** — entry point |
+| `generator.py` | 57 | 0 | 0 | Yes |
+| `volume_budget.py` | 47 | 5 | 0 | Yes |
+| `schedule.py` | 38 | 0 | 2 | Partly — `next_session_type` only; the clock is not |
+| `resolver.py` | 26 | 0 | 0 | Yes |
+| `evaluator_ab.py` | 11 | 0 | 0 | No — experiment tooling |
+| `selection.py` | 9 | 2 | 0 | Yes |
+| `shadow.py` | 9 | 0 | 0 | Yes |
+| `persistence.py` | 7 | 0 | 0 | No — write path |
+| `catalogue.py` | 6 | 0 | 0 | Yes |
+| `evaluator.py` | 6 | 0 | 0 | Yes |
+| `minimum_session.py` | 6 | 2 | 0 | Yes |
+| `role_quality.py` | 6 | 2 | 0 | Yes |
+| `dwell_ab.py` | 6 | 0 | 0 | No — unreferenced |
+| `generated.py` | 5 | 0 | 0 | Yes |
+| `beam.py` | 4 | 0 | 0 | Yes |
+| `fatigue_selection.py` | 4 | 0 | 0 | Yes |
+| `constraints.py` | 3 | 0 | 0 | Yes |
+| `load_guard.py` | 2 | 0 | 0 | Yes |
+| `resolver_settings.py` | 2 | 0 | 0 | Yes |
+| `time_fit.py` | 2 | 0 | 0 | Yes |
+| `config.py` | 0 | 1 | 0 | Yes |
+| `warmup.py` | 0 | 2 | 0 | Yes |
+| `selection_tax.py` | 0 | 1 | 0 | Yes |
+| `technique_throttle.py` | 0 | 1 | 0 | Yes |
+| `undulation.py` | 0 | 1 | 0 | Yes |
+| `demand_scope.py` | 0 | 1 | 0 | No — CLI only |
+| `volume_settings.py` | 0 | 1 | 0 | No — web only |
+| `resolver_admin.py` | 0 | 0 | 1 | No — admin tooling |
 
 Fourteen of these import the store directly:
 
@@ -198,9 +207,24 @@ The resolver is deterministic by construction, so a hash baseline is viable:
 - `beam.py:347` — "No wall-clock, random element, or blueprint fallback is used."
 - `generator.py:8` — "the same result. No LLM and no randomness participate."
 
-`tools/resolver_benchmark.py --synthetic` already reuses the fixed-history `evaluator_ab` fixtures
-"so the same inputs can be compared before/after and on another machine without copying the
-athlete's data." WP1 extends that rather than inventing a harness.
+**WP1 closed this gap.** `tests/test_resolver_golden.py` pins nine hashes over the fixed-history
+`evaluator_ab` cases, the same synthetic fixtures `tools/resolver_benchmark.py --synthetic` uses.
+Verified stable across two consecutive runs and mutation-checked (a deliberately corrupted hash
+fails the test).
+
+**The golden fixture is not a usable resolver baseline.** WP1 tried it first and found two
+problems, both recorded here so nobody retries it:
+
+1. **Three of four session types produce hashes identical to the fixed-template hashes.** With
+   `resolver.enabled: True` on the golden fixture, `squat`, `hinge` and `bench_hinge` all land on
+   the same plan as the fixed template, so hashing them adds no resolver coverage at all.
+2. **`bench_squat` is resolver-infeasible on that fixture** —
+   `ResolverBuildError: no feasible assignment found among 4 evaluated`. Recorded as a WP1 finding;
+   not investigated further, and not treated as a resolver defect.
+
+The `evaluator_ab` cases are the right source because they patch `candidate_pools` and
+`ResolverPolicy.load` to force assignments the fixed template would not choose, so the resolver's
+own decision path is actually exercised.
 
 ### 3.6 What already exists
 
@@ -290,19 +314,23 @@ the refactor silently reverts.
 
 ## 5. Work packages
 
-### WP1 — Inventory and freeze (2 days)
+### WP1 — Inventory and freeze (2 days) — **complete 2026-12-13**
 
-- Enumerate every `conn`, file and clock read reachable from `build_prescription`, including
-  through the feature modules in §3.1. Record which are on the build path and which are not
-  (§3.3 shows the clock is not).
-- **Freeze a parity baseline for both build paths.** The existing golden hashes cover the
-  fixed-template path only (§3.5), so WP1 adds resolver hashes over the same synthetic fixture
-  with `resolver.enabled` set. Both baselines are synthetic; no real data is read.
-- Extend `tools/resolver_benchmark.py --synthetic` rather than writing a new harness.
-- **Deliverable:** a checked-in inventory table and a baseline fixture set covering both paths.
-- **No behaviour change.**
+- Enumerated every `conn`, file and clock read reachable from `build_prescription`, including
+  through the feature modules in §3.1, with reachability marked. Recorded in §3.1.
+- **Froze a parity baseline for both build paths.** The existing golden hashes cover the
+  fixed-template path only (§3.5), so WP1 added `tests/test_resolver_golden.py`: nine hashes over
+  the fixed-history `evaluator_ab` cases, reusing `tools/resolver_benchmark.py`'s synthetic
+  fixtures. Both baselines are synthetic; no real data is read.
+- Verified stability across two consecutive runs and mutation-checked the new baseline.
+- **Deliverable:** the §3.1 inventory table and `tests/test_resolver_golden.py`.
+- **No behaviour change.** No production file was modified.
 
-**Decisions taken:** both paths, synthetic fixtures only.
+**Decisions taken:** both paths, synthetic fixtures only. The golden fixture was tried as the
+resolver baseline and rejected — see §3.5 for why.
+
+**Evidence:** `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
+tests/test_resolver_policy.py` — 67 passed. `ruff check` clean.
 
 ### WP2 — Define the input schema (2 days)
 
