@@ -457,7 +457,17 @@ def test_shared_input_contract_matches_build_signature() -> None:
     optional = {
         name
         for name, parameter in signature.parameters.items()
-        if name not in {"conn", "for_date", "session_type", "template", "use_resolver"}
+        if name
+        not in {
+            # Dispatch and shaping controls, not athlete inputs: the evaluator supplies its own
+            # template and must not re-apply the volume-drop branch inside a candidate build.
+            "conn",
+            "for_date",
+            "session_type",
+            "template",
+            "use_resolver",
+            "apply_drop",
+        }
     }
     assert set(evaluator.EvaluationInputs().as_build_kwargs()) == optional
 

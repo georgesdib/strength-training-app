@@ -498,6 +498,10 @@ def evaluate_assignment(
         session_type=base_template.session_type,
         template=template,
         use_resolver=False,
+        # The resolver evaluates one assignment against its own template. The drop branch is a
+        # week-level decision taken before dispatch; applying it here would rename the session
+        # and make the candidate infeasible.
+        apply_drop=False,
         **build_kwargs,
     )
     injury_load = (

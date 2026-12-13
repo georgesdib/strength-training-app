@@ -160,6 +160,52 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
 # --- the engine ------------------------------------------------------------
 
 
+
+def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import volume_budget as volume_budget_mod
+
+    calls: list[tuple] = []
+
+    def applied(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {"applied": True, "session_type": "volume_fill_hinge"}
+
+    monkeypatch.setattr(volume_budget_mod, "plan_drop", applied)
+    with store_with(BASE_HISTORY) as store:
+        assert engine_mod._drop_branch_applies(
+            store.connection,
+            for_date="2024-01-15",
+            session_type="hinge",
+            drop_confirmed=False,
+            projected_items=(),
+            projected_sessions=0,
+        )
+        assert len(calls) == 1
+
+    monkeypatch.setattr(volume_budget_mod, "plan_drop", lambda *args, **kwargs: {"applied": False})
+    with store_with(BASE_HISTORY) as store:
+        assert not engine_mod._drop_branch_applies(
+            store.connection,
+            for_date="2024-01-15",
+            session_type="hinge",
+            drop_confirmed=False,
+            projected_items=(),
+            projected_sessions=0,
+        )
+        # Derived and synthetic session types are never probed: only the four catalogue
+        # templates can be replaced, and plan_drop cannot load the others.
+        for derived in ("accessory", "volume_fill_hinge", "technique"):
+            assert not engine_mod._drop_branch_applies(
+                store.connection,
+                for_date="2024-01-15",
+                session_type=derived,
+                drop_confirmed=False,
+                projected_items=(),
+                projected_sessions=0,
+            )
+
+
 def test_engine_builds_an_executable_prescription():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(store.connection, for_date="2024-01-08")

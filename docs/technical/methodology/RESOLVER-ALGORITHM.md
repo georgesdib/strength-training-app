@@ -35,7 +35,11 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 
 ## 2. Production pipeline
 
-1. build_prescription dispatches to the resolver when Settings -> Resolver is enabled.
+1. build_prescription decides the volume-drop branch before dispatch. When it applies, the
+   session is a derived technique or volume_fill session whose slots the drop branch owns, so the
+   fixed path builds it; the resolver only assigns exercises to a normal template and treats a
+   replaced session as an invalid assignment. Otherwise build_prescription dispatches to the
+   resolver when Settings -> Resolver is enabled.
 2. resolver.build_resolved loads policy, template, catalogue, settings, context, History.
 3. generator.candidate_pools builds each slot's raw pool and applies hard eligibility.
 4. The dwell cap removes candidates at or above the target; if all are at the cap, the pool is
@@ -45,7 +49,9 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 6. beam.search explores complete assignments. It keeps at most width = 4 partials, at most 6
    candidates per slot, and fully evaluates at most 4 finalists.
 7. evaluator.evaluate_assignment builds each finalist through the normal prescription pipeline
-   with use_resolver=False and returns hard feasibility, components and the role-quality snapshot.
+   with use_resolver=False, apply_drop=False and returns hard feasibility, components and the
+   role-quality snapshot. The finalist describes its own assignment; the drop branch is decided
+   before dispatch, so it must not rename the session inside an evaluation.
 8. The beam compares finalists by the lexicographic quality_key, then rank cost, then assignment.
 9. The winning prescription is final; it is not rebuilt. Structural violations and ownership are
    checked again.

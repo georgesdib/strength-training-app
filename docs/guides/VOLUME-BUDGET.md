@@ -114,6 +114,11 @@ session. It is active only when the budget is enabled and the athlete's main-lif
 | technique minutes | time cap of a technique session |
 | candidate pool JSON | exercises, sets, reps, RIR, rest and load source for fill slots |
 
+The branch is decided before resolver dispatch: a technique or volume_fill session is built by
+the fixed path, because the resolver only assigns exercises to a normal template. Without that
+ordering a drop day fails the whole build as an "invalid assignment" when Settings -> Resolver is
+on.
+
 The Prescribe **Confirm drop in competition window** checkbox appears only when this policy is
 active and the selected date is inside the competition window. Outside it the control is hidden.
 

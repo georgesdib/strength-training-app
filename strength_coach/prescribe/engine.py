@@ -158,6 +158,42 @@ def _accessory_fallback(
     return replace(resolved.prescription, notes=notes, warnings=warnings)
 
 
+def _drop_branch_applies(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    drop_confirmed: bool,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+) -> bool:
+    """Whether the volume-drop branch replaces this session.
+
+    It is decided before resolver dispatch: a derived session (technique or volume_fill_*) is
+    built by the fixed path, because the resolver only assigns exercises to a normal template and
+    rejects a replaced session as infeasible.
+    """
+    if session_type not in templates.SESSION_TYPES:
+        return False
+    budget = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=for_date)
+    features = settings_profile.feature_settings(conn, for_date)
+    budget = replace(
+        budget,
+        set_accounting=features.volume.set_accounting,
+        indirect_by_group=features.volume.indirect_by_group or {},
+    )
+    plan = volume_budget_mod.plan_drop(
+        conn,
+        for_date,
+        session_type,
+        config=budget,
+        confirmed=drop_confirmed,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+    )
+    return bool(plan.get("applied"))
+
+
 def build_prescription(
     conn,
     *,
@@ -182,6 +218,7 @@ def build_prescription(
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     use_resolver: bool | None = None,
+    apply_drop: bool = True,
     projected_items: tuple[Mapping[str, Any], ...] = (),
     projected_sessions: int = 0,
 ) -> Prescription:
@@ -251,6 +288,24 @@ def build_prescription(
         minimum_accessories_only = True
         if minimum_target_minutes is None:
             minimum_target_minutes = required_minutes
+    if (
+        resolver_enabled
+        and not minimum_accessories_only
+        and _drop_branch_applies(
+            conn,
+            for_date=for_date,
+            session_type=session_type,
+            drop_confirmed=drop_confirmed,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+        )
+    ):
+        # The volume-drop branch is a week-level decision, not an assignment choice. It renames
+        # the session (technique, or volume_fill_<type>) and rewrites the slots, which the
+        # resolver's evaluator correctly treats as an invalid assignment ("session_replaced").
+        # A derived session takes the fixed path, exactly as it does when the resolver is
+        # disabled, instead of failing the whole build.
+        resolver_enabled = False
     if resolver_enabled:
         from strength_coach.prescribe import resolver
         from strength_coach.prescribe.evaluator import EvaluationInputs
@@ -314,10 +369,16 @@ def build_prescription(
         indirect_by_group=resolved.volume.indirect_by_group or {},
     )
     requested_session_type = session_type
-    drop_plan = volume_budget_mod.plan_drop(
-        conn, for_date, session_type, config=budget_config, confirmed=drop_confirmed,
-        projected_items=projected_items, projected_sessions=projected_sessions,
-    )
+    # A caller that supplies its own template has already shaped the session (the resolver's
+    # candidate evaluation and the accessory-only fallback). Applying the drop branch there would
+    # rename the session inside the evaluation and make every candidate infeasible, and it cannot
+    # even load the synthetic accessory template.
+    drop_plan: Mapping[str, Any] = {"applied": False}
+    if apply_drop and session_type in templates.SESSION_TYPES:
+        drop_plan = volume_budget_mod.plan_drop(
+            conn, for_date, session_type, config=budget_config, confirmed=drop_confirmed,
+            projected_items=projected_items, projected_sessions=projected_sessions,
+        )
     drop_applied = bool(drop_plan.get("applied"))
     if drop_applied:
         session_type = str(drop_plan["session_type"])

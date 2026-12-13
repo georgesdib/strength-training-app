@@ -749,7 +749,13 @@ def test_invalid_resolver_failure_stage_is_rejected() -> None:
         resolver.ResolverBuildError("not-a-stage", "boom")
 
 
-def test_actual_volume_drop_is_not_a_successful_assignment(monkeypatch) -> None:
+def test_a_volume_drop_builds_the_derived_session_before_dispatch(monkeypatch) -> None:
+    """A drop day belongs to the drop branch, not to the resolver.
+
+    The branch renames the session and owns its slots, which the resolver's evaluator rightly
+    treats as an invalid assignment. Deciding it before dispatch keeps the day buildable with the
+    resolver enabled instead of failing the request.
+    """
     with drop_store() as instance:
         settings_profile.save(
             instance.connection,
@@ -769,23 +775,25 @@ def test_actual_volume_drop_is_not_a_successful_assignment(monkeypatch) -> None:
             volume_budget_enabled=True,
             main_lift_policy="drop",
         )
-        monkeypatch.setattr(
-            resolver.generator,
-            "candidate_pools",
-            lambda *args, **kwargs: _pools("hinge"),
-        )
-        with pytest.raises(resolver.ResolverBuildError) as caught:
-            build_prescription(
-                instance.connection,
-                for_date="2026-10-29",
-                session_type="hinge",
-                drop_confirmed=True,
-                use_resolver=True,
+
+        def _unexpected(*args, **kwargs):
+            raise AssertionError(
+                "the drop branch must be decided before resolver dispatch"
             )
-    assert caught.value.stage == "assignment_search"
-    assert caught.value.beam_result is not None
-    assert caught.value.beam_result.diagnostic is not None
-    assert caught.value.beam_result.diagnostic.session_replaced is True
+
+        monkeypatch.setattr(resolver, "build_resolved", _unexpected)
+        prescription = build_prescription(
+            instance.connection,
+            for_date="2026-10-29",
+            session_type="hinge",
+            drop_confirmed=True,
+            use_resolver=True,
+        )
+    assert (
+        prescription.session_type == "technique"
+        or prescription.session_type.startswith("volume_fill_")
+    )
+    assert any("MOD-VOL-005" in warning for warning in prescription.warnings)
 
 
 def test_final_structural_integrity_is_rechecked(monkeypatch) -> None:
