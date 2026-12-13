@@ -490,24 +490,45 @@ tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolver_provenance.py`
 — 77 passed. `ruff check` clean.
 
-**Remaining in WP3 (measured 2026-12-13 after phase 12):** the configuration half is
-document-driven, the build path no longer writes, and the resolver path reads no template or
-policy file. **300 `conn` references** remain across the build-path modules (`engine` 91,
-`generator` 57, `volume_budget` 47, `schedule` 31, `resolver` 26, and 50 across the rest), plus
-63 `load()`/`taxonomy()` sites that are mostly `else` fallbacks on paths where no document was
-supplied. Left:
+13. `StoreView` carries the whole read surface the build needs. The raw SQL that had no named
+    query moved verbatim: `queries.last_completed_workout`, `completed_workout_plans`,
+    `prescription_item_history`, `last_session_before`, `session_dates_between` and
+    `measured_override_dates`; `generated.plan_mapping` is the shared plan decoder; and
+    `role_quality.previous_choices` is public. `minimum_session._least_trained` no longer
+    mutates `conn.row_factory`. `StoreView.from_connection` also accepts precomputed `features`
+    and `budget`, so a resolver build still resolves the settings once rather than once per
+    candidate.
+14. `StoreView` is threaded through the build path, top-down from the engine, with marked
+    `store.conn` bridges for each unconverted callee. Converted: `engine` (every stage and the
+    four public adapters), `generator`, `volume_budget`, `schedule`, `resolver`, `selection`,
+    `constraints`, `time_fit`, `load_guard`, `minimum_session`, `beam`, `evaluator`,
+    `role_quality`, `generated`, plus `rules/context.py`'s `RuleContext.from_view`,
+    `History.from_store` and `dated_state_from_store`.
+15. Every bridge is gone. The `conn`-facing names survive only where an external caller holds a
+    connection (`volume_budget`'s public functions, `schedule.next_session_type`,
+    `generator.candidate_pools`, `minimum_session.build_resolver_shape`, `beam.search`,
+    `History.load`, `engine.build_item`), and each delegates to a `*_from_store` sibling so
+    there is still one implementation of every read and every decision. A ratchet test
+    (`tests/test_store_view.py::test_the_core_has_no_connection_bridges`) fails if a bridge is
+    reintroduced.
+16. `build_from_inputs(inputs, *, store=None, pending=None)` exists and `build_prescription` is
+    the adapter: gather the document → `build_from_inputs` → persist the pending calibration
+    rows when it is the outermost caller. Both entry points share `_build_on_store`.
 
-- thread `StoreView` through the modules, leaves first, replacing `conn` arguments. The view
-  exists and is tested (`prescribe/store_view.py`); the conversion is the next unit of work.
-- finish threading the now-carried `session_types`, `resolver_policy` and `rule_document`
-  documents into the resolver path (`generator`, `evaluator`, `resolver`), plus the candidate
-  catalogue that the policy references by path;
-- convert the catalogue consumers (`catalogue`, `constraints`, `fatigue_selection`,
-  `generator`) to `Taxonomy.from_document` / `demands` documents, now that the shape exists.
-- add `build_from_inputs`; make `build_prescription` the adapter.
+**Evidence (phases 13–16):** `pytest tests/ -m golden` — 27 passed, hashes unchanged.
+`pytest tests/test_resolver_golden.py` — 9 passed, hashes unchanged. `pytest tests/
+-p no:randomly` — 2876 passed. `ruff check strength_coach tests` clean.
 
-The leaf phases went smoothly, so the adapter moves ahead of the module-by-module `conn`
-replacement, as the risk note above allows.
+**Remaining in WP3:** nothing from the two units this phase took on. `build_from_inputs` still
+requires a `StoreView` rather than being a pure function of the document alone, because the
+build's history reads are not yet carried by `PrescriptionInputs`; it raises rather than
+silently falling back. That gap, the JSON reader (`from_json`), the schema and conformance are
+WP4/WP5 scope. Also still open from phase 12's list, and not touched here:
+
+- the 63 `load()`/`taxonomy()` sites, mostly `else` fallbacks on paths where no document was
+  supplied;
+- the catalogue consumers (`catalogue`, `fatigue_selection`) that still call
+  `Taxonomy.load()` rather than `Taxonomy.from_document`.
 
 ### WP4 — CLI and parity harness (2 days)
 
