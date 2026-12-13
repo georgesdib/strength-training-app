@@ -203,3 +203,43 @@ def test_projected_items_are_frozen() -> None:
     assert isinstance(inputs.projected_items, tuple)
     with pytest.raises(TypeError):
         inputs.projected_items[0]["exercise_id"] = "other"  # type: ignore[index]
+
+
+def test_override_in_force_matches_the_query() -> None:
+    """The pure selector restates `queries.e1rm_override` exactly, including withdrawals."""
+    from strength_coach.prescribe.inputs import override_in_force
+    from strength_coach.store import db, queries, repositories
+
+    with db.Store(":memory:") as store:
+        conn = store.connection
+        repositories.append_e1rm_override(
+            conn, exercise_id="squat", effective_from="2024-01-01", e1rm_kg=150.0,
+            source="user",
+        )
+        repositories.append_e1rm_override(
+            conn, exercise_id="squat", effective_from="2024-02-01", e1rm_kg=160.0,
+            source="user",
+        )
+        repositories.append_e1rm_override(
+            conn, exercise_id="bench", effective_from="2024-01-15", e1rm_kg=100.0,
+            source="user",
+        )
+        # A withdrawal removes the override from its own date, and a later override
+        # re-enables it: the tie-break and the re-enable are the two subtle branches.
+        repositories.append_e1rm_withdrawal(
+            conn, exercise_id="bench", effective_from="2024-03-01", reason="retest pending",
+        )
+        repositories.append_e1rm_override(
+            conn, exercise_id="bench", effective_from="2024-04-01", e1rm_kg=105.0,
+            source="user",
+        )
+        overrides = queries.e1rm_overrides(conn)
+        withdrawals = queries.e1rm_override_withdrawals(conn)
+        for exercise_id in ("squat", "bench", "hinge"):
+            for on_date in ("2023-12-01", "2024-01-01", "2024-01-15", "2024-02-01",
+                            "2024-03-01", "2024-03-15", "2024-04-01", "2024-06-01"):
+                assert override_in_force(
+                    overrides, withdrawals, exercise_id, on_date
+                ) == queries.e1rm_override(conn, exercise_id, on_date), (
+                    exercise_id, on_date
+                )

@@ -18,7 +18,7 @@ Nothing here reads a database, a file or the clock. Construction is the caller's
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from types import MappingProxyType
 from typing import Any
@@ -189,6 +189,26 @@ class DerivedInputs:
     e1rm_factors: Any = None
     #: The session recorded on the build date, if any (a revision).
     same_date_sessions: Any = None
+    #: The athlete profile in force on the date, or None when none is recorded.
+    profile: Mapping[str, Any] | None = None
+    #: The injury signal for the date. Its `ramp_week` must be the build's block week.
+    injury_signal: Any = None
+    #: The stored athlete constraints, for the constraint report.
+    constraints: list[dict] = field(default_factory=list)
+    #: The suitability ratings in force, keyed by exercise.
+    constraints_ratings: Mapping[str, Any] = field(default_factory=dict)
+    #: Every e1RM override row, and every withdrawal row. The build selects the one in force
+    #: per lift with `override_in_force`, which is the same rule `queries.e1rm_override` uses.
+    e1rm_overrides: list[dict] = field(default_factory=list)
+    e1rm_withdrawals: list[dict] = field(default_factory=list)
+    #: Declared breaks, which freeze their weeks for the under-MEV reset.
+    declared_breaks: list[dict] = field(default_factory=list)
+    #: The descriptive acute:chronic exposure report.
+    exposure_report: Any = None
+
+    # Deliberately not frozen. Unlike the document itself, these are computed results: several
+    # are carried straight into the prescription notes and must stay JSON-serialisable, and
+    # `_freeze` would turn them into mapping proxies.
 
 
 @dataclass(frozen=True)
@@ -259,6 +279,44 @@ class PrescriptionInputs:
         programme cache should use instead of the database file-mtime proxy.
         """
         return canonical_json(self, path="prescription_inputs")
+
+
+def override_in_force(
+    overrides: Sequence[Mapping[str, Any]],
+    withdrawals: Sequence[Mapping[str, Any]],
+    exercise_id: str,
+    on_date: str,
+) -> Mapping[str, Any] | None:
+    """The e1RM override in force for one lift on one date.
+
+    A pure restatement of the rule in `queries.e1rm_override`: the latest row wins, an expired
+    or future-dated row never applies, and a withdrawal effective on or before the date removes
+    the override from that date. The comparison is (effective_from, created_at) with the
+    withdrawal winning an exact tie, because it is the explicit "no override" record.
+    """
+    mine = [
+        row for row in overrides
+        if str(row["exercise_id"]) == str(exercise_id)
+        and str(row["effective_from"]) <= str(on_date)
+        and (row.get("expires_on") is None or str(row["expires_on"]) >= str(on_date))
+    ]
+    if not mine:
+        return None
+    row = max(mine, key=lambda item: (str(item["effective_from"]), int(item["override_id"])))
+    latest_withdrawal = max(
+        (
+            item for item in withdrawals
+            if str(item["exercise_id"]) == str(exercise_id)
+            and str(item["effective_from"]) <= str(on_date)
+        ),
+        key=lambda item: (str(item["effective_from"]), int(item["withdrawal_id"])),
+        default=None,
+    )
+    if latest_withdrawal is not None and (
+        str(latest_withdrawal["effective_from"]), str(latest_withdrawal["created_at"])
+    ) >= (str(row["effective_from"]), str(row["created_at"])):
+        return None
+    return row
 
 
 def _to_json_value(value: Any) -> Any:

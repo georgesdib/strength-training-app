@@ -92,9 +92,25 @@ def injury_ceiling_from_store(
     config: injury_signal.InjuryConfig | None = None,
 ) -> float:
     """`injury_ceiling`, reading the injury signal through the store view."""
+    return injury_ceiling_from_signal(
+        exercise_id, entity, signal=signal or store.injury_signal(), config=config,
+    )
+
+
+def injury_ceiling_from_signal(
+    exercise_id: str,
+    entity: Mapping[str, Any] | None = None,
+    *,
+    signal: injury_signal.InjurySignal,
+    config: injury_signal.InjuryConfig | None = None,
+) -> float:
+    """`injury_ceiling`, from a signal the caller already resolved.
+
+    This is the core-boundary entry point: the build carries the signal in its input document,
+    so it needs the ceiling arithmetic without a read.
+    """
     cfg = config or injury_signal.InjuryConfig.load()
-    sig = signal or store.injury_signal()
-    return _ceiling_from_signal(cfg, sig, exercise_id, entity or {})
+    return _ceiling_from_signal(cfg, signal, exercise_id, entity or {})
 
 
 def _ceiling_from_signal(

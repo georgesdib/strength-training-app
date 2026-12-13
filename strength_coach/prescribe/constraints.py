@@ -64,6 +64,17 @@ def evaluate_from_store(
     )
 
 
+def evaluate_from_records(
+    rules: list[dict], ratings: Mapping[str, dict], exercise_ids: list[str],
+) -> ConstraintReport:
+    """`evaluate`, from the stored records a caller already holds.
+
+    The core-boundary path carries the constraint rows and ratings in its input document, so it
+    needs the decision without a read.
+    """
+    return _evaluate(rules, ratings, exercise_ids)
+
+
 def _evaluate(
     rules: list[dict], ratings: Mapping[str, dict], exercise_ids: list[str],
 ) -> ConstraintReport:

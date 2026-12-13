@@ -23,6 +23,7 @@ from strength_coach.prescribe.inputs import (
     HistoryInputs,
     ProfileInputs,
 )
+from strength_coach.store import queries
 from strength_coach.utils import paths, yaml_files
 
 
@@ -173,4 +174,12 @@ def derived_inputs(store, *, window_days: int) -> DerivedInputs:
         test_cadence=store.test_cadence_status(),
         e1rm_factors=store.e1rm_factors(window_days=window_days),
         same_date_sessions=store.sessions(start=store.for_date, end=store.for_date),
+        profile=store.athlete_profile(as_of=store.for_date),
+        injury_signal=store.injury_signal(),
+        constraints=store.athlete_constraints(as_of=store.for_date),
+        constraints_ratings=store.exercise_suitability(as_of=store.for_date),
+        e1rm_overrides=store.e1rm_overrides(),
+        e1rm_withdrawals=queries.e1rm_override_withdrawals(store.conn),
+        declared_breaks=store.declared_breaks(),
+        exposure_report=store.exposure_report(),
     )
