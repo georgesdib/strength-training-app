@@ -1,0 +1,372 @@
+# Prescription core boundary — plan
+
+**Status:** proposed 2026-12-13. Not started. Awaiting owner approval before any code change.
+**Branch:** `rust-port` (server repository).
+**Scope:** server-only. No iOS change, no contract change, no Rust.
+
+## 1. Purpose
+
+Make the prescription engine a function of its arguments instead of a function of the machine it
+runs on.
+
+Today `build_prescription(conn, ...)` looks pure but has three hidden inputs: the SQLite
+connection, the `config/` directory on disk, and the system clock. This plan extracts those into
+one explicit input document so the engine can be called with data alone.
+
+**This plan does not port anything to Rust.** It is a Python refactor that produces the boundary a
+port would need, and that is independently useful without one. See §9 for why it is worth doing on
+its own.
+
+## 2. Why now
+
+Three concrete, already-felt costs:
+
+1. **The programme cache keys on a file-mtime proxy.** `_database_revision` in
+   `strength_coach/web/server.py` hashes database file size and mtime because, as its own comment
+   says, "hashing every history row would make the key as expensive as the build." A pure core
+   makes the input document *be* the key, so the cache becomes exact and cheap.
+2. **One CPU slot serialises every build.** `_CPU_JOB_SLOTS = threading.Semaphore(1)` guards
+   resolver preview, workflow prescription and programme forecasts, because each is a multi-minute
+   CPU-bound build on a four-core ODROID. Identical inputs currently queue behind each other.
+3. **Engine tests need a database.** `tests/test_golden_prescription.py` builds an in-memory store
+   and imports a fixture frame before it can call the engine; the integration path imports the real
+   export, which `tests/conftest.py` documents as taking ~30s, and skips entirely when the raw CSVs
+   are absent.
+
+A fourth, smaller benefit: `build_prescription` is called from three places —
+`strength_coach/web/server.py`, `strength_coach/web/ios_plan_worker.py` and `strength_coach/cli.py`
+— each assembling its own database state. One input document makes "the CLI and the server
+disagree" structurally impossible.
+
+## 3. Current state
+
+### 3.1 Hidden input 1 — the database
+
+352 `conn` references across 21 files in `strength_coach/prescribe/`:
+
+| File | `conn` refs |
+|---|---|
+| `engine.py` | 96 |
+| `generator.py` | 57 |
+| `volume_budget.py` | 47 |
+| `schedule.py` | 38 |
+| `resolver.py` | 26 |
+| `evaluator_ab.py` | 11 |
+| `shadow.py` | 9 |
+| `selection.py` | 9 |
+| `persistence.py` | 7 |
+| `role_quality.py` | 6 |
+| `minimum_session.py` | 6 |
+| `evaluator.py` | 6 |
+| `dwell_ab.py` | 6 |
+| `catalogue.py` | 6 |
+| `generated.py` | 5 |
+| `fatigue_selection.py` | 4 |
+| `beam.py` | 4 |
+| `constraints.py` | 3 |
+| `time_fit.py` | 2 |
+| `resolver_settings.py` | 2 |
+| `load_guard.py` | 2 |
+
+Fourteen of these import the store directly:
+
+```
+constraints.py, dwell_ab.py, engine.py, evaluator_ab.py, fatigue_selection.py,
+generator.py, minimum_session.py, persistence.py, resolver.py, role_quality.py,
+selection.py, shadow.py, time_fit.py, volume_budget.py
+```
+
+`minimum_session.py` additionally imports `sqlite3` directly.
+
+The read surface is small and enumerable — ten query functions:
+
+| Query | Call sites |
+|---|---|
+| `queries.athlete_profile` | 8 |
+| `queries.exercise_suitability` | 7 |
+| `queries.sessions` | 6 |
+| `queries.clean_sets` | 4 |
+| `queries.e` | 2 |
+| `queries.volume_exemptions` | 1 |
+| `queries.session_clean_sets` | 1 |
+| `queries.declared_breaks` | 1 |
+| `queries.clean_sets_snapshot` | 1 |
+| `queries.athlete_constraints` | 1 |
+
+The write surface is separate and must **not** enter the core:
+
+| Write | Call sites |
+|---|---|
+| `repositories.append_shadow_decision` | 4 |
+| `repositories.append_exercise_suitability` | 2 |
+| `repositories.start_run` | 1 |
+| `repositories.append_volume_exemption` | 1 |
+| `repositories.append_prescription` | 1 |
+| `repositories.append_calibration` | 1 |
+| `repositories.append_athlete_profile` | 1 |
+
+Settings reads: `settings_profile.feature_settings` (5), `settings_profile.latest` (1),
+`settings_profile.resolved_registry` (1), `settings_profile.state` (1). Settings writes
+(`settings_profile.save` ×2, `settings_profile.snapshot_prescription` ×1) stay outside.
+
+Feature modules the engine calls: `continuity_calibration`, `test_cadence`, `vbt_calibration`,
+`demands`, `dwell`, `e`, `exposure`, `high_intensity_exposure`, `injury_preference`,
+`injury_signal`, `recent_stress`, `volume`, `lift_adjustment`, `prescription_provenance`,
+`training_day`. Several of these take `conn` themselves, so they are part of the same boundary.
+
+### 3.2 Hidden input 2 — config files on disk
+
+27 file reads across 11 files:
+
+| File | Line(s) | Reads |
+|---|---|---|
+| `config.py` | 66 | thresholds document |
+| `demand_scope.py` | 22 | `variants.v1.yaml` |
+| `minimum_session.py` | 41–42 | `minimum-session.v1.yaml` |
+| `role_quality.py` | 40, 109 | `resolver-role-quality.v1.yaml` (bytes for digest, then parse) |
+| `selection.py` | 39, 104 | `selection-comparability.v1.yaml`, `variants.v1.yaml` |
+| `selection_tax.py` | 51 | `selection-tax.v1.yaml` |
+| `technique_throttle.py` | 37 | `technique-throttle.v1.yaml` |
+| `undulation.py` | 41 | undulation document |
+| `volume_budget.py` | 422–439 | `volume.v1.yaml`, `volume.local.yaml` overlay, `volume-indirect.v1.yaml` |
+| `volume_settings.py` | 16 | `volume.v1.yaml` |
+| `warmup.py` | 34–35 | `warmup.v1.yaml` |
+
+Plus the constitution: `rules/loader.py:115 load_document()` reads
+`config/rules/programme.v1.yaml` via `paths.programme_rules_yaml()`.
+
+`paths.config_dir()` resolves through `repo_root()`, so every one of these is an ambient
+dependency on the working tree.
+
+### 3.3 Hidden input 3 — the clock
+
+| File | Line | Call |
+|---|---|---|
+| `schedule.py` | 66, 89 | `dt.date.today()` |
+| `resolver_admin.py` | 60 | `dt.datetime.now()` — admin tooling, out of scope |
+
+`for_date` is already an explicit parameter on `build_prescription`, so the clock leak is narrow.
+
+### 3.4 Caching that must be re-keyed
+
+Three `lru_cache` decorators cache on file path or content hash:
+
+- `resolver_policy.py:218` — `@lru_cache(maxsize=8)`
+- `templates.py:94` — `@lru_cache(maxsize=8)`
+- `rules/loader.py:130` — `@lru_cache(maxsize=64)`, keyed on content digest
+
+Once config is injected, these must key on the injected document, not a path, or tests leak state
+between cases.
+
+### 3.5 What already exists
+
+The codebase has already built a partial version of this boundary:
+
+- `rules/context.py:27` — `History` is a frozen dataclass holding two DataFrames, loaded once and
+  passed down. Its docstring explains it exists so the twelve-session forecast does not recompute
+  the enriched frame per entry.
+- `prescribe/evaluator.py:42` — `EvaluationInputs` is an immutable dataclass holding every build
+  argument except `conn`, `for_date`, `session_type` and `template`. Its docstring says it exists
+  "to prevent the evaluator and production build from drifting apart."
+- `prescribe/persistence.py:69` — the plan is already serialized with
+  `json.dumps(plan, sort_keys=True, default=str)` and hashed into `input_hash`.
+- `prescribe/resolver.py:418` — a canonical fingerprint already exists over `inputs`,
+  `resolved_settings`, `resolver_settings`, `candidate_pools` and `beam_config`.
+
+This plan generalizes `EvaluationInputs` and `History` to cover the whole engine, and promotes the
+existing internal serialization to a public contract.
+
+## 4. Target design
+
+### 4.1 The input document
+
+```python
+@dataclass(frozen=True)
+class PrescriptionInputs:
+    """Everything the engine needs, with no ambient dependencies."""
+
+    for_date: str
+    session_type: str
+
+    # Dated state, read at or before for_date.
+    history: HistoryInputs          # sets + sessions as records
+    profile: ProfileInputs          # athlete profile row + resolved registry values
+    settings: ResolvedSettings      # flattened settings_profile key/value pairs
+    dated: DatedStateInputs         # symptoms, block week index, gap days
+
+    # Static documents, pre-parsed and immutable.
+    config: ConfigBundle            # every YAML document the engine reads
+    document: RuleDocument          # the constitution
+    catalogue: CatalogueInputs      # exercise taxonomy, demands, overrides
+
+    # Derived inputs the caller may precompute and share.
+    thresholds: Thresholds
+    vbt: CalibrationInputs | None
+    undulation: Undulation | None
+    template: SessionTemplate | None
+
+    # Build options (unchanged from today's keyword arguments).
+    apply_selection: bool = False
+    ...
+```
+
+### 4.2 The core entry point
+
+```python
+def build_from_inputs(inputs: PrescriptionInputs) -> Prescription:
+    """Pure: no conn, no file reads, no clock."""
+```
+
+`build_prescription(conn, ...)` keeps its signature and becomes a thin adapter:
+
+```
+gather from DB + disk  ->  PrescriptionInputs  ->  build_from_inputs  ->  Prescription
+```
+
+All three existing call sites keep working unchanged.
+
+### 4.3 The CLI seam
+
+```bash
+python -m strength_coach.prescribe.core < inputs.json > plan.json
+```
+
+This is what makes parity testable from outside Python, and what a future port would consume.
+
+### 4.4 The import guard
+
+A test asserts the core module imports none of:
+
+```
+sqlite3, strength_coach.store, strength_coach.utils.paths
+```
+
+This is what keeps the boundary from eroding. Without it, the next feature reaches for `conn` and
+the refactor silently reverts.
+
+## 5. Work packages
+
+### WP1 — Inventory and freeze (2 days)
+
+- Enumerate every `conn`, file and clock read reachable from `build_prescription`, including
+  through the feature modules in §3.1.
+- Record the current output for a fixed input set as the parity baseline.
+- **Deliverable:** a checked-in inventory table and a baseline fixture set.
+- **No behaviour change.**
+
+### WP2 — Define the input schema (2 days)
+
+- Define `PrescriptionInputs` and its nested types.
+- Define the JSON representation, including the `Decimal` and float rules from §6.
+- **Deliverable:** the dataclasses plus a round-trip test (`inputs -> JSON -> inputs` is identity).
+- **No behaviour change.**
+
+### WP3 — Thread the boundary through the engine (3–5 days)
+
+- Add `build_from_inputs`; make `build_prescription` an adapter.
+- Replace `conn` parameters with injected inputs, file by file, starting with the leaf modules
+  (`warmup`, `selection_tax`, `technique_throttle`, `undulation`, `volume_settings`) and finishing
+  with `engine.py` and `resolver.py`.
+- Re-key the three `lru_cache` decorators onto injected documents.
+- **Deliverable:** the core has no `conn`, no file reads, no clock.
+- **Behaviour must be byte-identical.**
+
+### WP4 — CLI and parity harness (2 days)
+
+- Add the `python -m strength_coach.prescribe.core` entry point.
+- Add a parity test that runs the golden fixture through both the old and new paths and asserts
+  identical output.
+- Add the import guard from §4.4.
+- **Deliverable:** parity is a diff of two JSON documents.
+
+### WP5 — Adopt at the call sites (1–2 days)
+
+- Point `server.py`, `ios_plan_worker.py` and `cli.py` at the adapter.
+- Optionally re-key the programme cache on the input document (§2, benefit 1).
+- **Deliverable:** one code path, three callers.
+
+**Total: 10–13 days.**
+
+## 6. Risks and mitigations
+
+| Risk | Why it matters | Mitigation |
+|---|---|---|
+| **Golden hash drift** | `GOLDEN_ROWS_SHA256` in `tests/test_golden_prescription.py` is byte-stable and regenerated only for deliberate prescription changes, with dated provenance comments. Accidental drift is a silent training-policy change. | WP1 freezes the baseline first. Every WP ends with the golden test. Any hash change is treated as a bug, not a fixture update. |
+| **Float and `Decimal` round-trip** | `resolver.py:258 _canonical` and `:418` use `json.dumps(..., sort_keys=True, separators=(",", ":"), allow_nan=False)`. `Decimal` appears in the resolver. | Pin the serialization rules in WP2 and test round-trip identity before threading anything. |
+| **`deepcopy` of shared parsed YAML** | `volume_budget.py:425` deep-copies because the parsed document is shared and profile overrides are merged into it. | Injected config must be immutable or copied per call. Test that two builds from one input document do not interfere. |
+| **`volume.local.yaml` overlay** | The overlay is merged at load time, so it is part of the input, not ambient state. | Include the merged result in `ConfigBundle`; do not let the core re-read the overlay. |
+| **`lru_cache` state leak** | Three caches key on path or digest. | Re-key onto injected documents in WP3; add a test that two different configs in one process do not collide. |
+| **Scope creep into writes** | The append-only repositories are called from the same modules. | The core is read-only by construction; writes stay in the adapter. The import guard covers `strength_coach.store` entirely. |
+| **`schedule.py` clock** | `dt.date.today()` at lines 66 and 89. | Thread the date in; `for_date` already exists as a parameter. |
+
+## 7. Test strategy
+
+Narrowest first:
+
+```bash
+# WP1 baseline
+.venv/bin/python -m pytest tests/test_golden_prescription.py -q
+
+# WP2 schema round-trip
+.venv/bin/python -m pytest tests/test_prescription_inputs.py -q
+
+# WP3 threading, per module
+.venv/bin/python -m pytest tests/test_prescribe.py tests/test_resolver_wiring.py -q
+
+# WP4 parity and import guard
+.venv/bin/python -m pytest tests/test_prescription_core_parity.py -q
+
+# WP5 call sites
+.venv/bin/python -m pytest tests/test_prescribe_integration.py tests/test_resolver_admin.py -q
+
+# Final verification
+./check.sh full
+```
+
+The existing prescription and resolver suite is the parity harness: 12 test files
+(`test_golden_prescription.py`, `test_prescribe.py`, `test_prescribe_integration.py`,
+`test_prescription_persistence.py`, `test_resolver_*.py`, and others) already pin the behaviour
+this refactor must preserve.
+
+## 8. Out of scope
+
+- Any Rust code, toolchain, crate or FFI. No `cargo` or `rustc` is installed on this machine.
+- Any iOS or watchOS change.
+- Any change to the server/client contract.
+- Any change to prescription behaviour, loads, sets, thresholds or rule semantics.
+- The append-only write paths.
+- `resolver_admin.py` and the `_ab` experiment modules (`evaluator_ab.py`, `dwell_ab.py`), which
+  are tooling rather than the production build path.
+
+## 9. Why this is worth doing without a port
+
+The port is not the justification. The justification is §2:
+
+1. Exact cache keys instead of a file-mtime proxy.
+2. Identical inputs stop queueing behind the single CPU slot.
+3. Engine tests stop needing a database import that takes ~30s and skips without raw CSVs.
+4. Three call sites collapse to one code path.
+5. A wrong prescription becomes a replayable JSON file instead of "reconstruct my database."
+6. It finishes a thought the codebase already had in `History` and `EvaluationInputs`.
+
+If none of those costs are felt, this is speculative infrastructure and should not be built.
+
+## 10. Open questions
+
+1. **Does the boundary ship as a public contract or an internal seam?** A public JSON schema is
+   more useful for parity and bug reports, but it is a compatibility surface to maintain.
+2. **Should the programme cache be re-keyed in this work or deferred?** It is the largest single
+   benefit but also the largest behaviour change in WP5.
+3. **Is `PrescriptionInputs` one document or a small set of documents?** One is simpler to hash;
+   several are easier to construct incrementally.
+4. **Does the forecast path share one input document across its twelve builds?** `History` already
+   does this for the enriched frame; extending it to the whole document is the natural next step
+   but changes the forecast's memory profile.
+
+## 11. Approval
+
+This is an architectural refactor of the most safety-critical module in the repository, and it
+touches the golden-hash path. Per the workspace `AGENTS.md`, it requires a plan and owner approval
+before implementation. This document is that plan.
+
+**Not started. No code has been changed.**
