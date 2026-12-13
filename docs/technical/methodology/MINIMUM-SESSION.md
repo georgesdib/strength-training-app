@@ -91,7 +91,9 @@ as not applicable rather than silently dropped. It requires an explicit session 
 `auto`).
 
 Selecting the **Accessory only** session type, or enabling “Accessories only” on a normal
-type, produces the same effective `accessory` session. Its pool is drawn from non-essential
+type, produces the same effective `accessory` session. Its type has no catalogue template, so
+the weekly volume budget and compensation do not reshape it: the minimum-session rules own its
+volume, and the budget stays disabled for the build. Its pool is drawn from non-essential
 slots across all four templates, deduplicated by exercise and pattern; power work is optional
 and ranked last. A pattern is retained at most once. Accessory slots are capped by
 `accessory_max_sets` (default 4). The shape adds accessory sets only while the target fits; a

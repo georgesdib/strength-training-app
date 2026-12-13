@@ -661,6 +661,12 @@ def build_prescription(
     if drop_applied:
         budget_note = {"enabled": True, "status": "drop", "drop": drop_plan}
         compensation_note = {"status": "disabled", "reason": "drop mode"}
+    elif session_type not in templates.SESSION_TYPES:
+        # A synthetic session (accessory-only) is shaped by its own branch and has no catalogue
+        # template, so the weekly budget, which is indexed by catalogue session type, cannot and
+        # must not reshape it. Its minimum-session rules already own the volume.
+        budget_note = {"enabled": False, "status": "derived"}
+        compensation_note = {"status": "disabled", "reason": "derived session"}
     else:
         items, budget_warnings, budget_note = volume_budget_mod.apply(
             tuple(items), conn=conn, context=context, for_date=for_date,
