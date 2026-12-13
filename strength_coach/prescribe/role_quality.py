@@ -100,13 +100,15 @@ class RoleQualityConfig:
     stimulus_to_fatigue: ClassScale
 
     @classmethod
-    def load(cls) -> RoleQualityConfig:
-        """Load the role-quality configuration from YAML, falling back to class defaults.
+    def from_document(cls, raw: Mapping[str, Any] | None) -> RoleQualityConfig:
+        """Build from an already-parsed document, falling back to class defaults.
 
         Every field is read defensively so a missing section keeps the documented default
-        rather than changing how roles are compared.
+        rather than changing how roles are compared. The core-boundary path uses this: the
+        document is part of the input, so the engine never reads a file. `load` delegates here
+        so the two paths cannot validate differently.
         """
-        raw = yaml_files.load_yaml_file(paths.config_dir(CONFIG_NAME)) or {}
+        raw = raw or {}
         specificity = raw.get("specificity") or {}
         classes = specificity.get("classes") or {}
         exposure = raw.get("exposure") or {}
@@ -145,6 +147,11 @@ class RoleQualityConfig:
             },
             stimulus_to_fatigue=_scale(raw, "stimulus_to_fatigue"),
         )
+
+    @classmethod
+    def load(cls) -> RoleQualityConfig:
+        """Load the role-quality configuration from YAML, falling back to class defaults."""
+        return cls.from_document(yaml_files.load_yaml_file(paths.config_dir(CONFIG_NAME)))
 
 
 def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None) -> str:

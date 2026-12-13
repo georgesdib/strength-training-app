@@ -35,11 +35,15 @@ class ComparisonConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ComparisonConfig:
-        source = Path(path or paths.config_dir("selection-comparability.v1.yaml"))
-        if not source.exists():
-            return cls(source_path=source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ComparisonConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         default = str(raw.get("default_class", "B")).upper()
         if default not in {"A", "B", "C"}:
             raise ValueError(f"default_class must be A/B/C, got {default!r}")
@@ -57,7 +61,15 @@ class ComparisonConfig:
                     raise ValueError("each comparability pair needs two exercise ids")
                 pair_classes[frozenset((str(pair[0]), str(pair[1])))] = name
         return cls(default_class=default, load_basis=load_basis,
-                   pair_classes=pair_classes, source_path=source)
+                   pair_classes=pair_classes, source_path=source or Path())
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ComparisonConfig:
+        source = Path(path or paths.config_dir("selection-comparability.v1.yaml"))
+        if not source.exists():
+            return cls(source_path=source)
+        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        return cls.from_document(raw, source=source)
 
     def classify(self, current: str, candidate: str) -> tuple[str, str]:
         if current == candidate:
@@ -87,17 +99,29 @@ class SelectionConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> SelectionConfig:
-        source = Path(path or paths.selection_yaml())
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> SelectionConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         weights = {key: float(value) for key, value in (raw.get("weights") or {}).items()}
         total = sum(weights.values()) or 1.0
         return cls(
             weights={key: value / total for key, value in weights.items()},
             rotation_days=float(raw.get("rotation_days", 28)),
             injury_penalty=float(raw.get("injury_penalty", 0.15)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> SelectionConfig:
+        source = Path(path or paths.selection_yaml())
+        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        return cls.from_document(raw, source=source)
 
 
 def _catalogue() -> dict[str, dict[str, tuple[str, ...]]]:

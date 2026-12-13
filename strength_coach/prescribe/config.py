@@ -60,10 +60,15 @@ class Thresholds:
         return float(self.per_exercise_increment_kg.get(str(exercise_id), self.increment_kg))
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> Thresholds:
-        """Load and validate prescription thresholds from YAML."""
-        source = Path(path or paths.thresholds_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> Thresholds:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         load = raw.get("load") or {}
         modifiers = raw.get("modifiers") or {}
         testing = raw.get("testing") or {}
@@ -127,8 +132,14 @@ class Thresholds:
                 continuity.get("long_load_multiplier", 0.90)
             ),
             continuity_rir_bump=int(continuity.get("rir_bump", 1)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> Thresholds:
+        """Load and validate prescription thresholds from YAML."""
+        source = Path(path or paths.thresholds_yaml())
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 def as_dict(thresholds: Thresholds) -> dict[str, Any]:

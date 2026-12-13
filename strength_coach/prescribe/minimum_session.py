@@ -37,9 +37,13 @@ class MinimumSessionConfig:
     accessory_max_sets: int = 4
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> MinimumSessionConfig:
-        source = Path(path or paths.config_dir("minimum-session.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None) -> MinimumSessionConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         targets = tuple(int(value) for value in (raw.get("targets_minutes") or (30, 45, 60)))
         default = int(raw.get("default_target_minutes") or 45)
         if not targets or any(value <= 0 for value in targets):
@@ -56,6 +60,11 @@ class MinimumSessionConfig:
             pattern_history_days=max(1, int(raw.get("pattern_history_days", 84))),
             accessory_max_sets=max(1, int(raw.get("accessory_max_sets", 4))),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> MinimumSessionConfig:
+        source = Path(path or paths.config_dir("minimum-session.v1.yaml"))
+        return cls.from_document(yaml_files.load_yaml_file(source))
 
 
 def allowed_targets(config: MinimumSessionConfig | None = None) -> tuple[int, ...]:
