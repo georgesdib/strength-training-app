@@ -26,6 +26,7 @@ from strength_coach.prescribe.inputs import (
     CatalogueInputs,
     ConfigBundle,
     DatedStateInputs,
+    DerivedInputs,
     HistoryInputs,
     PrescriptionInputs,
     PrescriptionInputsError,
@@ -79,6 +80,7 @@ def _inputs(**overrides) -> PrescriptionInputs:
         "dated": DatedStateInputs(),
         "config": _config(),
         "catalogue": CatalogueInputs(taxonomy={}, demands={}, overrides={}),
+        "derived": DerivedInputs(required_minutes=120),
         "document": None,
     }
     base.update(overrides)

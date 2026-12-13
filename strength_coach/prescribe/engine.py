@@ -51,6 +51,7 @@ from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.prescribe.inputs import (
     SCHEMA_VERSION,
     ConfigBundle,
+    DerivedInputs,
     HistoryInputs,
     PrescriptionInputs,
 )
@@ -1325,6 +1326,14 @@ def build_prescription(
         dated=gather.dated_state_inputs(store.conn, for_date),
         config=store.config,
         catalogue=gather.catalogue_inputs(),
+        derived=gather.derived_inputs(
+            store,
+            window_days=(
+                thresholds.e1rm_window_days
+                if thresholds is not None
+                else store.features.thresholds.e1rm_window_days
+            ),
+        ),
         document=document,
         thresholds=thresholds,
         undulation=undulation,
@@ -1384,8 +1393,14 @@ def build_from_inputs(
             "build_from_inputs requires a store; the input document carries the settings but "
             "not the history reads the build still makes"
         )
+    if inputs.derived is None:
+        raise ValueError(
+            "build_from_inputs requires the derived block; gather it with "
+            "gather.derived_inputs so the build reads no dated state of its own"
+        )
     return _build_on_store(
         store,
+        derived=inputs.derived,
         for_date=inputs.for_date,
         session_type=inputs.session_type,
         document=inputs.document,
@@ -1422,6 +1437,7 @@ def build_from_inputs(
 def _build_on_store(
     store: StoreView,
     *,
+    derived: DerivedInputs,
     for_date: str,
     session_type: str,
     document=None,
@@ -1454,7 +1470,7 @@ def _build_on_store(
     features = store.features
     budget = store.budget
     pending = [] if pending is None else pending
-    required_minutes = store.required_target()
+    required_minutes = derived.required_minutes
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
         minimum_target_minutes,
@@ -1545,11 +1561,11 @@ def _build_on_store(
     )
     policy_result = evaluate(document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
-    exposure_status = store.exposure_status()
+    exposure_status = derived.exposure_status
 
     items: list[PrescriptionItem] = []
     warnings: list[str] = []
-    same_date_sessions = store.sessions(start=for_date, end=for_date)
+    same_date_sessions = derived.same_date_sessions
     same_date_note = None
     if not same_date_sessions.empty:
         same_date_note = {
@@ -1586,7 +1602,7 @@ def _build_on_store(
         selection_rows = {row.slot_id: row for row in selected}
         selection_notes = [row.as_dict() for row in selected]
 
-    e1rm_factors = store.e1rm_factors(window_days=thresholds.e1rm_window_days)
+    e1rm_factors = derived.e1rm_factors
     items, item_warnings = _build_items_from_template(
         store, context, template, thresholds, for_date, decisions,
         selection_rows, selection_notes, selection_confirmed, e1rm_factors,
@@ -1715,7 +1731,7 @@ def _build_on_store(
             "session_type": session_type,
             "under_mev": under_note,
             "exposure_trim": exposure_note,
-            "test_cadence": store.test_cadence_status(),
+            "test_cadence": derived.test_cadence,
             "high_intensity_exposure": exposure_status.as_dict(),
             "volume_management": volume_note,
             "volume_budget": budget_note,

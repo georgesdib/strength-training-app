@@ -19,6 +19,7 @@ from strength_coach.prescribe.inputs import (
     CatalogueInputs,
     ConfigBundle,
     DatedStateInputs,
+    DerivedInputs,
     HistoryInputs,
     ProfileInputs,
 )
@@ -157,4 +158,19 @@ def catalogue_inputs() -> CatalogueInputs:
             "taxonomy": _read(overrides_source) if overrides_source.exists() else {},
             "exceptions": _optional(paths.config_dir("catalogue-exceptions.yaml")),
         },
+    )
+
+
+def derived_inputs(store, *, window_days: int) -> DerivedInputs:
+    """The dated decisions and reads a build consumes, resolved once through the view.
+
+    `window_days` is the e1RM window the build will use, so the calibration factors gathered
+    here are the ones it would have computed itself.
+    """
+    return DerivedInputs(
+        required_minutes=store.required_target(),
+        exposure_status=store.exposure_status(),
+        test_cadence=store.test_cadence_status(),
+        e1rm_factors=store.e1rm_factors(window_days=window_days),
+        same_date_sessions=store.sessions(start=store.for_date, end=store.for_date),
     )

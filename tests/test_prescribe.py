@@ -897,6 +897,9 @@ def test_build_from_inputs_matches_the_conn_adapter():
             dated=gather.dated_state_inputs(store.connection, "2024-01-15"),
             config=view.config,
             catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                view, window_days=view.features.thresholds.e1rm_window_days,
+            ),
             document=None,
         )
         from_document = engine_mod.build_from_inputs(document, store=view)

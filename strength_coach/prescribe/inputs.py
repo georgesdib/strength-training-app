@@ -27,7 +27,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v5"
+SCHEMA_VERSION = "prescription-inputs-v6"
 
 
 class PrescriptionInputsError(ValueError):
@@ -168,6 +168,30 @@ class HistoryInputs:
 
 
 @dataclass(frozen=True)
+class DerivedInputs:
+    """The dated decisions and reads a build makes once and reuses.
+
+    These are the reads the build still performed through `StoreView` after the document was
+    gathered. Carrying them here is what lets `build_from_inputs` be a function of its argument:
+    the adapter resolves each one from the store, and the core consumes it as data.
+
+    Every field is the value the corresponding `StoreView` read returns, so a build from a
+    document and a build through the adapter cannot disagree about them.
+    """
+
+    #: The required positive session-time target (`time_fit.required_target`).
+    required_minutes: int
+    #: The high-intensity exposure guard status for the date.
+    exposure_status: Any = None
+    #: The measured-test cadence status for the date.
+    test_cadence: Any = None
+    #: The e1RM calibration factors, keyed by exercise.
+    e1rm_factors: Any = None
+    #: The session recorded on the build date, if any (a revision).
+    same_date_sessions: Any = None
+
+
+@dataclass(frozen=True)
 class PrescriptionInputs:
     """Everything `build_from_inputs` needs, with no ambient dependencies.
 
@@ -188,6 +212,9 @@ class PrescriptionInputs:
     config: ConfigBundle
     catalogue: CatalogueInputs
     document: Any  # rules.loader.RuleDocument
+
+    # The dated decisions and reads the build consumes as data.
+    derived: DerivedInputs | None = None
 
     # Derived inputs the caller may precompute and share across builds.
     thresholds: Any = None
