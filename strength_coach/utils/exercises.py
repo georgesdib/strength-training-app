@@ -137,18 +137,29 @@ class Taxonomy:
     ) -> Taxonomy:
         source = Path(path or paths.taxonomy_yaml())
         raw = yaml_files.load_yaml_file(source)
-
-        entities = {str(k): dict(v) for k, v in (raw.get("entities") or {}).items()}
-        # UI edits live in a separate file so the checked-in taxonomy keeps its comments and
-        # the base values remain auditable. Overrides are field-wise patches, not a replacement.
         if overrides_path is None and path is None:
             overrides_path = paths.exercise_overrides_yaml()
-        if overrides_path is not None and Path(overrides_path).exists():
-            overrides = yaml_files.load_yaml_file(overrides_path) or {}
-            for entity_id, patch in (overrides.get("entities") or {}).items():
-                merged = dict(entities.get(str(entity_id), {}))
-                merged.update(dict(patch or {}))
-                entities[str(entity_id)] = merged
+        overrides = (
+            yaml_files.load_yaml_file(overrides_path)
+            if overrides_path is not None and Path(overrides_path).exists() else None
+        )
+        return cls.from_document(raw, overrides)
+
+    @classmethod
+    def from_document(
+        cls, raw: Mapping[str, Any], overrides: Mapping[str, Any] | None = None,
+    ) -> Taxonomy:
+        """Build from already-parsed taxonomy and override documents.
+
+        The core-boundary path uses this: both documents travel in the input, so the engine
+        never reads a file. `load` delegates here so the two paths cannot validate differently.
+        Overrides are field-wise patches, not a replacement, and are applied over the base.
+        """
+        entities = {str(k): dict(v) for k, v in (raw.get("entities") or {}).items()}
+        for entity_id, patch in ((overrides or {}).get("entities") or {}).items():
+            merged = dict(entities.get(str(entity_id), {}))
+            merged.update(dict(patch or {}))
+            entities[str(entity_id)] = merged
         aliases = {
             str(item["match"]): dict(item)
             for item in (raw.get("alias_overrides") or [])

@@ -478,7 +478,12 @@ the adapter earlier is the cheaper correction.
     `rules.loader.load_document_text` build from them; the engine's fixed path uses the
     injected copies for its template, rep ranges, constitution and top-set policy.
 
-**Evidence (phases 1–11):** `pytest tests/test_feature_documents.py` — 13 passed.
+12. The catalogue half has a shape and a gatherer: `CatalogueInputs.taxonomy` holds the raw
+    `catalogue.v1.yaml`, `CatalogueInputs.overrides` holds the athlete's field-wise taxonomy
+    overrides plus the catalogue exception list, and `Taxonomy.from_document` builds the
+    taxonomy from both (with `load` delegating). `gather.catalogue_inputs()` produces it.
+
+**Evidence (phases 1–12):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
@@ -497,7 +502,8 @@ supplied. Left:
 - finish threading the now-carried `session_types`, `resolver_policy` and `rule_document`
   documents into the resolver path (`generator`, `evaluator`, `resolver`), plus the candidate
   catalogue that the policy references by path;
-- gather the catalogue half once `CatalogueInputs.taxonomy` has a decided shape.
+- convert the catalogue consumers (`catalogue`, `constraints`, `fatigue_selection`,
+  `generator`) to `Taxonomy.from_document` / `demands` documents, now that the shape exists.
 - add `build_from_inputs`; make `build_prescription` the adapter.
 
 The leaf phases went smoothly, so the adapter moves ahead of the module-by-module `conn`

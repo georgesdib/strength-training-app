@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.prescribe.inputs import (
+    CatalogueInputs,
     ConfigBundle,
     DatedStateInputs,
     HistoryInputs,
@@ -138,4 +139,22 @@ def profile_inputs(conn, as_of: str) -> ProfileInputs:
         max_session_minutes=row.get("max_session_minutes"),
         values=settings_profile.resolved_registry(overrides),
         overrides=overrides,
+    )
+
+
+def catalogue_inputs() -> CatalogueInputs:
+    """The exercise taxonomy, its UI overrides and the demand catalogue, pre-parsed.
+
+    The taxonomy keeps two documents because they have different owners: the reviewed base
+    (`catalogue.v1.yaml`) and the athlete's field-wise overrides. `overrides` is the catalogue
+    exception list; the demand overlay is folded into `demands` by the caller that needs it.
+    """
+    overrides_source = paths.exercise_overrides_yaml()
+    return CatalogueInputs(
+        taxonomy=_read(paths.taxonomy_yaml()),
+        demands=_optional(paths.exercise_demands_yaml()),
+        overrides={
+            "taxonomy": _read(overrides_source) if overrides_source.exists() else {},
+            "exceptions": _optional(paths.config_dir("catalogue-exceptions.yaml")),
+        },
     )

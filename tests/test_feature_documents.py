@@ -282,3 +282,30 @@ def _without_sources(settings) -> dict:
         "spinal_costs": settings.spinal_costs,
         "profile_id": settings.profile_id,
     }
+
+
+def test_taxonomy_from_document_matches_load() -> None:
+    """The taxonomy builds identically from its two documents or from the files."""
+    from strength_coach.utils import exercises as exercises_mod
+
+    overrides_source = paths.exercise_overrides_yaml()
+    document = exercises_mod.Taxonomy.from_document(
+        yaml_files.load_yaml_file(paths.taxonomy_yaml()),
+        yaml_files.load_yaml_file(overrides_source) if overrides_source.exists() else None,
+    )
+    loaded = exercises_mod.Taxonomy.load()
+    assert document.entities == loaded.entities
+    assert document.aliases == loaded.aliases
+    assert document.version == loaded.version
+
+
+def test_gathered_catalogue_carries_the_taxonomy_and_demands() -> None:
+    """The catalogue half of the document is the shipped taxonomy and its overrides."""
+    from strength_coach.prescribe.gather import catalogue_inputs
+
+    catalogue = catalogue_inputs()
+    assert catalogue.taxonomy["entities"]
+    assert catalogue.demands
+    assert "taxonomy" in catalogue.overrides
+    assert "exceptions" in catalogue.overrides
+    assert len(catalogue.taxonomy["entities"]) > 100
