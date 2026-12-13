@@ -380,9 +380,24 @@ handles frames structurally, so the fingerprint is still exact.
 - Replace `conn` parameters with injected inputs, file by file, starting with the leaf modules
   (`warmup`, `selection_tax`, `technique_throttle`, `undulation`, `volume_settings`) and finishing
   with `engine.py` and `resolver.py`.
-- Re-key the three `lru_cache` decorators onto injected documents.
+- Re-key the four caches (§3.4) onto injected documents.
 - **Deliverable:** the core has no `conn`, no file reads, no clock.
 - **Behaviour must be byte-identical.**
+
+**Decisions taken (2026-12-13):**
+
+- **Commit granularity:** a few larger commits — leaf modules, then engine, then resolver. The
+  golden test runs after each.
+- **Adapter timing:** late. Leaf modules migrate first; `build_from_inputs` and the adapter land
+  once the core is clean.
+- **History frames:** decide during WP3, once the frames' actual use is visible.
+- **Unrelated bugs:** fix if trivial and clearly safe, otherwise report and leave.
+
+**Risk accepted with the late adapter:** the boundary is not exercised end-to-end until the
+adapter exists, so a mistake in the document's shape would not surface until the last phase. The
+golden test still runs after every phase, so a behaviour change is caught immediately; what is
+delayed is proof that the *document* is sufficient. If the leaf-module phases go smoothly, moving
+the adapter earlier is the cheaper correction.
 
 ### WP4 — CLI and parity harness (2 days)
 
