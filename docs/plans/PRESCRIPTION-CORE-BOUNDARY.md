@@ -225,9 +225,17 @@ problems, both recorded here so nobody retries it:
    `ResolverBuildError: no feasible assignment found among 4 evaluated`. This is a statement
    about *that fixture under the resolver*, not about `bench_squat`. The session type is
    prescribable: it is one of the four golden session types and its fixed-template hash passes.
-   The cause is not established. Widening the beam width does not change the outcome, and the
-   diagnostic names beam-width pruning and a slot cap, so neither "search budget" nor "injury
-   veto" has been confirmed. Recorded as an open finding; not investigated further.
+
+   **Cause: a fixture gap, not a resolver defect.** The golden fixture sets no exercise
+   suitability ratings at all (`grep -c suitability tests/test_golden_prescription.py` → 0), and
+   the resolver's generator requires `can_do`/`will_do` eligibility from
+   `queries.exercise_suitability`. The `evaluator_ab` fixture appends those rows explicitly,
+   which is why the nine resolver baseline cases work. The golden fixture is therefore not a
+   usable resolver baseline for any session type, not just this one — which is the same
+   conclusion §3.5 reaches from the other direction.
+
+   The beam-width diagnostic in the error message is a red herring: widening the beam does not
+   change the outcome, because the missing input is eligibility, not search width.
 
 The `evaluator_ab` cases are the right source because they patch `candidate_pools` and
 `ResolverPolicy.load` to force assignments the fixed template would not choose, so the resolver's
