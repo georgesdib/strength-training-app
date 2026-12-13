@@ -1,0 +1,83 @@
+"""Adapters that gather the input document from the machine.
+
+`inputs.py` defines what the core is allowed to read. This module is the other half: it reads
+the database and the `config/` directory and turns them into that document. Nothing here is
+imported by the core, so the core never gains a database, a file or a clock dependency by
+accident.
+
+Only the configuration half is here today. The dated and historical halves (profile row,
+history frames, catalogue) join it as the engine is threaded through in WP3.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from strength_coach.prescribe.inputs import ConfigBundle
+from strength_coach.utils import paths, yaml_files
+
+
+def _read(source: Path) -> dict[str, Any]:
+    """Read one document, treating an empty file as an empty document.
+
+    A missing file still raises, exactly as every `load()` it stands in for does; callers that
+    tolerate absence check `is_file()` first.
+    """
+    return yaml_files.load_yaml_file(source) or {}
+
+
+def _deep_merge(base: dict, extra: dict) -> None:
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _deep_merge(base[key], value)
+        else:
+            base[key] = value
+
+
+def _volume_document() -> dict[str, Any]:
+    """The volume document with the local overlay already merged.
+
+    The overlay is part of the input, not state the core may re-read, so it is folded in here
+    and never mentioned again downstream.
+    """
+    source = paths.config_dir("volume.v1.yaml")
+    raw = _read(source)
+    overlay = source.with_name("volume.local.yaml")
+    if overlay.is_file():
+        _deep_merge(raw, _read(overlay))
+    return raw
+
+
+def _optional(source: Path) -> Mapping[str, Any]:
+    return _read(source) if source.is_file() else {}
+
+
+def load_config_bundle() -> ConfigBundle:
+    """Read every configuration document the engine needs into one bundle.
+
+    Parsing is memoised by `yaml_files` on each file's stamp, so repeated calls in one process
+    re-parse only what changed. The returned bundle is frozen.
+    """
+    return ConfigBundle(
+        thresholds=_read(paths.thresholds_yaml()),
+        volume=_volume_document(),
+        volume_indirect=_optional(paths.config_dir("volume-indirect.v1.yaml")),
+        warmup=_read(paths.config_dir("warmup.v1.yaml")),
+        minimum_session=_read(paths.config_dir("minimum-session.v1.yaml")),
+        role_quality=_read(paths.config_dir("resolver-role-quality.v1.yaml")),
+        selection_comparability=_read(paths.config_dir("selection-comparability.v1.yaml")),
+        selection_tax=_read(paths.config_dir("selection-tax.v1.yaml")),
+        technique_throttle=_read(paths.config_dir("technique-throttle.v1.yaml")),
+        undulation=_read(paths.undulation_yaml()),
+        variants=_read(paths.config_dir("variants.v1.yaml")),
+        programme_rules=_read(paths.programme_rules_yaml()),
+        deload=_read(paths.config_dir("deload.v1.yaml")),
+        decay=_read(paths.e1rm_decay_yaml()),
+        calibration=_read(paths.e1rm_calibration_yaml()),
+        continuity=_read(paths.continuity_calibration_yaml()),
+        fatigue=_read(paths.fatigue_fitness_yaml()),
+        test_cadence=_read(paths.config_dir("test-cadence.v1.yaml")),
+        exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
+    )

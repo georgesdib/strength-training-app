@@ -21,10 +21,21 @@ its own.
 
 Three concrete, already-felt costs:
 
-1. **The programme cache keys on a file-mtime proxy.** `_database_revision` in
+1. **The programme cache's database half is a size/mtime proxy.** `_database_revision` in
    `strength_coach/web/server.py` hashes database file size and mtime because, as its own comment
-   says, "hashing every history row would make the key as expensive as the build." A pure core
-   makes the input document *be* the key, so the cache becomes exact and cheap.
+   says, "hashing every history row would make the key as expensive as the build."
+
+   **The config half is already exact** — `programme_cache_key` hashes config file *contents*
+   (`hashlib.sha256((ROOT / relative).read_bytes())`), not mtimes. Only the database half is a
+   proxy.
+
+   **The benefit is smaller than it first appears.** Building the input document means reading the
+   history, which is most of the cost the comment is avoiding. So this is not "a cheaper key"; it
+   is "an exact key at the cost of reading the data." What it buys is skipping the *build* (beam
+   search, evaluation, finalist scoring) on a repeat request, and removing the false-hit risk a
+   size/mtime key carries when a write does not change file size or mtime granularity.
+
+   This is the weakest of the six benefits in §9 and should not carry the decision on its own.
 2. **One CPU slot serialises every build.** `_CPU_JOB_SLOTS = threading.Semaphore(1)` guards
    resolver preview, workflow prescription and programme forecasts, because each is a multi-minute
    CPU-bound build on a four-core ODROID. Identical inputs currently queue behind each other.
@@ -182,16 +193,25 @@ clock leak is **not** on the build path at all. `for_date` is already an explici
 
 ### 3.4 Caching that must be re-keyed
 
-Four caches, not three. Three are `lru_cache` decorators keyed on file path or content hash:
+Four caches. **WP3 established that only one of them actually needed work.**
 
-- `resolver_policy.py:218` — `@lru_cache(maxsize=8)`
-- `templates.py:94` — `@lru_cache(maxsize=8)`
+Three are `lru_cache` decorators, and all three are already keyed on document *content*, not path,
+so they are safe for injected documents as they stand:
+
+- `resolver_policy.py:218` — `@lru_cache(maxsize=8)`, keyed on `(body, source_path, digest)`
+- `templates.py:94` — `@lru_cache(maxsize=8)`, keyed on `(session_type, source_name, digest, body)`
 - `rules/loader.py:130` — `@lru_cache(maxsize=64)`, keyed on content digest
 
-The fourth is hand-rolled and is the same mtime-proxy pattern as the programme cache:
-`schedule.py:247 next_session_type` memoises on database identity, SQLite's data version, the
-connection's write count and **template/policy file mtimes**. Once config is injected, all four
-must key on the injected document, not a path or an mtime, or tests leak state between cases.
+The fourth is hand-rolled and **was** the real ambient dependency:
+`schedule.py:247 next_session_type` memoised on database identity, SQLite's data version, the
+connection's write count and **template/policy file mtimes**. WP3 added an optional `config_stamp`
+parameter, threaded through `volume_budget.report` and `_future_session_types`, so the
+core-boundary path can supply the stamp from its injected documents. Callers that pass nothing
+keep the file-mtime behaviour.
+
+The `schedule.py` path is reachable from `build_prescription`:
+`build_prescription` → `_apply_volume_stage` → `_apply_compensation` → `volume_budget.report` →
+`_future_session_types` → `schedule.next_session_type` → `_schedule_stamp`.
 
 ### 3.5 What the existing tests actually pin
 
@@ -399,6 +419,41 @@ golden test still runs after every phase, so a behaviour change is caught immedi
 delayed is proof that the *document* is sufficient. If the leaf-module phases go smoothly, moving
 the adapter earlier is the cheaper correction.
 
+**Progress (2026-12-13).** Five phases landed; the WP is not complete.
+
+1. Leaf config loaders (`warmup`, `selection_tax`, `technique_throttle`, `undulation`) gained
+   `from_document`, with `load()` delegating.
+2. The remaining prescribe configs (`Thresholds`, `MinimumSessionConfig`,
+   `RoleQualityConfig`, `ComparisonConfig`, `SelectionConfig`) gained the same method.
+3. The schedule memo became injectable: `next_session_type` and `_schedule_stamp` accept a
+   `config_stamp`, threaded through `volume_budget.report` and `_future_session_types`. Of the
+   four caches in §3.4 only this one read a file; the other three key on document content.
+4. The feature layer became document-loadable: `DeloadConfig`, `VolumeConfig`,
+   `E1RMCalibrationConfig`, `DecayConfig`, `CalibrationConfig` (continuity), `ModelConfig`
+   (fatigue), `CadenceConfig`, `ExposureConfig` and `BudgetConfig` each gained
+   `from_document`. `VolumeConfig` and `BudgetConfig` take the indirect-volume document as a
+   second argument; `BudgetConfig` additionally takes the profile budget overlay, copied before
+   merging so an injected document is never mutated.
+5. `FeatureSettings` resolution split in two: `features_from_documents(values, overrides,
+   config, *, profile_id, budget)` is pure, and `feature_settings(conn, on_date, *, config=None)`
+   gathers the row, registry and budget and delegates. `ConfigBundle` grew the seven documents
+   this needs (`deload`, `decay`, `calibration`, `continuity`, `fatigue`, `test_cadence`,
+   `exposure`) and `SCHEMA_VERSION` moved to `prescription-inputs-v2`.
+   `prescribe/gather.py` is the file-reading adapter that builds a `ConfigBundle`.
+
+**Evidence (phases 1–5):** `pytest tests/test_feature_documents.py` — 13 passed.
+`pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
+tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
+`pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
+tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolver_provenance.py`
+— 76 passed. `ruff check` clean.
+
+**Remaining in WP3:** thread the resolved settings and the gathered documents through
+`engine.py`, `generator.py`, `volume_budget.py`, `resolver.py` and the query surface; add
+`build_from_inputs`; make `build_prescription` the adapter. The leaf phases went smoothly, so
+the adapter moves ahead of the module-by-module `conn` replacement, as the risk note above
+allows.
+
 ### WP4 — CLI and parity harness (2 days)
 
 - Add the `python -m strength_coach.prescribe.core` entry point.
@@ -471,7 +526,9 @@ this refactor must preserve.
 
 The port is not the justification. The justification is §2:
 
-1. Exact cache keys instead of a file-mtime proxy.
+1. Exact cache keys instead of a size/mtime proxy for the database half — but see §2.1: the
+   document costs a history read, so this buys skipping the build, not the read. Weakest of the
+   six.
 2. Identical inputs stop queueing behind the single CPU slot.
 3. Engine tests stop needing a database import that takes ~30s and skips without raw CSVs.
 4. Three call sites collapse to one code path.

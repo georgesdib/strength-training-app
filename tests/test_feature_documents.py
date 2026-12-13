@@ -1,0 +1,204 @@
+"""WP3: the feature layer resolves from documents, not from files or a connection.
+
+`settings_profile.feature_settings` used to read eleven YAML documents and the volume budget
+per call. The core-boundary path needs the same resolution from an injected document, so the
+two halves are separated: `features_from_documents` is pure, `feature_settings` gathers and
+delegates.
+
+Two properties matter:
+
+1. **Parity.** For the shipped configuration, resolution from documents is field-identical to
+   resolution from files. A difference here would silently change every prescription.
+2. **Immutability.** The documents are frozen, and the pure path must not mutate or require
+   mutable input; the budget merges a profile overlay into a copy.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from strength_coach import settings_profile
+from strength_coach.features import (
+    continuity_calibration,
+    deload,
+    e1rm_calibration,
+    e1rm_decay,
+    fatigue_fitness,
+    high_intensity_exposure,
+    test_cadence,
+    volume,
+)
+from strength_coach.prescribe import volume_budget
+from strength_coach.prescribe.gather import load_config_bundle
+from strength_coach.store import db
+from strength_coach.utils import paths, yaml_files
+
+DOCUMENT_LOADS = [
+    pytest.param(
+        deload.DeloadConfig, paths.config_dir("deload.v1.yaml"), id="deload",
+    ),
+    pytest.param(
+        e1rm_calibration.E1RMCalibrationConfig,
+        paths.e1rm_calibration_yaml(),
+        id="e1rm-calibration",
+    ),
+    pytest.param(
+        e1rm_decay.DecayConfig, paths.e1rm_decay_yaml(), id="e1rm-decay",
+    ),
+    pytest.param(
+        continuity_calibration.CalibrationConfig,
+        paths.continuity_calibration_yaml(),
+        id="continuity",
+    ),
+    pytest.param(
+        fatigue_fitness.ModelConfig, paths.fatigue_fitness_yaml(), id="fatigue",
+    ),
+    pytest.param(
+        test_cadence.CadenceConfig, paths.config_dir("test-cadence.v1.yaml"),
+        id="test-cadence",
+    ),
+    pytest.param(
+        high_intensity_exposure.ExposureConfig,
+        paths.config_dir("high-intensity-exposure.v1.yaml"),
+        id="exposure",
+    ),
+]
+
+
+@pytest.mark.parametrize(("config_type", "source"), DOCUMENT_LOADS)
+def test_from_document_matches_load(config_type, source) -> None:
+    """The document path and the file path build the same object from the shipped file."""
+    document = config_type.from_document(yaml_files.load_yaml_file(source), source=source)
+    assert document == config_type.load()
+
+
+def test_volume_from_document_matches_load() -> None:
+    """Volume reads two documents, so its parity check passes both."""
+    config = volume.VolumeConfig.from_document(
+        yaml_files.load_yaml_file(paths.config_dir("volume.v1.yaml")),
+        yaml_files.load_yaml_file(paths.config_dir("volume-indirect.v1.yaml")),
+        source=paths.config_dir("volume.v1.yaml"),
+    )
+    assert config == volume.VolumeConfig.load()
+    assert config.indirect_by_group
+
+
+def test_budget_from_document_matches_load_without_profile() -> None:
+    """An injected budget document equals the file-loaded budget when no profile exists."""
+    bundle = load_config_bundle()
+    assert volume_budget.BudgetConfig.from_document(
+        bundle.volume, bundle.volume_indirect,
+    ) == replace(volume_budget.BudgetConfig.load(), source_path=Path())
+
+
+def test_budget_from_document_merges_profile_without_mutating_it() -> None:
+    """The profile overlay is input; merging it must not write through to the document."""
+    bundle = load_config_bundle()
+    overlay = {"main_lift_floor": 3}
+    config = volume_budget.BudgetConfig.from_document(
+        bundle.volume, bundle.volume_indirect, profile_budget=overlay,
+    )
+    assert config.main_lift_floor == 3
+    assert overlay == {"main_lift_floor": 3}
+    assert (bundle.volume.get("budget") or {}).get("main_lift_floor") != 3
+
+
+def test_config_bundle_is_frozen() -> None:
+    """A gathered bundle cannot be mutated, so two builds from it cannot disagree."""
+    bundle = load_config_bundle()
+    with pytest.raises(TypeError):
+        bundle.volume["injected"] = True
+    with pytest.raises(TypeError):
+        bundle.warmup["enabled"] = False
+
+
+def _store():
+    return db.Store(":memory:")
+
+
+def test_features_from_documents_matches_feature_settings() -> None:
+    """Pure resolution with no stored profile equals the conn adapter's resolution."""
+    bundle = load_config_bundle()
+    store = _store()
+    try:
+        resolved = settings_profile.feature_settings(store.connection, "2026-01-05")
+    finally:
+        store.close()
+    pure = settings_profile.features_from_documents(
+        settings_profile.resolved_registry({}), {}, bundle,
+    )
+    assert _without_sources(pure) == _without_sources(resolved)
+
+
+def test_features_from_documents_applies_stored_overrides() -> None:
+    """Every override family resolves identically on both paths."""
+    bundle = load_config_bundle()
+    store = _store()
+    try:
+        conn = store.connection
+        settings_profile.save(
+            conn,
+            set_values={
+                "undulation.enabled": False,
+                "undulation.cycle_weeks": 3,
+                "deload.scheduled.every_weeks": 5,
+                "deload.prescription.load_multiplier": 0.85,
+                "volume.ledger.set_accounting": "effective",
+                "volume.landmarks.squat.mev": 8,
+                "e1rm.window_days": 70,
+                "e1rm.decay.weekly_decay": 0.02,
+                "e1rm.calibration.min_tests": 4,
+                "continuity.factor_floor": 0.8,
+                "fatigue.pooling_k": 12,
+                "test_cadence.every_weeks": 8,
+                "warmup.percents": [0.5, 0.75, 0.9],
+                "high_intensity.override": {"lookback_days": 10},
+                "budget": {"tolerance": 0.15},
+            },
+            effective_from="2026-01-01",
+            guard_confirmed=True,
+            reason="test override family parity",
+        )
+        resolved = settings_profile.feature_settings(conn, "2026-01-05", config=bundle)
+        row = settings_profile.latest(conn, "2026-01-05")
+        budget = volume_budget.BudgetConfig.from_document(
+            bundle.volume,
+            bundle.volume_indirect,
+            profile_budget=settings_profile.budget_overrides(conn, "2026-01-05"),
+        )
+    finally:
+        store.close()
+
+    overrides = row["overrides"]
+    pure = settings_profile.features_from_documents(
+        settings_profile.resolved_registry(overrides),
+        overrides,
+        bundle,
+        profile_id=row["profile_id"],
+        budget=budget,
+    )
+    assert _without_sources(pure) == _without_sources(resolved)
+    assert resolved.deload.every_weeks == 5
+    assert resolved.warmup.percents == (0.5, 0.75, 0.9)
+    assert resolved.budget.tolerance == 0.15
+
+
+def _without_sources(settings) -> dict:
+    """Drop `source_path` so a file-built and document-built value compare on content."""
+    fields = (
+        "undulation", "deload", "volume", "thresholds", "decay", "calibration",
+        "continuity", "fatigue", "test_cadence", "warmup", "exposure", "budget",
+    )
+    out = {name: getattr(settings, name) for name in fields}
+    return {
+        name: replace(value, source_path=Path()) if hasattr(value, "source_path") else value
+        for name, value in out.items()
+    } | {
+        "maximal_hinge_allowed": settings.maximal_hinge_allowed,
+        "spinal_cap": settings.spinal_cap,
+        "spinal_costs": settings.spinal_costs,
+        "profile_id": settings.profile_id,
+    }

@@ -48,6 +48,13 @@ def _config(**overrides) -> ConfigBundle:
         "undulation": {},
         "variants": {},
         "programme_rules": {},
+        "deload": {},
+        "decay": {},
+        "calibration": {},
+        "continuity": {},
+        "fatigue": {},
+        "test_cadence": {},
+        "exposure": {},
     }
     base.update(overrides)
     return ConfigBundle(**base)

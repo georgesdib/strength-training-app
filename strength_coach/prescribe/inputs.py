@@ -27,7 +27,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v1"
+SCHEMA_VERSION = "prescription-inputs-v2"
 
 
 class PrescriptionInputsError(ValueError):
@@ -74,6 +74,15 @@ class ConfigBundle:
     undulation: Mapping[str, Any]
     variants: Mapping[str, Any]
     programme_rules: Mapping[str, Any]
+    # The feature layer's documents. They are separate fields rather than one blob so a reader
+    # can tell at a glance which document a value came from, and so a missing one fails loudly.
+    deload: Mapping[str, Any]
+    decay: Mapping[str, Any]
+    calibration: Mapping[str, Any]
+    continuity: Mapping[str, Any]
+    fatigue: Mapping[str, Any]
+    test_cadence: Mapping[str, Any]
+    exposure: Mapping[str, Any]
 
     def __post_init__(self) -> None:
         for info in fields(self):
