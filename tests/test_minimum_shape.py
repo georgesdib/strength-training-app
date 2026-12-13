@@ -6,6 +6,7 @@ import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import minimum_session, resolver
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.store import db, importer
 
 
@@ -13,7 +14,7 @@ def test_main_lift_shape_keeps_essential_slots_and_trims_optional_slots():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection,
+            StoreView.from_connection(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="squat",
             target_minutes=30,
@@ -33,7 +34,7 @@ def test_include_main_reduces_main_sets_to_floor():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection,
+            StoreView.from_connection(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="squat",
             target_minutes=45,
@@ -73,7 +74,8 @@ def test_least_recent_optional_patterns_are_retained_first():
     ]
     with _history_store(rows) as store:
         shape = minimum_session.build_resolver_shape(
-            store.connection, for_date="2024-04-05", session_type="squat",
+            StoreView.from_connection(store.connection, "2024-04-05"),
+            for_date="2024-04-05", session_type="squat",
             target_minutes=30, include_main=True, accessories_only=False,
         )
     retained = set(shape.note["retained_slots"])
@@ -87,7 +89,8 @@ def test_optional_pattern_ties_keep_template_order():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection, for_date="2024-04-05", session_type="squat",
+            StoreView.from_connection(store.connection, "2024-04-05"),
+            for_date="2024-04-05", session_type="squat",
             target_minutes=30, include_main=True, accessories_only=False,
         )
     finally:
@@ -114,7 +117,8 @@ def test_accessory_shape_retains_cross_template_slots_and_power_last():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection, for_date="2024-04-05", session_type="accessory",
+            StoreView.from_connection(store.connection, "2024-04-05"),
+            for_date="2024-04-05", session_type="accessory",
             target_minutes=60, include_main=False, accessories_only=False,
         )
     finally:
@@ -131,7 +135,8 @@ def test_accessory_shape_adds_sets_only_up_to_the_cap():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection, for_date="2024-04-05", session_type="accessory",
+            StoreView.from_connection(store.connection, "2024-04-05"),
+            for_date="2024-04-05", session_type="accessory",
             target_minutes=90, include_main=False, accessories_only=False,
         )
     finally:
@@ -195,7 +200,7 @@ def test_accessories_only_removes_all_essential_slots():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection,
+            StoreView.from_connection(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="squat",
             target_minutes=45,
@@ -215,7 +220,7 @@ def test_optional_slots_are_ordered_by_least_recent_pattern():
     store = db.Store(":memory:")
     try:
         shape = minimum_session.build_resolver_shape(
-            store.connection,
+            StoreView.from_connection(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="squat",
             target_minutes=60,

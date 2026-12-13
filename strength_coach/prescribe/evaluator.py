@@ -465,8 +465,15 @@ def _safety_top_set(
     return replace(prescription, notes=notes), injury_load.region
 
 
+def _connection(store):
+    """The connection behind a store view, a plain connection, or nothing."""
+    if store is None:
+        return None
+    return getattr(store, "conn", store)
+
+
 def evaluate_assignment(
-    conn,
+    store,
     *,
     for_date: str,
     base_template: templates.SessionTemplate,
@@ -486,7 +493,12 @@ def evaluate_assignment(
     beam) load the enriched frame once; it is passed to the engine beside `inputs` rather than
     inside it, so the prescription input fingerprint keeps describing the request, not the
     history snapshot.
+
+    `store` is the read seam the build uses. A plain connection is still accepted for callers
+    that hold one, and `None` lets a caller that only needs the structural checks (a beam unit
+    test with a fake evaluator) pass nothing.
     """
+    conn = _connection(store)
     validated = validate_assignment(base_template, assignment, candidate_pools)
     build_inputs = inputs or EvaluationInputs()
     build_inputs.validate_for_resolver()

@@ -1709,9 +1709,8 @@ def _future_session_types(
     types: list[str] = []
     history = list(prior)
     for _ in range(count):
-        next_type = schedule.next_session_type(
-            store.conn,  # bridge: schedule.next_session_type is not converted yet
-            str(on_date), prior_types=tuple(history), config_stamp=config_stamp,
+        next_type = schedule.next_session_type_from_store(
+            store, str(on_date), prior_types=tuple(history), config_stamp=config_stamp,
         )
         types.append(next_type)
         history.append(next_type)
@@ -1782,9 +1781,8 @@ def report_from_store(
         prior = []
     else:
         future_count = max(0, target_frequency - sessions_done - 1)
-        today_type = session_type or schedule.next_session_type(
-            store.conn,  # bridge: schedule.next_session_type is not converted yet
-            str(on_date),
+        today_type = session_type or schedule.next_session_type_from_store(
+            store, str(on_date),
         )
         today_rows = actual_today_rows or template_rows(today_type)
         prior = [today_type]

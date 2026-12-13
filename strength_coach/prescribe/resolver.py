@@ -419,7 +419,7 @@ def _apply_minimum_session_shape(
         return None, inputs, policy
     try:
         shape = minimum_session.build_resolver_shape(
-            store.conn,  # bridge: minimum_session is not converted yet
+            store,
             for_date=for_date,
             session_type=session_type,
             target_minutes=inputs.minimum_target_minutes or 45,
@@ -446,7 +446,7 @@ def _apply_minimum_session_shape(
         )
         try:
             all_pools = generator.candidate_pools(
-                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
+                store=store,
                 for_date=for_date, session_type=session_type,
                 policy=permissive, settings=settings, allow_empty_slots=True,
                 templates_body=_templates_body(inputs),
@@ -542,7 +542,7 @@ def _candidate_pools_with_fallback(
     """
     try:
         pools = generator.candidate_pools(
-            store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
+            store=store,
             for_date=for_date,
             session_type=session_type,
             policy=policy,
@@ -560,7 +560,7 @@ def _candidate_pools_with_fallback(
         )
         try:
             detail = generator.candidate_pools(
-                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
+                store=store,
                 for_date=for_date,
                 session_type=session_type,
                 policy=policy,
@@ -600,7 +600,7 @@ def _candidate_pools_with_fallback(
         inputs = replace(inputs, resolver_policy=policy)
         try:
             pools = generator.candidate_pools(
-                store.conn,  # bridge: generator.candidate_pools keeps its conn adapter
+                store=store,
                 for_date=for_date,
                 session_type=session_type,
                 policy=policy,
@@ -632,10 +632,10 @@ def _search_assignments(
     The enriched history is loaded once and shared by every full evaluation; the engine slices
     it to ``for_date`` itself, so finalists do not repeat the same queries and enrichment.
     """
-    history = History.load(store.conn)  # bridge: History.load is not converted yet
+    history = History.from_store(store)
     try:
         return beam_mod.search(
-            store.conn,  # bridge: beam.search is not converted yet
+            store,
             for_date=for_date,
             base_template=pools.template,
             candidates=pools.pools,

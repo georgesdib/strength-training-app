@@ -396,13 +396,21 @@ def test_build_resolved_loads_history_once_for_every_evaluation(monkeypatch) -> 
     _without_required_patterns(monkeypatch)
     loads: list[int] = []
     real_load = History.load.__func__
+    real_from_store = History.from_store.__func__
 
     @classmethod
     def counting_load(cls, conn, **kwargs):
         loads.append(1)
         return real_load(cls, conn, **kwargs)
 
+    @classmethod
+    def counting_from_store(cls, store, **kwargs):
+        loads.append(1)
+        return real_from_store(cls, store, **kwargs)
+
+    # The resolver reads through the view, so the view entry point is what counts.
     monkeypatch.setattr(History, "load", counting_load)
+    monkeypatch.setattr(History, "from_store", counting_from_store)
     with store() as instance:
         settings_profile.save(
             instance.connection,

@@ -661,7 +661,50 @@ def _order_candidate_pools(
 
 
 def candidate_pools(
-    conn,
+    conn=None,
+    *,
+    for_date: str,
+    session_type: str,
+    policy: resolver_policy.ResolverPolicy | None = None,
+    settings: ResolverSettings | None = None,
+    context: RuleContext | None = None,
+    ramp_week: int | None = None,
+    catalogue: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    injury: injury_signal.InjurySignal | None = None,
+    suitability: Mapping[str, dict] | None = None,
+    dwell_counts: Mapping[str, int] | None = None,
+    template: templates.SessionTemplate | None = None,
+    dwell_variant: str = "full",
+    allow_empty_slots: bool = False,
+    templates_body: str | None = None,
+    store: StoreView | None = None,
+) -> CandidatePools:
+    """Return eligible candidate pools for the joint beam.
+
+    `store` is the caller's read seam when it already has one; without it the view is built
+    from the connection for this date.
+    """
+    return candidate_pools_from_store(
+        store if store is not None else StoreView.from_connection(conn, for_date),
+        for_date=for_date,
+        session_type=session_type,
+        policy=policy,
+        settings=settings,
+        context=context,
+        ramp_week=ramp_week,
+        catalogue=catalogue,
+        injury=injury,
+        suitability=suitability,
+        dwell_counts=dwell_counts,
+        template=template,
+        dwell_variant=dwell_variant,
+        allow_empty_slots=allow_empty_slots,
+        templates_body=templates_body,
+    )
+
+
+def candidate_pools_from_store(
+    store: StoreView,
     *,
     for_date: str,
     session_type: str,
@@ -700,14 +743,13 @@ def candidate_pools(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
-    store = StoreView.from_connection(conn, for_date)
     policy = policy or resolver_policy.ResolverPolicy.load()
     settings = settings or store.resolver_settings
     if ramp_week is None:
         ramp_week = (
             context.block_week_index
             if context is not None
-            else dated_state(conn, for_date).block_week_index
+            else store.dated_state().block_week_index
         )
     template = template or (
         templates.SessionTemplate.from_document(session_type, templates_body)

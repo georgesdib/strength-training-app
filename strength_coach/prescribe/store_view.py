@@ -142,6 +142,12 @@ class StoreView:
     def latest_region_symptom(self, on_or_before: str, *, region: str) -> dict | None:
         return queries.latest_region_symptom(self.conn, on_or_before, region=region)
 
+    def dated_state(self):
+        """The point-in-time context fields as they stood on this date."""
+        from strength_coach.rules.context import dated_state_from_store
+
+        return dated_state_from_store(self, self.for_date)
+
     def last_session_before(self, *, before: str) -> str | None:
         """The most recent non-voided session date strictly before `before`."""
         return queries.last_session_before(self.conn, before=before)

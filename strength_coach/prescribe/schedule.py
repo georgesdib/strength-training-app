@@ -250,6 +250,17 @@ def _availability_cached(store: StoreView, before: str | None) -> dict[str, bool
 def next_session_type(
     conn, before: str, *, prior_types=(), config_stamp: tuple[int, ...] | None = None,
 ) -> str:
+    """Choose the next type from recent training days plus any forecast choices."""
+    return next_session_type_from_store(
+        StoreView.from_connection(conn, before), before,
+        prior_types=prior_types, config_stamp=config_stamp,
+    )
+
+
+def next_session_type_from_store(
+    store: StoreView, before: str, *, prior_types=(),
+    config_stamp: tuple[int, ...] | None = None,
+) -> str:
     """Choose the next type from recent training days plus any forecast choices.
 
     Results are memoised across connections by database identity, SQLite's data version, the
@@ -261,11 +272,10 @@ def next_session_type(
     the file-mtime behaviour.
     """
     prior = tuple(str(item) for item in prior_types)
-    store = StoreView.from_connection(conn, before)
-    database = _database_key(conn)
+    database = _database_key(store.conn)
     if not database:
         return _next_session_type_uncached(store, before, prior_types=prior)
-    data_version, changes, config_stamp = _schedule_stamp(conn, config_stamp)
+    data_version, changes, config_stamp = _schedule_stamp(store.conn, config_stamp)
     key = (database, before, prior, data_version, changes, config_stamp)
     with _SCHEDULE_CACHE_LOCK:
         cached = _SCHEDULE_CACHE.get(key)

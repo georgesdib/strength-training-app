@@ -295,7 +295,7 @@ def _run_beam(
 
 
 def _evaluate_finalists(
-    conn,
+    store,
     *,
     for_date: str,
     base_template,
@@ -315,7 +315,7 @@ def _evaluate_finalists(
     for partial in final:
         evaluated.append(
             evaluator(
-                conn,
+                store,
                 for_date=for_date,
                 base_template=base_template,
                 assignment=dict(partial.assignment),
@@ -328,7 +328,7 @@ def _evaluate_finalists(
 
 
 def search(
-    conn,
+    store,
     *,
     for_date: str,
     base_template,
@@ -360,7 +360,7 @@ def search(
     evaluation_budget_applied = final_assignments_pruned > 0
     final = beam[: cfg.max_full_evaluations]
     evaluated, ranks_by_assignment = _evaluate_finalists(
-        conn,
+        store,
         for_date=for_date,
         base_template=base_template,
         candidates=candidates,

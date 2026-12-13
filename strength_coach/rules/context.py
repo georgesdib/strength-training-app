@@ -39,15 +39,28 @@ class History:
     def load(cls, conn, *, start: str | None = None,
              end: str | None = None) -> History:
         """Load and enrich training history within the requested date bounds."""
-        sets = queries.clean_sets(conn, start=start, end=end)
+        return cls._from_reads(
+            sets=queries.clean_sets(conn, start=start, end=end),
+            sessions=queries.sessions(conn, start=start, end=end),
+        )
+
+    @classmethod
+    def from_store(cls, store, *, start: str | None = None,
+                   end: str | None = None) -> History:
+        """`load`, reading through the store view."""
+        return cls._from_reads(
+            sets=store.clean_sets(start=start, end=end),
+            sessions=store.sessions(start=start, end=end),
+        )
+
+    @classmethod
+    def _from_reads(cls, *, sets: pd.DataFrame, sessions: pd.DataFrame) -> History:
+        """Enrich the two frames; the shared body of `load` and `from_store`."""
         if not sets.empty:
             # Enrichment is required for e1RM (max-single detection) and for the shared
             # velocity/effort fields; it is the same transform the feature layer uses.
             sets = derived.enrich(sets)
-        return cls(
-            sets=_with_iso_week(sets),
-            sessions=queries.sessions(conn, start=start, end=end),
-        )
+        return cls(sets=_with_iso_week(sets), sessions=sessions)
 
     def until(self, end: str | None) -> History:
         """The frame as it stood at `end`; the stored history is never mutated."""

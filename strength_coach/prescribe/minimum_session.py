@@ -15,7 +15,6 @@ from typing import Any
 
 from strength_coach.prescribe import templates
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.store import queries
 from strength_coach.utils import exercises, paths, yaml_files
 
 MODIFIER = "MOD-MIN-001"
@@ -125,11 +124,11 @@ def _slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]
 
 
 def _least_trained(
-    conn, end: str, slots: list[templates.Slot], taxonomy: Mapping[str, Mapping[str, Any]],
+    store, end: str, slots: list[templates.Slot], taxonomy: Mapping[str, Mapping[str, Any]],
     *, window_days: int,
 ) -> list[templates.Slot]:
     start = (dt.date.fromisoformat(end) - dt.timedelta(days=window_days)).isoformat()
-    frame = queries.clean_sets(conn, start=start, end=end)
+    frame = store.clean_sets(start=start, end=end)
     latest: dict[str, str] = {}
     if not frame.empty:
         for row in frame.itertuples(index=False):
@@ -191,7 +190,7 @@ def build_accessory_template() -> templates.SessionTemplate:
 
 
 def build_resolver_shape(
-    conn,
+    store,
     *,
     for_date: str,
     session_type: str,
@@ -222,7 +221,7 @@ def build_resolver_shape(
         ]
     )
     ranked_optional = _least_trained(
-        conn, for_date, optional, taxonomy, window_days=cfg.pattern_history_days,
+        store, for_date, optional, taxonomy, window_days=cfg.pattern_history_days,
     )
     base = [] if accessories_only else essential
     selection_base = base
