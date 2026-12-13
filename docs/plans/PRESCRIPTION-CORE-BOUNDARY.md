@@ -581,9 +581,27 @@ free of ambient reads. `tests/test_prescribe_core.py` pins parity, determinism, 
 `build_prescription`, and the guard itself; the guard was mutation-checked by adding
 `import sqlite3` to `core.py` and confirming the test fails.
 
-**Evidence:** `pytest tests/test_prescribe_core.py` — 4 passed. `pytest tests/ -m golden` — 27
+**Option 3 landed instead of WP5 (2026-12-13).** A benchmark against the pre-refactor tree
+(`2b41570a`, in a worktree) found **no regression**: identical query counts on all three paths —
+46 for a fixed build, 819 for a twelve-build forecast, 203 for a resolver search — and no
+wall-clock difference outside noise. The cost argument for deferring consumption was therefore
+wrong, but so was the case for converting call sites: WP5's Job A buys nothing measurable, and
+the full fingerprint (Job B) would make cache *hits* more expensive, since computing the key
+requires reading history.
+
+What the work did expose is a live bug in the programme cache key: it hashed four config paths
+while the build reads 24 documents, so editing `e1rm-calibration.v1.yaml` — which decides every
+prescribed load — left the forecast cache warm. Fixed by hashing the `ConfigBundle` the build
+gathers, with `tests/test_programme_cache_key.py` covering a key that had no test at all.
+
+Two drift guards were added before that fix, because it creates a new dependency on the bundle:
+`test_gathering_fills_every_document_field` (a field added but not gathered fails) and
+`test_the_document_view_refuses_to_fall_back_to_a_connection`. Both are mutation-checked.
+
+**Evidence:** `pytest tests/test_prescribe_core.py` — 6 passed.
+`pytest tests/test_programme_cache_key.py` — 5 passed. `pytest tests/ -m golden` — 27
 passed, hashes unchanged. `pytest tests/test_resolver_golden.py` — 9 passed, unchanged.
-`pytest tests/ -p no:randomly` — 2882 passed. `ruff check strength_coach tests` clean.
+`pytest tests/ -p no:randomly` — 2889 passed. `ruff check strength_coach tests` clean.
 
 ### WP5 — Adopt at the call sites (1–2 days)
 
