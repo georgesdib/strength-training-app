@@ -53,8 +53,9 @@ from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
-from strength_coach.rules import History, RuleContext, evaluate, load_document, registry
+from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
+from strength_coach.rules.loader import load_document_text
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises as exercises_mod
 
@@ -110,6 +111,7 @@ def _accessory_fallback(
     requested_session_type: str,
     options,
     resolver_mod,
+    session_types_body: str | None = None,
 ) -> Prescription:
     """Build the safe accessory-only session used when no main lift is eligible."""
     fallback_options = replace(
@@ -126,7 +128,11 @@ def _accessory_fallback(
     )
     signal = injury_signal_mod.compute(conn, for_date)
     active = list(signal.active_regions)
-    base = templates.SessionTemplate.load(requested_session_type)
+    base = (
+        templates.SessionTemplate.from_document(requested_session_type, session_types_body)
+        if session_types_body is not None
+        else templates.SessionTemplate.load(requested_session_type)
+    )
     main_slot = next(
         (slot for slot in base.slots if base.primary_exercise in slot.exercises),
         None,
@@ -388,6 +394,7 @@ def _build_with_resolver(
                 requested_session_type=requested_type,
                 options=options,
                 resolver_mod=resolver,
+                session_types_body=config.session_types,
             )
         raise
     return resolved.prescription
@@ -653,6 +660,7 @@ def _apply_top_set_stage(
     post_adjustment_primary_rir,
     post_flare_primary_rir,
     primary_scheme: str | None,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Plan and apply the optional structured top set on the primary lift.
 
@@ -695,7 +703,10 @@ def _apply_top_set_stage(
                 "reason": "top-set intent is off",
             }
         else:
-            policy_data = resolver_policy.ResolverPolicy.load()
+            policy_data = (
+                resolver_policy.ResolverPolicy.from_text(config.resolver_policy)
+                if config is not None else resolver_policy.ResolverPolicy.load()
+            )
             top_plan = top_set_mod.plan_top_set(
                 primary_item,
                 settings=resolver_cfg,
@@ -1360,7 +1371,7 @@ def build_prescription(
         )
     resolved = features
     resolver_cfg = resolver_settings.ResolverSettings.load(conn, for_date)
-    document = document or load_document()
+    document = document or load_document_text(config.rule_document)
     thresholds = thresholds or resolved.thresholds
     budget_config = replace(
         budget,
@@ -1383,11 +1394,14 @@ def build_prescription(
         session_type = str(drop_plan["session_type"])
         template = drop_plan["template"]
     elif template is None:
-        template = templates.SessionTemplate.load(session_type)
+        template = templates.SessionTemplate.from_document(
+            session_type, config.session_types,
+        )
     undulation = undulation or resolved.undulation
 
     context = RuleContext.from_store(
-        conn, end=for_date, rep_ranges=templates.all_rep_ranges(), history=history,
+        conn, end=for_date,
+        rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
         spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
     )
     policy_result = evaluate(document, context)
@@ -1473,7 +1487,7 @@ def build_prescription(
     items, top_set_note, top_set_warnings = _apply_top_set_stage(
         conn, items, template, for_date, resolver_cfg, top_set_intent, deload_decision,
         base_primary_rir, post_adjustment_primary_rir, post_flare_primary_rir,
-        primary_scheme,
+        primary_scheme, config=config,
     )
     warnings.extend(top_set_warnings)
     items, budget_note, compensation_note, volume_warnings = _apply_volume_stage(
@@ -3596,7 +3610,10 @@ def validate_references(
     readiness row when the fatigue modifier fired. A citation that resolves to nothing is a
     hallucination even when Python produced it.
     """
-    document = document or load_document()
+    if document is None:
+        from strength_coach.rules import loader as rules_loader
+
+        document = rules_loader.load_document()
     known = set(document.rule_ids) | {
         str(modifier.get("id")) for modifier in document.modifiers
     }

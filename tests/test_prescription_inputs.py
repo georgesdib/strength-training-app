@@ -57,6 +57,9 @@ def _config(**overrides) -> ConfigBundle:
         "exposure": {},
         "schemes": {},
         "exposure_ratio": {},
+        "session_types": "",
+        "resolver_policy": "",
+        "rule_document": "",
     }
     base.update(overrides)
     return ConfigBundle(**base)

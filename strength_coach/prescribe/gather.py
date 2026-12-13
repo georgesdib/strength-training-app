@@ -59,6 +59,11 @@ def _optional(source: Path) -> Mapping[str, Any]:
     return _read(source) if source.is_file() else {}
 
 
+def _read_text(source: Path) -> str:
+    """Read a document as its exact text; provenance digests are computed over these bytes."""
+    return source.read_text(encoding="utf-8")
+
+
 def load_config_bundle() -> ConfigBundle:
     """Read every configuration document the engine needs into one bundle.
 
@@ -87,6 +92,9 @@ def load_config_bundle() -> ConfigBundle:
         exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
         schemes=_read(paths.schemes_yaml()),
         exposure_ratio=_optional(paths.exposure_yaml()),
+        session_types=_read_text(paths.session_types_yaml()),
+        resolver_policy=_read_text(paths.template_resolver_yaml()),
+        rule_document=_read_text(paths.programme_rules_yaml()),
     )
 
 

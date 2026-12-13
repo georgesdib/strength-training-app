@@ -471,7 +471,14 @@ the adapter earlier is the cheaper correction.
     one shared sink, so candidate evaluations record rows without any of them writing mid-search —
     and a build that raises leaves no row behind.
 
-**Evidence (phases 1–10):** `pytest tests/test_feature_documents.py` — 13 passed.
+11. The three remaining build-path documents are carried as their **exact text**, because each
+    stamps a SHA-256 of those bytes into the prescription: `session_types`,
+    `resolver_policy` and `rule_document` joined `ConfigBundle` (`prescription-inputs-v5`).
+    `SessionTemplate.from_document`, `ResolverPolicy.from_text` (already present) and
+    `rules.loader.load_document_text` build from them; the engine's fixed path uses the
+    injected copies for its template, rep ranges, constitution and top-set policy.
+
+**Evidence (phases 1–11):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
@@ -483,11 +490,9 @@ writes, but the read surface still ends at the connection. Left:
 
 - thread `StoreView` through the modules, leaves first, replacing `conn` arguments. The view
   exists and is tested (`prescribe/store_view.py`); the conversion is the next unit of work.
-- convert `templates` and `resolver_policy`. Both are `lru_cache`d on the file body and both
-  stamp a SHA-256 provenance digest into the prescription, so the document must carry the body
-  (or the digest) verbatim; the parsed form alone cannot reproduce the digest. Converting them
-  also needs a template-set value object, because `all_rep_ranges()` loads every session type.
-  Deferred rather than rushed: neither threatens correctness today.
+- finish threading the now-carried `session_types`, `resolver_policy` and `rule_document`
+  documents into the resolver path (`generator`, `evaluator`, `resolver`), plus the candidate
+  catalogue that the policy references by path;
 - gather the catalogue half once `CatalogueInputs.taxonomy` has a decided shape.
 - add `build_from_inputs`; make `build_prescription` the adapter.
 

@@ -122,9 +122,18 @@ def load_document(path: str | Path | None = None) -> RuleDocument:
     source = Path(path or paths.programme_rules_yaml())
     if not source.exists():
         raise RuleDocumentError(f"rule document not found: {source}")
-    body = source.read_text(encoding="utf-8")
+    return load_document_text(source.read_text(encoding="utf-8"), source_name=str(source))
+
+
+def load_document_text(body: str, *, source_name: str = "<document>") -> RuleDocument:
+    """Parse the constitution from text already in memory.
+
+    The core-boundary path uses this: the document travels in the input, so the engine never
+    reads a file. The text — not a parsed mapping — is the input because the document's
+    provenance digest is a SHA-256 of those exact bytes.
+    """
     digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-    return _parse_document(str(source), digest, body)
+    return _parse_document(source_name, digest, body)
 
 
 @lru_cache(maxsize=64)
