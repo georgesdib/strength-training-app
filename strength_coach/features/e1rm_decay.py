@@ -6,9 +6,11 @@ capacity. The decay is bounded and conservative; the rate is an assumption, not 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -24,6 +26,24 @@ class DecayConfig:
     weekly_decay: float
     max_decay: float
     source_path: Path = Path()
+
+    @classmethod
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> DecayConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
+        return cls(
+            apply=bool(raw.get("apply", True)),
+            grace_days=float(raw.get("grace_days", 21)),
+            weekly_decay=float(raw.get("weekly_decay", 0.01)),
+            max_decay=float(raw.get("max_decay", 0.10)),
+            source_path=source or Path(),
+        )
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> DecayConfig:
@@ -49,13 +69,7 @@ def _load_stamped(source: str, _mtime_ns: int, _size: int) -> DecayConfig:
     """
     path = Path(source)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return DecayConfig(
-        apply=bool(raw.get("apply", True)),
-        grace_days=float(raw.get("grace_days", 21)),
-        weekly_decay=float(raw.get("weekly_decay", 0.01)),
-        max_decay=float(raw.get("max_decay", 0.10)),
-        source_path=path,
-    )
+    return DecayConfig.from_document(raw, source=path)
 
 
 def factor(age_days: float, config: DecayConfig | None = None) -> float:

@@ -9,6 +9,7 @@ free parameters are not identifiable from ~3 sessions/week (docs/technical/featu
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,9 +37,15 @@ class ModelConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ModelConfig:
-        source = Path(path or paths.fatigue_fitness_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ModelConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             enabled=bool(raw.get("enabled", True)),
             fitness_half_life_days=float(raw.get("fitness_half_life_days", 42)),
@@ -48,8 +55,13 @@ class ModelConfig:
             min_r2=float(raw.get("min_r2", 0.30)),
             max_condition=float(raw.get("max_condition", 1e8)),
             pooling_k=float(raw.get("pooling_k", 10)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ModelConfig:
+        source = Path(path or paths.fatigue_fitness_yaml())
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 @dataclass(frozen=True)

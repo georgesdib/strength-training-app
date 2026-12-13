@@ -118,6 +118,19 @@ def _deep_merge(base: dict, extra: dict) -> None:
             base[key] = value
 
 
+def _plain_copy(value: Any) -> Any:
+    """Copy a document into plain mutable containers.
+
+    An injected document is frozen (mappings are read-only proxies), so a merge into it would
+    raise. Copying through plain `dict`/`list` also means the caller's document is never mutated.
+    """
+    if isinstance(value, Mapping):
+        return {str(key): _plain_copy(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_copy(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class BudgetConfig:
     """Volume targets, adjustment limits, and source settings for session budgeting."""
@@ -408,37 +421,29 @@ class BudgetConfig:
         )
 
     @classmethod
-    def load(
-        cls, path: str | Path | None = None, *,
-        conn=None, on_date: str | None = None,
+    def from_document(
+        cls,
+        raw: Mapping[str, Any] | None,
+        indirect_raw: Mapping[str, Any] | None = None,
+        *,
+        source: Path | None = None,
         profile_budget: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
-        """Load the volume budget from config, then apply the stored profile overlay.
+        """Build the budget from an already-parsed volume document.
 
-        The base document is copied before merges because the parsed YAML is shared. A
-        profile's budget overrides are merged into ``budget`` only; each section is then
-        validated by its parser so a malformed value fails at load, not mid-build.
+        The core-boundary path uses this: the volume document and the profile overlay are both
+        input, so the engine never reads a file or the settings profile. `load` delegates here so
+        the two paths cannot validate differently.
+
+        The document is copied before the profile overlay is merged because the caller's copy may
+        be immutable and may be shared with other readers.
         """
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
-        # Copied: the profile overrides below are merged into this document, and the parsed
-        # file is shared with every other caller.
-        raw = copy.deepcopy(yaml_files.load_yaml_file(source)) or {}
-        overlay = source.with_name("volume.local.yaml")
-        if overlay.is_file():
-            _deep_merge(raw, yaml_files.load_yaml_file(overlay) or {})
-        if profile_budget is None and conn is not None and on_date is not None:
-            from strength_coach.settings_profile import budget_overrides
-            profile_budget = budget_overrides(conn, on_date)
+        raw = _plain_copy(raw or {})
         if profile_budget:
-            budget_raw = raw.setdefault("budget", {})
-            _deep_merge(budget_raw, dict(profile_budget))
+            _deep_merge(raw.setdefault("budget", {}), _plain_copy(profile_budget))
         body = raw.get("budget") or {}
-        targets, total, effective_targets, effective_total = cls._parse_targets(body)
-        indirect_path = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
-        )
-        total = sum(targets.values())
+        targets, _total, effective_targets, effective_total = cls._parse_targets(body)
+        direct_total = sum(targets.values())
         floor = int(body.get("main_lift_floor", 2))
         if floor < 1:
             raise ValueError("volume budget main_lift_floor must be at least 1")
@@ -457,10 +462,10 @@ class BudgetConfig:
             set_accounting=str((body.get("ledger") or {}).get("set_accounting", "hard")),
             indirect_by_group={
                 str(group): {str(target): float(weight) for target, weight in (targets or {}).items()}
-                for group, targets in (indirect_raw.get("by_group") or {}).items()
+                for group, targets in ((indirect_raw or {}).get("by_group") or {}).items()
             },
             weekly_target=targets,
-            weekly_total=total,
+            weekly_total=direct_total,
             weekly_target_effective=effective_targets,
             weekly_total_effective=effective_total,
             main_lift_floor=floor,
@@ -484,7 +489,37 @@ class BudgetConfig:
             session_cap_pattern=per_pattern,
             tolerance=tolerance,
             warmup_estimate_minutes=warmup,
-            source_path=source,
+            source_path=source or Path(),
+        )
+
+    @classmethod
+    def load(
+        cls, path: str | Path | None = None, *,
+        conn=None, on_date: str | None = None,
+        profile_budget: Mapping[str, Any] | None = None,
+    ) -> BudgetConfig:
+        """Load the volume budget from config, then apply the stored profile overlay.
+
+        The base document is copied before merges because the parsed YAML is shared. A
+        profile's budget overrides are merged into ``budget`` only; each section is then
+        validated by its parser so a malformed value fails at load, not mid-build.
+        """
+        source = Path(path or paths.config_dir("volume.v1.yaml"))
+        # Copied: the profile overrides below are merged into this document, and the parsed
+        # file is shared with every other caller.
+        raw = copy.deepcopy(yaml_files.load_yaml_file(source)) or {}
+        overlay = source.with_name("volume.local.yaml")
+        if overlay.is_file():
+            _deep_merge(raw, yaml_files.load_yaml_file(overlay) or {})
+        if profile_budget is None and conn is not None and on_date is not None:
+            from strength_coach.settings_profile import budget_overrides
+            profile_budget = budget_overrides(conn, on_date)
+        indirect_path = paths.config_dir("volume-indirect.v1.yaml")
+        indirect_raw = (
+            yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
+        )
+        return cls.from_document(
+            raw, indirect_raw, source=source, profile_budget=profile_budget,
         )
 
 

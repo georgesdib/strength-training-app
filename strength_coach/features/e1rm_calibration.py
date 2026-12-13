@@ -12,6 +12,7 @@ a single robust ratio is the smallest defensible adjustment (`ASSUMPTION-26`).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -41,9 +42,15 @@ class E1RMCalibrationConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> E1RMCalibrationConfig:
-        source = Path(path or paths.e1rm_calibration_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> E1RMCalibrationConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             apply=bool(raw.get("apply", True)),
             min_tests=int(raw.get("min_tests", 3)),
@@ -51,8 +58,13 @@ class E1RMCalibrationConfig:
             max_correction=float(raw.get("max_correction", 0.10)),
             bootstrap_samples=int(raw.get("bootstrap_samples", 2000)),
             seed=int(raw.get("seed", 20261020)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> E1RMCalibrationConfig:
+        source = Path(path or paths.e1rm_calibration_yaml())
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 @dataclass(frozen=True)

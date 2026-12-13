@@ -46,9 +46,15 @@ class CalibrationConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> CalibrationConfig:
-        source = Path(path or paths.continuity_calibration_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> CalibrationConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             enabled=bool(raw.get("enabled", True)),
             apply=bool(raw.get("apply", True)),
@@ -63,8 +69,13 @@ class CalibrationConfig:
             factor_floor=float(raw.get("factor_floor", 0.85)),
             allow_relax_fixed=bool(raw.get("allow_relax_fixed", False)),
             seed=int(raw.get("seed", 20261020)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> CalibrationConfig:
+        source = Path(path or paths.continuity_calibration_yaml())
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 def save_allow_relax_fixed(value: bool, path: str | Path | None = None) -> CalibrationConfig:

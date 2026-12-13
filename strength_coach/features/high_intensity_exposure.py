@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises, paths, yaml_files
@@ -40,15 +42,26 @@ class ExposureConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ExposureConfig:
-        source = Path(path or paths.config_dir("high-intensity-exposure.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ExposureConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             lookback_days=int(raw.get("lookback_days", 7)),
             active_back_symptom_days=int(raw.get("active_back_symptom_days", 14)),
             windows={str(k): int(v) for k, v in (raw.get("windows_hours") or {}).items()},
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ExposureConfig:
+        source = Path(path or paths.config_dir("high-intensity-exposure.v1.yaml"))
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
     def hours(self, key: str, default: int) -> int:
         return int((self.windows or {}).get(key, default))

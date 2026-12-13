@@ -9,6 +9,7 @@ the prescription layer.
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -98,9 +99,15 @@ class DeloadConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> DeloadConfig:
-        source = Path(path or paths.config_dir("deload.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> DeloadConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         scheduled = raw.get("scheduled") or {}
         reactive = raw.get("reactive") or {}
         prescription = raw.get("prescription") or {}
@@ -122,8 +129,13 @@ class DeloadConfig:
             include_essential=bool(prescription.get("include_essential", True)),
             load_multiplier=float(prescription.get("load_multiplier", 0.90)),
             rir_add=max(0, int(prescription.get("rir_add", 1))),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> DeloadConfig:
+        source = Path(path or paths.config_dir("deload.v1.yaml"))
+        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
 
 
 @dataclass(frozen=True)

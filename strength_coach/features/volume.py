@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -35,9 +36,19 @@ class VolumeConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> VolumeConfig:
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls,
+        raw: Mapping[str, Any] | None,
+        indirect_raw: Mapping[str, Any] | None = None,
+        *,
+        source: Path | None = None,
+    ) -> VolumeConfig:
+        """Build from already-parsed volume and indirect-volume documents.
+
+        The core-boundary path uses this: both documents are part of the input, so the engine
+        never reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         targets = {
             str(key): (float(value[0]), float(value[1]))
             for key, value in (raw.get("targets") or {}).items()
@@ -58,10 +69,6 @@ class VolumeConfig:
         accounting = str((raw.get("ledger") or {}).get("set_accounting", "hard"))
         if accounting not in ("hard", "effective"):
             raise ValueError("volume ledger set_accounting must be hard or effective")
-        indirect_source = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_source) if indirect_source.exists() else {}
-        )
         indirect = {
             str(group): {str(target): float(weight) for target, weight in (targets or {}).items()}
             for group, targets in ((indirect_raw or {}).get("by_group") or {}).items()
@@ -78,7 +85,18 @@ class VolumeConfig:
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),
             under_mev_max_sets=max(1, int(under.get("max_sets_per_item", 8))),
-            source_path=source,
+            source_path=source or Path(),
+        )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> VolumeConfig:
+        source = Path(path or paths.config_dir("volume.v1.yaml"))
+        indirect_source = paths.config_dir("volume-indirect.v1.yaml")
+        indirect_raw = (
+            yaml_files.load_yaml_file(indirect_source) if indirect_source.exists() else {}
+        )
+        return cls.from_document(
+            yaml_files.load_yaml_file(source), indirect_raw, source=source,
         )
 
     def landmark(self, pattern: str) -> tuple[float, float, float, float] | None:
