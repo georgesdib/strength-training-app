@@ -1,8 +1,15 @@
 # Prescription core boundary — plan
 
-**Status:** proposed 2026-12-13. Not started. Awaiting owner approval before any code change.
+**Status:** WP1–WP4 complete 2026-12-13. WP5 superseded — see §5. No open questions (§10).
 **Branch:** `rust-port` (server repository).
 **Scope:** server-only. No iOS change, no contract change, no Rust.
+
+**Summary of what shipped.** The engine is a function of an explicit input document.
+`build_prescription(conn, ...)` gathers that document and delegates to `build_from_inputs`, which
+needs no connection: `DocumentView` is a second implementation of the `StoreView` read seam whose
+values come from the document. A CLI and an import guard cover the entry point, and a benchmark
+against the pre-refactor tree found no regression in work done. Behaviour is unchanged: the 27
+golden hashes and 9 resolver hashes are identical to their pre-refactor values.
 
 ## 1. Purpose
 
@@ -48,6 +55,8 @@ A fourth, smaller benefit: `build_prescription` is called from three places —
 `strength_coach/web/server.py`, `strength_coach/web/ios_plan_worker.py` and `strength_coach/cli.py`
 — each assembling its own database state. One input document makes "the CLI and the server
 disagree" structurally impossible.
+
+*(Corrected during WP4: there are six entry paths, not three — see §5, WP5 reason 1.)*
 
 ## 3. Current state
 
@@ -394,7 +403,7 @@ tests/test_prescription_persistence.py tests/test_evaluator.py tests/test_evalua
 as pandas frames and converting them to records would change the arithmetic. The canonical form
 handles frames structurally, so the fingerprint is still exact.
 
-### WP3 — Thread the boundary through the engine (3–5 days)
+### WP3 — Thread the boundary through the engine (3–5 days) — **complete 2026-12-13**
 
 - Add `build_from_inputs`; make `build_prescription` an adapter.
 - Replace `conn` parameters with injected inputs, file by file, starting with the leaf modules
@@ -553,7 +562,7 @@ Both are file reads, not `conn` reads, so they do not block a document-only buil
 block the §4.4 import guard from covering the whole package, which is why the guard is scoped
 narrowly (below).
 
-### WP4 — CLI and parity harness (2 days)
+### WP4 — CLI and parity harness (2 days) — **complete 2026-12-13**
 
 - Add the `python -m strength_coach.prescribe.core` entry point.
 - Add a parity test that runs the golden fixture through both the old and new paths and asserts
@@ -563,12 +572,12 @@ narrowly (below).
 
 **Scope decisions taken before starting (2026-12-13):**
 
-- **The guard is narrow.** It covers `core.py`, `inputs.py`, `canonical.py` and
-  `store_view.py`, not the whole package. A package-wide guard would fail on 27 files: the view
-  delegates to `strength_coach.store.queries` by design (the approved decision that keeps one
-  implementation of each read), and 15 files still read the config directory through
-  `utils.paths`. Those are the phase-12 items above. A package guard becomes possible only after
-  the `paths` conversion, which is not WP4 scope.
+- **The guard is narrow.** It covers `core.py`, `inputs.py` and `canonical.py`, not the whole
+  package. A package-wide guard would fail on 27 files: `store_view.py` delegates to
+  `strength_coach.store.queries` by design (the approved decision that keeps one implementation of
+  each read), and 15 files still read the config directory through `utils.paths`. Those are the
+  phase-12 items above. A package guard becomes possible only after the `paths` conversion, which
+  is not WP4 scope.
 - **The parity harness has no "old path".** WP3 replaced in place; there is no parallel
   implementation to diff against. The harness compares the CLI's output against an in-process
   build from the same document, and the 27 golden hashes plus the 9 resolver hashes remain the
@@ -603,13 +612,38 @@ Two drift guards were added before that fix, because it creates a new dependency
 passed, hashes unchanged. `pytest tests/test_resolver_golden.py` — 9 passed, unchanged.
 `pytest tests/ -p no:randomly` — 2889 passed. `ruff check strength_coach tests` clean.
 
-### WP5 — Adopt at the call sites (1–2 days)
+### WP5 — Adopt at the call sites — **superseded 2026-12-13**
 
-- Point `server.py`, `ios_plan_worker.py` and `cli.py` at the adapter.
-- Optionally re-key the programme cache on the input document (§2, benefit 1).
-- **Deliverable:** one code path, three callers.
+Original scope: point `server.py`, `ios_plan_worker.py` and `cli.py` at the adapter; optionally
+re-key the programme cache on the input document. Deliverable was "one code path, three callers".
 
-**Total: 10–13 days.**
+**Superseded, for three measured reasons.**
+
+1. **The premise was wrong.** There are **six** entry paths, not three: five direct
+   `build_prescription` calls (`web/server.py`, `web/ios_plan_worker.py`, `cli.py`,
+   `features/programme.py`, `prescribe/evaluator.py`) plus `cli.py`'s programme subcommand, which
+   reaches it through `features/programme.py`. The plan missed the programme path entirely.
+
+2. **Adoption buys nothing measurable.** A benchmark against the pre-refactor tree (`2b41570a`,
+   in a git worktree) found identical query counts on every path — 46 for a fixed build, 819 for a
+   twelve-build forecast, 203 for a resolver search — and no wall-clock difference outside noise.
+   `build_prescription` already calls `build_from_inputs`, so there is one *implementation*
+   already; converting callers changes only where gathering happens.
+
+3. **Four of six entry paths reach `apply_selection`,** which `build_from_inputs` deliberately
+   rejects. Converting them would require running rule evaluation during gathering, inverting the
+   pipeline. That is a design change with real behavioural risk, for architectural tidiness.
+
+The one part of WP5 with a real payoff — the cache key — was done separately and more narrowly
+(§5, option 3): the key now hashes the `ConfigBundle` the build gathers instead of a
+hand-maintained four-path list that missed twenty of the twenty-four documents the build reads.
+
+**What is left undone, deliberately:** production still calls `build_prescription`, so the
+document path is exercised by the CLI, the cache key and the tests rather than by request
+handling. If that ever matters, the cheapest route is converting `ios_plan_worker.py` (the only
+entry path without `apply_selection`), not all six.
+
+**Total: WP1–WP4 took one session; WP5 not attempted.**
 
 ## 6. Risks and mitigations
 
@@ -665,40 +699,82 @@ this refactor must preserve.
 
 ## 9. Why this is worth doing without a port
 
-The port is not the justification. The justification is §2:
+The port is not the justification. The justification is §2, and what the work actually delivered
+against each is worth recording honestly:
 
-1. Exact cache keys instead of a size/mtime proxy for the database half — but see §2.1: the
-   document costs a history read, so this buys skipping the build, not the read. Weakest of the
-   six.
-2. Identical inputs stop queueing behind the single CPU slot.
-3. Engine tests stop needing a database import that takes ~30s and skips without raw CSVs.
-4. Three call sites collapse to one code path.
-5. A wrong prescription becomes a replayable JSON file instead of "reconstruct my database."
-6. It finishes a thought the codebase already had in `History` and `EvaluationInputs`.
+1. **Exact cache keys — partially.** The config half was already exact; the real find was that it
+   covered 4 of the 24 documents the build reads, which is now fixed (§5, option 3). The database
+   half is still a size/mtime proxy, and the benchmark in §5 showed why: a document-derived key
+   costs a history read, so it makes *hits* more expensive. Delivered narrower than claimed.
+2. **Identical inputs stop queueing behind the single CPU slot — not delivered.** Nothing memoises
+   a completed build across callers. The seam exists; the sharing does not.
+3. **Engine tests stop needing a database — delivered.** `build_from_inputs` needs no connection,
+   and `tests/test_prescribe_core.py` exercises the whole build without one.
+4. **Call sites collapse to one code path — delivered as one *implementation*, not one caller.**
+   Every `build_prescription` call already delegates to `build_from_inputs`. Converting the
+   callers is WP5, superseded.
+5. **A wrong prescription becomes a replayable document — delivered.** `core.py` renders it, and
+   `--pretty` makes it readable.
+6. **It finishes a thought the codebase already had — delivered.** `History` and
+   `EvaluationInputs` were the precedent; `PrescriptionInputs` is the same idea carried through.
 
-If none of those costs are felt, this is speculative infrastructure and should not be built.
+One of six delivered narrower than claimed, one not delivered at all, four delivered. The honest summary:
+this bought a testable, connection-free build path and a cache-key fix, not the cache and
+concurrency wins §2 opened with.
 
 ## 10. Open questions
 
-1. **Does the boundary ship as a public contract or an internal seam?** A public JSON schema is
-   more useful for parity and bug reports, but it is a compatibility surface to maintain.
-2. **Should the programme cache be re-keyed in this work or deferred?** It is the largest single
-   benefit but also the largest behaviour change in WP5.
-3. **Is `PrescriptionInputs` one document or a small set of documents?** One is simpler to hash;
-   several are easier to construct incrementally.
-4. **Does the forecast path share one input document across its twelve builds?** `History` already
-   does this for the enriched frame; extending it to the whole document is the natural next step
-   but changes the forecast's memory profile.
+All five were open when this plan was written. All five are now answered; none is outstanding.
+
+1. **Does the boundary ship as a public contract or an internal seam?**
+   **Internal seam.** `PrescriptionInputs` is a Python dataclass set, not a published schema. A
+   JSON schema, a `from_json` reader and conformance work were deliberately left out of scope —
+   they are the first thing a port would need, and there is no second consumer yet to justify the
+   compatibility surface. `core.py --pretty` exists so a document can be inspected by hand.
+2. **Should the programme cache be re-keyed in this work or deferred?**
+   **Re-keyed narrowly, and the broad version rejected.** `programme_cache_key` hashed 4 config
+   paths while the build reads 24; editing `e1rm-calibration.v1.yaml` left the forecast cache warm
+   and served a stale prescription. `_config_digest` now hashes the gathered `ConfigBundle`. The
+   larger idea — a key derived from the whole input document — was rejected on measurement: the
+   benchmark in §5 found no query or wall-clock difference between the baseline and the document
+   path, so a document-derived key buys a more expensive key rather than a cheaper one. The
+   database half of the key remains a size/mtime proxy for the same reason.
+3. **Is `PrescriptionInputs` one document or a small set of documents?**
+   **One document.** `SCHEMA_VERSION = "prescription-inputs-v6"`. Composition is by field group
+   (`ConfigBundle`, `CatalogueInputs`, `ProfileInputs`, `DatedStateInputs`, `HistoryInputs`,
+   `DerivedInputs`), which gives the incremental construction a set of documents would have
+   offered without splitting the hash surface.
+4. **Does the forecast path share one input document across its twelve builds?**
+   **No, and it should not.** Four fields vary by date — `dated`, `required_minutes`,
+   `same_date_sessions` and `derived` — so a shared whole-document would be incoherent for eleven
+   of the twelve builds. What *is* shared is the part that can be: `ConfigBundle` is memoised by
+   `yaml_files` on file stamp, so the twelve builds do not re-read `config/`. The benchmark showed
+   no memory or work cost left to recover here.
 5. **Do the feature modules in §3.1 move behind the boundary, or keep their own `conn` and receive
-   a narrower injected input?** They are outside `prescribe/`, so the choice affects module
-   ownership as well as the boundary shape.
+   a narrower injected input?**
+   **Neither needed doing.** `DocumentView` is a second implementation of the `StoreView` seam
+   whose values come from the document, so `dwell_counts`, `high_intensity_exposures`,
+   `training_days`, `injury_signal`, `exposure_status` and `test_cadence_status` are served from
+   the boundary without moving the modules or changing their signatures. Module ownership is
+   unchanged.
 
 **Decided:** the WP1 baseline covers both build paths and uses synthetic fixtures only.
+
+**One documented exception.** `apply_selection` still requires a live store.
+`selection.select` takes the build's live `RuleContext` and calls `context.as_of`, which
+deliberately re-derives dated state for a real safety reason. Serving it from a document would
+mean running rule evaluation during gathering — a behaviour change, not a refactor.
+`build_from_inputs` raises if `apply_selection` is set and no store is passed; the adapter path
+supports it as before. Four of the six entry paths reach it — `web/server.py`,
+`features/programme.py` and both `cli.py` paths; `web/ios_plan_worker.py` and
+`prescribe/evaluator.py` do not.
 
 ## 11. Approval
 
 This is an architectural refactor of the most safety-critical module in the repository, and it
-touches the golden-hash path. Per the workspace `AGENTS.md`, it requires a plan and owner approval
+touches the golden-hash path. Per the workspace `AGENTS.md`, it required a plan and owner approval
 before implementation. This document is that plan.
 
-**Not started. No code has been changed.**
+**Approved and implemented.** WP1–WP4 landed on `rust-port`; WP5 was superseded by owner decision
+after the benchmark recorded in §5. Behaviour is unchanged: the 27 golden hashes and the 9 resolver
+hashes are byte-identical to their pre-refactor values, and no hash was re-baselined.

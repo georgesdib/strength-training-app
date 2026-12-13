@@ -132,7 +132,7 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [INJURY-ATTRIBUTION-PLAN.md](plans/INJURY-ATTRIBUTION-PLAN.md) (Phases 1-2 closed; Phase 3 removed)
 - [INJURY-AWARE-SELECTION.md](plans/INJURY-AWARE-SELECTION.md) — **implemented 2026-12-12**: automatic soft ranking by active-region load and the required-top-set safety override
 - [LLM-INTEGRATION-PLAN.md](plans/LLM-INTEGRATION-PLAN.md) — **superseded as a forward plan** 2026-11-14 by the portfolio [Training Intelligence plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/TRAINING-INTELLIGENCE.md); retained for the outbound-data inventory, the evaluation gates, the selector retirement and the withdrawn proposer (closed 2026-11-17)
-- [PRESCRIPTION-CORE-BOUNDARY.md](plans/PRESCRIPTION-CORE-BOUNDARY.md) — **proposed 2026-12-13**: extract the prescription engine's database, config-file and clock inputs into one explicit document; server-only, no Rust, no behaviour change
+- [PRESCRIPTION-CORE-BOUNDARY.md](plans/PRESCRIPTION-CORE-BOUNDARY.md) — **WP1–WP4 implemented 2026-12-13, WP5 superseded**: the prescription engine is now a function of an explicit input document; server-only, no Rust, no behaviour change (27 golden and 9 resolver hashes unchanged)
 - [WEAKNESS-TARGETING-PLAN.md](plans/WEAKNESS-TARGETING-PLAN.md) (gated)
 
 ## Historical work
