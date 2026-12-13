@@ -7,6 +7,7 @@ import pytest
 
 from strength_coach.features import e1rm_decay, e1rm_source
 from strength_coach.prescribe import engine
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.store import db
 from strength_coach.utils import exercises
@@ -226,7 +227,7 @@ def test_latest_load_base_passes_context_long_gap_exception_through():
     sets = frame([row(1, "2025-12-01", e1rm=150.0)])
     with db.Store(":memory:") as store:
         long_gap = engine._latest_load_base(
-            store.connection,
+            StoreView.from_connection(store.connection, "2026-02-01"),
             RuleContext(
                 sets=sets,
                 sessions=pd.DataFrame(),
@@ -239,7 +240,7 @@ def test_latest_load_base_passes_context_long_gap_exception_through():
             source="best_usable",
         )
         short_gap = engine._latest_load_base(
-            store.connection,
+            StoreView.from_connection(store.connection, "2026-02-01"),
             RuleContext(
                 sets=sets,
                 sessions=pd.DataFrame(),

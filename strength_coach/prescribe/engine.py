@@ -28,7 +28,6 @@ import pandas as pd
 from strength_coach import settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.features import continuity_calibration, vbt_calibration
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import exposure as exposure_ratio_feature
@@ -443,9 +442,8 @@ def _build_items_from_template(
                 )
                 if note is not None:
                     note["blocked_reason"] = blocked
-        item, slot_warnings = build_item(
-            store.conn,  # bridge: build_item keeps its conn adapter
-            context, slot, index, thresholds, for_date, decisions, template,
+        item, slot_warnings = build_item_from_store(
+            store, context, slot, index, thresholds, for_date, decisions, template,
             calibration_factors=e1rm_factors, exercise_id=selected_exercise,
         )
         if selected_exercise is not None:
@@ -485,8 +483,7 @@ def _apply_undulation_week(
     dup_plan = None
     if undulation.enabled and context.block_week_index:
         items, dup_warnings, dup_plan = _apply_undulation(
-            store.conn,  # bridge: _apply_undulation is not converted yet
-            context, tuple(items), template, thresholds, for_date, decisions, undulation,
+            store, context, tuple(items), template, thresholds, for_date, decisions, undulation,
             maximal_hinge_allowed=resolved.maximal_hinge_allowed,
             calibration_factors=e1rm_factors,
         )
@@ -550,8 +547,7 @@ def _apply_injury_and_lift_stage(
     )
     (items, reduction_level, reduction_warnings, reduction_factors,
      lift_adjustment) = _apply_injury_and_lift(
-        store.conn,  # bridge: _apply_injury_and_lift is not converted yet
-        context, tuple(items), for_date, injury, calibration=vbt_cal,
+        store, context, tuple(items), for_date, injury, calibration=vbt_cal,
     )
     if reduction_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
@@ -788,8 +784,7 @@ def _apply_volume_stage(
         )
         volume_warnings.extend(budget_warnings)
         items, compensation_warnings, compensation_note = _apply_compensation(
-            store.conn,  # bridge: _apply_compensation is not converted yet
-            context, tuple(items), for_date=for_date,
+            store, context, tuple(items), for_date=for_date,
             session_type=requested_session_type,
             template=template, thresholds=thresholds, decisions=decisions,
             budget_note=budget_note, config=budget_config,
@@ -823,9 +818,7 @@ def _apply_volume_trims(
     # The under-MEV progression must not re-add a set another rule removed in this session
     # (DEC-VOLUME-33); the injury/per-lift step only changes load, so nothing is skipped here.
     items, under_warnings, under_note = _apply_under_mev(
-        context, tuple(items), for_date,
-        conn=store.conn,  # bridge: _apply_under_mev is not converted yet
-        config=resolved.volume,
+        context, tuple(items), for_date, store=store, config=resolved.volume,
         blocked_volume=blocked_volume,
     )
     trim_warnings.extend(under_warnings)
@@ -833,8 +826,7 @@ def _apply_volume_trims(
     # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
     profile = store.athlete_profile(as_of=for_date) or {}
     items, exposure_warnings, exposure_note = _apply_exposure_trim(
-        context, tuple(items), for_date,
-        conn=store.conn,  # bridge: _apply_exposure_trim is not converted yet
+        context, tuple(items), for_date, store=store,
         enabled=bool(profile.get("exposure_trim_enabled")),
         skip=set(under_note.get("exercise_ids") or ()),
         config=(
@@ -1632,12 +1624,12 @@ QUALITY_STOP_DEFAULT = (
 
 
 
-def _reset_weeks(conn, for_date: str, weeks: int) -> tuple[int, ...]:
+def _reset_weeks(store: StoreView, for_date: str, weeks: int) -> tuple[int, ...]:
     """ISO weeks to reset the under-MEV clock: declared breaks/deloads in the window."""
     end = pd.Timestamp(for_date)
     current = end.normalize() - pd.Timedelta(days=end.weekday())
     start = current - pd.Timedelta(weeks=max(1, weeks) - 1)
-    breaks = queries.declared_breaks(conn)
+    breaks = store.declared_breaks()
     cancelled = {
         int(row["cancels_break_id"]) for row in breaks
         if row.get("cancels_break_id") is not None
@@ -1663,7 +1655,7 @@ def _apply_under_mev(
     items: tuple[PrescriptionItem, ...],
     for_date: str,
     *,
-    conn=None,
+    store=None,
     config: volume_feature.VolumeConfig | None = None,
     skip: Collection[str] = (),
     blocked_volume: Mapping[str, str] | None = None,
@@ -1687,7 +1679,7 @@ def _apply_under_mev(
     report = volume_feature.compute(
         context.prior_to(for_date).sets, on_date=for_date,
         config=replace(cfg, window_weeks=cfg.under_mev_weeks),
-        reset_weeks=_reset_weeks(conn, for_date, cfg.under_mev_weeks) if conn else (),
+        reset_weeks=_reset_weeks(store, for_date, cfg.under_mev_weeks) if store else (),
     )
     # Status is judged on the landmark group, so the key to act on is the group, not the
     # raw pattern a row happens to name (DEC-VOLUME-05).
@@ -2082,7 +2074,7 @@ def _injury_warnings(signal: injury_signal_mod.InjurySignal,
 
 
 def _apply_injury_and_lift(
-    conn,
+    store: StoreView,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     for_date: str,
@@ -2105,8 +2097,8 @@ def _apply_injury_and_lift(
     prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        ceiling = load_guard.injury_ceiling(
-            conn, for_date, item.exercise_id, entity, signal=injury
+        ceiling = load_guard.injury_ceiling_from_store(
+            store, for_date, item.exercise_id, entity, signal=injury,
         )
         score = min(1.0, ceiling)
         factor, rir_bump = load_guard.factor_for(score)
@@ -2702,7 +2694,7 @@ def persist_calibration(conn, target, for_date: str) -> str:
 
 
 def _apply_undulation(
-    conn,
+    store: StoreView,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     template: templates.SessionTemplate,
@@ -2779,8 +2771,8 @@ def _apply_undulation(
                 else None
             ),
         )
-        rebuilt, _ = build_item(
-            conn, context, slot, item.order_index, thresholds, for_date, decisions, template,
+        rebuilt, _ = build_item_from_store(
+            store, context, slot, item.order_index, thresholds, for_date, decisions, template,
             calibration_factors=calibration_factors,
         )
         out.append(rebuilt)
@@ -2879,7 +2871,7 @@ def _apply_back_flare_dose(
     return tuple(out), tuple(changed)
 
 def _apply_compensation(
-    conn,
+    store: StoreView,
     context,
     items,
     *,
@@ -2918,8 +2910,8 @@ def _apply_compensation(
         }
         for item in items
     ]
-    data = volume_budget_mod.report(
-        conn, for_date, config=config, session_type=session_type,
+    data = volume_budget_mod.report_from_store(
+        store, for_date, config=config, session_type=session_type,
         projected_items=projected_items, projected_sessions=projected_sessions,
     )
     projected = volume_budget_mod.projection(
@@ -2961,16 +2953,16 @@ def _apply_compensation(
         load_source=str(selected["load_source"]),
         exercise=exercise_id,
     )
-    item, slot_warnings = build_item(
-        conn, context, slot, len(items), thresholds, for_date, decisions, template,
+    item, slot_warnings = build_item_from_store(
+        store, context, slot, len(items), thresholds, for_date, decisions, template,
         calibration_factors=calibration_factors, exercise_id=exercise_id,
     )
     if item.load_kg is None or item.unknown_load_reason is not None:
         # Retry with the e1RM basis so a manual e1RM can satisfy 9b.
         if str(slot.load_source) != "e1rm":
             retry_slot = replace(slot, load_source="e1rm")
-            retry, retry_warnings = build_item(
-                conn, context, retry_slot, len(items), thresholds, for_date, decisions,
+            retry, retry_warnings = build_item_from_store(
+                store, context, retry_slot, len(items), thresholds, for_date, decisions,
                 template, calibration_factors=calibration_factors,
                 exercise_id=exercise_id,
             )
@@ -3021,7 +3013,7 @@ def _resolve_flare_policy(slot, entity, power_exercise: bool, context) -> str:
 
 
 def _resolve_item_load(
-    conn,
+    store: StoreView,
     context: RuleContext,
     exercise_id: str,
     slot: templates.Slot,
@@ -3057,9 +3049,7 @@ def _resolve_item_load(
     decay_factor = 1.0
 
     if calibration_factors is None:
-        calibration_factors = e1rm_calibration_feature.factors(
-            conn, for_date, window_days=thresholds.e1rm_window_days
-        )
+        calibration_factors = store.e1rm_factors(window_days=thresholds.e1rm_window_days)
     if power_exercise:
         if bodyweight:
             load = 0.0
@@ -3079,7 +3069,7 @@ def _resolve_item_load(
                 f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
             )
     elif slot.load_source == "e1rm":
-        found = _latest_load_base(conn, context, exercise_id, for_date,
+        found = _latest_load_base(store, context, exercise_id, for_date,
                                   thresholds.e1rm_window_days, calibration_factors,
                                   source=thresholds.e1rm_source,
                                   robust_window_days=thresholds.e1rm_robust_window_days)
@@ -3218,6 +3208,27 @@ def build_item(
     themselves; every caller must use the same solver as the deterministic path, or the two
     would drift.
     """
+    return build_item_from_store(
+        StoreView.from_connection(conn, for_date), context, slot, index, thresholds,
+        for_date, decisions, template,
+        calibration_factors=calibration_factors, exercise_id=exercise_id,
+    )
+
+
+def build_item_from_store(
+    store: StoreView,
+    context: RuleContext,
+    slot: templates.Slot,
+    index: int,
+    thresholds: config_mod.Thresholds,
+    for_date: str,
+    decisions: Mapping[str, Any],
+    template: templates.SessionTemplate,
+    *,
+    calibration_factors: Mapping[str, object] | None = None,
+    exercise_id: str | None = None,
+) -> tuple[PrescriptionItem, tuple[str, ...]]:
+    """`build_item`, reading through the store view."""
     warnings: list[str] = []
     if exercise_id is None:
         exercise_id, chosen_variant = _choose_exercise(slot, context)
@@ -3245,7 +3256,7 @@ def build_item(
         load, refs, unknown_reason, e1rm_source_sets, e1rm_for_intensity, e1rm_ref,
         e1rm_quality, e1rm_age_days, decayed, decay_factor, load_warnings,
     ) = _resolve_item_load(
-        conn, context, exercise_id, slot, thresholds, for_date, decisions,
+        store, context, exercise_id, slot, thresholds, for_date, decisions,
         bodyweight=bodyweight,
         power_exercise=power_exercise,
         effective_rir=effective_rir,
@@ -3396,7 +3407,7 @@ def _e1rm_decay(context: RuleContext, age_days: float) -> float:
 
 
 def _latest_load_base(
-    conn, context: RuleContext, exercise_id: str, for_date: str, window_days: int,
+    store: StoreView, context: RuleContext, exercise_id: str, for_date: str, window_days: int,
     calibration_factors: Mapping[str, object] | None = None,
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
@@ -3407,7 +3418,7 @@ def _latest_load_base(
     The selector owns the algorithm; this function owns the store lookup and the engine's
     continuity-aware decay. Calibration factors are already in force when they arrive.
     """
-    override = queries.e1rm_override(conn, exercise_id, for_date)
+    override = store.e1rm_override(exercise_id, for_date)
     calibration = (calibration_factors or {}).get(exercise_id)
     calibration_factor = 1.0 if calibration is None else float(calibration.correction_factor)
     return e1rm_source_feature.select_load_base(
@@ -3433,7 +3444,7 @@ def _latest_e1rm(
 ) -> tuple[float, str, bool, bool, int | None, float] | None:
     """Compatibility wrapper returning the engine's original tuple shape."""
     estimate = _latest_load_base(
-        conn,
+        StoreView.from_connection(conn, for_date),
         context,
         exercise_id,
         for_date,
@@ -3642,7 +3653,7 @@ def _apply_exposure_trim(
     items: tuple[PrescriptionItem, ...],
     for_date: str,
     *,
-    conn,
+    store: StoreView,
     enabled: bool,
     skip: Collection[str] = (),
     report: exposure_ratio_feature.ExposureReport | None = None,
@@ -3657,7 +3668,7 @@ def _apply_exposure_trim(
     if not enabled:
         return items, (), {"enabled": False, "applied": False}
     cfg = config or exposure_ratio_feature.ExposureConfig.load()
-    found = report or exposure_ratio_feature.compute(conn, for_date, cfg)
+    found = report or store.exposure_report()
     if found.signal != "high":
         return items, (), {
             "enabled": True, "applied": False, "signal": found.signal,

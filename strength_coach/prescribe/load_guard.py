@@ -79,7 +79,28 @@ def injury_ceiling(
     """
     cfg = config or injury_signal.InjuryConfig.load()
     sig = signal or injury_signal.compute(conn, on_date)
-    props = entity or {}
+    return _ceiling_from_signal(cfg, sig, exercise_id, entity or {})
+
+
+def injury_ceiling_from_store(
+    store,
+    on_date: str,
+    exercise_id: str,
+    entity: Mapping[str, Any] | None = None,
+    *,
+    signal: injury_signal.InjurySignal | None = None,
+    config: injury_signal.InjuryConfig | None = None,
+) -> float:
+    """`injury_ceiling`, reading the injury signal through the store view."""
+    cfg = config or injury_signal.InjuryConfig.load()
+    sig = signal or store.injury_signal()
+    return _ceiling_from_signal(cfg, sig, exercise_id, entity or {})
+
+
+def _ceiling_from_signal(
+    cfg, sig, exercise_id: str, props: Mapping[str, Any],
+) -> float:
+    """The shared ceiling arithmetic, from one resolved injury signal."""
     ceiling = 1.0
     for rule in cfg.regions.values():
         if rule.region == "low_back":
