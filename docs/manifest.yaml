@@ -787,6 +787,14 @@ documents:
   status: plan
   audience: public
   nav: true
+- id: prescription-config-injection-plan
+  path: docs/plans/PRESCRIPTION-CONFIG-INJECTION.md
+  title: Prescription config injection — plan
+  description: 'proposed server-only follow-up to the core boundary: thread the configuration documents through the build so a prescription input document is the whole input, closing the unmet no-file-reads clause; no Rust, no behaviour change'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
 - id: prescription-core-boundary-plan
   path: docs/plans/PRESCRIPTION-CORE-BOUNDARY.md
   title: Prescription core boundary — plan

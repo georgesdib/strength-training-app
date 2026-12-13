@@ -1,0 +1,298 @@
+# Prescription config injection — plan
+
+**Status:** proposed 2026-12-13. Not started.
+**Branch:** `rust-port` (server repository).
+**Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
+**Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
+complete; this plan finishes the one deliverable clause that plan left unmet.
+
+## 1. Purpose
+
+The core-boundary work made the prescription engine a function of an explicit input document.
+Two of WP3's three deliverable clauses hold:
+
+- **no `conn`** — met. Zero `store.conn` bridges, held by
+  `test_the_core_has_no_connection_bridges` with `MAX_BRIDGES = 0`.
+- **no clock** — met on the build path.
+- **no file reads** — **not met.** A document build still reads `config/` from disk.
+
+This plan closes the third clause: thread the configuration documents through the build so that a
+`PrescriptionInputs` document is the *whole* input, not the input plus whatever YAML happens to be
+on the machine.
+
+## 2. Why
+
+Two benefits, both real and both narrow. Neither is speed and neither is a bug fix.
+
+### 2.1 Replay fidelity
+
+The core-boundary plan lists "a wrong prescription becomes a replayable JSON file instead of
+'reconstruct my database'" as a delivered benefit. It is only half-delivered today. A saved
+document replayed on a machine with a different `config/` produces a **different prescription,
+silently** — the document pins the database half of the input and not the config half.
+
+After this plan, the same document produces the same prescription anywhere. That is the property
+a port needs, and the property a bug report needs to be reproducible.
+
+### 2.2 Guard coverage
+
+The §4.4 import guard covers three modules (`core.py`, `inputs.py`, `canonical.py`) rather than the
+package, because 11 files in `prescribe/` reach `utils.paths`. A narrow guard protects the seam
+poorly: the boundary can erode anywhere the guard does not look, and the `engine.py` reads below
+prove it already has.
+
+After this plan the guard can cover the build path, which is what keeps the boundary from eroding
+once this work stops.
+
+### 2.3 What this does not buy
+
+- **No speed.** The build already parses each document once per build via `ConfigBundle`'s
+  memoised `yaml_files`; there is no repeated work to remove.
+- **No correctness fix in current use.** The ODROID and the MacBook have the same `config/`.
+  Nothing is wrong today; what is missing is a guarantee.
+- **Not a prerequisite for a port.** A port would supply `config/` from its own resources
+  regardless. This is about the *Python* document being self-contained.
+
+If neither §2.1 nor §2.2 is valued, this should not be built.
+
+## 3. Current state
+
+Measured on `9615cccf`, not estimated.
+
+### 3.1 The sites
+
+`grep -rn '\.load(\|taxonomy()' strength_coach/prescribe` returns **102** sites across **28**
+files. Excluding the §7 tooling leaves **96**.
+
+By class:
+
+| Document | Sites | `from_document` exists? |
+|---|---|---|
+| `SessionTemplate` | 27 | yes, `from_document(session_type, body)` |
+| `exercises.taxonomy()` | 26 | yes, `Taxonomy.from_document(raw, overrides)` |
+| `ResolverPolicy` | 9 | yes, `from_text` |
+| `MinimumSessionConfig` | 8 | yes |
+| `BudgetConfig` | 6 | yes, takes `indirect_raw` + `profile_budget` |
+| `Schemes` | 3 | yes |
+| `WarmupConfig`, `VolumeConfig`, `TechniqueThrottleConfig`, `TaxConfig`, `StressConfig`, `InjuryConfig`, `demands` | 2 each | **`StressConfig`, `InjuryConfig`, `demands` have none** |
+| `Thresholds`, `SelectionConfig`, `RoleQualityConfig`, `ExposureConfig`, `DeloadConfig`, `ComparisonConfig` | 1 each | yes |
+
+So 20 of 21 documents already have a document entry point. Three do not and need one:
+`StressConfig`, `InjuryConfig` and the `demands` catalogue.
+
+### 3.2 The unconditional reads
+
+Most sites are `config or X.load()` fallbacks that a document build never reaches. Two are not:
+
+- `engine.py` — `MinimumSessionConfig.load()` on the accessory-session cap path.
+- `engine.py` — `Schemes.load()` in the undulation stage.
+
+These run on **every** build, which is why the boundary is not currently true. They are also the
+reason the static guard alone is insufficient: both reach the file through a class method and
+never name `paths`.
+
+### 3.3 The gap in the existing test
+
+`tests/test_prescribe.py::test_a_document_build_needs_no_connection` closes the **store**, not the
+**config directory**. It proves the build has no database dependency. It does not prove it has no
+ambient one, and it passes today with the two unconditional reads above intact.
+
+That is the test this plan has to strengthen, not add alongside.
+
+### 3.4 What `ConfigBundle` already carries
+
+24 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
+selection-tax, technique-throttle, undulation, variants, programme-rules, the seven feature
+documents, schemes, exposure-ratio, and the three exact-text documents (`session_types`,
+`resolver_policy`, `rule_document`).
+
+Missing, relative to §3.1: `selection` (the legacy `SelectionConfig`), `stress`, `injuries`,
+`demands`. The taxonomy and its overrides live in `CatalogueInputs`, which is correct and does not
+move.
+
+## 4. Target design
+
+No new seam. This plan uses the two that exist.
+
+### 4.1 The pattern, already established
+
+Every converted document follows the shape the core-boundary work used for `ResolverPolicy`:
+
+```python
+@classmethod
+def from_document(cls, raw: Mapping[str, Any], *, source: Path | None = None) -> X:
+    """Build from an already-parsed document. `load` delegates here so the two paths cannot
+    validate differently."""
+
+@classmethod
+def load(cls, path: str | Path | None = None) -> X:
+    source = Path(path or paths.thing_yaml())
+    return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+```
+
+`from_document` is pure; `load` is the file-reading adapter. Callers that already hold a document
+call `from_document`; callers that do not call `load` and are unchanged.
+
+**The `load` body must delegate.** Two independent parsers is how `ResolverPolicy.load` and
+`from_text` drifted far enough to need a test patch in two places.
+
+### 4.2 Reaching the build
+
+The build path already threads `config`, `features`, `budget`, `resolver_settings` and
+`catalogue` from `PrescriptionInputs`. This plan adds nothing new to that plumbing; it converts
+the *call sites* inside the build to read from what is already threaded.
+
+Two mechanisms, in this order of preference:
+
+1. **`config` is already in scope** — the common case. `X.load()` becomes
+   `X.from_document(config.x)`. No signature change.
+2. **`config` is not in scope** — the module is a leaf that the build calls without threading
+   config (e.g. `summary.py`, `constraints.py`). Add an optional trailing `config: ConfigBundle |
+   None = None` keyword, keeping the existing parameters positional and unchanged. When it is
+   `None`, the current `load()` path runs, so every non-build caller is untouched.
+
+The `StoreView` conversion used exactly this shape (`store` threaded, `*_from_store` variants
+added, conn-facing adapters kept). It works and it does not break callers.
+
+### 4.3 Taxonomy
+
+`utils.exercises.taxonomy()` is a process-wide `lru_cache(maxsize=1)` singleton called 26 times
+inside `prescribe/` and ~76 times outside it, including the web UI.
+
+**Decision: inject at the `prescribe/` boundary; the shared util keeps its singleton.** Every
+in-`prescribe/` call site becomes a lookup on the threaded `CatalogueInputs`; the util is not
+modified and non-`prescribe/` callers are unaffected. Changing the util would drag the UI and the
+exercise writer into a prescription refactor for no benefit this plan claims.
+
+## 5. Work packages
+
+### WP1 — The three missing document entry points (1 day)
+
+- `features/recent_stress.StressConfig.from_document`.
+- `features/injury_signal.InjuryConfig.from_document`. It parses through `_parse_config`, which
+  takes the body text and a digest; `from_document` takes the raw mapping and the digest.
+- `features/demands` — a `from_document` for the `DemandCatalogue`, which is module-level today.
+
+Each `load` delegates. Tests assert `from_document(load_raw())` equals `load()` for the shipped
+documents, which is the only way to prove the two paths agree.
+
+**Add to `ConfigBundle`:** `selection`, `stress`, `injuries`, `demands`. `SCHEMA_VERSION` moves to
+`prescription-inputs-v7`.
+
+### WP2 — The two unconditional reads (1 day)
+
+The whole boundary hinges on these; do them first so the behavioural test can pass early.
+
+- `engine.py` accessory-cap `MinimumSessionConfig.load()` → `from_document(config.minimum_session)`.
+- `engine.py` undulation `Schemes.load()` → `from_document(config.schemes)`.
+
+Then strengthen `test_a_document_build_needs_no_connection`: it must fail if the config directory
+is unavailable, not just if the store is closed.
+
+### WP3 — `SessionTemplate` (2 days, 27 sites)
+
+The largest single group and the one with the exact-text requirement, so it gets its own phase.
+`ConfigBundle.session_types` already holds the document body as text; `from_document` already takes
+it. This is mechanical but wide.
+
+**Hazard:** `SessionTemplate.load` is patched in tests. `from_document` must be patched too, the
+way `_without_required_patterns` already does for `ResolverPolicy` in
+`tests/test_resolver_wiring.py`. Expect the same for any test that stubs a template.
+
+### WP4 — The remaining prescribe documents (2–3 days)
+
+`Thresholds`, `MinimumSessionConfig`, `RoleQualityConfig`, `ComparisonConfig`, `SelectionConfig`,
+`TaxConfig`, `TechniqueThrottleConfig`, `WarmupConfig`, `Undulation`, `Schemes`, `VolumeConfig`,
+`BudgetConfig`, `ResolverPolicy`, and the feature documents the build reaches (`deload`, `decay`,
+`calibration`, `continuity`, `fatigue`, `test_cadence`, `exposure`, `exposure_ratio`).
+
+Grouped by module so each commit is one module, and the golden test runs after each.
+
+### WP5 — Taxonomy (2 days, 26 sites)
+
+Thread `CatalogueInputs` to every in-`prescribe/` taxonomy call site. `volume_budget` and
+`resolver_policy` hold most of them and both already take optional injection parameters.
+
+### WP6 — Widen the guard (1 day)
+
+- Add the build-path modules to the guarded set.
+- Add the behavioural test: a build with the config directory unavailable produces identical
+  output. Needs a fixture that makes `config/` unreadable for one test without breaking the
+  session — likely a `paths` monkeypatch to a temp directory containing only what the adapter
+  needs, so the guard is tested without touching the real tree.
+- Mutation-check both, the way the bridge ratchet and the gathering-completeness test were.
+
+## 6. Risks and hazards
+
+| Risk | Why it matters | Mitigation |
+|---|---|---|
+| **A hash moves** | This is a refactor, not a behaviour change | `pytest tests/ -m golden` after every commit; a moved hash is stop-and-report, never re-baseline |
+| **`load` and `from_document` drift** | The exact bug that already bit `ResolverPolicy` | `load` delegates; a test asserts the two agree for every shipped document |
+| **A test stubs `load` and the build now calls `from_document`** | Silent fall-through to a real file read | Convert the stub when the call site converts; grep for the class name in `tests/` before each phase |
+| **`_freeze` on a new `ConfigBundle` field** | `MappingProxyType` is not JSON-serialisable and several values reach prescription notes; cost a full suite to discover once | Any field that reaches a note stays out of the frozen bundle, or is converted at the boundary |
+| **Exact-text documents** | `session_types`, `resolver_policy`, `rule_document` stamp a SHA-256 of their bytes | Never re-serialise them; carry text, as today |
+| **Injection changes a default** | A `None` that previously meant "load the file" now means "no config" | The default stays "load the file"; only an explicit document skips it |
+
+## 7. Out of scope
+
+- `resolver_admin.py`, `evaluator_ab.py`, `dwell_ab.py`, `shadow.py` — tooling, not the production
+  build path. 6 of the 102 sites.
+- `utils.exercises.taxonomy()` outside `prescribe/`, including the web UI.
+- `measurements`, `symptom_vocabulary`, `observations`, `monitoring`, `injury_preference`,
+  `heavy_spinal`, `derived_structure`, `shadow_report` — no in-`prescribe/` load site.
+- The `apply_selection` exception carried over from the predecessor plan.
+- Any JSON schema, `from_json` reader or conformance work — still WP4/WP5 scope of the predecessor.
+- Any change to prescription behaviour, loads, sets, thresholds or rule semantics.
+
+## 8. Test strategy
+
+Three layers, each catching what the one before it cannot.
+
+1. **Golden hashes** — 27 prescription + 9 resolver cases, byte-identical after every commit.
+   Catches behaviour drift.
+2. **Path agreement** — for every document, `from_document(raw) == load()` on the shipped
+   config. Catches a second parser drifting from the first. This is the `ResolverPolicy` lesson
+   turned into a test.
+3. **Behavioural guard** — a document build with the config directory unavailable produces
+   identical output. Catches an unconverted read that the static guard cannot see, including the
+   `engine.py` pair that motivated this plan.
+
+The static import guard is added last, as a cheap backstop, not as the acceptance test.
+
+## 9. Verification
+
+Narrowest first, after every commit:
+
+```
+.venv/bin/python -m ruff check strength_coach tests
+.venv/bin/python -m pytest tests/test_prescribe.py tests/test_feature_documents.py tests/test_prescription_inputs.py -q
+.venv/bin/python -m pytest tests/ -m golden -q          # 27 passed, hashes unchanged
+.venv/bin/python -m pytest tests/test_resolver_golden.py -q   # 9 cases, unchanged
+.venv/bin/python -m pytest tests/ -p no:randomly
+```
+
+Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
+
+## 10. Open questions
+
+1. **Does the guard cover the build path or the package?** Build path. The package would fail on
+   `store_view.py`, which delegates to `queries` by design, and on the 15 files that read
+   `utils.paths` outside the build path. Package-wide coverage needs the `paths` conversion, which
+   is not this plan.
+2. **Is a new `ConfigBundle` field the right home for `selection`, `stress`, `injuries` and
+   `demands`?** Yes — they are configuration the build reads, which is what the bundle is for.
+   The alternative, a second bundle, splits the hash surface for no benefit.
+3. **Does `SCHEMA_VERSION` move?** To `prescription-inputs-v7`, once, when the four fields land.
+   The predecessor's decision to keep v6 across additive batches was for a batch that was already
+   in flight; this is a new document shape and a new plan.
+4. **What happens to a document gathered before this change?** It still builds, because every new
+   field has a `None`-tolerant `from_document`. No migration, no version rejection — consistent
+   with the predecessor's decision to defer the schema.
+
+## 11. Approval
+
+This changes the input shape of the most safety-critical module in the repository and touches the
+golden-hash path. Per the workspace `AGENTS.md` it requires a plan and owner approval before
+implementation. This document is that plan.
+
+**Not started. No code has been changed.**
