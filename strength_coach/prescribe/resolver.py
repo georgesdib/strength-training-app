@@ -341,6 +341,11 @@ def build_resolved(
         )
 
 
+def _templates_body(inputs) -> str | None:
+    """The injected session-template document, when the caller carries one."""
+    return None if inputs.config is None else inputs.config.session_types
+
+
 def _resolver_setup(
     conn,
     *,
@@ -362,7 +367,10 @@ def _resolver_setup(
     effective_beam_config = beam_config or beam_mod.BeamConfig(
         max_full_evaluations=settings.full_evaluations
     )
-    policy = policy or resolver_policy.ResolverPolicy.load()
+    policy = policy or (
+        resolver_policy.ResolverPolicy.from_text(inputs.config.resolver_policy)
+        if inputs.config is not None else resolver_policy.ResolverPolicy.load()
+    )
     if not settings.enabled:
         raise ResolverBuildError(
             "dispatch", "resolver is disabled; enable it or use the fixed path",
@@ -437,6 +445,7 @@ def _apply_minimum_session_shape(
             all_pools = generator.candidate_pools(
                 conn, for_date=for_date, session_type=session_type,
                 policy=permissive, settings=settings, allow_empty_slots=True,
+                templates_body=_templates_body(inputs),
             )
         except Exception as exc:
             raise ResolverBuildError(
@@ -535,6 +544,7 @@ def _candidate_pools_with_fallback(
             policy=policy,
             settings=settings,
             template=shape.template if shape else None,
+            templates_body=_templates_body(inputs),
         )
         return pools, policy, inputs, None
     except Exception as exc:

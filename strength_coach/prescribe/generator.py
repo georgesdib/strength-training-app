@@ -169,6 +169,7 @@ def _prepare_generation(
     settings: ResolverSettings | None,
     context: RuleContext | None,
     runtime: settings_profile.FeatureSettings | None,
+    templates_body: str | None = None,
 ) -> _GenerationState:
     """Load every input the slot decisions share, once per session.
 
@@ -190,7 +191,11 @@ def _prepare_generation(
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
         )
-    template = templates.SessionTemplate.load(session_type)
+    template = (
+        templates.SessionTemplate.from_document(session_type, templates_body)
+        if templates_body is not None
+        else templates.SessionTemplate.load(session_type)
+    )
     catalogue = resolver_policy.load_candidate_catalogue(policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = exercises.taxonomy().entities
@@ -488,6 +493,7 @@ def generate(
     settings: ResolverSettings | None = None,
     context: RuleContext | None = None,
     runtime: settings_profile.FeatureSettings | None = None,
+    templates_body: str | None = None,
 ) -> GeneratedSession:
     """Choose a complete exercise list for one session.
 
@@ -504,6 +510,7 @@ def generate(
         settings=settings,
         context=context,
         runtime=runtime,
+        templates_body=templates_body,
     )
     selected, choices, warnings, suggestions = _select_slots(
         conn, state, session_type, for_date
@@ -699,6 +706,7 @@ def candidate_pools(
     template: templates.SessionTemplate | None = None,
     dwell_variant: str = "full",
     allow_empty_slots: bool = False,
+    templates_body: str | None = None,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
@@ -730,7 +738,11 @@ def candidate_pools(
             if context is not None
             else dated_state(conn, for_date).block_week_index
         )
-    template = template or templates.SessionTemplate.load(session_type)
+    template = template or (
+        templates.SessionTemplate.from_document(session_type, templates_body)
+        if templates_body is not None
+        else templates.SessionTemplate.load(session_type)
+    )
     if catalogue is None:
         catalogue = resolver_policy.load_candidate_catalogue(policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)

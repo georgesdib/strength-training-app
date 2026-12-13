@@ -494,7 +494,10 @@ def evaluate_assignment(
     from strength_coach.prescribe import generator, resolver_policy
     from strength_coach.utils import exercises
 
-    policy = build_inputs.resolver_policy or resolver_policy.ResolverPolicy.load()
+    policy = build_inputs.resolver_policy or (
+        resolver_policy.ResolverPolicy.from_text(build_inputs.config.resolver_policy)
+        if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
+    )
     structural_violations = generator.required_pattern_violations(
         template,
         dict(validated),

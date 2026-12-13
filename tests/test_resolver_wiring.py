@@ -99,6 +99,13 @@ def _without_required_patterns(monkeypatch):
         "load",
         classmethod(lambda cls, path=None: empty),
     )
+    # The production path now prefers the policy injected in the build's config document, so
+    # the permissive stub has to cover that entry point too.
+    monkeypatch.setattr(
+        resolver_policy.ResolverPolicy,
+        "from_text",
+        classmethod(lambda cls, body, **kwargs: empty),
+    )
     return empty
 
 
