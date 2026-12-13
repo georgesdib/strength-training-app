@@ -172,6 +172,13 @@ def _gathered_settings(conn, for_date):
     return features, engine_mod._budget_config(conn, for_date, config)
 
 
+def _view(conn, for_date):
+    """The read seam a build hands to its stages."""
+    from strength_coach.prescribe.store_view import StoreView
+
+    return StoreView.from_connection(conn, for_date)
+
+
 def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
     from strength_coach.prescribe import engine as engine_mod
     from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -186,7 +193,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
     with store_with(BASE_HISTORY) as store:
         features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert engine_mod._drop_branch_applies(
-            store.connection,
+            _view(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="hinge",
             drop_confirmed=False,
@@ -201,7 +208,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
     with store_with(BASE_HISTORY) as store:
         features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert not engine_mod._drop_branch_applies(
-            store.connection,
+            _view(store.connection, "2024-01-15"),
             for_date="2024-01-15",
             session_type="hinge",
             drop_confirmed=False,
@@ -214,7 +221,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
         # templates can be replaced, and plan_drop cannot load the others.
         for derived in ("accessory", "volume_fill_hinge", "technique"):
             assert not engine_mod._drop_branch_applies(
-                store.connection,
+                _view(store.connection, "2024-01-15"),
                 for_date="2024-01-15",
                 session_type=derived,
                 drop_confirmed=False,

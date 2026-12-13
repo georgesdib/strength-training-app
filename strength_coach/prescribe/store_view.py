@@ -65,8 +65,15 @@ class StoreView:
         for_date: str,
         *,
         config: ConfigBundle | None = None,
+        features: FeatureSettings | None = None,
+        budget: volume_budget_mod.BudgetConfig | None = None,
     ) -> StoreView:
-        """Gather the view's settings from the store, reading the config directory once."""
+        """Gather the view's settings from the store, reading the config directory once.
+
+        `features` and `budget` are optional precomputed inputs. A caller that already resolved
+        them (the resolver's candidate evaluations, the programme forecast) passes them so the
+        build does not resolve the same settings again for every candidate.
+        """
         from strength_coach.prescribe.gather import load_config_bundle
 
         bundle = config or load_config_bundle()
@@ -74,12 +81,20 @@ class StoreView:
             conn=conn,
             for_date=for_date,
             config=bundle,
-            features=settings_profile.feature_settings(conn, for_date, config=bundle),
+            features=(
+                features
+                if features is not None
+                else settings_profile.feature_settings(conn, for_date, config=bundle)
+            ),
             resolver_settings=ResolverSettings.load(conn, for_date),
-            budget=volume_budget_mod.BudgetConfig.from_document(
-                bundle.volume,
-                bundle.volume_indirect,
-                profile_budget=settings_profile.budget_overrides(conn, for_date),
+            budget=(
+                budget
+                if budget is not None
+                else volume_budget_mod.BudgetConfig.from_document(
+                    bundle.volume,
+                    bundle.volume_indirect,
+                    profile_budget=settings_profile.budget_overrides(conn, for_date),
+                )
             ),
         )
 
