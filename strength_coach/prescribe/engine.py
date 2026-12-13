@@ -1406,8 +1406,8 @@ def build_prescription(
         )
     undulation = undulation or resolved.undulation
 
-    context = RuleContext.from_store(
-        store.conn,  # bridge: RuleContext.from_store is not converted yet
+    context = RuleContext.from_view(
+        store,
         end=for_date,
         rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
         spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,

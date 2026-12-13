@@ -142,6 +142,24 @@ class StoreView:
     def latest_region_symptom(self, on_or_before: str, *, region: str) -> dict | None:
         return queries.latest_region_symptom(self.conn, on_or_before, region=region)
 
+    def last_session_before(self, *, before: str) -> str | None:
+        """The most recent non-voided session date strictly before `before`."""
+        return queries.last_session_before(self.conn, before=before)
+
+    def session_dates(self, *, start: str, end: str) -> list[str]:
+        """Non-voided session dates in [start, end], ascending."""
+        return queries.session_dates_between(self.conn, start=start, end=end)
+
+    def measured_override_dates(self, start: str, end: str) -> list[str]:
+        """Effective dates of test-derived e1RM overrides in [start, end]."""
+        return queries.measured_override_dates(self.conn, start=start, end=end)
+
+    def break_weeks(self, start: str, end: str) -> set[tuple[int, int]]:
+        """Declared-break weeks in the window, which do not count as trained."""
+        from strength_coach.features import breaks
+
+        return breaks.break_weeks(self.conn, start, end)
+
     def e1rm_overrides(self) -> list[dict]:
         """Every override row, newest first within each lift."""
         return queries.e1rm_overrides(self.conn)

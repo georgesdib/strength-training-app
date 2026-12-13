@@ -843,6 +843,40 @@ def prescription_item_history(conn, *, session_type: str, before_date: str,
     return [dict(row) for row in rows]
 
 
+def last_session_before(conn, *, before: str) -> str | None:
+    """The most recent non-voided session date strictly before `before`."""
+    row = conn.execute(
+        "SELECT MAX(occurred_on) AS last FROM session"
+        " WHERE occurred_on < ? AND voided = 0",
+        (str(before),),
+    ).fetchone()
+    return None if row is None or row["last"] is None else str(row["last"])
+
+
+def measured_override_dates(conn, *, start: str, end: str) -> list[str]:
+    """Effective dates of test-derived e1RM overrides in [start, end]."""
+    return [
+        str(row["effective_from"])
+        for row in conn.execute(
+            "SELECT effective_from FROM e1rm_override "
+            "WHERE source = 'measured' AND effective_from >= ? AND effective_from <= ?",
+            (str(start), str(end)),
+        )
+    ]
+
+
+def session_dates_between(conn, *, start: str, end: str) -> list[str]:
+    """Non-voided session dates in [start, end], ascending."""
+    return [
+        str(row["occurred_on"])
+        for row in conn.execute(
+            "SELECT occurred_on FROM session"
+            " WHERE occurred_on >= ? AND occurred_on <= ? AND voided = 0",
+            (str(start), str(end)),
+        )
+    ]
+
+
 def sessions(conn, *, start: str | None = None, end: str | None = None,
              include_voided: bool = False) -> pd.DataFrame:
     """Reconstructed session fragments, ordered by date and creation.

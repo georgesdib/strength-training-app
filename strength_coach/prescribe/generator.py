@@ -183,8 +183,8 @@ def _prepare_generation(
     settings = settings or store.resolver_settings
     runtime = runtime or store.features
     if context is None:
-        context = RuleContext.from_store(
-            store.conn,  # bridge: RuleContext.from_store is not converted yet
+        context = RuleContext.from_view(
+            store,
             end=for_date,
             rep_ranges=templates.all_rep_ranges(),
             spinal_cap=runtime.spinal_cap,
