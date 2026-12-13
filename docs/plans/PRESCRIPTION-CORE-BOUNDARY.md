@@ -109,10 +109,28 @@ Settings reads: `settings_profile.feature_settings` (5), `settings_profile.lates
 `settings_profile.resolved_registry` (1), `settings_profile.state` (1). Settings writes
 (`settings_profile.save` ×2, `settings_profile.snapshot_prescription` ×1) stay outside.
 
-Feature modules the engine calls: `continuity_calibration`, `test_cadence`, `vbt_calibration`,
-`demands`, `dwell`, `e`, `exposure`, `high_intensity_exposure`, `injury_preference`,
-`injury_signal`, `recent_stress`, `volume`, `lift_adjustment`, `prescription_provenance`,
-`training_day`. Several of these take `conn` themselves, so they are part of the same boundary.
+The boundary does not stop at `prescribe/`. The feature modules the engine calls carry their own
+ambient reads, and they are part of the same extraction:
+
+| Feature module | `conn` refs | config reads |
+|---|---|---|
+| `dwell` | 16 | 0 |
+| `high_intensity_exposure` | 13 | 2 |
+| `training_day` | 8 | 0 |
+| `injury_signal` | 7 | 0 |
+| `exposure` | 5 | 1 |
+| `test_cadence` | 5 | 1 |
+| `prescription_provenance` | 4 | 0 |
+| `volume` | 0 | 4 |
+| `recent_stress` | 0 | 1 |
+| `demands` | 0 | 1 |
+| `continuity_calibration` | 0 | 1 |
+| `lift_adjustment` | 0 | 0 |
+| `injury_preference` | 0 | 0 |
+| `vbt_calibration` | 0 | 0 |
+
+That is roughly **64 further `conn` references and 11 further config reads** on top of the 352 and
+27 counted above, so the true boundary is about **416 `conn` references and 38 config reads**.
 
 ### 3.2 Hidden input 2 — config files on disk
 
@@ -140,25 +158,51 @@ dependency on the working tree.
 
 ### 3.3 Hidden input 3 — the clock
 
-| File | Line | Call |
-|---|---|---|
-| `schedule.py` | 66, 89 | `dt.date.today()` |
-| `resolver_admin.py` | 60 | `dt.datetime.now()` — admin tooling, out of scope |
+| File | Line | Call | Reachable from `build_prescription`? |
+|---|---|---|---|
+| `schedule.py` | 66, 89 | `dt.date.today()` | **No** — in `_availability_detail` / `availability` |
+| `resolver_admin.py` | 60 | `dt.datetime.now()` | No — admin tooling, out of scope |
 
-`for_date` is already an explicit parameter on `build_prescription`, so the clock leak is narrow.
+The build path calls `schedule.next_session_type(conn, before, ...)` with an explicit date, so the
+clock leak is **not** on the build path at all. `for_date` is already an explicit parameter on
+`build_prescription`. The clock is therefore the smallest of the three hidden inputs, and the
+`schedule.py` rows are an availability-surface concern rather than a core-boundary one.
 
 ### 3.4 Caching that must be re-keyed
 
-Three `lru_cache` decorators cache on file path or content hash:
+Four caches, not three. Three are `lru_cache` decorators keyed on file path or content hash:
 
 - `resolver_policy.py:218` — `@lru_cache(maxsize=8)`
 - `templates.py:94` — `@lru_cache(maxsize=8)`
 - `rules/loader.py:130` — `@lru_cache(maxsize=64)`, keyed on content digest
 
-Once config is injected, these must key on the injected document, not a path, or tests leak state
-between cases.
+The fourth is hand-rolled and is the same mtime-proxy pattern as the programme cache:
+`schedule.py:247 next_session_type` memoises on database identity, SQLite's data version, the
+connection's write count and **template/policy file mtimes**. Once config is injected, all four
+must key on the injected document, not a path or an mtime, or tests leak state between cases.
 
-### 3.5 What already exists
+### 3.5 What the existing tests actually pin
+
+**The golden hashes cover the fixed-template path only.** `resolver.enabled` defaults to `False`
+(`settings_registry.py:356`) and `tests/test_golden_prescription.py` never enables it, so the four
+`GOLDEN_ROWS_SHA256` values pin the fixed-template build. `tests/test_resolver_wiring.py` enables
+the resolver but pins no hashes.
+
+This is the single largest gap in the parity harness. The resolver is where most of the `conn`
+complexity lives — `generator.py` 57, `volume_budget.py` 47, `resolver.py` 26 — so without a
+resolver baseline, WP3 would be threading the boundary through the hardest code with no check that
+the output is unchanged.
+
+The resolver is deterministic by construction, so a hash baseline is viable:
+
+- `beam.py:347` — "No wall-clock, random element, or blueprint fallback is used."
+- `generator.py:8` — "the same result. No LLM and no randomness participate."
+
+`tools/resolver_benchmark.py --synthetic` already reuses the fixed-history `evaluator_ab` fixtures
+"so the same inputs can be compared before/after and on another machine without copying the
+athlete's data." WP1 extends that rather than inventing a harness.
+
+### 3.6 What already exists
 
 The codebase has already built a partial version of this boundary:
 
@@ -249,10 +293,16 @@ the refactor silently reverts.
 ### WP1 — Inventory and freeze (2 days)
 
 - Enumerate every `conn`, file and clock read reachable from `build_prescription`, including
-  through the feature modules in §3.1.
-- Record the current output for a fixed input set as the parity baseline.
-- **Deliverable:** a checked-in inventory table and a baseline fixture set.
+  through the feature modules in §3.1. Record which are on the build path and which are not
+  (§3.3 shows the clock is not).
+- **Freeze a parity baseline for both build paths.** The existing golden hashes cover the
+  fixed-template path only (§3.5), so WP1 adds resolver hashes over the same synthetic fixture
+  with `resolver.enabled` set. Both baselines are synthetic; no real data is read.
+- Extend `tools/resolver_benchmark.py --synthetic` rather than writing a new harness.
+- **Deliverable:** a checked-in inventory table and a baseline fixture set covering both paths.
 - **No behaviour change.**
+
+**Decisions taken:** both paths, synthetic fixtures only.
 
 ### WP2 — Define the input schema (2 days)
 
@@ -291,7 +341,8 @@ the refactor silently reverts.
 
 | Risk | Why it matters | Mitigation |
 |---|---|---|
-| **Golden hash drift** | `GOLDEN_ROWS_SHA256` in `tests/test_golden_prescription.py` is byte-stable and regenerated only for deliberate prescription changes, with dated provenance comments. Accidental drift is a silent training-policy change. | WP1 freezes the baseline first. Every WP ends with the golden test. Any hash change is treated as a bug, not a fixture update. |
+| **Golden hash drift** | `GOLDEN_ROWS_SHA256` in `tests/test_golden_prescription.py` is byte-stable and regenerated only for deliberate prescription changes, with dated provenance comments. Accidental drift is a silent training-policy change. | WP1 freezes the baseline first, for **both** build paths. Every WP ends with the golden test. Any hash change is treated as a bug, not a fixture update. |
+| **No resolver parity check** | The golden hashes cover the fixed-template path only (§3.5), and the resolver is where most of the `conn` complexity lives. | WP1 adds resolver hashes before WP3 touches `generator.py`, `volume_budget.py` or `resolver.py`. |
 | **Float and `Decimal` round-trip** | `resolver.py:258 _canonical` and `:418` use `json.dumps(..., sort_keys=True, separators=(",", ":"), allow_nan=False)`. `Decimal` appears in the resolver. | Pin the serialization rules in WP2 and test round-trip identity before threading anything. |
 | **`deepcopy` of shared parsed YAML** | `volume_budget.py:425` deep-copies because the parsed document is shared and profile overrides are merged into it. | Injected config must be immutable or copied per call. Test that two builds from one input document do not interfere. |
 | **`volume.local.yaml` overlay** | The overlay is merged at load time, so it is part of the input, not ambient state. | Include the merged result in `ConfigBundle`; do not let the core re-read the overlay. |
@@ -362,6 +413,11 @@ If none of those costs are felt, this is speculative infrastructure and should n
 4. **Does the forecast path share one input document across its twelve builds?** `History` already
    does this for the enriched frame; extending it to the whole document is the natural next step
    but changes the forecast's memory profile.
+5. **Do the feature modules in §3.1 move behind the boundary, or keep their own `conn` and receive
+   a narrower injected input?** They are outside `prescribe/`, so the choice affects module
+   ownership as well as the boundary shape.
+
+**Decided:** the WP1 baseline covers both build paths and uses synthetic fixtures only.
 
 ## 11. Approval
 
