@@ -130,6 +130,77 @@ def _store():
     return db.Store(":memory:")
 
 
+def test_gathered_history_matches_the_engine_reader() -> None:
+    """The document's frames are the frames `History.load` reads today."""
+    from strength_coach.rules.context import History
+
+    from strength_coach.prescribe.gather import history_inputs
+
+    store = _store()
+    try:
+        gathered = history_inputs(store.connection)
+        direct = History.load(store.connection)
+    finally:
+        store.close()
+    assert gathered.sets.equals(direct.sets)
+    assert gathered.sessions.equals(direct.sessions)
+
+
+def test_gathered_dated_state_matches_the_rule_context() -> None:
+    """The document's dated fields are the ones the rule context derives today."""
+    from strength_coach.rules.context import dated_state
+
+    from strength_coach.prescribe.gather import dated_state_inputs
+
+    store = _store()
+    try:
+        gathered = dated_state_inputs(store.connection, "2026-01-05")
+        direct = dated_state(store.connection, "2026-01-05")
+    finally:
+        store.close()
+    assert (
+        gathered.symptom_flare,
+        gathered.symptom_level,
+        gathered.symptom_on,
+        gathered.block_week_index,
+        gathered.gap_days,
+    ) == (
+        direct.symptom_flare,
+        direct.symptom_level,
+        direct.symptom_on,
+        direct.block_week_index,
+        direct.gap_days,
+    )
+
+
+def test_gathered_profile_matches_the_profile_row_and_registry() -> None:
+    """The document's profile half is the row and registry the build reads today."""
+    from strength_coach.prescribe.gather import profile_inputs
+    from strength_coach.store import queries
+
+    store = _store()
+    try:
+        conn = store.connection
+        settings_profile.save(
+            conn,
+            set_values={"undulation.cycle_weeks": 3, "budget": {"tolerance": 0.15}},
+            effective_from="2026-01-01",
+        )
+        gathered = profile_inputs(conn, "2026-01-05")
+        row = queries.athlete_profile(conn, as_of="2026-01-05") or {}
+        version = settings_profile.latest(conn, "2026-01-05")
+        values = settings_profile.resolved_registry(version["overrides"])
+    finally:
+        store.close()
+    assert gathered.profile_id == version["profile_id"]
+    assert gathered.max_session_minutes == row.get("max_session_minutes")
+    assert gathered.overrides == version["overrides"]
+    assert gathered.values["undulation.cycle_weeks"] == values["undulation.cycle_weeks"] == 3
+    # Freezing turns the registry's lists into tuples; the content is unchanged.
+    assert list(gathered.values["warmup.percents"]) == values["warmup.percents"]
+    assert set(gathered.values) == set(values)
+
+
 def test_features_from_documents_matches_feature_settings() -> None:
     """Pure resolution with no stored profile equals the conn adapter's resolution."""
     bundle = load_config_bundle()

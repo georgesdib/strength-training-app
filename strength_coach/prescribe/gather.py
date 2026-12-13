@@ -5,8 +5,8 @@ the database and the `config/` directory and turns them into that document. Noth
 imported by the core, so the core never gains a database, a file or a clock dependency by
 accident.
 
-Only the configuration half is here today. The dated and historical halves (profile row,
-history frames, catalogue) join it as the engine is threaded through in WP3.
+The configuration, profile, history and dated halves are here today. The catalogue joins them
+as the engine is threaded through in WP3.
 """
 
 from __future__ import annotations
@@ -15,7 +15,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from strength_coach.prescribe.inputs import ConfigBundle
+from strength_coach.prescribe.inputs import (
+    ConfigBundle,
+    DatedStateInputs,
+    HistoryInputs,
+    ProfileInputs,
+)
 from strength_coach.utils import paths, yaml_files
 
 
@@ -82,4 +87,47 @@ def load_config_bundle() -> ConfigBundle:
         exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
         schemes=_read(paths.schemes_yaml()),
         exposure_ratio=_optional(paths.exposure_yaml()),
+    )
+
+
+def history_inputs(conn, *, start: str | None = None, end: str | None = None) -> HistoryInputs:
+    """The enriched frames the engine reads, loaded once for the whole build.
+
+    `History.load` is what every caller uses today, so the document carries exactly its
+    frames — including the ISO-week column and the derived e1RM fields. The engine slices
+    them with `History.until`, so one document serves the twelve-session forecast.
+    """
+    from strength_coach.rules.context import History
+
+    history = History.load(conn, start=start, end=end)
+    return HistoryInputs(sets=history.sets, sessions=history.sessions)
+
+
+def dated_state_inputs(conn, as_of: str) -> DatedStateInputs:
+    """The point-in-time context fields for one date, as `rules.context.dated_state` derives them."""
+    from strength_coach.rules.context import dated_state
+
+    state = dated_state(conn, as_of)
+    return DatedStateInputs(
+        symptom_flare=state.symptom_flare,
+        symptom_level=state.symptom_level,
+        symptom_on=state.symptom_on,
+        block_week_index=state.block_week_index,
+        gap_days=state.gap_days,
+    )
+
+
+def profile_inputs(conn, as_of: str) -> ProfileInputs:
+    """The athlete profile row plus the settings registry resolved for one date."""
+    from strength_coach import settings_profile
+    from strength_coach.store import queries
+
+    row = queries.athlete_profile(conn, as_of=as_of) or {}
+    version = settings_profile.latest(conn, as_of)
+    overrides = dict(version["overrides"]) if version else {}
+    return ProfileInputs(
+        profile_id=version["profile_id"] if version else None,
+        max_session_minutes=row.get("max_session_minutes"),
+        values=settings_profile.resolved_registry(overrides),
+        overrides=overrides,
     )

@@ -453,7 +453,13 @@ the adapter earlier is the cheaper correction.
    acute:chronic config, not the high-intensity guard). `SCHEMA_VERSION` moved to
    `prescription-inputs-v3`. The engine's scheme pick and exposure trim now read them.
 
-**Evidence (phases 1–7):** `pytest tests/test_feature_documents.py` — 13 passed.
+8. The adapter's dated and historical halves exist: `gather.history_inputs`,
+   `gather.dated_state_inputs` and `gather.profile_inputs` build the document's nested types
+   from a connection, and tests assert they equal what the engine reads today. The catalogue
+   half waits on deciding what `CatalogueInputs.taxonomy` means (taxonomy entities or the raw
+   catalogue document), so it is not guessed.
+
+**Evidence (phases 1–8):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
@@ -471,6 +477,9 @@ tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolve
   reads that take a connection (`injury_signal.compute`, `exposure.status`,
   `test_cadence.status`, `e1rm_calibration.factors`, `selection.select`, `constraints.evaluate`,
   `time_fit.required_target`, `resolver_settings.load`, the profile-budget overlay);
+- gather the catalogue half once its shape is decided, and lift the calibration write out of
+  the build (`_persist_calibration` writes during a build; a pure core must return the decision
+  and let the adapter persist it and attach the ids);
 - add `build_from_inputs`; make `build_prescription` the adapter.
 
 The leaf phases went smoothly, so the adapter moves ahead of the module-by-module `conn`
