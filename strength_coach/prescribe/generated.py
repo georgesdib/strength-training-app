@@ -58,6 +58,31 @@ def snapshot_for_session(conn, session_id: str) -> dict[str, Any] | None:
     return snapshot_for_prescription(conn, row["prescription_id"])
 
 
+def plan_mapping(plan_json: Any) -> dict[int, str]:
+    """The `order_index -> exercise_id` map of a frozen plan payload.
+
+    Shared by the choice-history reads, which compare what a plan said against what was
+    performed. A payload that is not a plan object yields an empty map rather than raising.
+    """
+    try:
+        plan = json.loads(plan_json)
+    except (TypeError, ValueError):
+        return {}
+    items = plan.get("items") if isinstance(plan, Mapping) else None
+    if not isinstance(items, list):
+        return {}
+    mapping: dict[int, str] = {}
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping) or not item.get("exercise_id"):
+            continue
+        try:
+            order = int(item.get("order_index", index))
+        except (TypeError, ValueError):
+            order = index
+        mapping[order] = str(item["exercise_id"])
+    return mapping
+
+
 def assignment(snapshot: Mapping[str, Any] | None) -> dict[str, str]:
     if not snapshot:
         return {}

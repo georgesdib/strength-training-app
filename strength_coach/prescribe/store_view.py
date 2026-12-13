@@ -22,12 +22,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from strength_coach import settings_profile
+from strength_coach.features import dwell as dwell_feature
 from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import exposure as exposure_feature
 from strength_coach.features import high_intensity_exposure as high_intensity_feature
 from strength_coach.features import injury_signal as injury_signal_feature
 from strength_coach.features import test_cadence as test_cadence_feature
+from strength_coach.features import training_day as training_day_feature
 from strength_coach.prescribe import constraints as constraints_mod
+from strength_coach.prescribe import generated as generated_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -123,6 +126,109 @@ class StoreView:
 
     def latest_region_symptom(self, on_or_before: str, *, region: str) -> dict | None:
         return queries.latest_region_symptom(self.conn, on_or_before, region=region)
+
+    def e1rm_overrides(self) -> list[dict]:
+        """Every override row, newest first within each lift."""
+        return queries.e1rm_overrides(self.conn)
+
+    def high_intensity_exposures(self, *, end: str | None = None, days: int = 7) -> list[dict]:
+        return queries.high_intensity_exposures(self.conn, end=end, days=days)
+
+    def training_days(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        include_voided: bool = False,
+        with_exercises: bool = True,
+    ) -> list[dict]:
+        return training_day_feature.group(
+            self.conn,
+            start=start,
+            end=end,
+            include_voided=include_voided,
+            with_exercises=with_exercises,
+        )
+
+    def dwell_counts(self) -> dict[str, int]:
+        """The current dwell cycle counter for every exercise that has one."""
+        return dwell_feature.counts(self.conn)
+
+    def last_used(self, *, before_date: str) -> dict[str, str]:
+        """Most recent working date per exercise, strictly before `before_date`."""
+        rows = self.conn.execute(
+            """
+            SELECT exercise_id, MAX(occurred_on) AS last_used
+              FROM clean_set
+             WHERE occurred_on < ? AND is_working_set = 1
+             GROUP BY exercise_id
+            """,
+            (str(before_date),),
+        ).fetchall()
+        return {
+            str(row["exercise_id"]): str(row["last_used"])
+            for row in rows
+            if row["last_used"] is not None
+        }
+
+    def choice_history(self, session_type: str, before_date: str) -> list[dict[int, str]]:
+        """Recent session choices, newest first, merged by date.
+
+        A completed workout is the performed record for its date. A prescription supplies the
+        fallback only when no completed workout exists for that same date, so a plan and its
+        performed session are never counted twice.
+        """
+        by_date: dict[str, dict[int, str]] = {}
+        completed_dates: set[str] = set()
+        for row in queries.completed_workout_plans(
+            self.conn, session_type=session_type, before_date=before_date,
+        ):
+            mapping = generated_mod.plan_mapping(row["plan_json"])
+            date = str(row["for_date"])
+            completed_dates.add(date)
+            if mapping and date not in by_date:
+                by_date[date] = mapping
+
+        grouped: dict[str, tuple[str, dict[int, str]]] = {}
+        for row in queries.prescription_item_history(
+            self.conn, session_type=session_type, before_date=before_date,
+        ):
+            prescription = str(row["prescription_id"])
+            date = str(row["for_date"])
+            if prescription not in grouped:
+                grouped[prescription] = (date, {})
+            grouped[prescription][1][int(row["order_index"])] = str(row["exercise_id"])
+        prescription_by_date: dict[str, dict[int, str]] = {}
+        for date, mapping in grouped.values():
+            if mapping and date not in prescription_by_date:
+                prescription_by_date[date] = mapping
+        for date, mapping in prescription_by_date.items():
+            if date not in completed_dates:
+                by_date[date] = mapping
+        return [by_date[date] for date in sorted(by_date, reverse=True)]
+
+    def previous_choices(
+        self, *, session_type: str, before_date: str, slot_ids: tuple[str, ...] = (),
+    ) -> dict[int, str]:
+        """Exercise performed in each slot of the last completed session of this type."""
+        from strength_coach.prescribe import role_quality as role_quality_mod
+
+        return role_quality_mod.previous_choices(
+            self.conn, session_type=session_type, before_date=before_date, slot_ids=slot_ids,
+        )
+
+    def generated_snapshot(self, prescription_id: str | None) -> dict[str, Any] | None:
+        return generated_mod.snapshot_for_prescription(self.conn, prescription_id)
+
+    def settings_state(self) -> dict[str, Any]:
+        """The resolved settings registry plus the budget snapshot for this date."""
+        return settings_profile.state(self.conn, self.for_date)
+
+    def latest_profile_version(self) -> dict[str, Any] | None:
+        return settings_profile.latest(self.conn, self.for_date)
+
+    def budget_overrides(self) -> dict[str, Any]:
+        return settings_profile.budget_overrides(self.conn, self.for_date)
 
     @contextmanager
     def snapshot(self) -> Iterator[None]:

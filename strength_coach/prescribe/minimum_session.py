@@ -8,7 +8,6 @@ applied after the automatic modifiers, so it can only take work away.
 from __future__ import annotations
 
 import datetime as dt
-import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -129,8 +128,6 @@ def _least_trained(
     conn, end: str, slots: list[templates.Slot], taxonomy: Mapping[str, Mapping[str, Any]],
     *, window_days: int,
 ) -> list[templates.Slot]:
-    if getattr(conn, "row_factory", None) is None:
-        conn.row_factory = sqlite3.Row
     start = (dt.date.fromisoformat(end) - dt.timedelta(days=window_days)).isoformat()
     frame = queries.clean_sets(conn, start=start, end=end)
     latest: dict[str, str] = {}

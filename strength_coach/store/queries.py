@@ -797,6 +797,52 @@ def latest_illness_event(conn, on_date: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
+def last_completed_workout(conn, *, session_type: str, before_date: str) -> dict | None:
+    """The most recent completed workout of one type strictly before `before_date`."""
+    row = conn.execute(
+        """
+        SELECT workout_id, plan_json FROM workout_session
+         WHERE session_type = ? AND for_date < ? AND status = 'completed'
+         ORDER BY for_date DESC, started_at DESC LIMIT 1
+        """,
+        (str(session_type), str(before_date)),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def completed_workout_plans(conn, *, session_type: str, before_date: str,
+                            limit: int = 52) -> list[dict]:
+    """Completed workouts of one type before a date, newest first."""
+    rows = conn.execute(
+        """
+        SELECT for_date, plan_json FROM workout_session
+         WHERE session_type = ? AND for_date < ? AND status = 'completed'
+         ORDER BY for_date DESC, started_at DESC
+         LIMIT ?
+        """,
+        (str(session_type), str(before_date), int(limit)),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def prescription_item_history(conn, *, session_type: str, before_date: str,
+                              limit: int = 520) -> list[dict]:
+    """Prescribed items of one session type before a date, newest plan first."""
+    rows = conn.execute(
+        """
+        SELECT p.prescription_id, p.for_date, pi.order_index, pi.exercise_id
+          FROM prescription p
+          JOIN prescription_item pi ON pi.prescription_id = p.prescription_id
+         WHERE p.session_type = ? AND p.for_date < ?
+         ORDER BY p.for_date DESC, p.created_at DESC, p.prescription_id DESC,
+                  pi.order_index ASC
+         LIMIT ?
+        """,
+        (str(session_type), str(before_date), int(limit)),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def sessions(conn, *, start: str | None = None, end: str | None = None,
              include_voided: bool = False) -> pd.DataFrame:
     """Reconstructed session fragments, ordered by date and creation.

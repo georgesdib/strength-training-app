@@ -454,7 +454,7 @@ def _completed_session(conn, plan, sets=()):
 
 
 def _choices(conn, slot_ids=()):
-    return role_quality._previous_choices(
+    return role_quality.previous_choices(
         conn, session_type="squat", before_date="2024-01-15", slot_ids=slot_ids,
     )
 
@@ -588,6 +588,6 @@ def test_previous_exposure_keeps_slot_identity_when_positions_shift() -> None:
         # not the frozen position.
         assert _choices(conn, ("squat_main", "power")) == {0: "belt_squat"}
         # The same frozen plan without a snapshot keeps the positional fallback.
-        assert role_quality._previous_choices(
+        assert role_quality.previous_choices(
             conn, session_type="squat", before_date="2024-01-15",
         ) == {1: "belt_squat"}

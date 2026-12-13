@@ -234,7 +234,7 @@ def _performed_identity(row: Mapping[str, Any]) -> int | None:
     return None
 
 
-def _previous_choices(
+def previous_choices(
     conn,
     *,
     session_type: str,
@@ -256,14 +256,7 @@ def _previous_choices(
     rows) resolves only when exactly one plan item names that exercise. Everything else is
     ignored rather than guessed.
     """
-    row = conn.execute(
-        """
-        SELECT workout_id, plan_json FROM workout_session
-         WHERE session_type = ? AND for_date < ? AND status = 'completed'
-         ORDER BY for_date DESC, started_at DESC LIMIT 1
-        """,
-        (session_type, before_date),
-    ).fetchone()
+    row = queries.last_completed_workout(conn, session_type=session_type, before_date=before_date)
     if row is None:
         return {}
     import json
@@ -648,7 +641,7 @@ def snapshot(
     suitability = queries.exercise_suitability(conn, as_of=for_date)
     tax_config = selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
-    previous = _previous_choices(
+    previous = previous_choices(
         conn,
         session_type=base.session_type,
         before_date=for_date,
