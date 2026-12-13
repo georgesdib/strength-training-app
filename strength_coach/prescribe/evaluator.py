@@ -54,6 +54,11 @@ class EvaluationInputs:
     undulation: Any = None
     history: Any = None
     vbt: Any = None
+    # The gathered configuration and its resolved settings. Carrying them means one resolver
+    # build reads the config directory once, not once per candidate evaluation.
+    config: Any = None
+    features: Any = None
+    budget: Any = None
     apply_selection: bool = False
     selection_confirmed: bool = False
     minimum_session: bool = False
@@ -86,6 +91,9 @@ class EvaluationInputs:
             "undulation": self.undulation,
             "history": self.history,
             "vbt": self.vbt,
+            "config": self.config,
+            "features": self.features,
+            "budget": self.budget,
             "apply_selection": self.apply_selection,
             "selection_confirmed": self.selection_confirmed,
             "minimum_session": self.minimum_session,

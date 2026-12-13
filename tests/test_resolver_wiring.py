@@ -132,6 +132,7 @@ def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> Non
     assert squat_slot["exercise_id"] == "ssb_squat"
     assert squat_slot["sets"] >= 1
     assert metadata["beam"]["best"]["feasible"] is True
+
     payload = server.prescription_dict(prescription)
     assert payload["generated_session"] == metadata["generated_session"]
     assert payload["policy_digest"] == "p" * 64
@@ -147,6 +148,47 @@ def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> Non
     assert row["policy_digest"] == metadata["policy_digest"]
     assert row["input_hash"] == metadata["input_hash"]
     assert row["generated_session_json"]
+
+
+def test_a_resolver_build_gathers_the_configuration_once(monkeypatch) -> None:
+    """The build's configuration and resolved settings are shared by every candidate.
+
+    Candidate evaluation re-enters `build_prescription` once per assignment. Without the
+    injected document each entry would re-read the config directory and the profile, which is
+    both the cost this boundary removes and a drift risk.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+
+    counts = {"gather": 0, "features": 0}
+    real_gather = engine_mod.load_config_bundle
+    real_features = settings_profile.feature_settings
+
+    def counting_gather():
+        counts["gather"] += 1
+        return real_gather()
+
+    def counting_features(conn, on_date, *, config=None):
+        counts["features"] += 1
+        return real_features(conn, on_date, config=config)
+
+    _without_required_patterns(monkeypatch)
+    with store() as instance:
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": True},
+            resolver_enable_confirmed=True,
+            effective_from="2024-01-01",
+        )
+        monkeypatch.setattr(engine_mod, "load_config_bundle", counting_gather)
+        monkeypatch.setattr(settings_profile, "feature_settings", counting_features)
+        monkeypatch.setattr(
+            resolver.generator, "candidate_pools", lambda *args, **kwargs: _pools()
+        )
+        prescription = build_prescription(
+            instance.connection, for_date="2024-01-15", session_type="squat"
+        )
+    assert prescription.executable, prescription.issues
+    assert counts == {"gather": 1, "features": 1}
 
 
 def test_cached_resolver_build_matches_uncached_serialization(monkeypatch) -> None:

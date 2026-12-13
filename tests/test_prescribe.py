@@ -15,6 +15,7 @@ import pytest
 import yaml
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.prescribe import (
     SessionTemplate,
@@ -161,6 +162,16 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
 
 
 
+def _gathered_settings(conn, for_date):
+    """The settings a build gathers once and shares, without building a prescription."""
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe.gather import load_config_bundle
+
+    config = load_config_bundle()
+    features = settings_profile.feature_settings(conn, for_date, config=config)
+    return features, engine_mod._budget_config(conn, for_date, config)
+
+
 def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
     from strength_coach.prescribe import engine as engine_mod
     from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -173,6 +184,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
 
     monkeypatch.setattr(volume_budget_mod, "plan_drop", applied)
     with store_with(BASE_HISTORY) as store:
+        features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert engine_mod._drop_branch_applies(
             store.connection,
             for_date="2024-01-15",
@@ -180,11 +192,14 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
             drop_confirmed=False,
             projected_items=(),
             projected_sessions=0,
+            features=features,
+            budget=budget,
         )
         assert len(calls) == 1
 
     monkeypatch.setattr(volume_budget_mod, "plan_drop", lambda *args, **kwargs: {"applied": False})
     with store_with(BASE_HISTORY) as store:
+        features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert not engine_mod._drop_branch_applies(
             store.connection,
             for_date="2024-01-15",
@@ -192,6 +207,8 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
             drop_confirmed=False,
             projected_items=(),
             projected_sessions=0,
+            features=features,
+            budget=budget,
         )
         # Derived and synthetic session types are never probed: only the four catalogue
         # templates can be replaced, and plan_drop cannot load the others.
@@ -203,6 +220,8 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
                 drop_confirmed=False,
                 projected_items=(),
                 projected_sessions=0,
+                features=features,
+                budget=budget,
             )
 
 

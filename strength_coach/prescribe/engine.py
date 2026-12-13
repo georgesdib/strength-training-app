@@ -50,6 +50,8 @@ from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
+from strength_coach.prescribe.gather import load_config_bundle
+from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
 from strength_coach.rules import History, RuleContext, evaluate, load_document, registry
 from strength_coach.rules import policy as policy_mod
@@ -166,17 +168,20 @@ def _drop_branch_applies(
     drop_confirmed: bool,
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
+    features,
+    budget,
 ) -> bool:
     """Whether the volume-drop branch replaces this session.
 
     It is decided before resolver dispatch: a derived session (technique or volume_fill_*) is
     built by the fixed path, because the resolver only assigns exercises to a normal template and
     rejects a replaced session as infeasible.
+
+    The resolved settings and budget are injected so this decision shares the build's one
+    configuration read instead of loading its own.
     """
     if session_type not in templates.SESSION_TYPES:
         return False
-    budget = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=for_date)
-    features = settings_profile.feature_settings(conn, for_date)
     budget = replace(
         budget,
         set_accounting=features.volume.set_accounting,
@@ -208,6 +213,8 @@ def _resolve_build_mode(
     drop_confirmed: bool,
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
+    features,
+    budget,
 ) -> tuple[bool, str, bool, bool, int | None]:
     """Choose the build path and normalise an accessory-only request.
 
@@ -285,6 +292,8 @@ def _resolve_build_mode(
             drop_confirmed=drop_confirmed,
             projected_items=projected_items,
             projected_sessions=projected_sessions,
+            features=features,
+            budget=budget,
         )
     ):
         # The volume-drop branch is a week-level decision, not an assignment choice. It renames
@@ -322,6 +331,9 @@ def _build_with_resolver(
     top_set_intent: str | None,
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
+    config: ConfigBundle,
+    features,
+    budget,
 ) -> Prescription:
     """Build through the resolver, falling back to an accessory-only session if needed.
 
@@ -351,6 +363,9 @@ def _build_with_resolver(
         top_set_intent=top_set_intent,
         projected_items=projected_items,
         projected_sessions=projected_sessions,
+        config=config,
+        features=features,
+        budget=budget,
     )
     requested_type = session_type
     try:
@@ -822,6 +837,7 @@ def _apply_technique_throttle_stage(
     items: list[PrescriptionItem],
     technique_throttle: bool,
     technique_throttle_pattern: str | Collection[str] | None,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Apply the athlete-requested technique throttle to main work.
 
@@ -835,7 +851,11 @@ def _apply_technique_throttle_stage(
     # ramp attach, which derives warm-up loads from the final top-set load.
     technique_note = None
     if technique_throttle:
-        throttle_cfg = technique_throttle_mod.TechniqueThrottleConfig.load()
+        throttle_cfg = (
+            technique_throttle_mod.TechniqueThrottleConfig.from_document(config.technique_throttle)
+            if config is not None
+            else technique_throttle_mod.TechniqueThrottleConfig.load()
+        )
         patterns = {
             item.exercise_id: str(context.entity(item.exercise_id).get("pattern") or "")
             for item in items
@@ -917,6 +937,7 @@ def _apply_minimum_session_stage(
     minimum_target_minutes: int | None,
     minimum_include_main: bool,
     constraint_report,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Trim the session to the athlete's minimum time when it is not executable as planned.
 
@@ -926,7 +947,11 @@ def _apply_minimum_session_stage(
     minimum_warnings: list[str] = []
     minimum_note: dict[str, Any] | None = None
     if minimum_session:
-        minimum_cfg = minimum_session_mod.MinimumSessionConfig.load()
+        minimum_cfg = (
+            minimum_session_mod.MinimumSessionConfig.from_document(config.minimum_session)
+            if config is not None
+            else minimum_session_mod.MinimumSessionConfig.load()
+        )
         target = minimum_target_minutes or minimum_cfg.default_target_minutes
         pre_issues = validate_prescription(
             tuple(items), context, document, session_type, for_date
@@ -1205,6 +1230,15 @@ def _finalize_prescription(
     )
 
 
+def _budget_config(conn, for_date: str, config: ConfigBundle) -> volume_budget_mod.BudgetConfig:
+    """Build the volume budget from the gathered documents plus the stored profile overlay."""
+    return volume_budget_mod.BudgetConfig.from_document(
+        config.volume,
+        config.volume_indirect,
+        profile_budget=settings_profile.budget_overrides(conn, for_date),
+    )
+
+
 def build_prescription(
     conn,
     *,
@@ -1216,6 +1250,9 @@ def build_prescription(
     undulation: undulation_mod.Undulation | None = None,
     history: History | None = None,
     vbt: vbt_calibration.CalibrationResult | None = None,
+    config: ConfigBundle | None = None,
+    features: Any | None = None,
+    budget: volume_budget_mod.BudgetConfig | None = None,
     apply_selection: bool = False,
     selection_confirmed: bool = False,
     minimum_session: bool = False,
@@ -1235,12 +1272,17 @@ def build_prescription(
 ) -> Prescription:
     """Generate the deterministic session for `for_date`.
 
-    `history` and `vbt` are optional precomputed inputs for callers that build more than one
-    prescription from the same past (the programme forecast): the enriched frame and the VBT
-    calibration do not change with the forecast date, so recomputing them per entry is waste.
+    `history`, `vbt`, `config`, `features` and `budget` are optional precomputed inputs for
+    callers that build more than one prescription from the same past and settings (the programme
+    forecast, the resolver's candidate evaluation): none of them change per entry, so recomputing
+    them is waste. `features` and `budget` are derived from `config`; supplying them lets one
+    resolver build share a single configuration read across every candidate.
     `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
     the evaluator and forecast) and `True` requires the resolver.
     """
+    config = config or load_config_bundle()
+    features = features or settings_profile.feature_settings(conn, for_date, config=config)
+    budget = budget or _budget_config(conn, for_date, config)
     # The maximum is a required athlete decision, not a fallback. Every build path fails
     # before doing work when the effective profile version has no positive value.
     required_minutes = time_fit_mod.required_target(conn, for_date)
@@ -1260,6 +1302,8 @@ def build_prescription(
         drop_confirmed=drop_confirmed,
         projected_items=projected_items,
         projected_sessions=projected_sessions,
+        features=features,
+        budget=budget,
     )
     if resolver_enabled:
         return _build_with_resolver(
@@ -1284,19 +1328,21 @@ def build_prescription(
             top_set_intent=top_set_intent,
             projected_items=projected_items,
             projected_sessions=projected_sessions,
+            config=config,
+            features=features,
+            budget=budget,
         )
     if minimum_accessories_only:
         raise ValueError(
             "accessories-only minimum session requires the resolver; "
             "disable the option or enable Settings -> Resolver"
         )
-    resolved = settings_profile.feature_settings(conn, for_date)
+    resolved = features
     resolver_cfg = resolver_settings.ResolverSettings.load(conn, for_date)
     document = document or load_document()
     thresholds = thresholds or resolved.thresholds
-    budget_config = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=for_date)
     budget_config = replace(
-        budget_config,
+        budget,
         set_accounting=resolved.volume.set_accounting,
         indirect_by_group=resolved.volume.indirect_by_group or {},
     )
@@ -1429,7 +1475,7 @@ def build_prescription(
     volume_note = trim_notes["volume_management"]
     spine_note = trim_notes["spinal_trim"]
     items, technique_note, technique_warnings = _apply_technique_throttle_stage(
-        context, items, technique_throttle, technique_throttle_pattern,
+        context, items, technique_throttle, technique_throttle_pattern, config=config,
     )
     warnings.extend(technique_warnings)
     items, constraint_report, constraint_warnings = _warmup_and_constraints(
@@ -1438,7 +1484,7 @@ def build_prescription(
     warnings.extend(constraint_warnings)
     items, minimum_note, minimum_warnings = _apply_minimum_session_stage(
         context, items, document, session_type, for_date, minimum_session,
-        minimum_target_minutes, minimum_include_main, constraint_report,
+        minimum_target_minutes, minimum_include_main, constraint_report, config=config,
     )
     warnings.extend(minimum_warnings)
     items, deload_note, fallback_level, deload_warnings = _apply_deload_stage(

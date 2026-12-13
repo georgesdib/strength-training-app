@@ -709,7 +709,9 @@ def _prescription_input_hash(
 ) -> str:
     """Fingerprint the material inputs so a stored snapshot can be checked for drift."""
     try:
-        resolved_settings = settings_profile.feature_settings(conn, for_date)
+        # The build's own settings when they were injected: hashing a fresh copy would let the
+        # fingerprint describe settings the prescription was not built from.
+        resolved_settings = inputs.features or settings_profile.feature_settings(conn, for_date)
         return prescription_input_fingerprint(
             for_date=for_date,
             session_type=session_type,

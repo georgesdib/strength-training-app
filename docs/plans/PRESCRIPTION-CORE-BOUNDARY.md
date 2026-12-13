@@ -441,18 +441,33 @@ the adapter earlier is the cheaper correction.
    `exposure`) and `SCHEMA_VERSION` moved to `prescription-inputs-v2`.
    `prescribe/gather.py` is the file-reading adapter that builds a `ConfigBundle`.
 
-**Evidence (phases 1–5):** `pytest tests/test_feature_documents.py` — 13 passed.
+6. One gathered configuration per build. `build_prescription` accepts `config`, `features`
+   and `budget` (all optional, all derived from one `ConfigBundle`) and threads them through
+   `_resolve_build_mode`, the drop-branch decision, the fixed-path body and every candidate
+   evaluation: `EvaluationInputs` carries the three, so the resolver reads the config directory
+   once per build instead of once per assignment. `resolver._prescription_input_hash` now hashes
+   the settings the build actually used rather than a fresh copy, which also removes a drift
+   risk. The technique-throttle and minimum-session stages take the injected document too.
+
+**Evidence (phases 1–6):** `pytest tests/test_feature_documents.py` — 13 passed.
 `pytest tests/test_prescription_inputs.py tests/test_settings_profile.py tests/test_prescribe.py
 tests/test_evaluator.py tests/test_prescribe_integration.py` — 96 passed.
 `pytest tests/ -m golden` — 27 passed. `pytest tests/test_resolver_wiring.py
 tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolver_provenance.py`
-— 76 passed. `ruff check` clean.
+— 77 passed. `ruff check` clean.
 
-**Remaining in WP3:** thread the resolved settings and the gathered documents through
-`engine.py`, `generator.py`, `volume_budget.py`, `resolver.py` and the query surface; add
-`build_from_inputs`; make `build_prescription` the adapter. The leaf phases went smoothly, so
-the adapter moves ahead of the module-by-module `conn` replacement, as the risk note above
-allows.
+**Remaining in WP3:** the configuration half of the build path is now document-driven. Left:
+
+- grow `ConfigBundle` with the three documents still read by name on the build path
+  (`templates`, `schemes`, `exposure.v1.yaml`) and thread them;
+- replace `conn` with injected data, module by module: the ten query functions plus the feature
+  reads that take a connection (`injury_signal.compute`, `exposure.status`,
+  `test_cadence.status`, `e1rm_calibration.factors`, `selection.select`, `constraints.evaluate`,
+  `time_fit.required_target`, `resolver_settings.load`, the profile-budget overlay);
+- add `build_from_inputs`; make `build_prescription` the adapter.
+
+The leaf phases went smoothly, so the adapter moves ahead of the module-by-module `conn`
+replacement, as the risk note above allows.
 
 ### WP4 — CLI and parity harness (2 days)
 
