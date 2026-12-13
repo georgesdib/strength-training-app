@@ -519,16 +519,39 @@ tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolve
 `pytest tests/test_resolver_golden.py` — 9 passed, hashes unchanged. `pytest tests/
 -p no:randomly` — 2876 passed. `ruff check strength_coach tests` clean.
 
-**Remaining in WP3:** nothing from the two units this phase took on. `build_from_inputs` still
-requires a `StoreView` rather than being a pure function of the document alone, because the
-build's history reads are not yet carried by `PrescriptionInputs`; it raises rather than
-silently falling back. That gap, the JSON reader (`from_json`), the schema and conformance are
-WP4/WP5 scope. Also still open from phase 12's list, and not touched here:
+17. `build_from_inputs` needs no connection. `DerivedInputs` grew every read the build path
+    still made, and `DocumentView` is a second implementation of the `StoreView` seam whose
+    reads come from the document. Because the modules already read through the view, this was
+    a second implementation of one narrow interface rather than a rewrite of `volume_budget`
+    and `generator`. `DocumentView` refuses to hold a connection, so a leaked read fails
+    loudly instead of silently succeeding.
+18. `tests/test_prescribe.py::test_a_document_build_needs_no_connection` builds with the store
+    closed and asserts identical items, notes, warnings and issues. That is the boundary's
+    actual claim, tested rather than asserted.
+
+**Evidence (phase 17–18):** `pytest tests/ -m golden` — 27 passed, hashes unchanged.
+`pytest tests/test_resolver_golden.py` — 9 passed, hashes unchanged. `pytest tests/
+-p no:randomly` — 2878 passed. `ruff check strength_coach tests` clean.
+
+**One documented exception, not a gap.** `apply_selection` cannot run from a document.
+`selection.select` takes the build's live `RuleContext` and calls `context.as_of`, which
+re-derives dated state from the store for a real safety reason (a context built to a later end
+must not leak a future symptom into a past selection). Serving it from a document would mean
+running rule evaluation during gathering, inverting the pipeline. Selection is optional, never
+defines training policy, and nothing in WP4 needs it, so it stays adapter-only: the adapter
+path supports it, and `build_from_inputs` raises a clear error rather than pretending.
+
+**Remaining in WP3:** nothing from the units this phase took on. Still open from phase 12's
+list, and not touched here:
 
 - the 63 `load()`/`taxonomy()` sites, mostly `else` fallbacks on paths where no document was
   supplied;
 - the catalogue consumers (`catalogue`, `fatigue_selection`) that still call
   `Taxonomy.load()` rather than `Taxonomy.from_document`.
+
+Both are file reads, not `conn` reads, so they do not block a document-only build; they do
+block the §4.4 import guard from covering the whole package, which is why the guard is scoped
+narrowly (below).
 
 ### WP4 — CLI and parity harness (2 days)
 
@@ -537,6 +560,20 @@ WP4/WP5 scope. Also still open from phase 12's list, and not touched here:
   identical output.
 - Add the import guard from §4.4.
 - **Deliverable:** parity is a diff of two JSON documents.
+
+**Scope decisions taken before starting (2026-12-13):**
+
+- **The guard is narrow.** It covers `core.py`, `inputs.py`, `canonical.py` and
+  `store_view.py`, not the whole package. A package-wide guard would fail on 27 files: the view
+  delegates to `strength_coach.store.queries` by design (the approved decision that keeps one
+  implementation of each read), and 15 files still read the config directory through
+  `utils.paths`. Those are the phase-12 items above. A package guard becomes possible only after
+  the `paths` conversion, which is not WP4 scope.
+- **The parity harness has no "old path".** WP3 replaced in place; there is no parallel
+  implementation to diff against. The harness compares the CLI's output against an in-process
+  build from the same document, and the 27 golden hashes plus the 9 resolver hashes remain the
+  behaviour reference. Diffing "old vs new" was written before that was known.
+- **`apply_selection` is out of scope** and rejected by the CLI with a clear error.
 
 ### WP5 — Adopt at the call sites (1–2 days)
 
