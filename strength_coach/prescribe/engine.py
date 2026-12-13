@@ -192,8 +192,8 @@ def _drop_branch_applies(
         set_accounting=features.volume.set_accounting,
         indirect_by_group=features.volume.indirect_by_group or {},
     )
-    plan = volume_budget_mod.plan_drop(
-        store.conn,  # bridge: volume_budget.plan_drop is not converted yet
+    plan = volume_budget_mod.plan_drop_from_store(
+        store,
         for_date,
         session_type,
         config=budget,
@@ -778,9 +778,8 @@ def _apply_volume_stage(
         budget_note = {"enabled": False, "status": "derived"}
         compensation_note = {"status": "disabled", "reason": "derived session"}
     else:
-        items, budget_warnings, budget_note = volume_budget_mod.apply(
-            tuple(items), conn=store.conn,  # bridge: volume_budget.apply is not converted yet
-            context=context, for_date=for_date,
+        items, budget_warnings, budget_note = volume_budget_mod.apply_from_store(
+            tuple(items), store=store, context=context, for_date=for_date,
             session_type=requested_session_type, config=budget_config,
             projected_items=projected_items, projected_sessions=projected_sessions,
             blocked_volume=blocked_volume,
@@ -1241,9 +1240,8 @@ def _finalize_prescription(
 
     volume_panel = None
     if budget_note.get("enabled"):
-        volume_panel = volume_budget_mod.week_panel(
-            store.conn,  # bridge: volume_budget.week_panel is not converted yet
-            for_date, tuple(items), config=budget_config, session_type=session_type,
+        volume_panel = volume_budget_mod.week_panel_from_store(
+            store, for_date, tuple(items), config=budget_config, session_type=session_type,
             projected_items=projected_items, projected_sessions=projected_sessions,
         )
     if deload_diagnostics is not None and deload_diagnostics.get("status") == "failed":
@@ -1392,9 +1390,8 @@ def build_prescription(
     # even load the synthetic accessory template.
     drop_plan: Mapping[str, Any] = {"applied": False}
     if apply_drop and session_type in templates.SESSION_TYPES:
-        drop_plan = volume_budget_mod.plan_drop(
-            store.conn,  # bridge: volume_budget.plan_drop is not converted yet
-            for_date, session_type, config=budget_config, confirmed=drop_confirmed,
+        drop_plan = volume_budget_mod.plan_drop_from_store(
+            store, for_date, session_type, config=budget_config, confirmed=drop_confirmed,
             projected_items=projected_items, projected_sessions=projected_sessions,
         )
     drop_applied = bool(drop_plan.get("applied"))

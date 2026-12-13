@@ -25,8 +25,8 @@ from typing import Any
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
-from strength_coach.prescribe import time_fit as time_fit_mod
-from strength_coach.store import queries, repositories
+from strength_coach.prescribe.store_view import StoreView
+from strength_coach.store import repositories
 from strength_coach.utils import exercises, paths, yaml_files
 
 # The ledger's target keys. The managed keys have MEV/MAV/MRV landmarks and are managed by the
@@ -592,8 +592,112 @@ def pattern_sets(
     return out
 
 
+def _view(conn, on_date: str) -> StoreView:
+    """The read seam for a caller that still holds a connection."""
+    return StoreView.from_connection(conn, on_date)
+
+
 def completed_sets(
     conn, *, on_date: str, include_today: bool,
+    projected: Iterable[Mapping[str, Any]] = (),
+    mapping: Mapping[str, Mapping[str, float]] | None = None,
+) -> dict[str, float]:
+    """Working sets in the week before (or through) the date, by ledger key."""
+    return completed_sets_from_store(
+        _view(conn, on_date), on_date=on_date, include_today=include_today,
+        projected=projected, mapping=mapping,
+    )
+
+
+def completed_sessions(conn, *, on_date: str) -> int:
+    """Completed training days in the week, not session fragments."""
+    return completed_sessions_from_store(_view(conn, on_date), on_date=on_date)
+
+
+def exemptions(conn, *, on_date: str) -> dict[str, int]:
+    """Sets a safety rule removed this week, by ledger key."""
+    return exemptions_from_store(_view(conn, on_date), on_date=on_date)
+
+
+def plan_drop(
+    conn,
+    on_date: str,
+    session_type: str,
+    *,
+    config: BudgetConfig | None = None,
+    confirmed: bool = False,
+    projected_items: Iterable[Mapping[str, Any]] = (),
+    projected_sessions: int = 0,
+) -> dict[str, Any]:
+    """Choose the 9c branch: technique at the high band, else a volume_fill session."""
+    return plan_drop_from_store(
+        _view(conn, on_date), on_date, session_type, config=config, confirmed=confirmed,
+        projected_items=projected_items, projected_sessions=projected_sessions,
+    )
+
+
+def report(
+    conn, on_date: str, *, config: BudgetConfig | None = None,
+    session_type: str | None = None,
+    projected_items: Iterable[Mapping[str, Any]] = (),
+    session_items: Iterable[Mapping[str, Any]] = (),
+    projected_sessions: int = 0,
+    with_drop: bool = True,
+    config_stamp: tuple[int, ...] | None = None,
+) -> dict[str, Any]:
+    """Read-only weekly budget for a date. Writes nothing."""
+    return report_from_store(
+        _view(conn, on_date), on_date, config=config, session_type=session_type,
+        projected_items=projected_items, session_items=session_items,
+        projected_sessions=projected_sessions, with_drop=with_drop,
+        config_stamp=config_stamp,
+    )
+
+
+def headroom(conn, on_date: str) -> dict[str, Any]:
+    """Per-pattern headroom and sessions remaining, in the one shape the advice layer reads."""
+    return headroom_from_store(_view(conn, on_date), on_date)
+
+
+def week_panel(
+    conn,
+    on_date: str,
+    items,
+    *,
+    config: BudgetConfig | None = None,
+    session_type: str | None = None,
+    projected_items: Iterable[Mapping[str, Any]] = (),
+    projected_sessions: int = 0,
+) -> dict[str, Any]:
+    """Weekly position after this session, using the same report as the engine."""
+    return week_panel_from_store(
+        _view(conn, on_date), on_date, items, config=config, session_type=session_type,
+        projected_items=projected_items, projected_sessions=projected_sessions,
+    )
+
+
+def apply(
+    items,
+    *,
+    conn,
+    context,
+    for_date: str,
+    session_type: str,
+    config: BudgetConfig | None = None,
+    projected_items: Iterable[Mapping[str, Any]] = (),
+    projected_sessions: int = 0,
+    blocked_volume: Mapping[str, str] | None = None,
+) -> tuple[tuple, tuple[str, ...], dict[str, Any]]:
+    """Apply the per-group budget to a session's items. No-op unless the profile enables it."""
+    return apply_from_store(
+        items, store=_view(conn, for_date), context=context, for_date=for_date,
+        session_type=session_type, config=config, projected_items=projected_items,
+        projected_sessions=projected_sessions, blocked_volume=blocked_volume,
+    )
+
+
+def completed_sets_from_store(
+    store: StoreView, *, on_date: str, include_today: bool,
     projected: Iterable[Mapping[str, Any]] = (),
     mapping: Mapping[str, Mapping[str, float]] | None = None,
 ) -> dict[str, float]:
@@ -604,7 +708,7 @@ def completed_sets(
         end = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=1)).isoformat()
     if start > end:
         return {key: 0.0 for key in TARGET_KEYS}
-    frame = queries.clean_sets(conn, start=start, end=end)
+    frame = store.clean_sets(start=start, end=end)
     out = {key: 0.0 for key in TARGET_KEYS}
     if frame.empty:
         return out
@@ -628,17 +732,17 @@ def completed_sets(
     return out
 
 
-def completed_sessions(conn, *, on_date: str) -> int:
+def completed_sessions_from_store(store: StoreView, *, on_date: str) -> int:
     """Completed training days in the week, not session fragments."""
     start, _ = week_bounds(on_date)
-    frame = queries.sessions(conn, start=start, end=str(on_date))
+    frame = store.sessions(start=start, end=str(on_date))
     return 0 if frame.empty else int(frame["occurred_on"].nunique())
 
 
-def exemptions(conn, *, on_date: str) -> dict[str, int]:
+def exemptions_from_store(store: StoreView, *, on_date: str) -> dict[str, int]:
     start, end = week_bounds(on_date)
     out = {key: 0 for key in TARGET_KEYS}
-    for row in queries.volume_exemptions(conn, start=start, end=end):
+    for row in store.volume_exemptions(start=start, end=end):
         key = str(row["pattern"])
         if key in out:
             out[key] += int(row["sets"])
@@ -1394,8 +1498,8 @@ def drop_competition_window(
     }
 
 
-def plan_drop(
-    conn,
+def plan_drop_from_store(
+    store: StoreView,
     on_date: str,
     session_type: str,
     *,
@@ -1405,8 +1509,8 @@ def plan_drop(
     projected_sessions: int = 0,
 ) -> dict[str, Any]:
     """Choose the 9c branch: technique at the high band, else a volume_fill session."""
-    cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
-    profile = queries.athlete_profile(conn, as_of=on_date) or {}
+    cfg = config or BudgetConfig.load(conn=store.conn, on_date=on_date)
+    profile = store.athlete_profile(as_of=on_date) or {}
     if not drop_mode_active(profile, cfg):
         return {"applied": False, "status": "disabled"}
 
@@ -1424,10 +1528,10 @@ def plan_drop(
     template = templates.SessionTemplate.load(session_type)
     # A same-date plan is a revision of the recorded session, not a second session. Supply the
     # planned template so report() excludes the date and counts the plan once (DEC-VOLUME-32).
-    if not queries.sessions(conn, start=on_date, end=on_date).empty:
+    if not store.sessions(start=on_date, end=on_date).empty:
         projected_items = template_rows(session_type)
-    data = report(
-        conn, on_date, config=cfg, session_type=session_type,
+    data = report_from_store(
+        store, on_date, config=cfg, session_type=session_type,
         projected_items=projected_items, projected_sessions=projected_sessions,
         with_drop=False,
     )
@@ -1567,7 +1671,7 @@ def plan_drop(
 
 
 def _drop_preview(
-    conn,
+    store: StoreView,
     on_date: str,
     today_type: str,
     *,
@@ -1584,7 +1688,7 @@ def _drop_preview(
     """
     if str(profile.get("main_lift_policy") or "preserve") != "drop":
         return today_type, None, None, prior
-    drop_plan = plan_drop(conn, str(on_date), str(today_type), config=config)
+    drop_plan = plan_drop_from_store(store, str(on_date), str(today_type), config=config)
     if drop_plan.get("applied"):
         renamed = str(drop_plan["session_type"])
         return renamed, _rows_for_template(drop_plan["template"]), drop_plan, [renamed]
@@ -1594,7 +1698,7 @@ def _drop_preview(
 
 
 def _future_session_types(
-    conn, on_date: str, count: int, prior: Sequence[str],
+    store: StoreView, on_date: str, count: int, prior: Sequence[str],
     config_stamp: tuple[int, ...] | None = None,
 ) -> list[str]:
     """List the next session types the schedule would choose after ``prior``.
@@ -1606,15 +1710,16 @@ def _future_session_types(
     history = list(prior)
     for _ in range(count):
         next_type = schedule.next_session_type(
-            conn, str(on_date), prior_types=tuple(history), config_stamp=config_stamp,
+            store.conn,  # bridge: schedule.next_session_type is not converted yet
+            str(on_date), prior_types=tuple(history), config_stamp=config_stamp,
         )
         types.append(next_type)
         history.append(next_type)
     return types
 
 
-def report(
-    conn, on_date: str, *, config: BudgetConfig | None = None,
+def report_from_store(
+    store: StoreView, on_date: str, *, config: BudgetConfig | None = None,
     session_type: str | None = None,
     projected_items: Iterable[Mapping[str, Any]] = (),
     session_items: Iterable[Mapping[str, Any]] = (),
@@ -1630,25 +1735,21 @@ def report(
     report matches the engine. `with_drop` lets `plan_drop` call in without recursing.
     """
     actual_today_rows = list(session_items)
-    cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
+    cfg = config or BudgetConfig.load(conn=store.conn, on_date=on_date)
     if config is None:
-        from strength_coach import settings_profile
-
         accounting = str(
-            settings_profile.state(conn, on_date)["resolved"].get(
-                "volume.ledger.set_accounting"
-            )
+            store.settings_state()["resolved"].get("volume.ledger.set_accounting")
             or cfg.set_accounting
         )
         if accounting != cfg.set_accounting:
             cfg = replace(cfg, set_accounting=accounting)
     start, end = week_bounds(on_date)
-    profile = queries.athlete_profile(conn, as_of=on_date) or {}
+    profile = store.athlete_profile(as_of=on_date) or {}
     target_frequency = int(profile.get("sessions_per_week_target") or 3)
-    time_cap = float(time_fit_mod.required_target(conn, on_date))
+    time_cap = float(store.required_target())
 
     projected_rows = list(projected_items)
-    today_sessions = queries.sessions(conn, start=str(on_date), end=str(on_date))
+    today_sessions = store.sessions(start=str(on_date), end=str(on_date))
     today_done = not today_sessions.empty
     # A plan supplied for a date that already has a session is a revision: the date's work is
     # what the plan replaces, so it is excluded from the completed baseline and the plan is
@@ -1660,13 +1761,15 @@ def report(
 
     mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
     targets = cfg.targets_for(cfg.set_accounting)
-    completed = completed_sets(
-        conn, on_date=on_date, include_today=today_done and not revision,
+    completed = completed_sets_from_store(
+        store, on_date=on_date, include_today=today_done and not revision,
         projected=() if revision else projected_rows, mapping=mapping,
     )
-    exempt = exemptions(conn, on_date=on_date)
+    exempt = exemptions_from_store(store, on_date=on_date)
     effective = effective_targets(targets, exempt)
-    sessions_done = completed_sessions(conn, on_date=on_date) + int(projected_sessions)
+    sessions_done = completed_sessions_from_store(
+        store, on_date=on_date,
+    ) + int(projected_sessions)
 
     if revision:
         today_type = session_type or today_type or "unknown"
@@ -1679,19 +1782,22 @@ def report(
         prior = []
     else:
         future_count = max(0, target_frequency - sessions_done - 1)
-        today_type = session_type or schedule.next_session_type(conn, str(on_date))
+        today_type = session_type or schedule.next_session_type(
+            store.conn,  # bridge: schedule.next_session_type is not converted yet
+            str(on_date),
+        )
         today_rows = actual_today_rows or template_rows(today_type)
         prior = [today_type]
 
     drop_note = None
     if with_drop and not today_done and not revision and today_type:
         today_type, drop_rows, drop_note, prior = _drop_preview(
-            conn, on_date, str(today_type), profile=profile, config=cfg, prior=prior,
+            store, on_date, str(today_type), profile=profile, config=cfg, prior=prior,
         )
         if drop_rows is not None:
             today_rows = drop_rows
     future_types = _future_session_types(
-        conn, on_date, future_count, prior, config_stamp=config_stamp,
+        store, on_date, future_count, prior, config_stamp=config_stamp,
     )
     future_sets = [
         pattern_sets(template_rows(session_type), mapping)
@@ -1719,7 +1825,7 @@ def report(
     # The four-week ledger is the persistence check: one phase week is not a deficit.
     ledger_start = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=28)).isoformat()
     ledger = volume_feature.compute(
-        queries.clean_sets(conn, start=ledger_start, end=str(on_date)),
+        store.clean_sets(start=ledger_start, end=str(on_date)),
         on_date=str(on_date),
     )
     persistent = {
@@ -1827,18 +1933,19 @@ def report(
 
 
 
-def headroom(conn, on_date: str) -> dict[str, Any]:
+def headroom_from_store(store: StoreView, on_date: str) -> dict[str, Any]:
     """Per-pattern headroom and sessions remaining, in the one shape the advice layer reads.
 
     Shared by the web route and the intelligence capability so the Longevity prose can state these
     numbers without recomputing them (DEC-LONGEVITY-05). Read-only.
     """
-    budget = report(conn, on_date)
+    budget = report_from_store(store, on_date)
     per_pattern = budget.get("per_pattern") or {}
-    profile = queries.athlete_profile(conn, as_of=on_date) or {}
+    profile = store.athlete_profile(as_of=on_date) or {}
     target = int(profile.get("sessions_per_week_target") or 0)
     sessions_remaining = (
-        max(0, target - completed_sessions(conn, on_date=on_date)) if target else None
+        max(0, target - completed_sessions_from_store(store, on_date=on_date))
+        if target else None
     )
     return {
         "per_pattern": {
@@ -1853,8 +1960,8 @@ def headroom(conn, on_date: str) -> dict[str, Any]:
     }
 
 
-def week_panel(
-    conn,
+def week_panel_from_store(
+    store: StoreView,
     on_date: str,
     items,
     *,
@@ -1864,7 +1971,7 @@ def week_panel(
     projected_sessions: int = 0,
 ) -> dict[str, Any]:
     """Weekly position after this session, using the same report as the engine."""
-    cfg = config or BudgetConfig.load(conn=conn, on_date=on_date)
+    cfg = config or BudgetConfig.load(conn=store.conn, on_date=on_date)
     rows = [
         {
             "exercise_id": str(item["exercise_id"] if isinstance(item, Mapping)
@@ -1879,8 +1986,8 @@ def week_panel(
         if session_type in templates.SESSION_TYPES or session_type == "accessory"
         else None
     )
-    data = report(
-        conn, on_date, config=cfg, session_type=report_type,
+    data = report_from_store(
+        store, on_date, config=cfg, session_type=report_type,
         projected_items=projected_items, session_items=rows,
         projected_sessions=projected_sessions,
         with_drop=False,
@@ -2006,10 +2113,10 @@ def _budget_warnings(result, capped) -> list[str]:
     return warnings
 
 
-def apply(
+def apply_from_store(
     items,
     *,
-    conn,
+    store: StoreView,
     context,
     for_date: str,
     session_type: str,
@@ -2023,8 +2130,8 @@ def apply(
     `blocked_volume` maps a movement pattern to the active region whose direct links load it.
     Such a pattern may still be trimmed (reduce/drop) but is never topped up (DEC-INJURY-12).
     """
-    cfg = config or BudgetConfig.load(conn=conn, on_date=for_date)
-    profile = queries.athlete_profile(conn, as_of=for_date) or {}
+    cfg = config or BudgetConfig.load(conn=store.conn, on_date=for_date)
+    profile = store.athlete_profile(as_of=for_date) or {}
     if "volume_budget_enabled" in profile:
         enabled = bool(profile.get("volume_budget_enabled"))
     else:
@@ -2033,9 +2140,9 @@ def apply(
         return tuple(items), (), {"enabled": False}
 
     rows = _budget_rows(context, items)
-    same_date = not queries.sessions(conn, start=for_date, end=for_date).empty
-    data = report(
-        conn, for_date, config=cfg, session_type=session_type,
+    same_date = not store.sessions(start=for_date, end=for_date).empty
+    data = report_from_store(
+        store, for_date, config=cfg, session_type=session_type,
         projected_items=rows if same_date else projected_items,
         session_items=rows,
         projected_sessions=projected_sessions,
@@ -2049,7 +2156,7 @@ def apply(
     persistent = {
         key: diag.get("persistent") for key, diag in data["per_pattern"].items()
     }
-    time_cap = float(time_fit_mod.required_target(conn, for_date))
+    time_cap = float(store.required_target())
     result = allocate_items(
         rows,
         effective=data["effective_targets"],

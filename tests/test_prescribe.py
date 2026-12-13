@@ -189,7 +189,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
         calls.append((args, kwargs))
         return {"applied": True, "session_type": "volume_fill_hinge"}
 
-    monkeypatch.setattr(volume_budget_mod, "plan_drop", applied)
+    monkeypatch.setattr(volume_budget_mod, "plan_drop_from_store", applied)
     with store_with(BASE_HISTORY) as store:
         features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert engine_mod._drop_branch_applies(
@@ -204,7 +204,10 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
         )
         assert len(calls) == 1
 
-    monkeypatch.setattr(volume_budget_mod, "plan_drop", lambda *args, **kwargs: {"applied": False})
+    monkeypatch.setattr(
+        volume_budget_mod, "plan_drop_from_store",
+        lambda *args, **kwargs: {"applied": False},
+    )
     with store_with(BASE_HISTORY) as store:
         features, budget = _gathered_settings(store.connection, "2024-01-15")
         assert not engine_mod._drop_branch_applies(

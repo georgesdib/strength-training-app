@@ -226,13 +226,13 @@ def test_plan_drop_supplies_the_same_date_plan_as_the_revision(monkeypatch):
     with store_with(rows, volume_budget=True, main_lift_policy="drop") as store:
         cfg = volume_budget.BudgetConfig.load(conn=store.connection, on_date="2024-01-08")
         captured = {}
-        real_report = volume_budget.report
+        real_report = volume_budget.report_from_store
 
         def spy(*args, **kwargs):
             captured.update(kwargs)
             return real_report(*args, **kwargs)
 
-        monkeypatch.setattr(volume_budget, "report", spy)
+        monkeypatch.setattr(volume_budget, "report_from_store", spy)
         volume_budget.plan_drop(
             store.connection, "2024-01-08", "squat", config=cfg,
         )
