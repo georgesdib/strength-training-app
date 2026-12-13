@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from strength_coach.prescribe import schedule, templates
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.store import db
+
+
+def _view(conn, for_date):
+    """The read seam the schedule reads through."""
+    return StoreView.from_connection(conn, for_date)
 
 
 def test_every_session_has_an_upper_body_push_and_a_row():
@@ -152,7 +158,7 @@ def test_enabled_resolver_makes_scheduler_availability_pool_aware():
             severity="hard_exclude",
             forbidden_patterns=("squat",),
         )
-        availability = schedule._availability(store.connection, "2024-02-01")
+        availability = schedule._availability(_view(store.connection, "2024-02-01"), "2024-02-01")
         assert availability["squat"] is False
         assert availability["bench_squat"] is False
         assert availability["hinge"] is True
@@ -189,7 +195,7 @@ def test_a_constrained_primary_family_falls_back_and_rebalances():
             store.connection, exercise_id="trap_bar_deadlift", rated_on="2024-01-01",
             can_do=False, will_do=False, feels_bad=False,
         )
-        availability = schedule._availability(store.connection)
+        availability = schedule._availability(_view(store.connection, "2024-02-01"))
         assert availability["hinge"] is False
         assert availability["bench_hinge"] is True  # bench primary is available
         targets = schedule._targets({"squat", "bench"})

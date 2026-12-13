@@ -17,8 +17,8 @@ from collections import Counter, OrderedDict
 from collections.abc import Mapping
 from typing import Any
 
-from strength_coach.features import training_day
 from strength_coach.prescribe import session_identity
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.utils import paths
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
@@ -57,22 +57,21 @@ class NoSessionAvailable(ValueError):
 
 
 def _availability_detail(
-    conn, before: str | None = None
+    store: StoreView, before: str | None = None
 ) -> dict[str, tuple[bool, str]]:
     """Availability with the first blocking reason, from the same authoritative checks."""
-    from strength_coach.prescribe import constraints as constraints_mod
-    from strength_coach.prescribe import generator, resolver_settings, templates
+    from strength_coach.prescribe import generator, templates
 
     day = str(before or dt.date.today().isoformat())
-    if before is not None and resolver_settings.ResolverSettings.load(conn, day).enabled:
-        return generator.session_availability(conn, day)
+    if before is not None and store.resolver_settings.enabled:
+        return generator.session_availability(store.conn, day)
     out: dict[str, tuple[bool, str]] = {}
     for session_type in SESSION_TYPES:
         primary = templates.SessionTemplate.load(session_type).primary_exercise
         if not primary:
             out[session_type] = (True, "")
             continue
-        report = constraints_mod.evaluate(conn, [primary], as_of=day)
+        report = store.constraints([primary])
         reason = "; ".join(text for _exercise, text in report.vetoes)
         out[session_type] = (not report.vetoes, reason)
     return out
@@ -80,14 +79,14 @@ def _availability_detail(
 
 def availability(conn, before: str | None = None) -> dict[str, dict[str, Any]]:
     """Read-only per-identity availability, blocking reason and main-lift fallback."""
-    detail = _availability_detail(conn, before)
+    day = str(before or dt.date.today().isoformat())
+    store = StoreView.from_connection(conn, day)
+    detail = _availability_detail(store, before)
     mains: dict[str, bool] = {}
     if any(not available for available, _reason in detail.values()):
         from strength_coach.prescribe import generator
 
-        mains = generator.main_lift_availability(
-            conn, str(before or dt.date.today().isoformat())
-        )
+        mains = generator.main_lift_availability(conn, day)
     return {
         session_type: {
             "available": available,
@@ -101,13 +100,12 @@ def availability(conn, before: str | None = None) -> dict[str, dict[str, Any]]:
     }
 
 
-def _availability(conn, before: str | None = None) -> dict[str, bool]:
+def _availability(store: StoreView, before: str | None = None) -> dict[str, bool]:
     """Session-type availability, from the resolver when enabled."""
-    from strength_coach.prescribe import constraints as constraints_mod
-    from strength_coach.prescribe import generator, resolver_settings, templates
+    from strength_coach.prescribe import generator, templates
 
-    if before is not None and resolver_settings.ResolverSettings.load(conn, before).enabled:
-        return generator.available_session_types(conn, before)
+    if before is not None and store.resolver_settings.enabled:
+        return generator.available_session_types(store.conn, before)
 
     out: dict[str, bool] = {}
     for session_type in SESSION_TYPES:
@@ -115,9 +113,7 @@ def _availability(conn, before: str | None = None) -> dict[str, bool]:
         if not primary:
             out[session_type] = True
             continue
-        out[session_type] = not constraints_mod.evaluate(
-            conn, [primary], as_of=before
-        ).vetoes
+        out[session_type] = not store.constraints([primary]).vetoes
     return out
 
 
@@ -225,7 +221,7 @@ _AVAILABILITY_CACHE_LOCK = threading.Lock()
 _AVAILABILITY_CACHE_MAX = 64
 
 
-def _availability_cached(conn, before: str | None) -> dict[str, bool]:
+def _availability_cached(store: StoreView, before: str | None) -> dict[str, bool]:
     """Availability per database revision and date.
 
     A report asks for the next type once per projected session, and every date-key miss rebuilt
@@ -233,17 +229,17 @@ def _availability_cached(conn, before: str | None) -> dict[str, bool]:
     edit changes the stamp. In-memory databases have no cross-connection identity and stay
     uncached.
     """
-    database = _database_key(conn)
+    database = _database_key(store.conn)
     if not database or before is None:
-        return _availability(conn, before)
-    data_version, changes, config_stamp = _schedule_stamp(conn)
+        return _availability(store, before)
+    data_version, changes, config_stamp = _schedule_stamp(store.conn)
     key = (database, before, data_version, changes, config_stamp)
     with _AVAILABILITY_CACHE_LOCK:
         cached = _AVAILABILITY_CACHE.get(key)
         if cached is not None:
             _AVAILABILITY_CACHE.move_to_end(key)
             return cached
-        value = _availability(conn, before)
+        value = _availability(store, before)
         _AVAILABILITY_CACHE[key] = value
         _AVAILABILITY_CACHE.move_to_end(key)
         while len(_AVAILABILITY_CACHE) > _AVAILABILITY_CACHE_MAX:
@@ -265,9 +261,10 @@ def next_session_type(
     the file-mtime behaviour.
     """
     prior = tuple(str(item) for item in prior_types)
+    store = StoreView.from_connection(conn, before)
     database = _database_key(conn)
     if not database:
-        return _next_session_type_uncached(conn, before, prior_types=prior)
+        return _next_session_type_uncached(store, before, prior_types=prior)
     data_version, changes, config_stamp = _schedule_stamp(conn, config_stamp)
     key = (database, before, prior, data_version, changes, config_stamp)
     with _SCHEDULE_CACHE_LOCK:
@@ -275,7 +272,7 @@ def next_session_type(
         if cached is not None:
             _SCHEDULE_CACHE.move_to_end(key)
             return cached
-        value = _next_session_type_uncached(conn, before, prior_types=prior)
+        value = _next_session_type_uncached(store, before, prior_types=prior)
         _SCHEDULE_CACHE[key] = value
         _SCHEDULE_CACHE.move_to_end(key)
         while len(_SCHEDULE_CACHE) > _SCHEDULE_CACHE_MAX:
@@ -283,16 +280,16 @@ def next_session_type(
         return value
 
 
-def _next_session_type_uncached(conn, before: str, *, prior_types=()) -> str:
+def _next_session_type_uncached(store: StoreView, before: str, *, prior_types=()) -> str:
     """Uncached rolling-session choice used by the memoised public entry point."""
-    days = training_day.group(conn, end=before, with_exercises=False)
+    days = store.training_days(end=before, with_exercises=False)
     recent = [
         str(day["planned_type"]) for day in days
         if day.get("planned_type") and day.get("planned_type") != "mixed"
     ][-WINDOW:]
     recent.extend(str(item) for item in prior_types)
 
-    availability = _availability_cached(conn, before)
+    availability = _availability_cached(store, before)
     available_families = {
         family for family in TARGETS
         if any(availability.get(session_type) for session_type in SESSION_TYPES
@@ -305,14 +302,14 @@ def _next_session_type_uncached(conn, before: str, *, prior_types=()) -> str:
         # main lift at all is eligible does scheduling fail.
         from strength_coach.prescribe import generator
 
-        mains = generator.main_lift_availability(conn, before)
+        mains = generator.main_lift_availability(store.conn, before)
         available_families = {
             family for family in TARGETS
             if any(mains.get(session_type) for session_type in SESSION_TYPES
                    if _family(session_type) == family)
         }
         if not available_families:
-            detail = _availability_detail(conn, before)
+            detail = _availability_detail(store, before)
             raise NoSessionAvailable(
                 before, {name: reason for name, (_ok, reason) in detail.items()}
             )
