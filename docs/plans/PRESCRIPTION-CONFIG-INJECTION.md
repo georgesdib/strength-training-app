@@ -1,6 +1,8 @@
 # Prescription config injection — plan
 
-**Status:** proposed 2026-12-13. Not started.
+**Status:** proposed 2026-12-13; amended 2026-12-14 after owner review (v6 until WP6,
+`demands` stays in the catalogue, cold-process guard, replay-direction test) and re-measured with a
+cold probe that found more unguarded reads than the first count. Not started.
 **Branch:** `rust-port` (server repository).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
@@ -53,6 +55,15 @@ once this work stops.
 - **Not a prerequisite for a port.** A port would supply `config/` from its own resources
   regardless. This is about the *Python* document being self-contained.
 
+### 2.4 Scope of the guarantee
+
+The guarantee is **replayability of a saved document**, not "requests are served from stored
+documents". `build_from_inputs` receives the whole input; production request handling still calls
+`build_prescription`, which gathers the document from the database and `config/` at request time
+(predecessor §5, WP5 superseded). After this plan a saved document can be replayed anywhere and
+produce the same prescription; the request path stays a gather-then-build adapter. Registering
+that residual limitation is a WP6 deliverable, not a caveat discovered later.
+
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
 ## 3. Current state
@@ -61,8 +72,11 @@ Measured on `9615cccf`, not estimated.
 
 ### 3.1 The sites
 
-`grep -rn '\.load(\|taxonomy()' strength_coach/prescribe` returns **102** sites across **28**
-files. Excluding the §7 tooling leaves **96**.
+`grep -rn '\.load(\|taxonomy()' strength_coach/prescribe` returns **102** matching lines across
+**28** files. Three are not configuration reads (`History.load` in `gather.py`, and
+`ResolverSettings.load` in `store_view.py` and `dwell_ab.py`), leaving **99** configuration sites;
+five of those are in the §7 tooling, leaving **94** on the build path. The table below counts all
+99.
 
 By class:
 
@@ -77,25 +91,44 @@ By class:
 | `WarmupConfig`, `VolumeConfig`, `TechniqueThrottleConfig`, `TaxConfig`, `StressConfig`, `InjuryConfig`, `demands` | 2 each | **`StressConfig`, `InjuryConfig`, `demands` have none** |
 | `Thresholds`, `SelectionConfig`, `RoleQualityConfig`, `ExposureConfig`, `DeloadConfig`, `ComparisonConfig` | 1 each | yes |
 
-So 20 of 21 documents already have a document entry point. Three do not and need one:
-`StressConfig`, `InjuryConfig` and the `demands` catalogue.
+So 16 of the 19 documents in the table already have a document entry point. Three do not and need
+one: `StressConfig`, `InjuryConfig` and the `demands` catalogue. Documents the bundle already
+carries without a `.load()` site of their own (`undulation`, `exposure_ratio`, `variants`,
+`programme_rules`) are converted where the build reads them, in WP4.
 
 ### 3.2 The unconditional reads
 
-Most sites are `config or X.load()` fallbacks that a document build never reaches. Two are not:
+Most sites are `config or X.load()` fallbacks that a document build never reaches. The rest are
+not fallbacks, and this plan's first measurement named only the two `engine.py` loads. A **cold
+probe** on 2026-12-14 (gather a document, clear the YAML-parse and taxonomy caches, record every
+`yaml_files.load_yaml_file` call during `build_from_inputs`, across all four session types)
+finds four documents over six paths on every build:
 
-- `engine.py` — `MinimumSessionConfig.load()` on the accessory-session cap path.
-- `engine.py` — `Schemes.load()` in the undulation stage.
+- `rules/context.py` — `RuleContext._from_history` calls `exercises.taxonomy()`, so the taxonomy
+  and its overrides are read while the rule context is assembled
+  (`engine.py:1568` → `from_view` → `_from_history`). This is **outside `prescribe/`**, which the
+  original scope missed.
+- `time_fit.py` — `apply` reaches `MinimumSessionConfig.load()` (`engine.py:1095`).
+- `minimum_session.py` — `estimate_minutes` reaches `MinimumSessionConfig.load()` in finalize.
+- `features/recent_stress.py` — `compute` and `advisories` keep a `config or …load()` guard, but
+  the build passes them no config, so the guard is never satisfied (`engine.py:1222-1223`).
+- plus the two `engine.py` sites below, reached on the accessory-session and undulation paths.
 
-These run on **every** build, which is why the boundary is not currently true. They are also the
-reason the static guard alone is insufficient: both reach the file through a class method and
-never name `paths`.
+The probe is representative rather than exhaustive; it is the inventory tool, and every WP starts
+by re-running it. The two `engine.py` reads are still the ones that motivated the plan; the
+taxonomy read is why the guard must be cold.
+
+These run on **every** build, which is why the boundary is not currently true. The `engine.py`
+reads are also why the static guard alone is insufficient: they reach the file through a class
+method and never name `paths`. The taxonomy singleton is why the behavioural guard must run in a
+**cold process**: in a warm one the cache hides the read, and the guard would pass with WP5
+undone.
 
 ### 3.3 The gap in the existing test
 
 `tests/test_prescribe.py::test_a_document_build_needs_no_connection` closes the **store**, not the
 **config directory**. It proves the build has no database dependency. It does not prove it has no
-ambient one, and it passes today with the two unconditional reads above intact.
+ambient one, and it passes today with the ambient reads above intact.
 
 That is the test this plan has to strengthen, not add alongside.
 
@@ -106,9 +139,11 @@ selection-tax, technique-throttle, undulation, variants, programme-rules, the se
 documents, schemes, exposure-ratio, and the three exact-text documents (`session_types`,
 `resolver_policy`, `rule_document`).
 
-Missing, relative to §3.1: `selection` (the legacy `SelectionConfig`), `stress`, `injuries`,
-`demands`. The taxonomy and its overrides live in `CatalogueInputs`, which is correct and does not
-move.
+Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`), `stress` and `injuries`.
+`demands` already lives in `CatalogueInputs` — the demand overlay is folded in at gather time
+(`gather.catalogue_inputs`) — so it stays there; a second home would gather the same document
+twice and add a drift surface between two frozen copies. The taxonomy and its overrides also stay
+in `CatalogueInputs`.
 
 ## 4. Target design
 
@@ -159,10 +194,24 @@ added, conn-facing adapters kept). It works and it does not break callers.
 `utils.exercises.taxonomy()` is a process-wide `lru_cache(maxsize=1)` singleton called 26 times
 inside `prescribe/` and ~76 times outside it, including the web UI.
 
-**Decision: inject at the `prescribe/` boundary; the shared util keeps its singleton.** Every
-in-`prescribe/` call site becomes a lookup on the threaded `CatalogueInputs`; the util is not
-modified and non-`prescribe/` callers are unaffected. Changing the util would drag the UI and the
-exercise writer into a prescription refactor for no benefit this plan claims.
+**Decision: inject one built `Taxonomy` per document build; the shared util keeps its singleton.**
+`CatalogueInputs` stays raw documents — its mappings are already the fingerprint surface, and a
+live object in a frozen document would duplicate that surface and shift the hash. The build
+constructs `Taxonomy.from_document(catalogue.taxonomy, catalogue.overrides["taxonomy"])` once, in
+`build_from_inputs`, and threads that instance to the 26 in-`prescribe/` call sites; leaf modules
+without the inputs in scope take the same optional trailing `taxonomy: Taxonomy | None = None`
+keyword §4.2 establishes for `config`, and fall back to `exercises.taxonomy()` only when none is
+supplied. The util is not modified, so non-`prescribe/` callers (including the web UI and the
+exercise writer) are unaffected. The seam also crosses into `rules/context.py` — the probe's
+actual read — through a new optional `entities` argument on `RuleContext.from_view` and
+`_from_history`; the rule context stays a pure function of its arguments.
+
+One construction per build, not 26: the alternative — each site calling `from_document` itself —
+would re-parse and re-merge a large catalogue repeatedly inside one build. WP5 measures the
+single construction; if it is material against a 2.5 s build, memoise it in the adapter keyed by
+the catalogue digest, never in the core. A test asserts the injected instance is structurally
+equal to `exercises.taxonomy()` for the shipped documents, so the two paths cannot diverge on
+overrides.
 
 ## 5. Work packages
 
@@ -176,18 +225,31 @@ exercise writer into a prescription refactor for no benefit this plan claims.
 Each `load` delegates. Tests assert `from_document(load_raw())` equals `load()` for the shipped
 documents, which is the only way to prove the two paths agree.
 
-**Add to `ConfigBundle`:** `selection`, `stress`, `injuries`, `demands`. `SCHEMA_VERSION` moves to
-`prescription-inputs-v7`.
+**Add to `ConfigBundle`:** `selection`, `stress`, `injuries` only — `demands` stays in
+`CatalogueInputs` (§3.4). `SCHEMA_VERSION` stays `prescription-inputs-v6` through WP5; the fields
+are additive and `None`-tolerant. It moves to `prescription-inputs-v7` once, at WP6, when v7 can
+mean "the document is the whole input" (§10, Q3).
 
-### WP2 — The two unconditional reads (1 day)
+### WP2 — The unguarded reads (2 days)
 
-The whole boundary hinges on these; do them first so the behavioural test can pass early.
+The whole boundary hinges on these; do them first, and pin each conversion with a ratchet that
+fails if the site calls `load()` again.
 
 - `engine.py` accessory-cap `MinimumSessionConfig.load()` → `from_document(config.minimum_session)`.
 - `engine.py` undulation `Schemes.load()` → `from_document(config.schemes)`.
+- `time_fit.apply` → take the minimum-session document (optional trailing
+  `config: ConfigBundle | None = None`, `load()` only when it is `None`).
+- `minimum_session.estimate_minutes` → the same.
+- `features/recent_stress.compute` and `advisories` → the build passes `config.stress`; the
+  functions keep their `None` fallback for non-build callers.
 
-Then strengthen `test_a_document_build_needs_no_connection`: it must fail if the config directory
-is unavailable, not just if the store is closed.
+Run the cold probe (§3.2) at the start and end of this WP: it, not this list, is the scope
+authority, and any read it still finds is converted here. Then strengthen
+`test_a_document_build_needs_no_connection`: besides closing the store, it must assert the
+converted sites receive their document rather than calling `load()` — stub the `load`
+classmethods to raise and let the same build run. The full "config directory unavailable" guard
+cannot go green yet, because the taxonomy read lands in `rules/context.py` and is WP5's; that
+guard is WP6's acceptance test, run cold (§8).
 
 ### WP3 — `SessionTemplate` (2 days, 27 sites)
 
@@ -208,19 +270,42 @@ way `_without_required_patterns` already does for `ResolverPolicy` in
 
 Grouped by module so each commit is one module, and the golden test runs after each.
 
-### WP5 — Taxonomy (2 days, 26 sites)
+### WP5 — Taxonomy (2–3 days, 26 sites plus the rule context)
 
-Thread `CatalogueInputs` to every in-`prescribe/` taxonomy call site. `volume_budget` and
-`resolver_policy` hold most of them and both already take optional injection parameters.
+Thread the single built `Taxonomy` (§4.3) to every in-`prescribe/` taxonomy call site.
+`volume_budget` and `resolver_policy` hold most of them and both already take optional injection
+parameters; the leaf modules (`constraints.py`, `summary.py`, `selection.py`, `minimum_session.py`,
+`fatigue_selection.py`, `generator.py`, `resolver*.py`, `role_quality.py`, `volume_settings.py`,
+`demand_scope.py`, `catalogue.py`, `engine.py`) take the optional trailing keyword.
 
-### WP6 — Widen the guard (1 day)
+The probe's taxonomy read is in `rules/context.py`: `RuleContext.from_view` and `_from_history`
+take a new optional `entities: Mapping[str, Any] | None = None` and fall back to
+`exercises.taxonomy()` when it is absent; `_build_on_store` passes the injected one. That seam
+crosses one package boundary (`rules/` stays server-only and stateless) and is why WP5 is a day
+longer than the original count suggested.
+
+WP5 also measures the one-per-build construction cost and adds the structural-equality test
+against `exercises.taxonomy()`.
+
+### WP6 — Widen the guard (1–2 days)
 
 - Add the build-path modules to the guarded set.
-- Add the behavioural test: a build with the config directory unavailable produces identical
-  output. Needs a fixture that makes `config/` unreadable for one test without breaking the
-  session — likely a `paths` monkeypatch to a temp directory containing only what the adapter
-  needs, so the guard is tested without touching the real tree.
-- Mutation-check both, the way the bridge ratchet and the gathering-completeness test were.
+- Add the behavioural acceptance test: gather a document normally, then build it in a **fresh
+  subprocess** whose `paths` point at an empty temp config directory, and assert byte-identical
+  output. A cold process is required — `exercises.taxonomy()` and the other path/digest caches
+  would otherwise mask an unconverted read and pass the test falsely. Mutation-check it: it must
+  fail on the pre-WP6 tree, and it must fail if any converted site is reverted to `load()`.
+- Add the replay-direction test (§8, layer 4): mutate each injected document with the real
+  `config/` unavailable and assert the build's output changes, or record a dated no-effect entry
+  in the test's allow-list. This is the test that catches a site still quietly reading a file
+  whose bytes equal the bundled document.
+- Bump `SCHEMA_VERSION` to `prescription-inputs-v7`. v6 documents are then rejected by the
+  existing explicit error in `PrescriptionInputs.__post_init__`, not silently downgraded: once
+  WP6 lands, a v6 document cannot be a whole input without falling back to disk. Record the
+  one-time fingerprint invalidation at that commit; the programme cache already went cold in WP1,
+  when the bundle gained its three fields.
+- Update the plan/README status lines and register the residual production-path limitation
+  (§2.4) in `LIMITATIONS-REGISTER.md`.
 
 ## 6. Risks and hazards
 
@@ -232,11 +317,14 @@ Thread `CatalogueInputs` to every in-`prescribe/` taxonomy call site. `volume_bu
 | **`_freeze` on a new `ConfigBundle` field** | `MappingProxyType` is not JSON-serialisable and several values reach prescription notes; cost a full suite to discover once | Any field that reaches a note stays out of the frozen bundle, or is converted at the boundary |
 | **Exact-text documents** | `session_types`, `resolver_policy`, `rule_document` stamp a SHA-256 of their bytes | Never re-serialise them; carry text, as today |
 | **Injection changes a default** | A `None` that previously meant "load the file" now means "no config" | The default stays "load the file"; only an explicit document skips it |
+| **Taxonomy rebuilt per build** | One construction is the design; 26 would re-parse a large catalogue repeatedly inside one build | Build once in `build_from_inputs`; WP5 measures it and only memoises in the adapter if material |
+| **A warm cache makes the guard pass falsely** | `taxonomy()` and the path/digest caches hide a file read in a reused process | §8 layer 3 runs in a fresh subprocess; mutation-check it before accepting it |
+| **The inventory is bigger than measured** | The first count named two `engine.py` sites; a cold probe found four documents over six paths, including one outside `prescribe/` | Run the probe (§3.2) at every WP boundary; its output, not this list, is the scope authority |
 
 ## 7. Out of scope
 
 - `resolver_admin.py`, `evaluator_ab.py`, `dwell_ab.py`, `shadow.py` — tooling, not the production
-  build path. 6 of the 102 sites.
+  build path. 6 of the 102 matching lines (5 configuration sites).
 - `utils.exercises.taxonomy()` outside `prescribe/`, including the web UI.
 - `measurements`, `symptom_vocabulary`, `observations`, `monitoring`, `injury_preference`,
   `heavy_spinal`, `derived_structure`, `shadow_report` — no in-`prescribe/` load site.
@@ -246,18 +334,25 @@ Thread `CatalogueInputs` to every in-`prescribe/` taxonomy call site. `volume_bu
 
 ## 8. Test strategy
 
-Three layers, each catching what the one before it cannot.
+Four layers, each catching what the one before it cannot.
 
 1. **Golden hashes** — 27 prescription + 9 resolver cases, byte-identical after every commit.
    Catches behaviour drift.
 2. **Path agreement** — for every document, `from_document(raw) == load()` on the shipped
    config. Catches a second parser drifting from the first. This is the `ResolverPolicy` lesson
    turned into a test.
-3. **Behavioural guard** — a document build with the config directory unavailable produces
-   identical output. Catches an unconverted read that the static guard cannot see, including the
-   `engine.py` pair that motivated this plan.
+3. **Cold behavioural guard** — gather a document, then build it in a **fresh subprocess** with
+   the config directory unavailable and assert identical output. Catches an unconverted read that
+   the static guard cannot see, including the `engine.py` pair and the taxonomy singleton. In a
+   warm process the caches would hide the read, so this layer is only meaningful cold; it can go
+   green only after WP5 and is WP6's acceptance test.
+4. **Replay direction** — mutate each injected document with the real `config/` unavailable and
+   assert the output changes, or record a dated no-effect entry. Layer 3 proves independence from
+   disk; this proves each document is actually consulted, which the goldens cannot distinguish
+   when the on-disk bytes equal the bundled bytes.
 
-The static import guard is added last, as a cheap backstop, not as the acceptance test.
+The static import guard is added last, as a cheap backstop, not as the acceptance test. WP2 adds
+a narrower ratchet earlier: the two converted `engine.py` sites must fail if they call `load()`.
 
 ## 9. Verification
 
@@ -279,15 +374,22 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
    `store_view.py`, which delegates to `queries` by design, and on the 15 files that read
    `utils.paths` outside the build path. Package-wide coverage needs the `paths` conversion, which
    is not this plan.
-2. **Is a new `ConfigBundle` field the right home for `selection`, `stress`, `injuries` and
-   `demands`?** Yes — they are configuration the build reads, which is what the bundle is for.
-   The alternative, a second bundle, splits the hash surface for no benefit.
-3. **Does `SCHEMA_VERSION` move?** To `prescription-inputs-v7`, once, when the four fields land.
-   The predecessor's decision to keep v6 across additive batches was for a batch that was already
-   in flight; this is a new document shape and a new plan.
-4. **What happens to a document gathered before this change?** It still builds, because every new
-   field has a `None`-tolerant `from_document`. No migration, no version rejection — consistent
-   with the predecessor's decision to defer the schema.
+2. **Is a new `ConfigBundle` field the right home for `selection`, `stress` and `injuries`?**
+   Yes — they are configuration the build reads, which is what the bundle is for. The alternative,
+   a second bundle, splits the hash surface for no benefit. `demands` is the exception: it already
+   lives in `CatalogueInputs` and stays there.
+3. **Does `SCHEMA_VERSION` move?** Not until WP6. v7 is a *semantic* version — "the document is
+   the whole input" — not merely a new shape; bumping it when the fields land would reject v6
+   documents while the build still reads `config/`. It moves once at WP6, when the guarantee is
+   true. The fingerprint changes at that commit; the programme cache goes cold earlier, in WP1,
+   because `_config_digest` hashes the gathered `ConfigBundle` and three fields are added there.
+4. **What happens to a document gathered before this change?** Through WP1–WP5 it still builds as
+   v6: the new fields are optional and `None`-tolerant, so a gathered document keeps its old
+   semantics (config half may come from disk). At WP6 a v6 document is **rejected** by the
+   existing explicit error in `PrescriptionInputs.__post_init__` — accepted, it would silently
+   reintroduce the ambient read the clause forbids. No migration is needed; there is no
+   stored-document reader yet, so the rejection is forward-looking rather than breaking a saved
+   file that anything can currently read.
 
 ## 11. Approval
 
@@ -295,4 +397,5 @@ This changes the input shape of the most safety-critical module in the repositor
 golden-hash path. Per the workspace `AGENTS.md` it requires a plan and owner approval before
 implementation. This document is that plan.
 
-**Not started. No code has been changed.**
+**Not started. No code has been changed.** Amended 2026-12-14 after owner review; implementation
+still requires the owner's go-ahead.
