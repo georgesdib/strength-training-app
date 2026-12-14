@@ -753,6 +753,8 @@ All five were open when this plan was written. All five are now answered; none i
    JSON schema, a `from_json` reader and conformance work were deliberately left out of scope —
    they are the first thing a port would need, and there is no second consumer yet to justify the
    compatibility surface. `core.py --pretty` exists so a document can be inspected by hand.
+   The follow-up config-injection plan's WP0 adds that minimal versioned reader and a `--replay`
+   command; the internal-seam decision stands (no published schema).
 2. **Should the programme cache be re-keyed in this work or deferred?**
    **Re-keyed narrowly, and the broad version rejected.** `programme_cache_key` hashed 4 config
    paths while the build reads 24; editing `e1rm-calibration.v1.yaml` left the forecast cache warm

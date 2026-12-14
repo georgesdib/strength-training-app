@@ -1,8 +1,9 @@
 # Prescription config injection — plan
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
-split into Slice A (close the file-read clause) and Slice B (uniform entry points). Neither slice is
-started; Slice B depends on Slice A (§2.5).
+split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
+testable) and Slice B (uniform entry points). Neither slice is started; Slice B depends on Slice A
+(§2.5).
 **Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
 the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
@@ -35,7 +36,9 @@ document replayed on a machine with a different `config/` produces a **different
 silently** — the document pins the database half of the input and not the config half.
 
 After this plan, the same document produces the same prescription anywhere. That is the property
-a port needs, and the property a bug report needs to be reproducible.
+a port needs, and the property a bug report needs to be reproducible. Slice A now also includes
+the minimal consumer (WP0: a versioned reader and a `--replay` command), so the property is
+exercised by a round-trip test rather than merely asserted.
 
 ### 2.2 Guard coverage
 
@@ -70,15 +73,15 @@ If neither §2.1 nor §2.2 is valued, this should not be built.
 ### 2.5 Why this is parked, and what would unpark it
 
 Nothing consumes the guarantee today. A **consumer** is any code that reads a saved document back
-and builds from it; there is no `from_json` reader and no caller, production gathers from disk, and
-both machines share `config/`. Building the clause now would produce a guarantee nobody exercises.
+and builds from it; today there is no `from_json` reader and no caller, production gathers from
+disk, and both machines share `config/`. Building the clause now would produce a guarantee
+exercised only by its own tests — which is why Slice A builds the smallest consumer (WP0) so the
+claim has an acceptance test, not a user.
 
 Unpark Slice A when one of these becomes true:
 
-- a stored-document reader or caller exists (a replay command, an API endpoint, a regression
-  harness, or a port's test oracle);
-- a replay diagnostic is in real use for a wrong prescription that cannot be reproduced from the
-  database and config on hand;
+- a wrong prescription has to be reproduced from a saved file rather than guessed from the live
+  data (WP0's `--replay` is the tool for that; it is built with the slice, not before it);
 - a second machine or a historical `config/` has to reproduce a prescription;
 - the Rust port moves from name to code and needs a pure input.
 
@@ -242,13 +245,39 @@ guarantee; Slice B is consolidation and depends on it.
 
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
-| **A — close the file-read clause** | WP1a, WP2, WP5, WP6 | ~6–7 days | a document build reads nothing from `config/`; schema v7; the cold guard and replay-direction test |
+| **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
 | **B — uniform entry points** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
 and the two `engine.py` sites. It does **not** need WP3 or WP4: a document build supplies `config`,
-so those fallbacks are never reached. Do not quote the full plan's earlier ~11–12 day total for
-Slice A.
+so those fallbacks are never reached. It also builds the smallest reader that can exercise a saved
+document (WP0), because without one the guarantee has no acceptance test beyond an in-process
+object. The earlier ~11–12 day figure was the whole plan; the slices are ~8–10 and ~5 days.
+
+### WP0 — Document contract, reader and replay command (Slice A, 2–3 days)
+
+The guarantee is unverifiable without something that reads a document back: today the guard builds
+an in-process object, so nothing exercises the saved file. WP0 adds the smallest consumer that
+makes the property usable.
+
+- **Contract.** The document rendered by `core.py` is the versioned on-disk format. It is internal,
+  not a published schema: an unknown `schema_version` is rejected with an explicit error and there
+  is no cross-version migration. Record that in `inputs.py`.
+- **Reader.** `PrescriptionInputs.from_json` / `loads` restores every dataclass, the tagged
+  mappings and the two pandas frames. The frames must round-trip with their dtypes, NA semantics
+  and index: `date` and `occurred_on` as `datetime64`, `is_working_set` as `bool`, integer columns
+  as `int64`, missing numerics as `NaN` (not `None`), strings as objects. `canonical.py` already
+  records the dtype metadata for hashing; the decoder consumes it. A generic dict-to-frame
+  conversion is not enough — dtype loss breaks `.dt`, boolean masks and `.between`, and can change
+  edge-case arithmetic silently.
+- **Round-trip test.** Gather → render → in a **fresh subprocess** with an empty temp config
+  directory → parse → build. Assert a byte-identical prescription and equal frame dtypes to the
+  in-process build. This becomes Slice A's acceptance test, not the in-process guard alone.
+- **Command.** `python -m strength_coach.prescribe.core --replay FILE` builds from a saved document
+  and prints the prescription; `--pretty` still applies. It is a developer diagnostic, not an API.
+
+Not in WP0: removing pandas from the engine (a separate rewrite, §7), or a stable public schema.
+The reader accepts v6 until WP6, when the version moves and v6 documents are rejected.
 
 ### WP1a — The `stress` entry point (Slice A, 0.5 day)
 
@@ -334,15 +363,16 @@ against `exercises.taxonomy()`.
 ### WP6 — Widen the guard (Slice A, 1–2 days)
 
 - Add the build-path modules to the guarded set.
-- Add the behavioural acceptance test: gather a document normally, then build it in a **fresh
-  subprocess** whose `paths` point at an empty temp config directory, and assert byte-identical
-  output. A cold process is required — `exercises.taxonomy()` and the other path/digest caches
-  would otherwise mask an unconverted read and pass the test falsely. Mutation-check it: it must
-  fail on the pre-WP6 tree, and it must fail if any converted site is reverted to `load()`.
-- Add the replay-direction test (§8, layer 4): mutate each injected document with the real
-  `config/` unavailable and assert the build's output changes, or record a dated no-effect entry
-  in the test's allow-list. This is the test that catches a site still quietly reading a file
-  whose bytes equal the bundled document.
+- Add the behavioural acceptance test: gather a document, render it, then in a **fresh
+  subprocess** whose `paths` point at an empty temp config directory parse it with WP0's reader
+  and build; assert byte-identical output and equal frame dtypes. A cold process is required —
+  `exercises.taxonomy()` and the other path/digest caches would otherwise mask an unconverted
+  read and pass the test falsely. Mutation-check it: it must fail on the pre-WP6 tree, and it
+  must fail if any converted site is reverted to `load()`.
+- Add the replay-direction test (§8, layer 4): parse a rendered document through WP0's reader,
+  mutate one injected document with the real `config/` unavailable and assert the build's output
+  changes, or record a dated no-effect entry in the test's allow-list. This is the test that
+  catches a site still quietly reading a file whose bytes equal the bundled document.
 - Bump `SCHEMA_VERSION` to `prescription-inputs-v7`. v6 documents are then rejected by the
   existing explicit error in `PrescriptionInputs.__post_init__`, not silently downgraded: once
   WP6 lands, a v6 document cannot be a whole input without falling back to disk. Record the
@@ -373,7 +403,10 @@ against `exercises.taxonomy()`.
 - `measurements`, `symptom_vocabulary`, `observations`, `monitoring`, `injury_preference`,
   `heavy_spinal`, `derived_structure`, `shadow_report` — no in-`prescribe/` load site.
 - The `apply_selection` exception carried over from the predecessor plan.
-- Any JSON schema, `from_json` reader or conformance work — still WP4/WP5 scope of the predecessor.
+- A published JSON schema, a cross-version compatibility guarantee or document migration — WP0
+  defines one internal, versioned format and rejects unknown versions.
+- Replacing pandas with plain records inside the engine. The frames keep their dtypes and WP0's
+  reader restores them; a de-pandas rewrite is a separate project, not this plan.
 - Any change to prescription behaviour, loads, sets, thresholds or rule semantics.
 
 ## 8. Test strategy
@@ -385,13 +418,15 @@ Four layers, each catching what the one before it cannot.
 2. **Path agreement** — for every document, `from_document(raw) == load()` on the shipped
    config. Catches a second parser drifting from the first. This is the `ResolverPolicy` lesson
    turned into a test.
-3. **Cold behavioural guard** — gather a document, then build it in a **fresh subprocess** with
-   the config directory unavailable and assert identical output. Catches an unconverted read that
+3. **Cold round-trip guard** — gather a document, render it, then parse and build it in a **fresh
+   subprocess** with the config directory unavailable; assert identical output and equal frame
+   dtypes. Catches an unconverted read that
    the static guard cannot see, including the `engine.py` pair and the taxonomy singleton. In a
    warm process the caches would hide the read, so this layer is only meaningful cold; it can go
    green only after WP5 and is WP6's acceptance test.
-4. **Replay direction** — mutate each injected document with the real `config/` unavailable and
-   assert the output changes, or record a dated no-effect entry. Layer 3 proves independence from
+4. **Replay direction** — parse a document through WP0's reader, mutate each injected document
+   with the real `config/` unavailable and assert the output changes, or record a dated no-effect
+   entry. Layer 3 proves independence from
    disk; this proves each document is actually consulted, which the goldens cannot distinguish
    when the on-disk bytes equal the bundled bytes.
 
@@ -430,11 +465,14 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
    colds it again if its fields land later).
 4. **What happens to a document gathered before this change?** Through WP1a–WP5 it still builds as
    v6: the new fields are optional and `None`-tolerant, so a gathered document keeps its old
-   semantics (config half may come from disk). At WP6 a v6 document is **rejected** by the
-   existing explicit error in `PrescriptionInputs.__post_init__` — accepted, it would silently
-   reintroduce the ambient read the clause forbids. No migration is needed; there is no
-   stored-document reader yet, so the rejection is forward-looking rather than breaking a saved
-   file that anything can currently read.
+   semantics (config half may come from disk). At WP6 a v6 document is **rejected** by WP0's
+   reader and the existing explicit error in `PrescriptionInputs.__post_init__` — accepted, it
+   would silently reintroduce the ambient read the clause forbids. No migration is needed; there
+   is no stored-document reader before WP0, so the rejection is forward-looking rather than
+   breaking a file that anything could currently read.
+5. **Is the saved document a public contract?** No. It is an internal, versioned format for replay
+   and diagnostics: unknown versions are rejected, nothing is migrated, and no schema is published.
+   The predecessor's internal-seam decision stands (its §10, Q1).
 
 ## 11. Approval
 
