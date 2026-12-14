@@ -1,9 +1,10 @@
 # Prescription config injection — plan
 
-**Status:** proposed 2026-12-13; amended 2026-12-14 after owner review (v6 until WP6,
-`demands` stays in the catalogue, cold-process guard, replay-direction test) and re-measured with a
-cold probe that found more unguarded reads than the first count. Not started.
-**Branch:** `rust-port` (server repository).
+**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
+split into Slice A (close the file-read clause) and Slice B (uniform entry points). Neither slice is
+started; Slice B depends on Slice A (§2.5).
+**Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
+the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
@@ -66,9 +67,29 @@ that residual limitation is a WP6 deliverable, not a caveat discovered later.
 
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
+### 2.5 Why this is parked, and what would unpark it
+
+Nothing consumes the guarantee today. A **consumer** is any code that reads a saved document back
+and builds from it; there is no `from_json` reader and no caller, production gathers from disk, and
+both machines share `config/`. Building the clause now would produce a guarantee nobody exercises.
+
+Unpark Slice A when one of these becomes true:
+
+- a stored-document reader or caller exists (a replay command, an API endpoint, a regression
+  harness, or a port's test oracle);
+- a replay diagnostic is in real use for a wrong prescription that cannot be reproduced from the
+  database and config on hand;
+- a second machine or a historical `config/` has to reproduce a prescription;
+- the Rust port moves from name to code and needs a pure input.
+
+If none appears, retire this plan rather than carrying it as proposed work. Slice B is worth doing
+only after Slice A, and only when partial documents or a package-wide guard are needed. The slices
+are defined in §5.
+
 ## 3. Current state
 
-Measured on `9615cccf`, not estimated.
+Measured on `9615cccf`; the ambient-read inventory was re-measured with the cold probe on
+2026-12-14 (§3.2).
 
 ### 3.1 The sites
 
@@ -92,9 +113,10 @@ By class:
 | `Thresholds`, `SelectionConfig`, `RoleQualityConfig`, `ExposureConfig`, `DeloadConfig`, `ComparisonConfig` | 1 each | yes |
 
 So 16 of the 19 documents in the table already have a document entry point. Three do not and need
-one: `StressConfig`, `InjuryConfig` and the `demands` catalogue. Documents the bundle already
-carries without a `.load()` site of their own (`undulation`, `exposure_ratio`, `variants`,
-`programme_rules`) are converted where the build reads them, in WP4.
+one: `StressConfig`, `InjuryConfig` and the `demands` catalogue. Slice A needs only `StressConfig`;
+the other two are Slice B, and their call sites are fallbacks a document build does not reach.
+Documents the bundle already carries without a `.load()` site of their own (`undulation`,
+`exposure_ratio`, `variants`, `programme_rules`) are converted where the build reads them, in WP4.
 
 ### 3.2 The unconditional reads
 
@@ -215,9 +237,29 @@ overrides.
 
 ## 5. Work packages
 
-### WP1 — The three missing document entry points (1 day)
+The plan is split into two independently valuable slices. Only Slice A is needed for the
+guarantee; Slice B is consolidation and depends on it.
 
-- `features/recent_stress.StressConfig.from_document`.
+| Slice | Packages | Effort | Delivers |
+|---|---|---|---|
+| **A — close the file-read clause** | WP1a, WP2, WP5, WP6 | ~6–7 days | a document build reads nothing from `config/`; schema v7; the cold guard and replay-direction test |
+| **B — uniform entry points** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
+
+Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
+and the two `engine.py` sites. It does **not** need WP3 or WP4: a document build supplies `config`,
+so those fallbacks are never reached. Do not quote the full plan's earlier ~11–12 day total for
+Slice A.
+
+### WP1a — The `stress` entry point (Slice A, 0.5 day)
+
+- `features/recent_stress.StressConfig.from_document`; `load` delegates, as §4.1 requires.
+- Add `stress` to `ConfigBundle`.
+
+That is the only entry point Slice A needs: the probe's two stress reads in
+`_finalize_prescription` are then supplied from the document.
+
+### WP1b — The remaining entry points (Slice B, 0.5 day)
+
 - `features/injury_signal.InjuryConfig.from_document`. It parses through `_parse_config`, which
   takes the body text and a digest; `from_document` takes the raw mapping and the digest.
 - `features/demands` — a `from_document` for the `DemandCatalogue`, which is module-level today.
@@ -225,12 +267,12 @@ overrides.
 Each `load` delegates. Tests assert `from_document(load_raw())` equals `load()` for the shipped
 documents, which is the only way to prove the two paths agree.
 
-**Add to `ConfigBundle`:** `selection`, `stress`, `injuries` only — `demands` stays in
-`CatalogueInputs` (§3.4). `SCHEMA_VERSION` stays `prescription-inputs-v6` through WP5; the fields
-are additive and `None`-tolerant. It moves to `prescription-inputs-v7` once, at WP6, when v7 can
-mean "the document is the whole input" (§10, Q3).
+**Add to `ConfigBundle` in Slice B:** `selection`, `injuries` — `demands` stays in
+`CatalogueInputs` (§3.4). `SCHEMA_VERSION` stays `prescription-inputs-v6` through both slices; the
+fields are additive and `None`-tolerant. It moves to `prescription-inputs-v7` once, at WP6, when
+v7 can mean "the document is the whole input" (§10, Q3).
 
-### WP2 — The unguarded reads (2 days)
+### WP2 — The unguarded reads (Slice A, 2 days)
 
 The whole boundary hinges on these; do them first, and pin each conversion with a ratchet that
 fails if the site calls `load()` again.
@@ -251,7 +293,7 @@ classmethods to raise and let the same build run. The full "config directory una
 cannot go green yet, because the taxonomy read lands in `rules/context.py` and is WP5's; that
 guard is WP6's acceptance test, run cold (§8).
 
-### WP3 — `SessionTemplate` (2 days, 27 sites)
+### WP3 — `SessionTemplate` (Slice B, 2 days, 27 sites)
 
 The largest single group and the one with the exact-text requirement, so it gets its own phase.
 `ConfigBundle.session_types` already holds the document body as text; `from_document` already takes
@@ -261,16 +303,18 @@ it. This is mechanical but wide.
 way `_without_required_patterns` already does for `ResolverPolicy` in
 `tests/test_resolver_wiring.py`. Expect the same for any test that stubs a template.
 
-### WP4 — The remaining prescribe documents (2–3 days)
+### WP4 — The remaining prescribe documents (Slice B, 2–3 days)
 
 `Thresholds`, `MinimumSessionConfig`, `RoleQualityConfig`, `ComparisonConfig`, `SelectionConfig`,
 `TaxConfig`, `TechniqueThrottleConfig`, `WarmupConfig`, `Undulation`, `Schemes`, `VolumeConfig`,
 `BudgetConfig`, `ResolverPolicy`, and the feature documents the build reaches (`deload`, `decay`,
 `calibration`, `continuity`, `fatigue`, `test_cadence`, `exposure`, `exposure_ratio`).
 
-Grouped by module so each commit is one module, and the golden test runs after each.
+Grouped by module so each commit is one module, and the golden test runs after each. Deferred with
+Slice B: a document build supplies `config`, so these fallbacks are dead on the document path;
+their value is removing the silent fallback for partial or future documents.
 
-### WP5 — Taxonomy (2–3 days, 26 sites plus the rule context)
+### WP5 — Taxonomy (Slice A, 2–3 days, 26 sites plus the rule context)
 
 Thread the single built `Taxonomy` (§4.3) to every in-`prescribe/` taxonomy call site.
 `volume_budget` and `resolver_policy` hold most of them and both already take optional injection
@@ -287,7 +331,7 @@ longer than the original count suggested.
 WP5 also measures the one-per-build construction cost and adds the structural-equality test
 against `exercises.taxonomy()`.
 
-### WP6 — Widen the guard (1–2 days)
+### WP6 — Widen the guard (Slice A, 1–2 days)
 
 - Add the build-path modules to the guarded set.
 - Add the behavioural acceptance test: gather a document normally, then build it in a **fresh
@@ -302,10 +346,10 @@ against `exercises.taxonomy()`.
 - Bump `SCHEMA_VERSION` to `prescription-inputs-v7`. v6 documents are then rejected by the
   existing explicit error in `PrescriptionInputs.__post_init__`, not silently downgraded: once
   WP6 lands, a v6 document cannot be a whole input without falling back to disk. Record the
-  one-time fingerprint invalidation at that commit; the programme cache already went cold in WP1,
-  when the bundle gained its three fields.
-- Update the plan/README status lines and register the residual production-path limitation
-  (§2.4) in `LIMITATIONS-REGISTER.md`.
+  one-time fingerprint invalidation at that commit; the programme cache already went cold in WP1a,
+  when the bundle gained `stress` (Slice B colds it again if its two fields land later).
+- Mark the plan implemented in the README index and register the residual production-path
+  limitation (§2.4) in `LIMITATIONS-REGISTER.md`.
 
 ## 6. Risks and hazards
 
@@ -381,9 +425,10 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 3. **Does `SCHEMA_VERSION` move?** Not until WP6. v7 is a *semantic* version — "the document is
    the whole input" — not merely a new shape; bumping it when the fields land would reject v6
    documents while the build still reads `config/`. It moves once at WP6, when the guarantee is
-   true. The fingerprint changes at that commit; the programme cache goes cold earlier, in WP1,
-   because `_config_digest` hashes the gathered `ConfigBundle` and three fields are added there.
-4. **What happens to a document gathered before this change?** Through WP1–WP5 it still builds as
+   true. The fingerprint changes at that commit; the programme cache goes cold earlier, in WP1a,
+   because `_config_digest` hashes the gathered `ConfigBundle` and `stress` is added there (Slice B
+   colds it again if its fields land later).
+4. **What happens to a document gathered before this change?** Through WP1a–WP5 it still builds as
    v6: the new fields are optional and `None`-tolerant, so a gathered document keeps its old
    semantics (config half may come from disk). At WP6 a v6 document is **rejected** by the
    existing explicit error in `PrescriptionInputs.__post_init__` — accepted, it would silently
@@ -397,5 +442,6 @@ This changes the input shape of the most safety-critical module in the repositor
 golden-hash path. Per the workspace `AGENTS.md` it requires a plan and owner approval before
 implementation. This document is that plan.
 
-**Not started. No code has been changed.** Amended 2026-12-14 after owner review; implementation
-still requires the owner's go-ahead.
+**Parked. Not started. No code has been changed.** Split into Slice A and Slice B on 2026-12-14.
+Implementation still requires the owner's go-ahead, and Slice B additionally requires Slice A to
+have landed.

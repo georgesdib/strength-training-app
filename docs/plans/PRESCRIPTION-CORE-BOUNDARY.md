@@ -2,7 +2,8 @@
 
 **Status:** WP1–WP4 complete 2026-12-13, with one WP3 deliverable clause unmet (§5, WP3 note).
 WP5 superseded — see §5. No open questions (§10).
-**Branch:** `rust-port` (server repository).
+**Branch:** `development` (server repository; the work landed on `rust-port`, merged and the
+branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust.
 
 **Summary of what shipped.** The engine is a function of an explicit input document.
