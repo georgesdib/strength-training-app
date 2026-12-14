@@ -2826,3 +2826,60 @@ def test_a_late_addition_is_accepted_inside_the_window(ios):
         "AND json_extract(payload_json, '$.late') = 1",
         (workout_id,),
     )) == 1
+
+def test_a_late_addition_after_the_window_is_preserved(ios, monkeypatch):
+    """P4/P5: past the window the addition is refused, preserved, and visible in the log."""
+    from strength_coach import reconciliation
+
+    token, _ = _paired(ios)
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    now = datetime.datetime.now(datetime.UTC)
+    conn = db.Store(ios["path"]).connection
+    try:
+        conn.execute(
+            "UPDATE ios_issued_plan SET created_at = ? WHERE issued_plan_id = ?",
+            ((now - datetime.timedelta(minutes=15)).isoformat(), state["issued_plan_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    status, started = _start(
+        ios, token, state["issued_plan_id"],
+        body={"issued_plan_id": state["issued_plan_id"],
+              "execution_id": state["execution_id"],
+              "started_at": (now - datetime.timedelta(minutes=10)).isoformat()},
+    )
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    monkeypatch.setattr(reconciliation, "window_days", lambda conn=None: 0)
+    status, done = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete", method="POST",
+        payload={"session_rpe": 8, "not_recorded": False, "pending_devices": ["watch-1"]},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, done
+
+    status, refused = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution", method="POST",
+        payload={
+            "event_id": str(uuid.uuid4()),
+            "change": "addition",
+            "after_item_index": started["plan"]["items"][0].get("order_index", 0),
+            "exercise_id": "face_pull",
+            "reps_low": 12,
+            "reps_high": 12,
+            "rir_target": 2,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+
+    assert status == 409, refused
+    assert refused["code"] == "reconciliation_window_closed"
+    assert int(_scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event "
+        "WHERE workout_id = ? AND event_type = 'late_rejected' "
+        "AND json_extract(payload_json, '$.exercise_id') = 'face_pull'",
+        (workout_id,),
+    )) == 1

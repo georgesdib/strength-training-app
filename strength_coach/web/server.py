@@ -3390,6 +3390,10 @@ class Handler(BaseHTTPRequestHandler):
                 catalogue_attempted=version is not None and supplied_prefill is None,
                 device_id=device_id,
             )}
+        except reconciliation.WindowClosed:
+            # Not a validation failure: the arrival is valid but late. The mutation wrapper
+            # preserves it as a rejected event and answers 409, so it must reach it intact.
+            raise
         except ValueError as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
