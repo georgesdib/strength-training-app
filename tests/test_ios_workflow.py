@@ -13,6 +13,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -2979,6 +2980,24 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
         time.sleep(0.2)
     assert service.last_rebuilt == 1, "only the trained exercise's entry is rebuilt"
     assert rebuilt["entries"][kept] == bundle["entries"][kept]
+
+    # A conditional read of the bundle the phone already holds costs no body.
+    status, _, headers = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + rebuilt["as_of"] + chr(34)},
+    )
+    assert status == 304, status
+    assert headers.get("ETag") == chr(34) + rebuilt["as_of"] + chr(34)
+
+    # A delta carries only the entry that changed since the older bundle.
+    since = urllib.parse.quote(bundle["as_of"], safe="")
+    status, delta = _request(
+        ios["base"], f"/api/ios/v1/reference-bundle?since={since}", token=token,
+    )
+    assert status == 200, delta
+    assert delta["delta"] is True
+    assert set(delta["entries"]) == {trained}
+    assert delta["removed"] == []
 
 
 def test_the_reference_bundle_requires_a_token(ios):

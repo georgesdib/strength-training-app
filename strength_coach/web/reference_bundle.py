@@ -25,7 +25,9 @@ RETRY_AFTER_SECONDS = 2.0
 
 
 def _now_iso() -> str:
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    # Milliseconds: two builds inside one second must still have distinct identities, or a delta
+    # asked for the earlier one would be answered with the later build's position.
+    return datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
 class ReferenceBundleService:
@@ -40,6 +42,10 @@ class ReferenceBundleService:
         self._lock = threading.Lock()
         self._entries: dict[str, dict] = {}
         self._fingerprints: dict[str, tuple] = {}
+        self._built_seq: dict[str, int] = {}
+        self._sequence = 0
+        self._as_of_sequence: dict[str, int] = {}
+        self._known_ids: set[str] = set()
         self._server_id: str | None = None
         self._as_of: str | None = None
         self._signal_key: tuple | None = None
@@ -100,6 +106,8 @@ class ReferenceBundleService:
                 signal = self._signal()
                 entries: dict[str, dict] = {}
                 fingerprints: dict[str, tuple] = {}
+                built_seq: dict[str, int] = {}
+                sequence = self._sequence + 1
                 rebuilt = 0
                 for exercise_id in sorted(exercises.taxonomy().entities):
                     key = _entry_fingerprint(conn, exercise_id, signal)
@@ -109,28 +117,78 @@ class ReferenceBundleService:
                     if previous is not None and previous_key == key:
                         entries[exercise_id] = previous
                         fingerprints[exercise_id] = key
+                        with self._lock:
+                            built_seq[exercise_id] = self._built_seq.get(
+                                exercise_id, 0
+                            )
                         continue
                     built = self._build_entry(conn, exercise_id)
                     if built is None:
                         continue
                     entries[exercise_id] = built
                     fingerprints[exercise_id] = key
+                    built_seq[exercise_id] = sequence
                     rebuilt += 1
                 with self._lock:
                     self._entries = entries
                     self._fingerprints = fingerprints
+                    self._built_seq = built_seq
+                    self._sequence = sequence
+                    self._known_ids |= set(entries)
                     self._server_id = signal[0]
                     self._signal_key = signal
                     self._as_of = _now_iso()
+                    self._as_of_sequence[self._as_of] = sequence
+                    # Keep the mapping small: a delta older than this is served in full.
+                    if len(self._as_of_sequence) > 32:
+                        oldest = next(iter(self._as_of_sequence))
+                        self._as_of_sequence.pop(oldest, None)
                     self._state = "ready"
                     self._error = None
                     self.last_rebuilt = rebuilt
             finally:
                 store.close()
+            # The builder's own connection can checkpoint the WAL as it closes, which changes
+            # the file revision the signal reads. Recompute after closing so the next request
+            # does not mistake the builder's own exit for new data.
+            with self._lock:
+                self._signal_key = self._signal()
         except Exception as error:  # noqa: BLE001 - the state carries the message to the client
             with self._lock:
                 self._state = "failed"
                 self._error = str(error)
+
+    def etag(self) -> str | None:
+        """The served bundle address, used for a cheap 304 on an unchanged bundle."""
+        with self._lock:
+            return self._as_of
+
+    def delta(self, since: str) -> dict | None:
+        """Only the entries rebuilt after the bundle the caller names, plus ids that left.
+
+        None when that as_of is not one the server still remembers, so the caller serves the
+        whole bundle rather than guessing.
+        """
+        with self._lock:
+            sequence = self._as_of_sequence.get(since)
+            if sequence is None:
+                return None
+            entries = dict(self._entries)
+            built = dict(self._built_seq)
+            server_id = self._server_id
+            known = set(self._known_ids)
+        changed = {
+            key: value for key, value in entries.items()
+            if built.get(key, 0) > sequence
+        }
+        return {
+            "bundle_version": BUNDLE_VERSION,
+            "server_id": server_id,
+            "as_of": _now_iso(),
+            "delta": True,
+            "entries": changed,
+            "removed": sorted(known - set(entries)),
+        }
 
     # -- waiting ------------------------------------------------------------------------
     def wait_until_ready(self, timeout: float = 180.0) -> bool:

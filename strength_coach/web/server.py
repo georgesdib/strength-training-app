@@ -1470,6 +1470,15 @@ class Handler(BaseHTTPRequestHandler):
                 "code": "bundle_unavailable",
             }, headers={"Retry-After": "5"})
             return
+        # An unchanged bundle answers 304: the phone already holds it and nothing moved.
+        etag = service.etag()
+        if_none_match = self.headers.get("If-None-Match")
+        if if_none_match and etag and if_none_match.strip(chr(34)) == etag:
+            self._send(
+                304, b"", "application/json; charset=utf-8",
+                headers={"ETag": chr(34) + etag + chr(34)},
+            )
+            return
         try:
             bundle, _ = service.snapshot()
         except RuntimeError as exc:
@@ -1484,7 +1493,13 @@ class Handler(BaseHTTPRequestHandler):
                 "code": "bundle_building",
             }, headers={"Retry-After": "2"})
             return
-        self._json(200, bundle)
+        query = parse_qs(urlparse(self.path).query)
+        since = (query.get("since") or [None])[0]
+        if since:
+            delta = service.delta(since)
+            if delta is not None:
+                bundle = delta
+        self._json(200, bundle, headers={"ETag": chr(34) + bundle["as_of"] + chr(34)})
 
     def _ios_pair(self) -> None:
         # The pairing exchange is the only unauthenticated iOS route. It is the one place a
@@ -7523,13 +7538,32 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
 
+def _reference_revision(conn) -> tuple:
+    """A cheap, connection-stable fingerprint of the data the reference bundle reads.
+
+    File metadata cannot be used here: opening the database in WAL mode can touch the WAL
+    file, which made the bundle look stale immediately after its own build.
+    """
+    def scalar(sql: str) -> int:
+        row = conn.execute(sql).fetchone()
+        return int(row[0] or 0)
+
+    return (
+        scalar("SELECT COUNT(*) FROM workout_set"),
+        scalar("SELECT COALESCE(MAX(set_id), 0) FROM workout_set"),
+        scalar("SELECT COUNT(*) FROM clean_set"),
+        scalar("SELECT COALESCE(MAX(set_id), 0) FROM clean_set"),
+        scalar("SELECT COUNT(*) FROM workout_session"),
+    )
+
+
 def _reference_bundle_signal(db_path) -> tuple:
-    """What makes the whole bundle stale: identity, data files, configuration and the date."""
+    """What makes the whole bundle stale: identity, data, configuration and the date."""
     with db.Store(db_path) as store:
         conn = store.connection
         return (
             server_identity.server_id(conn),
-            tuple(tuple(row) for row in _database_revision(conn)),
+            _reference_revision(conn),
             _config_digest(),
             datetime.date.today().isoformat(),
         )
