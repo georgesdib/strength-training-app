@@ -1,7 +1,8 @@
 # Prescription config injection — plan
 
 **Status:** proposed 2026-12-13; amended 2026-12-14 after owner review (v6 until WP6,
-`demands` stays in the catalogue, cold-process guard, replay-direction test). Not started.
+`demands` stays in the catalogue, cold-process guard, replay-direction test) and re-measured with a
+cold probe that found more unguarded reads than the first count. Not started.
 **Branch:** `rust-port` (server repository).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
@@ -97,17 +98,28 @@ carries without a `.load()` site of their own (`undulation`, `exposure_ratio`, `
 
 ### 3.2 The unconditional reads
 
-Most sites are `config or X.load()` fallbacks that a document build never reaches. Three groups
-are not:
+Most sites are `config or X.load()` fallbacks that a document build never reaches. The rest are
+not fallbacks, and this plan's first measurement named only the two `engine.py` loads. A **cold
+probe** on 2026-12-14 (gather a document, clear the YAML-parse and taxonomy caches, record every
+`yaml_files.load_yaml_file` call during `build_from_inputs`, across all four session types)
+finds four documents over six paths on every build:
 
-- `engine.py` — `MinimumSessionConfig.load()` on the accessory-session cap path.
-- `engine.py` — `Schemes.load()` in the undulation stage.
-- `utils.exercises.taxonomy()`, the file-backed `lru_cache(maxsize=1)` singleton called by 26
-  build-path sites. It is not a `.load()` site, so §3.1 counts it by its 26 calls; the first
-  build in a process reads `catalogue.v1.yaml` and the overrides.
+- `rules/context.py` — `RuleContext._from_history` calls `exercises.taxonomy()`, so the taxonomy
+  and its overrides are read while the rule context is assembled
+  (`engine.py:1568` → `from_view` → `_from_history`). This is **outside `prescribe/`**, which the
+  original scope missed.
+- `time_fit.py` — `apply` reaches `MinimumSessionConfig.load()` (`engine.py:1095`).
+- `minimum_session.py` — `estimate_minutes` reaches `MinimumSessionConfig.load()` in finalize.
+- `features/recent_stress.py` — `compute` and `advisories` keep a `config or …load()` guard, but
+  the build passes them no config, so the guard is never satisfied (`engine.py:1222-1223`).
+- plus the two `engine.py` sites below, reached on the accessory-session and undulation paths.
 
-These run on **every** build, which is why the boundary is not currently true. The two `engine.py`
-reads are also why the static guard alone is insufficient: both reach the file through a class
+The probe is representative rather than exhaustive; it is the inventory tool, and every WP starts
+by re-running it. The two `engine.py` reads are still the ones that motivated the plan; the
+taxonomy read is why the guard must be cold.
+
+These run on **every** build, which is why the boundary is not currently true. The `engine.py`
+reads are also why the static guard alone is insufficient: they reach the file through a class
 method and never name `paths`. The taxonomy singleton is why the behavioural guard must run in a
 **cold process**: in a warm one the cache hides the read, and the guard would pass with WP5
 undone.
@@ -190,7 +202,9 @@ constructs `Taxonomy.from_document(catalogue.taxonomy, catalogue.overrides["taxo
 without the inputs in scope take the same optional trailing `taxonomy: Taxonomy | None = None`
 keyword §4.2 establishes for `config`, and fall back to `exercises.taxonomy()` only when none is
 supplied. The util is not modified, so non-`prescribe/` callers (including the web UI and the
-exercise writer) are unaffected.
+exercise writer) are unaffected. The seam also crosses into `rules/context.py` — the probe's
+actual read — through a new optional `entities` argument on `RuleContext.from_view` and
+`_from_history`; the rule context stays a pure function of its arguments.
 
 One construction per build, not 26: the alternative — each site calling `from_document` itself —
 would re-parse and re-merge a large catalogue repeatedly inside one build. WP5 measures the
@@ -216,19 +230,26 @@ documents, which is the only way to prove the two paths agree.
 are additive and `None`-tolerant. It moves to `prescription-inputs-v7` once, at WP6, when v7 can
 mean "the document is the whole input" (§10, Q3).
 
-### WP2 — The two unconditional reads (1 day)
+### WP2 — The unguarded reads (2 days)
 
 The whole boundary hinges on these; do them first, and pin each conversion with a ratchet that
 fails if the site calls `load()` again.
 
 - `engine.py` accessory-cap `MinimumSessionConfig.load()` → `from_document(config.minimum_session)`.
 - `engine.py` undulation `Schemes.load()` → `from_document(config.schemes)`.
+- `time_fit.apply` → take the minimum-session document (optional trailing
+  `config: ConfigBundle | None = None`, `load()` only when it is `None`).
+- `minimum_session.estimate_minutes` → the same.
+- `features/recent_stress.compute` and `advisories` → the build passes `config.stress`; the
+  functions keep their `None` fallback for non-build callers.
 
-Strengthen `test_a_document_build_needs_no_connection` now: besides closing the store, it must
-assert the two converted sites receive their document rather than calling `load()` — stub both
-`load` classmethods to raise and let the same build run. The full "config directory unavailable"
-guard cannot go green yet, because the 26 taxonomy sites (WP5) still read the catalogue on a cold
-build; that guard is WP6's acceptance test, run cold (§8).
+Run the cold probe (§3.2) at the start and end of this WP: it, not this list, is the scope
+authority, and any read it still finds is converted here. Then strengthen
+`test_a_document_build_needs_no_connection`: besides closing the store, it must assert the
+converted sites receive their document rather than calling `load()` — stub the `load`
+classmethods to raise and let the same build run. The full "config directory unavailable" guard
+cannot go green yet, because the taxonomy read lands in `rules/context.py` and is WP5's; that
+guard is WP6's acceptance test, run cold (§8).
 
 ### WP3 — `SessionTemplate` (2 days, 27 sites)
 
@@ -249,15 +270,22 @@ way `_without_required_patterns` already does for `ResolverPolicy` in
 
 Grouped by module so each commit is one module, and the golden test runs after each.
 
-### WP5 — Taxonomy (2 days, 26 sites)
+### WP5 — Taxonomy (2–3 days, 26 sites plus the rule context)
 
 Thread the single built `Taxonomy` (§4.3) to every in-`prescribe/` taxonomy call site.
 `volume_budget` and `resolver_policy` hold most of them and both already take optional injection
 parameters; the leaf modules (`constraints.py`, `summary.py`, `selection.py`, `minimum_session.py`,
 `fatigue_selection.py`, `generator.py`, `resolver*.py`, `role_quality.py`, `volume_settings.py`,
-`demand_scope.py`, `catalogue.py`, `engine.py`) take the optional trailing keyword. WP5 also
-measures the one-per-build construction cost and adds the structural-equality test against
-`exercises.taxonomy()`.
+`demand_scope.py`, `catalogue.py`, `engine.py`) take the optional trailing keyword.
+
+The probe's taxonomy read is in `rules/context.py`: `RuleContext.from_view` and `_from_history`
+take a new optional `entities: Mapping[str, Any] | None = None` and fall back to
+`exercises.taxonomy()` when it is absent; `_build_on_store` passes the injected one. That seam
+crosses one package boundary (`rules/` stays server-only and stateless) and is why WP5 is a day
+longer than the original count suggested.
+
+WP5 also measures the one-per-build construction cost and adds the structural-equality test
+against `exercises.taxonomy()`.
 
 ### WP6 — Widen the guard (1–2 days)
 
@@ -291,6 +319,7 @@ measures the one-per-build construction cost and adds the structural-equality te
 | **Injection changes a default** | A `None` that previously meant "load the file" now means "no config" | The default stays "load the file"; only an explicit document skips it |
 | **Taxonomy rebuilt per build** | One construction is the design; 26 would re-parse a large catalogue repeatedly inside one build | Build once in `build_from_inputs`; WP5 measures it and only memoises in the adapter if material |
 | **A warm cache makes the guard pass falsely** | `taxonomy()` and the path/digest caches hide a file read in a reused process | §8 layer 3 runs in a fresh subprocess; mutation-check it before accepting it |
+| **The inventory is bigger than measured** | The first count named two `engine.py` sites; a cold probe found four documents over six paths, including one outside `prescribe/` | Run the probe (§3.2) at every WP boundary; its output, not this list, is the scope authority |
 
 ## 7. Out of scope
 
