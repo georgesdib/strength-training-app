@@ -2769,3 +2769,60 @@ def test_a_request_the_constraints_forbid_fails_instead_of_publishing(ios):
     assert "squat" in state["error"]["message"]
     assert state["error"]["message"].startswith("a recorded constraint forbids")
     assert state["plan"] is None
+
+def test_a_late_addition_is_accepted_inside_the_window(ios):
+    """P4: an addition authored before the phone finished lands after completion."""
+    token, _ = _paired(ios)
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    now = datetime.datetime.now(datetime.UTC)
+    conn = db.Store(ios["path"]).connection
+    try:
+        conn.execute(
+            "UPDATE ios_issued_plan SET created_at = ? WHERE issued_plan_id = ?",
+            ((now - datetime.timedelta(minutes=15)).isoformat(), state["issued_plan_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    status, started = _start(
+        ios, token, state["issued_plan_id"],
+        body={"issued_plan_id": state["issued_plan_id"],
+              "execution_id": state["execution_id"],
+              "started_at": (now - datetime.timedelta(minutes=10)).isoformat()},
+    )
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    item = started["plan"]["items"][0]
+    after = item.get("order_index", 0)
+    status, done = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete", method="POST",
+        payload={"session_rpe": 8, "not_recorded": False, "pending_devices": ["watch-1"]},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, done
+
+    event_id = str(uuid.uuid4())
+    status, added = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution", method="POST",
+        payload={
+            "event_id": event_id,
+            "change": "addition",
+            "after_item_index": after,
+            "exercise_id": "face_pull",
+            "reps_low": 12,
+            "reps_high": 12,
+            "rir_target": 2,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+
+    assert status == 200, added
+    assert added["execution"]["additions"][0]["exercise_id"] == "face_pull"
+    assert int(_scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event "
+        "WHERE workout_id = ? AND event_type = 'addition' "
+        "AND json_extract(payload_json, '$.late') = 1",
+        (workout_id,),
+    )) == 1

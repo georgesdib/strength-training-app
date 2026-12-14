@@ -1617,8 +1617,15 @@ class Handler(BaseHTTPRequestHandler):
                                         fn=handler_fn: fn(c, wid, payload, did),
                                 access="phone",
                                 # Telemetry is observational and bounded by the session's own
-                                # timestamps, so it may arrive after completion (WP2a).
-                                allow_completed=action == "execution-events",
+                                # timestamps, so it may arrive after completion (WP2a). A late
+                                # addition is real work done before the phone finished, and the
+                                # window decides whether it may still land (§22.5 P4). A
+                                # substitution after completion keeps its old 409.
+                                allow_completed=(
+                                    action == "execution-events"
+                                    or (action == "execution"
+                                        and body.get("change") == "addition")
+                                ),
                             )
                             return
                         if action == "complete":

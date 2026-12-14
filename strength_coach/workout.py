@@ -1979,6 +1979,11 @@ def record_execution_change(
     response was lost is confirmed late when every set already on the slot is an annotated
     substitution to the same exercise; any planned or different-substitute set still rejects
     it, because the replacement never takes over a partly completed slot.
+
+    An addition may arrive after the session was completed, inside its open reconciliation
+    window: the work was done, and D8 keeps a completed session from discarding it. It records
+    `late: true`. A substitution after completion is still refused, and a closed window raises
+    `reconciliation.WindowClosed` so the caller can preserve the arrival.
     """
     if kind not in EXECUTION_CHANGE_TYPES:
         raise ValueError("kind must be substitution or addition")
@@ -1994,8 +1999,26 @@ def record_execution_change(
         workout = get(conn, workout_id)
         if workout is None:
             raise ValueError("workout not found")
-        if workout["status"] != "in_progress":
-            raise ValueError("workout is not in progress")
+        # A late addition may still arrive after the phone finished; it is accepted only inside
+        # an open reconciliation window (D8). Nothing else may arrive after completion: a
+        # substitution would rewrite a settled slot, and a closed window preserves the arrival
+        # instead of deleting it. A live session is unaffected.
+        late_applied = _late_window(
+            conn,
+            workout,
+            kind == "addition",
+            {
+                "client_event_id": parsed,
+                "kind": kind,
+                "exercise_id": exercise_id,
+                "plan_item_index": plan_item_index,
+                "after_item_index": after_item_index,
+                "reps_low": reps_low,
+                "reps_high": reps_high,
+                "rir_target": rir_target,
+                "prefill_load_kg": prefill_load_kg,
+            },
+        )
         exercise_id = _validate_exercise(exercise_id)
         items = list((workout.get("plan") or {}).get("items") or [])
         if kind == "substitution":
@@ -2107,6 +2130,9 @@ def record_execution_change(
             **slot_key,
             **prefill,
         }
+        if late_applied:
+            # Audit only: the addition arrived after the session was completed.
+            payload["late"] = True
         if late_confirmation:
             # Audit only: this event confirms sets that were already annotated to it.
             payload["late_confirmation"] = True

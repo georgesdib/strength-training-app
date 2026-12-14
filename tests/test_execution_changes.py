@@ -533,3 +533,145 @@ def test_a_dose_capped_substitution_reports_its_own_set_count(conn):
     assert change["sets"] == 2          # the plan item has 4
     assert change["prefill_verified"] is True
 
+
+# --- A late addition after the phone finished (plan §22.5 P4) -------------------------------
+
+
+def _finish(conn, workout_id, pending=None):
+    return workout.end(
+        conn, workout_id, session_rpe=7, not_recorded=False,
+        pending_devices=pending,
+    )
+
+
+def _change_payloads(conn, workout_id, event_type):
+    import json
+
+    return [
+        json.loads(row["payload_json"])
+        for row in conn.execute(
+            "SELECT payload_json FROM workout_event "
+            "WHERE workout_id = ? AND event_type = ? ORDER BY event_id",
+            (workout_id, event_type),
+        )
+    ]
+
+
+def test_a_late_addition_lands_inside_the_open_window(conn):
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    _finish(conn, workout_id, pending=["watch-1"])
+
+    view = workout.record_execution_change(
+        conn,
+        workout_id,
+        client_event_id=str(uuid.uuid4()),
+        kind="addition",
+        exercise_id="face_pull",
+        after_item_index=1,
+        reps_low=12,
+        reps_high=12,
+        rir_target=2,
+    )
+
+    assert [entry["exercise_id"] for entry in view["additions"]] == ["face_pull"]
+    payloads = _change_payloads(conn, workout_id, "addition")
+    assert payloads[-1]["late"] is True
+    assert payloads[-1]["exercise_id"] == "face_pull"
+    from strength_coach import reconciliation
+
+    assert reconciliation.state(conn, workout_id)["state"] == "open"
+
+
+def test_a_late_addition_replay_is_idempotent(conn):
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    _finish(conn, workout_id, pending=["watch-1"])
+    event_id = str(uuid.uuid4())
+
+    first = workout.record_execution_change(
+        conn,
+        workout_id,
+        client_event_id=event_id,
+        kind="addition",
+        exercise_id="face_pull",
+        after_item_index=1,
+        reps_low=12,
+        reps_high=12,
+        rir_target=2,
+    )
+    second = workout.record_execution_change(
+        conn,
+        workout_id,
+        client_event_id=event_id,
+        kind="addition",
+        exercise_id="face_pull",
+        after_item_index=1,
+        reps_low=12,
+        reps_high=12,
+        rir_target=2,
+    )
+
+    assert first["additions"] == second["additions"]
+    assert len(_change_payloads(conn, workout_id, "addition")) == 1
+
+
+def test_a_late_addition_after_the_window_is_preserved(conn, monkeypatch):
+    from strength_coach import reconciliation
+
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    monkeypatch.setattr(reconciliation, "window_days", lambda conn=None: 0)
+    _finish(conn, workout_id, pending=["watch-1"])
+    assert reconciliation.state(conn, workout_id)["state"] == "closed"
+
+    with pytest.raises(reconciliation.WindowClosed) as raised:
+        workout.record_execution_change(
+            conn,
+            workout_id,
+            client_event_id=str(uuid.uuid4()),
+            kind="addition",
+            exercise_id="face_pull",
+            after_item_index=1,
+            reps_low=12,
+            reps_high=12,
+            rir_target=2,
+        )
+
+    assert raised.value.payload["kind"] == "addition"
+    assert raised.value.payload["exercise_id"] == "face_pull"
+
+
+def test_a_substitution_after_completion_is_still_refused(conn):
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    _finish(conn, workout_id, pending=["watch-1"])
+
+    with pytest.raises(ValueError, match="not in progress"):
+        workout.record_execution_change(
+            conn,
+            workout_id,
+            client_event_id=str(uuid.uuid4()),
+            kind="substitution",
+            exercise_id="front_squat",
+            plan_item_index=1,
+        )
+
+
+def test_a_late_addition_without_an_open_window_is_refused(conn):
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    _finish(conn, workout_id)
+
+    with pytest.raises(ValueError, match="not in progress"):
+        workout.record_execution_change(
+            conn,
+            workout_id,
+            client_event_id=str(uuid.uuid4()),
+            kind="addition",
+            exercise_id="face_pull",
+            after_item_index=1,
+            reps_low=12,
+            reps_high=12,
+            rir_target=2,
+        )
