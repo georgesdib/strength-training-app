@@ -140,11 +140,13 @@ from strength_coach.store import (
     ios_workflow,
     queries,
     repositories,
+    server_identity,
     symptom_attribution,
 )
 from strength_coach.utils import docs_manifest, exercises, io_utils, paths
-from strength_coach.web import ios_plan_worker, markdown, validation
+from strength_coach.web import exercise_reference, ios_plan_worker, markdown, validation
 from strength_coach.web import options as options_mod
+from strength_coach.web import reference_bundle as reference_bundle_service
 
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = Path(__file__).resolve().parent / "static"
@@ -1077,6 +1079,11 @@ def analysis_readonly_connection(db_path: str | Path) -> sqlite3.Connection:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # One assembled reference bundle per (server, database revision, config). The build is
+    # the expensive part, so a plan issue must not pay it twice.
+    _reference_bundle_cache: dict[tuple, dict] = {}
+    _reference_bundle_lock = threading.Lock()
+
     """HTTP request handler that delegates operations to the shared server services."""
 
     db_path: str | Path | None = None
@@ -1224,6 +1231,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == "/api/ios/v1/bootstrap":
                     payload = {
                         "api_version": IOS_API_VERSION,
+                        "server_id": self._with_conn(server_identity.server_id),
                         **_ios_clock(),
                         "capabilities": _ios_capabilities(),
                     }
@@ -1332,6 +1340,9 @@ class Handler(BaseHTTPRequestHandler):
                     if payload is None:
                         self._error(404, "exercise not found")
                         return
+                elif path == "/api/ios/v1/reference-bundle":
+                    self._ios_reference_bundle()
+                    return
                 elif path == "/api/ios/v1/exercises":
                     payload = {
                         "exercises": sorted(
@@ -1439,52 +1450,41 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ios_exercise_detail(self, conn, exercise_id: str) -> dict | None:
         """Read-only exercise configuration and the existing e1RM series."""
-        row = next(
-            (item for item in exercise_admin.catalog()["entities"]
-             if item["id"] == exercise_id),
-            None,
-        )
-        if row is None:
-            return None
-        properties = dict(row.get("props") or {})
-        # Explicit taxonomy values win; otherwise use the canonical structural rule used by
-        # prescriptions and strength observations. Most exercises rely on that default.
-        applicable = derived_feature.e1rm_applicable(properties)
-        e1rm = None
-        if applicable:
-            clock = _ios_clock()
-            to_date = clock["server_date"]
-            from_date = (
-                datetime.date.fromisoformat(to_date) - datetime.timedelta(days=365)
-            ).isoformat()
-            e1rm = self._performance_e1rm(conn, {
-                "exercise_id": [exercise_id],
-                "from": [from_date],
-                "to": [to_date],
-                "quality": ["degraded"],
-            })
-        return {
-            "exercise": {
-                "id": row["id"],
-                "display": row["display"],
-                "pattern": row.get("pattern"),
-                "source": row.get("source"),
-            },
-            "properties": properties,
-            "e1rm_applicable": applicable,
-            "e1rm": e1rm,
-            "e1rm_reason": None if applicable else "not marked e1RM-applicable",
-        }
+        return exercise_reference.detail(conn, exercise_id)
 
     def _ios_exercise_history(
         self, conn, exercise_id: str, *, limit: int, offset: int
     ) -> dict | None:
-        if exercise_id not in exercises.taxonomy().entities:
-            return None
-        return exercise_history_feature.history(
-            conn, exercise_id, limit=max(1, min(100, limit)),
-            offset=max(0, offset), include_analytics=False,
-        )
+        return exercise_reference.history(conn, exercise_id, limit=limit, offset=offset)
+
+    def _ios_reference_bundle(self) -> None:
+        """Serve the assembled bundle, or say how long until it exists.
+
+        503 with Retry-After is part of the contract: the first build is tens of seconds of
+        server work, and the phone polls rather than falling back to the old sweep.
+        """
+        service = getattr(self.server, "reference_bundle", None)
+        if service is None:
+            self._json(503, {
+                "error": "the reference bundle is not available",
+                "code": "bundle_unavailable",
+            }, headers={"Retry-After": "5"})
+            return
+        try:
+            bundle, _ = service.snapshot()
+        except RuntimeError as exc:
+            self._json(503, {
+                "error": str(exc),
+                "code": "bundle_build_failed",
+            }, headers={"Retry-After": "5"})
+            return
+        if bundle is None:
+            self._json(503, {
+                "error": "the reference bundle is being assembled",
+                "code": "bundle_building",
+            }, headers={"Retry-After": "2"})
+            return
+        self._json(200, bundle)
 
     def _ios_pair(self) -> None:
         # The pairing exchange is the only unauthenticated iOS route. It is the one place a
@@ -1498,6 +1498,8 @@ class Handler(BaseHTTPRequestHandler):
                 "api_version": IOS_API_VERSION,
                 "device": pairing["device"],
                 "token": pairing["token"],
+                # The client keys its caches on this rather than on the address it reached us by.
+                "server_id": self._with_conn(server_identity.server_id),
                 **_ios_clock(),
             })
         except RequestError as exc:
@@ -5576,72 +5578,7 @@ class Handler(BaseHTTPRequestHandler):
         return result
 
     def _performance_e1rm(self, conn, query: dict) -> dict:
-        exercise_id = query.get("exercise_id", [None])[0]
-        if not exercise_id:
-            raise ValueError("exercise_id is required")
-        to_date = query.get("to", [datetime.date.today().isoformat()])[0]
-        from_date = query.get("from", ["1900-01-01"])[0]
-        session_type = query.get("session_type", [None])[0] or None
-        include_deloads = str(query.get("include_deloads", ["false"])[0]).lower() in {
-            "1", "true", "yes", "on"
-        }
-        min_quality = str(query.get("quality", ["ok"])[0]).lower()
-        if min_quality not in {"ok", "degraded"}:
-            raise ValueError("quality must be ok or degraded")
-        points = strength_trend_feature.observations(
-            conn, exercise_id, from_date, to_date,
-            session_type=session_type, include_deloads=include_deloads,
-        )
-        trend = strength_trend_feature.rolling_median(points)
-        degraded = (
-            strength_trend_feature.degraded_observations(
-                conn, exercise_id, from_date, to_date,
-                session_type=session_type, include_deloads=include_deloads,
-            )
-            if min_quality == "degraded" else []
-        )
-        return {
-            "exercise_id": exercise_id,
-            "from": from_date,
-            "to": to_date,
-            "filters": {
-                "session_type": session_type,
-                "include_deloads": include_deloads,
-                "quality": min_quality,
-            },
-            "basis": "raw_formula_epley_rir",
-            "decay": "not_applied",
-            "calibration": "not_applied",
-            "points": [
-                {
-                    "date": point.date,
-                    "kg": round(point.kg, 1),
-                    "rolling_median_kg": round(point.rolling_median_kg, 1),
-                    "n_window": point.n_window,
-                }
-                for point in trend
-            ],
-            "degraded": [
-                {
-                    "date": point.date,
-                    "kg": round(point.estimate.kg, 1),
-                    "quality": point.estimate.quality,
-                    "reason": "degraded observation; excluded from primary line and median",
-                }
-                for point in degraded
-            ],
-            "breaks": [
-                {"date": item.date, "reason": item.reason}
-                for item in strength_trend_feature.series_breaks(points)
-            ],
-            "break_detection": {
-                "raw_exercise_alias": True,
-                "load_basis": True,
-                "equipment": False,
-                "limitation": "equipment changes are not stored and cannot be detected",
-            },
-            "summary": strength_trend_feature.summarize(points),
-        }
+        return exercise_reference.performance_e1rm(conn, query)
 
     def _vbt_e1rm_columns(self, conn, rows: list[dict]) -> list[dict]:
         """Attach the display-only per-rep and pooled VBT e1RM to calibration rows."""
@@ -7586,11 +7523,27 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
 
+def _reference_bundle_signal(db_path) -> tuple:
+    """What makes the whole bundle stale: identity, data files, configuration and the date."""
+    with db.Store(db_path) as store:
+        conn = store.connection
+        return (
+            server_identity.server_id(conn),
+            tuple(tuple(row) for row in _database_revision(conn)),
+            _config_digest(),
+            datetime.date.today().isoformat(),
+        )
+
+
 def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
                   port: int = 8000) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {"db_path": db_path})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
+    # Lazily assembled on the first request, then kept until the data or config moves.
+    server.reference_bundle = reference_bundle_service.ReferenceBundleService(
+        db_path, lambda: _reference_bundle_signal(db_path)
+    )
     # R7: a build interrupted by the previous process is retried rather than failed — nothing
     # is published before the guarded publish, so the work can simply run again.
     with db.Store(db_path) as store:

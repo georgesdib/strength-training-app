@@ -340,9 +340,11 @@ def test_bootstrap_contract(ios):
     assert status == 200
     assert set(body) == {
         "api_version", "server_date", "server_time", "utc_offset_minutes",
-        "server_timezone", "capabilities",
+        "server_timezone", "capabilities", "server_id",
     }
     assert body["api_version"] == "1"
+    # The client keys its caches on this rather than on the address (plan §22.5 P0c).
+    assert isinstance(body["server_id"], str) and body["server_id"]
     assert body["server_date"] == ios["today"]
     parsed = datetime.datetime.fromisoformat(body["server_time"])
     local = datetime.datetime.now().astimezone()

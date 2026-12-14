@@ -22,6 +22,7 @@ from conftest import make_training
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
+from strength_coach.utils import exercises
 from strength_coach.web import ios_plan_worker
 from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
@@ -56,6 +57,7 @@ def ios(tmp_path):
             "base": f"http://127.0.0.1:{httpd.server_address[1]}",
             "path": path,
             "today": today,
+            "server": httpd,
         }
     finally:
         httpd.shutdown()
@@ -2883,3 +2885,102 @@ def test_a_late_addition_after_the_window_is_preserved(ios, monkeypatch):
         "AND json_extract(payload_json, '$.exercise_id') = 'face_pull'",
         (workout_id,),
     )) == 1
+
+def _wait_for_bundle(ios, token, *, timeout=40.0):
+    """Poll while the background build runs; 503 with a retry hint is the wait state."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status, body = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200:
+            return body
+        assert status == 503, body
+        assert body["code"] in {"bundle_building", "bundle_unavailable"}, body
+        time.sleep(0.2)
+    raise AssertionError("the reference bundle did not become available")
+
+
+def _small_taxonomy(monkeypatch, count=2):
+    """The real builder is slow across the taxonomy; two exercises exercise the same path."""
+    real = exercises.taxonomy()
+    subset = {key: real.entities[key] for key in list(real.entities)[:count]}
+
+    class _Taxonomy:
+        entities = subset
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(exercises, "taxonomy", lambda: _Taxonomy())
+    return subset
+
+
+def test_the_reference_bundle_is_one_download(ios, monkeypatch):
+    """P0c: one request, keyed by a server identity, rebuilt per entry."""
+    code = _mint(ios["path"])
+    status, paired = _pair(ios["base"], code)
+    assert status == 200, paired
+    token = paired["token"]
+    assert paired["server_id"]
+
+    status, bootstrap = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
+    assert status == 200, bootstrap
+    assert bootstrap["server_id"] == paired["server_id"]
+
+    # Issue and start with the real taxonomy: the resolver needs all of it.
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    status, started = _start(ios, token, state["issued_plan_id"])
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    # From here the bundle only has to prove the path; the full taxonomy takes ~50 s to build.
+    subset = _small_taxonomy(monkeypatch)
+    trained = sorted(subset)[0]
+
+    def log_set(set_index):
+        status, logged = _request(
+            ios["base"], f"/api/ios/v1/workouts/{workout_id}/sets", method="POST",
+            payload={"exercise_id": trained, "load_kg": 100.0, "reps": 3, "rir": 2,
+                     "set_index": set_index},
+            token=token, key=uuid.uuid4().hex,
+        )
+        assert status == 200, logged
+
+    log_set(1)
+
+    bundle = _wait_for_bundle(ios, token)
+    assert bundle["bundle_version"] == "reference-bundle/v1"
+    assert bundle["server_id"] == paired["server_id"]
+    assert set(bundle["entries"]) == set(subset)
+    for exercise_id, entry in bundle["entries"].items():
+        assert entry["detail"]["exercise"]["id"] == exercise_id
+        assert entry["history"]["exercise_id"] == exercise_id
+        assert len(entry["history"]["sessions"]) <= 5
+    service = ios["server"].reference_bundle
+    assert service.last_rebuilt == len(subset), "the first build assembles every entry"
+
+    status, again = _request(ios["base"], "/api/ios/v1/reference-bundle", token=token)
+    assert status == 200, again
+    assert again["as_of"] == bundle["as_of"]
+    assert service.last_rebuilt == len(subset), "a cached read rebuilds nothing"
+
+    kept = sorted(subset)[1]
+    log_set(2)
+    deadline = time.time() + 40
+    rebuilt = bundle
+    while time.time() < deadline:
+        status, candidate = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200 and service.last_rebuilt == 1:
+            rebuilt = candidate
+            break
+        time.sleep(0.2)
+    assert service.last_rebuilt == 1, "only the trained exercise's entry is rebuilt"
+    assert rebuilt["entries"][kept] == bundle["entries"][kept]
+
+
+def test_the_reference_bundle_requires_a_token(ios):
+    status, body = _request(ios["base"], "/api/ios/v1/reference-bundle")
+    assert status == 401, body
