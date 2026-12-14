@@ -1675,6 +1675,9 @@ def update_set(
         conn, workout_id, "update_set",
         {**payload, "late": late_applied}, target_set_id=int(set_id),
     )
+    # A correction is a sign of life: without this, a long session whose last action was fixing
+    # a set could look idle to the warning and abandonment sweep. add_set and remove_set touch.
+    _touch(conn, workout_id)
     if late_applied:
         _repair_late_set(conn, workout_id, int(set_id))
     return get(conn, workout_id)
