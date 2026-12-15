@@ -16,6 +16,7 @@ import datetime
 import threading
 import time
 
+from strength_coach.features import strength_trend
 from strength_coach.store import db, exercise_admin
 from strength_coach.utils import exercises
 from strength_coach.web import exercise_reference
@@ -116,6 +117,14 @@ class ReferenceBundleService:
                 # One catalogue read for the whole build: parsing it per entry was the
                 # difference between seconds and minutes on the server hardware.
                 entities = exercise_admin.catalog()["entities"]
+                # And one session read: every series filters the same allowed sessions, and
+                # loading that frame per exercise was most of the remaining build time.
+                window_end = datetime.date.today()
+                window_start = window_end - datetime.timedelta(days=365)
+                session_ids = strength_trend.allowed_session_ids(
+                    conn, window_start.isoformat(), window_end.isoformat(),
+                    include_deloads=False,
+                )
                 for exercise_id in sorted(exercises.taxonomy().entities):
                     key = _entry_fingerprint(conn, exercise_id, signal)
                     with self._lock:
@@ -129,7 +138,9 @@ class ReferenceBundleService:
                                 exercise_id, 0
                             )
                         continue
-                    built = self._build_entry(conn, exercise_id, entities=entities)
+                    built = self._build_entry(
+                        conn, exercise_id, entities=entities, session_ids=session_ids
+                    )
                     if built is None:
                         continue
                     entries[exercise_id] = built

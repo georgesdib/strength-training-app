@@ -3048,3 +3048,24 @@ def test_the_taxonomy_reloads_when_its_file_changes(tmp_path, monkeypatch):
 
     assert second is not first, "a changed stamp reloads the definition"
     assert second.version == first.version
+
+
+def test_the_batched_e1rm_series_matches_the_single_route(ios):
+    """The bundle preloads the allowed sessions; the series must not change with it."""
+    from strength_coach.features import strength_trend
+    from strength_coach.web import exercise_reference
+
+    store = db.Store(ios["path"])
+    try:
+        conn = store.connection
+        today = datetime.date.fromisoformat(ios["today"])
+        start = (today - datetime.timedelta(days=365)).isoformat()
+        allowed = strength_trend.allowed_session_ids(
+            conn, start, ios["today"], include_deloads=False
+        )
+        for exercise_id in sorted(exercises.taxonomy().entities)[:3]:
+            plain = exercise_reference.detail(conn, exercise_id)
+            batched = exercise_reference.detail(conn, exercise_id, session_ids=allowed)
+            assert batched == plain, "a preloaded session list gives the same series"
+    finally:
+        store.close()

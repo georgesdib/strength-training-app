@@ -113,13 +113,19 @@ def _derived_observations(
     quality: str,
     session_type: str | None,
     include_deloads: bool,
+    session_ids: set[str] | None = None,
 ) -> list[RawObservation]:
     from strength_coach.analytics import core as derived_core
 
     rows = derived_core.strength_sets(conn, exercise_id, from_date, to_date)
     if not rows:
         return []
-    allowed = _session_ids(conn, from_date, to_date, session_type, include_deloads)
+    # The caller may have read the sessions once for a whole batch; reading them per exercise
+    # was most of the reference bundle's build time.
+    allowed = (
+        _session_ids(conn, from_date, to_date, session_type, include_deloads)
+        if session_ids is None else session_ids
+    )
     if allowed is not None:
         rows = [row for row in rows if str(row["session_id"]) in allowed]
     best: dict[str, tuple[strength_observations.RawEstimate, dict]] = {}
@@ -178,7 +184,7 @@ def _observations(
             return _derived_observations(
                 conn, exercise_id, from_date, to_date,
                 quality=quality, session_type=session_type,
-                include_deloads=include_deloads,
+                include_deloads=include_deloads, session_ids=session_ids,
             )
         frame = queries.clean_sets(conn, start=from_date, end=to_date)
     if frame.empty:
@@ -259,6 +265,7 @@ def degraded_observations(
     *,
     session_type: str | None = None,
     include_deloads: bool = True,
+    session_ids: set[str] | None = None,
 ) -> list[RawObservation]:
     """Degraded session bests, kept out of the primary line and median."""
     return _observations(
@@ -266,7 +273,25 @@ def degraded_observations(
         quality=strength_observations.QUALITY_DEGRADED,
         session_type=session_type,
         include_deloads=include_deloads,
+        session_ids=session_ids,
     )
+
+
+def allowed_session_ids(
+    conn,
+    from_date: str,
+    to_date: str,
+    *,
+    session_type: str | None = None,
+    include_deloads: bool = True,
+) -> set[str]:
+    """The sessions an e1RM series may use, read once for a whole batch of exercises.
+
+    Reading the session frame per exercise is what made the offline reference bundle slow; a
+    caller that builds many series passes this set to every call.
+    """
+    allowed = _session_ids(conn, from_date, to_date, session_type, include_deloads)
+    return allowed if allowed is not None else set()
 
 
 def rolling_median(

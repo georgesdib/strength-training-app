@@ -16,7 +16,7 @@ from strength_coach.store import exercise_admin
 from strength_coach.utils import exercises
 
 
-def performance_e1rm(conn, query: dict) -> dict:
+def performance_e1rm(conn, query: dict, *, session_ids: set[str] | None = None) -> dict:
     """The e1RM series for one exercise under the generic route's query parameters."""
     exercise_id = query.get("exercise_id", [None])[0]
     if not exercise_id:
@@ -33,12 +33,14 @@ def performance_e1rm(conn, query: dict) -> dict:
     points = strength_trend_feature.observations(
         conn, exercise_id, from_date, to_date,
         session_type=session_type, include_deloads=include_deloads,
+        session_ids=session_ids,
     )
     trend = strength_trend_feature.rolling_median(points)
     degraded = (
         strength_trend_feature.degraded_observations(
             conn, exercise_id, from_date, to_date,
             session_type=session_type, include_deloads=include_deloads,
+            session_ids=session_ids,
         )
         if min_quality == "degraded" else []
     )
@@ -92,6 +94,7 @@ def detail(
     *,
     today: datetime.date | None = None,
     entities: list[dict] | None = None,
+    session_ids: set[str] | None = None,
 ) -> dict | None:
     """Read-only exercise configuration and the existing e1RM series.
 
@@ -115,7 +118,7 @@ def detail(
             "from": [from_date],
             "to": [to_date],
             "quality": ["degraded"],
-        })
+        }, session_ids=session_ids)
     return {
         "exercise": {
             "id": row["id"],
@@ -140,10 +143,11 @@ def history(conn, exercise_id: str, *, limit: int, offset: int) -> dict | None:
 
 
 def entry(
-    conn, exercise_id: str, *, history_limit: int = 5, entities: list[dict] | None = None
+    conn, exercise_id: str, *, history_limit: int = 5, entities: list[dict] | None = None,
+    session_ids: set[str] | None = None,
 ) -> dict | None:
     """One bundle entry: the same detail and history the single routes return."""
-    loaded = detail(conn, exercise_id, entities=entities)
+    loaded = detail(conn, exercise_id, entities=entities, session_ids=session_ids)
     if loaded is None:
         return None
     return {
