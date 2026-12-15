@@ -412,12 +412,12 @@ follow-up (§10, Q6).
   document with WP0's reader, builds, and asserts stdout is byte-identical to the in-process
   build with equal frames. `Path.read_text` matters: the injury document bypassed `yaml_files`.
   A cold process cannot hide a read behind a cache.
-- **Static guard.** The build-path modules are **not** added to the whole-package AST guard:
-  `gather` and the document loaders import `strength_coach.utils.paths` by design, so a
-  package-wide guard would fail for the wrong reason. The cold test is the dynamic build-path
-  guard. A targeted ratchet, `test_the_build_core_does_not_import_the_config_paths`, still
-  forbids a direct `paths` import in `engine.py`, `evaluator.py`, `generator.py`, `resolver.py`
-  and `store_view.py`; the adapters remain exempt.
+- **Static guard.** After the `paths` conversion (2026-12-15) the guard is **package-wide**:
+  `utils.config_io` is the only config-path resolver, and
+  `test_no_prescribe_or_feature_module_imports_the_config_paths` scans `prescribe/` and
+  `features/` with the adapters (`gather`, `core_cli`, `config_io`) and §7 tooling explicitly
+  allow-listed. The narrower `_BUILD_CORE` ratchet remains as a second check. `store_view.py`
+  delegating to `queries` is out of scope: the guard bans `paths`, not the store seam.
 - **Replay-direction test.** `test_mutating_an_injected_document_changes_the_prescription`
   mutates the stress document and the session-template document after a WP0 round-trip and
   asserts the prescription changes. Fields the fixed-template build does not consult are covered
@@ -521,10 +521,11 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 
 ## 10. Open questions
 
-1. **Does the guard cover the build path or the package?** Build path. The package would fail on
-   `store_view.py`, which delegates to `queries` by design, and on the 15 files that read
-   `utils.paths` outside the build path. Package-wide coverage needs the `paths` conversion, which
-   is not this plan.
+1. **Does the guard cover the build path or the package?** The package, since the `paths`
+   conversion (2026-12-15). `utils.config_io` is the only config-path resolver; the guard scans
+   `prescribe/` and `features/` and allow-lists the adapters (`gather`, `core_cli`, `config_io`)
+   plus §7 tooling. `store_view.py` still delegates to `queries` by design: the guard bans
+   `paths`, not the store seam.
 2. **Is a new `ConfigBundle` field the right home for `selection`, `stress` and `injuries`?**
    Yes — they are configuration the build reads, which is what the bundle is for. The alternative,
    a second bundle, splits the hash surface for no benefit. `demands` is the exception: it already
