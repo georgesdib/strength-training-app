@@ -95,6 +95,9 @@ class ConfigBundle:
     # provenance digests survive.
     resolver_policy: str
     rule_document: str
+    # The recent-stress settings. Optional so a v6 document saved before this field existed
+    # still parses; a gathered document always carries it.
+    stress: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):

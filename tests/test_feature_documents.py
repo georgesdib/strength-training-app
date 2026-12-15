@@ -29,6 +29,7 @@ from strength_coach.features import (
     exposure,
     fatigue_fitness,
     high_intensity_exposure,
+    recent_stress,
     test_cadence,
     volume,
 )
@@ -56,6 +57,9 @@ DOCUMENT_LOADS = [
     ),
     pytest.param(
         fatigue_fitness.ModelConfig, paths.fatigue_fitness_yaml(), id="fatigue",
+    ),
+    pytest.param(
+        recent_stress.StressConfig, paths.stress_yaml(), id="stress",
     ),
     pytest.param(
         test_cadence.CadenceConfig, paths.config_dir("test-cadence.v1.yaml"),

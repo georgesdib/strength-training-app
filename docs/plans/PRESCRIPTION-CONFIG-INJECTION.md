@@ -2,9 +2,9 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0 is
-implemented 2026-12-15 on `prescribe-document-reader`; it is not merged and the slice is not
-complete.**
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0 and WP1a
+are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged and the slice is
+not complete.**
 **Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
 the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
@@ -160,12 +160,13 @@ That is the test this plan has to strengthen, not add alongside.
 
 ### 3.4 What `ConfigBundle` already carries
 
-24 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
+25 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
 selection-tax, technique-throttle, undulation, variants, programme-rules, the seven feature
-documents, schemes, exposure-ratio, and the three exact-text documents (`session_types`,
-`resolver_policy`, `rule_document`).
+documents, schemes, exposure-ratio, recent stress, and the three exact-text documents
+(`session_types`, `resolver_policy`, `rule_document`).
 
-Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`), `stress` and `injuries`.
+Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`) and `injuries` (both
+Slice B). `stress` was added by WP1a; `demands` stays in `CatalogueInputs`.
 `demands` already lives in `CatalogueInputs` — the demand overlay is folded in at gather time
 (`gather.catalogue_inputs`) — so it stays there; a second home would gather the same document
 twice and add a drift surface between two frozen copies. The taxonomy and its overrides also stay
@@ -294,6 +295,12 @@ present; the config-directory-unavailable half remains WP6's acceptance gate. No
 
 That is the only entry point Slice A needs: the probe's two stress reads in
 `_finalize_prescription` are then supplied from the document.
+
+**Implemented 2026-12-15 on `prescribe-document-reader`:** the classmethod and delegating
+`load`, the optional `stress` bundle field (defaulted so pre-WP1a v6 documents still parse),
+the gather entry, and the path-agreement parametrisation. `ConfigBundle` is now 25 fields;
+the programme cache goes cold once, as §10 Q3 records. Evidence: 44 document/bundle/cache
+tests, 16 core tests, 27 golden and the resolver-golden suite passed; `ruff` clean.
 
 ### WP1b — The remaining entry points (Slice B, 0.5 day)
 
