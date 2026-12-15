@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class DecayConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> DecayConfig:
-        source = Path(path or paths.e1rm_decay_yaml())
+        source = config_io.document_path("e1rm_decay") if path is None else Path(path)
         stat = source.stat()
         return _load_stamped(str(source), stat.st_mtime_ns, stat.st_size)
 

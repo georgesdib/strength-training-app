@@ -17,8 +17,8 @@ from urllib.parse import quote, urlparse
 import pytest
 from conftest import make_training
 
-from strength_coach.features import demands as demands_feature
 from strength_coach.store import db, importer, repositories
+from strength_coach.utils import paths
 from strength_coach.web import markdown
 from strength_coach.web import server as web_server
 from strength_coach.web.server import analysis_readonly_connection, create_server
@@ -1037,7 +1037,7 @@ def test_a_demand_rating_can_be_saved_and_cleared_in_the_ui(server, tmp_path, mo
             "level": "low", "confidence": "provisional", "reason": "shipped read",
         }}},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
 
     data = post(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
@@ -1061,7 +1061,7 @@ def test_a_supported_demand_rating_needs_evidence(server, tmp_path, monkeypatch)
         "evidence": {},
         "exercises": {},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
     status, _ = post_status(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
         "level": "moderate", "confidence": "supported", "reason": "unsupported",
@@ -1084,7 +1084,7 @@ def test_a_supported_demand_rating_can_cite_an_existing_evidence_id(server, tmp_
         }},
         "exercises": {},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
 
     data = post(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
@@ -2899,21 +2899,19 @@ def test_monitoring_config_inventory_has_no_write_route(server):
 def test_relationship_crud_api_enforces_revision_and_reset(server, tmp_path, monkeypatch):
     import shutil
 
-    from strength_coach.web import server as web_server
-
     shutil.copyfile(
-        web_server.relative_strength_feature.paths.config_dir(
+        paths.config_dir(
             "strength-relationships.v1.yaml"
         ),
         tmp_path / "strength-relationships.v1.yaml",
     )
     monkeypatch.setattr(
-        web_server.relative_strength_feature.paths,
+        paths,
         "config_dir",
         lambda *parts: tmp_path.joinpath(*parts),
     )
     monkeypatch.setattr(
-        web_server.relative_strength_feature.paths,
+        paths,
         "data_dir",
         lambda *parts: tmp_path.joinpath("data", *parts),
     )

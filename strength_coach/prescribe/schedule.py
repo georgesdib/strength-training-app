@@ -19,7 +19,7 @@ from typing import Any
 
 from strength_coach.prescribe import session_identity
 from strength_coach.prescribe.store_view import StoreView
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 TARGETS = ("squat", "hinge", "bench")
@@ -188,13 +188,9 @@ def _schedule_stamp(conn, config_stamp: tuple[int, ...] | None = None):
         changes = -1
     if config_stamp is not None:
         return data_version, changes, tuple(config_stamp)
-    mtimes = []
-    for path in (paths.session_types_yaml(), paths.template_resolver_yaml()):
-        try:
-            mtimes.append(int(path.stat().st_mtime_ns))
-        except OSError:
-            mtimes.append(0)
-    return data_version, changes, tuple(mtimes)
+    return data_version, changes, config_io.source_stamp(
+        ("session_types", "template_resolver")
+    )
 
 
 #: Choices are shared across connections by database identity and the same stamp that guarded

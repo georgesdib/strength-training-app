@@ -601,3 +601,18 @@ def test_completed_exposes_prescribed_and_actual_rir_context():
     assert comparison["target_rir_high"] == 3
     assert "actual_rir_outside_band" in comparison["reasons"]
     assert comparison["comparable"] is False
+
+
+def test_a_missing_rep_target_says_what_the_calibration_needs():
+    vbt = per_rep_vbt(
+        per_rep=[],
+        unavailable=[{
+            "rep_count": 5, "reason": "too_few_sets", "sets": 11, "sessions": 4,
+            "distinct_loads": 2, "needs_sets": 12, "needs_sessions": 3,
+        }],
+    )
+    result = vbt_analysis.compare_set([item(vbt=vbt)], row(reps=5, velocity=0.36))
+
+    assert result["reasons"] == ["rep_mismatch"]
+    assert "11 of your 5-rep sets qualify" in result["note"]
+    assert "needs 12" in result["note"]

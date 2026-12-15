@@ -9,7 +9,9 @@ Three properties, each of which would silently revert if nothing checked it:
    a file or an unordered mapping would fail here.
 3. **The import guard.** `core`, `inputs` and `canonical` import no database, no `paths` and no
    `sqlite3`. This is what stops the boundary eroding: the next feature reaches for a
-   connection, and the test says no.
+   connection, and the test says no. The same ratchet covers the whole of
+   `strength_coach/prescribe` and `strength_coach/features`: a module there names a document
+   key through `config_io`, never a config path.
 
 `store_view` is deliberately outside the guard. It is the one module whose job is to delegate
 to `strength_coach.store.queries` — the approved decision that keeps one implementation of each
@@ -201,38 +203,91 @@ _BUILD_CORE = (
 )
 
 
+def _config_path_imports(source: Path) -> list[tuple[int, str]]:
+    """Every import in one module that names `strength_coach.utils.paths`.
+
+    Covers `import strength_coach.utils.paths`, `from strength_coach.utils.paths import x` and
+    `from strength_coach.utils import paths` — the form every converted module used to have.
+    """
+    tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        modules: list[str] = []
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules = [node.module] + [
+                f"{node.module}.{alias.name}" for alias in node.names
+            ]
+        for module in modules:
+            if module == "strength_coach.utils.paths" or module.startswith(
+                "strength_coach.utils.paths."
+            ):
+                found.append((node.lineno, module))
+    return found
+
+
 def test_the_build_core_does_not_import_the_config_paths() -> None:
     """Adapters may read config; the modules that decide a prescription may not.
 
     This is the static ratchet around WP7: a new paths import in the engine, evaluator,
-    generator or resolver fails here, while gather.py, core_cli.py and the document
-    loaders stay explicitly exempt.
+    generator or resolver fails here, while the adapters and the §7 tooling exemptions stay
+    explicitly allow-listed by the package-wide guard below.
     """
     root = Path(core.__file__).resolve().parent
-    offenders: list[str] = []
-    for name in _BUILD_CORE:
-        tree = ast.parse((root / name).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            imported: list[str] = []
-            if isinstance(node, ast.Import):
-                imported = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported = [node.module] + [
-                    f"{node.module}.{alias.name}" for alias in node.names
-                ]
-            for module in imported:
-                if module == "strength_coach.utils.paths" or module.startswith(
-                    "strength_coach.utils.paths."
-                ):
-                    offenders.append(f"{name}:{node.lineno}: {module}")
-                elif module == "strength_coach.utils":
-                    offenders.extend(
-                        f"{name}:{node.lineno}: strength_coach.utils.paths"
-                        for alias in getattr(node, "names", ())
-                        if alias.name == "paths"
-                    )
+    offenders = [
+        f"{name}:{line}: {module}"
+        for name in _BUILD_CORE
+        for line, module in _config_path_imports(root / name)
+    ]
     assert offenders == [], "the build core reached for config paths:\n" + "\n".join(
         offenders
+    )
+
+
+#: Modules allowed to import `strength_coach.utils.paths`, relative to the repository root.
+#:
+#: `config_io` owns the document-key map and is the only production module that may ask where
+#: config lives. `gather` and `core_cli` are the machine-reading adapters: they may hold a path
+#: when reading is their job, though both now go through the key map. The rest are §7 tooling —
+#: admin, shadow and A/B entry points plus the config inventory — which is out of the conversion
+#: and is named here so the exemption is visible rather than implied.
+_PATHS_ALLOWED = frozenset({
+    "strength_coach/utils/config_io.py",
+    "strength_coach/prescribe/gather.py",
+    "strength_coach/prescribe/core_cli.py",
+    "strength_coach/prescribe/resolver_admin.py",
+    "strength_coach/prescribe/shadow.py",
+    "strength_coach/prescribe/evaluator_ab.py",
+    "strength_coach/prescribe/dwell_ab.py",
+    "strength_coach/features/config_inventory.py",
+})
+
+#: Packages the package-wide guard scans, in the order its offenders are reported.
+_GUARDED_PACKAGES = ("prescribe", "features")
+
+
+def test_no_prescribe_or_feature_module_imports_the_config_paths() -> None:
+    """A compute module names a document key; only the adapter knows the layout.
+
+    Every `*.py` under `strength_coach/prescribe` and `strength_coach/features` is scanned.
+    A module that imports `strength_coach.utils.paths` outside `_PATHS_ALLOWED` fails here,
+    which is what keeps the config layout in one place as the packages grow.
+    """
+    package = Path(core.__file__).resolve().parents[1]
+    offenders: list[str] = []
+    for name in _GUARDED_PACKAGES:
+        for source in sorted((package / name).glob("*.py")):
+            relative = source.relative_to(package.parent).as_posix()
+            if relative in _PATHS_ALLOWED:
+                continue
+            offenders.extend(
+                f"{relative}:{line}: {module}"
+                for line, module in _config_path_imports(source)
+            )
+    assert offenders == [], (
+        "these modules reached for config paths; name a config_io document key instead:\n"
+        + "\n".join(offenders)
     )
 
 

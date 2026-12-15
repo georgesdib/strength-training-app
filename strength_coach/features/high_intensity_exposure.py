@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.store import queries, repositories
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 KINDS = ("test", "max_attempt", "competition", "unplanned", "other")
 REGIONS = ("upper", "lower", "axial", "mixed", "unknown")
@@ -60,8 +60,8 @@ class ExposureConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ExposureConfig:
-        source = Path(path or paths.config_dir("high-intensity-exposure.v1.yaml"))
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        raw, source = config_io.load_yaml("high_intensity_exposure", path)
+        return cls.from_document(raw, source=source)
 
     def hours(self, key: str, default: int) -> int:
         return int((self.windows or {}).get(key, default))

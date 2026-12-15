@@ -14,10 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -32,10 +30,11 @@ class ShadowConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ShadowConfig:
-        source = Path(path or paths.shadow_yaml())
+        source = config_io.document_path("shadow") if path is None else Path(path)
         if not source.is_file():
             return cls(source_path=source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        raw, _loaded = config_io.load_yaml("shadow", source)
+        raw = raw or {}
         return cls(
             window_days=int(raw.get("window_days", 84)),
             min_shadow_days=int(raw.get("min_shadow_days", 56)),

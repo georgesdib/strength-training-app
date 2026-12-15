@@ -24,7 +24,7 @@ import pandas as pd
 
 from strength_coach.features import derived, e1rm_decay, e1rm_override_ledger
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 DEFAULT_WINDOW_DAYS = 84
 
@@ -63,8 +63,8 @@ class E1RMCalibrationConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> E1RMCalibrationConfig:
-        source = Path(path or paths.e1rm_calibration_yaml())
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        raw, source = config_io.load_yaml("e1rm_calibration", path)
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)

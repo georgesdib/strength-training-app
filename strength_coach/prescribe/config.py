@@ -13,7 +13,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from strength_coach.utils import paths, yaml_files
+from strength_coach.utils import config_io
 
 # The three ways an e1RM can be selected from a window of set-level estimates. The names are
 # config values, so they are defined once here and compared by identity in the engine rather
@@ -138,8 +138,8 @@ class Thresholds:
     @classmethod
     def load(cls, path: str | Path | None = None) -> Thresholds:
         """Load and validate prescription thresholds from YAML."""
-        source = Path(path or paths.thresholds_yaml())
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        raw, source = config_io.load_yaml("thresholds", path)
+        return cls.from_document(raw, source=source)
 
 
 def as_dict(thresholds: Thresholds) -> dict[str, Any]:

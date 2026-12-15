@@ -38,7 +38,7 @@ import yaml
 
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 DISCLAIMER = (
     "Not medical clearance. A symptom-free streak is weak evidence; the athlete decides, and "
@@ -158,12 +158,12 @@ class InjuryConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> InjuryConfig:
-        source = Path(path or paths.injuries_yaml())
+        source = config_io.document_path("injuries") if path is None else Path(path)
         if not source.exists():
             # A missing file means no region is configured; the signal then says `unknown`
             # rather than pretending the athlete is fine.
             return cls(regions=MappingProxyType({}), source_path=source)
-        body = source.read_text(encoding="utf-8")
+        body, _source = config_io.read_text("injuries", source)
         # The signal is rebuilt for every projected session; parsing and validating the same
         # file each time is pure waste. The digest keeps an edited file from being cached.
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()

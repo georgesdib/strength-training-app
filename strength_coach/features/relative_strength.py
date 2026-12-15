@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 
 from strength_coach.features import derived, strength_trend
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 RELATIONSHIP_TYPES = {
     "variant_to_main", "accessory_to_main", "equipment_variant", "range_variant",
@@ -104,7 +104,7 @@ def _relationship_dict(relationship: Relationship) -> dict[str, Any]:
 
 
 def _canonical_path(path: str | Path | None = None) -> Path:
-    return Path(path or paths.config_dir("strength-relationships.v1.yaml"))
+    return Path(path) if path else config_io.document_path("strength_relationships")
 
 
 def _local_path(path: str | Path | None = None) -> Path:
@@ -143,9 +143,8 @@ CONFIG_BACKUP_PREFIX = "strength-relationships"
 
 
 def _backup_dir(target: Path) -> Path:
-    config_root = paths.config_dir()
-    if target.parent == config_root:
-        return paths.data_dir("config-backups")
+    if target.parent == config_io.config_root():
+        return config_io.data_dir("config-backups")
     return target.parent / "config-backups"
 
 

@@ -12,7 +12,6 @@ prescription.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -23,9 +22,8 @@ from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.prescribe.models import Prescription
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
-CONFIG_NAME = "resolver-role-quality.v1.yaml"
 VERSION = "role-quality-v3"
 
 # Surfaced in the response snapshot. The stimulus rating is an ordinal assumption seeded from
@@ -36,9 +34,7 @@ STIMULUS_MISSING = "stimulus_to_fatigue_missing_rating"
 
 def config_digest() -> str:
     """Digest of the role-quality class config, so a class change moves the fingerprint."""
-    return hashlib.sha256(
-        paths.config_dir(CONFIG_NAME).read_bytes()
-    ).hexdigest()
+    return config_io.document_digest("role_quality")
 
 
 @dataclass(frozen=True)
@@ -151,7 +147,8 @@ class RoleQualityConfig:
     @classmethod
     def load(cls) -> RoleQualityConfig:
         """Load the role-quality configuration from YAML, falling back to class defaults."""
-        return cls.from_document(yaml_files.load_yaml_file(paths.config_dir(CONFIG_NAME)))
+        raw, _source = config_io.load_yaml("role_quality")
+        return cls.from_document(raw)
 
 
 def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None) -> str:

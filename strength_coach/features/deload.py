@@ -26,7 +26,7 @@ from strength_coach.rules import (
     load_document,
 )
 from strength_coach.store import queries, repositories
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 #: Confidence labels that may narrow a local deload's scope. `possible` stays display-only: a
 #: suspected lift is not enough to narrow a safety cut (DEC-PROGRAMME-15).
@@ -134,8 +134,8 @@ class DeloadConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> DeloadConfig:
-        source = Path(path or paths.config_dir("deload.v1.yaml"))
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        raw, source = config_io.load_yaml("deload", path)
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)

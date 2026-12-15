@@ -12,7 +12,6 @@ as the engine is threaded through in WP3.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 from strength_coach.prescribe.inputs import (
@@ -24,16 +23,16 @@ from strength_coach.prescribe.inputs import (
     ProfileInputs,
 )
 from strength_coach.store import queries
-from strength_coach.utils import paths, yaml_files
+from strength_coach.utils import config_io
 
 
-def _read(source: Path) -> dict[str, Any]:
-    """Read one document, treating an empty file as an empty document.
+def _read(key: str) -> dict[str, Any]:
+    """Read one registered document, treating an empty file as an empty document.
 
     A missing file still raises, exactly as every `load()` it stands in for does; callers that
-    tolerate absence check `is_file()` first.
+    tolerate absence use `_optional`.
     """
-    return yaml_files.load_yaml_file(source) or {}
+    return config_io.load_yaml(key)[0] or {}
 
 
 def _deep_merge(base: dict, extra: dict) -> None:
@@ -50,21 +49,21 @@ def _volume_document() -> dict[str, Any]:
     The overlay is part of the input, not state the core may re-read, so it is folded in here
     and never mentioned again downstream.
     """
-    source = paths.config_dir("volume.v1.yaml")
-    raw = _read(source)
-    overlay = source.with_name("volume.local.yaml")
+    raw = _read("volume")
+    overlay = config_io.document_path("volume_local")
     if overlay.is_file():
-        _deep_merge(raw, _read(overlay))
+        _deep_merge(raw, config_io.load_yaml("volume_local", overlay)[0] or {})
     return raw
 
 
-def _optional(source: Path) -> Mapping[str, Any]:
-    return _read(source) if source.is_file() else {}
+def _optional(key: str) -> Mapping[str, Any]:
+    """Read a document a bare checkout may not ship, treating absence as empty."""
+    return config_io.load_optional_yaml(key)[0] or {}
 
 
-def _read_text(source: Path) -> str:
+def _read_text(key: str) -> str:
     """Read a document as its exact text; provenance digests are computed over these bytes."""
-    return source.read_text(encoding="utf-8")
+    return config_io.read_text(key)[0]
 
 
 def load_config_bundle() -> ConfigBundle:
@@ -74,33 +73,33 @@ def load_config_bundle() -> ConfigBundle:
     re-parse only what changed. The returned bundle is frozen.
     """
     return ConfigBundle(
-        thresholds=_read(paths.thresholds_yaml()),
+        thresholds=_read("thresholds"),
         volume=_volume_document(),
-        volume_indirect=_optional(paths.config_dir("volume-indirect.v1.yaml")),
-        warmup=_read(paths.config_dir("warmup.v1.yaml")),
-        minimum_session=_read(paths.config_dir("minimum-session.v1.yaml")),
-        role_quality=_read(paths.config_dir("resolver-role-quality.v1.yaml")),
-        selection_comparability=_read(paths.config_dir("selection-comparability.v1.yaml")),
-        selection_tax=_read(paths.config_dir("selection-tax.v1.yaml")),
-        technique_throttle=_read(paths.config_dir("technique-throttle.v1.yaml")),
-        undulation=_read(paths.undulation_yaml()),
-        variants=_read(paths.config_dir("variants.v1.yaml")),
-        programme_rules=_read(paths.programme_rules_yaml()),
-        deload=_read(paths.config_dir("deload.v1.yaml")),
-        decay=_read(paths.e1rm_decay_yaml()),
-        calibration=_read(paths.e1rm_calibration_yaml()),
-        continuity=_read(paths.continuity_calibration_yaml()),
-        fatigue=_read(paths.fatigue_fitness_yaml()),
-        test_cadence=_read(paths.config_dir("test-cadence.v1.yaml")),
-        exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
-        stress=_read(paths.stress_yaml()),
-        injuries=_read(paths.injuries_yaml()),
-        injury_preference=_read(paths.injury_preference_yaml()),
-        schemes=_read(paths.schemes_yaml()),
-        exposure_ratio=_optional(paths.exposure_yaml()),
-        session_types=_read_text(paths.session_types_yaml()),
-        resolver_policy=_read_text(paths.template_resolver_yaml()),
-        rule_document=_read_text(paths.programme_rules_yaml()),
+        volume_indirect=_optional("volume_indirect"),
+        warmup=_read("warmup"),
+        minimum_session=_read("minimum_session"),
+        role_quality=_read("role_quality"),
+        selection_comparability=_read("selection_comparability"),
+        selection_tax=_read("selection_tax"),
+        technique_throttle=_read("technique_throttle"),
+        undulation=_read("undulation"),
+        variants=_read("variants"),
+        programme_rules=_read("programme_rules"),
+        deload=_read("deload"),
+        decay=_read("e1rm_decay"),
+        calibration=_read("e1rm_calibration"),
+        continuity=_read("continuity_calibration"),
+        fatigue=_read("fatigue_fitness"),
+        test_cadence=_read("test_cadence"),
+        exposure=_read("high_intensity_exposure"),
+        stress=_read("stress"),
+        injuries=_read("injuries"),
+        injury_preference=_read("injury_preference"),
+        schemes=_read("schemes"),
+        exposure_ratio=_optional("exposure"),
+        session_types=_read_text("session_types"),
+        resolver_policy=_read_text("template_resolver"),
+        rule_document=_read_text("programme_rules"),
     )
 
 
@@ -154,13 +153,13 @@ def catalogue_inputs() -> CatalogueInputs:
     (`catalogue.v1.yaml`) and the athlete's field-wise overrides. `overrides` is the catalogue
     exception list; the demand overlay is folded into `demands` by the caller that needs it.
     """
-    overrides_source = paths.exercise_overrides_yaml()
+    overrides_source = config_io.document_path("exercise_overrides")
     return CatalogueInputs(
-        taxonomy=_read(paths.taxonomy_yaml()),
-        demands=_optional(paths.exercise_demands_yaml()),
+        taxonomy=_read("taxonomy"),
+        demands=_optional("exercise_demands"),
         overrides={
-            "taxonomy": _read(overrides_source) if overrides_source.exists() else {},
-            "exceptions": _optional(paths.config_dir("catalogue-exceptions.yaml")),
+            "taxonomy": _read("exercise_overrides") if overrides_source.exists() else {},
+            "exceptions": _optional("catalogue_exceptions"),
         },
     )
 

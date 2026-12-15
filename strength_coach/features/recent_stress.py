@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 STATUSES = ("high", "normal", "low")
 
@@ -50,8 +50,8 @@ class StressConfig:
     @classmethod
     def load(cls, path: str | Path | None = None) -> StressConfig:
         """Read the shipped document; the file-reading adapter for `from_document`."""
-        source = Path(path or paths.stress_yaml())
-        return cls.from_document(yaml_files.load_yaml_file(source) or {}, source=source)
+        raw, source = config_io.load_yaml("stress", path)
+        return cls.from_document(raw or {}, source=source)
 
 
 @dataclass(frozen=True)
