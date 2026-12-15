@@ -64,7 +64,7 @@ def _availability_detail(
 
     day = str(before or dt.date.today().isoformat())
     if before is not None and store.resolver_settings.enabled:
-        return generator.session_availability(store.conn, day)
+        return generator.session_availability(store.conn, day, store=store)
     out: dict[str, tuple[bool, str]] = {}
     for session_type in SESSION_TYPES:
         primary = templates.SessionTemplate.load(session_type).primary_exercise
@@ -105,7 +105,7 @@ def _availability(store: StoreView, before: str | None = None) -> dict[str, bool
     from strength_coach.prescribe import generator, templates
 
     if before is not None and store.resolver_settings.enabled:
-        return generator.available_session_types(store.conn, before)
+        return generator.available_session_types(store.conn, before, store=store)
 
     out: dict[str, bool] = {}
     for session_type in SESSION_TYPES:
@@ -229,7 +229,7 @@ def _availability_cached(store: StoreView, before: str | None) -> dict[str, bool
     edit changes the stamp. In-memory databases have no cross-connection identity and stay
     uncached.
     """
-    database = _database_key(store.conn)
+    database = _database_key(store.conn) if store.conn is not None else None
     if not database or before is None:
         return _availability(store, before)
     data_version, changes, config_stamp = _schedule_stamp(store.conn)
@@ -272,7 +272,7 @@ def next_session_type_from_store(
     the file-mtime behaviour.
     """
     prior = tuple(str(item) for item in prior_types)
-    database = _database_key(store.conn)
+    database = _database_key(store.conn) if store.conn is not None else None
     if not database:
         return _next_session_type_uncached(store, before, prior_types=prior)
     data_version, changes, config_stamp = _schedule_stamp(store.conn, config_stamp)
@@ -312,7 +312,7 @@ def _next_session_type_uncached(store: StoreView, before: str, *, prior_types=()
         # main lift at all is eligible does scheduling fail.
         from strength_coach.prescribe import generator
 
-        mains = generator.main_lift_availability(store.conn, before)
+        mains = generator.main_lift_availability(store.conn, before, store=store)
         available_families = {
             family for family in TARGETS
             if any(mains.get(session_type) for session_type in SESSION_TYPES

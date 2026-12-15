@@ -89,17 +89,23 @@ class ResolverPolicy:
         *,
         source_path: str | Path = Path("<text>"),
         entities: Mapping[str, Any] | None = None,
+        templates_body: str | None = None,
+        catalogue_document: Mapping[str, Any] | None = None,
     ) -> ResolverPolicy:
-        """Parse a policy document; `entities` lets a document build inject its taxonomy."""
+        """Parse a policy document; a document build injects taxonomy, templates and catalogue."""
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-        if entities is None:
+        if entities is None and templates_body is None and catalogue_document is None:
             return _parse(body, Path(source_path), digest)
-        return _parse_impl(body, Path(source_path), digest, entities)
+        return _parse_impl(
+            body, Path(source_path), digest, entities, templates_body, catalogue_document
+        )
 
 
 def load_candidate_catalogue(
     policy: ResolverPolicy,
     entities: Mapping[str, Any] | None = None,
+    templates_body: str | None = None,
+    catalogue_document: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
     """Load and validate the referenced catalogue from one file snapshot.
 
@@ -109,7 +115,12 @@ def load_candidate_catalogue(
     """
     source = paths.repo_root() / policy.candidate_catalogue.path
     return _parse_candidate_catalogue(
-        source, "candidate catalogue", policy.allowed_patterns, entities
+        source,
+        "candidate catalogue",
+        policy.allowed_patterns,
+        entities,
+        _templates_by_session(templates_body),
+        catalogue_document,
     )
 
 
@@ -228,7 +239,7 @@ def _check_duplicate_keys(
 @lru_cache(maxsize=8)
 def _parse(body: str, source_path: Path, digest: str) -> ResolverPolicy:
     """Parse one policy document with the shipped taxonomy, cached by content digest."""
-    return _parse_impl(body, source_path, digest, None)
+    return _parse_impl(body, source_path, digest, None, None, None)
 
 
 def _parse_impl(
@@ -236,6 +247,8 @@ def _parse_impl(
     source_path: Path,
     digest: str,
     entities: Mapping[str, Any] | None,
+    templates_body: str | None = None,
+    catalogue_document: Mapping[str, Any] | None = None,
 ) -> ResolverPolicy:
     """Parse one policy document, rejecting unknown keys before they silently do nothing."""
     raw = _load_yaml(body, source_path.name)
@@ -262,16 +275,21 @@ def _parse_impl(
             f"supported: {SUPPORTED_SCHEMA_VERSIONS}"
         )
 
+    templates_by_session = _templates_by_session(templates_body)
     required = _required_patterns(
         raw.get("required_patterns"), source_path.name, entities
     )
     allowed = _allowed_patterns(
-        raw.get("allowed_patterns"), source_path.name, entities
+        raw.get("allowed_patterns"), source_path.name, entities, templates_by_session,
     )
     candidate = _candidate_catalogue(
-        raw.get("candidate_catalogue"), source_path.name, allowed, entities
+        raw.get("candidate_catalogue"), source_path.name, allowed, entities,
+        templates_by_session, catalogue_document,
     )
-    pools = _slot_pools(raw.get("slot_pools"), source_path.name, allowed, entities)
+    pools = _slot_pools(
+        raw.get("slot_pools"), source_path.name, allowed, entities,
+        templates_by_session,
+    )
     redundancy = _redundancy(raw.get("redundancy"), source_path.name)
     top_set = _top_set(raw.get("top_set"), source_path.name, entities)
 
@@ -295,6 +313,8 @@ def _candidate_catalogue(
     where: str,
     allowed: Mapping[str, tuple[str, ...]],
     entities: Mapping[str, Any] | None = None,
+    templates_by_session: Mapping[str, Any] | None = None,
+    catalogue_document: Mapping[str, Any] | None = None,
 ) -> CandidateCatalogue:
     body = _mapping(value, f"{where}: candidate_catalogue")
     _unknown_keys(body, {"mode", "path"}, f"{where}: candidate_catalogue")
@@ -305,7 +325,9 @@ def _candidate_catalogue(
         )
     path_text = _non_empty_str(body.get("path"), f"{where}: candidate_catalogue.path")
     resolved = _check_catalogue_path(path_text, where)
-    _validate_candidate_catalogue(resolved, where, allowed, entities)
+    _validate_candidate_catalogue(
+        resolved, where, allowed, entities, templates_by_session, catalogue_document
+    )
     return CandidateCatalogue(mode=mode, path=path_text)
 
 
@@ -329,6 +351,8 @@ def _parse_candidate_catalogue(
     where: str,
     allowed: Mapping[str, tuple[str, ...]] | None = None,
     entities: Mapping[str, Any] | None = None,
+    templates_by_session: Mapping[str, Any] | None = None,
+    catalogue_document: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
     """Read, validate and build the catalogue from one immutable text snapshot.
 
@@ -336,8 +360,11 @@ def _parse_candidate_catalogue(
     make the generator consume content that was not checked.
     """
     label = f"{where}: candidate catalogue {source.name}"
-    body = _read_text(source, label)
-    raw = _load_yaml(body, label)
+    if catalogue_document is None:
+        body = _read_text(source, label)
+        raw = _load_yaml(body, label)
+    else:
+        raw = catalogue_document
     if not isinstance(raw, Mapping):
         raise ResolverPolicyError(f"{label}: top level must be a mapping")
     _unknown_keys(raw, {"slots"}, label)
@@ -346,11 +373,9 @@ def _parse_candidate_catalogue(
         raise ResolverPolicyError(
             f"{label}: slots must define exactly {SESSION_TYPES}; got {sorted(slots)}"
         )
-    known_slots = _slot_ids()
-    slots_by_session = _slots_by_session()
-    templates_by_session = {
-        session: templates.SessionTemplate.load(session) for session in SESSION_TYPES
-    }
+    templates_by_session = templates_by_session or _templates_by_session()
+    known_slots = _slot_ids(templates_by_session)
+    slots_by_session = _slots_by_session(templates_by_session)
     entities = entities if entities is not None else exercises.taxonomy().entities
     explicit_allowed = allowed or {}
     out: dict[str, Mapping[str, tuple[str, ...]]] = {}
@@ -396,9 +421,13 @@ def _validate_candidate_catalogue(
     where: str,
     allowed: Mapping[str, tuple[str, ...]] | None = None,
     entities: Mapping[str, Any] | None = None,
+    templates_by_session: Mapping[str, Any] | None = None,
+    catalogue_document: Mapping[str, Any] | None = None,
 ) -> None:
     """Compatibility wrapper: validate only, discarding the parsed catalogue."""
-    _parse_candidate_catalogue(source, where, allowed, entities)
+    _parse_candidate_catalogue(
+        source, where, allowed, entities, templates_by_session, catalogue_document
+    )
 
 
 
@@ -421,10 +450,13 @@ def _required_patterns(
 
 
 def _allowed_patterns(
-    value: Any, where: str, entities: Mapping[str, Any] | None = None
+    value: Any,
+    where: str,
+    entities: Mapping[str, Any] | None = None,
+    templates_by_session: Mapping[str, Any] | None = None,
 ) -> dict[str, tuple[str, ...]]:
     body = _mapping(value, f"{where}: allowed_patterns")
-    slot_ids = _slot_ids()
+    slot_ids = _slot_ids(templates_by_session)
     known = _known_patterns(entities)
     out: dict[str, tuple[str, ...]] = {}
     for slot_id, patterns in body.items():
@@ -444,13 +476,12 @@ def _slot_pools(
     where: str,
     allowed: Mapping[str, tuple[str, ...]],
     entities: Mapping[str, Any] | None = None,
+    templates_by_session: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, tuple[str, ...]]]:
     """Parse and validate the per-session slot-pool overrides against the templates."""
     body = _mapping(value, f"{where}: slot_pools")
-    slots_by_session = _slots_by_session()
-    templates_by_session = {
-        session: templates.SessionTemplate.load(session) for session in SESSION_TYPES
-    }
+    templates_by_session = templates_by_session or _templates_by_session()
+    slots_by_session = _slots_by_session(templates_by_session)
     entities = entities if entities is not None else exercises.taxonomy().entities
     out: dict[str, dict[str, tuple[str, ...]]] = {}
     for session_type, raw_slots in body.items():
@@ -619,19 +650,34 @@ def _known_patterns(entities: Mapping[str, Any] | None = None) -> set[str]:
     }
 
 
-def _slot_ids() -> set[str]:
+@lru_cache(maxsize=4)
+def _templates_by_session(
+    templates_body: str | None = None,
+) -> dict[str, Any]:
+    """The four templates, parsed once from the document or loaded once from disk."""
+    if templates_body is None:
+        return {session: templates.SessionTemplate.load(session) for session in SESSION_TYPES}
+    return {
+        session: templates.SessionTemplate.from_document(session, templates_body)
+        for session in SESSION_TYPES
+    }
+
+
+def _slot_ids(templates_by_session: Mapping[str, Any] | None = None) -> set[str]:
+    templates_by_session = templates_by_session or _templates_by_session()
     out: set[str] = set()
-    for session_type in SESSION_TYPES:
-        out.update(slot.id for slot in templates.SessionTemplate.load(session_type).slots)
+    for session in SESSION_TYPES:
+        out.update(slot.id for slot in templates_by_session[session].slots)
     return out
 
 
-def _slots_by_session() -> dict[str, set[str]]:
+def _slots_by_session(
+    templates_by_session: Mapping[str, Any] | None = None,
+) -> dict[str, set[str]]:
+    templates_by_session = templates_by_session or _templates_by_session()
     return {
-        session_type: {
-            slot.id for slot in templates.SessionTemplate.load(session_type).slots
-        }
-        for session_type in SESSION_TYPES
+        session: {slot.id for slot in templates_by_session[session].slots}
+        for session in SESSION_TYPES
     }
 
 

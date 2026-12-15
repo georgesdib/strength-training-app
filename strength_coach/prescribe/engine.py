@@ -382,6 +382,7 @@ def _build_with_resolver(
         config=config,
         features=features,
         budget=budget,
+        derived=derived,
         pending=pending,
     )
     requested_type = session_type
@@ -1488,6 +1489,31 @@ def build_from_inputs(
         apply_drop=inputs.apply_drop,
         projected_items=inputs.projected_items,
         projected_sessions=inputs.projected_sessions,
+    )
+
+
+def build_from_view(
+    store: StoreView,
+    *,
+    derived: DerivedInputs,
+    for_date: str,
+    session_type: str,
+    template: templates.SessionTemplate | None = None,
+    **options: Any,
+) -> Prescription:
+    """Build from an already-resolved view and derived block.
+
+    This is the evaluator's and the replay path's entry point: unlike `build_prescription`, it
+    gathers nothing, so a document view can drive it with no connection.
+    """
+    return _build_on_store(
+        store,
+        derived=derived,
+        for_date=for_date,
+        session_type=session_type,
+        template=template,
+        owns_pending=False,
+        **options,
     )
 
 
@@ -3152,7 +3178,9 @@ def _apply_compensation(
             "sets": int(item.sets),
             "essential": bool(item.essential),
             "rest_s": int(item.rest_s or 0),
-            "key": volume_budget_mod.pattern_key(item.exercise_id),
+            "key": volume_budget_mod.pattern_key(
+                item.exercise_id, context.entities
+            ),
         }
         for item in items
     ]
@@ -3162,7 +3190,7 @@ def _apply_compensation(
     )
     projected = volume_budget_mod.projection(
         data["completed"],
-        volume_budget_mod.pattern_sets(rows),
+        volume_budget_mod.pattern_sets(rows, entities=context.entities),
         [entry["sets"] for entry in data["future"]],
     )
     selection = volume_budget_mod.simulate_compensation(

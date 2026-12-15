@@ -373,10 +373,15 @@ def _resolver_setup(
     entities = store.taxonomy.entities if store.taxonomy is not None else None
     policy = policy or (
         resolver_policy.ResolverPolicy.from_text(
-            inputs.config.resolver_policy, entities=entities
+            inputs.config.resolver_policy,
+            entities=entities,
+            templates_body=inputs.config.session_types,
+            catalogue_document=inputs.config.variants,
         )
         if inputs.config is not None else resolver_policy.ResolverPolicy.load()
     )
+    # One policy per build: the evaluator validates against this, not a re-parse per candidate.
+    inputs = replace(inputs, resolver_policy=policy)
     if not settings.enabled:
         raise ResolverBuildError(
             "dispatch", "resolver is disabled; enable it or use the fixed path",
@@ -559,6 +564,10 @@ def _candidate_pools_with_fallback(
         # main lift and every safe slot, and record the omission in the prescription note.
         base_template = (
             shape.template if shape is not None
+            else templates.SessionTemplate.from_document(
+                session_type, inputs.config.session_types
+            )
+            if inputs.config is not None
             else templates.SessionTemplate.load(session_type)
         )
         try:
@@ -570,6 +579,7 @@ def _candidate_pools_with_fallback(
                 settings=settings,
                 template=base_template,
                 allow_empty_slots=True,
+                templates_body=_templates_body(inputs),
             )
         except Exception:
             raise ResolverBuildError(
@@ -609,6 +619,7 @@ def _candidate_pools_with_fallback(
                 policy=policy,
                 settings=settings,
                 template=pruned_template,
+                templates_body=_templates_body(inputs),
             )
         except Exception as retry:
             raise ResolverBuildError(
@@ -671,7 +682,10 @@ def _search_assignments(
         ) from exc
 
 
-def _validated_best(*, result, pools: generator.CandidatePools, policy, session_type: str):
+def _validated_best(
+    *, result, pools: generator.CandidatePools, policy, session_type: str,
+    entities=None,
+):
     """Return the beam winner only if the final build preserved what was searched.
 
     A finalist is evaluated through the normal prescription pipeline, so a winner that lost
@@ -690,7 +704,7 @@ def _validated_best(*, result, pools: generator.CandidatePools, policy, session_
         pools.template,
         dict(best.assignment),
         policy,
-        exercises.taxonomy().entities,
+        entities if entities is not None else exercises.taxonomy().entities,
     )
     if structural:
         raise ResolverBuildError(
@@ -934,7 +948,13 @@ def _build_resolved(
         effective_beam_config=effective_beam_config,
     )
     best = _validated_best(
-        result=result, pools=pools, policy=policy, session_type=session_type,
+        result=result,
+        pools=pools,
+        policy=policy,
+        session_type=session_type,
+        entities=(
+            store.taxonomy.entities if store.taxonomy is not None else None
+        ),
     )
     input_hash = _prescription_input_hash(
         store,

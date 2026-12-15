@@ -532,15 +532,21 @@ def week_bounds(on_date: str) -> tuple[str, str]:
 
 
 def pattern_key(exercise_id: str, taxonomy: Mapping[str, Any] | None = None) -> str | None:
-    tax = taxonomy or exercises.taxonomy()
-    entity = tax.entities.get(str(exercise_id), {}) or {}
+    tax = taxonomy if taxonomy is not None else exercises.taxonomy()
+    entities = tax.entities if hasattr(tax, "entities") else tax
+    entity = entities.get(str(exercise_id), {}) or {}
     pattern = entity.get("pattern")
     if not pattern:
         return None
     return volume_feature.volume_target_key(str(pattern))
 
 
-def template_rows(session_type: str) -> list[dict[str, Any]]:
+def template_rows(
+    session_type: str,
+    *,
+    templates_body: str | None = None,
+    entities: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """The session template as budget rows, one row per slot.
 
     Variant slots use their first exercise: this is a read-only projection, not the selector.
@@ -550,14 +556,18 @@ def template_rows(session_type: str) -> list[dict[str, Any]]:
         from strength_coach.prescribe import minimum_session
 
         template = minimum_session.build_accessory_template()
+    elif templates_body is not None:
+        template = templates.SessionTemplate.from_document(session_type, templates_body)
     else:
         template = templates.SessionTemplate.load(session_type)
-    return _rows_for_template(template)
+    return _rows_for_template(template, entities)
 
 
-def _rows_for_template(template) -> list[dict[str, Any]]:
+def _rows_for_template(
+    template, entities: Mapping[str, Any] | None = None
+) -> list[dict[str, Any]]:
     """Budget rows for an already loaded session template."""
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     rows: list[dict[str, Any]] = []
     for slot in template.slots:
         exercise_id = slot.exercise or (slot.variants[0] if slot.variants else None)
@@ -577,12 +587,14 @@ def _rows_for_template(template) -> list[dict[str, Any]]:
 def pattern_sets(
     rows: Iterable[Mapping[str, Any]],
     mapping: Mapping[str, Mapping[str, float]] | None = None,
+    *,
+    entities: Mapping[str, Any] | None = None,
 ) -> dict[str, float]:
     out = {key: 0.0 for key in TARGET_KEYS}
     for row in rows:
         key = row.get("key")
         if key is None and row.get("exercise_id"):
-            key = pattern_key(str(row["exercise_id"]))
+            key = pattern_key(str(row["exercise_id"]), entities)
         sets = float(row.get("sets") or 0)
         if key in out:
             out[key] += sets
@@ -700,6 +712,7 @@ def completed_sets_from_store(
     store: StoreView, *, on_date: str, include_today: bool,
     projected: Iterable[Mapping[str, Any]] = (),
     mapping: Mapping[str, Mapping[str, float]] | None = None,
+    entities: Mapping[str, Any] | None = None,
 ) -> dict[str, float]:
     """Working sets in the week before (or through) the date, by ledger key."""
     start, _ = week_bounds(on_date)
@@ -712,7 +725,7 @@ def completed_sets_from_store(
     out = {key: 0.0 for key in TARGET_KEYS}
     if frame.empty:
         return out
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     working = frame[frame["is_working_set"].astype(bool)]
     for exercise_id in working["exercise_id"].astype(str):
         key = pattern_key(exercise_id, taxonomy)
@@ -914,6 +927,7 @@ def cap_session_sets(
     config: BudgetConfig,
     policy: str,
     safety_keys: Iterable[str] = (),
+    entities: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Trim a session to the effective weekly budget that is left (MOD-VOL-003).
 
@@ -930,7 +944,7 @@ def cap_session_sets(
     if policy not in {"reduce", "drop"}:
         return {"rows": out, "changed": [], "removed": [], "remaining": {}, "applied": False}
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
-    taxonomy = exercises.taxonomy()
+    entities = entities if entities is not None else exercises.taxonomy().entities
     remaining = {
         key: float(effective.get(key, 0.0)) - float(completed.get(key, 0.0))
         for key in MANAGED_KEYS
@@ -938,7 +952,7 @@ def cap_session_sets(
     }
 
     def compound(row: Mapping[str, Any]) -> bool:
-        entity = taxonomy.entities.get(str(row.get("exercise_id")), {}) or {}
+        entity = entities.get(str(row.get("exercise_id")), {}) or {}
         return bool(
             row.get("main_lift") or entity.get("main_lift") or entity.get("primary_compound")
         )
@@ -1150,6 +1164,7 @@ def plan_session(
     config: BudgetConfig,
     time_cap_minutes: float,
     policy: str = "preserve",
+    entities: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The read-only allocation: trim, top up, cap, or keep today's template.
 
@@ -1237,6 +1252,7 @@ def plan_session(
         completed=completed,
         config=config,
         policy=policy,
+        entities=entities,
     )
     out = capped["rows"]
     if capped["changed"] or capped["removed"]:
@@ -1529,7 +1545,11 @@ def plan_drop_from_store(
     # A same-date plan is a revision of the recorded session, not a second session. Supply the
     # planned template so report() excludes the date and counts the plan once (DEC-VOLUME-32).
     if not store.sessions(start=on_date, end=on_date).empty:
-        projected_items = template_rows(session_type)
+        projected_items = template_rows(
+            session_type,
+            templates_body=store.config.session_types,
+            entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        )
     data = report_from_store(
         store, on_date, config=cfg, session_type=session_type,
         projected_items=projected_items, projected_sessions=projected_sessions,
@@ -1763,6 +1783,7 @@ def report_from_store(
     completed = completed_sets_from_store(
         store, on_date=on_date, include_today=today_done and not revision,
         projected=() if revision else projected_rows, mapping=mapping,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
     )
     exempt = exemptions_from_store(store, on_date=on_date)
     effective = effective_targets(targets, exempt)
@@ -1784,7 +1805,11 @@ def report_from_store(
         today_type = session_type or schedule.next_session_type_from_store(
             store, str(on_date),
         )
-        today_rows = actual_today_rows or template_rows(today_type)
+        today_rows = actual_today_rows or template_rows(
+            today_type,
+            templates_body=store.config.session_types,
+            entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        )
         prior = [today_type]
 
     drop_note = None
@@ -1798,11 +1823,21 @@ def report_from_store(
         store, on_date, future_count, prior, config_stamp=config_stamp,
     )
     future_sets = [
-        pattern_sets(template_rows(session_type), mapping)
+        pattern_sets(
+            template_rows(
+                session_type,
+                templates_body=store.config.session_types,
+                entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            ),
+            mapping,
+        )
         for session_type in future_types
     ]
 
-    today_sets = pattern_sets(today_rows, mapping)
+    today_sets = pattern_sets(
+        today_rows, mapping,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+    )
     policy = str(profile.get("main_lift_policy") or "preserve")
     limits = band(effective, cfg.tolerance)
     plan = None
@@ -1817,14 +1852,22 @@ def report_from_store(
             config=cfg,
             time_cap_minutes=time_cap,
             policy=policy,
+            entities=(
+                store.taxonomy.entities if store.taxonomy is not None else None
+            ),
         )
         today_sets = dict(plan["after"])
     projected = projection(completed, today_sets, future_sets)
     # The four-week ledger is the persistence check: one phase week is not a deficit.
     ledger_start = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=28)).isoformat()
+    volume_config = volume_feature.VolumeConfig.from_document(
+        store.config.volume, store.config.volume_indirect
+    )
     ledger = volume_feature.compute(
         store.clean_sets(start=ledger_start, end=str(on_date)),
         on_date=str(on_date),
+        config=volume_config,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
     )
     persistent = {
         str(row.get("group")): {
@@ -1991,7 +2034,10 @@ def week_panel_from_store(
         with_drop=False,
     )
     mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
-    today_sets = pattern_sets(rows, mapping)
+    today_sets = pattern_sets(
+        rows, mapping,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+    )
     after = projection(data["completed"], today_sets, ())
     groups = {}
     for key in MANAGED_KEYS:
@@ -2174,6 +2220,7 @@ def apply_from_store(
         config=cfg,
         policy=policy,
         safety_keys=safety,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
     )
     out = _apply_budget_rows(items, capped)
     warnings = _budget_warnings(result, capped)

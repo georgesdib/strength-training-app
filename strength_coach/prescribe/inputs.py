@@ -100,6 +100,8 @@ class ConfigBundle:
     stress: Mapping[str, Any] | None = None
     # The injury-region document. Optional for the same reason; gathered documents carry it.
     injuries: Mapping[str, Any] | None = None
+    # The injury-preference document; optional for the same reason.
+    injury_preference: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):

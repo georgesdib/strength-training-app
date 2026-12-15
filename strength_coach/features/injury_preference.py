@@ -80,6 +80,16 @@ class InjuryPreferenceConfig:
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         return _parse(str(source), digest, body)
 
+    @classmethod
+    def from_document(
+        cls,
+        raw: Mapping[str, Any],
+        *,
+        injuries: injury_signal.InjuryConfig | None = None,
+    ) -> InjuryPreferenceConfig:
+        """Build from an already-parsed document and its injury-region document."""
+        return _from_raw("<document>", raw, "", injuries)
+
 
 def _default_levels() -> Mapping[str, float]:
     return {"high": 1.0, "moderate": 0.5, "low": 0.0, "unknown": 0.5}
@@ -87,7 +97,15 @@ def _default_levels() -> Mapping[str, float]:
 
 @lru_cache(maxsize=8)
 def _parse(source_name: str, digest: str, body: str) -> InjuryPreferenceConfig:
-    raw = yaml.safe_load(body) or {}
+    return _from_raw(source_name, yaml.safe_load(body) or {}, digest, None)
+
+
+def _from_raw(
+    source_name: str,
+    raw: Mapping[str, Any],
+    digest: str,
+    injuries: injury_signal.InjuryConfig | None,
+) -> InjuryPreferenceConfig:
     if not isinstance(raw, Mapping):
         raise InjuryPreferenceError(f"{source_name}: the file must be an object")
     schema = str(raw.get("schema_version") or "")
@@ -113,7 +131,7 @@ def _parse(source_name: str, digest: str, body: str) -> InjuryPreferenceConfig:
     for name, value in levels_raw.items():
         levels[str(name)] = _bounded_float(value, f"levels.{name}", source_name)
 
-    injuries = injury_signal.InjuryConfig.load()
+    injuries = injuries if injuries is not None else injury_signal.InjuryConfig.load()
     expected = set(injuries.regions)
     regions_raw = raw.get("regions") or {}
     if not isinstance(regions_raw, Mapping):
