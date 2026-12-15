@@ -189,6 +189,53 @@ def test_the_command_matches_the_adapter_build(store) -> None:
     assert from_document == core.prescription_payload(direct)
 
 
+
+
+#: Modules that decide a prescription. They may use a view's documents, never config paths.
+_BUILD_CORE = (
+    "engine.py",
+    "evaluator.py",
+    "generator.py",
+    "resolver.py",
+    "store_view.py",
+)
+
+
+def test_the_build_core_does_not_import_the_config_paths() -> None:
+    """Adapters may read config; the modules that decide a prescription may not.
+
+    This is the static ratchet around WP7: a new paths import in the engine, evaluator,
+    generator or resolver fails here, while gather.py, core_cli.py and the document
+    loaders stay explicitly exempt.
+    """
+    root = Path(core.__file__).resolve().parent
+    offenders: list[str] = []
+    for name in _BUILD_CORE:
+        tree = ast.parse((root / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            imported: list[str] = []
+            if isinstance(node, ast.Import):
+                imported = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported = [node.module] + [
+                    f"{node.module}.{alias.name}" for alias in node.names
+                ]
+            for module in imported:
+                if module == "strength_coach.utils.paths" or module.startswith(
+                    "strength_coach.utils.paths."
+                ):
+                    offenders.append(f"{name}:{node.lineno}: {module}")
+                elif module == "strength_coach.utils":
+                    offenders.extend(
+                        f"{name}:{node.lineno}: strength_coach.utils.paths"
+                        for alias in getattr(node, "names", ())
+                        if alias.name == "paths"
+                    )
+    assert offenders == [], "the build core reached for config paths:\n" + "\n".join(
+        offenders
+    )
+
+
 def test_the_guarded_modules_import_nothing_ambient() -> None:
     """`core`, `inputs` and `canonical` reach no database, no `paths` and no `sqlite3`."""
     root = Path(core.__file__).resolve().parent

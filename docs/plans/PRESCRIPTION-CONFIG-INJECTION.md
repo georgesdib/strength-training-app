@@ -412,10 +412,12 @@ follow-up (§10, Q6).
   document with WP0's reader, builds, and asserts stdout is byte-identical to the in-process
   build with equal frames. `Path.read_text` matters: the injury document bypassed `yaml_files`.
   A cold process cannot hide a read behind a cache.
-- **Static guard.** The build-path modules are **not** added to the AST guard: `engine`, `gather`
-  and `store_view` import `strength_coach.utils.paths` or `strength_coach.store` by design, so
-  the static guard would fail for the wrong reason. The cold test is the dynamic build-path
-  guard; the existing narrow guard is unchanged.
+- **Static guard.** The build-path modules are **not** added to the whole-package AST guard:
+  `gather` and the document loaders import `strength_coach.utils.paths` by design, so a
+  package-wide guard would fail for the wrong reason. The cold test is the dynamic build-path
+  guard. A targeted ratchet, `test_the_build_core_does_not_import_the_config_paths`, still
+  forbids a direct `paths` import in `engine.py`, `evaluator.py`, `generator.py`, `resolver.py`
+  and `store_view.py`; the adapters remain exempt.
 - **Replay-direction test.** `test_mutating_an_injected_document_changes_the_prescription`
   mutates the stress document and the session-template document after a WP0 round-trip and
   asserts the prescription changes. Fields the fixed-template build does not consult are covered
@@ -499,7 +501,9 @@ a narrower ratchet earlier: the converted sites must fail if `MinimumSessionConf
 `Schemes.load` or `StressConfig.load` is called. WP5 adds the taxonomy ratchet: a document build
 fails if `exercises.taxonomy()` is called. WP6 implements layers 3 and 4: the cold replay test
 poisons `yaml_files` and `Path.read_text`, and the replay-direction test mutates two injected
-documents and requires the prescription to move.
+documents and requires the prescription to move. A targeted static ratchet keeps a direct
+`utils.paths` import out of the build-core modules; the adapters that must read files stay
+exempt.
 
 ## 9. Verification
 
