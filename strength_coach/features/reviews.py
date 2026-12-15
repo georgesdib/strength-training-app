@@ -10,12 +10,10 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
-import yaml
-
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import hr_recovery, injury_signal, test_cadence
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -45,8 +43,8 @@ class ReviewTask:
 
 
 def _config() -> dict:
-    path = paths.config_dir("reviews.v1.yaml")
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw, _source = config_io.load_yaml("reviews")
+    return raw or {}
 
 
 def _latest(conn, task_key: str) -> dict | None:

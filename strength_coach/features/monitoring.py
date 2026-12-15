@@ -22,7 +22,7 @@ from strength_coach.domain import rir as rir_mod
 from strength_coach.features import exposure as exposure_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features.strength_observations import Unavailable
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -64,8 +64,8 @@ class MonitoringConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> MonitoringConfig:
-        source = Path(path or paths.config_dir("monitoring.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) if source.is_file() else {}
+        source = config_io.document_path("monitoring") if path is None else Path(path)
+        raw, _loaded = config_io.load_optional_yaml("monitoring", source)
         raw = raw or {}
         recent = raw.get("recent_reference") or {}
         bands = (raw.get("relative_intensity") or {}).get("bands") or {}

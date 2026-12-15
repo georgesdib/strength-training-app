@@ -26,7 +26,7 @@ import pandas as pd
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 SIGNALS = ("high", "normal", "low", "unknown")
 ABSTAIN_REASONS = (
@@ -84,8 +84,7 @@ class ExposureConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ExposureConfig:
-        source = Path(path or paths.exposure_yaml())
-        raw = yaml_files.load_yaml_file(source) if source.is_file() else {}
+        raw, source = config_io.load_optional_yaml("exposure", path)
         return cls.from_document(raw, source=source)
 
 

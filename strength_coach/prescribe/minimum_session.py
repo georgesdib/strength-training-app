@@ -15,7 +15,7 @@ from typing import Any
 
 from strength_coach.prescribe import templates
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 MODIFIER = "MOD-MIN-001"
 ACCESSORY_SESSION_TYPE = "accessory"
@@ -61,8 +61,8 @@ class MinimumSessionConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> MinimumSessionConfig:
-        source = Path(path or paths.config_dir("minimum-session.v1.yaml"))
-        return cls.from_document(yaml_files.load_yaml_file(source))
+        raw, _source = config_io.load_yaml("minimum_session", path)
+        return cls.from_document(raw)
 
 
 def allowed_targets(config: MinimumSessionConfig | None = None) -> tuple[int, ...]:

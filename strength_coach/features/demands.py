@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises, yaml_files
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -310,7 +310,7 @@ def load(path: str | Path | None = None, *,
     or correct a dimension without editing the reviewed file. It wins per dimension and never
     invents evidence: `supported` still has to cite an evidence id that exists.
     """
-    source = Path(path or paths.exercise_demands_yaml())
+    source = Path(path) if path else config_io.document_path("exercise_demands")
     overlay_path = Path(overlay) if overlay is not None else source.with_name(
         "demands.local.yaml"
     )
@@ -396,7 +396,7 @@ def set_claim(exercise_id: str, dimension: str, level: str, *,
         if confidence not in CONFIDENCES:
             raise DemandError(f"confidence {confidence!r} not one of {CONFIDENCES}")
 
-    source = Path(path or paths.exercise_demands_yaml())
+    source = Path(path) if path else config_io.document_path("exercise_demands")
     overlay_path = Path(overlay) if overlay is not None else source.with_name(
         "demands.local.yaml"
     )
@@ -455,7 +455,7 @@ def clear_claim(exercise_id: str, dimension: str, *,
     To force a dimension to unknown even when the shipped file rates it, set the level to
     unknown instead; that writes an explicit tombstone.
     """
-    source = Path(path or paths.exercise_demands_yaml())
+    source = Path(path) if path else config_io.document_path("exercise_demands")
     overlay_path = Path(overlay) if overlay is not None else source.with_name(
         "demands.local.yaml"
     )

@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strength_coach.utils import paths, yaml_files
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -74,8 +74,8 @@ class CalibrationConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> CalibrationConfig:
-        source = Path(path or paths.continuity_calibration_yaml())
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        raw, source = config_io.load_yaml("continuity_calibration", path)
+        return cls.from_document(raw, source=source)
 
 
 def save_allow_relax_fixed(value: bool, path: str | Path | None = None) -> CalibrationConfig:
@@ -83,8 +83,8 @@ def save_allow_relax_fixed(value: bool, path: str | Path | None = None) -> Calib
 
     Line-based update keeps the explanatory comments in the checked-in config.
     """
-    source = Path(path or paths.continuity_calibration_yaml())
-    text = source.read_text(encoding="utf-8")
+    source = config_io.document_path("continuity_calibration") if path is None else Path(path)
+    text, _source = config_io.read_text("continuity_calibration", source)
     replacement = f"allow_relax_fixed: {'true' if value else 'false'}"
     pattern = re.compile(r"^allow_relax_fixed:\s*(?:true|false)\s*(?:#.*)?$", re.MULTILINE)
     if pattern.search(text):

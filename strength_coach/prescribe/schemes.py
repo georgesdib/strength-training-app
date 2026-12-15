@@ -14,9 +14,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 class SchemeError(ValueError):
@@ -109,10 +107,11 @@ class Schemes:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Schemes:
-        source = Path(path or paths.schemes_yaml())
+        source = config_io.document_path("schemes") if path is None else Path(path)
         if not source.exists():
             raise SchemeError(f"rep schemes file not found: {source}")
-        return cls.from_document(yaml.safe_load(source.read_text(encoding="utf-8")))
+        raw, _loaded = config_io.load_yaml("schemes", source)
+        return cls.from_document(raw)
 
 
 def all_schemes() -> Schemes:

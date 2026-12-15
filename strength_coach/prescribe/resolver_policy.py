@@ -23,7 +23,7 @@ import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from strength_coach.prescribe import templates
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
 CANDIDATE_MODES = ("reference",)
@@ -78,7 +78,7 @@ class ResolverPolicy:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ResolverPolicy:
-        source = Path(path or paths.template_resolver_yaml())
+        source = config_io.document_path("template_resolver") if path is None else Path(path)
         body = _read_text(source, "resolver policy")
         return cls.from_text(body, source_path=source)
 
@@ -113,7 +113,7 @@ def load_candidate_catalogue(
     string. A concurrent file edit cannot make the generator consume content that was not
     validated, and the digest is computed from the same immutable mapping.
     """
-    source = paths.repo_root() / policy.candidate_catalogue.path
+    source = config_io.resolve_repo_path(policy.candidate_catalogue.path)
     return _parse_candidate_catalogue(
         source,
         "candidate catalogue",
@@ -157,7 +157,8 @@ def _read_text(path: Path, where: str) -> str:
     but the original exception stays attached as the cause so the CLI/UI can still show why.
     """
     try:
-        return path.read_text(encoding="utf-8")
+        body, _source = config_io.read_text(where, path)
+        return body
     except (OSError, UnicodeDecodeError) as exc:
         raise ResolverPolicyError(f"{where}: cannot read {path}: {exc}") from exc
 
@@ -337,7 +338,7 @@ def _check_catalogue_path(path_text: str, where: str) -> Path:
         raise ResolverPolicyError(
             f"{where}: candidate_catalogue.path must be a relative path inside the repository"
         )
-    root = paths.repo_root().resolve()
+    root = config_io.repo_root().resolve()
     resolved = (root / relative).resolve()
     if not resolved.is_relative_to(root):
         raise ResolverPolicyError(

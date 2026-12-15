@@ -12,10 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -49,8 +47,8 @@ class CadenceConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> CadenceConfig:
-        source = Path(path or paths.config_dir("test-cadence.v1.yaml"))
-        return cls.from_document(yaml.safe_load(source.read_text(encoding="utf-8")), source=source)
+        raw, source = config_io.load_yaml("test_cadence", path)
+        return cls.from_document(raw, source=source)
 
 
 def _measured_coverage(conn, on_date: str) -> dict:

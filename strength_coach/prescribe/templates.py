@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
@@ -100,9 +100,8 @@ class SessionTemplate:
     def load(cls, session_type: str,
              path: str | Path | None = None) -> SessionTemplate:
         """Load and validate one session type from the versioned template file."""
-        source = Path(path or paths.session_types_yaml())
-        return cls.from_document(session_type, source.read_text(encoding="utf-8"),
-                                 source_name=str(source))
+        body, source = config_io.read_text("session_types", path)
+        return cls.from_document(session_type, body, source_name=str(source))
 
 
 @lru_cache(maxsize=8)

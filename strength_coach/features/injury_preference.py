@@ -24,7 +24,7 @@ import yaml
 
 from strength_coach.features import demands, injury_signal
 from strength_coach.prescribe.models import Prescription
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -65,7 +65,9 @@ class InjuryPreferenceConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> InjuryPreferenceConfig:
-        source = Path(path or paths.injury_preference_yaml())
+        source = (
+            config_io.document_path("injury_preference") if path is None else Path(path)
+        )
         if not source.exists():
             # A missing file is "no preference configured", not an error: the resolver stays
             # exactly as it was before the feature existed.
@@ -76,7 +78,7 @@ class InjuryPreferenceConfig:
                 digest="",
                 source_path=source,
             )
-        body = source.read_text(encoding="utf-8")
+        body, _loaded = config_io.read_text("injury_preference", source)
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         return _parse(str(source), digest, body)
 

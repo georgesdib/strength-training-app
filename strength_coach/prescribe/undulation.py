@@ -13,7 +13,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from strength_coach.utils import paths, yaml_files
+from strength_coach.utils import config_io
 
 
 class UndulationError(ValueError):
@@ -62,7 +62,8 @@ class Undulation:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Undulation:
-        source = Path(path or paths.undulation_yaml())
+        source = config_io.document_path("undulation") if path is None else Path(path)
         if not source.exists():
             return cls(enabled=False, cycle_weeks=0, weeks=MappingProxyType({}))
-        return cls.from_document(yaml_files.load_yaml_file(source))
+        raw, _loaded = config_io.load_yaml("undulation", source)
+        return cls.from_document(raw)

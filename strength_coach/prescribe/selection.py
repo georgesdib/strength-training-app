@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import yaml
 
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import injury_signal, recent_stress
@@ -22,7 +21,7 @@ from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.rules import RuleContext
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -65,11 +64,13 @@ class ComparisonConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ComparisonConfig:
-        source = Path(path or paths.config_dir("selection-comparability.v1.yaml"))
+        source = (
+            config_io.document_path("selection_comparability") if path is None else Path(path)
+        )
         if not source.exists():
             return cls(source_path=source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
-        return cls.from_document(raw, source=source)
+        raw, _loaded = config_io.load_yaml("selection_comparability", source)
+        return cls.from_document(raw or {}, source=source)
 
     def classify(self, current: str, candidate: str) -> tuple[str, str]:
         if current == candidate:
@@ -119,16 +120,16 @@ class SelectionConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> SelectionConfig:
-        source = Path(path or paths.selection_yaml())
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
-        return cls.from_document(raw, source=source)
+        raw, source = config_io.load_yaml("selection", path)
+        return cls.from_document(raw or {}, source=source)
 
 
 def _catalogue() -> dict[str, dict[str, tuple[str, ...]]]:
-    path = paths.config_dir("variants.v1.yaml")
+    path = config_io.document_path("variants")
     if not path.exists():
         return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw, _loaded = config_io.load_yaml("variants", path)
+    raw = raw or {}
     return {
         str(day): {
             str(slot): tuple(str(item) for item in items)

@@ -27,7 +27,7 @@ from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.store import repositories
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 # The ledger's target keys. The managed keys have MEV/MAV/MRV landmarks and are managed by the
 # budget; erector and power work are fixed template doses, included in the weekly total and the
@@ -504,20 +504,18 @@ class BudgetConfig:
         profile's budget overrides are merged into ``budget`` only; each section is then
         validated by its parser so a malformed value fails at load, not mid-build.
         """
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
+        base_raw, source = config_io.load_yaml("volume", path)
         # Copied: the profile overrides below are merged into this document, and the parsed
         # file is shared with every other caller.
-        raw = copy.deepcopy(yaml_files.load_yaml_file(source)) or {}
+        raw = copy.deepcopy(base_raw) or {}
         overlay = source.with_name("volume.local.yaml")
         if overlay.is_file():
-            _deep_merge(raw, yaml_files.load_yaml_file(overlay) or {})
+            overlay_raw, _overlay_source = config_io.load_yaml("volume", overlay)
+            _deep_merge(raw, overlay_raw or {})
         if profile_budget is None and conn is not None and on_date is not None:
             from strength_coach.settings_profile import budget_overrides
             profile_budget = budget_overrides(conn, on_date)
-        indirect_path = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_path) if indirect_path.exists() else {}
-        )
+        indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
         return cls.from_document(
             raw, indirect_raw, source=source, profile_budget=profile_budget,
         )

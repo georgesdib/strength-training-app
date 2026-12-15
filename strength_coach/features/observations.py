@@ -20,14 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach import adherence, workout
 from strength_coach.features import vbt_performance
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
 from strength_coach.prescribe import session_identity
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 FAMILIES = ("incomplete_work", "rir", "vbt")
 DEFAULT_WINDOW_WEEKS = 8
@@ -46,8 +44,8 @@ class ObservationConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> ObservationConfig:
-        source = Path(path or paths.config_dir("observations.v1.yaml"))
-        data = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        data, _source = config_io.load_yaml("observations", path)
+        data = data or {}
         window = int(data.get("window_weeks", DEFAULT_WINDOW_WEEKS))
         comparison = int(data.get("comparison_sessions", 5))
         required = int(data.get("repeated_required", 3))

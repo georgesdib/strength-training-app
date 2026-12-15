@@ -14,9 +14,7 @@ from typing import Any
 
 from strength_coach.domain import load as load_mod
 from strength_coach.features import set_matching
-from strength_coach.utils import paths, yaml_files
-
-CONFIG_NAME = "derived-structure.v1.yaml"
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -31,8 +29,8 @@ class StructureConfig:
 
     @classmethod
     def load(cls, path: str | None = None) -> StructureConfig:
-        source = path or paths.config_dir(CONFIG_NAME)
-        raw = yaml_files.load_yaml_file(source) or {}
+        raw, _source = config_io.load_yaml("derived_structure", path)
+        raw = raw or {}
         top = raw.get("top_set") or {}
         return cls(
             version=max(1, int(raw.get("version", 1))),

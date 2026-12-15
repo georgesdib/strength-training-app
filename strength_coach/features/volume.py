@@ -15,7 +15,7 @@ from typing import Any
 
 import pandas as pd
 
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -90,14 +90,9 @@ class VolumeConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> VolumeConfig:
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
-        indirect_source = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_source) if indirect_source.exists() else {}
-        )
-        return cls.from_document(
-            yaml_files.load_yaml_file(source), indirect_raw, source=source,
-        )
+        raw, source = config_io.load_yaml("volume", path)
+        indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
+        return cls.from_document(raw, indirect_raw, source=source)
 
     def landmark(self, pattern: str) -> tuple[float, float, float, float] | None:
         if self.landmarks:

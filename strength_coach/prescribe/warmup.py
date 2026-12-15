@@ -14,7 +14,7 @@ from typing import Any
 
 from strength_coach.prescribe import loads
 from strength_coach.prescribe.models import PrescriptionItem, WarmupSet
-from strength_coach.utils import paths, yaml_files
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -61,8 +61,9 @@ class WarmupConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> WarmupConfig:
-        source = Path(path or paths.config_dir("warmup.v1.yaml"))
-        return cls.from_document(yaml_files.load_yaml_file(source), source=source)
+        """Read the shipped document through the config adapter and build from it."""
+        raw, source = config_io.load_yaml("warmup", path)
+        return cls.from_document(raw, source=source)
 
 
 def for_item(

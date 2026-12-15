@@ -7,6 +7,7 @@ import shutil
 import yaml
 
 from strength_coach.features import config_inventory, monitoring_analysis, relative_strength
+from strength_coach.utils import paths
 
 
 def test_revision_is_deterministic_and_covers_code_defaults(monkeypatch):
@@ -52,7 +53,7 @@ def test_python_fallback_is_not_labelled_as_yaml(monkeypatch):
 def test_local_relationship_overlay_is_effective_and_provenanced(tmp_path, monkeypatch):
     canonical = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(
-        relative_strength.paths.config_dir("strength-relationships.v1.yaml"),
+        paths.config_dir("strength-relationships.v1.yaml"),
         canonical,
     )
     first = relative_strength.load_relationships(canonical)[0]
@@ -69,7 +70,7 @@ def test_local_relationship_overlay_is_effective_and_provenanced(tmp_path, monke
         "    notes: local test\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(relative_strength.paths, "config_dir", lambda name: tmp_path / name)
+    monkeypatch.setattr(paths, "config_dir", lambda name: tmp_path / name)
     group = config_inventory._relationship_group()
     rows = {row["key"]: row for row in group["parameters"]}
     assert rows[f"relationships.{first.id}.max_gap_days"]["value"] == 99

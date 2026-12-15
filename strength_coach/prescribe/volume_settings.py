@@ -9,11 +9,11 @@ from typing import Any
 import yaml
 
 from strength_coach.prescribe import templates, volume_budget
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 
 def _locations(base_path: str | Path | None = None) -> tuple[Path, Path]:
-    base = Path(base_path or paths.config_dir("volume.v1.yaml"))
+    base = Path(base_path) if base_path else config_io.document_path("volume")
     overlay = base.with_name("volume.local.yaml")
     return base, overlay
 

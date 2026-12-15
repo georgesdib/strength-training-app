@@ -15,11 +15,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach.prescribe import loads
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 MODIFIER = "MOD-TECH-001"
 
@@ -56,9 +54,8 @@ class TechniqueThrottleConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> TechniqueThrottleConfig:
-        source = Path(path or paths.config_dir("technique-throttle.v1.yaml"))
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
-        return cls.from_document(raw)
+        raw, _source = config_io.load_yaml("technique_throttle", path)
+        return cls.from_document(raw or {})
 
 
 def _scope_patterns(

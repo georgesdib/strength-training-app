@@ -11,9 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -70,11 +68,11 @@ class TaxConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> TaxConfig:
-        source = Path(path or paths.config_dir("selection-tax.v1.yaml"))
+        source = config_io.document_path("selection_tax") if path is None else Path(path)
         if not source.exists():
             return cls({}, source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
-        return cls.from_document(raw, source=source)
+        raw, _loaded = config_io.load_yaml("selection_tax", source)
+        return cls.from_document(raw or {}, source=source)
 
     def for_exercise(self, exercise_id: str) -> Tax | None:
         return self.exercises.get(str(exercise_id))

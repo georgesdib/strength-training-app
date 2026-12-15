@@ -9,7 +9,7 @@ from conftest import make_training
 
 from strength_coach.features import relative_strength
 from strength_coach.store import db, importer
-from strength_coach.utils import exercises
+from strength_coach.utils import exercises, paths
 
 
 def _store(front=("100", "105", "110"), back=("140", "145", "150")):
@@ -123,7 +123,7 @@ def test_config_relationships_validate_against_taxonomy():
 
 
 def test_append_relationship_validates_and_reloads(tmp_path):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     relationship = relative_strength.Relationship(
@@ -146,7 +146,7 @@ def test_append_relationship_validates_and_reloads(tmp_path):
 
 def test_append_relationship_rejects_non_e1rm_exercise(tmp_path):
     target = tmp_path / "strength-relationships.v1.yaml"
-    shutil.copyfile(relative_strength.paths.config_dir("strength-relationships.v1.yaml"), target)
+    shutil.copyfile(paths.config_dir("strength-relationships.v1.yaml"), target)
     relationship = relative_strength.Relationship(
         id="plank_to_squat", label="Plank / squat", numerator="plank",
         denominator="competition_squat", relationship_type="accessory_to_main",
@@ -157,7 +157,7 @@ def test_append_relationship_rejects_non_e1rm_exercise(tmp_path):
 
 
 def test_relationship_overlay_edit_add_delete_reset(tmp_path):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     canonical_before = target.read_bytes()
@@ -206,7 +206,7 @@ def test_relationship_overlay_edit_add_delete_reset(tmp_path):
 
 
 def test_relationship_update_rejects_membership_change(tmp_path):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     original = relative_strength.load_relationships(target)[0]
@@ -226,7 +226,7 @@ def _local_overlay_test_pair(identifier, numerator, denominator):
 
 
 def test_overlay_backup_contains_previous_bytes_and_prunes(tmp_path):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     first = _local_overlay_test_pair("front_squat_to_bench_press", "front_squat", "bench_press")
@@ -249,7 +249,7 @@ def test_overlay_backup_contains_previous_bytes_and_prunes(tmp_path):
 
 
 def test_overlay_backup_failure_aborts_write(tmp_path, monkeypatch):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     first = _local_overlay_test_pair("front_squat_to_bench_press", "front_squat", "bench_press")
@@ -269,7 +269,7 @@ def test_overlay_backup_failure_aborts_write(tmp_path, monkeypatch):
 
 
 def test_failed_validation_does_not_create_overlay_backup(tmp_path):
-    source = relative_strength.paths.config_dir("strength-relationships.v1.yaml")
+    source = paths.config_dir("strength-relationships.v1.yaml")
     target = tmp_path / "strength-relationships.v1.yaml"
     shutil.copyfile(source, target)
     first = relative_strength.load_relationships(target)[0]
