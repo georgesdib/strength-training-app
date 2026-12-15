@@ -198,7 +198,7 @@ def compute(
     denominator and which weeks were observed, so a sparse ledger is visible rather than read
     as zero training.
     """
-    cfg = config or VolumeConfig.load()
+    cfg = config if config is not None else VolumeConfig.load()
     if sets.empty or "date" not in sets or "exercise_id" not in sets:
         return {"from": on_date, "to": on_date, "weeks": [], "patterns": [],
                 "source_sessions": []}

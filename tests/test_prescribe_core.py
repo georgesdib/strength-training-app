@@ -764,6 +764,47 @@ def test_a_resolver_document_round_trips_a_feasible_assignment(store, monkeypatc
     assert core.prescription_payload(build_from_inputs(restored)) == expected
 
 
+
+
+def test_a_partial_document_never_falls_back_to_config_files(store, monkeypatch) -> None:
+    """An empty field in a document must fail loudly or use the document, never read disk.
+
+    Slice B-lite: every config fallback is now a None-check, so an empty mapping or string is
+    treated as supplied data. Poisoning the readers proves the sites do not reach the file.
+    """
+    from dataclasses import fields as dataclass_fields
+
+    from strength_coach.utils import config_io, yaml_files
+
+    source = _gathered_document(store)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("a partial document build read config")
+
+    for name in ("load_yaml", "load_optional_yaml", "read_text", "read_bytes"):
+        monkeypatch.setattr(config_io, name, forbidden)
+    monkeypatch.setattr(yaml_files, "load_yaml_file", forbidden)
+
+    failures: list[str] = []
+    for info in dataclass_fields(type(source.config)):
+        if not info.init:
+            continue
+        current = getattr(source.config, info.name)
+        empty = "" if isinstance(current, str) else {}
+        candidate = replace(
+            source, config=replace(source.config, **{info.name: empty})
+        )
+        try:
+            build_from_inputs(candidate)
+        except AssertionError as exc:
+            failures.append(f"{info.name}: {exc}")
+        except Exception:
+            pass
+    assert failures == [], "partial documents fell back to files:\n" + "\n".join(
+        failures
+    )
+
+
 def test_the_document_view_serves_training_days(store) -> None:
     """The schedule reads occurred_on; the document view must not invent a date key."""
     from strength_coach.prescribe.store_view import DocumentView

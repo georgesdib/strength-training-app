@@ -109,7 +109,7 @@ def report(
     window_days: int | None = None,
     config: ShadowConfig | None = None,
 ) -> ShadowReport:
-    cfg = config or ShadowConfig.load()
+    cfg = config if config is not None else ShadowConfig.load()
     days = int(window_days or cfg.window_days)
     day = dt.date.fromisoformat(str(on_date)[:10])
     since = (day - dt.timedelta(days=days - 1)).isoformat()

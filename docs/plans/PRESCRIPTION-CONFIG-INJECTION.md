@@ -249,7 +249,7 @@ guarantee; Slice B is consolidation and depends on it.
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
-| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; keeps the package-wide guard honest as documents are added |
+| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; keeps the package-wide guard honest as documents are added. The fallbacks are already **None-only** (Slice B-lite, 2026-12-15); the entry-point conversions are deferred |
 | **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
@@ -257,6 +257,12 @@ and the two `engine.py` sites. It does **not** need WP3 or WP4: a document build
 so those fallbacks are never reached. It also builds the smallest reader that can exercise a saved
 document (WP0), because without one the guarantee has no acceptance test beyond an in-process
 object. The earlier ~11–12 day figure was the whole plan; the slices are ~8–10 and ~5 days.
+
+**Slice B-lite landed 2026-12-15:** every `config or X.load()` fallback in the package is now a
+`None` check, so an empty or partial document cannot trigger a file read.
+`test_a_partial_document_never_falls_back_to_config_files` poisons the readers and sets every
+`ConfigBundle` field to an empty value in turn. The remaining entry-point conversions (WP1b
+remainder, WP3, WP4) are still deferred.
 
 ### WP0 — Document contract, reader and replay command (Slice A, 2–3 days)
 

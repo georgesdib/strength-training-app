@@ -64,7 +64,7 @@ def apply_items(
     """
     if decision is None:
         return tuple(items), None, None, "full"
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     factors = dict(prior_load_factors or {})
     primary = {str(value) for value in primary_compounds}
     refs = ("MOD-DELOAD-001",)

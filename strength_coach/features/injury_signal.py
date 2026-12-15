@@ -520,7 +520,7 @@ def irritant_exercises(
 def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
             ramp_week: int | None = None) -> InjurySignal:
     """Build the general signal and one per configured region."""
-    cfg = config or InjuryConfig.load()
+    cfg = config if config is not None else InjuryConfig.load()
     if not cfg.regions:
         return InjurySignal(
             STATUS_UNKNOWN, "no injury regions are configured", (), ramp_week

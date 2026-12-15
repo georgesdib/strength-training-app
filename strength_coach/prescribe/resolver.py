@@ -395,7 +395,8 @@ def _resolver_setup(
             minimum_accessories_only=True,
             minimum_target_minutes=(
                 inputs.minimum_target_minutes
-                or minimum_session.MinimumSessionConfig.load().default_target_minutes
+                if inputs.minimum_target_minutes is not None
+                else minimum_session.MinimumSessionConfig.load().default_target_minutes
             ),
         )
     try:

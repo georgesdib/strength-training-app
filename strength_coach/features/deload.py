@@ -246,7 +246,7 @@ def suggestion_copy(
     reduces fewer items at the same depth. Saying so stops the copy reading as if the session
     were currently unreduced, which is what made the old suppression look safe.
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     effects = (
         f"fewer sets, load x{cfg.load_multiplier:.2f}, RIR +{cfg.rir_add}"
     )
@@ -292,7 +292,7 @@ def deferral_reconsiderable(
 
 def scheduled_reason(conn, as_of: str, *, config: DeloadConfig | None = None) -> str | None:
     """Return a reason when `as_of` falls in a scheduled deload week, else None."""
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     event = _scheduled_event_context(conn, as_of, cfg)
     return event["reason"] if event is not None else None
 
@@ -513,7 +513,7 @@ def postpone_scheduled_deload(
     the new date. The record is append-only and keyed by the operation id, so a retry cannot
     move the schedule twice (DEC-PROGRAMME-19).
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     if not event.event_id or not event.schedule_anchor:
         raise ScheduledDeloadDecisionError(
             "scheduled deload event is incomplete",
@@ -590,7 +590,7 @@ def reactive_evaluation(
     failure means it could not be evaluated; the prescription may still be built, but the
     caller receives `status="failed"` and the error, never a silent negative.
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     if not cfg.enabled or not cfg.reactive_enabled:
         return ReactiveEvaluation(status="disabled")
 
@@ -812,11 +812,11 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
     compares against the factor already applied, so a local deload cannot double the cut
     (DEC-SYMPTOM-06, DEC-PROGRAMME-14).
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     if not cfg.enabled or not cfg.reactive_enabled or not cfg.local_enabled:
         return [], {"status": "disabled", "scope": cfg.local_scope}
     try:
-        injury = injury_config or injury_signal.InjuryConfig.load()
+        injury = injury_config if injury_config is not None else injury_signal.InjuryConfig.load()
         taxonomy = exercises.taxonomy()
     except LOCAL_EVALUATION_ERRORS as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -922,7 +922,7 @@ def local_decision(
     modifiers are region-independent by design (one set, one load factor, one RIR step),
     "most protective" is not a choice between values -- it is the union of the scopes.
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     active, evaluation = local_evaluation(
         conn, as_of, config=cfg, injury_config=injury_config
     )
@@ -991,7 +991,7 @@ def scheduled_decision(
     include_deferred: bool = False,
 ) -> DeloadDecision | None:
     """Return the scheduled-deload event and its persisted owner decision, if any."""
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     latest = _scheduled_occurrence(conn, as_of, cfg)
     event = latest if latest is not None and latest["due"] else None
     # A deferral on an older block is retired once the schedule has produced a newer one; the
@@ -1105,7 +1105,7 @@ def decision(
     `diagnostics` is provided it carries the reactive evaluation, including a failed spinal
     trigger, so read-only reports do not turn a failure into "no deload".
     """
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     if diagnostics is not None:
         diagnostics.clear()
     if not cfg.enabled:

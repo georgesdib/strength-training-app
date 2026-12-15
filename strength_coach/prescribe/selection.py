@@ -454,8 +454,8 @@ def select(
     comparability: ComparisonConfig | None = None,
 ) -> list[SlotSelection]:
     """Rank variants per slot; never modify the prescription."""
-    cfg = config or SelectionConfig.load()
-    comparison = comparability or ComparisonConfig.load()
+    cfg = config if config is not None else SelectionConfig.load()
+    comparison = comparability if comparability is not None else ComparisonConfig.load()
     template = templates.SessionTemplate.load(session_type)
     extra = _catalogue().get(session_type, {})
     slot_ids = {

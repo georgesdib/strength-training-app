@@ -127,7 +127,7 @@ def derive(
     config: StructureConfig | None = None,
 ) -> dict[str, Any]:
     """Describe one exercise's recorded sequence. Never mutates a row."""
-    cfg = config or StructureConfig.load()
+    cfg = config if config is not None else StructureConfig.load()
     ordered = _ordered(rows)
     warm_ups = set_matching.warm_up_sets(ordered)
     working = set_matching.working_sets(ordered)

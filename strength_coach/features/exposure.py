@@ -258,7 +258,7 @@ def _group_for(exercise_id: str, entities: dict[str, dict[str, Any]]) -> str:
 
 def compute(conn, on_date: str, config: ExposureConfig | None = None) -> ExposureReport:
     """The rolling exposure report for one date. Read-only; writes nothing."""
-    cfg = config or ExposureConfig.load()
+    cfg = config if config is not None else ExposureConfig.load()
     day = dt.date.fromisoformat(str(on_date)[:10])
     acute_start, acute_end, chronic_start, chronic_end = _window(day, cfg)
     prev_start, prev_end, prev_chronic_start, prev_chronic_end = _window(

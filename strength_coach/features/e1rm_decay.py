@@ -73,11 +73,11 @@ def _load_stamped(source: str, _mtime_ns: int, _size: int) -> DecayConfig:
 
 
 def factor(age_days: float, config: DecayConfig | None = None) -> float:
-    return (config or DecayConfig.load()).factor(age_days)
+    return (config if config is not None else DecayConfig.load()).factor(age_days)
 
 
 def as_dict(config: DecayConfig | None = None) -> dict:
-    cfg = config or DecayConfig.load()
+    cfg = config if config is not None else DecayConfig.load()
     return {
         "apply": cfg.apply,
         "grace_days": cfg.grace_days,

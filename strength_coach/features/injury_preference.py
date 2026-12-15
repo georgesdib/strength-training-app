@@ -247,11 +247,11 @@ def exercise_risk(
     The same weighted demand as `regional_load`, but for a single working set. Candidates with
     no link to an active region score zero; unrelated exercises keep their relative order.
     """
-    cfg = config or InjuryPreferenceConfig.load()
+    cfg = config if config is not None else InjuryPreferenceConfig.load()
     active = _active_rules(signal, cfg) if cfg.regions else []
     if not active:
         return {}
-    catalogue = catalogue or demands.load()
+    catalogue = catalogue if catalogue is not None else demands.load()
     return {
         exercise_id: _risk_for(exercise_id, active, cfg, catalogue)
         for exercise_id in exercise_ids
@@ -269,7 +269,7 @@ def regional_load(
     The returned load is the maximum over active regions, normalised by the session's total
     working sets. It is a soft ordinal score, not a physiological quantity.
     """
-    cfg = config or InjuryPreferenceConfig.load()
+    cfg = config if config is not None else InjuryPreferenceConfig.load()
     if not cfg.regions:
         return InjuryLoad(0.0, None, {})
     signal = prescription.notes.get("injury_signal") or {}
@@ -283,7 +283,7 @@ def regional_load(
     if not active:
         # No active region: do not parse the demand catalogue, which every plan would pay for.
         return InjuryLoad(0.0, None, {})
-    catalogue = catalogue or demands.load()
+    catalogue = catalogue if catalogue is not None else demands.load()
 
     by_region: dict[str, float] = {}
     for region, weights, linked in active:

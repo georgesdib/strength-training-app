@@ -127,7 +127,7 @@ def apply(
         or target_minutes <= 0
     ):
         raise ValueError("target_minutes must be a positive integer")
-    cfg = config or MinimumSessionConfig.load()
+    cfg = config if config is not None else MinimumSessionConfig.load()
     current = list(items)
     before = estimate_minutes(current, cfg)
     for item in current:

@@ -106,7 +106,7 @@ def record_once(
 def _prepared(conn, *, metric_key: str, value: float, measured_on: str | None,
               config: MeasurementConfig | None) -> tuple[MetricSpec, dt.date, float]:
     """Look the metric up in config, parse the date and range-check the value."""
-    cfg = config or MeasurementConfig.load()
+    cfg = config if config is not None else MeasurementConfig.load()
     spec = cfg.metrics.get(str(metric_key))
     if spec is None:
         known = ", ".join(cfg.metrics) or "none configured"
@@ -149,7 +149,7 @@ def _rows(conn, cfg: MeasurementConfig, *, metric_key: str | None = None,
 
 def summary(conn, *, config: MeasurementConfig | None = None) -> list[dict[str, Any]]:
     """Latest, first and change for every configured metric (count 0 when unmeasured)."""
-    cfg = config or MeasurementConfig.load()
+    cfg = config if config is not None else MeasurementConfig.load()
     rows = _rows(conn, cfg)
     grouped: dict[str, list[dict]] = {key: [] for key in cfg.metrics}
     for row in rows:
