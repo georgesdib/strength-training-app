@@ -86,12 +86,20 @@ def performance_e1rm(conn, query: dict) -> dict:
     }
 
 
-def detail(conn, exercise_id: str, *, today: datetime.date | None = None) -> dict | None:
-    """Read-only exercise configuration and the existing e1RM series."""
-    row = next(
-        (item for item in exercise_admin.catalog()["entities"] if item["id"] == exercise_id),
-        None,
-    )
+def detail(
+    conn,
+    exercise_id: str,
+    *,
+    today: datetime.date | None = None,
+    entities: list[dict] | None = None,
+) -> dict | None:
+    """Read-only exercise configuration and the existing e1RM series.
+
+    The reference bundle passes the catalogue it already read: building 144 entries used to
+    re-read and re-parse the same YAML 144 times, which was most of the bundle's build time.
+    """
+    rows = entities if entities is not None else exercise_admin.catalog()["entities"]
+    row = next((item for item in rows if item["id"] == exercise_id), None)
     if row is None:
         return None
     properties = dict(row.get("props") or {})
@@ -131,9 +139,11 @@ def history(conn, exercise_id: str, *, limit: int, offset: int) -> dict | None:
     )
 
 
-def entry(conn, exercise_id: str, *, history_limit: int = 5) -> dict | None:
+def entry(
+    conn, exercise_id: str, *, history_limit: int = 5, entities: list[dict] | None = None
+) -> dict | None:
     """One bundle entry: the same detail and history the single routes return."""
-    loaded = detail(conn, exercise_id)
+    loaded = detail(conn, exercise_id, entities=entities)
     if loaded is None:
         return None
     return {

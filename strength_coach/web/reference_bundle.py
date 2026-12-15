@@ -16,7 +16,7 @@ import datetime
 import threading
 import time
 
-from strength_coach.store import db
+from strength_coach.store import db, exercise_admin
 from strength_coach.utils import exercises
 from strength_coach.web import exercise_reference
 
@@ -51,6 +51,7 @@ class ReferenceBundleService:
         self._signal_key: tuple | None = None
         self._state = "idle"
         self._error: str | None = None
+        self._failed_at = 0.0
         self._thread: threading.Thread | None = None
         # Diagnostic, and what the per-entry rebuild test observes.
         self.last_rebuilt = 0
@@ -78,7 +79,10 @@ class ReferenceBundleService:
                 }
             state = self._state
             error = self._error
-        if (stale or state == "idle") and not building:
+            failed_at = self._failed_at
+        cooldown = 30.0
+        cooling = state == "failed" and time.monotonic() - failed_at < cooldown
+        if (stale or state == "idle") and not building and not cooling:
             self.start()
         if bundle is not None:
             return bundle, "ready"
@@ -109,6 +113,9 @@ class ReferenceBundleService:
                 built_seq: dict[str, int] = {}
                 sequence = self._sequence + 1
                 rebuilt = 0
+                # One catalogue read for the whole build: parsing it per entry was the
+                # difference between seconds and minutes on the server hardware.
+                entities = exercise_admin.catalog()["entities"]
                 for exercise_id in sorted(exercises.taxonomy().entities):
                     key = _entry_fingerprint(conn, exercise_id, signal)
                     with self._lock:
@@ -122,7 +129,7 @@ class ReferenceBundleService:
                                 exercise_id, 0
                             )
                         continue
-                    built = self._build_entry(conn, exercise_id)
+                    built = self._build_entry(conn, exercise_id, entities=entities)
                     if built is None:
                         continue
                     entries[exercise_id] = built
@@ -157,6 +164,7 @@ class ReferenceBundleService:
             with self._lock:
                 self._state = "failed"
                 self._error = str(error)
+                self._failed_at = time.monotonic()
 
     def etag(self) -> str | None:
         """The served bundle address, used for a cheap 304 on an unchanged bundle."""
