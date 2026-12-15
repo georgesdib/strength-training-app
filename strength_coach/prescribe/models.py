@@ -179,6 +179,9 @@ class VbtTarget:
     # carry only the rep-3 target, and a 5-rep set would have nothing to be compared with
     # (DEC-VBT-11). Empty for a single-rep prescription.
     per_rep: tuple[dict[str, Any], ...] = ()
+    # Rep counts the prescription allows that have no target, with the calibration's reason
+    # (too few qualifying sets, sessions or loads). The comparison turns this into a sentence.
+    unavailable: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -213,6 +216,7 @@ class VbtTarget:
             "median_high_mps": self.median_high_mps,
             "policy": dict(self.policy),
             "per_rep": [dict(entry) for entry in self.per_rep],
+            "unavailable": [dict(entry) for entry in self.unavailable],
         }
 
 

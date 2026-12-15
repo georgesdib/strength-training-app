@@ -2698,6 +2698,7 @@ def _rep_targets(
     the range through its rep term and needs no vector.
     """
     low, high = int(item.reps_low), int(item.reps_high)
+    reasons = getattr(result, "notes", None) or {}
     if high <= low or _pooled_covers(primary, item):
         return ()
     entries = []
@@ -2743,7 +2744,16 @@ def _rep_targets(
             median_high_mps=target.velocity_high,
             policy=dict(policy or {}),
         ).as_dict())
-    return tuple(entries)
+    # The rep counts this prescription allows that the calibration could not cover, with the
+    # reason, so the report can say why rather than only that no target exists.
+    unavailable = []
+    for reps in range(low, high + 1):
+        if result.lookup(item.exercise_id, reps) is not None:
+            continue
+        note = reasons.get((str(item.exercise_id), int(reps)))
+        if note:
+            unavailable.append({"rep_count": int(reps), **note})
+    return tuple(entries), tuple(unavailable)
 
 
 def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings):
@@ -2825,7 +2835,7 @@ def _attach_vbt_targets(
         pending.append(target)
         calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
-        per_rep = _rep_targets(
+        per_rep, unavailable = _rep_targets(
             result, item, target, for_date, ids, policy=policy, pending=pending,
         )
         out.append(
@@ -2867,6 +2877,7 @@ def _attach_vbt_targets(
                     median_high_mps=target.velocity_high,
                     policy=dict(policy),
                     per_rep=per_rep,
+                    unavailable=unavailable,
                 ),
             )
         )
