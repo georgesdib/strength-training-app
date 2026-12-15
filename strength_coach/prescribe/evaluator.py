@@ -506,15 +506,28 @@ def evaluate_assignment(
     from strength_coach.prescribe import generator, resolver_policy
     from strength_coach.utils import exercises
 
+    # `store` may be a connection in unit tests that only need the structural checks; only a
+    # real view carries the build's taxonomy.
+    store_taxonomy = getattr(store, "taxonomy", None)
     policy = build_inputs.resolver_policy or (
-        resolver_policy.ResolverPolicy.from_text(build_inputs.config.resolver_policy)
+        resolver_policy.ResolverPolicy.from_text(
+            build_inputs.config.resolver_policy,
+            entities=(
+                store_taxonomy.entities if store_taxonomy is not None else None
+            ),
+        )
         if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
+    )
+    taxonomy_entities = (
+        store_taxonomy.entities
+        if store_taxonomy is not None
+        else exercises.taxonomy().entities
     )
     structural_violations = generator.required_pattern_violations(
         template,
         dict(validated),
         policy,
-        exercises.taxonomy().entities,
+        taxonomy_entities,
     )
     build_kwargs = build_inputs.as_build_kwargs()
     if history is not None:

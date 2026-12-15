@@ -7,6 +7,9 @@ the backtest harness can all call the same functions and cannot disagree.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -30,7 +33,10 @@ def e1rm_applicable(entity_props: dict) -> bool:
     )
 
 
-def add_e1rm_inputs(frame: pd.DataFrame) -> pd.DataFrame:
+def add_e1rm_inputs(
+    frame: pd.DataFrame,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> pd.DataFrame:
     """Attach the applicability mask and the load column e1RM should use.
 
     The load used is total mass when the basis implies it (a bodyweight movement logged as
@@ -38,22 +44,25 @@ def add_e1rm_inputs(frame: pd.DataFrame) -> pd.DataFrame:
     only place that decision is made, so e1RM cannot be computed from an ambiguous number.
     """
     out = frame.copy()
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     out["e1rm_applicable"] = out["exercise_id"].map(
-        lambda e: e1rm_applicable(dict(taxonomy.entities.get(e, {})))
+        lambda e: e1rm_applicable(dict(taxonomy.get(e, {})))
     )
     implied_total = out["load_basis"].isin(["external", "bodyweight_total", "added"])
     out["e1rm_load_kg"] = out["total_load_kg"].where(implied_total, out["load_kg"])
     return out
 
 
-def add_e1rm(frame: pd.DataFrame) -> pd.DataFrame:
+def add_e1rm(
+    frame: pd.DataFrame,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> pd.DataFrame:
     """Vectorised e1RM, mirroring `domain.e1rm` exactly including the rep caps.
 
     Warm-up sets (DEC-RIR-01) contribute no RIR adjustment: extrapolating a warm-up to a
     maximum is meaningless. They are excluded by requiring `rir_class == "effort"`.
     """
-    out = add_e1rm_inputs(frame)
+    out = add_e1rm_inputs(frame, entities)
     load = out["e1rm_load_kg"]
     reps = out["reps"]
     rir = out["rir"]
@@ -91,7 +100,10 @@ def add_velocity_flags(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def add_effort_fields(frame: pd.DataFrame) -> pd.DataFrame:
+def add_effort_fields(
+    frame: pd.DataFrame,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> pd.DataFrame:
     """Target-window membership per set, using the single RIR implementation."""
     out = frame.copy()
     out["rir_target_low"] = out["exercise_id"].map(
@@ -111,8 +123,9 @@ def add_effort_fields(frame: pd.DataFrame) -> pd.DataFrame:
     out["rir_target_low"] = out["rir_target_low"].astype("Float64")
     out["rir_target_high"] = out["rir_target_high"].astype("Float64")
     out["in_rir_window"] = out["in_rir_window"].astype("boolean")
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     power_ids = {
-        exercise_id for exercise_id, props in exercises.taxonomy().entities.items()
+        exercise_id for exercise_id, props in taxonomy.items()
         if props.get("pattern") == "power_jump"
     }
     power_mask = out["exercise_id"].astype(str).isin(power_ids)
@@ -122,11 +135,14 @@ def add_effort_fields(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def enrich(clean_sets: pd.DataFrame) -> pd.DataFrame:
+def enrich(
+    clean_sets: pd.DataFrame,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> pd.DataFrame:
     """Apply every per-set derived metric, in dependency order."""
-    out = add_e1rm(clean_sets)
+    out = add_e1rm(clean_sets, entities)
     out = add_velocity_flags(out)
-    out = add_effort_fields(out)
+    out = add_effort_fields(out, entities)
     return out
 
 

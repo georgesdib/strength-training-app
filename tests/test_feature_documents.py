@@ -36,6 +36,7 @@ from strength_coach.features import (
 from strength_coach.prescribe import schemes, volume_budget
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.store import db
+from strength_coach.utils import exercises as exercises_mod
 from strength_coach.utils import paths, yaml_files
 
 DOCUMENT_LOADS = [
@@ -88,6 +89,38 @@ def test_from_document_matches_load(config_type, source) -> None:
     """The document path and the file path build the same object from the shipped file."""
     document = config_type.from_document(yaml_files.load_yaml_file(source), source=source)
     assert document == config_type.load()
+
+
+def test_the_document_taxonomy_matches_the_singleton() -> None:
+    """The taxonomy rebuilt from the document is the one the file path builds.
+
+    The dataclass holds compiled regular expressions, which do not compare by value, so the
+    structural comparison is explicit: entities, aliases and pattern sources.
+    """
+    from strength_coach.prescribe import gather
+
+    catalogue = gather.catalogue_inputs()
+    rebuilt = exercises_mod.Taxonomy.from_document(
+        catalogue.taxonomy, catalogue.overrides.get("taxonomy") or {}
+    )
+    shipped = exercises_mod.taxonomy()
+    assert rebuilt.version == shipped.version
+    # The document freezes every sequence to a tuple; the file-loaded singleton keeps lists.
+    # Compare the values, not the container kind.
+    assert _plain(rebuilt.entities) == _plain(shipped.entities)
+    assert _plain(rebuilt.aliases) == _plain(shipped.aliases)
+    assert [(pattern.pattern, _plain(meta)) for pattern, meta in rebuilt.patterns] == [
+        (pattern.pattern, _plain(meta)) for pattern, meta in shipped.patterns
+    ]
+
+
+def _plain(value):
+    """Normalise tuple/list containers so the two taxonomy paths compare by value."""
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
 
 
 def test_volume_from_document_matches_load() -> None:

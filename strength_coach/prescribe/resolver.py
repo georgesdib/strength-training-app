@@ -370,8 +370,11 @@ def _resolver_setup(
     effective_beam_config = beam_config or beam_mod.BeamConfig(
         max_full_evaluations=settings.full_evaluations
     )
+    entities = store.taxonomy.entities if store.taxonomy is not None else None
     policy = policy or (
-        resolver_policy.ResolverPolicy.from_text(inputs.config.resolver_policy)
+        resolver_policy.ResolverPolicy.from_text(
+            inputs.config.resolver_policy, entities=entities
+        )
         if inputs.config is not None else resolver_policy.ResolverPolicy.load()
     )
     if not settings.enabled:
@@ -632,7 +635,10 @@ def _search_assignments(
     The enriched history is loaded once and shared by every full evaluation; the engine slices
     it to ``for_date`` itself, so finalists do not repeat the same queries and enrichment.
     """
-    history = History.from_store(store)
+    history = History.from_store(
+        store,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+    )
     try:
         return beam_mod.search(
             store,

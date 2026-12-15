@@ -1253,7 +1253,9 @@ def _finalize_prescription(
         if stress_document is not None
         else None
     )
-    stress = recent_stress_feature.compute(context.sets, for_date, config=stress_cfg)
+    stress = recent_stress_feature.compute(
+        context.sets, for_date, config=stress_cfg, entities=context.entities
+    )
     final_warnings.extend(recent_stress_feature.advisories(
         stress, tuple(item.exercise_id for item in items), config=stress_cfg
     ))
@@ -1444,7 +1446,12 @@ def build_from_inputs(
             "apply_selection needs the build's live rule context, which only the adapter can "
             "supply; build through build_prescription for a confirmed selection"
         )
-    view = store if store is not None else DocumentView.from_inputs(inputs)
+    taxonomy = exercises_mod.Taxonomy.from_document(
+        inputs.catalogue.taxonomy,
+        inputs.catalogue.overrides.get("taxonomy") or {},
+    )
+    base_view = store if store is not None else DocumentView.from_inputs(inputs)
+    view = replace(base_view, taxonomy=taxonomy)
     return _build_on_store(
         view,
         derived=inputs.derived,
@@ -1606,6 +1613,7 @@ def _build_on_store(
         end=for_date,
         rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
         spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
     )
     policy_result = evaluate(document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
@@ -1894,6 +1902,7 @@ def _apply_under_mev(
         context.prior_to(for_date).sets, on_date=for_date,
         config=replace(cfg, window_weeks=cfg.under_mev_weeks),
         reset_weeks=_reset_weeks(breaks, for_date, cfg.under_mev_weeks) if breaks else (),
+        entities=context.entities,
     )
     # Status is judged on the landmark group, so the key to act on is the group, not the
     # raw pattern a row happens to name (DEC-VOLUME-05).
@@ -2307,6 +2316,7 @@ def _apply_injury_and_lift(
         [item.exercise_id for item in items],
         for_date,
         calibration=calibration,
+        entities=context.entities,
     )
     prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
@@ -2702,6 +2712,7 @@ def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings)
         for_date,
         window_days=settings.window_days,
         params=settings.calibration_params(),
+        entities=context.entities,
     )
 
 
@@ -3655,7 +3666,9 @@ def _latest_load_base(
         override=override,
         calibration_factor=calibration_factor,
         decay_factor=lambda age: _e1rm_decay(context, age),
-        history_equivalents=exercises_mod.history_equivalents(exercise_id),
+        history_equivalents=exercises_mod.history_equivalents(
+            exercise_id, entities=context.entities
+        ),
     )
 
 
@@ -3722,7 +3735,9 @@ def _e1rm_plausibility(
         days=thresholds.plausibility_reference_days
     )
     reference = frame[
-        frame["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        frame["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & frame["e1rm_kg"].notna()
         & (frame["date"] >= cutoff)
     ]
@@ -3763,7 +3778,9 @@ def _last_working_set(
     if context.sets.empty:
         return None
     usable = context.sets[
-        context.sets["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        context.sets["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & context.sets["is_working_set"]
         & context.sets["load_kg"].notna()
     ]

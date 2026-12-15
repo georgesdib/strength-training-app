@@ -86,6 +86,7 @@ def compute(
     sets: pd.DataFrame,
     on_date: str | pd.Timestamp,
     config: StressConfig | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, StressEntry]:
     cfg = config or StressConfig.load()
     day = pd.Timestamp(on_date)
@@ -102,7 +103,7 @@ def compute(
     if frame.empty:
         return {}
 
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     frame["canonical"] = [
         _canonical_id(str(value), entities) for value in frame["exercise_id"]
     ]

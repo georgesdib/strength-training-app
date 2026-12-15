@@ -37,29 +37,39 @@ class History:
 
     @classmethod
     def load(cls, conn, *, start: str | None = None,
-             end: str | None = None) -> History:
+             end: str | None = None,
+             entities: Mapping[str, Mapping[str, Any]] | None = None) -> History:
         """Load and enrich training history within the requested date bounds."""
         return cls._from_reads(
             sets=queries.clean_sets(conn, start=start, end=end),
             sessions=queries.sessions(conn, start=start, end=end),
+            entities=entities,
         )
 
     @classmethod
     def from_store(cls, store, *, start: str | None = None,
-                   end: str | None = None) -> History:
+                   end: str | None = None,
+                   entities: Mapping[str, Mapping[str, Any]] | None = None) -> History:
         """`load`, reading through the store view."""
         return cls._from_reads(
             sets=store.clean_sets(start=start, end=end),
             sessions=store.sessions(start=start, end=end),
+            entities=entities,
         )
 
     @classmethod
-    def _from_reads(cls, *, sets: pd.DataFrame, sessions: pd.DataFrame) -> History:
+    def _from_reads(
+        cls,
+        *,
+        sets: pd.DataFrame,
+        sessions: pd.DataFrame,
+        entities: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> History:
         """Enrich the two frames; the shared body of `load` and `from_store`."""
         if not sets.empty:
             # Enrichment is required for e1RM (max-single detection) and for the shared
             # velocity/effort fields; it is the same transform the feature layer uses.
-            sets = derived.enrich(sets)
+            sets = derived.enrich(sets, entities)
         return cls(sets=_with_iso_week(sets), sessions=sessions)
 
     def until(self, end: str | None) -> History:
@@ -295,6 +305,7 @@ class RuleContext:
         history: History | None = None,
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
+        entities: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> RuleContext:
         """Build the context, deriving symptom state and block week when possible.
 
@@ -316,6 +327,7 @@ class RuleContext:
             rep_ranges=rep_ranges,
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
+            entities=entities,
         )
 
     @classmethod
@@ -331,6 +343,7 @@ class RuleContext:
         history: History | None = None,
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
+        entities: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> RuleContext:
         """`from_store`, reading through the store view instead of a connection."""
         if history is None:
@@ -344,6 +357,7 @@ class RuleContext:
             rep_ranges=rep_ranges,
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
+            entities=entities,
         )
 
     @classmethod
@@ -358,6 +372,7 @@ class RuleContext:
         rep_ranges: Mapping[str, tuple[int, int]] | None,
         spinal_cap: float | None,
         spinal_costs: Mapping[str, float] | None,
+        entities: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> RuleContext:
         """The shared assembly, from one enriched history and one dated state."""
         scoped = history.until(end)
@@ -371,7 +386,9 @@ class RuleContext:
         return cls(
             sets=sets,
             sessions=sessions_frame,
-            entities=exercises.taxonomy().entities,
+            entities=(
+                entities if entities is not None else exercises.taxonomy().entities
+            ),
             symptom_flare=symptom_flare,
             symptom_level=state.symptom_level,
             symptom_on=state.symptom_on,

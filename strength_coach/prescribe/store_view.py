@@ -39,6 +39,7 @@ from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import queries
+from strength_coach.utils import exercises
 
 if TYPE_CHECKING:
     from strength_coach.prescribe.evaluator import FeatureSettings
@@ -59,6 +60,9 @@ class StoreView:
     features: FeatureSettings
     resolver_settings: ResolverSettings
     budget: volume_budget_mod.BudgetConfig
+    #: The exercise taxonomy the build reads. A document build replaces this with the one
+    #: rebuilt from its own catalogue, so no file is read.
+    taxonomy: exercises.Taxonomy | None = None
 
     @classmethod
     def from_connection(
@@ -69,6 +73,7 @@ class StoreView:
         config: ConfigBundle | None = None,
         features: FeatureSettings | None = None,
         budget: volume_budget_mod.BudgetConfig | None = None,
+        taxonomy: exercises.Taxonomy | None = None,
     ) -> StoreView:
         """Gather the view's settings from the store, reading the config directory once.
 
@@ -98,6 +103,7 @@ class StoreView:
                     profile_budget=settings_profile.budget_overrides(conn, for_date),
                 )
             ),
+            taxonomy=taxonomy if taxonomy is not None else exercises.taxonomy(),
         )
 
     # --- dated read-throughs -------------------------------------------------
@@ -350,6 +356,8 @@ class DocumentView:
     resolver_settings: ResolverSettings
     budget: volume_budget_mod.BudgetConfig
     derived: Any
+    dated: Any = None
+    taxonomy: exercises.Taxonomy | None = None
 
     def __post_init__(self) -> None:
         # The whole point of this type: a document build cannot reach a database. Holding a
@@ -383,9 +391,22 @@ class DocumentView:
                 profile_budget=_budget_overrides(profile.overrides),
             ),
             derived=inputs.derived,
+            dated=inputs.dated,
         )
 
     # --- dated read-throughs, served from the document -----------------------
+
+    def dated_state(self):
+        """The point-in-time fields carried by the document, not re-derived."""
+        from strength_coach.rules.context import DatedState
+
+        return DatedState(
+            symptom_flare=self.dated.symptom_flare,
+            symptom_level=self.dated.symptom_level,
+            symptom_on=self.dated.symptom_on,
+            block_week_index=self.dated.block_week_index,
+            gap_days=self.dated.gap_days,
+        )
 
     def athlete_profile(self, *, as_of: str | None = None) -> dict | None:
         return self.derived.profile

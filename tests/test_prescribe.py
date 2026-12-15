@@ -922,6 +922,15 @@ def test_a_document_build_needs_no_connection(monkeypatch):
         ):
             monkeypatch.setattr(config_type, "load", staticmethod(_must_not_load))
 
+        # WP5 ratchet: a document build rebuilds the taxonomy from its catalogue and never
+        # falls back to the process singleton.
+        from strength_coach.utils import exercises as exercises_mod
+
+        def _must_not_read_taxonomy(*_args, **_kwargs):
+            raise AssertionError("a document build read the taxonomy singleton")
+
+        monkeypatch.setattr(exercises_mod, "taxonomy", _must_not_read_taxonomy)
+
         from_document = engine_mod.build_from_inputs(document)
 
     assert from_document.items == direct.items

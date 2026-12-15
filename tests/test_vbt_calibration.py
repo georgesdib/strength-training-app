@@ -396,10 +396,10 @@ def test_calibration_cache_hits_identical_content_and_params(monkeypatch):
     calls = 0
     original = vbt._calibrate_uncached
 
-    def counted(sets, *, params=None):
+    def counted(sets, *, params=None, entities=None):
         nonlocal calls
         calls += 1
-        return original(sets, params=params)
+        return original(sets, params=params, entities=entities)
 
     monkeypatch.setattr(vbt, "_calibrate_uncached", counted)
     vbt._CALIBRATION_CACHE.clear()
@@ -413,10 +413,10 @@ def test_calibration_cache_misses_for_frame_params_and_method_version(monkeypatc
     calls = 0
     original = vbt._calibrate_uncached
 
-    def counted(sets, *, params=None):
+    def counted(sets, *, params=None, entities=None):
         nonlocal calls
         calls += 1
-        return original(sets, params=params)
+        return original(sets, params=params, entities=entities)
 
     monkeypatch.setattr(vbt, "_calibrate_uncached", counted)
     vbt._CALIBRATION_CACHE.clear()

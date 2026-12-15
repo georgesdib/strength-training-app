@@ -189,19 +189,31 @@ def _prepare_generation(
             rep_ranges=templates.all_rep_ranges(),
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
+            entities=store.taxonomy.entities if store.taxonomy is not None else None,
         )
     template = (
         templates.SessionTemplate.from_document(session_type, templates_body)
         if templates_body is not None
         else templates.SessionTemplate.load(session_type)
     )
-    catalogue = resolver_policy.load_candidate_catalogue(policy)
+    catalogue = resolver_policy.load_candidate_catalogue(
+        policy, store.taxonomy.entities if store.taxonomy is not None else None
+    )
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
-    taxonomy = exercises.taxonomy().entities
+    taxonomy = (
+        store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
+    )
     accounting = context.prior_to(for_date)
     injury = store.injury_signal(ramp_week=context.block_week_index)
-    stress_config = recent_stress.StressConfig.load()
-    stress = recent_stress.compute(context.sets, for_date, config=stress_config)
+    stress_document = store.config.stress
+    stress_config = (
+        recent_stress.StressConfig.from_document(stress_document)
+        if stress_document is not None
+        else None
+    )
+    stress = recent_stress.compute(
+        context.sets, for_date, config=stress_config, entities=taxonomy
+    )
     suitability = store.exercise_suitability(as_of=for_date)
     active_linked = injury_signal.excluded_exercises(injury)
     main_slot = _main_slot(template, taxonomy)
@@ -757,9 +769,13 @@ def candidate_pools_from_store(
         else templates.SessionTemplate.load(session_type)
     )
     if catalogue is None:
-        catalogue = resolver_policy.load_candidate_catalogue(policy)
+        catalogue = resolver_policy.load_candidate_catalogue(
+            policy, store.taxonomy.entities if store.taxonomy is not None else None
+        )
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
-    taxonomy = exercises.taxonomy().entities
+    taxonomy = (
+        store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
+    )
     if injury is None:
         injury = store.injury_signal(ramp_week=ramp_week)
     if suitability is None:
@@ -985,8 +1001,12 @@ def session_availability(
     """
     store = StoreView.from_connection(conn, for_date)
     policy = policy or resolver_policy.ResolverPolicy.load()
-    catalogue = resolver_policy.load_candidate_catalogue(policy)
-    taxonomy = exercises.taxonomy().entities
+    catalogue = resolver_policy.load_candidate_catalogue(
+        policy, store.taxonomy.entities if store.taxonomy is not None else None
+    )
+    taxonomy = (
+        store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
+    )
     settings = store.resolver_settings
     # The ramp week is the only context field this check reads, so it must not build the
     # whole-history context: every "no session available" day paid seconds for that.
@@ -1030,7 +1050,9 @@ def main_lift_availability(
     # One ramp-week read and one eligibility snapshot shared by all four identities;
     # eligibility needs no set history, and the catalogue/ratings do not change per identity.
     ramp_week = dated_state(conn, for_date).block_week_index
-    catalogue = resolver_policy.load_candidate_catalogue(policy)
+    catalogue = resolver_policy.load_candidate_catalogue(
+        policy, store.taxonomy.entities if store.taxonomy is not None else None
+    )
     injury = store.injury_signal(ramp_week=ramp_week)
     suitability = store.exercise_suitability(as_of=for_date)
     dwell_counts = store.dwell_counts()

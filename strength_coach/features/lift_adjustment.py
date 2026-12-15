@@ -115,10 +115,11 @@ def compute(
     on_date: str,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, LiftAdjustment]:
     """One adjustment per exercise, from history up to and including the date."""
     day = pd.Timestamp(on_date)
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     ids = list(dict.fromkeys(str(value) for value in exercise_ids))
 
     def neutral(exercise_id: str) -> LiftAdjustment:

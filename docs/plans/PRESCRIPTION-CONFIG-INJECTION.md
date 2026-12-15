@@ -2,9 +2,9 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0, WP1a and
-WP2 are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged and the slice
-is not complete.**
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0, WP1a, WP2 and
+WP5 are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged, WP6 is not
+started, and the slice is not complete.**
 **Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
 the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
@@ -67,7 +67,9 @@ documents". `build_from_inputs` receives the whole input; production request han
 `build_prescription`, which gathers the document from the database and `config/` at request time
 (predecessor §5, WP5 superseded). After this plan a saved document can be replayed anywhere and
 produce the same prescription; the request path stays a gather-then-build adapter. Registering
-that residual limitation is a WP6 deliverable, not a caveat discovered later.
+that residual limitation is a WP6 deliverable, not a caveat discovered later. The guarantee is
+currently **fixed-template only**: a resolver-enabled document build still needs a connection in
+the evaluator and reads the candidate catalogue from disk (§10, Q6).
 
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
@@ -366,20 +368,34 @@ their value is removing the silent fallback for partial or future documents.
 
 ### WP5 — Taxonomy (Slice A, 2–3 days, 26 sites plus the rule context)
 
-Thread the single built `Taxonomy` (§4.3) to every in-`prescribe/` taxonomy call site.
-`volume_budget` and `resolver_policy` hold most of them and both already take optional injection
-parameters; the leaf modules (`constraints.py`, `summary.py`, `selection.py`, `minimum_session.py`,
-`fatigue_selection.py`, `generator.py`, `resolver*.py`, `role_quality.py`, `volume_settings.py`,
-`demand_scope.py`, `catalogue.py`, `engine.py`) take the optional trailing keyword.
+Build one `Taxonomy` per document build from `CatalogueInputs` (§4.3) and thread its `entities`
+mapping to the sites the cold probe reaches. `build_from_inputs` constructs it once and puts it
+on the view (`store.taxonomy`); `RuleContext.from_view`/`_from_history` take an optional
+`entities` argument, and the converted feature functions (`derived`, `recent_stress`,
+`lift_adjustment`, `volume`, `vbt_calibration`) plus the resolver-policy parsers take the same
+optional `entities` mapping, falling back to `exercises.taxonomy()` only when none is supplied.
+Carrying the mapping rather than the `Taxonomy` object avoids putting compiled patterns into a
+fingerprint; the object itself stays on the view for the few reads that need more than entities.
+Sites outside the document build (adapter-only selection, tooling, the generated-docs renderer)
+keep the singleton fallback by design.
 
-The probe's taxonomy read is in `rules/context.py`: `RuleContext.from_view` and `_from_history`
-take a new optional `entities: Mapping[str, Any] | None = None` and fall back to
-`exercises.taxonomy()` when it is absent; `_build_on_store` passes the injected one. That seam
-crosses one package boundary (`rules/` stays server-only and stateless) and is why WP5 is a day
-longer than the original count suggested.
+The probe's taxonomy read is in `rules/context.py`; that seam crosses one package boundary
+(`rules/` stays server-only and stateless), which is why WP5 is a day longer than the original
+count suggested.
 
-WP5 also measures the one-per-build construction cost and adds the structural-equality test
-against `exercises.taxonomy()`.
+**Implemented 2026-12-15 on `prescribe-document-reader`.** Measured: `Taxonomy.from_document`
+costs ~1.6 ms per build; a cold build of all four session types now makes **zero**
+`yaml_files.load_yaml_file` calls; a build with `exercises.taxonomy()` patched to raise passes all
+four session types; the structural parity test compares the document taxonomy with the singleton
+(entities, aliases, pattern sources). `DocumentView.dated_state` was added along the way because
+the resolver path reads it (see the limitation below).
+
+**Limitation found, not fixed:** a *resolver-enabled* document build still fails, for reasons
+unrelated to taxonomy. `DocumentView` now serves dated state, but `evaluator.evaluate_assignment`
+still calls `build_prescription(conn, ...)` for its final build and has no connection, and the
+candidate catalogue is read from disk rather than carried by `ConfigBundle`. The guarantee in
+this slice therefore covers the **fixed-template document build**; resolver replay is a
+follow-up (§10, Q6).
 
 ### WP6 — Widen the guard (Slice A, 1–2 days)
 
@@ -400,7 +416,8 @@ against `exercises.taxonomy()`.
   one-time fingerprint invalidation at that commit; the programme cache already went cold in WP1a,
   when the bundle gained `stress` (Slice B colds it again if its two fields land later).
 - Mark the plan implemented in the README index and register the residual production-path
-  limitation (§2.4) in `LIMITATIONS-REGISTER.md`.
+  limitation (§2.4) and the resolver document-build limitation (§10, Q6) in
+  `LIMITATIONS-REGISTER.md`.
 
 ## 6. Risks and hazards
 
@@ -453,7 +470,8 @@ Four layers, each catching what the one before it cannot.
 
 The static import guard is added last, as a cheap backstop, not as the acceptance test. WP2 adds
 a narrower ratchet earlier: the converted sites must fail if `MinimumSessionConfig.load`,
-`Schemes.load` or `StressConfig.load` is called.
+`Schemes.load` or `StressConfig.load` is called. WP5 adds the taxonomy ratchet: a document build
+fails if `exercises.taxonomy()` is called.
 
 ## 9. Verification
 
@@ -495,6 +513,12 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 5. **Is the saved document a public contract?** No. It is an internal, versioned format for replay
    and diagnostics: unknown versions are rejected, nothing is migrated, and no schema is published.
    The predecessor's internal-seam decision stands (its §10, Q1).
+6. **Does a resolver-enabled document build replay?** Not yet. `DocumentView` serves dated state,
+   but `evaluator.evaluate_assignment` still calls `build_prescription(conn, ...)` for its final
+   build and has no connection, and the candidate catalogue is read from disk rather than carried
+   by the bundle. Follow-up: carry the catalogue and let the evaluator build from the view, then
+   extend the cold guard to a resolver-enabled document. Until then the guarantee is the
+   fixed-template path only.
 
 ## 11. Approval
 
