@@ -276,7 +276,9 @@ function vbtFeedbackHtml(comparison) {
   if (comparison.comparable) {
     return "<span class='vbt-feedback-valid'>" + esc(text) + "</span>";
   }
-  var reasons = (comparison.reasons || []).map(vbtReason).join(" · ");
+  // The server names the specific gap (how many sets qualify, what it needs) when it has
+  // one; the generic reason is only the fallback.
+  var reasons = comparison.note || (comparison.reasons || []).map(vbtReason).join(" · ");
   return "<span class='vbt-feedback-invalid'>" + esc(text) +
     (reasons ? " · not comparable: " + esc(reasons) : " · not comparable") + "</span>";
 }
