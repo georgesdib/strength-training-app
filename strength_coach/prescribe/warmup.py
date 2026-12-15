@@ -75,7 +75,7 @@ def for_item(
     the heaviest group is not necessarily the first one. Order and roles are not read here:
     the ramp is the same whichever way a future structure is ordered (DEC-RESOLVER-18).
     """
-    cfg = config or WarmupConfig.load()
+    cfg = config if config is not None else WarmupConfig.load()
     reference_load = item.load_kg
     if item.set_groups:
         group_loads = [
@@ -115,7 +115,7 @@ def for_item(
 def attach(
     items: tuple[PrescriptionItem, ...], config: WarmupConfig | None = None,
 ) -> tuple[PrescriptionItem, ...]:
-    cfg = config or WarmupConfig.load()
+    cfg = config if config is not None else WarmupConfig.load()
     return tuple(replace(item, warmup=for_item(item, cfg)) for item in items)
 
 

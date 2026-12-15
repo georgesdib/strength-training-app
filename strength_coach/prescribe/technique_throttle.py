@@ -147,7 +147,7 @@ def apply(items: Iterable[PrescriptionItem], patterns: Mapping[str, str], *,
     caller names one or more patterns. Bodyweight work cannot shed external load, so it keeps
     its load and gets the RIR floor only — never a silently scaled total mass.
     """
-    cfg = config or TechniqueThrottleConfig.load()
+    cfg = config if config is not None else TechniqueThrottleConfig.load()
     current = list(items)
     include_main, scope = _scope_patterns(pattern)
     scoped = [item for item in current if _scoped(item, include_main, scope, patterns)]

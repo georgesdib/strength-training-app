@@ -1933,7 +1933,7 @@ def _apply_under_mev(
     under target for that week instead. `blocked_volume` maps a pattern to the active region
     whose direct links load it; those patterns get no added set (DEC-INJURY-12).
     """
-    cfg = config or volume_feature.VolumeConfig.load()
+    cfg = config if config is not None else volume_feature.VolumeConfig.load()
     if not cfg.under_mev_enabled or not cfg.landmarks:
         return items, (), {"applied": False}
     # A plan on a date with a recorded session is a revision: the date's work is what the
@@ -2086,7 +2086,7 @@ def _apply_volume_cap(
     never auto-filled. The MRV landmark is a coaching heuristic, not a measured individual
     threshold, so only accessories are trimmed; an essential item is never silently cut.
     """
-    cfg = config or volume_feature.VolumeConfig.load()
+    cfg = config if config is not None else volume_feature.VolumeConfig.load()
     if not cfg.apply_mrv_cap or cfg.landmarks is None:
         return items, (), {"applied": False, "reason": "cap disabled"}
 
@@ -3962,7 +3962,7 @@ def _apply_exposure_trim(
     """
     if not enabled:
         return items, (), {"enabled": False, "applied": False}
-    cfg = config or exposure_ratio_feature.ExposureConfig.load()
+    cfg = config if config is not None else exposure_ratio_feature.ExposureConfig.load()
     found = report
     if found is None:
         raise ValueError("exposure trim needs the gathered exposure report")

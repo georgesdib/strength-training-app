@@ -81,7 +81,7 @@ def _measured_coverage(conn, on_date: str) -> dict:
 
 
 def status(conn, on_date: str, *, config: CadenceConfig | None = None) -> dict:
-    cfg = config or CadenceConfig.load()
+    cfg = config if config is not None else CadenceConfig.load()
     covered = _measured_coverage(conn, on_date)
     if not cfg.enabled:
         return {

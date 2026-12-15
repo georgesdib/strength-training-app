@@ -184,7 +184,7 @@ def hard_sets(
     frame: pd.DataFrame,
     config: exposure_feature.ExposureConfig | None = None,
 ) -> int:
-    cfg = config or exposure_feature.ExposureConfig.load()
+    cfg = config if config is not None else exposure_feature.ExposureConfig.load()
     return int(exposure_feature.hard_set_mask(frame, cfg).sum())
 
 
@@ -192,7 +192,7 @@ def near_failure_sets(
     frame: pd.DataFrame,
     config: MonitoringConfig | None = None,
 ) -> int:
-    cfg = config or MonitoringConfig.load()
+    cfg = config if config is not None else MonitoringConfig.load()
     if frame is None or frame.empty or "rir" not in frame.columns:
         return 0
     work = _working(frame)
@@ -261,7 +261,7 @@ def relative_intensity_distribution(
     as a missing denominator. The band counts therefore sum to the included count, and
     included + unknown + excluded_total equals n.
     """
-    cfg = config or MonitoringConfig.load()
+    cfg = config if config is not None else MonitoringConfig.load()
     props_by_exercise = taxonomy or {
         str(key): dict(value) for key, value in exercises.taxonomy().entities.items()
     }
@@ -338,7 +338,7 @@ def power_exposure(
     taxonomy: Mapping[str, Mapping[str, Any]],
     config: MonitoringConfig | None = None,
 ) -> dict[str, Any]:
-    cfg = config or MonitoringConfig.load()
+    cfg = config if config is not None else MonitoringConfig.load()
     if frame is None or frame.empty:
         return {"sets": 0, "reps": 0, "exercises": []}
     work = _working(frame)

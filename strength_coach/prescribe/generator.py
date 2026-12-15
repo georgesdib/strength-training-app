@@ -184,7 +184,7 @@ def _prepare_generation(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
-    policy = policy or resolver_policy.ResolverPolicy.load()
+    policy = policy if policy is not None else resolver_policy.ResolverPolicy.load()
     settings = settings or store.resolver_settings
     runtime = runtime or store.features
     if context is None:
@@ -798,7 +798,7 @@ def candidate_pools_from_store(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
-    policy = policy or resolver_policy.ResolverPolicy.load()
+    policy = policy if policy is not None else resolver_policy.ResolverPolicy.load()
     settings = settings or store.resolver_settings
     if ramp_week is None:
         ramp_week = (

@@ -46,7 +46,7 @@ def _iso_week(value) -> str:
 def compute(sets: pd.DataFrame, *, on_date: str,
             config: HeavySpinalConfig | None = None) -> dict:
     """Return a small, descriptive report; never a pass/fail verdict."""
-    cfg = config or HeavySpinalConfig.load()
+    cfg = config if config is not None else HeavySpinalConfig.load()
     if sets is None or sets.empty or "rir" not in sets.columns:
         return {
             "window_weeks": cfg.window_weeks,

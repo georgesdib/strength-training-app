@@ -71,7 +71,7 @@ def allowed_targets(config: MinimumSessionConfig | None = None) -> tuple[int, ..
     The web and iOS handlers validate against this list, so a client cannot ask for a target
     the builder will reject after the plan request has already been accepted.
     """
-    return (config or MinimumSessionConfig.load()).targets_minutes
+    return (config if config is not None else MinimumSessionConfig.load()).targets_minutes
 
 
 def targets_text(config: MinimumSessionConfig | None = None) -> str:
@@ -97,7 +97,7 @@ def estimate_minutes(items: Iterable[Any],
     ended-workout view recomputes the same estimate the build used instead of trusting a
     number the athlete may have edited away (`LIM-47`).
     """
-    cfg = config or MinimumSessionConfig.load()
+    cfg = config if config is not None else MinimumSessionConfig.load()
     total = 0.0
     for item in items:
         rest = float(_field(item, "rest_s") or 0)
@@ -346,7 +346,7 @@ def apply(items: Iterable[PrescriptionItem], *, target_minutes: int,
           include_main: bool = False,
           config: MinimumSessionConfig | None = None) -> dict[str, Any]:
     """Return items and a provenance note. Never adds work or changes load/RIR."""
-    cfg = config or MinimumSessionConfig.load()
+    cfg = config if config is not None else MinimumSessionConfig.load()
     if target_minutes not in cfg.targets_minutes:
         raise ValueError(f"target_minutes must be one of {cfg.targets_minutes}")
     current = list(items)

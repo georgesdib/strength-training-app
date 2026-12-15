@@ -248,7 +248,7 @@ def build(
     Rows are not limited to lifts with a measured test: before the first test the current
     formula e1RM and last set are still useful context, and the status says "formula only".
     """
-    cfg = config or E1RMCalibrationConfig.load()
+    cfg = config if config is not None else E1RMCalibrationConfig.load()
     measured_overrides = [
         row for row in queries.e1rm_overrides(conn)
         if row.get("source") == "measured"
@@ -321,7 +321,7 @@ def build(
         if row.kind == e1rm_override_ledger.KIND_OVERRIDE and row.status == "active":
             active_overrides[_canonical(row.exercise_id, entities)] = row
 
-    cfg_decay = decay_config or e1rm_decay.DecayConfig.load()
+    cfg_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
     out: list[LiftCalibration] = []
     for key in sorted(set(points) | set(summaries)):
         ordered = tuple(sorted(points.get(key, []), key=lambda p: p.measured_on))
@@ -398,7 +398,7 @@ def coverage(
     `report` lets a caller that already built the calibration table reuse it; it must have
     been built with the same `config`, `window_days` and `as_of`.
     """
-    cfg = config or E1RMCalibrationConfig.load()
+    cfg = config if config is not None else E1RMCalibrationConfig.load()
     if report is not None:
         rows = report
     else:
@@ -406,7 +406,7 @@ def coverage(
         # depend on the assignment, so it is built once per database state, not once per
         # candidate. Same memo key as the factor cache above.
         data_version, changes = _db_stamp(conn)
-        effective_decay = decay_config or e1rm_decay.DecayConfig.load()
+        effective_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
         if as_of is None:
             rows = build(conn, window_days=window_days, as_of=as_of, config=cfg)
         else:
@@ -518,8 +518,8 @@ def factors(
     The effective config is part of the memo key, as are SQLite's data version and the
     connection write count, so a settings or database change cannot reuse an old factor.
     """
-    effective_config = config or E1RMCalibrationConfig.load()
-    effective_decay = decay_config or e1rm_decay.DecayConfig.load()
+    effective_config = config if config is not None else E1RMCalibrationConfig.load()
+    effective_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
     data_version, changes = _db_stamp(conn)
     return _cached_factors(
         conn, on_date, window_days, effective_config, effective_decay,

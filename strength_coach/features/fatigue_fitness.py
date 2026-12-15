@@ -284,7 +284,7 @@ def _fit_model(
 
 
 def compute(conn, on_date: str, config: ModelConfig | None = None) -> list[LiftModel]:
-    cfg = config or ModelConfig.load()
+    cfg = config if config is not None else ModelConfig.load()
     if not cfg.enabled:
         return []
     raw = queries.clean_sets(conn)
@@ -414,7 +414,7 @@ def compute_cached(conn, on_date: str, config: ModelConfig | None = None) -> lis
     The model is expensive (~2 s on the real log) and is read-only; a fresh connection can
     reuse it until the SQLite file changes (mtime/size key). In-memory stores skip the cache.
     """
-    cfg = config or ModelConfig.load()
+    cfg = config if config is not None else ModelConfig.load()
     key = _cache_key(conn, on_date, cfg)
     if key is None:
         return compute(conn, on_date, cfg)

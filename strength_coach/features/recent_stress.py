@@ -88,7 +88,7 @@ def compute(
     config: StressConfig | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, StressEntry]:
-    cfg = config or StressConfig.load()
+    cfg = config if config is not None else StressConfig.load()
     day = pd.Timestamp(on_date)
     if sets is None or sets.empty:
         return {}
@@ -141,7 +141,7 @@ def advisories(
     Advisory only: it never edits a load. An exercise absent from the report has no recent
     work and produces no warning.
     """
-    cfg = config or StressConfig.load()
+    cfg = config if config is not None else StressConfig.load()
     warnings: list[str] = []
     seen: set[str] = set()
     for exercise_id in exercise_ids:

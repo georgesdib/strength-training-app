@@ -77,7 +77,7 @@ def injury_ceiling(
     documented 3 (DEC-INJURY-04). This mirrors _injury_warnings, which also skips the low
     back so the modifier's own warning is not duplicated.
     """
-    cfg = config or injury_signal.InjuryConfig.load()
+    cfg = config if config is not None else injury_signal.InjuryConfig.load()
     sig = signal or injury_signal.compute(conn, on_date)
     return _ceiling_from_signal(cfg, sig, exercise_id, entity or {})
 
@@ -109,7 +109,7 @@ def injury_ceiling_from_signal(
     This is the core-boundary entry point: the build carries the signal in its input document,
     so it needs the ceiling arithmetic without a read.
     """
-    cfg = config or injury_signal.InjuryConfig.load()
+    cfg = config if config is not None else injury_signal.InjuryConfig.load()
     return _ceiling_from_signal(cfg, signal, exercise_id, entity or {})
 
 

@@ -156,7 +156,7 @@ def _guard_until(exposure: dict, config: ExposureConfig, active_back: bool) -> s
 
 def status(conn, on_date: str,
            config: ExposureConfig | None = None) -> ExposureStatus:
-    config = config or ExposureConfig.load()
+    config = config if config is not None else ExposureConfig.load()
     active_back = _active_back_symptom(conn, on_date, config)
     recent = queries.high_intensity_exposures(
         conn, end=on_date, days=max(config.lookback_days, 7)

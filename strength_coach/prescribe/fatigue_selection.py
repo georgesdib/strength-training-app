@@ -133,7 +133,7 @@ def suggest(
             "cannot be used for an as-of suggestion"
         )
     found = exposure_report or exposure_feature.compute(conn, on_date, config)
-    catalogue = catalogue or demands_feature.load()
+    catalogue = catalogue if catalogue is not None else demands_feature.load()
     abstain: list[str] = []
 
     # The trim flag is profile state: use the version in force on the evaluation date, not the

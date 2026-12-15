@@ -219,7 +219,7 @@ def compute(
     config: CalibrationConfig | None = None,
 ) -> Calibration:
     """Fit band retention; return fixed factors whenever a band is under-powered."""
-    cfg = config or CalibrationConfig.load()
+    cfg = config if config is not None else CalibrationConfig.load()
     returns = _returns(
         _sessions(sets), short_days=short_days, medium_days=medium_days,
         long_days=long_days, cfg=cfg,
