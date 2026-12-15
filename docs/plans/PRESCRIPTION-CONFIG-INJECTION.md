@@ -1,14 +1,12 @@
 # Prescription config injection — plan
 
-**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
-split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0–WP6 are merged on
-`development`; WP7 (resolver document replay) is implemented 2026-12-15 on
-`resolver-document-replay`, not merged. The guarantee now covers both the fixed-template and the
-resolver document builds; production requests still gather at request time (§2.4).**
-**Branch:** `development` (server repository). Slice A was developed on `prescribe-document-reader`
-(2026-12-15, not merged); the earlier core-boundary work landed on `rust-port`, merged and the
-branch deleted 2026-12-14.
+**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **Slice A and WP7
+implemented and merged on `development` 2026-12-15; Slice B deferred, with WP1b partially landed.**
+The guarantee covers both the fixed-template and resolver document builds; production requests still
+gather at request time (§2.4).
+**Branch:** `development` (server repository). Slice A landed on `prescribe-document-reader` and
+WP7 on `resolver-document-replay`, both merged and deleted 2026-12-15; the earlier core-boundary
+work landed on `rust-port`, merged and deleted 2026-12-14.
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
@@ -254,7 +252,7 @@ guarantee; Slice B is consolidation and depends on it.
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
-| **B — uniform entry points** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
+| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
 | **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
@@ -310,19 +308,20 @@ WP6 adds `injuries` (26) and the programme cache goes cold once, as §10 Q3 reco
 document/bundle/cache tests, 16 core tests, 27 golden and the resolver-golden suite passed;
 `ruff` clean.
 
-### WP1b — The remaining entry points (Slice B, 0.5 day)
+### WP1b — The remaining entry points (Slice B, 0.5 day, partially landed)
 
-- `features/injury_signal.InjuryConfig.from_document`. It parses through `_parse_config`, which
-  takes the body text and a digest; `from_document` takes the raw mapping and the digest.
+- `features/injury_signal.InjuryConfig.from_document` — **landed in WP6/WP7**: it builds from the
+  raw mapping with the injected taxonomy, and the `injuries` and `injury_preference` bundle
+  fields landed with it.
 - `features/demands` — a `from_document` for the `DemandCatalogue`, which is module-level today.
+  **Not done.**
 
 Each `load` delegates. Tests assert `from_document(load_raw())` equals `load()` for the shipped
 documents, which is the only way to prove the two paths agree.
 
-**Add to `ConfigBundle` in Slice B:** `selection`, `injuries` — `demands` stays in
-`CatalogueInputs` (§3.4). `SCHEMA_VERSION` stays `prescription-inputs-v6` through both slices; the
-fields are additive and `None`-tolerant. It moves to `prescription-inputs-v7` once, at WP6, when
-v7 can mean "the document is the whole input" (§10, Q3).
+**Add to `ConfigBundle` in Slice B:** `selection` only; `injuries` and `injury_preference` have
+already landed. `demands` stays in `CatalogueInputs` (§3.4). `SCHEMA_VERSION` is
+`prescription-inputs-v7` (WP6) and Slice B does not move it again.
 
 ### WP2 — The unguarded reads (Slice A, 2 days)
 
