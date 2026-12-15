@@ -22,7 +22,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -301,10 +300,43 @@ _PROP_KEYS = frozenset(
 )
 
 
-@lru_cache(maxsize=1)
+_TAXONOMY_CACHE: dict[str, tuple[tuple, Taxonomy]] = {}
+
+
+def reload_taxonomy() -> None:
+    """Drop the cached default taxonomy; the next read reloads it from disk."""
+    _TAXONOMY_CACHE.pop("entry", None)
+
+
 def taxonomy() -> Taxonomy:
-    """Process-wide default taxonomy (cached; tests pass an explicit path instead)."""
-    return Taxonomy.load()
+    """Process-wide default taxonomy, reloaded when its definition files change.
+
+    The taxonomy is read on nearly every request, so it is cached. A cache without a stamp
+    would hide an edited exercise until the process restarted, and the offline reference
+    bundle is built from this object: an added exercise would never reach the phone. The
+    stamp is two stat calls, so an unchanged definition costs almost nothing.
+    """
+    stamp_parts: list[tuple[int, int]] = []
+    for candidate in (paths.taxonomy_yaml(), paths.exercise_overrides_yaml()):
+        try:
+            stat = Path(candidate).stat()
+            stamp_parts.append((stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            stamp_parts.append((0, 0))
+    stamp = tuple(stamp_parts)
+    cached = _TAXONOMY_CACHE.get("entry")
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    try:
+        built = Taxonomy.load()
+    except OSError:
+        # A missing definition file is a transient state (a test in isolation, a half-written
+        # checkout). Keeping the last good taxonomy beats failing every request that reads it.
+        if cached is not None:
+            return cached[1]
+        raise
+    _TAXONOMY_CACHE["entry"] = (stamp, built)
+    return built
 
 
 def canonical_id(name: str | None, on_date: str | None = None) -> str | None:

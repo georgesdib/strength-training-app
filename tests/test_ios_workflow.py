@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 
 import pytest
 from conftest import make_training
@@ -23,7 +24,7 @@ from conftest import make_training
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
-from strength_coach.utils import exercises
+from strength_coach.utils import exercises, paths
 from strength_coach.web import ios_plan_worker
 from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
@@ -3003,3 +3004,47 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
 def test_the_reference_bundle_requires_a_token(ios):
     status, body = _request(ios["base"], "/api/ios/v1/reference-bundle")
     assert status == 401, body
+
+def test_the_reference_digest_tracks_the_exercise_definitions(tmp_path, monkeypatch):
+    """An added or edited exercise must change what the bundle watches.
+
+    The prescribe configuration bundle does not contain the taxonomy, so a digest of that bundle
+    alone would never notice a new exercise and the phone would keep the old library forever.
+    """
+    base = tmp_path / "taxonomy.yaml"
+    base.write_text("version: '1'\nentities: {}\n")
+    overrides = tmp_path / "overrides.yaml"
+    overrides.write_text("version: '1'\nentities: {}\n")
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
+
+    before = web_server._reference_data_digest()
+    base.write_text("version: '1'\nentities:\n  a_new_exercise:\n    display: New\n")
+
+    assert web_server._reference_data_digest() != before
+
+
+def test_the_taxonomy_reloads_when_its_file_changes(tmp_path, monkeypatch):
+    """The cached taxonomy must not hide an edited definition until a restart."""
+    import os
+    import shutil
+
+    base = tmp_path / "taxonomy.yaml"
+    shutil.copy(paths.taxonomy_yaml(), base)
+    overrides = tmp_path / "overrides.yaml"
+    if Path(paths.exercise_overrides_yaml()).exists():
+        shutil.copy(paths.exercise_overrides_yaml(), overrides)
+    else:
+        overrides.write_text("version: '1'\nentities: {}\n")
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
+    monkeypatch.setattr(exercises, "_TAXONOMY_CACHE", {})
+    exercises.reload_taxonomy()
+
+    first = exercises.taxonomy()
+    later = time.time() + 5
+    os.utime(base, (later, later))
+    second = exercises.taxonomy()
+
+    assert second is not first, "a changed stamp reloads the definition"
+    assert second.version == first.version

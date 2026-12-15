@@ -12,9 +12,9 @@ from strength_coach.utils import exercises, paths
 @pytest.fixture(autouse=True)
 def _isolate_taxonomy_cache():
     """Do not let a temporary taxonomy leak into the next test in this xdist worker."""
-    exercises.taxonomy.cache_clear()
+    exercises.reload_taxonomy()
     yield
-    exercises.taxonomy.cache_clear()
+    exercises.reload_taxonomy()
 
 
 def _root(tmp_path, monkeypatch):
@@ -41,7 +41,7 @@ def _root(tmp_path, monkeypatch):
         },
     }))
     (cfg / "overrides.v1.yaml").write_text("schema_version: '1.0.0'\nentities: {}\n")
-    exercises.taxonomy.cache_clear()
+    exercises.reload_taxonomy()
     return tmp_path
 
 
@@ -138,7 +138,7 @@ def test_a_legacy_pattern_can_be_preserved_but_not_extended(tmp_path, monkeypatc
         "display": "Legacy Lift", "log_names": ["Legacy Lift"], "pattern": "old_pattern",
     }
     (tmp_path / "config/exercises/taxonomy.v1.yaml").write_text(yaml.safe_dump(base))
-    exercises.taxonomy.cache_clear()
+    exercises.reload_taxonomy()
     exercise_admin.save("legacy_lift", {"display": "Legacy Lift"})
     with pytest.raises(ValueError, match="canonical taxonomy pattern"):
         exercise_admin.save("legacy_lift", {"pattern": "another_unknown"})
