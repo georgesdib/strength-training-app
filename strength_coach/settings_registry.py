@@ -500,6 +500,18 @@ class SettingsSnapshot:
         return self.values[key]
 
 
+def spinal_defaults_from_document(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """The spinal cap and costs from an already-parsed programme-rules document."""
+    for rule in raw.get("rules") or []:
+        if rule.get("id") == "PRG-SPINE-001":
+            params = rule.get("params") or {}
+            return {
+                "cap": float(params.get("cap", 6)),
+                "costs": dict(params.get("costs") or {}),
+            }
+    return {}
+
+
 def _spinal_defaults() -> dict[str, Any]:
     source = paths.config_dir("rules/programme.v1.yaml")
     try:
@@ -517,12 +529,7 @@ def _spinal_defaults_for_stamp(
     raw = yaml.safe_load(
         paths.config_dir("rules/programme.v1.yaml").read_text(encoding="utf-8")
     ) or {}
-    for rule in raw.get("rules") or []:
-        if rule.get("id") == "PRG-SPINE-001":
-            params = rule.get("params") or {}
-            return {"cap": float(params.get("cap", 6)),
-                    "costs": dict(params.get("costs") or {})}
-    return {}
+    return spinal_defaults_from_document(raw)
 
 
 def _snapshot_values() -> dict[str, Any]:

@@ -2,11 +2,12 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0, WP1a, WP2 and
-WP5 are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged, WP6 is not
-started, and the slice is not complete.**
-**Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
-the branch deleted 2026-12-14).
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0–WP6 are implemented
+2026-12-15 on `prescribe-document-reader`; Slice A is complete on that branch and not merged. The
+guarantee covers the fixed-template document path (§2.4, §10 Q6).**
+**Branch:** `development` (server repository). Slice A was developed on `prescribe-document-reader`
+(2026-12-15, not merged); the earlier core-boundary work landed on `rust-port`, merged and the
+branch deleted 2026-12-14.
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
@@ -144,7 +145,9 @@ finds four documents over six paths on every build:
 
 The probe is representative rather than exhaustive; it is the inventory tool, and every WP starts
 by re-running it. The two `engine.py` reads are still the ones that motivated the plan; the
-taxonomy read is why the guard must be cold.
+taxonomy read is why the guard must be cold. WP2 and WP5 close this inventory on the
+fixed-template path; the WP6 cold replay test asserts a document build makes **zero** config
+reads.
 
 These run on **every** build, which is why the boundary is not currently true. The `engine.py`
 reads are also why the static guard alone is insufficient: they reach the file through a class
@@ -162,10 +165,10 @@ That is the test this plan has to strengthen, not add alongside.
 
 ### 3.4 What `ConfigBundle` already carries
 
-25 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
+26 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
 selection-tax, technique-throttle, undulation, variants, programme-rules, the seven feature
-documents, schemes, exposure-ratio, recent stress, and the three exact-text documents
-(`session_types`, `resolver_policy`, `rule_document`).
+documents, schemes, exposure-ratio, recent stress, injury regions, and the three exact-text
+documents (`session_types`, `resolver_policy`, `rule_document`).
 
 Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`) and `injuries` (both
 Slice B). `stress` was added by WP1a; `demands` stays in `CatalogueInputs`.
@@ -300,9 +303,10 @@ That is the only entry point Slice A needs: the probe's two stress reads in
 
 **Implemented 2026-12-15 on `prescribe-document-reader`:** the classmethod and delegating
 `load`, the optional `stress` bundle field (defaulted so pre-WP1a v6 documents still parse),
-the gather entry, and the path-agreement parametrisation. `ConfigBundle` is now 25 fields;
-the programme cache goes cold once, as §10 Q3 records. Evidence: 44 document/bundle/cache
-tests, 16 core tests, 27 golden and the resolver-golden suite passed; `ruff` clean.
+the gather entry, and the path-agreement parametrisation. `ConfigBundle` reached 25 fields;
+WP6 adds `injuries` (26) and the programme cache goes cold once, as §10 Q3 records. Evidence: 44
+document/bundle/cache tests, 16 core tests, 27 golden and the resolver-golden suite passed;
+`ruff` clean.
 
 ### WP1b — The remaining entry points (Slice B, 0.5 day)
 
@@ -397,27 +401,29 @@ candidate catalogue is read from disk rather than carried by `ConfigBundle`. The
 this slice therefore covers the **fixed-template document build**; resolver replay is a
 follow-up (§10, Q6).
 
-### WP6 — Widen the guard (Slice A, 1–2 days)
+### WP6 — Guard, schema v7 and replay-direction test (Slice A, 1–2 days)
 
-- Add the build-path modules to the guarded set.
-- Add the behavioural acceptance test: gather a document, render it, then in a **fresh
-  subprocess** whose `paths` point at an empty temp config directory parse it with WP0's reader
-  and build; assert byte-identical output and equal frame dtypes. A cold process is required —
-  `exercises.taxonomy()` and the other path/digest caches would otherwise mask an unconverted
-  read and pass the test falsely. Mutation-check it: it must fail on the pre-WP6 tree, and it
-  must fail if any converted site is reverted to `load()`.
-- Add the replay-direction test (§8, layer 4): parse a rendered document through WP0's reader,
-  mutate one injected document with the real `config/` unavailable and assert the build's output
-  changes, or record a dated no-effect entry in the test's allow-list. This is the test that
-  catches a site still quietly reading a file whose bytes equal the bundled document.
-- Bump `SCHEMA_VERSION` to `prescription-inputs-v7`. v6 documents are then rejected by the
-  existing explicit error in `PrescriptionInputs.__post_init__`, not silently downgraded: once
-  WP6 lands, a v6 document cannot be a whole input without falling back to disk. Record the
-  one-time fingerprint invalidation at that commit; the programme cache already went cold in WP1a,
-  when the bundle gained `stress` (Slice B colds it again if its two fields land later).
-- Mark the plan implemented in the README index and register the residual production-path
-  limitation (§2.4) and the resolver document-build limitation (§10, Q6) in
-  `LIMITATIONS-REGISTER.md`.
+**Implemented 2026-12-15 on `prescribe-document-reader`.**
+
+- **Cold replay acceptance test.** `test_a_saved_document_replays_in_a_cold_process_without_config`
+  renders a gathered document, then runs a fresh interpreter that patches
+  `yaml_files.load_yaml_file` and `Path.read_text` (for `config/` paths) to raise, parses the
+  document with WP0's reader, builds, and asserts stdout is byte-identical to the in-process
+  build with equal frames. `Path.read_text` matters: the injury document bypassed `yaml_files`.
+  A cold process cannot hide a read behind a cache.
+- **Static guard.** The build-path modules are **not** added to the AST guard: `engine`, `gather`
+  and `store_view` import `strength_coach.utils.paths` or `strength_coach.store` by design, so
+  the static guard would fail for the wrong reason. The cold test is the dynamic build-path
+  guard; the existing narrow guard is unchanged.
+- **Replay-direction test.** `test_mutating_an_injected_document_changes_the_prescription`
+  mutates the stress document and the session-template document after a WP0 round-trip and
+  asserts the prescription changes. Fields the fixed-template build does not consult are covered
+  by the cold guard, not by a no-effect allow-list.
+- **Schema.** `SCHEMA_VERSION` moved to `prescription-inputs-v7`; v6 documents are rejected by
+  `PrescriptionInputs.__post_init__`, covered by `test_the_previous_schema_version_is_rejected`.
+  Fingerprints change once at this commit; the programme cache went cold in WP1a.
+- **Register and index.** LIM-70 records the scope limits (§2.4, §10 Q6); the README index marks
+  Slice A implemented on the branch.
 
 ## 6. Risks and hazards
 
@@ -471,7 +477,9 @@ Four layers, each catching what the one before it cannot.
 The static import guard is added last, as a cheap backstop, not as the acceptance test. WP2 adds
 a narrower ratchet earlier: the converted sites must fail if `MinimumSessionConfig.load`,
 `Schemes.load` or `StressConfig.load` is called. WP5 adds the taxonomy ratchet: a document build
-fails if `exercises.taxonomy()` is called.
+fails if `exercises.taxonomy()` is called. WP6 implements layers 3 and 4: the cold replay test
+poisons `yaml_files` and `Path.read_text`, and the replay-direction test mutates two injected
+documents and requires the prescription to move.
 
 ## 9. Verification
 
@@ -497,19 +505,14 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
    Yes — they are configuration the build reads, which is what the bundle is for. The alternative,
    a second bundle, splits the hash surface for no benefit. `demands` is the exception: it already
    lives in `CatalogueInputs` and stays there.
-3. **Does `SCHEMA_VERSION` move?** Not until WP6. v7 is a *semantic* version — "the document is
-   the whole input" — not merely a new shape; bumping it when the fields land would reject v6
-   documents while the build still reads `config/`. It moves once at WP6, when the guarantee is
-   true. The fingerprint changes at that commit; the programme cache goes cold earlier, in WP1a,
-   because `_config_digest` hashes the gathered `ConfigBundle` and `stress` is added there (Slice B
-   colds it again if its fields land later).
-4. **What happens to a document gathered before this change?** Through WP1a–WP5 it still builds as
-   v6: the new fields are optional and `None`-tolerant, so a gathered document keeps its old
-   semantics (config half may come from disk). At WP6 a v6 document is **rejected** by WP0's
-   reader and the existing explicit error in `PrescriptionInputs.__post_init__` — accepted, it
-   would silently reintroduce the ambient read the clause forbids. No migration is needed; there
-   is no stored-document reader before WP0, so the rejection is forward-looking rather than
-   breaking a file that anything could currently read.
+3. **Does `SCHEMA_VERSION` move?** It moved once, to `prescription-inputs-v7`, at WP6
+   (2026-12-15), when the fixed-template document build stopped reading `config/`. The fingerprint
+   changed at that commit; the programme cache had already gone cold in WP1a, when the bundle
+   gained `stress` (it will cold again if Slice B's fields land).
+4. **What happens to a document gathered before this change?** A v6 document is **rejected** by
+   WP0's reader and the explicit error in `PrescriptionInputs.__post_init__` — accepted, it would
+   silently reintroduce the ambient read the clause forbids. No migration is needed and no v6
+   file is known to exist: the reader and the version bump shipped together on this branch.
 5. **Is the saved document a public contract?** No. It is an internal, versioned format for replay
    and diagnostics: unknown versions are rejected, nothing is migrated, and no schema is published.
    The predecessor's internal-seam decision stands (its §10, Q1).

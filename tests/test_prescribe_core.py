@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -50,6 +52,30 @@ _GUARDED = ("core.py", "inputs.py", "canonical.py", "document.py")
 
 #: Imports the core may not make.
 _FORBIDDEN = ("sqlite3", "strength_coach.store", "strength_coach.utils.paths")
+
+#: Run a saved document in a fresh interpreter with every config read poisoned.
+_COLD_REPLAY = '''
+import sys
+from pathlib import Path
+from strength_coach.prescribe import core, document
+from strength_coach.prescribe.engine import build_from_inputs
+from strength_coach.utils import yaml_files
+
+def forbidden(*_args, **_kwargs):
+    raise AssertionError("a replayed document build touched config/")
+
+yaml_files.load_yaml_file = forbidden
+_original_read_text = Path.read_text
+def read_text(self, *args, **kwargs):
+    if "/config/" in str(self):
+        raise AssertionError("a replayed document build read " + str(self))
+    return _original_read_text(self, *args, **kwargs)
+Path.read_text = read_text
+doc = document.read(sys.argv[1])
+sys.stdout.write(
+    core.render(core.prescription_payload(build_from_inputs(doc)), pretty=False)
+)
+'''
 
 
 @pytest.fixture()
@@ -441,3 +467,68 @@ def test_replay_refuses_a_database_flag(store, tmp_path) -> None:
     )
     assert completed.returncode != 0
     assert "cannot be combined" in completed.stderr
+
+
+def test_the_previous_schema_version_is_rejected(store) -> None:
+    """v6 documents are refused by v7, not silently coerced."""
+    envelope = json.loads(document.dumps(_gathered_document(store)))
+    _set_schema_version(envelope["document"], "prescription-inputs-v6")
+    with pytest.raises(PrescriptionInputsError):
+        document.loads(json.dumps(envelope))
+
+
+def test_mutating_an_injected_document_changes_the_prescription(store) -> None:
+    """The parsed document is actually consulted, not a decorative copy of the disk config.
+
+    The two mutations are inputs the fixed-template build reads. Fields the build does not
+    reach on this path are covered by the cold guard instead; an allow-list here would hide a
+    wrong-document wiring rather than expose it.
+    """
+    source = _gathered_document(store)
+    baseline = core.prescription_payload(build_from_inputs(source))
+    restored = document.loads(document.dumps(source))
+
+    stress = replace(
+        restored,
+        config=replace(
+            restored.config,
+            stress={**dict(restored.config.stress), "window_days": 1},
+        ),
+    )
+    assert core.prescription_payload(build_from_inputs(stress)) != baseline
+
+    template_text = restored.config.session_types
+    changed_text = template_text.replace("sets: 3", "sets: 5", 1)
+    assert changed_text != template_text
+    template = replace(
+        restored, config=replace(restored.config, session_types=changed_text)
+    )
+    assert core.prescription_payload(build_from_inputs(template)) != baseline
+
+
+def test_a_saved_document_replays_in_a_cold_process_without_config(store, tmp_path) -> None:
+    """The acceptance test: a saved document, a fresh interpreter, no config reads.
+
+    The child patches both the YAML loader and Path.read_text, so a read that bypassed
+    yaml_files (the injury document did) still fails. A warm in-process test could hide the
+    read behind a cache; this process cannot.
+    """
+    source = _gathered_document(store)
+    saved = tmp_path / "document.json"
+    document.write(saved, source)
+    expected = core.render(
+        core.prescription_payload(build_from_inputs(source)), pretty=False
+    )
+    repository = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", _COLD_REPLAY, str(saved)],
+        capture_output=True,
+        text=True,
+        cwd=str(repository),
+        env={**os.environ, "PYTHONPATH": str(repository)},
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == expected
+    restored = document.loads(saved.read_text(encoding="utf-8"))
+    pd.testing.assert_frame_equal(source.history.sets, restored.history.sets)
+    pd.testing.assert_frame_equal(source.history.sessions, restored.history.sessions)

@@ -190,6 +190,9 @@ class RuleContext:
     rep_ranges: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     # Precomputed `weekly_spinal_costs` shape from the derived layer; None uses `sets`.
     derived_weekly: Mapping[str, Mapping[str, Any]] | None = None
+    # The e1RM decay document resolved for this build; None falls back to the file for
+    # adapter callers. Holding it here keeps the engine's replay arithmetic file-free.
+    decay: Any = None
     # Evidence indices, built once from `sets`. Resolving a `set:`/`session:`/`week:`
     # citation by scanning the frame each time made a 12-session forecast take minutes.
     set_keys: frozenset[tuple[str, int]] = frozenset()
@@ -306,6 +309,7 @@ class RuleContext:
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
+        decay: Any = None,
     ) -> RuleContext:
         """Build the context, deriving symptom state and block week when possible.
 
@@ -328,6 +332,7 @@ class RuleContext:
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
             entities=entities,
+            decay=decay,
         )
 
     @classmethod
@@ -344,6 +349,7 @@ class RuleContext:
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
+        decay: Any = None,
     ) -> RuleContext:
         """`from_store`, reading through the store view instead of a connection."""
         if history is None:
@@ -358,6 +364,7 @@ class RuleContext:
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
             entities=entities,
+            decay=decay,
         )
 
     @classmethod
@@ -373,6 +380,7 @@ class RuleContext:
         spinal_cap: float | None,
         spinal_costs: Mapping[str, float] | None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
+        decay: Any = None,
     ) -> RuleContext:
         """The shared assembly, from one enriched history and one dated state."""
         scoped = history.until(end)
@@ -389,6 +397,7 @@ class RuleContext:
             entities=(
                 entities if entities is not None else exercises.taxonomy().entities
             ),
+            decay=decay,
             symptom_flare=symptom_flare,
             symptom_level=state.symptom_level,
             symptom_on=state.symptom_on,

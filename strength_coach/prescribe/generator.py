@@ -22,7 +22,13 @@ import pandas as pd
 from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
-from strength_coach.features import injury_preference, injury_signal, recent_stress, volume
+from strength_coach.features import (
+    e1rm_decay,
+    injury_preference,
+    injury_signal,
+    recent_stress,
+    volume,
+)
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.prescribe.store_view import StoreView
@@ -190,6 +196,7 @@ def _prepare_generation(
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            decay=e1rm_decay.DecayConfig.from_document(store.config.decay),
         )
     template = (
         templates.SessionTemplate.from_document(session_type, templates_body)

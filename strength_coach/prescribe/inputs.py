@@ -28,7 +28,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v6"
+SCHEMA_VERSION = "prescription-inputs-v7"
 
 
 class PrescriptionInputsError(ValueError):
@@ -98,6 +98,8 @@ class ConfigBundle:
     # The recent-stress settings. Optional so a v6 document saved before this field existed
     # still parses; a gathered document always carries it.
     stress: Mapping[str, Any] | None = None
+    # The injury-region document. Optional for the same reason; gathered documents carry it.
+    injuries: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):

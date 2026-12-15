@@ -541,6 +541,8 @@ def _apply_injury_and_lift_stage(
     resolved,
     vbt,
     fallback_level: str,
+    *,
+    injury_config=None,
 ):
     """Apply the injury ceiling and per-lift adjustment, returning their provenance.
 
@@ -561,6 +563,7 @@ def _apply_injury_and_lift_stage(
     (items, reduction_level, reduction_warnings, reduction_factors,
      lift_adjustment) = _apply_injury_and_lift(
         derived, context, tuple(items), for_date, injury, calibration=vbt_cal,
+        injury_config=injury_config,
     )
     if reduction_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
@@ -940,7 +943,7 @@ def _warmup_and_constraints(
     # Constraint evaluation is needed before the optional minimum-session tier: a hard veto
     # must refuse volume reduction rather than hide it behind a non-executable prescription.
     constraint_report = _constraint_report(
-        derived, [item.exercise_id for item in items],
+        derived, [item.exercise_id for item in items], entities=context.entities,
     )
     # A hard constraint on a secondary lift removes that lift, not the session. The primary
     # lift is the scheduling identity; if it is vetoed the session stays non-executable.
@@ -1521,6 +1524,13 @@ def _build_on_store(
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
+    injury_config = (
+        injury_signal_mod.InjuryConfig.from_document(
+            config.injuries, taxonomy=store.taxonomy
+        )
+        if config.injuries is not None
+        else None
+    )
     features = store.features
     budget = store.budget
     pending = [] if pending is None else pending
@@ -1614,6 +1624,7 @@ def _build_on_store(
         rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
         spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
     )
     policy_result = evaluate(document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
@@ -1677,6 +1688,7 @@ def _build_on_store(
         injury_warnings,
     ) = _apply_injury_and_lift_stage(
         derived, context, items, template, for_date, resolved, vbt, "full",
+        injury_config=injury_config,
     )
     warnings.extend(injury_warnings)
     items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
@@ -1838,10 +1850,12 @@ QUALITY_STOP_DEFAULT = (
 
 
 
-def _constraint_report(derived: DerivedInputs, exercise_ids: list[str]) -> Any:
+def _constraint_report(
+    derived: DerivedInputs, exercise_ids: list[str], *, entities=None
+) -> Any:
     """The constraint report from the document's stored rules and ratings."""
     return constraints_mod.evaluate_from_records(
-        derived.constraints, derived.constraints_ratings, exercise_ids,
+        derived.constraints, derived.constraints_ratings, exercise_ids, entities=entities,
     )
 
 
@@ -2304,6 +2318,7 @@ def _apply_injury_and_lift(
     injury,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    injury_config=None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
            dict[str, lift_adjustment_feature.LiftAdjustment]]:
     """Apply the injury ceiling and the per-lift adjustment.
@@ -2322,7 +2337,7 @@ def _apply_injury_and_lift(
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
         ceiling = load_guard.injury_ceiling_from_signal(
-            item.exercise_id, entity, signal=injury,
+            item.exercise_id, entity, signal=injury, config=injury_config,
         )
         score = min(1.0, ceiling)
         factor, rir_bump = load_guard.factor_for(score)
@@ -3635,7 +3650,7 @@ def _e1rm_decay(context: RuleContext, age_days: float) -> float:
     """
     if context.gap_days is not None and context.gap_days >= 28:
         return 1.0
-    return e1rm_decay_feature.factor(age_days)
+    return e1rm_decay_feature.factor(age_days, getattr(context, "decay", None))
 
 
 def _latest_load_base(
