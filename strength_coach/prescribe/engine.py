@@ -488,6 +488,7 @@ def _apply_undulation_week(
     undulation,
     resolved,
     e1rm_factors,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Apply the block's undulation week and return the resulting items and week plan."""
     undulation_warnings: list[str] = []
@@ -497,6 +498,7 @@ def _apply_undulation_week(
             derived, context, tuple(items), template, thresholds, for_date, decisions, undulation,
             maximal_hinge_allowed=resolved.maximal_hinge_allowed,
             calibration_factors=e1rm_factors,
+            config=config,
         )
         undulation_warnings.extend(dup_warnings)
     return items, dup_plan, undulation_warnings
@@ -1067,8 +1069,16 @@ def _apply_time_fit_stage(
     items: list[PrescriptionItem],
     required_minutes: int,
     constraint_report,
+    *,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], int, dict[str, Any], list[str]]:
     """Fit the session to the athlete's maximum time and describe what was removed."""
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
     time_fit_warnings: list[str] = []
     planned_minutes = required_minutes
     time_cap_s = planned_minutes * 60
@@ -1076,8 +1086,12 @@ def _apply_time_fit_stage(
         time_fit_note = {
             "target_minutes": planned_minutes,
             "target_source": "athlete_profile.max_session_minutes",
-            "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
-            "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "before_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
+            "after_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
             "applied": False,
             "target_met": False,
             "status": "unavailable",
@@ -1092,7 +1106,9 @@ def _apply_time_fit_stage(
         if time_fit_note["before_minutes"] > planned_minutes:
             time_fit_warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
     else:
-        fit = time_fit_mod.apply(tuple(items), target_minutes=planned_minutes)
+        fit = time_fit_mod.apply(
+            tuple(items), target_minutes=planned_minutes, config=minimum_cfg
+        )
         items = list(fit["items"])
         time_fit_note = {key: value for key, value in fit.items() if key != "items"}
         time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
@@ -1141,6 +1157,8 @@ def _finalize_prescription(
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
     deload_diagnostics: Mapping[str, Any] | None,
+    *,
+    config: ConfigBundle | None = None,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
@@ -1149,6 +1167,12 @@ def _finalize_prescription(
     state is reported, never read as permission; and the spinal/volume panels are read-only
     projections for the UI and audit trail.
     """
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
     final_warnings: list[str] = []
     planned_minutes = required_minutes
     items, top_resize_warnings = _resize_top_set_groups(
@@ -1189,7 +1213,11 @@ def _finalize_prescription(
     final_warnings.extend(constraint_report.warnings)
 
     if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
-        cap_cfg = minimum_session_mod.MinimumSessionConfig.load()
+        cap_cfg = (
+            minimum_cfg
+            if minimum_cfg is not None
+            else minimum_session_mod.MinimumSessionConfig.load()
+        )
         capped = []
         capped_ids = []
         for item in items:
@@ -1219,14 +1247,22 @@ def _finalize_prescription(
         )
 
     # Advisory recent stress: visible context, never a load change (DEC-STRESS-01).
-    stress = recent_stress_feature.compute(context.sets, for_date)
+    stress_document = config.stress if config is not None else None
+    stress_cfg = (
+        recent_stress_feature.StressConfig.from_document(stress_document)
+        if stress_document is not None
+        else None
+    )
+    stress = recent_stress_feature.compute(context.sets, for_date, config=stress_cfg)
     final_warnings.extend(recent_stress_feature.advisories(
-        stress, tuple(item.exercise_id for item in items)
+        stress, tuple(item.exercise_id for item in items), config=stress_cfg
     ))
 
     # The target is required from the profile. MOD-TIME-001 has already fitted the items;
     # a partial fit is the only case that can still be over target.
-    estimated_minutes = minimum_session_mod.estimate_minutes(tuple(items))
+    estimated_minutes = minimum_session_mod.estimate_minutes(
+        tuple(items), config=minimum_cfg
+    )
     session_time = {
         "planned_minutes": planned_minutes,
         "estimated_minutes": estimated_minutes,
@@ -1622,7 +1658,7 @@ def _build_on_store(
     warnings.extend(item_warnings)
     items, dup_plan, undulation_warnings = _apply_undulation_week(
         derived, context, items, template, thresholds, for_date, decisions, undulation,
-        resolved, e1rm_factors,
+        resolved, e1rm_factors, config=config,
     )
     warnings.extend(undulation_warnings)
     base_primary_rir = _primary_rir(items, template.primary_exercise)
@@ -1692,7 +1728,7 @@ def _build_on_store(
     )
     warnings.extend(deload_warnings)
     items, time_cap_s, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
-        items, required_minutes, constraint_report,
+        items, required_minutes, constraint_report, config=config,
     )
     warnings.extend(time_fit_warnings)
     (
@@ -1702,7 +1738,7 @@ def _build_on_store(
         store, context, items, session_type, document, for_date, resolver_cfg, injury,
         constraint_report, policy_result, required_minutes, time_fit_note,
         budget_note, budget_config, projected_items, projected_sessions,
-        deload_diagnostics,
+        deload_diagnostics, config=config,
     )
     warnings.extend(final_warnings)
     prescription = Prescription(
@@ -2883,6 +2919,7 @@ def _apply_undulation(
     *,
     maximal_hinge_allowed: bool = False,
     calibration_factors: Mapping[str, object] | None = None,
+    config: ConfigBundle | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], Mapping[str, str] | None]:
     """Apply the week's rep schemes, rebuilding each item's load through the solver.
 
@@ -2895,7 +2932,11 @@ def _apply_undulation(
     if not plan:
         return items, (), None
 
-    schemes = schemes_mod.Schemes.load()
+    schemes = (
+        schemes_mod.Schemes.from_document(config.schemes)
+        if config is not None
+        else schemes_mod.Schemes.load()
+    )
     cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).

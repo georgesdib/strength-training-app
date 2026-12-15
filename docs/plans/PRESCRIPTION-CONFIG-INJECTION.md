@@ -2,9 +2,9 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0 and WP1a
-are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged and the slice is
-not complete.**
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0, WP1a and
+WP2 are implemented 2026-12-15 on `prescribe-document-reader`; they are not merged and the slice
+is not complete.**
 **Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
 the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
@@ -337,6 +337,12 @@ classmethods to raise and let the same build run. The full "config directory una
 cannot go green yet, because the taxonomy read lands in `rules/context.py` and is WP5's; that
 guard is WP6's acceptance test, run cold (§8).
 
+**Implemented 2026-12-15 on `prescribe-document-reader`:** the two `engine.py` sites, both
+minimum-session paths (`time_fit.apply`, `estimate_minutes`) and the two stress reads now take
+the document. The cold probe after the change shows only the taxonomy read remains, which is
+WP5. The boundary test now stubs `MinimumSessionConfig.load`, `Schemes.load` and
+`StressConfig.load` and fails if any converted site falls back to disk.
+
 ### WP3 — `SessionTemplate` (Slice B, 2 days, 27 sites)
 
 The largest single group and the one with the exact-text requirement, so it gets its own phase.
@@ -446,7 +452,8 @@ Four layers, each catching what the one before it cannot.
    when the on-disk bytes equal the bundled bytes.
 
 The static import guard is added last, as a cheap backstop, not as the acceptance test. WP2 adds
-a narrower ratchet earlier: the two converted `engine.py` sites must fail if they call `load()`.
+a narrower ratchet earlier: the converted sites must fail if `MinimumSessionConfig.load`,
+`Schemes.load` or `StressConfig.load` is called.
 
 ## 9. Verification
 
