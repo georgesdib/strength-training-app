@@ -599,7 +599,8 @@ consumers call `exercises.taxonomy()`, not `Taxonomy.load()`.
   `strength_coach.store.queries` by design (the approved decision that keeps one implementation of
   each read), and 15 files still read the config directory through `utils.paths`. Those are the
   phase-12 items above. A package guard becomes possible only after the `paths` conversion, which
-  is not WP4 scope.
+  was not WP4 scope; that conversion landed with the follow-up plan on 2026-12-15, and the
+  package-wide guard now scans both packages.
 - **The parity harness has no "old path".** WP3 replaced in place; there is no parallel
   implementation to diff against. The harness compares the CLI's output against an in-process
   build from the same document, and the 27 golden hashes plus the 9 resolver hashes remain the

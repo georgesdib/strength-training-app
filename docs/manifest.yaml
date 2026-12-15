@@ -790,7 +790,7 @@ documents:
 - id: prescription-config-injection-plan
   path: docs/plans/PRESCRIPTION-CONFIG-INJECTION.md
   title: Prescription config injection — plan
-  description: 'proposed server-only follow-up to the core boundary: thread the configuration documents through the build so a prescription input document is the whole input, closing the unmet no-file-reads clause; no Rust, no behaviour change'
+  description: 'implemented 2026-12-15: the configuration documents travel in the prescription input, so fixed-template and resolver document builds replay without config reads (schema v7); Slice B (uniform entry points) deferred; server-only, no Rust, no behaviour change'
   category: plans
   status: plan
   audience: public

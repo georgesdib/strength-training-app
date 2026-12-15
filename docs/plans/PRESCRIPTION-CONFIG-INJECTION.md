@@ -73,24 +73,21 @@ catalogue, templates and injury-preference travel in the document.
 
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
-### 2.5 Why this is parked, and what would unpark it
+### 2.5 Why the remainder is parked
 
-Nothing consumes the guarantee today. A **consumer** is any code that reads a saved document back
-and builds from it; today there is no `from_json` reader and no caller, production gathers from
-disk, and both machines share `config/`. Building the clause now would produce a guarantee
-exercised only by its own tests — which is why Slice A builds the smallest consumer (WP0) so the
-claim has an acceptance test, not a user.
+The guarantee itself is implemented and verified; this section now covers Slice B only. Nothing
+needs partially specified documents: a request gathers a fresh document, and the package-wide
+guard is already in place after the `paths` conversion, so no consumer needs the remaining
+fallbacks converted.
 
-Unpark Slice A when one of these becomes true:
+Do Slice B only if one of these becomes true:
 
-- a wrong prescription has to be reproduced from a saved file rather than guessed from the live
-  data (WP0's `--replay` is the tool for that; it is built with the slice, not before it);
-- a second machine or a historical `config/` has to reproduce a prescription;
-- the Rust port moves from name to code and needs a pure input.
+- a stored document that predates a field must be built, so a `None` config field has to fail
+  loudly or be filled from the document rather than disk;
+- a second consumer needs every config document constructible independently of a build;
+- a future extraction (for example a port) needs the package's loaders to be pure parsers.
 
-If none appears, retire this plan rather than carrying it as proposed work. Slice B is worth doing
-only after Slice A, and only when partial documents or a package-wide guard are needed. The slices
-are defined in §5.
+Otherwise leave the fallbacks in place: they are dead on a document build.
 
 ## 3. Current state
 
@@ -252,7 +249,7 @@ guarantee; Slice B is consolidation and depends on it.
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
-| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
+| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; keeps the package-wide guard honest as documents are added |
 | **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
