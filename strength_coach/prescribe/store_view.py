@@ -491,8 +491,8 @@ class DocumentView:
     ) -> list[dict]:
         return [
             day for day in self.derived.training_days
-            if (start is None or str(day["date"]) >= str(start))
-            and (end is None or str(day["date"]) <= str(end))
+            if (start is None or str(day["occurred_on"]) >= str(start))
+            and (end is None or str(day["occurred_on"]) <= str(end))
         ]
 
     def dwell_counts(self) -> dict[str, int]:
@@ -570,7 +570,12 @@ class DocumentView:
 
     def constraints(self, exercise_ids: Collection[str]) -> Any:
         return constraints_mod.evaluate_from_records(
-            self.derived.constraints, self.derived.suitability, list(exercise_ids),
+            self.derived.constraints,
+            self.derived.suitability,
+            list(exercise_ids),
+            entities=(
+                self.taxonomy.entities if self.taxonomy is not None else None
+            ),
         )
 
     def exposure_report(self) -> exposure_feature.ExposureReport:

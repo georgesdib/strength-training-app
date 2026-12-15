@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from strength_coach.features import injury_preference
+from strength_coach.features import injury_preference, injury_signal
 from strength_coach.prescribe import build_prescription, role_quality, templates
 from strength_coach.prescribe.models import Prescription
 
@@ -59,6 +59,9 @@ class EvaluationInputs:
     config: Any = None
     features: Any = None
     budget: Any = None
+    #: The gathered dated block, so the evaluator's final build uses the same view/derived
+    #: data the resolver already holds instead of re-gathering from a connection.
+    derived: Any = None
     # The sink candidate evaluations append calibration targets to. The resolver shares one, so
     # a search records rows without any candidate writing mid-flight.
     pending: Any = None
@@ -515,6 +518,8 @@ def evaluate_assignment(
             entities=(
                 store_taxonomy.entities if store_taxonomy is not None else None
             ),
+            templates_body=build_inputs.config.session_types,
+            catalogue_document=build_inputs.config.variants,
         )
         if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
     )
@@ -529,23 +534,60 @@ def evaluate_assignment(
         policy,
         taxonomy_entities,
     )
-    build_kwargs = build_inputs.as_build_kwargs()
+    build_kwargs = {
+        key: value
+        for key, value in build_inputs.as_build_kwargs().items()
+        if key not in {"config", "features", "budget"}
+    }
     if history is not None:
         build_kwargs["history"] = history
-    prescription = build_prescription(
-        conn,
-        for_date=for_date,
-        session_type=base_template.session_type,
-        template=template,
-        use_resolver=False,
-        # The resolver evaluates one assignment against its own template. The drop branch is a
-        # week-level decision taken before dispatch; applying it here would rename the session
-        # and make the candidate infeasible.
-        apply_drop=False,
-        **build_kwargs,
-    )
+    if build_inputs.derived is not None and getattr(store, "config", None) is not None:
+        from strength_coach.prescribe import engine
+
+        prescription = engine.build_from_view(
+            store,
+            derived=build_inputs.derived,
+            for_date=for_date,
+            session_type=base_template.session_type,
+            template=template,
+            use_resolver=False,
+            apply_drop=False,
+            **build_kwargs,
+        )
+    else:
+        prescription = build_prescription(
+            conn,
+            for_date=for_date,
+            session_type=base_template.session_type,
+            template=template,
+            use_resolver=False,
+            # The resolver evaluates one assignment against its own template. The drop branch
+            # is a week-level decision taken before dispatch; applying it here would rename the
+            # session and make the candidate infeasible.
+            apply_drop=False,
+            **build_kwargs,
+        )
+    injury_preference_config = None
+    if (
+        build_inputs.config is not None
+        and build_inputs.config.injury_preference is not None
+    ):
+        injuries_config = (
+            injury_signal.InjuryConfig.from_document(
+                build_inputs.config.injuries, taxonomy=store_taxonomy
+            )
+            if build_inputs.config.injuries is not None
+            else None
+        )
+        injury_preference_config = (
+            injury_preference.InjuryPreferenceConfig.from_document(
+                build_inputs.config.injury_preference, injuries=injuries_config
+            )
+        )
     injury_load = (
-        injury_preference.regional_load(prescription)
+        injury_preference.regional_load(
+            prescription, config=injury_preference_config
+        )
         if injury_preference_enabled
         else injury_preference.InjuryLoad(0.0, None, {})
     )

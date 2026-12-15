@@ -2,9 +2,10 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0–WP6 are implemented
-2026-12-15 on `prescribe-document-reader`; Slice A is complete on that branch and not merged. The
-guarantee covers the fixed-template document path (§2.4, §10 Q6).**
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0–WP6 are merged on
+`development`; WP7 (resolver document replay) is implemented 2026-12-15 on
+`resolver-document-replay`, not merged. The guarantee now covers both the fixed-template and the
+resolver document builds; production requests still gather at request time (§2.4).**
 **Branch:** `development` (server repository). Slice A was developed on `prescribe-document-reader`
 (2026-12-15, not merged); the earlier core-boundary work landed on `rust-port`, merged and the
 branch deleted 2026-12-14.
@@ -68,9 +69,9 @@ documents". `build_from_inputs` receives the whole input; production request han
 `build_prescription`, which gathers the document from the database and `config/` at request time
 (predecessor §5, WP5 superseded). After this plan a saved document can be replayed anywhere and
 produce the same prescription; the request path stays a gather-then-build adapter. Registering
-that residual limitation is a WP6 deliverable, not a caveat discovered later. The guarantee is
-currently **fixed-template only**: a resolver-enabled document build still needs a connection in
-the evaluator and reads the candidate catalogue from disk (§10, Q6).
+that residual limitation is a WP6 deliverable, not a caveat discovered later. A resolver-enabled
+document build is now supported too (WP7): the evaluator builds from the view, and the candidate
+catalogue, templates and injury-preference travel in the document.
 
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
@@ -165,10 +166,10 @@ That is the test this plan has to strengthen, not add alongside.
 
 ### 3.4 What `ConfigBundle` already carries
 
-26 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
+27 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
 selection-tax, technique-throttle, undulation, variants, programme-rules, the seven feature
-documents, schemes, exposure-ratio, recent stress, injury regions, and the three exact-text
-documents (`session_types`, `resolver_policy`, `rule_document`).
+documents, schemes, exposure-ratio, recent stress, injury regions, injury preference, and the
+three exact-text documents (`session_types`, `resolver_policy`, `rule_document`).
 
 Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`) and `injuries` (both
 Slice B). `stress` was added by WP1a; `demands` stays in `CatalogueInputs`.
@@ -254,6 +255,7 @@ guarantee; Slice B is consolidation and depends on it.
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
 | **B — uniform entry points** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; a package-wide guard becomes possible |
+| **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
 and the two `engine.py` sites. It does **not** need WP3 or WP4: a document build supplies `config`,
@@ -425,6 +427,25 @@ follow-up (§10, Q6).
 - **Register and index.** LIM-70 records the scope limits (§2.4, §10 Q6); the README index marks
   Slice A implemented on the branch.
 
+### WP7 — Resolver document replay (follow-up, implemented 2026-12-15)
+
+Slice A closed only the fixed-template path. WP7 closes the resolver path:
+
+- The evaluator's final build goes through `engine.build_from_view` with the document's
+  derived block, so it needs no connection; `owns_pending=False` keeps candidate evaluation
+  read-only.
+- The resolver policy is parsed **once per build** and attached to `EvaluationInputs`; it was
+  previously re-parsed for every finalist (132 session-template reads on the trace fixture).
+- Templates, the candidate catalogue (`config.variants`) and the injury-preference document
+  travel in the bundle and are passed through policy/catalogue parsing. Schedule, availability
+  and volume-budget helpers read the view's documents instead of loading files.
+- `DocumentView` serves dated state and training days; `training_days` used the wrong key
+  (`date` instead of `occurred_on`), and constraints bypassed its own taxonomy.
+
+Evidence: a cold resolver-enabled document build makes **zero** config reads (test); the policy
+parses once per build (test); a read-only replay of a production resolver document is
+**byte-identical**; `check.sh`, core, golden and resolver-golden suites pass.
+
 ## 6. Risks and hazards
 
 | Risk | Why it matters | Mitigation |
@@ -516,12 +537,11 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 5. **Is the saved document a public contract?** No. It is an internal, versioned format for replay
    and diagnostics: unknown versions are rejected, nothing is migrated, and no schema is published.
    The predecessor's internal-seam decision stands (its §10, Q1).
-6. **Does a resolver-enabled document build replay?** Not yet. `DocumentView` serves dated state,
-   but `evaluator.evaluate_assignment` still calls `build_prescription(conn, ...)` for its final
-   build and has no connection, and the candidate catalogue is read from disk rather than carried
-   by the bundle. Follow-up: carry the catalogue and let the evaluator build from the view, then
-   extend the cold guard to a resolver-enabled document. Until then the guarantee is the
-   fixed-template path only.
+6. **Does a resolver-enabled document build replay?** Yes, since WP7 (2026-12-15). The evaluator
+   builds through `engine.build_from_view`; the resolver policy is parsed once per build; templates,
+   the candidate catalogue (`config.variants`) and injury-preference travel in the document. The
+   cold resolver replay test poisons every config read, and a read-only replay of a production
+   document reproduced its prescription byte for byte.
 
 ## 11. Approval
 

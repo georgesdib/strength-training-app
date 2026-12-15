@@ -95,6 +95,7 @@ def load_config_bundle() -> ConfigBundle:
         exposure=_read(paths.config_dir("high-intensity-exposure.v1.yaml")),
         stress=_read(paths.stress_yaml()),
         injuries=_read(paths.injuries_yaml()),
+        injury_preference=_read(paths.injury_preference_yaml()),
         schemes=_read(paths.schemes_yaml()),
         exposure_ratio=_optional(paths.exposure_yaml()),
         session_types=_read_text(paths.session_types_yaml()),

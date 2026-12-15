@@ -35,7 +35,6 @@ from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
-from strength_coach.rules.context import dated_state
 from strength_coach.utils import exercises
 
 # A lift with no entry inside the recent-stress window has had no recent hard work, so it
@@ -203,9 +202,7 @@ def _prepare_generation(
         if templates_body is not None
         else templates.SessionTemplate.load(session_type)
     )
-    catalogue = resolver_policy.load_candidate_catalogue(
-        policy, store.taxonomy.entities if store.taxonomy is not None else None
-    )
+    catalogue = _candidate_catalogue_for(store, policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
@@ -622,6 +619,7 @@ def _order_candidate_pools(
     for_date: str,
     session_type: str,
     dwell_variant: str,
+    injury_preference_config=None,
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, Mapping[str, Any]]]:
     """Order each slot's eligible candidates and record suggestions and empty-pool causes.
 
@@ -638,6 +636,7 @@ def _order_candidate_pools(
         injury_risks = injury_preference.exercise_risk(
             sorted({exercise_id for ids in auto_by_slot.values() for exercise_id in ids}),
             signal=injury.as_dict(),
+            config=injury_preference_config,
         )
     for index, slot in enumerate(template.slots):
         auto = list(auto_by_slot[slot.id])
@@ -722,6 +721,43 @@ def candidate_pools(
     )
 
 
+def _policy_for_store(store, policy=None):
+    """The resolver policy from the build's documents when the caller has not supplied one."""
+    if policy is not None:
+        return policy
+    if getattr(store, "config", None) is not None:
+        return resolver_policy.ResolverPolicy.from_text(
+            store.config.resolver_policy,
+            entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            templates_body=store.config.session_types,
+            catalogue_document=store.config.variants,
+        )
+    return resolver_policy.ResolverPolicy.load()
+
+
+def _injury_preference_for(store):
+    """The injury-preference config from the build's documents, or None when absent."""
+    config = store.config
+    if config.injury_preference is None:
+        return None
+    injuries = injury_signal.InjuryConfig.from_document(
+        config.injuries, taxonomy=store.taxonomy
+    )
+    return injury_preference.InjuryPreferenceConfig.from_document(
+        config.injury_preference, injuries=injuries
+    )
+
+
+def _candidate_catalogue_for(store, policy):
+    """Load the candidate catalogue from the build's documents, not from disk."""
+    return resolver_policy.load_candidate_catalogue(
+        policy,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        templates_body=store.config.session_types,
+        catalogue_document=store.config.variants,
+    )
+
+
 def candidate_pools_from_store(
     store: StoreView,
     *,
@@ -776,9 +812,7 @@ def candidate_pools_from_store(
         else templates.SessionTemplate.load(session_type)
     )
     if catalogue is None:
-        catalogue = resolver_policy.load_candidate_catalogue(
-            policy, store.taxonomy.entities if store.taxonomy is not None else None
-        )
+        catalogue = _candidate_catalogue_for(store, policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
@@ -833,6 +867,7 @@ def candidate_pools_from_store(
         for_date=for_date,
         session_type=session_type,
         dwell_variant=dwell_variant,
+        injury_preference_config=_injury_preference_for(store),
     )
 
     return CandidatePools(
@@ -999,6 +1034,7 @@ def session_availability(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
+    store: StoreView | None = None,
 ) -> dict[str, tuple[bool, str]]:
     """Pool-aware availability and the first blocking reason, per identity. Read-only.
 
@@ -1006,25 +1042,25 @@ def session_availability(
     required patterns can be assigned to distinct permitted slots. Suggestions, unrated
     confirmation and scoring are intentionally not part of this check.
     """
-    store = StoreView.from_connection(conn, for_date)
-    policy = policy or resolver_policy.ResolverPolicy.load()
-    catalogue = resolver_policy.load_candidate_catalogue(
-        policy, store.taxonomy.entities if store.taxonomy is not None else None
-    )
+    store = store if store is not None else StoreView.from_connection(conn, for_date)
+    policy = _policy_for_store(store, policy)
+    catalogue = _candidate_catalogue_for(store, policy)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
     )
     settings = store.resolver_settings
     # The ramp week is the only context field this check reads, so it must not build the
     # whole-history context: every "no session available" day paid seconds for that.
-    ramp_week = dated_state(conn, for_date).block_week_index
+    ramp_week = store.dated_state().block_week_index
     suitability = store.exercise_suitability(as_of=for_date)
     injury = store.injury_signal(ramp_week=ramp_week)
     active_injury = injury_signal.excluded_exercises(injury)
     dwell_counts = store.dwell_counts()
     out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
-        template = templates.SessionTemplate.load(session_type)
+        template = templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        )
         main_slot = _main_slot(template, taxonomy)
         if main_slot is None:
             out[session_type] = (False, "no main slot is defined")
@@ -1049,17 +1085,16 @@ def main_lift_availability(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
+    store: StoreView | None = None,
 ) -> dict[str, bool]:
     """Whether each identity's main slot has at least one automatically eligible lift."""
-    store = StoreView.from_connection(conn, for_date)
-    policy = policy or resolver_policy.ResolverPolicy.load()
+    store = store if store is not None else StoreView.from_connection(conn, for_date)
+    policy = _policy_for_store(store, policy)
     settings = store.resolver_settings
     # One ramp-week read and one eligibility snapshot shared by all four identities;
     # eligibility needs no set history, and the catalogue/ratings do not change per identity.
-    ramp_week = dated_state(conn, for_date).block_week_index
-    catalogue = resolver_policy.load_candidate_catalogue(
-        policy, store.taxonomy.entities if store.taxonomy is not None else None
-    )
+    ramp_week = store.dated_state().block_week_index
+    catalogue = _candidate_catalogue_for(store, policy)
     injury = store.injury_signal(ramp_week=ramp_week)
     suitability = store.exercise_suitability(as_of=for_date)
     dwell_counts = store.dwell_counts()
@@ -1094,12 +1129,13 @@ def available_session_types(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
+    store: StoreView | None = None,
 ) -> dict[str, bool]:
     """Boolean view of session_availability for callers that need only the flag."""
     return {
         session_type: available
         for session_type, (available, _reason) in session_availability(
-            conn, for_date, policy=policy
+            conn, for_date, policy=policy, store=store
         ).items()
     }
 

@@ -532,3 +532,142 @@ def test_a_saved_document_replays_in_a_cold_process_without_config(store, tmp_pa
     restored = document.loads(saved.read_text(encoding="utf-8"))
     pd.testing.assert_frame_equal(source.history.sets, restored.history.sets)
     pd.testing.assert_frame_equal(source.history.sessions, restored.history.sessions)
+
+
+_RESOLVER_COLD_REPLAY = '''
+import sys
+from pathlib import Path
+from strength_coach.prescribe import core, document
+from strength_coach.prescribe.engine import build_from_inputs
+from strength_coach.utils import yaml_files
+
+def forbidden(*_args, **_kwargs):
+    raise AssertionError("a replayed resolver build touched config/")
+
+yaml_files.load_yaml_file = forbidden
+_original_read_text = Path.read_text
+def read_text(self, *args, **kwargs):
+    if "/config/" in str(self):
+        raise AssertionError("a replayed resolver build read " + str(self))
+    return _original_read_text(self, *args, **kwargs)
+Path.read_text = read_text
+doc = document.read(sys.argv[1])
+try:
+    build_from_inputs(doc)
+except Exception as exc:
+    print(type(exc).__name__ + ": " + str(exc))
+else:
+    print("BUILT")
+'''
+
+
+def _resolver_document(store):
+    """The gathered document with resolver mode turned on."""
+    source = _gathered_document(store)
+    values = {**dict(source.profile.values), "resolver.enabled": True}
+    return replace(
+        source, profile=replace(source.profile, values=values), use_resolver=True
+    )
+
+
+def test_a_resolver_document_parses_the_policy_once(store, monkeypatch) -> None:
+    """One policy per build: the evaluator must not re-parse it per candidate."""
+    from strength_coach.prescribe import resolver_policy
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    calls: list[str] = []
+    original = resolver_policy.ResolverPolicy.from_text
+
+    def counted(cls, body, **kwargs):
+        calls.append(body)
+        return original(body, **kwargs)
+
+    monkeypatch.setattr(
+        resolver_policy.ResolverPolicy, "from_text", classmethod(counted)
+    )
+    source = _resolver_document(store)
+    with pytest.raises(ResolverBuildError):
+        build_from_inputs(source)
+    assert len(calls) == 1
+
+
+def test_a_resolver_document_build_reads_no_config_in_a_cold_process(
+    store, tmp_path
+) -> None:
+    """The resolver path, not just the fixed-template path, replays without config reads.
+
+    The synthetic fixture is not resolver-feasible, so the child is expected to stop at
+    ResolverBuildError. What matters is that it gets there with every read poisoned; a
+    fall-through to any config file fails the child with an AssertionError instead.
+    """
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    source = _resolver_document(store)
+    with pytest.raises(ResolverBuildError) as raised:
+        build_from_inputs(source)
+    assert "no feasible assignment" in str(raised.value)
+
+    saved = tmp_path / "resolver-document.json"
+    document.write(saved, source)
+    repository = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", _RESOLVER_COLD_REPLAY, str(saved)],
+        capture_output=True,
+        text=True,
+        cwd=str(repository),
+        env={**os.environ, "PYTHONPATH": str(repository)},
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.startswith("ResolverBuildError:")
+    assert "no feasible assignment" in completed.stdout
+    assert "touched config" not in completed.stdout
+    assert "touched config" not in completed.stderr
+
+
+def test_a_resolver_document_round_trips_a_feasible_assignment(store, monkeypatch) -> None:
+    """A document round-trip preserves a resolver-chosen prescription end to end."""
+    from types import MappingProxyType
+
+    from strength_coach.prescribe import generator, resolver_policy, templates
+
+    policy = resolver_policy.ResolverPolicy.load()
+    permissive = replace(
+        policy,
+        required_patterns=MappingProxyType(
+            {session: () for session in templates.SESSION_TYPES}
+        ),
+    )
+    monkeypatch.setattr(
+        resolver_policy.ResolverPolicy,
+        "from_text",
+        classmethod(lambda cls, body, **kwargs: permissive),
+    )
+    base = templates.SessionTemplate.load("squat")
+    slots = tuple(
+        slot for slot in base.slots if slot.id in {"power", "squat_main"}
+    )
+    pools = generator.CandidatePools(
+        template=replace(base, slots=slots),
+        pools={"power": ("box_jump",), "squat_main": ("ssb_squat",)},
+        main_slot=next(slot for slot in slots if slot.id == "squat_main"),
+        policy_digest="p" * 64,
+        catalogue_digest="c" * 64,
+    )
+    monkeypatch.setattr(generator, "candidate_pools", lambda *args, **kwargs: pools)
+
+    source = _resolver_document(store)
+    expected = core.prescription_payload(build_from_inputs(source))
+    assert expected["items"]
+    restored = document.loads(document.dumps(source))
+    assert core.prescription_payload(build_from_inputs(restored)) == expected
+
+
+def test_the_document_view_serves_training_days(store) -> None:
+    """The schedule reads occurred_on; the document view must not invent a date key."""
+    from strength_coach.prescribe.store_view import DocumentView
+
+    source = _gathered_document(store)
+    view = DocumentView.from_inputs(source)
+    days = view.training_days()
+    assert days
+    assert all("occurred_on" in day for day in days)
