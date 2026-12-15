@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -305,6 +306,32 @@ class PrescriptionInputs:
         programme cache should use instead of the database file-mtime proxy.
         """
         return canonical_json(self, path="prescription_inputs")
+
+    def to_json(self, *, pretty: bool = False) -> str:
+        """Render this document in the saved-document format."""
+        from strength_coach.prescribe import document
+
+        return document.dumps(self, pretty=pretty)
+
+    @classmethod
+    def from_json(cls, text: str) -> PrescriptionInputs:
+        """Parse a saved document, rejecting an unknown format or schema."""
+        from strength_coach.prescribe import document
+
+        return document.loads(text)
+
+    def save(self, path: str | Path, *, pretty: bool = False) -> None:
+        """Write this document to `path` in the saved-document format."""
+        from strength_coach.prescribe import document
+
+        document.write(path, self, pretty=pretty)
+
+    @classmethod
+    def load(cls, path: str | Path) -> PrescriptionInputs:
+        """Read a saved document from `path`."""
+        from strength_coach.prescribe import document
+
+        return document.read(path)
 
 
 def override_in_force(

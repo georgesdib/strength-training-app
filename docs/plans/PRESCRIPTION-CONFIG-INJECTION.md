@@ -2,8 +2,9 @@
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **parked 2026-12-14**,
 split into Slice A (close the file-read clause, plus the minimal reader and `--replay` that make it
-testable) and Slice B (uniform entry points). Neither slice is started; Slice B depends on Slice A
-(§2.5).
+testable) and Slice B (uniform entry points). Slice B depends on Slice A (§2.5). **WP0 is
+implemented 2026-12-15 on `prescribe-document-reader`; it is not merged and the slice is not
+complete.**
 **Branch:** `development` (server repository; the work was developed on `rust-port`, merged here and
 the branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
@@ -273,11 +274,18 @@ makes the property usable.
 - **Round-trip test.** Gather → render → in a **fresh subprocess** with an empty temp config
   directory → parse → build. Assert a byte-identical prescription and equal frame dtypes to the
   in-process build. This becomes Slice A's acceptance test, not the in-process guard alone.
-- **Command.** `python -m strength_coach.prescribe.core --replay FILE` builds from a saved document
-  and prints the prescription; `--pretty` still applies. It is a developer diagnostic, not an API.
+- **Command.** `--save-document FILE` writes the gathered document; `--replay FILE` builds from a
+  saved document and prints the prescription; `--pretty` still applies. It is a developer
+  diagnostic, not an API.
 
 Not in WP0: removing pandas from the engine (a separate rewrite, §7), or a stable public schema.
 The reader accepts v6 until WP6, when the version moves and v6 documents are rejected.
+
+**Implemented 2026-12-15 on `prescribe-document-reader`:** `document.py` (versioned codec
+preserving mapping order, container kind, dataframe dtypes/index and missing-value kinds),
+`PrescriptionInputs.from_json`/`loads`/`save`/`load`, both CLI flags, and round-trip tests in
+`tests/test_prescribe_core.py` (16 passed, `ruff` clean). The round-trip test runs with `config/`
+present; the config-directory-unavailable half remains WP6's acceptance gate. Not merged.
 
 ### WP1a — The `stress` entry point (Slice A, 0.5 day)
 

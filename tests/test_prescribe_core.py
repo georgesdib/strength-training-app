@@ -23,12 +23,15 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import MappingProxyType
 
+import pandas as pd
 import pytest
 from conftest import make_training
 
-from strength_coach.prescribe import core
+from strength_coach.prescribe import core, document
 from strength_coach.prescribe.engine import build_from_inputs, build_prescription
+from strength_coach.prescribe.inputs import PrescriptionInputsError
 from strength_coach.store import db, importer, repositories
 
 ROWS = [
@@ -43,7 +46,7 @@ ROWS = [
 ]
 
 #: Modules the import guard covers.
-_GUARDED = ("core.py", "inputs.py", "canonical.py")
+_GUARDED = ("core.py", "inputs.py", "canonical.py", "document.py")
 
 #: Imports the core may not make.
 _FORBIDDEN = ("sqlite3", "strength_coach.store", "strength_coach.utils.paths")
@@ -307,3 +310,134 @@ def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
     )
     with pytest.raises(ValueError, match="live rule context"):
         build_from_inputs(selecting)
+
+
+# --- the saved document ----------------------------------------------------
+
+
+def _gathered_document(store):
+    """The document the command gathers, for replay tests."""
+    instance, _path = store
+    return core.document_for(instance.connection, for_date="2024-01-15", session_type="squat")
+
+
+def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:
+    """A document parsed from its own bytes builds the same prescription."""
+    source = _gathered_document(store)
+    restored = document.loads(document.dumps(source))
+    expected = core.prescription_payload(build_from_inputs(source))
+    assert core.prescription_payload(build_from_inputs(restored)) == expected
+    assert restored.fingerprint() == source.fingerprint()
+
+
+def test_the_saved_document_keeps_mapping_order_and_container_kind(store) -> None:
+    """Order and kind are input, not incidental: the fingerprint would not catch a reorder."""
+    source = _gathered_document(store)
+    restored = document.loads(document.dumps(source))
+    assert list(restored.profile.values) == list(source.profile.values)
+    assert list(restored.config.thresholds) == list(source.config.thresholds)
+    assert list(restored.catalogue.taxonomy) == list(source.catalogue.taxonomy)
+    assert isinstance(restored.profile.values, MappingProxyType)
+    assert isinstance(restored.projected_items, tuple)
+
+
+def test_the_saved_document_keeps_frame_fidelity(store) -> None:
+    """Dtypes, index and missing-value kinds survive, not just the values."""
+    source = _gathered_document(store)
+    restored = document.loads(document.dumps(source))
+    assert list(restored.history.sets.dtypes) == list(source.history.sets.dtypes)
+    pd.testing.assert_frame_equal(source.history.sets, restored.history.sets)
+    pd.testing.assert_frame_equal(source.history.sessions, restored.history.sessions)
+    pd.testing.assert_frame_equal(
+        source.derived.same_date_sessions, restored.derived.same_date_sessions
+    )
+
+
+def test_the_saved_document_is_deterministic(store) -> None:
+    """Two dumps of one document are byte-identical."""
+    source = _gathered_document(store)
+    assert document.dumps(source) == document.dumps(source)
+
+
+def test_a_rule_document_round_trips(store) -> None:
+    """The optional rule document is part of the input and survives too."""
+    from dataclasses import replace
+
+    from strength_coach.rules import loader
+
+    rule_document = loader.load_document()
+    source = replace(_gathered_document(store), document=rule_document)
+    restored = document.loads(document.dumps(source))
+    assert restored.fingerprint() == source.fingerprint()
+    assert restored.document.path == rule_document.path
+
+
+def test_a_future_format_version_is_rejected(store) -> None:
+    """An unknown envelope version is rejected rather than guessed."""
+    envelope = json.loads(document.dumps(_gathered_document(store)))
+    envelope["format_version"] = document.DOCUMENT_FORMAT_VERSION + 1
+    with pytest.raises(document.DocumentError):
+        document.loads(json.dumps(envelope))
+
+
+def test_a_foreign_format_is_rejected(store) -> None:
+    """A JSON file that is not a prescription document is refused."""
+    envelope = json.loads(document.dumps(_gathered_document(store)))
+    envelope["format"] = "something-else"
+    with pytest.raises(document.DocumentError):
+        document.loads(json.dumps(envelope))
+
+
+def test_an_unknown_schema_is_rejected(store) -> None:
+    """A future input schema is rejected by the document's own validation."""
+    envelope = json.loads(document.dumps(_gathered_document(store)))
+    _set_schema_version(envelope["document"], "prescription-inputs-v99")
+    with pytest.raises(PrescriptionInputsError):
+        document.loads(json.dumps(envelope))
+
+
+def _set_schema_version(encoded: dict, version: str) -> None:
+    """Rewrite the schema version inside an encoded dataclass body."""
+    if encoded.get("$") != "dataclass":
+        raise AssertionError("document body is not a dataclass")
+    for pair in encoded["fields"]:
+        if pair[0] == "schema_version":
+            pair[1] = version
+            return
+    raise AssertionError("document has no schema_version")
+
+
+def test_the_command_saves_and_replays_the_same_document(store, tmp_path) -> None:
+    """`--save-document` then `--replay` reproduces the gathered build byte for byte."""
+    _instance, path = store
+    saved = tmp_path / "inputs.json"
+    gathered = subprocess.run(
+        [
+            sys.executable, "-m", "strength_coach.prescribe.core",
+            "--db", str(path), "--date", "2024-01-15", "--session-type", "squat",
+            "--save-document", str(saved),
+        ],
+        capture_output=True, text=True, check=True,
+    )
+    replayed = subprocess.run(
+        [sys.executable, "-m", "strength_coach.prescribe.core", "--replay", str(saved)],
+        capture_output=True, text=True, check=True,
+    )
+    assert replayed.stdout == gathered.stdout
+    assert document.read(saved).fingerprint() == _gathered_document(store).fingerprint()
+
+
+def test_replay_refuses_a_database_flag(store, tmp_path) -> None:
+    """Replay mode will not silently ignore a database argument."""
+    _instance, path = store
+    saved = tmp_path / "inputs.json"
+    saved.write_text(document.dumps(_gathered_document(store)), encoding="utf-8")
+    completed = subprocess.run(
+        [
+            sys.executable, "-m", "strength_coach.prescribe.core",
+            "--replay", str(saved), "--db", str(path),
+        ],
+        capture_output=True, text=True,
+    )
+    assert completed.returncode != 0
+    assert "cannot be combined" in completed.stderr
