@@ -112,7 +112,7 @@ def test_the_key_covers_every_document_the_build_reads() -> None:
     digest = server._config_digest()
     # Same input, same digest; and it is the whole bundle, not a subset.
     assert digest == server._config_digest()
-    assert len(load_config_bundle().__class__.__dataclass_fields__) == 24
+    assert len(load_config_bundle().__class__.__dataclass_fields__) == 26
 
 
 def test_a_document_outside_the_old_list_changes_the_digest(monkeypatch) -> None:

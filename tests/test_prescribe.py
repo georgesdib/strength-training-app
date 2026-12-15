@@ -867,7 +867,7 @@ def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
 # --- the input document ----------------------------------------------------
 
 
-def test_a_document_build_needs_no_connection():
+def test_a_document_build_needs_no_connection(monkeypatch):
     """`build_from_inputs` runs after the store is closed and matches the adapter.
 
     This is the boundary's whole claim: the document plus the derived block are enough, so a
@@ -906,6 +906,31 @@ def test_a_document_build_needs_no_connection():
         # `close()` on a pooled handle, so a read would silently succeed. A view that has no
         # connection at all is the real claim under test.
         store.close()
+        # WP2 ratchet: the converted sites must read their document, not the config files.
+        # A fall-through to `load()` fails here instead of quietly reading disk.
+        from strength_coach.features import recent_stress
+        from strength_coach.prescribe import minimum_session as minimum_session_mod
+        from strength_coach.prescribe import schemes as schemes_mod
+
+        def _must_not_load(*_args, **_kwargs):
+            raise AssertionError("a document build called a config file loader")
+
+        for config_type in (
+            minimum_session_mod.MinimumSessionConfig,
+            schemes_mod.Schemes,
+            recent_stress.StressConfig,
+        ):
+            monkeypatch.setattr(config_type, "load", staticmethod(_must_not_load))
+
+        # WP5 ratchet: a document build rebuilds the taxonomy from its catalogue and never
+        # falls back to the process singleton.
+        from strength_coach.utils import exercises as exercises_mod
+
+        def _must_not_read_taxonomy(*_args, **_kwargs):
+            raise AssertionError("a document build read the taxonomy singleton")
+
+        monkeypatch.setattr(exercises_mod, "taxonomy", _must_not_read_taxonomy)
+
         from_document = engine_mod.build_from_inputs(document)
 
     assert from_document.items == direct.items

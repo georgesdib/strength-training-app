@@ -170,9 +170,25 @@ class InjuryConfig:
         return _parse_config(str(source), digest, body)
 
     @classmethod
-    def _from_raw(cls, source: Path, raw: Mapping[str, Any]) -> InjuryConfig:
+    def from_document(
+        cls,
+        raw: Mapping[str, Any],
+        *,
+        source: Path | None = None,
+        taxonomy: exercises.Taxonomy | None = None,
+    ) -> InjuryConfig:
+        """Build from an already-parsed document; `load` delegates here."""
+        return cls._from_raw(source or Path(), raw, taxonomy=taxonomy)
+
+    @classmethod
+    def _from_raw(
+        cls,
+        source: Path,
+        raw: Mapping[str, Any],
+        taxonomy: exercises.Taxonomy | None = None,
+    ) -> InjuryConfig:
         defaults = raw.get("defaults") or {}
-        taxonomy = exercises.taxonomy()
+        taxonomy = taxonomy if taxonomy is not None else exercises.taxonomy()
         known_patterns, known_flags, known_muscles, known_ids = _taxonomy_vocabulary(taxonomy)
 
         regions: dict[str, RegionRule] = {}

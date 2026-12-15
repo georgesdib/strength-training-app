@@ -185,9 +185,9 @@ def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
         original_catalogue = resolver_policy.load_candidate_catalogue
         original_compute = injury_signal.compute
 
-        def _catalogue(policy):
+        def _catalogue(policy, entities=None):
             calls["catalogue"] += 1
-            return original_catalogue(policy)
+            return original_catalogue(policy, entities)
 
         def _compute(*args, **kwargs):
             calls["injury"] += 1

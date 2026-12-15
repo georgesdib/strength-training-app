@@ -18,10 +18,15 @@ Two things it deliberately does **not** do:
 Usage:
 
     python -m strength_coach.prescribe.core --db data/coach.db --date 2024-01-15 \\
-        --session-type squat > plan.json
+        --session-type squat --save-document /tmp/inputs.json > plan.json
 
-The output is canonical JSON: sorted keys, compact separators, and the same float handling the
-fingerprint uses. Two runs of the same request produce identical bytes.
+    python -m strength_coach.prescribe.core --replay /tmp/inputs.json
+
+The printed output is the canonical prescription payload: sorted keys, compact separators, and
+the same float handling the fingerprint uses. Two runs of the same request produce identical
+bytes. The saved *input* document is a separate versioned format (`document.py`): it preserves
+mapping order, container kinds, dataframe dtypes and missing-value kinds, which the fingerprint
+canonicaliser deliberately does not. `--replay` opens no database and reads no `config/`.
 """
 
 from __future__ import annotations

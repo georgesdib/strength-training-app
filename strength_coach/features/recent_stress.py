@@ -32,18 +32,26 @@ class StressConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> StressConfig:
-        source = Path(path or paths.stress_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None
+    ) -> StressConfig:
+        """Build from an already-parsed document; `load` delegates here."""
+        document = raw or {}
         return cls(
-            half_life_hours=float(raw.get("half_life_hours", 48)),
-            window_days=int(raw.get("window_days", 10)),
-            high_decayed_sets=float(raw.get("high_decayed_sets", 6)),
-            normal_decayed_sets=float(raw.get("normal_decayed_sets", 3)),
-            warning_within_hours=float(raw.get("warning_within_hours", 48)),
-            effort_max_rir=int(raw.get("effort_max_rir", 4)),
-            source_path=source,
+            half_life_hours=float(document.get("half_life_hours", 48)),
+            window_days=int(document.get("window_days", 10)),
+            high_decayed_sets=float(document.get("high_decayed_sets", 6)),
+            normal_decayed_sets=float(document.get("normal_decayed_sets", 3)),
+            warning_within_hours=float(document.get("warning_within_hours", 48)),
+            effort_max_rir=int(document.get("effort_max_rir", 4)),
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> StressConfig:
+        """Read the shipped document; the file-reading adapter for `from_document`."""
+        source = Path(path or paths.stress_yaml())
+        return cls.from_document(yaml_files.load_yaml_file(source) or {}, source=source)
 
 
 @dataclass(frozen=True)
@@ -78,6 +86,7 @@ def compute(
     sets: pd.DataFrame,
     on_date: str | pd.Timestamp,
     config: StressConfig | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, StressEntry]:
     cfg = config or StressConfig.load()
     day = pd.Timestamp(on_date)
@@ -94,7 +103,7 @@ def compute(
     if frame.empty:
         return {}
 
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     frame["canonical"] = [
         _canonical_id(str(value), entities) for value in frame["exercise_id"]
     ]

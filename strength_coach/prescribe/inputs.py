@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -27,7 +28,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v6"
+SCHEMA_VERSION = "prescription-inputs-v7"
 
 
 class PrescriptionInputsError(ValueError):
@@ -94,6 +95,11 @@ class ConfigBundle:
     # provenance digests survive.
     resolver_policy: str
     rule_document: str
+    # The recent-stress settings. Optional so a v6 document saved before this field existed
+    # still parses; a gathered document always carries it.
+    stress: Mapping[str, Any] | None = None
+    # The injury-region document. Optional for the same reason; gathered documents carry it.
+    injuries: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):
@@ -305,6 +311,32 @@ class PrescriptionInputs:
         programme cache should use instead of the database file-mtime proxy.
         """
         return canonical_json(self, path="prescription_inputs")
+
+    def to_json(self, *, pretty: bool = False) -> str:
+        """Render this document in the saved-document format."""
+        from strength_coach.prescribe import document
+
+        return document.dumps(self, pretty=pretty)
+
+    @classmethod
+    def from_json(cls, text: str) -> PrescriptionInputs:
+        """Parse a saved document, rejecting an unknown format or schema."""
+        from strength_coach.prescribe import document
+
+        return document.loads(text)
+
+    def save(self, path: str | Path, *, pretty: bool = False) -> None:
+        """Write this document to `path` in the saved-document format."""
+        from strength_coach.prescribe import document
+
+        document.write(path, self, pretty=pretty)
+
+    @classmethod
+    def load(cls, path: str | Path) -> PrescriptionInputs:
+        """Read a saved document from `path`."""
+        from strength_coach.prescribe import document
+
+        return document.read(path)
 
 
 def override_in_force(

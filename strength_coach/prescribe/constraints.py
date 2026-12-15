@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.store import queries
@@ -57,38 +58,48 @@ def evaluate_from_store(
     store, exercise_ids: list[str], *, as_of: str | None = None,
 ) -> ConstraintReport:
     """Apply stored constraints and suitability, read through the view."""
+    taxonomy = getattr(store, "taxonomy", None)
     return _evaluate(
         store.athlete_constraints(as_of=as_of),
         store.exercise_suitability(as_of=as_of),
         exercise_ids,
+        entities=taxonomy.entities if taxonomy is not None else None,
     )
 
 
 def evaluate_from_records(
-    rules: list[dict], ratings: Mapping[str, dict], exercise_ids: list[str],
+    rules: list[dict],
+    ratings: Mapping[str, dict],
+    exercise_ids: list[str],
+    *,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ConstraintReport:
     """`evaluate`, from the stored records a caller already holds.
 
     The core-boundary path carries the constraint rows and ratings in its input document, so it
     needs the decision without a read.
     """
-    return _evaluate(rules, ratings, exercise_ids)
+    return _evaluate(rules, ratings, exercise_ids, entities=entities)
 
 
 def _evaluate(
-    rules: list[dict], ratings: Mapping[str, dict], exercise_ids: list[str],
+    rules: list[dict],
+    ratings: Mapping[str, dict],
+    exercise_ids: list[str],
+    *,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ConstraintReport:
     """The shared body: one report from the stored rules and ratings."""
     if not rules and not ratings:
         # Unrecorded state: report it, do not infer "nothing is wrong".
         return ConstraintReport(status=STATUS_NONE)
 
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     vetoes: list[tuple[str, str]] = []
     warnings: list[str] = []
 
     for exercise_id in exercise_ids:
-        entity = taxonomy.entities.get(exercise_id, {}) or {}
+        entity = taxonomy.get(exercise_id, {}) or {}
         pattern = entity.get("pattern")
 
         for rule in rules:

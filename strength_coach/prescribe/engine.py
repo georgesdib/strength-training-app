@@ -488,6 +488,7 @@ def _apply_undulation_week(
     undulation,
     resolved,
     e1rm_factors,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Apply the block's undulation week and return the resulting items and week plan."""
     undulation_warnings: list[str] = []
@@ -497,6 +498,7 @@ def _apply_undulation_week(
             derived, context, tuple(items), template, thresholds, for_date, decisions, undulation,
             maximal_hinge_allowed=resolved.maximal_hinge_allowed,
             calibration_factors=e1rm_factors,
+            config=config,
         )
         undulation_warnings.extend(dup_warnings)
     return items, dup_plan, undulation_warnings
@@ -539,6 +541,8 @@ def _apply_injury_and_lift_stage(
     resolved,
     vbt,
     fallback_level: str,
+    *,
+    injury_config=None,
 ):
     """Apply the injury ceiling and per-lift adjustment, returning their provenance.
 
@@ -559,6 +563,7 @@ def _apply_injury_and_lift_stage(
     (items, reduction_level, reduction_warnings, reduction_factors,
      lift_adjustment) = _apply_injury_and_lift(
         derived, context, tuple(items), for_date, injury, calibration=vbt_cal,
+        injury_config=injury_config,
     )
     if reduction_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
@@ -938,7 +943,7 @@ def _warmup_and_constraints(
     # Constraint evaluation is needed before the optional minimum-session tier: a hard veto
     # must refuse volume reduction rather than hide it behind a non-executable prescription.
     constraint_report = _constraint_report(
-        derived, [item.exercise_id for item in items],
+        derived, [item.exercise_id for item in items], entities=context.entities,
     )
     # A hard constraint on a secondary lift removes that lift, not the session. The primary
     # lift is the scheduling identity; if it is vetoed the session stays non-executable.
@@ -1067,8 +1072,16 @@ def _apply_time_fit_stage(
     items: list[PrescriptionItem],
     required_minutes: int,
     constraint_report,
+    *,
+    config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], int, dict[str, Any], list[str]]:
     """Fit the session to the athlete's maximum time and describe what was removed."""
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
     time_fit_warnings: list[str] = []
     planned_minutes = required_minutes
     time_cap_s = planned_minutes * 60
@@ -1076,8 +1089,12 @@ def _apply_time_fit_stage(
         time_fit_note = {
             "target_minutes": planned_minutes,
             "target_source": "athlete_profile.max_session_minutes",
-            "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
-            "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
+            "before_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
+            "after_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
             "applied": False,
             "target_met": False,
             "status": "unavailable",
@@ -1092,7 +1109,9 @@ def _apply_time_fit_stage(
         if time_fit_note["before_minutes"] > planned_minutes:
             time_fit_warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
     else:
-        fit = time_fit_mod.apply(tuple(items), target_minutes=planned_minutes)
+        fit = time_fit_mod.apply(
+            tuple(items), target_minutes=planned_minutes, config=minimum_cfg
+        )
         items = list(fit["items"])
         time_fit_note = {key: value for key, value in fit.items() if key != "items"}
         time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
@@ -1141,6 +1160,8 @@ def _finalize_prescription(
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
     deload_diagnostics: Mapping[str, Any] | None,
+    *,
+    config: ConfigBundle | None = None,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
@@ -1149,6 +1170,12 @@ def _finalize_prescription(
     state is reported, never read as permission; and the spinal/volume panels are read-only
     projections for the UI and audit trail.
     """
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
     final_warnings: list[str] = []
     planned_minutes = required_minutes
     items, top_resize_warnings = _resize_top_set_groups(
@@ -1189,7 +1216,11 @@ def _finalize_prescription(
     final_warnings.extend(constraint_report.warnings)
 
     if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
-        cap_cfg = minimum_session_mod.MinimumSessionConfig.load()
+        cap_cfg = (
+            minimum_cfg
+            if minimum_cfg is not None
+            else minimum_session_mod.MinimumSessionConfig.load()
+        )
         capped = []
         capped_ids = []
         for item in items:
@@ -1219,14 +1250,24 @@ def _finalize_prescription(
         )
 
     # Advisory recent stress: visible context, never a load change (DEC-STRESS-01).
-    stress = recent_stress_feature.compute(context.sets, for_date)
+    stress_document = config.stress if config is not None else None
+    stress_cfg = (
+        recent_stress_feature.StressConfig.from_document(stress_document)
+        if stress_document is not None
+        else None
+    )
+    stress = recent_stress_feature.compute(
+        context.sets, for_date, config=stress_cfg, entities=context.entities
+    )
     final_warnings.extend(recent_stress_feature.advisories(
-        stress, tuple(item.exercise_id for item in items)
+        stress, tuple(item.exercise_id for item in items), config=stress_cfg
     ))
 
     # The target is required from the profile. MOD-TIME-001 has already fitted the items;
     # a partial fit is the only case that can still be over target.
-    estimated_minutes = minimum_session_mod.estimate_minutes(tuple(items))
+    estimated_minutes = minimum_session_mod.estimate_minutes(
+        tuple(items), config=minimum_cfg
+    )
     session_time = {
         "planned_minutes": planned_minutes,
         "estimated_minutes": estimated_minutes,
@@ -1408,7 +1449,12 @@ def build_from_inputs(
             "apply_selection needs the build's live rule context, which only the adapter can "
             "supply; build through build_prescription for a confirmed selection"
         )
-    view = store if store is not None else DocumentView.from_inputs(inputs)
+    taxonomy = exercises_mod.Taxonomy.from_document(
+        inputs.catalogue.taxonomy,
+        inputs.catalogue.overrides.get("taxonomy") or {},
+    )
+    base_view = store if store is not None else DocumentView.from_inputs(inputs)
+    view = replace(base_view, taxonomy=taxonomy)
     return _build_on_store(
         view,
         derived=inputs.derived,
@@ -1478,6 +1524,13 @@ def _build_on_store(
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
+    injury_config = (
+        injury_signal_mod.InjuryConfig.from_document(
+            config.injuries, taxonomy=store.taxonomy
+        )
+        if config.injuries is not None
+        else None
+    )
     features = store.features
     budget = store.budget
     pending = [] if pending is None else pending
@@ -1570,6 +1623,8 @@ def _build_on_store(
         end=for_date,
         rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
         spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
     )
     policy_result = evaluate(document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
@@ -1622,7 +1677,7 @@ def _build_on_store(
     warnings.extend(item_warnings)
     items, dup_plan, undulation_warnings = _apply_undulation_week(
         derived, context, items, template, thresholds, for_date, decisions, undulation,
-        resolved, e1rm_factors,
+        resolved, e1rm_factors, config=config,
     )
     warnings.extend(undulation_warnings)
     base_primary_rir = _primary_rir(items, template.primary_exercise)
@@ -1633,6 +1688,7 @@ def _build_on_store(
         injury_warnings,
     ) = _apply_injury_and_lift_stage(
         derived, context, items, template, for_date, resolved, vbt, "full",
+        injury_config=injury_config,
     )
     warnings.extend(injury_warnings)
     items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
@@ -1692,7 +1748,7 @@ def _build_on_store(
     )
     warnings.extend(deload_warnings)
     items, time_cap_s, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
-        items, required_minutes, constraint_report,
+        items, required_minutes, constraint_report, config=config,
     )
     warnings.extend(time_fit_warnings)
     (
@@ -1702,7 +1758,7 @@ def _build_on_store(
         store, context, items, session_type, document, for_date, resolver_cfg, injury,
         constraint_report, policy_result, required_minutes, time_fit_note,
         budget_note, budget_config, projected_items, projected_sessions,
-        deload_diagnostics,
+        deload_diagnostics, config=config,
     )
     warnings.extend(final_warnings)
     prescription = Prescription(
@@ -1794,10 +1850,12 @@ QUALITY_STOP_DEFAULT = (
 
 
 
-def _constraint_report(derived: DerivedInputs, exercise_ids: list[str]) -> Any:
+def _constraint_report(
+    derived: DerivedInputs, exercise_ids: list[str], *, entities=None
+) -> Any:
     """The constraint report from the document's stored rules and ratings."""
     return constraints_mod.evaluate_from_records(
-        derived.constraints, derived.constraints_ratings, exercise_ids,
+        derived.constraints, derived.constraints_ratings, exercise_ids, entities=entities,
     )
 
 
@@ -1858,6 +1916,7 @@ def _apply_under_mev(
         context.prior_to(for_date).sets, on_date=for_date,
         config=replace(cfg, window_weeks=cfg.under_mev_weeks),
         reset_weeks=_reset_weeks(breaks, for_date, cfg.under_mev_weeks) if breaks else (),
+        entities=context.entities,
     )
     # Status is judged on the landmark group, so the key to act on is the group, not the
     # raw pattern a row happens to name (DEC-VOLUME-05).
@@ -2259,6 +2318,7 @@ def _apply_injury_and_lift(
     injury,
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    injury_config=None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
            dict[str, lift_adjustment_feature.LiftAdjustment]]:
     """Apply the injury ceiling and the per-lift adjustment.
@@ -2271,12 +2331,13 @@ def _apply_injury_and_lift(
         [item.exercise_id for item in items],
         for_date,
         calibration=calibration,
+        entities=context.entities,
     )
     prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
         ceiling = load_guard.injury_ceiling_from_signal(
-            item.exercise_id, entity, signal=injury,
+            item.exercise_id, entity, signal=injury, config=injury_config,
         )
         score = min(1.0, ceiling)
         factor, rir_bump = load_guard.factor_for(score)
@@ -2666,6 +2727,7 @@ def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings)
         for_date,
         window_days=settings.window_days,
         params=settings.calibration_params(),
+        entities=context.entities,
     )
 
 
@@ -2883,6 +2945,7 @@ def _apply_undulation(
     *,
     maximal_hinge_allowed: bool = False,
     calibration_factors: Mapping[str, object] | None = None,
+    config: ConfigBundle | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], Mapping[str, str] | None]:
     """Apply the week's rep schemes, rebuilding each item's load through the solver.
 
@@ -2895,7 +2958,11 @@ def _apply_undulation(
     if not plan:
         return items, (), None
 
-    schemes = schemes_mod.Schemes.load()
+    schemes = (
+        schemes_mod.Schemes.from_document(config.schemes)
+        if config is not None
+        else schemes_mod.Schemes.load()
+    )
     cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).
@@ -3583,7 +3650,7 @@ def _e1rm_decay(context: RuleContext, age_days: float) -> float:
     """
     if context.gap_days is not None and context.gap_days >= 28:
         return 1.0
-    return e1rm_decay_feature.factor(age_days)
+    return e1rm_decay_feature.factor(age_days, getattr(context, "decay", None))
 
 
 def _latest_load_base(
@@ -3614,7 +3681,9 @@ def _latest_load_base(
         override=override,
         calibration_factor=calibration_factor,
         decay_factor=lambda age: _e1rm_decay(context, age),
-        history_equivalents=exercises_mod.history_equivalents(exercise_id),
+        history_equivalents=exercises_mod.history_equivalents(
+            exercise_id, entities=context.entities
+        ),
     )
 
 
@@ -3681,7 +3750,9 @@ def _e1rm_plausibility(
         days=thresholds.plausibility_reference_days
     )
     reference = frame[
-        frame["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        frame["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & frame["e1rm_kg"].notna()
         & (frame["date"] >= cutoff)
     ]
@@ -3722,7 +3793,9 @@ def _last_working_set(
     if context.sets.empty:
         return None
     usable = context.sets[
-        context.sets["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        context.sets["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & context.sets["is_working_set"]
         & context.sets["load_kg"].notna()
     ]

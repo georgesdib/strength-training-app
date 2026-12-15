@@ -192,6 +192,7 @@ def compute(
     config: VolumeConfig | None = None,
     excluded_weeks: Iterable[int] = (),
     reset_weeks: Iterable[int] = (),
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict:
     """Compute rolling calendar-window volume for each landmark group.
 
@@ -224,9 +225,9 @@ def compute(
         return {"from": start.date().isoformat(), "to": end.date().isoformat(),
                 "weeks": [], "patterns": [], "source_sessions": []}
 
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     frame["pattern"] = frame["exercise_id"].map(
-        lambda value: (taxonomy.entities.get(str(value), {}) or {}).get("pattern")
+        lambda value: (taxonomy.get(str(value), {}) or {}).get("pattern")
     )
     frame = frame[frame["pattern"].notna()]
     frame["iso_week"] = frame["date"].dt.isocalendar().week.astype(int)

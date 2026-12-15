@@ -84,14 +84,22 @@ class ResolverPolicy:
 
     @classmethod
     def from_text(
-        cls, body: str, *, source_path: str | Path = Path("<text>")
+        cls,
+        body: str,
+        *,
+        source_path: str | Path = Path("<text>"),
+        entities: Mapping[str, Any] | None = None,
     ) -> ResolverPolicy:
+        """Parse a policy document; `entities` lets a document build inject its taxonomy."""
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-        return _parse(body, Path(source_path), digest)
+        if entities is None:
+            return _parse(body, Path(source_path), digest)
+        return _parse_impl(body, Path(source_path), digest, entities)
 
 
 def load_candidate_catalogue(
     policy: ResolverPolicy,
+    entities: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
     """Load and validate the referenced catalogue from one file snapshot.
 
@@ -100,7 +108,9 @@ def load_candidate_catalogue(
     validated, and the digest is computed from the same immutable mapping.
     """
     source = paths.repo_root() / policy.candidate_catalogue.path
-    return _parse_candidate_catalogue(source, "candidate catalogue", policy.allowed_patterns)
+    return _parse_candidate_catalogue(
+        source, "candidate catalogue", policy.allowed_patterns, entities
+    )
 
 
 def candidate_catalogue_digest(
@@ -217,6 +227,16 @@ def _check_duplicate_keys(
 
 @lru_cache(maxsize=8)
 def _parse(body: str, source_path: Path, digest: str) -> ResolverPolicy:
+    """Parse one policy document with the shipped taxonomy, cached by content digest."""
+    return _parse_impl(body, source_path, digest, None)
+
+
+def _parse_impl(
+    body: str,
+    source_path: Path,
+    digest: str,
+    entities: Mapping[str, Any] | None,
+) -> ResolverPolicy:
     """Parse one policy document, rejecting unknown keys before they silently do nothing."""
     raw = _load_yaml(body, source_path.name)
     if not isinstance(raw, Mapping):
@@ -242,14 +262,18 @@ def _parse(body: str, source_path: Path, digest: str) -> ResolverPolicy:
             f"supported: {SUPPORTED_SCHEMA_VERSIONS}"
         )
 
-    required = _required_patterns(raw.get("required_patterns"), source_path.name)
-    allowed = _allowed_patterns(raw.get("allowed_patterns"), source_path.name)
-    candidate = _candidate_catalogue(
-        raw.get("candidate_catalogue"), source_path.name, allowed
+    required = _required_patterns(
+        raw.get("required_patterns"), source_path.name, entities
     )
-    pools = _slot_pools(raw.get("slot_pools"), source_path.name, allowed)
+    allowed = _allowed_patterns(
+        raw.get("allowed_patterns"), source_path.name, entities
+    )
+    candidate = _candidate_catalogue(
+        raw.get("candidate_catalogue"), source_path.name, allowed, entities
+    )
+    pools = _slot_pools(raw.get("slot_pools"), source_path.name, allowed, entities)
     redundancy = _redundancy(raw.get("redundancy"), source_path.name)
-    top_set = _top_set(raw.get("top_set"), source_path.name)
+    top_set = _top_set(raw.get("top_set"), source_path.name, entities)
 
     return ResolverPolicy(
         schema_version=schema_version,
@@ -267,7 +291,10 @@ def _parse(body: str, source_path: Path, digest: str) -> ResolverPolicy:
 
 
 def _candidate_catalogue(
-    value: Any, where: str, allowed: Mapping[str, tuple[str, ...]]
+    value: Any,
+    where: str,
+    allowed: Mapping[str, tuple[str, ...]],
+    entities: Mapping[str, Any] | None = None,
 ) -> CandidateCatalogue:
     body = _mapping(value, f"{where}: candidate_catalogue")
     _unknown_keys(body, {"mode", "path"}, f"{where}: candidate_catalogue")
@@ -278,7 +305,7 @@ def _candidate_catalogue(
         )
     path_text = _non_empty_str(body.get("path"), f"{where}: candidate_catalogue.path")
     resolved = _check_catalogue_path(path_text, where)
-    _validate_candidate_catalogue(resolved, where, allowed)
+    _validate_candidate_catalogue(resolved, where, allowed, entities)
     return CandidateCatalogue(mode=mode, path=path_text)
 
 
@@ -301,6 +328,7 @@ def _parse_candidate_catalogue(
     source: Path,
     where: str,
     allowed: Mapping[str, tuple[str, ...]] | None = None,
+    entities: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
     """Read, validate and build the catalogue from one immutable text snapshot.
 
@@ -323,7 +351,7 @@ def _parse_candidate_catalogue(
     templates_by_session = {
         session: templates.SessionTemplate.load(session) for session in SESSION_TYPES
     }
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     explicit_allowed = allowed or {}
     out: dict[str, Mapping[str, tuple[str, ...]]] = {}
     for session_type, slot_map in slots.items():
@@ -367,20 +395,23 @@ def _validate_candidate_catalogue(
     source: Path,
     where: str,
     allowed: Mapping[str, tuple[str, ...]] | None = None,
+    entities: Mapping[str, Any] | None = None,
 ) -> None:
     """Compatibility wrapper: validate only, discarding the parsed catalogue."""
-    _parse_candidate_catalogue(source, where, allowed)
+    _parse_candidate_catalogue(source, where, allowed, entities)
 
 
 
-def _required_patterns(value: Any, where: str) -> dict[str, tuple[str, ...]]:
+def _required_patterns(
+    value: Any, where: str, entities: Mapping[str, Any] | None = None
+) -> dict[str, tuple[str, ...]]:
     body = _mapping(value, f"{where}: required_patterns")
     if set(body) != set(SESSION_TYPES):
         raise ResolverPolicyError(
             f"{where}: required_patterns must define exactly {SESSION_TYPES}; "
             f"got {sorted(body)}"
         )
-    known = _known_patterns()
+    known = _known_patterns(entities)
     out: dict[str, tuple[str, ...]] = {}
     for session_type in SESSION_TYPES:
         out[session_type] = _pattern_list(
@@ -389,10 +420,12 @@ def _required_patterns(value: Any, where: str) -> dict[str, tuple[str, ...]]:
     return out
 
 
-def _allowed_patterns(value: Any, where: str) -> dict[str, tuple[str, ...]]:
+def _allowed_patterns(
+    value: Any, where: str, entities: Mapping[str, Any] | None = None
+) -> dict[str, tuple[str, ...]]:
     body = _mapping(value, f"{where}: allowed_patterns")
     slot_ids = _slot_ids()
-    known = _known_patterns()
+    known = _known_patterns(entities)
     out: dict[str, tuple[str, ...]] = {}
     for slot_id, patterns in body.items():
         slot = str(slot_id)
@@ -410,6 +443,7 @@ def _slot_pools(
     value: Any,
     where: str,
     allowed: Mapping[str, tuple[str, ...]],
+    entities: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, tuple[str, ...]]]:
     """Parse and validate the per-session slot-pool overrides against the templates."""
     body = _mapping(value, f"{where}: slot_pools")
@@ -417,7 +451,7 @@ def _slot_pools(
     templates_by_session = {
         session: templates.SessionTemplate.load(session) for session in SESSION_TYPES
     }
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     out: dict[str, dict[str, tuple[str, ...]]] = {}
     for session_type, raw_slots in body.items():
         session = str(session_type)
@@ -500,10 +534,12 @@ def _redundancy(value: Any, where: str) -> RedundancyPolicy:
     )
 
 
-def _top_set(value: Any, where: str) -> TopSetPolicy:
+def _top_set(
+    value: Any, where: str, entities: Mapping[str, Any] | None = None
+) -> TopSetPolicy:
     body = _mapping(value, f"{where}: top_set")
     _unknown_keys(body, {"eligible_lifts", "exceptions"}, f"{where}: top_set")
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     eligible = _main_lift_list(
         body.get("eligible_lifts", ()), f"{where}: top_set.eligible_lifts", entities
     )
@@ -574,10 +610,11 @@ def _main_lift_list(
     return out
 
 
-def _known_patterns() -> set[str]:
+def _known_patterns(entities: Mapping[str, Any] | None = None) -> set[str]:
+    entities = entities if entities is not None else exercises.taxonomy().entities
     return {
         str(entity["pattern"])
-        for entity in exercises.taxonomy().entities.values()
+        for entity in entities.values()
         if entity.get("pattern")
     }
 

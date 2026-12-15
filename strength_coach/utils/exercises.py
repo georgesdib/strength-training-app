@@ -377,13 +377,16 @@ def canonical_muscles() -> tuple[str, ...]:
     return tuple(sorted(values))
 
 
-def history_equivalents(exercise_id: str) -> tuple[str, ...]:
+def history_equivalents(
+    exercise_id: str, entities: Mapping[str, Mapping[str, Any]] | None = None
+) -> tuple[str, ...]:
     """Ids whose rows count as history for this lift.
 
     `back_extension` carries `hyperextension` (DEC-BACKEXT-02): the rows keep their own
     identity, but the same movement's history is usable for load and dose lookups.
+    `entities` lets a document build pass the taxonomy it was given instead of reading one.
     """
-    entities = taxonomy().entities
+    entities = entities if entities is not None else taxonomy().entities
     equivalents = [exercise_id]
     for candidate, props in entities.items():
         if props.get("history_equivalent_of") == exercise_id:

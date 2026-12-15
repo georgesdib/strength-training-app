@@ -518,7 +518,7 @@ def features_from_documents(
             windows=windows,
         )
 
-    spinal_base = settings_registry._spinal_defaults()
+    spinal_base = settings_registry.spinal_defaults_from_document(config.programme_rules)
     spinal_override = overrides.get("spinal.override") or {}
     spinal_cap = float(spinal_override.get("cap", spinal_base.get("cap", 6)))
     spinal_costs = {

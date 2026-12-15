@@ -13,8 +13,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -174,13 +176,25 @@ def default_params() -> CalibrationParams:
     return CalibrationParams()
 
 
-def _frame_digest(sets: pd.DataFrame, params: CalibrationParams) -> str:
+def _frame_digest(
+    sets: pd.DataFrame,
+    params: CalibrationParams,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> str:
     columns = tuple(str(column) for column in sets.columns)
     values = (
         pd.util.hash_pandas_object(sets, index=True).to_numpy().tobytes()
         if not sets.empty else b""
     )
-    material = repr(columns).encode() + values + repr(params.as_dict()).encode()
+    families = repr(
+        sorted(
+            (eid, dict(entity).get("vbt_family"))
+            for eid, entity in (entities or {}).items()
+        )
+    ).encode()
+    material = (
+        repr(columns).encode() + values + repr(params.as_dict()).encode() + families
+    )
     return hashlib.sha256(METHOD_VERSION.encode() + material).hexdigest()
 
 
@@ -189,16 +203,26 @@ _CALIBRATION_CACHE_LOCK = threading.Lock()
 _CALIBRATION_CACHE_MAX = 8
 
 
-def calibrate(sets: pd.DataFrame, *, params: CalibrationParams | None = None) -> CalibrationResult:
+def calibrate(
+    sets: pd.DataFrame,
+    *,
+    params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> CalibrationResult:
     """Build calibration targets from clean, enriched sets, cached by immutable frame content."""
     effective = params or default_params()
-    digest = _frame_digest(sets, effective)
+    effective_entities = (
+        entities if entities is not None else exercises.taxonomy().entities
+    )
+    digest = _frame_digest(sets, effective, effective_entities)
     with _CALIBRATION_CACHE_LOCK:
         cached = _CALIBRATION_CACHE.get(digest)
     if cached is not None:
         # Callers may annotate or sort their result; never let that mutate the cache.
         return copy.deepcopy(cached)
-    result = _calibrate_uncached(sets, params=effective)
+    result = _calibrate_uncached(
+        sets, params=effective, entities=effective_entities
+    )
     with _CALIBRATION_CACHE_LOCK:
         if len(_CALIBRATION_CACHE) >= _CALIBRATION_CACHE_MAX:
             _CALIBRATION_CACHE.pop(next(iter(_CALIBRATION_CACHE)))
@@ -212,6 +236,7 @@ def calibrate_recent(
     *,
     window_days: int = RECENCY_WINDOW_DAYS,
     params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalibrationResult | RecentCalibration:
     """Calibrate on the recent window, with the full history as a per-lookup fallback.
 
@@ -224,18 +249,23 @@ def calibrate_recent(
         return CalibrationResult(
             targets=[], excluded={}, params=(params or default_params()).as_dict()
         )
-    full = calibrate(sets, params=params)
+    full = calibrate(sets, params=params, entities=entities)
     if "date" not in sets:
         return full
     cutoff = pd.Timestamp(for_date) - pd.Timedelta(days=window_days)
     recent = sets[sets["date"] >= cutoff]
     if recent.empty or len(recent) == len(sets):
         return full
-    return RecentCalibration(calibrate(recent, params=params), full, window_days)
+    return RecentCalibration(
+        calibrate(recent, params=params, entities=entities), full, window_days
+    )
 
 
 def _calibrate_uncached(
-    sets: pd.DataFrame, *, params: CalibrationParams | None = None,
+    sets: pd.DataFrame,
+    *,
+    params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalibrationResult:
     """Build calibration targets from clean, enriched sets.
 
@@ -243,10 +273,10 @@ def _calibrate_uncached(
     `e1rm_kg`).
     """
     params = params or default_params()
-    taxonomy = exercises.taxonomy()
+    entities = entities if entities is not None else exercises.taxonomy().entities
     family_of = {
-        eid: (entity.get("vbt_family") or None)
-        for eid, entity in taxonomy.entities.items()
+        eid: (dict(entity).get("vbt_family") or None)
+        for eid, entity in entities.items()
     }
 
     excluded: dict[str, int] = {}
