@@ -133,6 +133,14 @@ class CalibrationResult:
     targets: list[CalibrationTarget]
     excluded: dict[str, int]          # exclusion criterion -> rows removed
     params: dict
+    # Why a rep count has no target, per (exercise_id, rep_count): the athlete is told what
+    # the gap is (qualifying sets, sessions, loads) instead of only that no target exists.
+    notes: dict = None
+
+    @property
+    def reasons(self) -> dict:
+        """Per rep count, why no target was produced (empty when every bucket fitted)."""
+        return self.notes or {}
 
     def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
         """Find a target, preferring lift scope over family over pooled."""
@@ -164,6 +172,7 @@ class RecentCalibration:
         self.targets = [*recent.targets, *full.targets]
         self.excluded = recent.excluded
         self.params = recent.params
+        self.notes = {**(getattr(full, "notes", None) or {}), **(getattr(recent, "notes", None) or {})}
 
     def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
         return self.recent.lookup(exercise_id, rep_count) or self.full.lookup(
@@ -320,12 +329,26 @@ def _calibrate_uncached(
     frame = _drop_velocity_outliers(frame, k=4.0)
 
     targets: list[CalibrationTarget] = []
+    notes: dict = {}
     for (exercise_id, reps), group in frame.groupby(["exercise_id", "reps"]):
         target = _target_from_group(
             group, exercise_id=str(exercise_id), reps=int(reps), scope="lift",
             params=params, vbt_family=family_of.get(str(exercise_id)),
         )
-        if target and len(group) >= params.min_sets_lift and group["date"].nunique() >= params.min_sessions_lift:
+        counts = {
+            "sets": int(len(group)),
+            "sessions": int(group["date"].nunique()),
+            "distinct_loads": int(group["load_kg"].nunique()),
+            "needs_sets": int(params.min_sets_lift),
+            "needs_sessions": int(params.min_sessions_lift),
+        }
+        if target is None:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "no_fit"}
+        elif len(group) < params.min_sets_lift:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sets"}
+        elif group["date"].nunique() < params.min_sessions_lift:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sessions"}
+        else:
             targets.append(target)
 
     # Family fallback fills the rep counts a lift could not support on its own.
@@ -364,7 +387,9 @@ def _calibrate_uncached(
             if target is not None:
                 targets.append(target)
 
-    return CalibrationResult(targets=targets, excluded=excluded, params=params.as_dict())
+    return CalibrationResult(
+        targets=targets, excluded=excluded, params=params.as_dict(), notes=notes,
+    )
 
 
 def _target_from_group(
