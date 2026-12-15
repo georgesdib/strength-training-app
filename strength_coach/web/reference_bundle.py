@@ -23,6 +23,8 @@ from strength_coach.web import exercise_reference
 
 BUNDLE_VERSION = "reference-bundle/v1"
 RETRY_AFTER_SECONDS = 2.0
+# How long a failed build is left alone before another request may retry it.
+FAILURE_COOLDOWN = 30.0
 
 
 def _now_iso() -> str:
@@ -81,8 +83,9 @@ class ReferenceBundleService:
             state = self._state
             error = self._error
             failed_at = self._failed_at
-        cooldown = 30.0
-        cooling = state == "failed" and time.monotonic() - failed_at < cooldown
+        cooling = (
+            state == "failed" and time.monotonic() - failed_at < FAILURE_COOLDOWN
+        )
         if (stale or state == "idle") and not building and not cooling:
             self.start()
         if bundle is not None:
@@ -176,6 +179,24 @@ class ReferenceBundleService:
                 self._state = "failed"
                 self._error = str(error)
                 self._failed_at = time.monotonic()
+
+    def stale(self) -> bool:
+        """Whether the served bundle is behind its data, starting a rebuild when it is.
+
+        A conditional read must never be answered 304 while the bundle is behind: the phone
+        would keep its old copy forever, because its next request would be answered 304 again.
+        """
+        current = self._signal()
+        with self._lock:
+            building = self._thread is not None and self._thread.is_alive()
+            behind = self._signal_key != current
+            cooling = (
+                self._state == "failed"
+                and time.monotonic() - self._failed_at < FAILURE_COOLDOWN
+            )
+        if behind and not building and not cooling:
+            self.start()
+        return behind or building
 
     def etag(self) -> str | None:
         """The served bundle address, used for a cheap 304 on an unchanged bundle."""

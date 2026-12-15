@@ -2969,6 +2969,14 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
 
     kept = sorted(subset)[1]
     log_set(2)
+
+    # The data under the bundle changed, so a conditional read of the held bundle must not be
+    # told 304: that would leave the phone on an old copy with nothing prompting a refresh.
+    status, _, _ = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + bundle["as_of"] + chr(34)},
+    )
+    assert status != 304, "a stale bundle is never reported as unchanged"
     deadline = time.time() + 40
     rebuilt = bundle
     while time.time() < deadline:

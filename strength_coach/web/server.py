@@ -1470,10 +1470,15 @@ class Handler(BaseHTTPRequestHandler):
                 "code": "bundle_unavailable",
             }, headers={"Retry-After": "5"})
             return
-        # An unchanged bundle answers 304: the phone already holds it and nothing moved.
+        # An unchanged bundle answers 304: the phone already holds it and nothing moved. "Nothing
+        # moved" is checked against the data, not only the build time, or a phone holding the
+        # current bundle would be told 304 forever after the data under it changed.
         etag = service.etag()
         if_none_match = self.headers.get("If-None-Match")
-        if if_none_match and etag and if_none_match.strip(chr(34)) == etag:
+        conditional = bool(
+            if_none_match and etag and if_none_match.strip(chr(34)) == etag
+        )
+        if conditional and not service.stale():
             self._send(
                 304, b"", "application/json; charset=utf-8",
                 headers={"ETag": chr(34) + etag + chr(34)},
@@ -1490,6 +1495,14 @@ class Handler(BaseHTTPRequestHandler):
         if bundle is None:
             self._json(503, {
                 "error": "the reference bundle is being assembled",
+                "code": "bundle_building",
+            }, headers={"Retry-After": "2"})
+            return
+        if conditional and bundle.get("stale"):
+            # The caller asked whether its copy is current. It is not, and the rebuild it needs is
+            # already running, so it waits a moment rather than keeping a copy it knows is old.
+            self._json(503, {
+                "error": "the reference bundle is being refreshed",
                 "code": "bundle_building",
             }, headers={"Retry-After": "2"})
             return
