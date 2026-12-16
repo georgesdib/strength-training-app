@@ -1,9 +1,9 @@
 # Prescription config injection — plan
 
-**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **Slice A and WP7 merged on
-`development` 2026-12-15; Slice B (WP1b remainder, WP3, WP4) merged 2026-12-16.**
-The guarantee covers both the fixed-template and resolver document builds; production requests still
-gather at request time (§2.4).
+**Status:** **closed 2026-12-16.** Proposed 2026-12-13; Slice A and WP7 merged 2026-12-15; Slice B
+(WP1b remainder, WP3, WP4) merged 2026-12-16. No open work: the guarantee covers both the
+fixed-template and resolver document builds, and production requests still gather at request time
+(§2.4).
 **Branch:** `development` (server repository). Slice A landed on `prescribe-document-reader` and
 WP7 on `resolver-document-replay`, both merged and deleted 2026-12-15; the earlier core-boundary
 work landed on `rust-port`, merged and deleted 2026-12-14. Slice B landed on `slice-b-finish`,
