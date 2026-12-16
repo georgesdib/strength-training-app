@@ -98,6 +98,58 @@ class DemandCatalogue:
         """The claim for one exercise/dimension, or None when nothing is recorded."""
         return self.claims.get(str(exercise_id), {}).get(dimension)
 
+    @classmethod
+    def from_document(
+        cls,
+        raw: Mapping[str, Any] | None,
+        *,
+        digest: str = "",
+        source: Path | None = None,
+        overlay_path: Path | None = None,
+        taxonomy: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> DemandCatalogue:
+        """Build the catalogue from an already-merged document.
+
+        `raw` is the reviewed catalogue already merged with the local overlay, and `digest` the
+        provenance digest of both file bodies, which a document caller computes once. `load`
+        delegates here so the two paths cannot validate differently. The catalogue stays in
+        `CatalogueInputs`; no build site reads it yet, so this is the uniform entry point the
+        next consumer gets rather than a converted read.
+
+        An empty document is "no claims", the same as all-unknown, and never crashes a
+        prescription; the coverage report makes the gap visible instead.
+        """
+        raw = raw or {}
+        if not raw:
+            return cls({}, {}, "", "", source or Path(), overlay_path)
+        unknown_root = sorted(set(map(str, raw)) - _ROOT_KEYS)
+        if unknown_root:
+            # A "score" or any other aggregate is refused by design; there is no total demand.
+            raise DemandError(f"unknown top-level keys {unknown_root}")
+        if str(raw.get("schema_version") or "") != SCHEMA_VERSION:
+            raise DemandError(
+                f"schema_version must be {SCHEMA_VERSION!r}, got {raw.get('schema_version')!r}"
+            )
+        reviewed_on = _text(raw.get("reviewed_on"), "reviewed_on")
+        try:
+            dt.date.fromisoformat(reviewed_on)
+        except ValueError as exc:
+            raise DemandError(
+                f"reviewed_on must be an ISO date, got {reviewed_on!r}"
+            ) from exc
+
+        entities = taxonomy if taxonomy is not None else exercises.taxonomy().entities
+        evidence = _evidence(raw.get("evidence"))
+        claims = _claims(raw.get("exercises"), evidence, entities)
+        return cls(
+            claims=claims,
+            evidence=evidence,
+            reviewed_on=reviewed_on,
+            digest=digest,
+            source_path=source or Path(),
+            overlay_path=overlay_path,
+        )
+
     def level(self, exercise_id: str, dimension: str) -> str:
         claim = self.claim(exercise_id, dimension)
         return "unknown" if claim is None else claim.level
@@ -310,6 +362,22 @@ def load(path: str | Path | None = None, *,
     or correct a dimension without editing the reviewed file. It wins per dimension and never
     invents evidence: `supported` still has to cite an evidence id that exists.
     """
+    raw, digest, source, overlay_path = read_document(path, overlay=overlay)
+    return DemandCatalogue.from_document(
+        raw, digest=digest, source=source, overlay_path=overlay_path,
+    )
+
+
+def read_document(
+    path: str | Path | None = None, *, overlay: str | Path | None = None,
+) -> tuple[dict[str, Any], str, Path, Path | None]:
+    """Read, merge and digest the reviewed catalogue and its local overlay.
+
+    This is the adapter half of `load`: it is the only place that touches a file, and it returns
+    exactly the arguments `DemandCatalogue.from_document` takes, so the two entry points cannot
+    validate differently. The digest covers both file bodies, as it always has; an absent pair
+    of files has no document and therefore no digest.
+    """
     source = Path(path) if path else config_io.document_path("exercise_demands")
     overlay_path = Path(overlay) if overlay is not None else source.with_name(
         "demands.local.yaml"
@@ -317,36 +385,10 @@ def load(path: str | Path | None = None, *,
     base_raw, base_bytes = _read(source)
     overlay_raw, overlay_bytes = _read(overlay_path)
     if not base_raw and not overlay_raw:
-        # A missing file is "no claims", which is the same as all-unknown. It must not crash a
-        # prescription; the coverage report makes the gap visible instead.
-        return DemandCatalogue({}, {}, "", "", source)
+        return {}, "", source, None
     raw = _merge(base_raw, overlay_raw)
-    unknown_root = sorted(set(map(str, raw)) - _ROOT_KEYS)
-    if unknown_root:
-        # A "score" or any other aggregate is refused by design; there is no total demand.
-        raise DemandError(f"unknown top-level keys {unknown_root}")
-    if str(raw.get("schema_version") or "") != SCHEMA_VERSION:
-        raise DemandError(
-            f"schema_version must be {SCHEMA_VERSION!r}, got {raw.get('schema_version')!r}"
-        )
-    reviewed_on = _text(raw.get("reviewed_on"), "reviewed_on")
-    try:
-        dt.date.fromisoformat(reviewed_on)
-    except ValueError as exc:
-        raise DemandError(f"reviewed_on must be an ISO date, got {reviewed_on!r}") from exc
-
-    taxonomy = exercises.taxonomy().entities
-    evidence = _evidence(raw.get("evidence"))
-    claims = _claims(raw.get("exercises"), evidence, taxonomy)
     digest = hashlib.sha256(base_bytes + b"\0" + overlay_bytes).hexdigest()[:16]
-    return DemandCatalogue(
-        claims=claims,
-        evidence=evidence,
-        reviewed_on=reviewed_on,
-        digest=digest,
-        source_path=source,
-        overlay_path=overlay_path if overlay_path.is_file() else None,
-    )
+    return raw, digest, source, overlay_path if overlay_path.is_file() else None
 
 
 def missing(exercise_ids: Iterable[str],

@@ -102,6 +102,10 @@ class ConfigBundle:
     injuries: Mapping[str, Any] | None = None
     # The injury-preference document; optional for the same reason.
     injury_preference: Mapping[str, Any] | None = None
+    # The legacy advisory-selection document. Optional so a document saved before Slice B still
+    # parses; a gathered document always carries it. Exercise selection stays adapter-only, so
+    # its document is carried for completeness rather than read by a document build.
+    selection: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):
