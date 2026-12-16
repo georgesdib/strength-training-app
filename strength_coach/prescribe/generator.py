@@ -184,14 +184,14 @@ def _prepare_generation(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
-    policy = policy if policy is not None else resolver_policy.ResolverPolicy.load()
+    policy = _policy_for_store(store, policy)
     settings = settings or store.resolver_settings
     runtime = runtime or store.features
     if context is None:
         context = RuleContext.from_view(
             store,
             end=for_date,
-            rep_ranges=templates.all_rep_ranges(),
+            rep_ranges=templates.all_rep_ranges(body=store.config.session_types),
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
@@ -200,7 +200,9 @@ def _prepare_generation(
     template = (
         templates.SessionTemplate.from_document(session_type, templates_body)
         if templates_body is not None
-        else templates.SessionTemplate.load(session_type)
+        else templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        )
     )
     catalogue = _candidate_catalogue_for(store, policy)
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
@@ -798,7 +800,7 @@ def candidate_pools_from_store(
         raise GenerationError(
             f"unknown session type {session_type!r}", session_type=str(session_type)
         )
-    policy = policy if policy is not None else resolver_policy.ResolverPolicy.load()
+    policy = _policy_for_store(store, policy)
     settings = settings or store.resolver_settings
     if ramp_week is None:
         ramp_week = (
@@ -809,7 +811,9 @@ def candidate_pools_from_store(
     template = template or (
         templates.SessionTemplate.from_document(session_type, templates_body)
         if templates_body is not None
-        else templates.SessionTemplate.load(session_type)
+        else templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        )
     )
     if catalogue is None:
         catalogue = _candidate_catalogue_for(store, policy)

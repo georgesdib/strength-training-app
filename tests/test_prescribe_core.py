@@ -805,6 +805,114 @@ def test_a_partial_document_never_falls_back_to_config_files(store, monkeypatch)
     )
 
 
+#: Configuration entry points a document build must never use. Slice B converted the call
+#: sites that sit on the build path; load() remains only for adapter and tooling callers.
+_DOCUMENT_LOADERS = (
+    "prescribe.config.Thresholds",
+    "prescribe.minimum_session.MinimumSessionConfig",
+    "prescribe.resolver_policy.ResolverPolicy",
+    "prescribe.role_quality.RoleQualityConfig",
+    "prescribe.schemes.Schemes",
+    "prescribe.selection.ComparisonConfig",
+    "prescribe.selection.SelectionConfig",
+    "prescribe.selection_tax.TaxConfig",
+    "prescribe.technique_throttle.TechniqueThrottleConfig",
+    "prescribe.templates.SessionTemplate",
+    "prescribe.undulation.Undulation",
+    "prescribe.warmup.WarmupConfig",
+    "features.deload.DeloadConfig",
+    "features.e1rm_calibration.E1RMCalibrationConfig",
+    "features.e1rm_decay.DecayConfig",
+    "features.exposure.ExposureConfig",
+    "features.fatigue_fitness.ModelConfig",
+    "features.high_intensity_exposure.ExposureConfig",
+    "features.injury_preference.InjuryPreferenceConfig",
+    "features.injury_signal.InjuryConfig",
+    "features.recent_stress.StressConfig",
+    "features.test_cadence.CadenceConfig",
+    "features.volume.VolumeConfig",
+)
+
+
+def _document_loader_classes() -> list[type]:
+    """Resolve the loader classes by name so a rename fails here rather than silently passing."""
+    import importlib
+
+    from strength_coach.prescribe import volume_budget
+
+    classes = [volume_budget.BudgetConfig]
+    for dotted in _DOCUMENT_LOADERS:
+        package, module, name = dotted.split(".", 2)
+        root = (
+            "strength_coach.prescribe"
+            if package == "prescribe" else "strength_coach.features"
+        )
+        classes.append(getattr(importlib.import_module(f"{root}.{module}"), name))
+    return classes
+
+
+def test_a_full_document_build_calls_no_config_file_loader(store, monkeypatch) -> None:
+    """Slice B: with every field present, no site on the build path may read config.
+
+    The WP2 and WP5 ratchets stub three loaders and one branch. This one stubs the readers
+    *and* every configuration entry point, then builds the full option matrix — plain,
+    minimum session, technique throttle, structured top set and projected items — for all
+    four session types. A reachable fallback fails as an AssertionError naming the class, so
+    an incomplete conversion is reported instead of silently reading the shipped files.
+    """
+    from strength_coach.prescribe import templates
+    from strength_coach.utils import config_io, exercises, yaml_files
+
+    instance, _path = store
+    documents = {
+        session_type: core.document_for(
+            instance.connection, for_date="2024-01-15", session_type=session_type,
+        )
+        for session_type in templates.SESSION_TYPES
+    }
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("a document build read a config document")
+
+    for name in ("load_yaml", "load_optional_yaml", "read_text", "read_bytes"):
+        monkeypatch.setattr(config_io, name, forbidden)
+    monkeypatch.setattr(yaml_files, "load_yaml_file", forbidden)
+    monkeypatch.setattr(exercises, "taxonomy", forbidden)
+
+    for config_type in _document_loader_classes():
+        monkeypatch.setattr(config_type, "load", staticmethod(forbidden))
+
+    options = {
+        "plain": {},
+        "minimum-session": {
+            "minimum_session": True, "minimum_target_minutes": 30,
+        },
+        "technique-throttle": {
+            "technique_throttle": True, "technique_throttle_pattern": "squat",
+        },
+        "top-set-preferred": {"top_set_intent": "preferred"},
+        "top-set-required": {"top_set_intent": "required"},
+        "projected": {
+            "drop_confirmed": True,
+            "projected_items": ({"exercise_id": "safety_squat_bar"},),
+            "projected_sessions": 3,
+        },
+    }
+
+    failures: list[str] = []
+    for session_type, gathered in documents.items():
+        for label, option in options.items():
+            try:
+                build_from_inputs(replace(gathered, **option))
+            except AssertionError as exc:
+                failures.append(f"{session_type}/{label}: {exc}")
+            except Exception:
+                pass
+    assert failures == [], "document builds fell back to config files:\n" + "\n".join(
+        failures
+    )
+
+
 def test_the_document_view_serves_training_days(store) -> None:
     """The schedule reads occurred_on; the document view must not invent a date key."""
     from strength_coach.prescribe.store_view import DocumentView

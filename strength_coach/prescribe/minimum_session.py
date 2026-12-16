@@ -150,18 +150,33 @@ def _least_trained(
     )
 
 
-def build_accessory_template() -> templates.SessionTemplate:
+def build_accessory_template(
+    *,
+    body: str | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> templates.SessionTemplate:
     """A synthetic cross-template pool for an accessory-only session.
 
     No main-lift slots are present. Duplicate exercises are removed across templates so the
     same movement cannot appear twice; power slots are retained and ranked last by the shape.
+
+    `body` is the injected session-types document; `entities` the injected taxonomy. Without
+    them the file and the process singleton are read, which keeps the adapter and the shape
+    tooling working unchanged.
     """
+    documents = {
+        session_type: (
+            templates.SessionTemplate.from_document(session_type, body)
+            if body is not None
+            else templates.SessionTemplate.load(session_type)
+        )
+        for session_type in templates.SESSION_TYPES
+    }
     slots: list[templates.Slot] = []
     seen: set[tuple[str, ...]] = set()
     seen_patterns: set[str] = set()
-    taxonomy = exercises.taxonomy().entities
-    for session_type in templates.SESSION_TYPES:
-        source = templates.SessionTemplate.load(session_type)
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
+    for session_type, source in documents.items():
         for slot in source.slots:
             if slot.essential:
                 continue
@@ -176,7 +191,7 @@ def build_accessory_template() -> templates.SessionTemplate:
     if not slots:
         raise ValueError("accessory session has no eligible slots")
     digest = "accessory:" + ":".join(
-        templates.SessionTemplate.load(value).digest for value in templates.SESSION_TYPES
+        template.digest for template in documents.values()
     )
     return templates.SessionTemplate(
         session_type=ACCESSORY_SESSION_TYPE,
@@ -202,8 +217,12 @@ def build_resolver_shape(
 
     The resolver then assigns exercises only inside this frozen shape. This is what prevents
     the post-selection deletion that used to make minimum-session plans infeasible.
+
+    The view carries the configuration documents, so the shape is built from them and never
+    from `config/`.
     """
-    cfg = MinimumSessionConfig.load()
+    cfg = MinimumSessionConfig.from_document(store.config.minimum_session)
+    entities = store.taxonomy.entities if store.taxonomy is not None else None
     is_accessory = session_type == ACCESSORY_SESSION_TYPE
     if is_accessory:
         if target_minutes <= 0:
@@ -211,8 +230,14 @@ def build_resolver_shape(
         accessories_only = True
     elif target_minutes not in cfg.targets_minutes:
         raise ValueError(f"target_minutes must be one of {cfg.targets_minutes}")
-    template = build_accessory_template() if is_accessory else templates.SessionTemplate.load(session_type)
-    taxonomy = exercises.taxonomy().entities
+    template = (
+        build_accessory_template(body=store.config.session_types, entities=entities)
+        if is_accessory
+        else templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        )
+    )
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     essential = [slot for slot in template.slots if slot.essential]
     optional = (
         list(template.slots) if is_accessory else [

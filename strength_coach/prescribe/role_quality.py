@@ -631,12 +631,20 @@ def snapshot(
     prescription: Prescription,
     band_penalty: int,
     intent_penalty: int,
+    config: RoleQualityConfig | None = None,
+    tax_config: selection_tax.TaxConfig | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> RoleQualitySnapshot:
-    """Build the role-quality vector for one complete finalist."""
-    config = RoleQualityConfig.load()
-    taxonomy = exercises.taxonomy().entities
+    """Build the role-quality vector for one complete finalist.
+
+    `config`, `tax_config` and `entities` are the build's own documents and taxonomy. A
+    caller that holds them passes them, so the quality read never re-reads `config/` or the
+    process singleton; an adapter caller that has none keeps the file path.
+    """
+    config = config if config is not None else RoleQualityConfig.load()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     suitability = queries.exercise_suitability(conn, as_of=for_date)
-    tax_config = selection_tax.TaxConfig.load()
+    tax_config = tax_config if tax_config is not None else selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
     previous = previous_choices(
         conn,
