@@ -719,7 +719,17 @@ def _apply_top_set_stage(
             }
         else:
             policy_data = (
-                resolver_policy.ResolverPolicy.from_text(config.resolver_policy)
+                # The template and candidate-catalogue documents travel in the bundle, so a
+                # requested top set parses the policy from the document rather than from disk.
+                resolver_policy.ResolverPolicy.from_text(
+                    config.resolver_policy,
+                    entities=(
+                        store.taxonomy.entities
+                        if store.taxonomy is not None else None
+                    ),
+                    templates_body=config.session_types,
+                    catalogue_document=config.variants,
+                )
                 if config is not None else resolver_policy.ResolverPolicy.load()
             )
             top_plan = top_set_mod.plan_top_set(

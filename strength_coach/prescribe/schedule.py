@@ -67,7 +67,9 @@ def _availability_detail(
         return generator.session_availability(store.conn, day, store=store)
     out: dict[str, tuple[bool, str]] = {}
     for session_type in SESSION_TYPES:
-        primary = templates.SessionTemplate.load(session_type).primary_exercise
+        primary = templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        ).primary_exercise
         if not primary:
             out[session_type] = (True, "")
             continue
@@ -109,7 +111,9 @@ def _availability(store: StoreView, before: str | None = None) -> dict[str, bool
 
     out: dict[str, bool] = {}
     for session_type in SESSION_TYPES:
-        primary = templates.SessionTemplate.load(session_type).primary_exercise
+        primary = templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        ).primary_exercise
         if not primary:
             out[session_type] = True
             continue

@@ -349,6 +349,14 @@ def _templates_body(inputs) -> str | None:
     return None if inputs.config is None else inputs.config.session_types
 
 
+def _minimum_session_config(inputs) -> minimum_session.MinimumSessionConfig:
+    """The minimum-session document from the build's bundle, or the file for an adapter build."""
+    document = None if inputs.config is None else inputs.config.minimum_session
+    if document is not None:
+        return minimum_session.MinimumSessionConfig.from_document(document)
+    return minimum_session.MinimumSessionConfig.load()
+
+
 def _resolver_setup(
     store: StoreView,
     *,
@@ -396,7 +404,7 @@ def _resolver_setup(
             minimum_target_minutes=(
                 inputs.minimum_target_minutes
                 if inputs.minimum_target_minutes is not None
-                else minimum_session.MinimumSessionConfig.load().default_target_minutes
+                else _minimum_session_config(inputs).default_target_minutes
             ),
         )
     try:

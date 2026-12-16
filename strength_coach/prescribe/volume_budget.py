@@ -553,7 +553,9 @@ def template_rows(
     if session_type == "accessory":
         from strength_coach.prescribe import minimum_session
 
-        template = minimum_session.build_accessory_template()
+        template = minimum_session.build_accessory_template(
+            body=templates_body, entities=entities,
+        )
     elif templates_body is not None:
         template = templates.SessionTemplate.from_document(session_type, templates_body)
     else:
@@ -1523,7 +1525,7 @@ def plan_drop_from_store(
     projected_sessions: int = 0,
 ) -> dict[str, Any]:
     """Choose the 9c branch: technique at the high band, else a volume_fill session."""
-    cfg = config if config is not None else BudgetConfig.load(conn=store.conn, on_date=on_date)
+    cfg = config if config is not None else store.budget
     profile = store.athlete_profile(as_of=on_date) or {}
     if not drop_mode_active(profile, cfg):
         return {"applied": False, "status": "disabled"}
@@ -1539,7 +1541,9 @@ def plan_drop_from_store(
             ),
         }
 
-    template = templates.SessionTemplate.load(session_type)
+    template = templates.SessionTemplate.from_document(
+        session_type, store.config.session_types
+    )
     # A same-date plan is a revision of the recorded session, not a second session. Supply the
     # planned template so report() excludes the date and counts the plan once (DEC-VOLUME-32).
     if not store.sessions(start=on_date, end=on_date).empty:
@@ -1752,7 +1756,7 @@ def report_from_store(
     report matches the engine. `with_drop` lets `plan_drop` call in without recursing.
     """
     actual_today_rows = list(session_items)
-    cfg = config if config is not None else BudgetConfig.load(conn=store.conn, on_date=on_date)
+    cfg = config if config is not None else store.budget
     if config is None:
         accounting = str(
             store.settings_state()["resolved"].get("volume.ledger.set_accounting")
@@ -2010,7 +2014,7 @@ def week_panel_from_store(
     projected_sessions: int = 0,
 ) -> dict[str, Any]:
     """Weekly position after this session, using the same report as the engine."""
-    cfg = config if config is not None else BudgetConfig.load(conn=store.conn, on_date=on_date)
+    cfg = config if config is not None else store.budget
     rows = [
         {
             "exercise_id": str(item["exercise_id"] if isinstance(item, Mapping)
@@ -2172,7 +2176,7 @@ def apply_from_store(
     `blocked_volume` maps a movement pattern to the active region whose direct links load it.
     Such a pattern may still be trimmed (reduce/drop) but is never topped up (DEC-INJURY-12).
     """
-    cfg = config if config is not None else BudgetConfig.load(conn=store.conn, on_date=for_date)
+    cfg = config if config is not None else store.budget
     profile = store.athlete_profile(as_of=for_date) or {}
     if "volume_budget_enabled" in profile:
         enabled = bool(profile.get("volume_budget_enabled"))

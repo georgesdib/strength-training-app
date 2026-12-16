@@ -1,12 +1,13 @@
 # Prescription config injection — plan
 
 **Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **Slice A and WP7
-implemented and merged on `development` 2026-12-15; Slice B deferred, with WP1b partially landed.**
+implemented and merged on `development` 2026-12-15. Slice B (WP1b remainder, WP3, WP4) is
+implemented 2026-12-15 on `slice-b-finish`, commit-and-push only, not merged.**
 The guarantee covers both the fixed-template and resolver document builds; production requests still
 gather at request time (§2.4).
 **Branch:** `development` (server repository). Slice A landed on `prescribe-document-reader` and
 WP7 on `resolver-document-replay`, both merged and deleted 2026-12-15; the earlier core-boundary
-work landed on `rust-port`, merged and deleted 2026-12-14.
+work landed on `rust-port`, merged and deleted 2026-12-14. Slice B landed on `slice-b-finish`.
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
@@ -73,26 +74,35 @@ catalogue, templates and injury-preference travel in the document.
 
 If neither §2.1 nor §2.2 is valued, this should not be built.
 
-### 2.5 Why the remainder is parked
+### 2.5 Why the remainder was parked — and why Slice B is now done
 
-The guarantee itself is implemented and verified; this section now covers Slice B only. Nothing
-needs partially specified documents: a request gathers a fresh document, and the package-wide
-guard is already in place after the `paths` conversion, so no consumer needs the remaining
-fallbacks converted.
+The guarantee itself is implemented and verified; this section covered Slice B. Nothing *needed*
+partially specified documents: a request gathers a fresh document, and the package-wide guard is
+already in place after the `paths` conversion, so no consumer needed the remaining fallbacks
+converted. None of the conditions below became true.
 
-Do Slice B only if one of these becomes true:
+Slice B was nevertheless implemented on 2026-12-15 at the owner's direction: the fallbacks were
+dead on every document path, and converting the entry points keeps them dead as documents and
+call sites are added. The value delivered is a uniform entry point per document plus ratchets that
+fail if a build path ever reaches a file loader again (§5, WP3, WP4) — not a repaired live read.
+One real read was found and closed on the way: a requested structured top set re-parsed the
+resolver policy without its template and catalogue documents, so it read `config/` (§5, WP4).
+
+The original conditions were:
 
 - a stored document that predates a field must be built, so a `None` config field has to fail
   loudly or be filled from the document rather than disk;
 - a second consumer needs every config document constructible independently of a build;
 - a future extraction (for example a port) needs the package's loaders to be pure parsers.
 
-Otherwise leave the fallbacks in place: they are dead on a document build.
+Had the answer stayed no, the fallbacks would have stayed in place: they were dead on a document
+build. Slice B removes the dead fallbacks from the build path rather than relying on that.
 
 ## 3. Current state
 
 Measured on `9615cccf`; the ambient-read inventory was re-measured with the cold probe on
-2026-12-14 (§3.2).
+2026-12-14 (§3.2). These sections are the pre-Slice-B baseline; §5 records what Slice B changed
+and what still remains.
 
 ### 3.1 The sites
 
@@ -159,15 +169,16 @@ ambient one, and it passes today with the ambient reads above intact.
 
 That is the test this plan has to strengthen, not add alongside.
 
-### 3.4 What `ConfigBundle` already carries
+### 3.4 What `ConfigBundle` carries
 
-27 fields, covering thresholds, volume, warmup, minimum-session, role-quality, comparability,
-selection-tax, technique-throttle, undulation, variants, programme-rules, the seven feature
-documents, schemes, exposure-ratio, recent stress, injury regions, injury preference, and the
-three exact-text documents (`session_types`, `resolver_policy`, `rule_document`).
+**28 fields after Slice B**, covering thresholds, volume, volume-indirect, warmup,
+minimum-session, role-quality, comparability, selection-tax, technique-throttle, undulation,
+variants, programme-rules, the seven feature documents, schemes, exposure-ratio, recent stress,
+injury regions, injury preference, the legacy advisory `selection` document, and the three
+exact-text documents (`session_types`, `resolver_policy`, `rule_document`).
 
-Missing from `ConfigBundle`: `selection` (the legacy `SelectionConfig`) and `injuries` (both
-Slice B). `stress` was added by WP1a; `demands` stays in `CatalogueInputs`.
+**Landed after this section was written:** `stress` (WP1a), `injuries` and `injury_preference`
+(WP6/WP7), and `selection` (Slice B, optional so an older saved document still parses).
 `demands` already lives in `CatalogueInputs` — the demand overlay is folded in at gather time
 (`gather.catalogue_inputs`) — so it stays there; a second home would gather the same document
 twice and add a drift surface between two frozen copies. The taxonomy and its overrides also stay
@@ -244,12 +255,12 @@ overrides.
 ## 5. Work packages
 
 The plan is split into two independently valuable slices. Only Slice A is needed for the
-guarantee; Slice B is consolidation and depends on it.
+guarantee; Slice B is consolidation and depends on it. **Both are now implemented.**
 
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
-| **B — uniform entry points** | WP1b (partial), WP3, WP4 | ~5 days | every document constructible without disk; no silent `load()` fallback; keeps the package-wide guard honest as documents are added. The fallbacks are already **None-only** (Slice B-lite, 2026-12-15); the entry-point conversions are deferred |
+| **B — uniform entry points (implemented 2026-12-15)** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; the build-path call sites use the supplied document, with `load()` kept only as the adapter/tooling fallback; a full-document ratchet proves no build path reaches a file loader. The fallbacks are also **None-only** (Slice B-lite, 2026-12-15) |
 | **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
@@ -261,8 +272,23 @@ object. The earlier ~11–12 day figure was the whole plan; the slices are ~8–
 **Slice B-lite landed 2026-12-15:** every `config or X.load()` fallback in the package is now a
 `None` check, so an empty or partial document cannot trigger a file read.
 `test_a_partial_document_never_falls_back_to_config_files` poisons the readers and sets every
-`ConfigBundle` field to an empty value in turn. The remaining entry-point conversions (WP1b
-remainder, WP3, WP4) are still deferred.
+`ConfigBundle` field to an empty value in turn. It did **not** convert an entry point: the fallback
+was still a file read whenever the parameter was `None`.
+
+**Slice B landed 2026-12-15 on `slice-b-finish`** (commit-and-push only, not merged): the WP1b
+entry points, the WP3 template sites and the WP4 document sites below. Its acceptance test is
+`test_a_full_document_build_calls_no_config_file_loader`: with every `ConfigBundle` field present
+it poisons the readers and every configuration `load`, then builds the option matrix (plain,
+minimum session, technique throttle, structured top set, projected items) for all four session
+types. One live read was found by that matrix and closed: a requested top set parsed the resolver
+policy without its template and candidate-catalogue documents (WP4).
+
+What remains, measured on `slice-b-finish`: **56** `.load(` call sites in `prescribe/`, none on a
+document build path. 19 of them are adapter or §7 tooling (`summary`, `demand_scope`,
+`catalogue.build_catalogue`, `shadow`, `fatigue_selection`, `evaluator_ab`, `dwell_ab`,
+`volume_settings`, `gather`'s `History.load`, `store_view`'s `ResolverSettings.load`), 5 are
+`selection.select` (adapter-only by design) and 32 are optional-parameter fallbacks that every
+build-path caller satisfies — the shape §4.2 mechanism 2 prescribes.
 
 ### WP0 — Document contract, reader and replay command (Slice A, 2–3 days)
 
@@ -311,13 +337,13 @@ WP6 adds `injuries` (26) and the programme cache goes cold once, as §10 Q3 reco
 document/bundle/cache tests, 16 core tests, 27 golden and the resolver-golden suite passed;
 `ruff` clean.
 
-### WP1b — The remaining entry points (Slice B, 0.5 day, partially landed)
+### WP1b — The remaining entry points (Slice B, 0.5 day, implemented 2026-12-15)
 
 - `features/injury_signal.InjuryConfig.from_document` — **landed in WP6/WP7**: it builds from the
   raw mapping with the injected taxonomy, and the `injuries` and `injury_preference` bundle
   fields landed with it.
 - `features/demands` — a `from_document` for the `DemandCatalogue`, which is module-level today.
-  **Not done.**
+  **Landed in Slice B.**
 
 Each `load` delegates. Tests assert `from_document(load_raw())` equals `load()` for the shipped
 documents, which is the only way to prove the two paths agree.
@@ -325,6 +351,18 @@ documents, which is the only way to prove the two paths agree.
 **Add to `ConfigBundle` in Slice B:** `selection` only; `injuries` and `injury_preference` have
 already landed. `demands` stays in `CatalogueInputs` (§3.4). `SCHEMA_VERSION` is
 `prescription-inputs-v7` (WP6) and Slice B does not move it again.
+
+**Implemented 2026-12-15:** `DemandCatalogue.from_document(merged, *, digest, source,
+overlay_path, taxonomy)` with the merge, digest and file reads moved to a `read_document` adapter
+helper that returns exactly the entry point's arguments. `load` is now that helper plus the
+classmethod, so the two cannot validate differently. No build site reads the catalogue yet: the
+consumers (`fatigue_selection`, `injury_preference`, the web UI, the CLI) are adapter/tooling, so
+this is the entry point the next consumer gets rather than a converted read. `ConfigBundle.selection` is an optional
+field gathered from the registered `selection` key (`config_io` already mapped it); it is
+carried for completeness, because exercise selection stays adapter-only. Evidence: 27 golden and
+18 resolver-golden hashes unchanged; `test_the_demand_catalogue_from_document_matches_load` and
+`test_the_selection_document_from_document_matches_load` compare both entry points on the shipped
+documents. The `selection` field makes the programme fingerprint move once, as §10 Q3 records.
 
 ### WP2 — The unguarded reads (Slice A, 2 days)
 
@@ -363,6 +401,20 @@ it. This is mechanical but wide.
 way `_without_required_patterns` already does for `ResolverPolicy` in
 `tests/test_resolver_wiring.py`. Expect the same for any test that stubs a template.
 
+**Implemented 2026-12-15 on `slice-b-finish`.** No test stubs `SessionTemplate.load`, so no fake
+signature changed. Every site that runs with the view in hand now builds from
+`store.config.session_types`: the schedule availability checks, `minimum_session.build_resolver_shape`
+and `build_accessory_template` (now taking optional `body`/`entities`), the generator's session
+state and candidate pools (which also pass the document to `templates.all_rep_ranges` instead of
+letting it read four files), and `volume_budget.template_rows`' accessory branch.
+`SessionTemplate.load` is down from 27 sites to 16, and all 16 are adapter/tooling:
+`selection.select` (adapter-only), `summary` and `demand_scope` (docs renderer and CLI),
+`catalogue.build_catalogue` (connection-based), `fatigue_selection.suggest` and `shadow` (tooling),
+`evaluator_ab`/`dwell_ab`, `resolve_replacement` (mid-session swap through a connection), the
+`all_rep_ranges(body=None)` helper that tooling calls without a document, and the optional-body
+fallbacks in `minimum_session` and `volume_budget.template_rows`. Each is the fallback the plan
+permits, not a build-path read.
+
 ### WP4 — The remaining prescribe documents (Slice B, 2–3 days)
 
 `Thresholds`, `MinimumSessionConfig`, `RoleQualityConfig`, `ComparisonConfig`, `SelectionConfig`,
@@ -373,6 +425,26 @@ way `_without_required_patterns` already does for `ResolverPolicy` in
 Grouped by module so each commit is one module, and the golden test runs after each. Deferred with
 Slice B: a document build supplies `config`, so these fallbacks are dead on the document path;
 their value is removing the silent fallback for partial or future documents.
+
+**Implemented 2026-12-15 on `slice-b-finish`.** Converted to the supplied document: the budget and
+schedule reads in `volume_budget` (`plan_drop_from_store`, `report_from_store`,
+`week_panel_from_store`, `apply_from_store` now take the view's resolved `BudgetConfig` and
+documents instead of calling `BudgetConfig.load(conn=…)`), `role_quality.snapshot` (optional
+`config`/`tax_config`/`entities`, passed by the evaluator from its bundle), the resolver's
+default minimum-session target (`resolver._minimum_session_config`), and the generator's policy
+lookup (`_policy_for_store`/`_candidate_catalogue_for` now on both the session-state and
+candidate-pool paths). **One live read was found and closed:** `_apply_top_set_stage` parsed the
+resolver policy with `ResolverPolicy.from_text(config.resolver_policy)` and no template or
+candidate-catalogue document, so every requested structured top set read `session-types.yaml` and
+`variants.v1.yaml` from disk. It now passes `templates_body`, `catalogue_document` and the view's
+entities; the golden cases that request a top set are byte-identical and the full-document ratchet
+now covers `top_set_intent` preferred and required.
+
+The remaining `None`-parameter fallbacks stay by design (§4.2 mechanism 2): `warmup.attach`,
+`deload`, `technique_throttle.apply`, `time_fit.apply`, `minimum_session.apply`/`estimate_minutes`,
+`load_guard`, `volume` and `exposure_ratio` take an optional document that every build-path caller
+supplies, and fall back to `load()` only for an adapter caller that has none. Adapter/tooling-only
+loads are unchanged and listed in WP3.
 
 ### WP5 — Taxonomy (Slice A, 2–3 days, 26 sites plus the rule context)
 
@@ -482,7 +554,7 @@ parses once per build (test); a read-only replay of a production resolver docume
 
 Four layers, each catching what the one before it cannot.
 
-1. **Golden hashes** — 27 prescription + 9 resolver cases, byte-identical after every commit.
+1. **Golden hashes** — 27 prescription + 18 resolver cases, byte-identical after every commit.
    Catches behaviour drift.
 2. **Path agreement** — for every document, `from_document(raw) == load()` on the shipped
    config. Catches a second parser drifting from the first. This is the `ResolverPolicy` lesson
@@ -508,6 +580,16 @@ documents and requires the prescription to move. A targeted static ratchet keeps
 `utils.paths` import out of the build-core modules; the adapters that must read files stay
 exempt.
 
+**Slice B adds a fifth layer — the full-document loader ratchet.**
+`test_a_full_document_build_calls_no_config_file_loader` keeps every `ConfigBundle` field
+populated (the opposite of the partial-document test), poisons `config_io`, `yaml_files`,
+`exercises.taxonomy` and **every** configuration `load` in the package, and then builds the
+option matrix — plain, minimum session, technique throttle, structured top set (preferred and
+required) and projected items — for all four session types. A reachable fallback fails as an
+`AssertionError` naming the class, so an unconverted site is reported rather than read. It found
+the top-set policy read (§5, WP4), which no earlier layer reached because the default request
+leaves the structured top set off.
+
 ## 9. Verification
 
 Narrowest first, after every commit:
@@ -516,11 +598,18 @@ Narrowest first, after every commit:
 .venv/bin/python -m ruff check strength_coach tests
 .venv/bin/python -m pytest tests/test_prescribe.py tests/test_feature_documents.py tests/test_prescription_inputs.py -q
 .venv/bin/python -m pytest tests/ -m golden -q          # 27 passed, hashes unchanged
-.venv/bin/python -m pytest tests/test_resolver_golden.py -q   # 9 cases, unchanged
+.venv/bin/python -m pytest tests/test_resolver_golden.py -q   # 18 cases, unchanged
 .venv/bin/python -m pytest tests/ -p no:randomly
 ```
 
 Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
+
+**Slice B evidence on `slice-b-finish` (2026-12-15):** `ruff check strength_coach tests` clean;
+`tests/test_prescribe_core.py` + `test_docs_manifest.py` + `test_docs_consistency.py` pass;
+`tests/ -m golden` **27 passed** with hashes unchanged; `tests/test_resolver_golden.py`
+**18 passed**; full suite **2936 passed, exit 0** (2971 collected, 35 deselected by the default
+marker lane). The full run used a `TMPDIR` on the data disk because the machine's 1.9 GB `/tmp`
+tmpfs was full from earlier pytest temp trees; that is an environment fact, not a test result.
 
 ## 10. Open questions
 
@@ -532,11 +621,14 @@ Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 2. **Is a new `ConfigBundle` field the right home for `selection`, `stress` and `injuries`?**
    Yes — they are configuration the build reads, which is what the bundle is for. The alternative,
    a second bundle, splits the hash surface for no benefit. `demands` is the exception: it already
-   lives in `CatalogueInputs` and stays there.
+   lives in `CatalogueInputs` and stays there. All four of those fields (`selection`, `stress`,
+   `injuries`, `injury_preference`) landed by the end of Slice B; `selection` is optional so a
+   document saved before it still parses.
 3. **Does `SCHEMA_VERSION` move?** It moved once, to `prescription-inputs-v7`, at WP6
    (2026-12-15), when the fixed-template document build stopped reading `config/`. The fingerprint
    changed at that commit; the programme cache had already gone cold in WP1a, when the bundle
-   gained `stress` (it will cold again if Slice B's fields land).
+   gained `stress`, and it went cold again in Slice B when it gained `selection`. `SCHEMA_VERSION`
+   did **not** move again: the new field is optional and an older v7 document still parses.
 4. **What happens to a document gathered before this change?** A v6 document is **rejected** by
    WP0's reader and the explicit error in `PrescriptionInputs.__post_init__` — accepted, it would
    silently reintroduce the ambient read the clause forbids. No migration is needed and no v6
@@ -556,6 +648,6 @@ This changes the input shape of the most safety-critical module in the repositor
 golden-hash path. Per the workspace `AGENTS.md` it requires a plan and owner approval before
 implementation. This document is that plan.
 
-**Parked. Not started. No code has been changed.** Split into Slice A and Slice B on 2026-12-14.
-Implementation still requires the owner's go-ahead, and Slice B additionally requires Slice A to
-have landed.
+**Approved and implemented.** Slice A and WP7 were approved and merged on 2026-12-15. Slice B
+was approved by the owner and implemented on `slice-b-finish` the same day (commit-and-push only,
+not merged). The split into Slice A and Slice B happened on 2026-12-14.

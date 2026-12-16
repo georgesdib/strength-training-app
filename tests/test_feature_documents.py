@@ -24,6 +24,7 @@ from strength_coach import settings_profile
 from strength_coach.features import (
     continuity_calibration,
     deload,
+    demands,
     e1rm_calibration,
     e1rm_decay,
     exposure,
@@ -33,7 +34,7 @@ from strength_coach.features import (
     test_cadence,
     volume,
 )
-from strength_coach.prescribe import schemes, volume_budget
+from strength_coach.prescribe import schemes, selection, volume_budget
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.store import db
 from strength_coach.utils import exercises as exercises_mod
@@ -89,6 +90,29 @@ def test_from_document_matches_load(config_type, source) -> None:
     """The document path and the file path build the same object from the shipped file."""
     document = config_type.from_document(yaml_files.load_yaml_file(source), source=source)
     assert document == config_type.load()
+
+
+def test_the_demand_catalogue_from_document_matches_load() -> None:
+    """WP1b: the merged catalogue and its provenance digest agree with the file path.
+
+    `read_document` is the adapter half of `load`; it returns exactly the arguments the document
+    entry point takes, so this compares the two parsers rather than two copies of the merger.
+    """
+    raw, digest, source, overlay_path = demands.read_document()
+    document = demands.DemandCatalogue.from_document(
+        raw, digest=digest, source=source, overlay_path=overlay_path,
+    )
+    assert document == demands.load()
+    assert document.claims and document.digest
+
+
+def test_the_selection_document_from_document_matches_load() -> None:
+    """WP1b: the legacy selection document is gathered and parses the same either way."""
+    bundle = load_config_bundle()
+    assert bundle.selection
+    assert selection.SelectionConfig.from_document(
+        bundle.selection, source=paths.selection_yaml(),
+    ) == selection.SelectionConfig.load()
 
 
 def test_the_document_taxonomy_matches_the_singleton() -> None:

@@ -14,7 +14,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from strength_coach.features import injury_preference, injury_signal
-from strength_coach.prescribe import build_prescription, role_quality, templates
+from strength_coach.prescribe import (
+    build_prescription,
+    role_quality,
+    selection_tax,
+    templates,
+)
 from strength_coach.prescribe.models import Prescription
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard, annotations only
@@ -661,6 +666,25 @@ def evaluate_assignment(
             prescription=prescription,
             band_penalty=band_penalty,
             intent_penalty=intent_penalty,
+            # The build's own documents, when it gathered a bundle: the quality read then
+            # never re-reads the config directory or the process taxonomy singleton.
+            config=(
+                role_quality.RoleQualityConfig.from_document(
+                    build_inputs.config.role_quality
+                )
+                if build_inputs.config is not None
+                else None
+            ),
+            tax_config=(
+                selection_tax.TaxConfig.from_document(
+                    build_inputs.config.selection_tax
+                )
+                if build_inputs.config is not None
+                else None
+            ),
+            entities=(
+                store_taxonomy.entities if store_taxonomy is not None else None
+            ),
         )
     return AssignmentEvaluation(
         assignment=validated,
