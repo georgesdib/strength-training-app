@@ -299,6 +299,18 @@ makes the property usable.
 - **Contract.** The document rendered by `core.py` is the versioned on-disk format. It is internal,
   not a published schema: an unknown `schema_version` is rejected with an explicit error and there
   is no cross-version migration. Record that in `inputs.py`.
+- **Immutability.** Construction freezes every container the document owns: mappings become
+  `MappingProxyType`, lists and sets become tuples and frozensets, recursively. The pandas frames
+  cannot be frozen, so `HistoryInputs` and `DerivedInputs` own private `copy(deep=True)` copies and
+  the core treats those copies as read-only; the value objects the adapter computes (statuses,
+  signals, reports) are carried as read-only values by the same contract. This is what makes the
+  fingerprint describe the build input rather than a structure a caller can still edit through a
+  retained reference. The canonicaliser already encodes list and tuple alike, so the fingerprint
+  does not move; the replay codec preserves container kind, so a document saved before this change
+  normalises list containers to tuples when it is loaded and saved again. Build output that carries
+  a frozen value (the cadence report reaches `notes["test_cadence"]`) is unwrapped to plain data at
+  that boundary, so a stored plan is JSON and cannot alias the document. No `SCHEMA_VERSION` change:
+  the shape a reader sees is unchanged.
 - **Reader.** `PrescriptionInputs.from_json` / `loads` restores every dataclass, the tagged
   mappings and the two pandas frames. The frames must round-trip with their dtypes, NA semantics
   and index: `date` and `occurred_on` as `datetime64`, `is_working_set` as `bool`, integer columns
@@ -569,6 +581,18 @@ absent at the shaped position, and asserts that the adapter and document evaluat
 identical prescription payloads and identical role-quality snapshots, with main-lift specificity
 1 (same pattern) instead of the neutral 2 the unremapped map reads. Full-template document
 builds remain exact parity, and the previous-schema rejection test now refuses v8.
+
+**Accessory-fallback taxonomy read closed 2026-12-16:** `_accessory_fallback` named the
+requested template's primary pattern through `exercises.taxonomy()`, so a resolver document
+build that took the no-main-lift fallback could still read `config/` for its omission note.
+The fallback now reads `store.taxonomy`, the taxonomy `build_from_inputs` rebuilt from the
+document. `test_the_accessory_fallback_replays_in_a_cold_process` drives that fallback in a
+fresh interpreter with every config read poisoned and a document-only pattern, and asserts the
+omitted-pattern note carries it. The compensation slot needed no behaviour change:
+`_apply_compensation` has passed `blocked_volume` to `simulate_compensation` since `ee1cea8`,
+and `test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern` covers the outcome.
+`test_the_engine_passes_the_injury_map_into_the_compensation_slot` now pins the wiring itself,
+so a later call that drops the map fails even if the selector's gate stays correct.
 
 ## 6. Risks and hazards
 

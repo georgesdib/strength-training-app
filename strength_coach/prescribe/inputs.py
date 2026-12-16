@@ -12,6 +12,19 @@ The document is deliberately one object with nested types rather than several. O
 simpler to hash, simpler to pass to the forecast's twelve builds, and makes "which inputs did
 this prescription use" a single question.
 
+The document is immutable by construction. Every container it owns is recursively frozen
+(`MappingProxyType`, tuples, frozensets), so a caller that keeps the list or mapping it passed
+cannot change a document after construction. The result is load-bearing: if a caller could
+mutate an input, two builds from one document could disagree and the fingerprint would stop
+describing the build.
+
+Pandas frames cannot be frozen: there is no read-only DataFrame, and a mapping proxy cannot
+wrap one. The document therefore owns a private deep copy of every frame it carries and treats
+those copies as read-only by contract; the core must never write to them. The same contract
+covers the opaque value objects the adapter computes (statuses, signals, reports): they are
+carried as values and are not rewritten here, because rewriting a foreign value object would
+trade one mutation surface for another.
+
 Nothing here reads a database, a file or the clock. Construction is the caller's job; see
 `gather.py` for the adapter that builds one from a live connection.
 """
@@ -48,6 +61,40 @@ def _freeze(value: Any) -> Any:
         return tuple(_freeze(item) for item in value)
     if isinstance(value, (set, frozenset)):
         return frozenset(_freeze(item) for item in value)
+    return value
+
+
+def unfreeze(value: Any) -> Any:
+    """Plain JSON-compatible data for a value the document froze.
+
+    The document's containers are `MappingProxyType`, `tuple` and `frozenset`, none of which a
+    `json.dumps` call accepts as a mapping. Build output that carries a document value (the
+    cadence report reaches `notes["test_cadence"]`) unwraps a copy at that boundary: the
+    document stays frozen and the stored plan stays plain data, and neither aliases the other.
+    """
+    if isinstance(value, Mapping):
+        return {key: unfreeze(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [unfreeze(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return [unfreeze(item) for item in sorted(value, key=repr)]
+    return value
+
+
+def _copy_frame(value: Any) -> Any:
+    """A private copy of one pandas frame, or `value` unchanged for anything else.
+
+    A frame cannot be frozen, so construction takes a deep copy instead. That is what makes
+    the caller's retained reference harmless: mutating the frame it passed cannot change the
+    document or its fingerprint. `DataFrame.copy(deep=True)` copies the block data but not
+    Python objects held in object-dtype cells; those are read-only by contract too.
+    """
+    if value is None:
+        return None
+    import pandas as pd
+
+    if isinstance(value, pd.DataFrame):
+        return value.copy(deep=True)
     return value
 
 
@@ -173,10 +220,22 @@ class HistoryInputs:
     `Any` because the engine consumes them as pandas frames and converting them to records here
     would change the arithmetic; the JSON representation handles them structurally (see
     `canonical.py`).
+
+    Both frames are copied at construction. The document owns the copies, so a caller that
+    retains and mutates the frames it passed cannot change the document or its fingerprint.
     """
 
     sets: Any
     sessions: Any
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sets", _copy_frame(self.sets))
+        object.__setattr__(self, "sessions", _copy_frame(self.sessions))
+
+
+#: `DerivedInputs` fields that are pandas frames rather than JSON data. They cannot be frozen,
+#: so construction copies them; every other field is recursively frozen.
+_FRAME_FIELDS = frozenset({"same_date_sessions", "sessions", "clean_sets"})
 
 
 @dataclass(frozen=True)
@@ -189,6 +248,11 @@ class DerivedInputs:
 
     Every field is the value the corresponding `StoreView` read returns, so a build from a
     document and a build through the adapter cannot disagree about them.
+
+    The block is frozen like the rest of the document: mappings become `MappingProxyType` and
+    lists and sets become tuples and frozensets, recursively. Its three frame fields are
+    copied instead, because pandas frames cannot be frozen. The copied frames are read-only
+    by contract; the core never writes to them.
     """
 
     #: The required positive session-time target (`time_fit.required_target`).
@@ -206,15 +270,15 @@ class DerivedInputs:
     #: The injury signal for the date. Its `ramp_week` must be the build's block week.
     injury_signal: Any = None
     #: The stored athlete constraints, for the constraint report.
-    constraints: list[dict] = field(default_factory=list)
+    constraints: Sequence[dict] = field(default_factory=list)
     #: The suitability ratings in force, keyed by exercise.
     constraints_ratings: Mapping[str, Any] = field(default_factory=dict)
     #: Every e1RM override row, and every withdrawal row. The build selects the one in force
     #: per lift with `override_in_force`, which is the same rule `queries.e1rm_override` uses.
-    e1rm_overrides: list[dict] = field(default_factory=list)
-    e1rm_withdrawals: list[dict] = field(default_factory=list)
+    e1rm_overrides: Sequence[dict] = field(default_factory=list)
+    e1rm_withdrawals: Sequence[dict] = field(default_factory=list)
     #: Declared breaks, which freeze their weeks for the under-MEV reset.
-    declared_breaks: list[dict] = field(default_factory=list)
+    declared_breaks: Sequence[dict] = field(default_factory=list)
     #: The descriptive acute:chronic exposure report.
     exposure_report: Any = None
     #: Suitability ratings in force on the date, keyed by exercise.
@@ -247,21 +311,26 @@ class DerivedInputs:
     #: Every clean set. The budget's weekly reads slice this frame.
     clean_sets: Any = None
     #: Volume exemptions recorded across all weeks, as `(start, end)` keyed rows.
-    volume_exemptions: list[dict] = field(default_factory=list)
+    volume_exemptions: Sequence[dict] = field(default_factory=list)
     #: Training days for the schedule's rolling choice.
-    training_days: list[dict] = field(default_factory=list)
+    training_days: Sequence[dict] = field(default_factory=list)
     #: Recent high-intensity exposures inside the guard's lookback window.
-    high_intensity_exposures: list[dict] = field(default_factory=list)
+    high_intensity_exposures: Sequence[dict] = field(default_factory=list)
     #: The most recent non-voided session date strictly before the build date.
     last_session_before: str | None = None
     #: Non-voided session dates up to and including the build date.
-    session_dates: list[str] = field(default_factory=list)
+    session_dates: Sequence[str] = field(default_factory=list)
     #: The dated context fields. Carried so a build never re-derives them from the store.
     dated: Any = None
 
-    # Deliberately not frozen. Unlike the document itself, these are computed results: several
-    # are carried straight into the prescription notes and must stay JSON-serialisable, and
-    # `_freeze` would turn them into mapping proxies.
+    def __post_init__(self) -> None:
+        """Freeze every owned container; copy the three frames they cannot freeze."""
+        for info in fields(self):
+            value = getattr(self, info.name)
+            if info.name in _FRAME_FIELDS:
+                object.__setattr__(self, info.name, _copy_frame(value))
+            else:
+                object.__setattr__(self, info.name, _freeze(value))
 
 
 @dataclass(frozen=True)
@@ -270,6 +339,11 @@ class PrescriptionInputs:
 
     Build options mirror today's `build_prescription` keyword arguments so the adapter is a
     straight translation and no call site has to change its meaning.
+
+    Construction normalises the nested blocks: `ConfigBundle`, `CatalogueInputs`,
+    `ProfileInputs`, `HistoryInputs` and `DerivedInputs` freeze or copy everything they own.
+    That is what makes `fingerprint()` describe an immutable build input rather than one that
+    a caller can still edit through a retained reference.
     """
 
     schema_version: str

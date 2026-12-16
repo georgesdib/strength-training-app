@@ -56,6 +56,7 @@ from strength_coach.prescribe.inputs import (
     HistoryInputs,
     PrescriptionInputs,
     override_in_force,
+    unfreeze,
 )
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
 from strength_coach.prescribe.store_view import DocumentView, StoreView
@@ -145,9 +146,16 @@ def _accessory_fallback(
         (slot for slot in base.slots if base.primary_exercise in slot.exercises),
         None,
     )
-    pattern = (
-        exercises_mod.taxonomy().entities.get(base.primary_exercise) or {}
-    ).get("pattern")
+    # The view's taxonomy is the one the build was given: a document build derives it from
+    # `catalogue.taxonomy`, so reading the process singleton here would make the fallback's
+    # omitted-pattern note depend on files the replay never read. The adapter view always
+    # carries a taxonomy; the fallback keeps the guard for a view built without one.
+    entities = (
+        store.taxonomy.entities
+        if store.taxonomy is not None
+        else exercises_mod.taxonomy().entities
+    )
+    pattern = (entities.get(base.primary_exercise) or {}).get("pattern")
     note = {
         "applied": True,
         "label": "Injury-modified accessory session",
@@ -1807,7 +1815,9 @@ def _build_on_store(
         warnings=tuple(warnings),
         issues=tuple(issues),
         calibration_ids=tuple(calibration_ids),
-        notes={
+        # The document's containers are frozen; the prescription is stored as JSON, so the
+        # notes boundary hands every carried value over as plain data (see `unfreeze`).
+        notes=unfreeze({
             # VBT now attaches a real target where the calibration is trustworthy, and says so
             # when it is not. The upgrade path (per-rep velocity loss, individual load-velocity
             # profiles) is recorded in docs/technical/features/VBT-CALIBRATION.md.
@@ -1864,7 +1874,7 @@ def _build_on_store(
                 "applied": any(row.get("applied") for row in selection_notes),
                 "slots": selection_notes,
             },
-        },
+        }),
     )
     if owns_pending:
         # The build computed the calibration rows; writing them is the adapter's job, and it

@@ -68,6 +68,9 @@ def ios(tmp_path):
         # The dispatcher is a per-process singleton; stop it so the next test's temporary
         # database does not inherit a worker watching a deleted file.
         ios_plan_worker.stop_dispatcher()
+        # A build that outlives the dispatcher join keeps the process-global CPU slot. Wait
+        # for it, or the next test in this worker can time out in `_hold_cpu_slot`.
+        _wait_for_cpu_slot_idle()
 
 
 def _request_full(base, path, *, method="GET", payload=None, token=None,
@@ -1121,6 +1124,24 @@ def _wait_until(predicate, *, timeout=30.0, message="condition not reached"):
         if time.monotonic() >= deadline:
             raise AssertionError(message)
         time.sleep(0.02)
+
+
+def _wait_for_cpu_slot_idle(timeout=60.0):
+    """Wait for an abandoned plan build to release the process-global CPU slot.
+
+    `stop_dispatcher` gives an in-flight build only a few seconds to finish. Under load--or
+    beside a busy production server--a plan build can take much longer, and the retired daemon
+    thread keeps the slot after its test has torn down; the next test's `_hold_cpu_slot` then
+    times out. Waiting here is test-only: the slot is one semaphore shared by every dispatcher
+    in the process.
+    """
+    slot = web_server._CPU_JOB_SLOTS
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if slot.acquire(timeout=0.05):
+            slot.release()
+            return
+    raise AssertionError("a plan build did not release the CPU slot during teardown")
 
 
 def _hold_cpu_slot():

@@ -123,6 +123,107 @@ def test_nested_config_is_frozen() -> None:
         inputs.config.volume["budget"]["sets"] = 99  # type: ignore[index]
 
 
+def test_nested_derived_containers_are_frozen() -> None:
+    """The derived block is frozen recursively, not just at its top level.
+
+    The resolver's history, the constraint rows and the suitability ratings are all owned by
+    the document. If a caller keeps the list or mapping it passed and edits it later, the
+    document and its fingerprint would change after construction.
+    """
+    inputs = _inputs(
+        derived=DerivedInputs(
+            required_minutes=120,
+            constraints=[{"constraint_id": "c1", "regions": ["knee"]}],
+            e1rm_overrides=[{"override_id": 1}],
+            session_dates=["2024-01-02"],
+            suitability={"squat": {"can_do": 1}},
+        )
+    )
+    assert isinstance(inputs.derived.constraints, tuple)
+    assert isinstance(inputs.derived.constraints[0], MappingProxyType)
+    assert isinstance(inputs.derived.constraints[0]["regions"], tuple)
+    assert isinstance(inputs.derived.session_dates, tuple)
+    assert isinstance(inputs.derived.suitability, MappingProxyType)
+    with pytest.raises(TypeError):
+        inputs.derived.constraints[0]["constraint_id"] = "c2"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        inputs.derived.constraints[0]["regions"][0] = "hip"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        inputs.derived.session_dates[0] = "2024-01-03"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        inputs.derived.suitability["squat"] = {}  # type: ignore[index]
+
+
+def test_history_and_derived_frames_are_private_copies() -> None:
+    """Frames cannot be frozen, so the document copies the frames it is given.
+
+    `copy(deep=True)` is what keeps a retained reference harmless: the caller's later write
+    must not reach the document's copy, and a write through the document must not reach the
+    caller's frame.
+    """
+    import pandas as pd
+
+    sets = pd.DataFrame({"load_kg": [100.0]})
+    sessions = pd.DataFrame({"session_id": ["s1"]})
+    same_day = pd.DataFrame({"session_id": ["s1"]})
+    inputs = _inputs(
+        history=HistoryInputs(sets=sets, sessions=sessions),
+        derived=DerivedInputs(
+            required_minutes=120,
+            sessions=sessions,
+            clean_sets=sets,
+            same_date_sessions=same_day,
+        ),
+    )
+    sets.loc[0, "load_kg"] = 999.0
+    sessions.loc[0, "session_id"] = "changed"
+    same_day.loc[0, "session_id"] = "changed"
+    assert inputs.history.sets.loc[0, "load_kg"] == 100.0
+    assert inputs.history.sessions.loc[0, "session_id"] == "s1"
+    assert inputs.derived.sessions.loc[0, "session_id"] == "s1"
+    assert inputs.derived.clean_sets.loc[0, "load_kg"] == 100.0
+    assert inputs.derived.same_date_sessions.loc[0, "session_id"] == "s1"
+    # The copy is independent in the other direction too.
+    inputs.history.sets.loc[0, "load_kg"] = 1.0
+    assert sets.loc[0, "load_kg"] == 999.0
+
+
+def test_a_caller_mutation_after_construction_cannot_change_the_fingerprint() -> None:
+    """The fingerprint names an immutable input, so a retained reference must not shift it."""
+    import pandas as pd
+
+    volume = {"budget": {"sets": 12}}
+    constraints = [{"constraint_id": "c1"}]
+    frame = pd.DataFrame({"load_kg": [100.0]})
+    inputs = _inputs(
+        config=_config(volume=volume),
+        derived=DerivedInputs(
+            required_minutes=120, constraints=constraints, sessions=frame,
+        ),
+    )
+    before = inputs.fingerprint()
+    volume["budget"]["sets"] = 99
+    constraints[0]["constraint_id"] = "c2"
+    frame.loc[0, "load_kg"] = 999.0
+    assert inputs.fingerprint() == before
+
+
+def test_a_loaded_document_is_frozen_too() -> None:
+    """Parsing a saved document runs the same constructors, so its nested blocks freeze."""
+    original = _inputs(
+        derived=DerivedInputs(
+            required_minutes=120,
+            constraints=[{"constraint_id": "c1"}],
+            session_dates=["2024-01-02"],
+        )
+    )
+    restored = PrescriptionInputs.from_json(original.to_json())
+    assert restored.fingerprint() == original.fingerprint()
+    assert isinstance(restored.derived.constraints, tuple)
+    assert isinstance(restored.derived.constraints[0], MappingProxyType)
+    assert isinstance(restored.derived.session_dates, tuple)
+
+
 def test_round_trip_through_json_preserves_the_fingerprint() -> None:
     """Serialise, read back, rebuild: the same document, so the same fingerprint."""
     original = _inputs()
