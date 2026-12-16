@@ -79,11 +79,11 @@ lifting days:
 fitness floor, not endurance sport. The interference literature supports this dose alongside
 lifting ([Ferraro-Farro 2026](https://doi.org/10.1055/a-2820-4527)).
 
-**What the app needs first:** cardio capture (modality, duration, HR, sRPE), then a
-prescription and a fatigue model. That is ROADMAP-RETIRED.md §4.13. **Capture is done** (2026-10-20):
-`cardio_log`, `strength-coach cardio`, the Cardio page and `GET/POST /api/cardio`. The
-prescription and fatigue model are still open, and the injury signal still cannot see
-running/cycling load.
+**What the app needed first:** cardio capture (modality, duration, HR, sRPE). That is
+ROADMAP-RETIRED.md §4.13. **Capture is done** (2026-10-20): `cardio_log`,
+`strength-coach cardio`, the Cardio page and `GET/POST /api/cardio`. The prescription and
+fatigue-model follow-ons were retired or closed as product direction (`DEC-LONGEVITY-03`; Q19),
+and the injury signal still cannot see running/cycling load.
 
 ### 3.2 Power — one small slot (applied)
 

@@ -105,10 +105,8 @@ Why those thresholds: real values cluster either far below body mass (added plat
 within a few percent of it (captured total), so the cut sits in empty space and is not
 sensitive. They are config, not code.
 
-**Open sub-question:** for a bodyweight movement logged at total mass, is progression
-tracked on **total mass** or on **added load**? This changes the double-progression
-increment for every pull-up prescription. Proposed default: total mass for e1RM, added load
-for increments.
+**Resolved by `DQ-LOAD-02`:** total mass anchors the e1RM and the double-progression
+increment acts on the added load, so a pull-up is programmed as bodyweight plus plates.
 
 ### DQ-LOAD-02 — progression acts on ADDED load  `CONFIRMED`
 The athlete chose **added load** as the progression axis for bodyweight movements. So a
@@ -154,7 +152,7 @@ bench doubles at one load and two singles at another.
 volume. A row is only collapsed when it is identical **and** carries identical non-zero
 telemetry, which is effectively impossible for genuinely distinct sets.
 
-### DQ-RD-01 — readiness conflicts  `NEEDS CONFIRMATION`
+### DQ-RD-01 — readiness conflicts  `CONFIRMED`
 Multiple readiness rows per date occur. Only a minority are exact duplicates; the rest are
 **mutually contradictory** measurements for the same day (different HRV, different
 bodyweight). This is not duplication, it is multiple or edited entries.
@@ -165,7 +163,8 @@ Proposed merge, in order:
 3. tie-break on latest source row;
 4. record the discarded rows in `merge_note`.
 
-Step 2 assumes "more complete = more authoritative", which is why it needs confirmation.
+Step 2 assumes "more complete = more authoritative"; the Q6 default accepted it. Readiness is
+read-only since `DEC-READINESS-25` (2026-12-06), so this merge no longer feeds a score.
 
 ## 5. Sessions
 

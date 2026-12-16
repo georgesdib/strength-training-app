@@ -210,8 +210,10 @@ The evidence above says it is premature now.
 
 **Applied 2026-10-20 (`DEC-SRPE-01`):** optional session RPE (1–10) and session length are
 captured at review in `session_feedback`, stored append-only, and never change a load. The
-remaining part — optional per-lift soreness/readiness after the session — is still open. After ~6 months and enough measured tests, revisit B/C.
-This is the lowest-risk way to make a future model identifiable.
+remaining part — optional per-lift soreness after the session — was not built: the readiness
+surface that would have consumed it was retired on 2026-12-06 (`DEC-READINESS-25`), and the
+fitted model (C) is closed rather than scheduled (Q19, `DEC-FFM-04`). This is the lowest-risk
+way to make a future model identifiable if that work is ever reopened.
 
 ---
 

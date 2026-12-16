@@ -1070,7 +1070,7 @@ documents:
 - id: archive-audits-w3-interaction-matrix-2026-10-31
   path: docs/archive/audits/W3-INTERACTION-MATRIX-2026-10-31.md
   title: W3 modifier interaction matrix — 2026-10-31
-  description: '768-case modifier interaction matrix: method, raw flags, preliminary triage and next pass; LIM-30 remains open'
+  description: '768-case modifier interaction matrix: method, raw flags, preliminary triage and the zero-flag closure (LIM-30 closed 2026-10-31, DEC-W3-03)'
   category: history
   status: archived
   audience: public

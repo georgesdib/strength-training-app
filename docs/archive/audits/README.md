@@ -14,7 +14,7 @@ canonical document or the limitations register, not here.
 | [W1-W7-ATTENDANCE](W1-W7-ATTENDANCE.md) | W1 schedule / W7 attendance | forecast-deload path and session cap implemented | [FREQUENCY-AND-VOLUME](../../technical/methodology/FREQUENCY-AND-VOLUME.md) |
 | [W2-LOAD-LINEAGE](W2-LOAD-LINEAGE.md) | W2 load lineage | bodyweight-basis and incomplete-workout defects fixed | [DATA-MODEL](../../technical/architecture/DATA-MODEL.md) |
 | [W3-MODIFIER-MATRIX](W3-MODIFIER-MATRIX.md) | W3 modifier order | six confirmed deload/order/floor/RIR defects, fixed and tested | [WORKOUT-GENERATION](../../technical/methodology/WORKOUT-GENERATION.md) |
-| [W3-INTERACTION-MATRIX-2026-10-31](W3-INTERACTION-MATRIX-2026-10-31.md) | W3 interaction matrix | 768-case matrix, triage; LIM-30 remains open | [LIMITATIONS-REGISTER](../../technical/reference/LIMITATIONS-REGISTER.md) |
+| [W3-INTERACTION-MATRIX-2026-10-31](W3-INTERACTION-MATRIX-2026-10-31.md) | W3 interaction matrix | 768-case matrix, triage; LIM-30 closed 2026-10-31 (DEC-W3-03) | [LIMITATIONS-REGISTER](../../technical/reference/LIMITATIONS-REGISTER.md) |
 | [W4-PROGRAMME-EVIDENCE](W4-PROGRAMME-EVIDENCE.md) | W4 evidence classification | evidence labels and programme claims | [METHODOLOGY](../../technical/methodology/METHODOLOGY.md) |
 | [W5-PROSPECTIVE-EVALUATION](W5-PROSPECTIVE-EVALUATION.md) | W5 prospective evaluation | protocol and implemented read-only summary | [OUTCOMES](../../technical/features/OUTCOMES.md) |
 | [W8-VOLUME-BALANCE](W8-VOLUME-BALANCE.md) | W8 set/spinal/time balance | four options; no change | [VOLUME-MANAGEMENT](../../technical/methodology/VOLUME-MANAGEMENT.md) |

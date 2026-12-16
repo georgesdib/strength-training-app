@@ -109,7 +109,7 @@ partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
 
 - Historical imported logs lack reliable timestamps and include late/backfilled entries.
 - Readiness is retired; its weights were unvalidated and the counterfactual was never identifiable.
-- The full W3 modifier-interaction matrix is still open.
+- The full W3 modifier-interaction matrix is closed (LIM-30, `DEC-W3-03`): 768 cases, zero flags.
 - The minimum-session target is a planning estimate, not measured duration.
 - e1RM is an estimate with individual and variant error.
 - Spinal cost is ordinal and load-blind by design.
