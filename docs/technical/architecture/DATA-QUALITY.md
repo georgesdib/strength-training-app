@@ -61,13 +61,20 @@ a legacy role. A disagreement is reported as a data-quality note, not resolved b
 Imports are never rejected for RIR 6; the current RPE path that turns RPE 4 into RIR 6 therefore
 imports a warm-up (plan D18, `DEC-RIR-05`, `DEC-RESOLVER-27`).
 
-### DQ-RIR-02 — `RIR 0–1` remain suspect but in scope  `NEEDS CONFIRMATION`
+### DQ-RIR-02 — `RIR 0–1` remain suspect but in scope  `CONFIRMED`
 These are genuine effort ratings (unlike the warm-up marker), so they are **not** excluded —
 the hard "no RIR 0–1 on main lifts" rule must be able to see them. They are flagged
 `SUSPECT_RIR` and reported separately from clean effort.
 
-What remains open is whether an RIR 0 on an isolation accessory is a real failure set (which
-the constitution does not forbid) or an unset field. The default treats it as real.
+**Confirmed 2026-12-16:** an RIR 0 on an isolation accessory is a **real failure set**, not an
+unset field. The record shows RIR 0 is rare on main lifts and comparatively common on isolation
+accessories, concentrated in small-muscle isolation work (lateral raises, triceps and front
+raises, curls), and every row carries logged provenance rather than a missing or assumed
+default. The alternative — an app writing 0 for a field the athlete never set — would be
+class-wide and source-labelled, which the audit does not support; exact counts stay in the
+private record under the public-repository evidence policy. The set stays labelled
+`SUSPECT_RIR` and reported separately from clean effort, and it never changes a load:
+prescriptions still target RIR 2–3.
 
 ### DQ-RIR-03 — `RIR 5` is treated as a genuine easy working set  `ASSUMPTION`
 Nothing indicates it is a sentinel, and it is used far less than the warm-up marker. This is
