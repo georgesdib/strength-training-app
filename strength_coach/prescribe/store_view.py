@@ -507,9 +507,14 @@ class DocumentView:
     def previous_choices(
         self, *, session_type: str, before_date: str, slot_ids: tuple[str, ...] = (),
     ) -> dict[int, str]:
-        raise NotImplementedError(
-            "previous_choices reads performed sets; it stays on the adapter path"
-        )
+        """The performed-slot map gathered for the request this document describes.
+
+        The document carries one session type's history, resolved with the build template's
+        slot ids, so this serves replay of that request rather than an arbitrary one. The
+        evaluator reads `build_inputs.derived` directly; this accessor exists so a replay tool
+        can inspect the same value without reaching into the dataclass.
+        """
+        return dict(self.derived.previous_choices)
 
     def generated_snapshot(self, prescription_id: str | None) -> dict[str, Any] | None:
         raise NotImplementedError("the document carries no prescription rows")

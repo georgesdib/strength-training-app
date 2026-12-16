@@ -77,6 +77,9 @@ def document_for(
                 if window_days is not None
                 else view.features.thresholds.e1rm_window_days
             ),
+            # The resolver reads choice history and performed-slot exposure through the store;
+            # a document has no connection, so this is the only gathering that carries them.
+            session_type=session_type,
         ),
         document=None,
     )

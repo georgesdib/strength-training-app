@@ -624,7 +624,7 @@ class RoleQualitySnapshot:
 
 def snapshot(
     *,
-    conn,
+    conn=None,
     for_date: str,
     base: templates.SessionTemplate,
     assignment: Mapping[str, str],
@@ -634,24 +634,44 @@ def snapshot(
     config: RoleQualityConfig | None = None,
     tax_config: selection_tax.TaxConfig | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    suitability: Mapping[str, Any] | None = None,
+    previous: Mapping[int, str] | None = None,
 ) -> RoleQualitySnapshot:
     """Build the role-quality vector for one complete finalist.
 
     `config`, `tax_config` and `entities` are the build's own documents and taxonomy. A
     caller that holds them passes them, so the quality read never re-reads `config/` or the
     process singleton; an adapter caller that has none keeps the file path.
+
+    `suitability` and `previous` are the two connection-only reads. A document build carries
+    both, so it passes them and no connection is needed; an adapter caller passes neither and
+    the values come from the store exactly as before. Supplying an empty mapping is meaningful:
+    it is the "nothing recorded" state the classes already treat as neutral, not a request to
+    fall back to a database.
     """
     config = config if config is not None else RoleQualityConfig.load()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
     tax_config = tax_config if tax_config is not None else selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
-    previous = previous_choices(
-        conn,
-        session_type=base.session_type,
-        before_date=for_date,
-        slot_ids=tuple(slot.id for slot in base.slots),
-    )
+    if suitability is None:
+        if conn is None:
+            raise ValueError(
+                "role-quality needs suitability: a document build must carry the ratings it "
+                "gathered, because there is no connection to read them from"
+            )
+        suitability = queries.exercise_suitability(conn, as_of=for_date)
+    if previous is None:
+        if conn is None:
+            raise ValueError(
+                "role-quality needs the previous performed choices: a document build must "
+                "carry them, because there is no connection to read them from"
+            )
+        previous = previous_choices(
+            conn,
+            session_type=base.session_type,
+            before_date=for_date,
+            slot_ids=tuple(slot.id for slot in base.slots),
+        )
     main_slot = _main_slot(base)
     items = {item.order_index: item for item in prescription.items}
     selected_by_slot = {slot.id: assignment.get(slot.id) for slot in base.slots}

@@ -28,7 +28,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v7"
+SCHEMA_VERSION = "prescription-inputs-v8"
 
 
 class PrescriptionInputsError(ValueError):
@@ -225,6 +225,11 @@ class DerivedInputs:
     last_used: Mapping[str, str] = field(default_factory=dict)
     #: Recent session choices for this session type, newest first.
     choice_history: Any = ()
+    #: The exercise actually performed in each slot of the last completed session of this
+    #: type, keyed by position in the build's template. This is the performed record, not the
+    #: frozen plan: a substitution resolves through the set's own attribution, so the document
+    #: carries the same exposure the live adapter reads.
+    previous_choices: Mapping[int, str] = field(default_factory=dict)
     #: The flattened settings registry plus the budget snapshot for the date.
     settings_state: Any = None
     #: Every non-voided session fragment. The budget's weekly reads slice this frame.
