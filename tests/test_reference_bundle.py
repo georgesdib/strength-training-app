@@ -64,6 +64,9 @@ def test_a_build_that_spans_a_data_change_is_discarded_and_retried(tmp_path):
         path, signal=signal, entry_builder=builder
     )
     assert service.wait_until_ready()
+    # A bundle is published before its build thread returns; let that thread exit, or the next
+    # `stale()` can see it alive and skip starting the build this test needs.
+    _wait_for_build(service)
     first, first_state = service.snapshot()
     assert first_state == "ready"
     assert {entry["revision"] for entry in first["entries"].values()} == {"one"}
@@ -125,6 +128,7 @@ def test_a_session_only_change_invalidates_the_bundle(tmp_path):
         entry_builder=builder,
     )
     assert service.wait_until_ready()
+    _wait_for_build(service)
     total = len(exercises.taxonomy().entities)
     assert service.last_rebuilt == total, "the first build assembles every entry"
     assert service.stale() is False
