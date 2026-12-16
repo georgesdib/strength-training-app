@@ -851,6 +851,23 @@ def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:
     assert core.prescription_payload(build_from_inputs(restored)) == expected
     assert restored.fingerprint() == source.fingerprint()
 
+def test_a_document_build_emits_json_safe_notes(store) -> None:
+    """A frozen document container must not leak into the stored plan.
+
+    `notes["test_cadence"]` is computed from the document's cadence report. A
+    `MappingProxyType` there made `workout.start`'s `json.dumps` raise; a JSON default that
+    stringifies unknown objects would instead have stored a repr.
+    """
+    import json
+    from types import MappingProxyType
+
+    source = _gathered_document(store)
+    payload = core.prescription_payload(build_from_inputs(source))
+    json.dumps(payload)
+    cadence = payload["notes"]["test_cadence"]
+    assert isinstance(cadence, dict)
+    assert not isinstance(cadence, MappingProxyType)
+
 
 def test_the_saved_document_keeps_mapping_order_and_container_kind(store) -> None:
     """Order and kind are input, not incidental: the fingerprint would not catch a reorder."""

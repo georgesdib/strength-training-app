@@ -307,8 +307,10 @@ makes the property usable.
   fingerprint describe the build input rather than a structure a caller can still edit through a
   retained reference. The canonicaliser already encodes list and tuple alike, so the fingerprint
   does not move; the replay codec preserves container kind, so a document saved before this change
-  normalises list containers to tuples when it is loaded and saved again. No `SCHEMA_VERSION`
-  change: the shape a reader sees is unchanged.
+  normalises list containers to tuples when it is loaded and saved again. Build output that carries
+  a frozen value (the cadence report reaches `notes["test_cadence"]`) is unwrapped to plain data at
+  that boundary, so a stored plan is JSON and cannot alias the document. No `SCHEMA_VERSION` change:
+  the shape a reader sees is unchanged.
 - **Reader.** `PrescriptionInputs.from_json` / `loads` restores every dataclass, the tagged
   mappings and the two pandas frames. The frames must round-trip with their dtypes, NA semantics
   and index: `date` and `occurred_on` as `datetime64`, `is_working_set` as `bool`, integer columns

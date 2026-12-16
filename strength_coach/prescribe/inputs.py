@@ -64,6 +64,23 @@ def _freeze(value: Any) -> Any:
     return value
 
 
+def unfreeze(value: Any) -> Any:
+    """Plain JSON-compatible data for a value the document froze.
+
+    The document's containers are `MappingProxyType`, `tuple` and `frozenset`, none of which a
+    `json.dumps` call accepts as a mapping. Build output that carries a document value (the
+    cadence report reaches `notes["test_cadence"]`) unwraps a copy at that boundary: the
+    document stays frozen and the stored plan stays plain data, and neither aliases the other.
+    """
+    if isinstance(value, Mapping):
+        return {key: unfreeze(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [unfreeze(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return [unfreeze(item) for item in sorted(value, key=repr)]
+    return value
+
+
 def _copy_frame(value: Any) -> Any:
     """A private copy of one pandas frame, or `value` unchanged for anything else.
 
