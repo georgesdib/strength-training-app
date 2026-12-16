@@ -28,7 +28,7 @@ from strength_coach.prescribe.canonical import canonical_json
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v8"
+SCHEMA_VERSION = "prescription-inputs-v9"
 
 
 class PrescriptionInputsError(ValueError):
@@ -226,10 +226,20 @@ class DerivedInputs:
     #: Recent session choices for this session type, newest first.
     choice_history: Any = ()
     #: The exercise actually performed in each slot of the last completed session of this
-    #: type, keyed by position in the build's template. This is the performed record, not the
-    #: frozen plan: a substitution resolves through the set's own attribution, so the document
-    #: carries the same exposure the live adapter reads.
+    #: type, keyed by position in the configured session template gathered here. This is the
+    #: performed record, not the frozen plan: a substitution resolves through the set's own
+    #: attribution, so the document carries the same exposure the live adapter reads.
+    #:
+    #: The key is a *configured-template* position, which is not necessarily the position the
+    #: resolver's shaped template gives that slot: minimum-session shaping prunes optional
+    #: slots and accessory sessions synthesise their own, so a bare position would name the
+    #: wrong slot (or none). `template_slot_ids` is the identity that makes the map portable.
     previous_choices: Mapping[int, str] = field(default_factory=dict)
+    #: The configured session template's slot ids in order, so a reader can remap
+    #: `previous_choices` from configured positions onto a shaped template's positions by
+    #: identity instead of trusting an index. Empty when the document gathered no history
+    #: (no session type), in which case positions are read as they are.
+    template_slot_ids: tuple[str, ...] = ()
     #: The flattened settings registry plus the budget snapshot for the date.
     settings_state: Any = None
     #: Every non-voided session fragment. The budget's weekly reads slice this frame.

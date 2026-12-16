@@ -447,7 +447,9 @@ def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
 
 #: A completed session whose frozen plan names competition squat in the main slot while the
 #: athlete actually performed belt squat there. The set attribution is what makes the performed
-#: exercise B, not the planned exercise A, the previous-choice exposure.
+#: exercise B, not the planned exercise A, the previous-choice exposure. The frozen resolver
+#: snapshot is the slot identity a resolver-built plan carries: it is what maps the planned
+#: exercise back to its template slot id, and the shaped-template test below depends on it.
 _SUBSTITUTION_PLAN = {
     "for_date": "2024-01-08",
     "session_type": "squat",
@@ -473,6 +475,16 @@ _SUBSTITUTION_PLAN = {
             "essential": True,
         },
     ],
+    "notes": {
+        "resolver": {
+            "generated_session": {
+                "slots": [
+                    {"id": "power", "exercise_id": "box_jump"},
+                    {"id": "squat_main", "exercise_id": "competition_squat"},
+                ],
+            },
+        },
+    },
 }
 
 _HISTORY_ROWS = [
@@ -657,6 +669,140 @@ def test_a_substituted_session_ranks_equally_from_the_document() -> None:
         assert main["classes"]["specificity"] != no_history_main["classes"]["specificity"]
 
 
+def test_the_shaped_template_remaps_the_carried_performed_slot() -> None:
+    """A pruned template still reads the performed choice by slot identity, not position.
+
+    Minimum-session shaping drops optional slots before the resolver ranks, so the main lift
+    moves from configured position 1 to shaped position 0. A document build carries the
+    previous-choice map keyed by configured position; read against the shaped template without
+    the slot-id remap it looks up position 0, finds nothing and scores the main lift's
+    specificity as neutral (2), while the adapter recomputes the map against the shaped
+    template and reads the performed belt squat (same pattern, 1).
+
+    The synthetic fixture is not resolver-feasible, so the resolver's dispatch cannot produce
+    a full build for this request. The parity is asserted at the seam the resolver calls,
+    `evaluate_assignment` with `base_template=pools.template` (see
+    `resolver._search_assignments`), which is where role-quality is computed.
+    """
+    from dataclasses import replace as dataclass_replace
+
+    from strength_coach.prescribe import (
+        evaluator,
+        minimum_session,
+        role_quality,
+        selection_tax,
+        templates,
+    )
+    from strength_coach.prescribe.evaluator import EvaluationInputs
+    from strength_coach.prescribe.store_view import DocumentView, StoreView
+    from strength_coach.rules import History
+    from strength_coach.utils import exercises as exercises_mod
+
+    with _store_with_substitution() as instance:
+        view = StoreView.from_connection(instance.connection, "2024-01-15")
+        document = core.document_for(
+            instance.connection, for_date="2024-01-15", session_type="squat",
+        )
+        configured = templates.SessionTemplate.from_document(
+            "squat", document.config.session_types,
+        )
+        shaped = minimum_session.build_resolver_shape(
+            view,
+            for_date="2024-01-15",
+            session_type="squat",
+            target_minutes=30,
+            include_main=False,
+            accessories_only=False,
+        ).template
+
+        # The test only covers the remap if the shapes really disagree: shaping drops the
+        # power slot, so the main lift's position moves.
+        configured_ids = tuple(slot.id for slot in configured.slots)
+        shaped_ids = tuple(slot.id for slot in shaped.slots)
+        assert shaped_ids != configured_ids
+        assert configured_ids.index("squat_main") == 1
+        assert shaped_ids.index("squat_main") == 0
+        assert document.derived.template_slot_ids == configured_ids
+        # The carried map is keyed by the configured position and the shaped position is
+        # empty, which is exactly the neutral read the remap removes.
+        assert document.derived.previous_choices == {1: "belt_squat"}
+        assert 0 not in document.derived.previous_choices
+        # The adapter recomputes it against the shaped template, so its key is the slot id's
+        # shaped position.
+        assert role_quality.previous_choices(
+            instance.connection,
+            session_type="squat",
+            before_date="2024-01-15",
+            slot_ids=shaped_ids,
+        ) == {0: "belt_squat"}
+
+        pools = {slot.id: [slot.exercises[0]] for slot in shaped.slots}
+        assignment = {slot.id: slot.exercises[0] for slot in shaped.slots}
+        adapter = evaluator.evaluate_assignment(
+            view,
+            for_date="2024-01-15",
+            base_template=shaped,
+            assignment=assignment,
+            candidate_pools=pools,
+        )
+        taxonomy = exercises_mod.Taxonomy.from_document(
+            document.catalogue.taxonomy,
+            document.catalogue.overrides.get("taxonomy") or {},
+        )
+        document_view = dataclass_replace(
+            DocumentView.from_inputs(document), taxonomy=taxonomy,
+        )
+        from_document = evaluator.evaluate_assignment(
+            document_view,
+            for_date="2024-01-15",
+            base_template=shaped,
+            assignment=assignment,
+            candidate_pools=pools,
+            inputs=EvaluationInputs(config=document.config, derived=document.derived),
+            history=History(
+                sets=document.history.sets, sessions=document.history.sessions
+            ),
+        )
+
+        # The shaped path reaches role-quality, and the remap makes it agree with the adapter.
+        assert adapter.quality is not None
+        assert from_document.quality is not None
+        assert from_document.quality.as_dict() == adapter.quality.as_dict()
+        assert core.prescription_payload(
+            from_document.prescription
+        ) == core.prescription_payload(adapter.prescription)
+        main = next(
+            entry for entry in from_document.quality.roles["main"]
+            if entry["slot_id"] == "squat_main"
+        )
+        assert main["classes"]["specificity"] == 1
+
+        # The same map read without the slot ids is the neutral class, which is what the
+        # shaped build did before the remap: the test would fail if the remap were removed.
+        unremapped = role_quality.snapshot(
+            for_date="2024-01-15",
+            base=shaped,
+            assignment=assignment,
+            prescription=adapter.prescription,
+            band_penalty=0,
+            intent_penalty=0,
+            config=role_quality.RoleQualityConfig.from_document(
+                document.config.role_quality
+            ),
+            tax_config=selection_tax.TaxConfig.from_document(
+                document.config.selection_tax
+            ),
+            entities=taxonomy.entities,
+            suitability=document.derived.suitability,
+            previous=document.derived.previous_choices,
+        )
+        unremapped_main = next(
+            entry for entry in unremapped.roles["main"]
+            if entry["slot_id"] == "squat_main"
+        )
+        assert unremapped_main["classes"]["specificity"] == 2
+
+
 def test_the_document_build_matches_the_adapter_with_substitution_history() -> None:
     """The whole request: the adapter build and the document build agree byte for byte."""
     from strength_coach.prescribe.store_view import StoreView
@@ -816,13 +962,14 @@ def test_replay_refuses_a_database_flag(store, tmp_path) -> None:
 
 
 def test_the_previous_schema_version_is_rejected(store) -> None:
-    """v7 documents are refused by v8, not silently coerced.
+    """v8 documents are refused by v9, not silently coerced.
 
-    The derived block gained required semantic history (the performed-slot map), so a v7
-    document cannot be read as if it carried it.
+    The derived block gained the configured template's slot identity alongside the carried
+    performed-slot map, so a v8 document cannot be read as if it carried it: its map would be
+    keyed by position with no way to remap it onto a shaped template.
     """
     envelope = json.loads(document.dumps(_gathered_document(store)))
-    _set_schema_version(envelope["document"], "prescription-inputs-v7")
+    _set_schema_version(envelope["document"], "prescription-inputs-v8")
     with pytest.raises(PrescriptionInputsError):
         document.loads(json.dumps(envelope))
 

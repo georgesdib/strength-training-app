@@ -184,9 +184,15 @@ def derived_inputs(
     carried in the document. `template` is optional and exists so a caller that already parsed
     the session template can supply the same slot ids the build will use; otherwise it is
     rebuilt from the document's own session-template text, never from `config/`.
+
+    The configured template's slot ids travel beside the performed-slot map. The map is keyed
+    by configured position, while the evaluator ranks the resolver's *shaped* template, and
+    shaping can prune optional slots; carrying the ids lets the reader remap by identity
+    instead of silently reading the wrong slot.
     """
     choice_history: Any = ()
     previous_choices: Mapping[int, str] = {}
+    template_slot_ids: tuple[str, ...] = ()
     if session_type is not None:
         from strength_coach.prescribe import role_quality, templates
 
@@ -194,11 +200,12 @@ def derived_inputs(
         base = template or templates.SessionTemplate.from_document(
             session_type, store.config.session_types,
         )
+        template_slot_ids = tuple(slot.id for slot in base.slots)
         previous_choices = role_quality.previous_choices(
             store.conn,
             session_type=session_type,
             before_date=store.for_date,
-            slot_ids=tuple(slot.id for slot in base.slots),
+            slot_ids=template_slot_ids,
         )
     return DerivedInputs(
         required_minutes=store.required_target(),
@@ -219,6 +226,7 @@ def derived_inputs(
         last_used=store.last_used(before_date=store.for_date),
         choice_history=choice_history,
         previous_choices=previous_choices,
+        template_slot_ids=template_slot_ids,
         settings_state=store.settings_state(),
         sessions=store.sessions(end=store.for_date),
         clean_sets=store.clean_sets(end=store.for_date),

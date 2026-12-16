@@ -699,6 +699,12 @@ def evaluate_assignment(
             ),
             suitability=derived.suitability if document_ranked else None,
             previous=derived.previous_choices if document_ranked else None,
+            # The carried map is keyed by configured-template position, while `base_template`
+            # is the resolver's shaped template. The gathered slot ids let the snapshot remap
+            # by identity, so pruning cannot move a performed choice onto a neighbour.
+            previous_slot_ids=(
+                derived.template_slot_ids if document_ranked else None
+            ),
         )
     return AssignmentEvaluation(
         assignment=validated,

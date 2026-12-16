@@ -550,12 +550,25 @@ document evaluator produce identical role-quality snapshots (specificity 1, vers
 with no history); the adapter build and the document build produce identical prescription payloads,
 and a document round-trip keeps the attribution. Full and golden suites are unchanged.
 
-**Residual:** the performed-slot map is keyed by position in the template the document gathered
-(the configured session template). A resolver-shaped template that prunes or reorders slots
-(minimum-session omission, a caller-supplied template) can move a slot, so on that narrowed path
-the document build's previous-choice exposure can be neutral where the adapter recomputes it from
-the shaped template. Closing it means carrying the gathered template's slot ids as well; full
-template document builds are exact parity today (`LIM-82`).
+**Residual — closed 2026-12-16 (slot-id remap).** The performed-slot map is keyed by position in
+the template the document gathered (the configured session template), while the evaluator ranks
+the resolver's *shaped* template: minimum-session shaping prunes optional slots, so a configured
+position can name a different slot (or none) there. The document now carries the configured
+template's slot ids (`DerivedInputs.template_slot_ids`, set by `gather.derived_inputs`), and
+`role_quality.snapshot` accepts `previous_slot_ids`: when the evaluator passes the document's
+slot ids it remaps the carried map by slot identity, and a shaped slot with no configured
+counterpart (an accessory session's synthetic slots) stays neutral. The adapter path
+(`previous=None`, live connection) is unchanged. `SCHEMA_VERSION` moved to
+`prescription-inputs-v9` because the derived block gained the slot identity; v8 documents are
+refused rather than read with an unportable map. No database migration.
+
+Evidence: `tests/test_prescribe_core.py::test_the_shaped_template_remaps_the_carried_performed_slot`
+builds the minimum-session shape (which drops the power slot, moving `squat_main` from
+configured position 1 to shaped position 0), proves the carried map's configured position is
+absent at the shaped position, and asserts that the adapter and document evaluator produce
+identical prescription payloads and identical role-quality snapshots, with main-lift specificity
+1 (same pattern) instead of the neutral 2 the unremapped map reads. Full-template document
+builds remain exact parity, and the previous-schema rejection test now refuses v8.
 
 ## 6. Risks and hazards
 
@@ -667,6 +680,10 @@ tmpfs was full from earlier pytest temp trees; that is an environment fact, not 
    **Amended 2026-12-16:** it did move again, to `prescription-inputs-v8`, for the carried
    resolver history (WP7 follow-up). That block gained required semantic history, so v7 documents
    are rejected rather than replayed without it; the statement above describes the Slice B state.
+   **Amended again 2026-12-16:** it moved to `prescription-inputs-v9` for the configured
+   template's slot identity (`DerivedInputs.template_slot_ids`), so a v8 document is rejected
+   rather than read with a performed-slot map that cannot be remapped onto a shaped template
+   (`LIM-82`).
 4. **What happens to a document gathered before this change?** A v6 document is **rejected** by
    WP0's reader and the explicit error in `PrescriptionInputs.__post_init__` — accepted, it would
    silently reintroduce the ambient read the clause forbids. No migration is needed and no v6
