@@ -1,13 +1,13 @@
 # Prescription config injection — plan
 
-**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **Slice A and WP7
-implemented and merged on `development` 2026-12-15. Slice B (WP1b remainder, WP3, WP4) is
-implemented 2026-12-15 on `slice-b-finish`, commit-and-push only, not merged.**
+**Status:** proposed 2026-12-13; amended and re-measured 2026-12-14; **Slice A and WP7 merged on
+`development` 2026-12-15; Slice B (WP1b remainder, WP3, WP4) merged 2026-12-16.**
 The guarantee covers both the fixed-template and resolver document builds; production requests still
 gather at request time (§2.4).
 **Branch:** `development` (server repository). Slice A landed on `prescribe-document-reader` and
 WP7 on `resolver-document-replay`, both merged and deleted 2026-12-15; the earlier core-boundary
-work landed on `rust-port`, merged and deleted 2026-12-14. Slice B landed on `slice-b-finish`.
+work landed on `rust-port`, merged and deleted 2026-12-14. Slice B landed on `slice-b-finish`,
+merged and deleted 2026-12-16.
 **Scope:** server-only. No iOS change, no contract change, no Rust, no behaviour change.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
@@ -260,8 +260,8 @@ guarantee; Slice B is consolidation and depends on it. **Both are now implemente
 | Slice | Packages | Effort | Delivers |
 |---|---|---|---|
 | **A — close the file-read clause** | WP0, WP1a, WP2, WP5, WP6 | ~8–10 days | a document build reads nothing from `config/`; a versioned reader and `--replay`; schema v7; the cold round-trip and replay-direction tests |
-| **B — uniform entry points (implemented 2026-12-15)** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; the build-path call sites use the supplied document, with `load()` kept only as the adapter/tooling fallback; a full-document ratchet proves no build path reaches a file loader. The fallbacks are also **None-only** (Slice B-lite, 2026-12-15) |
-| **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-70 closed |
+| **B — uniform entry points (implemented 2026-12-15, merged 2026-12-16)** | WP1b, WP3, WP4 | ~5 days | every document constructible without disk; the build-path call sites use the supplied document, with `load()` kept only as the adapter/tooling fallback; a full-document ratchet proves no build path reaches a file loader. The fallbacks are also **None-only** (Slice B-lite, 2026-12-15) |
+| **C — resolver replay (WP7, implemented)** | evaluator view seam, policy reuse, document catalogue/injury-preference | ~4–6 days | resolver-enabled document builds replay; LIM-81 closed |
 
 Slice A converts only the reads the cold probe reaches (§3.2): taxonomy, minimum-session, stress
 and the two `engine.py` sites. It does **not** need WP3 or WP4: a document build supplies `config`,
@@ -275,15 +275,15 @@ object. The earlier ~11–12 day figure was the whole plan; the slices are ~8–
 `ConfigBundle` field to an empty value in turn. It did **not** convert an entry point: the fallback
 was still a file read whenever the parameter was `None`.
 
-**Slice B landed 2026-12-15 on `slice-b-finish`** (commit-and-push only, not merged): the WP1b
-entry points, the WP3 template sites and the WP4 document sites below. Its acceptance test is
+**Slice B landed 2026-12-15 and merged 2026-12-16:** the WP1b entry points, the WP3 template
+sites and the WP4 document sites below. Its acceptance test is
 `test_a_full_document_build_calls_no_config_file_loader`: with every `ConfigBundle` field present
 it poisons the readers and every configuration `load`, then builds the option matrix (plain,
 minimum session, technique throttle, structured top set, projected items) for all four session
 types. One live read was found by that matrix and closed: a requested top set parsed the resolver
 policy without its template and candidate-catalogue documents (WP4).
 
-What remains, measured on `slice-b-finish`: **56** `.load(` call sites in `prescribe/`, none on a
+What remains, measured on the merged tree: **56** `.load(` call sites in `prescribe/`, none on a
 document build path. 19 of them are adapter or §7 tooling (`summary`, `demand_scope`,
 `catalogue.build_catalogue`, `shadow`, `fatigue_selection`, `evaluator_ab`, `dwell_ab`,
 `volume_settings`, `gather`'s `History.load`, `store_view`'s `ResolverSettings.load`), 5 are
@@ -401,7 +401,7 @@ it. This is mechanical but wide.
 way `_without_required_patterns` already does for `ResolverPolicy` in
 `tests/test_resolver_wiring.py`. Expect the same for any test that stubs a template.
 
-**Implemented 2026-12-15 on `slice-b-finish`.** No test stubs `SessionTemplate.load`, so no fake
+**Implemented 2026-12-15; merged 2026-12-16.** No test stubs `SessionTemplate.load`, so no fake
 signature changed. Every site that runs with the view in hand now builds from
 `store.config.session_types`: the schedule availability checks, `minimum_session.build_resolver_shape`
 and `build_accessory_template` (now taking optional `body`/`entities`), the generator's session
@@ -426,7 +426,7 @@ Grouped by module so each commit is one module, and the golden test runs after e
 Slice B: a document build supplies `config`, so these fallbacks are dead on the document path;
 their value is removing the silent fallback for partial or future documents.
 
-**Implemented 2026-12-15 on `slice-b-finish`.** Converted to the supplied document: the budget and
+**Implemented 2026-12-15; merged 2026-12-16.** Converted to the supplied document: the budget and
 schedule reads in `volume_budget` (`plan_drop_from_store`, `report_from_store`,
 `week_panel_from_store`, `apply_from_store` now take the view's resolved `BudgetConfig` and
 documents instead of calling `BudgetConfig.load(conn=…)`), `role_quality.snapshot` (optional
@@ -500,8 +500,8 @@ follow-up (§10, Q6).
 - **Schema.** `SCHEMA_VERSION` moved to `prescription-inputs-v7`; v6 documents are rejected by
   `PrescriptionInputs.__post_init__`, covered by `test_the_previous_schema_version_is_rejected`.
   Fingerprints change once at this commit; the programme cache went cold in WP1a.
-- **Register and index.** LIM-70 records the scope limits (§2.4, §10 Q6); the README index marks
-  Slice A implemented on the branch.
+- **Register and index.** LIM-81 records the scope limits (§2.4, §10 Q6); the README index marks
+  Slice A and Slice B implemented.
 
 ### WP7 — Resolver document replay (follow-up, implemented 2026-12-15)
 
@@ -604,7 +604,7 @@ Narrowest first, after every commit:
 
 Baseline on `9615cccf`: full suite **2889 passed**, `ruff` clean.
 
-**Slice B evidence on `slice-b-finish` (2026-12-15):** `ruff check strength_coach tests` clean;
+**Slice B evidence on the merged tree (2026-12-16):** `ruff check strength_coach tests` clean;
 `tests/test_prescribe_core.py` + `test_docs_manifest.py` + `test_docs_consistency.py` pass;
 `tests/ -m golden` **27 passed** with hashes unchanged; `tests/test_resolver_golden.py`
 **18 passed**; full suite **2936 passed, exit 0** (2971 collected, 35 deselected by the default
@@ -648,6 +648,6 @@ This changes the input shape of the most safety-critical module in the repositor
 golden-hash path. Per the workspace `AGENTS.md` it requires a plan and owner approval before
 implementation. This document is that plan.
 
-**Approved and implemented.** Slice A and WP7 were approved and merged on 2026-12-15. Slice B
-was approved by the owner and implemented on `slice-b-finish` the same day (commit-and-push only,
-not merged). The split into Slice A and Slice B happened on 2026-12-14.
+**Approved and implemented.** Slice A and WP7 were approved and merged on 2026-12-15. Slice B was
+approved by the owner, implemented on 2026-12-15 and merged on 2026-12-16. The split into Slice A
+and Slice B happened on 2026-12-14.
