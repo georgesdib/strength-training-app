@@ -513,8 +513,20 @@ class DocumentView:
         slot ids, so this serves replay of that request rather than an arbitrary one. The
         evaluator reads `build_inputs.derived` directly; this accessor exists so a replay tool
         can inspect the same value without reaching into the dataclass.
+
+        The keys are positions in the *configured* template; `template_slot_ids()` is the
+        identity a reader needs to remap them onto a resolver-shaped template.
         """
         return dict(self.derived.previous_choices)
+
+    def template_slot_ids(self) -> tuple[str, ...]:
+        """The configured template's slot ids, in order, the carried exposure map is keyed by.
+
+        A replay tool that inspects `previous_choices` against a shaped template needs the same
+        identity mapping the evaluator applies; this serves it without reaching into the
+        dataclass.
+        """
+        return tuple(self.derived.template_slot_ids)
 
     def generated_snapshot(self, prescription_id: str | None) -> dict[str, Any] | None:
         raise NotImplementedError("the document carries no prescription rows")

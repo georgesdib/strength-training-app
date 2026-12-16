@@ -636,6 +636,7 @@ def snapshot(
     entities: Mapping[str, Mapping[str, Any]] | None = None,
     suitability: Mapping[str, Any] | None = None,
     previous: Mapping[int, str] | None = None,
+    previous_slot_ids: tuple[str, ...] | None = None,
 ) -> RoleQualitySnapshot:
     """Build the role-quality vector for one complete finalist.
 
@@ -648,6 +649,14 @@ def snapshot(
     the values come from the store exactly as before. Supplying an empty mapping is meaningful:
     it is the "nothing recorded" state the classes already treat as neutral, not a request to
     fall back to a database.
+
+    `previous` is keyed by *configured-template* position, but `base` may be the resolver's
+    shaped template: minimum-session shaping prunes optional slots and reorders nothing, so a
+    configured position can name a different slot (or none) here. `previous_slot_ids` is the
+    configured template's slot ids in order; when it is supplied the map is remapped by slot
+    identity, and a shaped slot with no configured counterpart stays neutral. Passing `None`
+    (the adapter path) reads the positions as they are, which is what the connection read
+    already keyed them by.
     """
     config = config if config is not None else RoleQualityConfig.load()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
@@ -672,6 +681,21 @@ def snapshot(
             before_date=for_date,
             slot_ids=tuple(slot.id for slot in base.slots),
         )
+    if previous_slot_ids:
+        # The carried map names positions in the configured template; this snapshot ranks the
+        # shaped template. Remap by slot id so a pruned or synthesised slot cannot shift a
+        # performed choice onto a neighbour. A shaped slot with no configured counterpart
+        # (an accessory session's synthetic slots) is simply absent and reads neutral.
+        by_slot_id = {
+            slot_id: previous[position]
+            for position, slot_id in enumerate(previous_slot_ids)
+            if position in previous
+        }
+        previous = {
+            position: by_slot_id[slot.id]
+            for position, slot in enumerate(base.slots)
+            if slot.id in by_slot_id
+        }
     main_slot = _main_slot(base)
     items = {item.order_index: item for item in prescription.items}
     selected_by_slot = {slot.id: assignment.get(slot.id) for slot in base.slots}
