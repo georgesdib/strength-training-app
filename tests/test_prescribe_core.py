@@ -567,7 +567,9 @@ def test_the_document_view_serves_the_gathered_choice_history() -> None:
         document_view = DocumentView.from_inputs(document)
 
         expected_history = store_view.choice_history("squat", "2024-01-15")
-        assert document.derived.choice_history == expected_history
+        # The document freezes the history it carries, so its container is a tuple; the values
+        # and order must still match what the live view answers.
+        assert tuple(document.derived.choice_history) == tuple(expected_history)
         assert document_view.choice_history("squat", "2024-01-15") == expected_history
         # The performed exercise, not the frozen plan's competition squat, is the exposure.
         assert document.derived.previous_choices == {1: "belt_squat"}
@@ -818,9 +820,11 @@ def test_the_document_build_matches_the_adapter_with_substitution_history() -> N
         assert core.prescription_payload(from_document) == core.prescription_payload(direct)
         # And the document carries the substitution, so the artifact explains its ranking.
         assert document.derived.previous_choices == {1: "belt_squat"}
-        assert document.derived.choice_history == StoreView.from_connection(
-            instance.connection, "2024-01-15",
-        ).choice_history("squat", "2024-01-15")
+        assert tuple(document.derived.choice_history) == tuple(
+            StoreView.from_connection(
+                instance.connection, "2024-01-15",
+            ).choice_history("squat", "2024-01-15")
+        )
         # The saved bytes keep the mapping, including its integer slot keys, and a replay from
         # those bytes builds the same prescription.
         restored = type(document).from_json(document.to_json())

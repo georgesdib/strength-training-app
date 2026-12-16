@@ -299,6 +299,16 @@ makes the property usable.
 - **Contract.** The document rendered by `core.py` is the versioned on-disk format. It is internal,
   not a published schema: an unknown `schema_version` is rejected with an explicit error and there
   is no cross-version migration. Record that in `inputs.py`.
+- **Immutability.** Construction freezes every container the document owns: mappings become
+  `MappingProxyType`, lists and sets become tuples and frozensets, recursively. The pandas frames
+  cannot be frozen, so `HistoryInputs` and `DerivedInputs` own private `copy(deep=True)` copies and
+  the core treats those copies as read-only; the value objects the adapter computes (statuses,
+  signals, reports) are carried as read-only values by the same contract. This is what makes the
+  fingerprint describe the build input rather than a structure a caller can still edit through a
+  retained reference. The canonicaliser already encodes list and tuple alike, so the fingerprint
+  does not move; the replay codec preserves container kind, so a document saved before this change
+  normalises list containers to tuples when it is loaded and saved again. No `SCHEMA_VERSION`
+  change: the shape a reader sees is unchanged.
 - **Reader.** `PrescriptionInputs.from_json` / `loads` restores every dataclass, the tagged
   mappings and the two pandas frames. The frames must round-trip with their dtypes, NA semantics
   and index: `date` and `occurred_on` as `datetime64`, `is_working_set` as `bool`, integer columns
