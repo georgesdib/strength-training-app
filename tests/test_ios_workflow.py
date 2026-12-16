@@ -2940,11 +2940,11 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
     subset = _small_taxonomy(monkeypatch)
     trained = sorted(subset)[0]
 
-    def log_set(set_index):
+    def log_set(set_index, exercise_id=None):
         status, logged = _request(
             ios["base"], f"/api/ios/v1/workouts/{workout_id}/sets", method="POST",
-            payload={"exercise_id": trained, "load_kg": 100.0, "reps": 3, "rir": 2,
-                     "set_index": set_index},
+            payload={"exercise_id": exercise_id or trained, "load_kg": 100.0, "reps": 3,
+                     "rir": 2, "set_index": set_index},
             token=token, key=uuid.uuid4().hex,
         )
         assert status == 200, logged
@@ -3007,6 +3007,43 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
     assert delta["delta"] is True
     assert set(delta["entries"]) == {trained}
     assert delta["removed"] == []
+
+    # The delta names the bundle it was built from, so the token it hands back is one the
+    # server already remembers. A fresh timestamp was not, and the phone's next request then
+    # fell back to the whole library (2026-12-16 review).
+    assert delta["as_of"] == rebuilt["as_of"]
+
+    # That token is also the served bundle's ETag, so an unchanged bundle after a delta is a
+    # 304 rather than a second full download.
+    status, _, _ = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + delta["as_of"] + chr(34)},
+    )
+    assert status == 304, status
+
+    # A second change, then a second delta from the first delta's own token: the baseline must
+    # still resolve, or every other refresh re-downloads the library.
+    log_set(3, kept)
+    deadline = time.time() + 40
+    second = rebuilt
+    while time.time() < deadline:
+        status, candidate = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200 and candidate["as_of"] != rebuilt["as_of"]:
+            second = candidate
+            break
+        time.sleep(0.2)
+    assert second["as_of"] != rebuilt["as_of"], "the second change rebuilt the bundle"
+
+    since = urllib.parse.quote(delta["as_of"], safe="")
+    status, second_delta = _request(
+        ios["base"], f"/api/ios/v1/reference-bundle?since={since}", token=token,
+    )
+    assert status == 200, second_delta
+    assert second_delta["delta"] is True, "the delta's as_of is a reusable baseline"
+    assert set(second_delta["entries"]) == {kept}
+    assert second_delta["as_of"] == second["as_of"]
 
 
 def test_the_reference_bundle_requires_a_token(ios):

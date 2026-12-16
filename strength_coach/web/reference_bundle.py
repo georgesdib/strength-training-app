@@ -220,6 +220,12 @@ class ReferenceBundleService:
     def delta(self, since: str) -> dict | None:
         """Only the entries rebuilt after the bundle the caller names, plus ids that left.
 
+        The response names the served bundle's own `as_of`, not a fresh timestamp. That token is
+        the identity the caller now holds, it is already registered against the sequence this
+        delta represents, and the next request may send it as `since` or as `If-None-Match`.
+        A fresh token was registered nowhere, so the following refresh fell back to the whole
+        bundle and could not even be answered with a 304 (2026-12-16 review).
+
         None when that as_of is not one the server still remembers, so the caller serves the
         whole bundle rather than guessing.
         """
@@ -230,6 +236,7 @@ class ReferenceBundleService:
             entries = dict(self._entries)
             built = dict(self._built_seq)
             server_id = self._server_id
+            as_of = self._as_of
             known = set(self._known_ids)
         changed = {
             key: value for key, value in entries.items()
@@ -238,7 +245,7 @@ class ReferenceBundleService:
         return {
             "bundle_version": BUNDLE_VERSION,
             "server_id": server_id,
-            "as_of": _now_iso(),
+            "as_of": as_of,
             "delta": True,
             "entries": changed,
             "removed": sorted(known - set(entries)),
