@@ -111,6 +111,9 @@ class ReferenceBundleService:
             store = db.Store(self._db_path)
             try:
                 conn = store.connection
+                # The signal the entries are assembled from, captured before the first read.
+                # Element 1 is the logical data revision (counts and session metadata), never
+                # file metadata: the builder's own writes move the WAL, not the logical state.
                 signal = self._signal()
                 entries: dict[str, dict] = {}
                 fingerprints: dict[str, tuple] = {}
@@ -150,30 +153,41 @@ class ReferenceBundleService:
                     fingerprints[exercise_id] = key
                     built_seq[exercise_id] = sequence
                     rebuilt += 1
-                with self._lock:
-                    self._entries = entries
-                    self._fingerprints = fingerprints
-                    self._built_seq = built_seq
-                    self._sequence = sequence
-                    self._known_ids |= set(entries)
-                    self._server_id = signal[0]
-                    self._signal_key = signal
-                    self._as_of = _now_iso()
-                    self._as_of_sequence[self._as_of] = sequence
-                    # Keep the mapping small: a delta older than this is served in full.
-                    if len(self._as_of_sequence) > 32:
-                        oldest = next(iter(self._as_of_sequence))
-                        self._as_of_sequence.pop(oldest, None)
-                    self._state = "ready"
-                    self._error = None
-                    self.last_rebuilt = rebuilt
             finally:
                 store.close()
-            # The builder's own connection can checkpoint the WAL as it closes, which changes
-            # the file revision the signal reads. Recompute after closing so the next request
-            # does not mistake the builder's own exit for new data.
+            # Read the signal again only after the store is closed, so the builder's own
+            # checkpoint cannot move it. The file revision would change on every build for a
+            # reason that is not data, so the publish decision rests on the logical revision:
+            # if it moved while the entries were assembled, they mix two data states.
+            closing = self._signal()
             with self._lock:
-                self._signal_key = self._signal()
+                if closing[1] != signal[1]:
+                    # Discard: a mixed snapshot must not be published as fresh. The previous
+                    # bundle stays, its old signal key stays (so it is served stale), and the
+                    # idle state makes the next snapshot/stale() call start another build.
+                    # With no previous bundle this is also the retry the first build needs.
+                    self._state = "idle"
+                    self._error = None
+                    return
+                self._entries = entries
+                self._fingerprints = fingerprints
+                self._built_seq = built_seq
+                self._sequence = sequence
+                self._known_ids |= set(entries)
+                self._server_id = signal[0]
+                # The pre-build signal, not the one read after closing: if the configuration
+                # digest or the server date moved during the build the entries are old and the
+                # next request must rebuild them rather than mark them fresh.
+                self._signal_key = signal
+                self._as_of = _now_iso()
+                self._as_of_sequence[self._as_of] = sequence
+                # Keep the mapping small: a delta older than this is served in full.
+                if len(self._as_of_sequence) > 32:
+                    oldest = next(iter(self._as_of_sequence))
+                    self._as_of_sequence.pop(oldest, None)
+                self._state = "ready"
+                self._error = None
+                self.last_rebuilt = rebuilt
         except Exception as error:  # noqa: BLE001 - the state carries the message to the client
             with self._lock:
                 self._state = "failed"
@@ -248,6 +262,13 @@ def _entry_fingerprint(conn, exercise_id: str, signal: tuple) -> tuple:
     Counting and taking the newest share of the exercise's sets is cheap with the exercise index
     and catches an added or corrected set; a removal appends a tombstone, which changes the newest
     set id and therefore also invalidates the entry.
+
+    The signal indices are a contract with the caller that supplies it: [2] is the configuration
+    digest and [3] the server date (the e1RM window rolls at midnight). [4] is the session
+    metadata revision, so voiding a session or changing its flags/date rebuilds the entries whose
+    history drops or gains sets even though no workout_set row was added. That rebuild is the
+    whole bundle, which is correct — a session change can affect every exercise trained in it —
+    and rare enough not to matter.
     """
     row = conn.execute(
         "SELECT COUNT(*) AS n, MAX(created_at) AS newest, MAX(set_id) AS last_id "
@@ -256,10 +277,13 @@ def _entry_fingerprint(conn, exercise_id: str, signal: tuple) -> tuple:
     ).fetchone()
     # Only the parts that change every entry belong here: the configuration digest and the server
     # date. The database revision is what triggers a rebuild pass, not what makes one entry
-    # different from another, so a new set does not rebuild the other 143 exercises.
+    # different from another, so a new set does not rebuild the other 143 exercises. The
+    # session revision is the exception: it gates which sets the history may read at all, so a
+    # session change invalidates every entry rather than one.
     return (
         signal[2],
         signal[3],
+        signal[4],
         int(row["n"] or 0),
         row["newest"],
         int(row["last_id"] or 0),

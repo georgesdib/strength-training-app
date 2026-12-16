@@ -7551,6 +7551,55 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
 
+def _session_metadata_revision(conn) -> tuple:
+    """A revision of the derived session history the reference bundle reads.
+
+    The bundle history is filtered by the sessions a series may use (queries.sessions reads
+    voided, session_type, flags and occurred_on for the rolling window), so voiding a
+    session, flipping its deload flag or correcting its date changes the history of every
+    exercise trained in it while adding no workout_set or clean_set row. The counts and max
+    ids in _reference_revision cannot see that, and the bundle used to stay fresh with a
+    history its own data no longer supported.
+
+    The aggregate half is one scan of a small table and catches the void/unvoid and edit
+    paths, which all stamp updated_at/edited_at/voided_at. The digest is the exact content
+    the history query reads, ordered by session id, so an equal-length correction (a type
+    or date swapped for another of the same width) cannot hide. It is evaluated once per
+    reference-bundle request -- the bundle is fetched at app start and on explicit refresh,
+    not per set -- and hashing a few hundred short rows is well under a millisecond, so the
+    robustness is worth it here and would not be in a per-set path.
+    """
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS sessions,
+               COALESCE(SUM(voided), 0) AS voided,
+               COALESCE(MAX(updated_at), '') AS newest_update,
+               COALESCE(MAX(edited_at), '') AS newest_edit,
+               COALESCE(MAX(voided_at), '') AS newest_void,
+               group_concat(session_id) AS ids,
+               group_concat(occurred_on) AS dates,
+               group_concat(session_type) AS types,
+               group_concat(flags) AS flags,
+               group_concat(voided) AS voids
+          FROM (SELECT session_id, occurred_on, session_type, flags, voided,
+                       updated_at, edited_at, voided_at
+                  FROM session ORDER BY session_id)
+        """
+    ).fetchone()
+    digest = hashlib.sha256()
+    for part in row[5:]:
+        digest.update(str(part or "").encode("utf-8"))
+        digest.update(b"|")
+    return (
+        int(row["sessions"] or 0),
+        int(row["voided"] or 0),
+        row["newest_update"],
+        row["newest_edit"],
+        row["newest_void"],
+        digest.hexdigest(),
+    )
+
+
 def _reference_revision(conn) -> tuple:
     """A cheap, connection-stable fingerprint of the data the reference bundle reads.
 
@@ -7567,6 +7616,7 @@ def _reference_revision(conn) -> tuple:
         scalar("SELECT COUNT(*) FROM clean_set"),
         scalar("SELECT COALESCE(MAX(set_id), 0) FROM clean_set"),
         scalar("SELECT COUNT(*) FROM workout_session"),
+        _session_metadata_revision(conn),
     )
 
 
@@ -7585,14 +7635,23 @@ def _reference_data_digest() -> str:
     return digest.hexdigest()
 
 def _reference_bundle_signal(db_path) -> tuple:
-    """What makes the whole bundle stale: identity, data, configuration and the date."""
+    """What makes the whole bundle stale: identity, data, configuration and the date.
+
+    The indices are a contract with ReferenceBundleService: [1] is the logical data revision
+    it compares before and after a build, [2] the configuration digest and [3] the server
+    date an entry is keyed by. [4] is the session-history digest, appended rather than
+    inserted so those indices keep their meaning; it is what invalidates entries when a
+    session voided flag, flags, type or date moves without a set changing.
+    """
     with db.Store(db_path) as store:
         conn = store.connection
+        revision = _reference_revision(conn)
         return (
             server_identity.server_id(conn),
-            _reference_revision(conn),
+            revision,
             _reference_data_digest(),
             datetime.date.today().isoformat(),
+            revision[-1][-1],
         )
 
 
