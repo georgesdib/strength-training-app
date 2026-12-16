@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
@@ -336,8 +337,10 @@ _EMPTY_BY_DESIGN = {
     "e1rm_factors": "no calibrated lift in the window",
     # Dwell state is written by workout completion, which this fixture never does.
     "dwell_counts": "no workout has been completed",
-    # Choice history is empty for a session type with no completed workout.
+    # Choice history and performed-slot exposure are empty for a session type with no
+    # completed workout; the substitution fixture below covers the populated case.
     "choice_history": "no completed session of this type before the date",
+    "previous_choices": "no completed workout of this type before the date",
 }
 
 
@@ -438,6 +441,247 @@ def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
     )
     with pytest.raises(ValueError, match="live rule context"):
         build_from_inputs(selecting)
+
+
+# --- resolver history is carried in the document ---------------------------
+
+#: A completed session whose frozen plan names competition squat in the main slot while the
+#: athlete actually performed belt squat there. The set attribution is what makes the performed
+#: exercise B, not the planned exercise A, the previous-choice exposure.
+_SUBSTITUTION_PLAN = {
+    "for_date": "2024-01-08",
+    "session_type": "squat",
+    "items": [
+        {
+            "order_index": 0,
+            "exercise_id": "box_jump",
+            "sets": 3,
+            "reps_low": 3,
+            "reps_high": 5,
+            "load_kg": 100.0,
+            "rir_target": 2,
+            "essential": False,
+        },
+        {
+            "order_index": 1,
+            "exercise_id": "competition_squat",
+            "sets": 4,
+            "reps_low": 3,
+            "reps_high": 5,
+            "load_kg": 100.0,
+            "rir_target": 2,
+            "essential": True,
+        },
+    ],
+}
+
+_HISTORY_ROWS = [
+    {"Date": "2024-01-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
+     "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-04", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155",
+     "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-09", "Exercise": "Trap Bar Deadlift", "Weight_Used": "152.5",
+     "RIR": "2", "Reps_Done": "5"},
+    {"Date": "2024-01-11", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
+     "RIR": "2", "Reps_Done": "5"},
+]
+
+
+@contextmanager
+def _store_with_substitution():
+    """A store whose last completed squat session substituted belt squat for competition squat."""
+    from strength_coach import workout
+    from strength_coach.prescribe import role_quality, templates
+    from strength_coach.utils import exercises
+
+    instance = db.Store(":memory:")
+    try:
+        training = make_training(_HISTORY_ROWS)
+        importer.import_export(
+            instance.connection, training,
+            training_sha256=importer.sha256_frame(training),
+        )
+        repositories.append_athlete_profile(
+            instance.connection,
+            effective_from="2000-01-01",
+            sessions_per_week_target=3,
+            max_session_minutes=120,
+        )
+        for exercise_id in exercises.taxonomy().entities:
+            repositories.append_exercise_suitability(
+                instance.connection,
+                exercise_id=exercise_id,
+                rated_on="2024-01-01",
+                can_do=True,
+                will_do=True,
+                feels_bad=False,
+            )
+        started = workout.start(
+            instance.connection, for_date="2024-01-08", plan=_SUBSTITUTION_PLAN,
+        )
+        workout.add_set(
+            instance.connection,
+            started["workout_id"],
+            exercise_id="belt_squat",
+            load_kg=120.0,
+            reps=5,
+            rir=2,
+            substitutes_plan_item_index=1,
+        )
+        workout.end(
+            instance.connection, started["workout_id"], session_rpe=7, duration_min=30,
+        )
+        base = templates.SessionTemplate.load("squat")
+        assert role_quality.previous_choices(
+            instance.connection,
+            session_type="squat",
+            before_date="2024-01-15",
+            slot_ids=tuple(slot.id for slot in base.slots),
+        ) == {1: "belt_squat"}
+        yield instance
+    finally:
+        instance.close()
+
+
+def test_the_document_view_serves_the_gathered_choice_history() -> None:
+    """The document carries the same history reads the live store answers."""
+    from strength_coach.prescribe.store_view import DocumentView, StoreView
+
+    with _store_with_substitution() as instance:
+        document = core.document_for(
+            instance.connection, for_date="2024-01-15", session_type="squat",
+        )
+        store_view = StoreView.from_connection(instance.connection, "2024-01-15")
+        document_view = DocumentView.from_inputs(document)
+
+        expected_history = store_view.choice_history("squat", "2024-01-15")
+        assert document.derived.choice_history == expected_history
+        assert document_view.choice_history("squat", "2024-01-15") == expected_history
+        # The performed exercise, not the frozen plan's competition squat, is the exposure.
+        assert document.derived.previous_choices == {1: "belt_squat"}
+        assert document_view.previous_choices(
+            session_type="squat", before_date="2024-01-15",
+        ) == {1: "belt_squat"}
+
+
+def test_a_substituted_session_ranks_equally_from_the_document() -> None:
+    """Adapter and document role-quality agree, and the substitution changes the ranking.
+
+    The key acceptance test for carried history: the plan named competition squat, the athlete
+    performed belt squat with the plan attribution. The document must carry that performed
+    exposure, so the document build's snapshot is present and equal to the adapter's, rather
+    than silently neutral.
+    """
+    from dataclasses import replace as dataclass_replace
+
+    from strength_coach.prescribe import evaluator, role_quality, selection_tax, templates
+    from strength_coach.prescribe.evaluator import EvaluationInputs
+    from strength_coach.prescribe.store_view import DocumentView, StoreView
+    from strength_coach.rules import History
+    from strength_coach.utils import exercises as exercises_mod
+
+    with _store_with_substitution() as instance:
+        document = core.document_for(
+            instance.connection, for_date="2024-01-15", session_type="squat",
+        )
+        base = templates.SessionTemplate.from_document(
+            "squat", document.config.session_types,
+        )
+        pools = {slot.id: [slot.exercises[0]] for slot in base.slots}
+        assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+
+        adapter = evaluator.evaluate_assignment(
+            StoreView.from_connection(instance.connection, "2024-01-15"),
+            for_date="2024-01-15",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pools,
+        )
+        taxonomy = exercises_mod.Taxonomy.from_document(
+            document.catalogue.taxonomy,
+            document.catalogue.overrides.get("taxonomy") or {},
+        )
+        document_view = dataclass_replace(
+            DocumentView.from_inputs(document), taxonomy=taxonomy,
+        )
+        from_document = evaluator.evaluate_assignment(
+            document_view,
+            for_date="2024-01-15",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pools,
+            inputs=EvaluationInputs(config=document.config, derived=document.derived),
+            # What the engine hands the resolver for a document build: one enriched history
+            # frame, because there is no connection for the rule context to load from.
+            history=History(
+                sets=document.history.sets, sessions=document.history.sessions
+            ),
+        )
+
+        # The document build computes a snapshot instead of dropping it when conn is None.
+        assert from_document.quality is not None
+        assert adapter.quality is not None
+        assert from_document.quality.as_dict() == adapter.quality.as_dict()
+
+        # Previous exposure is the performed belt squat: same_pattern (1), not the neutral
+        # unrated class (2) that a missing history produces.
+        main = next(
+            entry for entry in adapter.quality.roles["main"]
+            if entry["slot_id"] == "squat_main"
+        )
+        assert main["exercise_id"] == assignment["squat_main"]
+        assert main["classes"]["specificity"] == 1
+
+        no_history = role_quality.snapshot(
+            for_date="2024-01-15",
+            base=base,
+            assignment=assignment,
+            prescription=adapter.prescription,
+            band_penalty=0,
+            intent_penalty=0,
+            config=role_quality.RoleQualityConfig.from_document(
+                document.config.role_quality
+            ),
+            tax_config=selection_tax.TaxConfig.from_document(
+                document.config.selection_tax
+            ),
+            entities=taxonomy.entities,
+            suitability=document.derived.suitability,
+            previous={},
+        )
+        no_history_main = next(
+            entry for entry in no_history.roles["main"]
+            if entry["slot_id"] == "squat_main"
+        )
+        assert no_history_main["classes"]["specificity"] == 2
+        assert main["classes"]["specificity"] != no_history_main["classes"]["specificity"]
+
+
+def test_the_document_build_matches_the_adapter_with_substitution_history() -> None:
+    """The whole request: the adapter build and the document build agree byte for byte."""
+    from strength_coach.prescribe.store_view import StoreView
+
+    with _store_with_substitution() as instance:
+        direct = build_prescription(
+            instance.connection, for_date="2024-01-15", session_type="squat",
+        )
+        document = core.document_for(
+            instance.connection, for_date="2024-01-15", session_type="squat",
+        )
+        from_document = build_from_inputs(document)
+        assert core.prescription_payload(from_document) == core.prescription_payload(direct)
+        # And the document carries the substitution, so the artifact explains its ranking.
+        assert document.derived.previous_choices == {1: "belt_squat"}
+        assert document.derived.choice_history == StoreView.from_connection(
+            instance.connection, "2024-01-15",
+        ).choice_history("squat", "2024-01-15")
+        # The saved bytes keep the mapping, including its integer slot keys, and a replay from
+        # those bytes builds the same prescription.
+        restored = type(document).from_json(document.to_json())
+        assert restored.derived.previous_choices == {1: "belt_squat"}
+        assert core.prescription_payload(build_from_inputs(restored)) == (
+            core.prescription_payload(direct)
+        )
 
 
 # --- the saved document ----------------------------------------------------
@@ -572,9 +816,13 @@ def test_replay_refuses_a_database_flag(store, tmp_path) -> None:
 
 
 def test_the_previous_schema_version_is_rejected(store) -> None:
-    """v6 documents are refused by v7, not silently coerced."""
+    """v7 documents are refused by v8, not silently coerced.
+
+    The derived block gained required semantic history (the performed-slot map), so a v7
+    document cannot be read as if it carried it.
+    """
     envelope = json.loads(document.dumps(_gathered_document(store)))
-    _set_schema_version(envelope["document"], "prescription-inputs-v6")
+    _set_schema_version(envelope["document"], "prescription-inputs-v7")
     with pytest.raises(PrescriptionInputsError):
         document.loads(json.dumps(envelope))
 

@@ -165,12 +165,41 @@ def catalogue_inputs() -> CatalogueInputs:
     )
 
 
-def derived_inputs(store, *, window_days: int) -> DerivedInputs:
+def derived_inputs(
+    store,
+    *,
+    window_days: int,
+    session_type: str | None = None,
+    template: Any | None = None,
+) -> DerivedInputs:
     """The dated decisions and reads a build consumes, resolved once through the view.
 
     `window_days` is the e1RM window the build will use, so the calibration factors gathered
     here are the ones it would have computed itself.
+
+    `session_type` opts the document into the resolver's history inputs. The live adapter does
+    not need them: its generator and role-quality read still go through the store's connection.
+    A document build has no connection, so a caller that wants a replayable request must name
+    the session type; the choice history and the performed-slot map are then resolved here and
+    carried in the document. `template` is optional and exists so a caller that already parsed
+    the session template can supply the same slot ids the build will use; otherwise it is
+    rebuilt from the document's own session-template text, never from `config/`.
     """
+    choice_history: Any = ()
+    previous_choices: Mapping[int, str] = {}
+    if session_type is not None:
+        from strength_coach.prescribe import role_quality, templates
+
+        choice_history = store.choice_history(session_type, store.for_date)
+        base = template or templates.SessionTemplate.from_document(
+            session_type, store.config.session_types,
+        )
+        previous_choices = role_quality.previous_choices(
+            store.conn,
+            session_type=session_type,
+            before_date=store.for_date,
+            slot_ids=tuple(slot.id for slot in base.slots),
+        )
     return DerivedInputs(
         required_minutes=store.required_target(),
         exposure_status=store.exposure_status(),
@@ -188,7 +217,8 @@ def derived_inputs(store, *, window_days: int) -> DerivedInputs:
         suitability=store.exercise_suitability(as_of=store.for_date),
         dwell_counts=store.dwell_counts(),
         last_used=store.last_used(before_date=store.for_date),
-        choice_history=(),
+        choice_history=choice_history,
+        previous_choices=previous_choices,
         settings_state=store.settings_state(),
         sessions=store.sessions(end=store.for_date),
         clean_sets=store.clean_sets(end=store.for_date),

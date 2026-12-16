@@ -522,6 +522,41 @@ Evidence: a cold resolver-enabled document build makes **zero** config reads (te
 parses once per build (test); a read-only replay of a production resolver document is
 **byte-identical**; `check.sh`, core, golden and resolver-golden suites pass.
 
+### WP7 follow-up — carried resolver history (2026-12-16, branch `resolver-choice-history`)
+
+WP7 closed the file-read and connection clauses but not the **history** clause. Two reads on the
+resolver path still went only through the live connection: the generator's choice history
+(`StoreView.choice_history`) and role-quality's performed-slot exposure
+(`StoreView.previous_choices`). `gather.derived_inputs` set `choice_history=()` unconditionally
+and `DocumentView.previous_choices` raised, so a saved document replayed with no rotation history
+and no role-quality snapshot; the "byte-identical" claim above held only for a fixture with no
+completed sessions.
+
+The fix carries both reads in `DerivedInputs.derived`: `choice_history` (newest first, merged by
+date) and `previous_choices` (performed exercise per template slot position, resolved through the
+set's own `substitutes_plan_item_index` / `prescription_item_index` attribution, so a substitution
+is the exposure, not the frozen plan). `core.document_for` passes the request's session type;
+`gather.derived_inputs` rebuilds the template from the document's own session-template text to
+supply the slot ids. `role_quality.snapshot` accepts `suitability` and `previous` so a
+connection-free build passes them instead of querying; `evaluator.evaluate_assignment` does so
+when it has no connection but its derived block carries them. `SCHEMA_VERSION` moved to
+`prescription-inputs-v8` because the derived block gained required semantic history: v7 documents
+are rejected rather than read without it. No database migration.
+
+Evidence: `tests/test_prescribe_core.py` — the document view and the gathered derived block equal
+`StoreView.choice_history`; a completed session that planned competition squat and performed belt
+squat under the plan attribution yields `previous_choices == {1: "belt_squat"}`; the adapter and
+document evaluator produce identical role-quality snapshots (specificity 1, versus the neutral 2
+with no history); the adapter build and the document build produce identical prescription payloads,
+and a document round-trip keeps the attribution. Full and golden suites are unchanged.
+
+**Residual:** the performed-slot map is keyed by position in the template the document gathered
+(the configured session template). A resolver-shaped template that prunes or reorders slots
+(minimum-session omission, a caller-supplied template) can move a slot, so on that narrowed path
+the document build's previous-choice exposure can be neutral where the adapter recomputes it from
+the shaped template. Closing it means carrying the gathered template's slot ids as well; full
+template document builds are exact parity today (`LIM-82`).
+
 ## 6. Risks and hazards
 
 | Risk | Why it matters | Mitigation |
@@ -629,6 +664,9 @@ tmpfs was full from earlier pytest temp trees; that is an environment fact, not 
    changed at that commit; the programme cache had already gone cold in WP1a, when the bundle
    gained `stress`, and it went cold again in Slice B when it gained `selection`. `SCHEMA_VERSION`
    did **not** move again: the new field is optional and an older v7 document still parses.
+   **Amended 2026-12-16:** it did move again, to `prescription-inputs-v8`, for the carried
+   resolver history (WP7 follow-up). That block gained required semantic history, so v7 documents
+   are rejected rather than replayed without it; the statement above describes the Slice B state.
 4. **What happens to a document gathered before this change?** A v6 document is **rejected** by
    WP0's reader and the explicit error in `PrescriptionInputs.__post_init__` — accepted, it would
    silently reintroduce the ambient read the clause forbids. No migration is needed and no v6
@@ -640,7 +678,9 @@ tmpfs was full from earlier pytest temp trees; that is an environment fact, not 
    builds through `engine.build_from_view`; the resolver policy is parsed once per build; templates,
    the candidate catalogue (`config.variants`) and injury-preference travel in the document. The
    cold resolver replay test poisons every config read, and a read-only replay of a production
-   document reproduced its prescription byte for byte.
+   document reproduced its prescription byte for byte. **Amended 2026-12-16:** the replay also
+   carries the generator's choice history and the performed-slot exposure, so the resolver's
+   rotation and role-quality ranking survive; see the WP7 follow-up and `LIM-81`.
 
 ## 11. Approval
 

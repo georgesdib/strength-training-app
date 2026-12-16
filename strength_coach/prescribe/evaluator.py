@@ -652,8 +652,20 @@ def evaluate_assignment(
         else (1 if top_set.get("status") == "unsatisfied" else 0)
     )
     quality = None
+    # A document build has no connection, but its derived block carries the same two reads
+    # the adapter's snapshot makes: the suitability ratings and the performed-slot history.
+    # Passing them keeps role-quality ranking (and its previous-choice exposure) on the replay
+    # path instead of silently dropping it. An adapter build leaves both unset and keeps the
+    # unchanged connection path.
+    derived = build_inputs.derived
+    document_ranked = (
+        conn is None
+        and derived is not None
+        and hasattr(derived, "suitability")
+        and hasattr(derived, "previous_choices")
+    )
     if (
-        conn is not None
+        (conn is not None or document_ranked)
         and prescription.items
         and assignment_preserved
         and not session_replaced
@@ -685,6 +697,8 @@ def evaluate_assignment(
             entities=(
                 store_taxonomy.entities if store_taxonomy is not None else None
             ),
+            suitability=derived.suitability if document_ranked else None,
+            previous=derived.previous_choices if document_ranked else None,
         )
     return AssignmentEvaluation(
         assignment=validated,
