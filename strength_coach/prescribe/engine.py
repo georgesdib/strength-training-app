@@ -145,9 +145,16 @@ def _accessory_fallback(
         (slot for slot in base.slots if base.primary_exercise in slot.exercises),
         None,
     )
-    pattern = (
-        exercises_mod.taxonomy().entities.get(base.primary_exercise) or {}
-    ).get("pattern")
+    # The view's taxonomy is the one the build was given: a document build derives it from
+    # `catalogue.taxonomy`, so reading the process singleton here would make the fallback's
+    # omitted-pattern note depend on files the replay never read. The adapter view always
+    # carries a taxonomy; the fallback keeps the guard for a view built without one.
+    entities = (
+        store.taxonomy.entities
+        if store.taxonomy is not None
+        else exercises_mod.taxonomy().entities
+    )
+    pattern = (entities.get(base.primary_exercise) or {}).get("pattern")
     note = {
         "applied": True,
         "label": "Injury-modified accessory session",

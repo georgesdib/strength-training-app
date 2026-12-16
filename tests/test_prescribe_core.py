@@ -1071,6 +1071,33 @@ def _resolver_document(store):
     )
 
 
+def _document_with_pattern(store, exercise_id: str, pattern: str):
+    """A resolver document whose catalogue gives `exercise_id` a deliberate pattern.
+
+    The pattern is not the process taxonomy's, so the fallback note proves which taxonomy it
+    read: the one carried by the document, not the singleton loaded from `config/`.
+    """
+    source = _resolver_document(store)
+    raw = dict(source.catalogue.taxonomy)
+    entities = {key: dict(value) for key, value in (raw.get("entities") or {}).items()}
+    entities[exercise_id] = {**(entities.get(exercise_id) or {}), "pattern": pattern}
+    raw["entities"] = entities
+    # A field-wise override would beat the base pattern, so drop the one for this exercise:
+    # the point is a document taxonomy that disagrees with the process singleton.
+    overrides = dict(source.catalogue.overrides)
+    taxonomy_overrides = dict(overrides.get("taxonomy") or {})
+    override_entities = {
+        key: value for key, value in (taxonomy_overrides.get("entities") or {}).items()
+        if key != exercise_id
+    }
+    taxonomy_overrides["entities"] = override_entities
+    overrides["taxonomy"] = taxonomy_overrides
+    return replace(
+        source,
+        catalogue=replace(source.catalogue, taxonomy=raw, overrides=overrides),
+    )
+
+
 def test_a_resolver_document_parses_the_policy_once(store, monkeypatch) -> None:
     """One policy per build: the evaluator must not re-parse it per candidate."""
     from strength_coach.prescribe import resolver_policy
@@ -1122,6 +1149,90 @@ def test_a_resolver_document_build_reads_no_config_in_a_cold_process(
     assert completed.stdout.startswith("ResolverBuildError:")
     assert "no feasible assignment" in completed.stdout
     assert "touched config" not in completed.stdout
+    assert "touched config" not in completed.stderr
+
+
+_ACCESSORY_COLD_REPLAY = '''
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from strength_coach.prescribe import core, document, resolver
+from strength_coach.prescribe.engine import build_from_inputs
+from strength_coach.prescribe.models import Prescription
+from strength_coach.prescribe.resolver import ResolverBuildError
+from strength_coach.utils import yaml_files
+
+
+def forbidden(*_args, **_kwargs):
+    raise AssertionError("a replayed accessory build touched config/")
+
+
+yaml_files.load_yaml_file = forbidden
+_original_read_text = Path.read_text
+
+
+def read_text(self, *args, **kwargs):
+    if "/config/" in str(self):
+        raise AssertionError("a replayed accessory build read " + str(self))
+    return _original_read_text(self, *args, **kwargs)
+
+
+Path.read_text = read_text
+
+
+def build_resolved(conn, *, for_date, session_type, inputs, store, **_kwargs):
+    if session_type != "accessory":
+        raise ResolverBuildError(
+            "pool_generation", "no eligible main lift",
+            details={"no_main_lift": True, "session_type": session_type},
+        )
+    return SimpleNamespace(
+        prescription=Prescription(
+            for_date=for_date, session_type=session_type, fallback_level="none",
+            rule_document_version="test", items=(),
+        )
+    )
+
+
+resolver.build_resolved = build_resolved
+doc = document.read(sys.argv[1])
+payload = core.prescription_payload(build_from_inputs(doc))
+sys.stdout.write(core.render(payload, pretty=True))
+'''
+
+
+def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> None:
+    """The no-main-lift fallback builds from the document with every file read poisoned.
+
+    This is the case the fixed-template cold test cannot reach: the resolver raises
+    `no_main_lift`, the engine falls back to an accessory-only session, and the omission note
+    is built from the document's taxonomy. A fall-through to the process taxonomy would try
+    to load `config/` in the fresh interpreter and fail the child.
+    """
+    source = _document_with_pattern(store, "ssb_squat", "hinge")
+    from strength_coach.utils.exercises import Taxonomy
+
+    injected = Taxonomy.from_document(
+        source.catalogue.taxonomy, source.catalogue.overrides.get("taxonomy") or {}
+    )
+    assert injected.entities["ssb_squat"]["pattern"] == "hinge"
+    saved = tmp_path / "accessory-document.json"
+    document.write(saved, source)
+    repository = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", _ACCESSORY_COLD_REPLAY, str(saved)],
+        capture_output=True,
+        text=True,
+        cwd=str(repository),
+        env={**os.environ, "PYTHONPATH": str(repository)},
+    )
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    note = payload["notes"]["injury_modified"]
+    assert note["fallback"] == "accessory_only"
+    assert note["omitted_required_patterns"] == ["hinge"]
     assert "touched config" not in completed.stderr
 
 

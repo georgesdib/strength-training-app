@@ -275,9 +275,34 @@ def test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern():
     )
     note = prescription.notes["compensation"]
     assert note["status"] == "no_receiver"
-    assert note["selection"]["injury_blocked"] == [
+    selection = note["selection"]
+    assert selection["selected"] is None
+    assert selection["candidates"] == []
+    assert selection["injury_blocked"] == [
         {"key": "horizontal_push", "region": "shoulder"}
     ]
+
+
+def test_the_engine_passes_the_injury_map_into_the_compensation_slot(monkeypatch):
+    """The additive compensation step receives the same blocked-pattern map as the budget.
+
+    This pins the wiring, not just the selector: a future call that omits `blocked_volume`
+    would let `simulate_compensation` select a blocked receiver, because its gate is the map.
+    """
+    captured: dict = {}
+    original = volume_budget.simulate_compensation
+
+    def capture(**kwargs):
+        captured.update(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(volume_budget, "simulate_compensation", capture)
+    prescription = _hinge_prescription(shoulder_level=1)
+
+    assert captured["blocked_volume"] == {
+        "horizontal_push": "shoulder", "vertical_push": "shoulder",
+    }
+    assert prescription.notes["compensation"]["status"] == "no_receiver"
 
 
 def test_without_a_flare_the_same_press_is_topped_up():

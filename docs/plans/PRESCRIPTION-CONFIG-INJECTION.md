@@ -580,6 +580,18 @@ identical prescription payloads and identical role-quality snapshots, with main-
 1 (same pattern) instead of the neutral 2 the unremapped map reads. Full-template document
 builds remain exact parity, and the previous-schema rejection test now refuses v8.
 
+**Accessory-fallback taxonomy read closed 2026-12-16:** `_accessory_fallback` named the
+requested template's primary pattern through `exercises.taxonomy()`, so a resolver document
+build that took the no-main-lift fallback could still read `config/` for its omission note.
+The fallback now reads `store.taxonomy`, the taxonomy `build_from_inputs` rebuilt from the
+document. `test_the_accessory_fallback_replays_in_a_cold_process` drives that fallback in a
+fresh interpreter with every config read poisoned and a document-only pattern, and asserts the
+omitted-pattern note carries it. The compensation slot needed no behaviour change:
+`_apply_compensation` has passed `blocked_volume` to `simulate_compensation` since `ee1cea8`,
+and `test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern` covers the outcome.
+`test_the_engine_passes_the_injury_map_into_the_compensation_slot` now pins the wiring itself,
+so a later call that drops the map fails even if the selector's gate stays correct.
+
 ## 6. Risks and hazards
 
 | Risk | Why it matters | Mitigation |
