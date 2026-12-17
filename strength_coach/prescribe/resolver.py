@@ -25,7 +25,7 @@ from strength_coach.prescribe import (
     role_quality,
     templates,
 )
-from strength_coach.prescribe.canonical import canonical, canonical_digest, dtype_info
+from strength_coach.prescribe.canonical import canonical, content_digest, dtype_info
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -33,7 +33,7 @@ from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
 
-PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v5"
+PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v6"
 
 
 class _PrescriptionEvaluationError(Exception):
@@ -300,17 +300,17 @@ def prescription_input_fingerprint(
         "template_digest": template_digest,
         "policy_digest": policy_digest,
         "catalogue_digest": catalogue_digest,
-        "inputs_digest": canonical_digest(inputs, path="inputs"),
-        "resolved_settings_digest": canonical_digest(
+        "inputs_digest": content_digest(inputs, path="inputs"),
+        "resolved_settings_digest": content_digest(
             resolved, path="resolved_settings"
         ),
-        "resolver_settings_digest": canonical_digest(
+        "resolver_settings_digest": content_digest(
             resolver_settings, path="resolver_settings"
         ),
-        "candidate_pools_digest": canonical_digest(
+        "candidate_pools_digest": content_digest(
             candidate_pools, path="candidate_pools"
         ),
-        "beam_config_digest": canonical_digest(
+        "beam_config_digest": content_digest(
             beam_config or beam_mod.BeamConfig(), path="beam_config"
         ),
     }

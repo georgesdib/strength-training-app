@@ -1444,7 +1444,7 @@ def _history_inputs(history: History | None, store: StoreView) -> Any:
     return gather.history_inputs(store.conn)
 
 
-_PRESCRIPTION_CACHE_VERSION = "prescription-result-v1"
+_PRESCRIPTION_CACHE_VERSION = "prescription-result-v2"
 _PRESCRIPTION_CACHE_MAX = 8
 _PRESCRIPTION_CACHE: OrderedDict[
     tuple[str, str, str], tuple[Prescription, tuple[Any, ...]]
@@ -1467,7 +1467,7 @@ def _prescription_cache_key(inputs: PrescriptionInputs) -> tuple[str, str, str]:
     return (
         _PRESCRIPTION_CACHE_VERSION,
         __version__,
-        hashlib.sha256(inputs.fingerprint().encode("utf-8")).hexdigest(),
+        inputs.digest(),
     )
 
 
@@ -1507,8 +1507,8 @@ def build_from_inputs(
     adapter supplies both, and a caller that already holds a view can supply its own so one
     build shares a single configuration read.
 
-    Non-selection builds are memoised in this process by the document's canonical fingerprint
-    plus the code version. A repeat returns the same frozen prescription and replays the
+    Non-selection builds are memoised in this process by the document's versioned content
+    digest plus the code version. A repeat returns the same frozen prescription and replays the
     calibration targets the miss produced. Selection applies live rule context that the
     document does not carry, so those builds are never cached.
 

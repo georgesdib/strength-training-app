@@ -37,7 +37,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from strength_coach.prescribe.canonical import canonical_json
+from strength_coach.prescribe.canonical import canonical_json, content_digest
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
@@ -402,11 +402,21 @@ class PrescriptionInputs:
     def fingerprint(self) -> str:
         """The canonical JSON body of this document.
 
-        Two documents with the same fingerprint describe the same build. This is the key the
-        programme cache should use instead of the database file-mtime proxy, and the
-        engine's in-process result cache hashes it (with the code version) to reuse a build.
+        Two documents with the same fingerprint describe the same build. This remains the
+        canonical JSON representation; `digest()` is the cheaper versioned identity used by
+        content caches.
         """
         return canonical_json(self, path="prescription_inputs")
+
+    def digest(self) -> str:
+        """The versioned, frame-aware content digest of this document.
+
+        Same document, same digest. It is the key the engine's in-process result cache uses
+        with the code version; unlike `fingerprint()` it hashes DataFrames from their schema
+        and bulk column values instead of walking every cell through the canonical JSON tree.
+        The algorithm is versioned by `canonical.CONTENT_DIGEST_VERSION`.
+        """
+        return content_digest(self, path="prescription_inputs")
 
     def to_json(self, *, pretty: bool = False) -> str:
         """Render this document in the saved-document format."""
@@ -496,7 +506,8 @@ def _to_json_value(value: Any) -> Any:
 def to_json(inputs: PrescriptionInputs) -> dict[str, Any]:
     """The readable JSON representation of an input document.
 
-    Distinct from `fingerprint()`: this form is for inspection and debugging, and is not
-    guaranteed byte-stable. Use `fingerprint()` for anything that must be reproducible.
+    Distinct from `fingerprint()` and `digest()`: this form is for inspection and debugging,
+    and is not guaranteed byte-stable. Use `fingerprint()` for the canonical body and
+    `digest()` for a content identity.
     """
     return _to_json_value(inputs)

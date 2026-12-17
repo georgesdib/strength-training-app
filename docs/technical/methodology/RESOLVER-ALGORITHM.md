@@ -320,11 +320,14 @@ is not_applicable by design.
 
 ## 11. Fingerprint and generated snapshot
 
-prescription-input-v5 fingerprints the material inputs: date, session type, assignment, template
+prescription-input-v6 fingerprints the material inputs: date, session type, assignment, template
 and policy digests, catalogue digest, resolved settings, resolver settings, candidate pools,
 beam config, evaluator version and role-quality config digest. Each component is canonicalised
-once and the envelope holds its SHA-256 content digest, so the document-sized inputs are not
-walked a second time. The hash is audit provenance; nothing recomputes it against a stored value.
+once and the envelope holds its content digest, so the document-sized inputs are not walked a
+second time. The content digest keeps the canonical tags for non-frame structure and hashes a
+DataFrame from its schema, index and bulk column values instead of every cell (with the
+canonical JSON frame digest as the fallback for exotic dtypes). The hash is audit provenance;
+nothing recomputes it against a stored value.
 
 The generated_session snapshot carries:
 - assignment and slot specs;

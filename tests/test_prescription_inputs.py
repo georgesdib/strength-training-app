@@ -20,7 +20,7 @@ from types import MappingProxyType
 
 import pytest
 
-from strength_coach.prescribe.canonical import canonical, canonical_json
+from strength_coach.prescribe.canonical import canonical, canonical_json, content_digest
 from strength_coach.prescribe.inputs import (
     SCHEMA_VERSION,
     CatalogueInputs,
@@ -296,6 +296,129 @@ def test_unsupported_object_fails_rather_than_stringifying() -> None:
 
     with pytest.raises(TypeError, match="unsupported fingerprint input"):
         canonical(Opaque())
+
+
+def test_content_digest_is_pinned_for_a_mixed_frame() -> None:
+    """A mixed-dtype frame has one stable digest.
+
+    The string path uses pandas' vectorised value hashing under
+    `CONTENT_DIGEST_VERSION`. A pandas upgrade that changes that hash must bump the
+    content-digest version and update this pin rather than silently re-keying caches.
+    """
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        {
+            "exercise": pd.Series(["squat", None], dtype="str"),
+            "load": [100.0, float("nan")],
+            "rir": pd.Series([2, pd.NA], dtype="Int64"),
+            "flag": pd.Series([True, pd.NA], dtype="boolean"),
+            "note": pd.Series([None, "x"], dtype=object),
+        }
+    )
+    assert content_digest(frame) == (
+        "f7ca67b329b4c8b19d8e234860e318e18671fa05319b53cd6681012d6e54a7c1"
+    )
+    assert content_digest(frame.copy()) == content_digest(frame)
+
+
+def test_content_digest_keeps_frame_schema_and_missing_kinds_distinct() -> None:
+    import numpy as np
+    import pandas as pd
+
+    base = pd.DataFrame({"value": [1.0, np.nan]})
+    assert content_digest(base) == content_digest(base.copy())
+    assert content_digest(base) != content_digest(
+        pd.DataFrame({"value": [2.0, np.nan]})
+    )
+    assert content_digest(
+        pd.DataFrame({"value": [1, 2]}, dtype="int64")
+    ) != content_digest(pd.DataFrame({"value": [1, 2]}, dtype="Int64"))
+    assert content_digest(
+        pd.DataFrame({"value": pd.Categorical(["a", "b"])})
+    ) != content_digest(pd.DataFrame({"value": ["a", "b"]}))
+    assert content_digest(
+        pd.DataFrame({"value": [None, "x"]}, dtype=object)
+    ) != content_digest(
+        pd.DataFrame({"value": [float("nan"), "x"]}, dtype=object)
+    )
+    assert content_digest(
+        pd.DataFrame({"value": [None, "x"]}, dtype=object)
+    ) != content_digest(
+        pd.DataFrame({"value": [pd.NA, "x"]}, dtype=object)
+    )
+    assert content_digest(pd.DataFrame({"value": [-0.0]})) != content_digest(
+        pd.DataFrame({"value": [0.0]})
+    )
+    assert content_digest(
+        pd.DataFrame({"value": [1.0]}, index=[0])
+    ) != content_digest(pd.DataFrame({"value": [1.0]}, index=[1]))
+
+    left = pd.DataFrame({"a": [1], "b": ["x"]})
+    right = left.copy()
+    right.attrs["source"] = "other"
+    assert content_digest(left) != content_digest(right)
+    assert content_digest(left) != content_digest(
+        pd.DataFrame({"b": ["x"], "a": [1]})
+    )
+
+
+def test_content_digest_falls_back_for_timezone_aware_datetimes() -> None:
+    import pandas as pd
+
+    aware = pd.DataFrame(
+        {"when": pd.to_datetime(["2024-01-01", None]).tz_localize("UTC")}
+    )
+    naive = pd.DataFrame({"when": pd.to_datetime(["2024-01-01", None])})
+    assert content_digest(aware) == content_digest(aware.copy())
+    assert content_digest(aware) != content_digest(naive)
+
+    multi = pd.DataFrame(
+        {"a": [1, 2]},
+        index=pd.MultiIndex.from_tuples([("x", 1), ("y", 2)], names=["l", "n"]),
+    )
+    assert content_digest(multi) == content_digest(multi.copy())
+
+
+def test_content_digest_matches_numpy_scalars_to_python_values() -> None:
+    import numpy as np
+    import pandas as pd
+
+    python_values = pd.DataFrame(
+        {"value": [1, 2.0, "x", float("nan"), True]}, dtype=object
+    )
+    numpy_values = pd.DataFrame(
+        {
+            "value": [
+                np.int64(1),
+                np.float64(2.0),
+                np.str_("x"),
+                np.float64("nan"),
+                np.bool_(True),
+            ]
+        },
+        dtype=object,
+    )
+    assert content_digest(python_values) == content_digest(numpy_values)
+
+
+def test_inputs_digest_tracks_frames_and_survives_the_saved_round_trip() -> None:
+    import pandas as pd
+
+    source = _inputs(
+        history=HistoryInputs(
+            sets=pd.DataFrame({"value": [1.0, float("nan")]}), sessions=None
+        )
+    )
+    restored = PrescriptionInputs.from_json(source.to_json())
+    assert source.digest() == content_digest(source)
+    assert restored.digest() == source.digest()
+    changed = _inputs(
+        history=HistoryInputs(
+            sets=pd.DataFrame({"value": [1.0, 2.0]}), sessions=None
+        )
+    )
+    assert changed.digest() != source.digest()
 
 
 def test_projected_items_are_frozen() -> None:

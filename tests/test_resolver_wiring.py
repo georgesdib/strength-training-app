@@ -1030,13 +1030,13 @@ def test_fingerprint_nonfinite_and_dataframe_schema_are_distinct() -> None:
 
 def test_prescription_fingerprint_digests_each_component_once(monkeypatch) -> None:
     paths: list[str] = []
-    real = resolver.canonical_digest
+    real = resolver.content_digest
 
     def counting(value, *, path="input"):
         paths.append(path)
         return real(value, path=path)
 
-    monkeypatch.setattr(resolver, "canonical_digest", counting)
+    monkeypatch.setattr(resolver, "content_digest", counting)
     resolver.prescription_input_fingerprint(
         for_date="2024-01-15",
         session_type="squat",

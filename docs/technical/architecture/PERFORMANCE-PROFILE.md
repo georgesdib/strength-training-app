@@ -522,16 +522,17 @@ The earlier direct-resolver p50 (18.1 s in a pre-change run) is not comparable: 
 resolver directly and gathered the derived inputs again per finalist. The after-change rows are
 one cold run plus two steady-state runs, not a paired estimate, and the host also runs the
 backend server. What remains in the fingerprint is the per-cell canonical serialization of the
-derived and history frames; a vectorised frame content digest is the next candidate.
+derived and history frames; §14 implements the vectorised frame content digest.
 
 ## 13. In-process prescription result cache (2026-12-17)
 
 **Status:** implemented; in-process only; measured on the ODROID host but not a deployment
-guarantee.
+guarantee. The key and timings below are historic; §14 replaces the key with the frame-aware
+document digest.
 
 ### 13.1 Change
 
-`build_from_inputs` now memoises its result in a bounded eight-entry process cache. The key is
+`build_from_inputs` now memoises its result in a bounded eight-entry process cache. The key was
 the SHA-256 of `PrescriptionInputs.fingerprint()` plus the cache-scheme version and the package
 version. Only non-selection builds are cached: selection applies live rule context that the
 document does not carry. A hit returns the same frozen prescription and appends the calibration
@@ -558,3 +559,41 @@ The interactive resolver preview endpoint calls the resolver without building a
 `PrescriptionInputs`, so it is not covered until it uses the document adapter. Reducing the
 document fingerprint cost (for example with a vectorised frame content digest) improves both the
 miss and the hit.
+
+## 14. Frame-aware content digest (2026-12-17)
+
+**Status:** implemented; measured on the ODROID host, not a deployment guarantee.
+
+### 14.1 Change
+
+`canonical.content_digest()` is a versioned content identity (`CONTENT_DIGEST_VERSION =
+"prescription-content-v1"`). Non-frame structure keeps the canonical type tags and mapping
+ordering. A DataFrame is hashed from its schema, index and bulk column values: numeric, boolean
+and datetime arrays are hashed as normalised little-endian bytes with a separate missing-value
+mask; categoricals use their codes and dtype metadata; string columns use pandas' vectorised
+value hash under the versioned scheme; object columns use a type-tagged byte encoding that keeps
+`None`, `NaN`, `pd.NA` and `NaT` distinct. Dtypes outside the supported set fall back to the
+canonical JSON frame digest. The canonical JSON serializer and saved document format are
+unchanged.
+
+`PrescriptionInputs.digest()` returns this digest. The engine result cache keys on it (cache
+scheme `prescription-result-v2`), and the resolver input hash is now `prescription-input-v6`,
+composing the same content digests. Selection builds remain uncached, and the interactive
+preview endpoint still has no input document.
+
+### 14.2 Measurement
+
+Same ODROID host, database copy, date 2026-11-04, squat, resolver enabled. These are single
+instrumented runs, not paired statistics:
+
+| Measurement | Canonical JSON path | Frame-aware digest |
+|---|---:|---:|
+| Document fingerprint / digest | 3.78 s (7.78 MB body) | **0.94 s** |
+| Resolver input fingerprint inside a build | 3.50 s | **0.92 s** |
+| Cache miss, production build | 36.18 s | **24.90 s** |
+| Cache hit, same document | 10.90 s | **8.17 s** |
+
+The cache miss is now lower than the pre-cache build (31.45 s in §12), so the result cache no
+longer carries a miss penalty. The string-column path uses pandas' vectorised hash; a pandas
+upgrade that changes that value must bump `CONTENT_DIGEST_VERSION` and update the pinned digest
+test.
