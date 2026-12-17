@@ -5,7 +5,7 @@
 **Scope:** server-only. No iOS change, no public API or contract change. Introduces a Rust sidecar; cutover requires the rule amendment in §11.
 **Approved decisions (2026-12-17):** valid-but-different plans are accepted through the validity guard (§4); stateless sidecar per call; `apply_selection` stays Python; canary starts opt-in over all session types on the non-injury/default-config path.
 
-**Summary.** Port the non-selection prescription build reachable from `build_from_inputs` to a stateless Rust sidecar. Python stays the adapter: it gathers data, supplies resolved configuration, owns persistence and caching, validates every Rust result, and falls back on any failure. Rust is compared against Python by safety and validity invariants, not output identity; parallel execution must not change the plan relative to sequential Rust.
+**Summary.** Port the non-selection prescription build reachable from `build_from_inputs` to a stateless Rust sidecar. Python stays the adapter: it gathers data, supplies resolved configuration, owns persistence and caching, validates every Rust result, and falls back on any failure. Rust is compared against Python by safety and validity invariants, not output identity; parallel execution must not change the plan relative to sequential Rust. A short Python enablement phase (M0a, §3.4) precedes the sidecar: extract the validity guard, establish a plain-data document contract, remove shared mutable evaluation state, and decide where rule evaluation lives.
 
 ## 1. Purpose
 
@@ -25,6 +25,7 @@ Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_s
 - **Python validates before returning.** No Rust result reaches a user unless the guard in §4 accepts it. Any Rust error, timeout, crash, schema mismatch or guard rejection falls back to Python and increments a metric.
 - **Selection stays in Python.** `apply_selection` and selection-confirmed builds remain on the Python build for all of v1.
 - **Correctness before concurrency.** Port single-threaded with `Send + Sync` types; enable parallel evaluation only after single-threaded output is valid. Parallel Rust output must match sequential Rust for the same input.
+- **Rules location is an M0a decision, not yet taken.** Either port the rule predicates as pure plain-data functions, or keep rule evaluation in Python and inject its outcomes into the document. The owner chooses at the end of M0a, before M2.
 
 ## 3. Architecture
 
@@ -46,6 +47,20 @@ Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_s
 ### 3.3 Caching
 
 Python remains sole owner of memoisation and its digest. Rust is stateless. Shadow and canary logs record both code versions.
+
+### 3.4 Python enablement (M0a)
+
+The port is preceded by a short Python-only phase that shrinks the Rust surface and makes correctness checkable. It does not change production behaviour.
+
+- **Validity guard extraction.** Implement `validate(inputs, prescription) -> violations` as an independent pure function with adversarial tests. Apply it to Python results in shadow mode before any Rust result is accepted.
+- **Plain-data document contract.** Add a versioned adapter that converts the input document to Rust-friendly typed tables and records and back, rather than exposing pandas dtypes, indexes, attrs and object cells. Add round-trip and no-loss tests. Standardise numeric encoding for the contract (f64 plus NaN/inf rules, or tagged decimals) under the accepted rounding tolerance.
+- **Rules-location recommendation.** M0a's first output is a recommendation to the owner: port the registered rule predicates as pure functions over plain data, or keep rule evaluation in Python and inject outcomes (constraint/veto decisions) into the document. Porting is a larger Rust surface and requires the §11 amendment; injection shrinks the surface and keeps policy in Python but leaves less rule evaluation to parallelise. The owner decides before M2.
+- **Remove shared mutable state.** Candidate evaluations currently append calibration targets to a shared `pending` list; return targets per evaluation and merge them deterministically instead.
+- **Error taxonomy and entry points.** Give failures stable error codes; expose a cache-independent build entry point; add a Python CLI/API that consumes the exact JSON document Rust will consume and emits the plan plus guard diagnostics (the parity harness).
+- **Determinism pass.** Audit ordering-sensitive set/dict iteration, sort explicitly, and run the golden corpus under multiple `PYTHONHASHSEED` values.
+- **Split decisions from prose.** Where practical, separate structured decisions from note/provenance text so Rust can initially return facts while Python renders prose.
+
+Not in scope: rewriting feature computation or the engine layout wholesale. M0a prepares the seam; it does not port logic.
 
 ## 4. Validity guard and parity
 
@@ -75,21 +90,23 @@ Promotion from each stage requires: guard failures and safety divergences triage
 
 | WP | Deliverable | Exit gate | Estimate | Tokens |
 |---|---|---|---|---|
-| M0 — Contract and corpus | Dependency closure from `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope, schema and the §11 amendment | 1–2 weeks | 150–300k |
-| M1 — Walking skeleton | Rust workspace and sidecar binary; Python feature flag/wrapper; schema validation; guard skeleton; shadow logging; fallback tests | End-to-end call works; no behaviour change | 1–2 weeks | 200–500k |
+| M0 — Contract and corpus | Dependency closure from `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope; dependency closure and corpus reviewed | 1–2 weeks | 150–300k |
+| M0a — Python enablement | Validity guard; plain-data document adapter with round-trip/no-loss tests; pending-sink removal; error taxonomy and cache-free entry point; determinism pass; rules-location recommendation | Guard and plain-data round-trip pass; owner decides rules location and the §11 amendment | 2–4 weeks | 0.3–0.8M |
+| M1 — Walking skeleton | Rust workspace and sidecar binary; Python feature flag/wrapper; schema validation; guard wiring; shadow logging; fallback tests | End-to-end call works; no behaviour change | 1–2 weeks | 200–500k |
 | M2 — Foundation | Models/enums, canonicalisation, taxonomy/catalogue, history, input/derived/settings/policy structs, result assembly | Round-trip and corpus deserialisation tests pass | 2–4 weeks | 0.5–1M |
 | M3 — Rules and scoring | Evaluator/rules, volume budget, role quality, selection scoring/ranking, fatigue, minimum session, warmup/top-set/load handling | Module tests pass; shadow results guard-valid | 4–8 weeks | 1–2.5M |
 | M4 — Generation and search | Generator/candidate pools, beam, resolver orchestration, final build and provenance; full document build | Full ported surface runs in shadow | 4–8 weeks | 1–2.5M |
 | M5 — Parity hardening and parallelism | Guard coverage, differential/fuzz tests, error-path parity, benchmarks, rayon enablement, ordered collection, spawn-overhead measurement | Parallel output identical to sequential; speedup and memory measured; divergences categorised | 2–4 weeks | 0.5–1.5M |
 | M6 — Shadow, canary, cutover | Stages 0–3, metrics, rollback drill, deployment docs, manifest/index updates | Default-on after a stable window; Python path retained | 2–4 weeks | 0.2–0.6M |
 
-Total: roughly 14–26 weeks of engineering time (about 3.5–6 months) and 3–8M tokens. Re-baseline after M0.
+Total: roughly 16–30 weeks of engineering time (about 4–7 months) and 3–9M tokens. Re-baseline after M0.
 
 ## 7. Testing
 
 - Sanitized corpus only; never commit real training exports or personal health data. Build it from fixtures and synthetic histories.
 - Port per-module tests; add property and fuzz cases for injury filtering, required patterns, eligibility, minimum-session shape, fallback retry and empty-slot pruning.
 - Guard tests include adversarial outputs that must be rejected: a vetoed exercise inserted, a missing required pattern, wrong session type, truncated sets, unknown exercise.
+- The plain-data document adapter has round-trip and no-loss tests; the corpus produces identical Python results under multiple `PYTHONHASHSEED` values.
 - A no-storage test proves the sidecar cannot reach a database, mirroring the `DocumentView` guarantee.
 - Parallel determinism: the same input at 1, 2 and N threads produces identical Rust output.
 - Benchmarks: Python versus single-thread Rust versus parallel Rust, including spawn, serialisation and guard cost; measure memory and concurrent calls.
@@ -124,4 +141,4 @@ Total: roughly 14–26 weeks of engineering time (about 3.5–6 months) and 3–
 
 ## 11. Required rule change
 
-`AGENTS.md` says Python remains authoritative for prescriptions, loads, sets and training decisions. This plan makes Rust the calculator for the migrated non-selection path, even though Python remains orchestrator and validator. Before Stage 1, the owner must amend that rule — for example, Rust implements the document build for the ported surface while Python owns configuration, validation, persistence and fallback — or keep the port shadow-only. The plan should not proceed to production cutover without that amendment.
+`AGENTS.md` says Python remains authoritative for prescriptions, loads, sets and training decisions. This plan moves calculation for the migrated non-selection path to Rust while Python remains orchestrator and validator. The size of the exception depends on the rules-location decision (§3.4): porting the rule predicates makes Rust the calculator; injecting Python-evaluated rule outcomes keeps more policy in Python. Before Stage 1, the owner must amend that rule — for example, Rust implements the document build for the ported surface while Python owns configuration, rule interpretation, validation, persistence and fallback — or keep the port shadow-only. The plan should not proceed to production cutover without that amendment.
