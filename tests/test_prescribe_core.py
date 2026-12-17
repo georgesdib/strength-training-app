@@ -34,7 +34,7 @@ import pandas as pd
 import pytest
 from conftest import make_training
 
-from strength_coach.prescribe import core, document
+from strength_coach.prescribe import core, document, engine
 from strength_coach.prescribe.engine import build_from_inputs, build_prescription
 from strength_coach.prescribe.inputs import PrescriptionInputsError
 from strength_coach.store import db, importer, repositories
@@ -841,6 +841,54 @@ def _gathered_document(store):
     """The document the command gathers, for replay tests."""
     instance, _path = store
     return core.document_for(instance.connection, for_date="2024-01-15", session_type="squat")
+
+
+def test_result_cache_reuses_a_document_and_replays_calibration_targets(
+    store, monkeypatch,
+) -> None:
+    source = _gathered_document(store)
+    calls: list[dict] = []
+
+    def fake_build(view, **kwargs):
+        calls.append(kwargs)
+        kwargs["pending"].append("target")
+        return "prescription"
+
+    monkeypatch.setattr(engine, "_build_on_store", fake_build)
+    first_sink: list[str] = []
+    second_sink: list[str] = []
+    first = build_from_inputs(source, pending=first_sink)
+    second = build_from_inputs(source, pending=second_sink)
+    assert first is second
+    assert first_sink == ["target"]
+    assert second_sink == ["target"]
+    assert len(calls) == 1
+
+    changed = replace(source, minimum_target_minutes=30)
+    assert build_from_inputs(changed, pending=[]) == "prescription"
+    assert len(calls) == 2
+
+
+def test_result_cache_skips_selection_builds(store, monkeypatch) -> None:
+    from strength_coach.prescribe.store_view import StoreView
+
+    instance, _path = store
+    source = replace(
+        _gathered_document(store),
+        apply_selection=True,
+        selection_confirmed=True,
+    )
+    view = StoreView.from_connection(instance.connection, "2024-01-15")
+    calls = []
+
+    def fake_build(_view, **kwargs):
+        calls.append(kwargs)
+        return "prescription"
+
+    monkeypatch.setattr(engine, "_build_on_store", fake_build)
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert len(calls) == 2
 
 
 def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:

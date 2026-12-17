@@ -7,6 +7,9 @@ machine without copying the athlete's data. Both modes call `engine.build_prescr
 adapter the server uses, so the measurement includes document gathering and the resolver
 fingerprint rather than only the resolver's own entry point.
 
+Each measured build clears the engine's in-process result cache, so these are uncached
+engine timings rather than cache-hit timings.
+
     python tools/resolver_benchmark.py --db /path/to/coach.db --runs 10
     python tools/resolver_benchmark.py --synthetic --case secondary_complementarity --runs 10
     python tools/resolver_benchmark.py --synthetic --case straight --runs 10 --json out.json
@@ -245,6 +248,7 @@ def _synthetic_measure(
         for run in range(runs + 1):
             set_enabled(True)
             before = build_count()
+            engine_mod.clear_prescription_cache()
             started = time.perf_counter()
             prescription = engine_mod.build_prescription(
                 conn,
@@ -370,6 +374,7 @@ def _real_report(args) -> dict:
         def build():
             set_enabled(True)
             before = build_count()
+            engine_mod.clear_prescription_cache()
             prescription = engine_mod.build_prescription(
                 conn,
                 for_date=args.date,

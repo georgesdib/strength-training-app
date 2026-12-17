@@ -18,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -25,7 +27,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strength_coach import settings_profile
+from strength_coach import __version__, settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.features import continuity_calibration, vbt_calibration
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
@@ -1442,6 +1444,55 @@ def _history_inputs(history: History | None, store: StoreView) -> Any:
     return gather.history_inputs(store.conn)
 
 
+_PRESCRIPTION_CACHE_VERSION = "prescription-result-v1"
+_PRESCRIPTION_CACHE_MAX = 8
+_PRESCRIPTION_CACHE: OrderedDict[
+    tuple[str, str, str], tuple[Prescription, tuple[Any, ...]]
+] = OrderedDict()
+_PRESCRIPTION_CACHE_LOCK = threading.Lock()
+
+
+def clear_prescription_cache() -> None:
+    """Forget every built prescription held by this process's result cache.
+
+    The cache is in-process only. Tests and benchmarks clear it so a repeated request is
+    measured from the engine rather than as a hit.
+    """
+    with _PRESCRIPTION_CACHE_LOCK:
+        _PRESCRIPTION_CACHE.clear()
+
+
+def _prescription_cache_key(inputs: PrescriptionInputs) -> tuple[str, str, str]:
+    """The content key for one built prescription: scheme, code version and document digest."""
+    return (
+        _PRESCRIPTION_CACHE_VERSION,
+        __version__,
+        hashlib.sha256(inputs.fingerprint().encode("utf-8")).hexdigest(),
+    )
+
+
+def _cached_prescription(
+    key: tuple[str, str, str],
+) -> tuple[Prescription, tuple[Any, ...]] | None:
+    """Return a cached build and move it to the most-recently-used end."""
+    with _PRESCRIPTION_CACHE_LOCK:
+        entry = _PRESCRIPTION_CACHE.get(key)
+        if entry is not None:
+            _PRESCRIPTION_CACHE.move_to_end(key)
+        return entry
+
+
+def _cache_prescription(
+    key: tuple[str, str, str], entry: tuple[Prescription, tuple[Any, ...]],
+) -> None:
+    """Store one build in the bounded in-process cache."""
+    with _PRESCRIPTION_CACHE_LOCK:
+        _PRESCRIPTION_CACHE[key] = entry
+        _PRESCRIPTION_CACHE.move_to_end(key)
+        while len(_PRESCRIPTION_CACHE) > _PRESCRIPTION_CACHE_MAX:
+            _PRESCRIPTION_CACHE.popitem(last=False)
+
+
 def build_from_inputs(
     inputs: PrescriptionInputs,
     *,
@@ -1456,6 +1507,11 @@ def build_from_inputs(
     adapter supplies both, and a caller that already holds a view can supply its own so one
     build shares a single configuration read.
 
+    Non-selection builds are memoised in this process by the document's canonical fingerprint
+    plus the code version. A repeat returns the same frozen prescription and replays the
+    calibration targets the miss produced. Selection applies live rule context that the
+    document does not carry, so those builds are never cached.
+
     This is an internal seam, not a published contract: see `prescribe/inputs.py`.
     """
     if inputs.derived is None:
@@ -1468,13 +1524,28 @@ def build_from_inputs(
             "apply_selection needs the build's live rule context, which only the adapter can "
             "supply; build through build_prescription for a confirmed selection"
         )
+    sink = [] if pending is None else pending
+    before = len(sink)
+    cache_key = None
+    if not inputs.apply_selection:
+        try:
+            cache_key = _prescription_cache_key(inputs)
+        except (TypeError, ValueError):
+            # Caching is optional: an input the canonicaliser cannot describe still builds.
+            cache_key = None
+    if cache_key is not None:
+        cached = _cached_prescription(cache_key)
+        if cached is not None:
+            prescription, targets = cached
+            sink.extend(targets)
+            return prescription
     taxonomy = exercises_mod.Taxonomy.from_document(
         inputs.catalogue.taxonomy,
         inputs.catalogue.overrides.get("taxonomy") or {},
     )
     base_view = store if store is not None else DocumentView.from_inputs(inputs)
     view = replace(base_view, taxonomy=taxonomy)
-    return _build_on_store(
+    prescription = _build_on_store(
         view,
         derived=inputs.derived,
         for_date=inputs.for_date,
@@ -1489,7 +1560,7 @@ def build_from_inputs(
             )
         ),
         vbt=inputs.vbt,
-        pending=pending,
+        pending=sink,
         owns_pending=False,
         apply_selection=inputs.apply_selection,
         selection_confirmed=inputs.selection_confirmed,
@@ -1508,6 +1579,9 @@ def build_from_inputs(
         projected_items=inputs.projected_items,
         projected_sessions=inputs.projected_sessions,
     )
+    if cache_key is not None:
+        _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
+    return prescription
 
 
 def build_from_view(

@@ -108,6 +108,16 @@ def default_session_target(monkeypatch, request):
     monkeypatch.setattr(time_fit, "required_target_from_store", with_default_from_store)
 
 
+@pytest.fixture(autouse=True)
+def clear_prescription_result_cache():
+    """Keep the in-process result cache from carrying one test's build into another."""
+    from strength_coach.prescribe import engine
+
+    engine.clear_prescription_cache()
+    yield
+    engine.clear_prescription_cache()
+
+
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return REPO_ROOT

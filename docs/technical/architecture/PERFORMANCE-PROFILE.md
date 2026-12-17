@@ -523,3 +523,38 @@ resolver directly and gathered the derived inputs again per finalist. The after-
 one cold run plus two steady-state runs, not a paired estimate, and the host also runs the
 backend server. What remains in the fingerprint is the per-cell canonical serialization of the
 derived and history frames; a vectorised frame content digest is the next candidate.
+
+## 13. In-process prescription result cache (2026-12-17)
+
+**Status:** implemented; in-process only; measured on the ODROID host but not a deployment
+guarantee.
+
+### 13.1 Change
+
+`build_from_inputs` now memoises its result in a bounded eight-entry process cache. The key is
+the SHA-256 of `PrescriptionInputs.fingerprint()` plus the cache-scheme version and the package
+version. Only non-selection builds are cached: selection applies live rule context that the
+document does not carry. A hit returns the same frozen prescription and appends the calibration
+targets the miss produced to the caller's sink, so the adapter's idempotent
+`persist_calibration` still runs. A process restart, or a changed document, never reuses an
+entry. The benchmark clears the cache before each measured build so its numbers remain
+uncached-engine numbers.
+
+### 13.2 Measurement
+
+Same ODROID host, database copy, date 2026-11-04, squat, resolver enabled:
+
+| Measurement | Time |
+|---|---:|
+| Uncached production build with the cache in place (miss) | 36.18 s |
+| Cached repeat of the same document (hit) | 10.90 s |
+| Production build before this change (§12, no cache) | 31.45 s |
+
+The miss adds the document fingerprint to the previous build: the fingerprint is a canonical walk
+over the document, about 3.5 s here (the same document fingerprint is 7.8 MB of canonical JSON).
+The hit still gathers the document (about 3.6 s warm) and computes the fingerprint (about 3.5 s).
+At these numbers the cache wins once roughly one in five builds repeats the exact document.
+The interactive resolver preview endpoint calls the resolver without building a
+`PrescriptionInputs`, so it is not covered until it uses the document adapter. Reducing the
+document fingerprint cost (for example with a vectorised frame content digest) improves both the
+miss and the hit.

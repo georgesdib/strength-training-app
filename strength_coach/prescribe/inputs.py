@@ -403,7 +403,8 @@ class PrescriptionInputs:
         """The canonical JSON body of this document.
 
         Two documents with the same fingerprint describe the same build. This is the key the
-        programme cache should use instead of the database file-mtime proxy.
+        programme cache should use instead of the database file-mtime proxy, and the
+        engine's in-process result cache hashes it (with the code version) to reuse a build.
         """
         return canonical_json(self, path="prescription_inputs")
 

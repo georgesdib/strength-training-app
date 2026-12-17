@@ -9,7 +9,7 @@ from conftest import make_training
 
 from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
-from strength_coach.prescribe import build_prescription
+from strength_coach.prescribe import build_prescription, engine
 from strength_coach.store import db, importer
 from strength_coach.web.server import prescription_dict
 
@@ -304,6 +304,9 @@ def test_historical_target_stays_frozen_after_later_recalibration(monkeypatch):
                 targets=[replacement], excluded={}, params=replacement.params,
             ),
         )
+        # The result cache assumes the build code is fixed. This monkeypatch simulates a
+        # recalibration without changing the document, so clear the entry before rebuilding.
+        engine.clear_prescription_cache()
         second = build_prescription(
             conn, for_date="2024-01-22", session_type="squat",
         )
