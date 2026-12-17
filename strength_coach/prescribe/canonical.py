@@ -19,6 +19,7 @@ The rules here are load-bearing, not cosmetic:
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import math
 from collections.abc import Mapping
@@ -143,3 +144,13 @@ def canonical_json(value: Any, *, path: str = "input") -> str:
         separators=(",", ":"),
         allow_nan=False,
     )
+
+
+def canonical_digest(value: Any, *, path: str = "input") -> str:
+    """SHA-256 digest of one component's canonical JSON body.
+
+    A fingerprint can compose component digests instead of embedding and re-canonicalising
+    the full document-sized trees a second time. The digest covers exactly the same bytes
+    `canonical_json` produces, so the value is as reproducible as the canonical form itself.
+    """
+    return hashlib.sha256(canonical_json(value, path=path).encode("utf-8")).hexdigest()

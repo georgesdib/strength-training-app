@@ -480,3 +480,46 @@ was otherwise quiet during the run (load average 0.06, 36 C, ondemand governor) 
 running backend server. These are measurements on the named hosts, not deployment guarantees.
 The historical two-finalist row of 1.21/1.24 s recorded during the original WP6 work is not
 reproduced by a checked-in p95 benchmark and is not a current guarantee.
+
+## 12. Resolver fingerprint and production benchmark (2026-12-17)
+
+**Status:** implemented and measured on the ODROID host; not a deployment guarantee.
+
+### 12.1 Finding
+
+The resolver fingerprint (`prescription_input_fingerprint`) walked the whole
+`EvaluationInputs` through `canonical()`, embedded that tree in a payload, then canonicalised the
+payload again. After the core-boundary work the evaluation inputs carry the gathered
+configuration and the derived frames, so this became the largest single Python component of a
+build. The existing benchmark called `resolver.build_resolved` with a bare `EvaluationInputs`, so
+it skipped the adapter's gathered documents and that fingerprint; its synthetic fixture also
+lacked the now-required session target and could not run at all.
+
+### 12.2 Change
+
+- `canonical_digest()` hashes one component's canonical JSON body.
+- `prescription_input_fingerprint` canonicalises each material component once and puts its
+  SHA-256 digest in a primitive-only envelope; the fingerprint version is
+  `prescription-input-v5`. The covered inputs, selection rule and prescription output are
+  unchanged; the resolver golden hashes did not move.
+- `tools/resolver_benchmark.py` times `engine.build_prescription`, the adapter the server calls,
+  in both real and synthetic mode. Its synthetic fixture appends a profile with
+  `max_session_minutes=120`, and the report reads beam counts from the prescription's resolver
+  notes.
+
+### 12.3 Measurement
+
+Same host (Linux 6.18.67, aarch64, Python 3.13.5, 4 CPUs), same database copy, date 2026-11-04,
+squat. `fingerprint_s` is an instrumented single build; the production build is the same run.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Production build, cold (instrumented single run) | 38.53 s | 31.45 s |
+| Fingerprint inside that build | 10.50 s | 3.50 s |
+| Benchmark steady-state p50 | not comparable | 22.57 s (2 runs; 20.57–24.57 s) |
+
+The earlier direct-resolver p50 (18.1 s in a pre-change run) is not comparable: it called the
+resolver directly and gathered the derived inputs again per finalist. The after-change rows are
+one cold run plus two steady-state runs, not a paired estimate, and the host also runs the
+backend server. What remains in the fingerprint is the per-cell canonical serialization of the
+derived and history frames; a vectorised frame content digest is the next candidate.

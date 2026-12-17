@@ -25,13 +25,15 @@ from strength_coach.prescribe import (
     role_quality,
     templates,
 )
-from strength_coach.prescribe.canonical import canonical, dtype_info
+from strength_coach.prescribe.canonical import canonical, canonical_digest, dtype_info
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
+
+PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v5"
 
 
 class _PrescriptionEvaluationError(Exception):
@@ -283,9 +285,13 @@ def prescription_input_fingerprint(
     This is an audit fingerprint of the resolver's actual inputs, not a promise that changing
     unrelated database rows cannot change a later build. Candidate pools and resolved feature
     settings are included; unordered mappings are sorted canonically.
+
+    Each component is canonicalised once and represented in the envelope by its SHA-256
+    content digest. The envelope itself holds only primitives, so the full inputs document is
+    not walked a second time simply to wrap the existing canonical trees.
     """
     payload = {
-        "fingerprint_version": "prescription-input-v4",
+        "fingerprint_version": PRESCRIPTION_INPUT_FINGERPRINT_VERSION,
         "evaluator_version": role_quality.VERSION,
         "role_quality_config": role_quality.config_digest(),
         "for_date": for_date,
@@ -294,16 +300,22 @@ def prescription_input_fingerprint(
         "template_digest": template_digest,
         "policy_digest": policy_digest,
         "catalogue_digest": catalogue_digest,
-        "inputs": _canonical(inputs, path="inputs"),
-        "resolved_settings": _canonical(resolved, path="resolved_settings"),
-        "resolver_settings": _canonical(resolver_settings, path="resolver_settings"),
-        "candidate_pools": _canonical(candidate_pools, path="candidate_pools"),
-        "beam_config": _canonical(
+        "inputs_digest": canonical_digest(inputs, path="inputs"),
+        "resolved_settings_digest": canonical_digest(
+            resolved, path="resolved_settings"
+        ),
+        "resolver_settings_digest": canonical_digest(
+            resolver_settings, path="resolver_settings"
+        ),
+        "candidate_pools_digest": canonical_digest(
+            candidate_pools, path="candidate_pools"
+        ),
+        "beam_config_digest": canonical_digest(
             beam_config or beam_mod.BeamConfig(), path="beam_config"
         ),
     }
     body = json.dumps(
-        _canonical(payload, path="fingerprint"),
+        payload,
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,
@@ -802,7 +814,7 @@ def _generated_session_snapshot(
         "policy_digest": pools.policy_digest,
         "catalogue_digest": pools.catalogue_digest,
         "input_hash": input_hash,
-        "fingerprint_version": "prescription-input-v4",
+        "fingerprint_version": PRESCRIPTION_INPUT_FINGERPRINT_VERSION,
         "fingerprint_scope": "material build/evaluation inputs, candidate pools and beam config",
         "beam_config": {
             "width": effective_beam_config.width,
@@ -830,7 +842,7 @@ def _generated_session_snapshot(
         "policy_digest": pools.policy_digest,
         "catalogue_digest": pools.catalogue_digest,
         "input_hash": input_hash,
-        "fingerprint_version": "prescription-input-v4",
+        "fingerprint_version": PRESCRIPTION_INPUT_FINGERPRINT_VERSION,
         "fingerprint_scope": "material build/evaluation inputs, candidate pools and beam config",
         "beam_config": {
             "width": effective_beam_config.width,

@@ -1028,6 +1028,62 @@ def test_fingerprint_nonfinite_and_dataframe_schema_are_distinct() -> None:
     )
 
 
+def test_prescription_fingerprint_digests_each_component_once(monkeypatch) -> None:
+    paths: list[str] = []
+    real = resolver.canonical_digest
+
+    def counting(value, *, path="input"):
+        paths.append(path)
+        return real(value, path=path)
+
+    monkeypatch.setattr(resolver, "canonical_digest", counting)
+    resolver.prescription_input_fingerprint(
+        for_date="2024-01-15",
+        session_type="squat",
+        assignment=(("power", "box_jump"),),
+        template_digest="t" * 64,
+        policy_digest="p" * 64,
+        catalogue_digest="c" * 64,
+        inputs=EvaluationInputs(minimum_target_minutes=30),
+        resolved={"a": 1},
+        resolver_settings={"enabled": True},
+        candidate_pools={"power": ("box_jump",)},
+    )
+    assert paths == [
+        "inputs",
+        "resolved_settings",
+        "resolver_settings",
+        "candidate_pools",
+        "beam_config",
+    ]
+
+
+def test_prescription_fingerprint_is_stable_and_frame_sensitive() -> None:
+    import pandas as pd
+
+    def fingerprint(frame):
+        return resolver.prescription_input_fingerprint(
+            for_date="2024-01-15",
+            session_type="squat",
+            assignment=(("power", "box_jump"),),
+            template_digest="t" * 64,
+            policy_digest="p" * 64,
+            catalogue_digest="c" * 64,
+            inputs=EvaluationInputs(history={"sets": frame}),
+            resolved={},
+            resolver_settings={},
+            candidate_pools={},
+        )
+
+    frame = pd.DataFrame({"value": [1.0, float("nan")]})
+    assert fingerprint(frame) == fingerprint(frame.copy())
+    changed = frame.copy()
+    changed.loc[0, "value"] = 2.0
+    assert fingerprint(frame) != fingerprint(changed)
+    nullable = pd.DataFrame({"value": [1.0, float("nan")]}, dtype="Float64")
+    assert fingerprint(frame) != fingerprint(nullable)
+
+
 def test_resolver_failure_has_a_structured_stage(monkeypatch) -> None:
     with store() as instance:
         settings_profile.save(
