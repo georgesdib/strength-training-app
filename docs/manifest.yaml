@@ -803,6 +803,14 @@ documents:
   status: plan
   audience: public
   nav: true
+- id: rust-resolver-port-plan
+  path: docs/plans/RUST-RESOLVER-PORT.md
+  title: Rust resolver port — plan
+  description: 'draft server-only plan: port the non-selection prescription build to a stateless Rust sidecar behind a Python validity guard, with validity-not-identity parity, a staged canary and parallel evaluation after correctness; requires amending the Python-authoritative rule'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
 - id: weakness-targeting-plan
   path: docs/plans/WEAKNESS-TARGETING-PLAN.md
   title: Weakness targeting and testing — plan
