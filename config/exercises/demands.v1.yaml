@@ -78,6 +78,11 @@ exercises:
     trunk_stability: {level: high, confidence: provisional, reason: "free-weight bilateral squat with a real positional requirement"}
     technical: {level: high, confidence: provisional, reason: "competition-style squat: bar position, bracing and depth are all technical"}
     local_muscular: {level: high, confidence: provisional, reason: "large-range bilateral leg work"}
+    # Promoted from the former local overlay on 2026-12-18.
+    systemic:
+      level: high
+      confidence: provisional
+      reason: very fatiguing lift
   front_squat:
     axial_spinal: {level: high, confidence: provisional, reason: "range moderate-high; upper bound recorded. Front-rack position keeps the trunk loaded"}
     trunk_stability: {level: high, confidence: provisional, reason: "upright trunk under a front rack demands active control"}
@@ -229,3 +234,649 @@ exercises:
     trunk_stability: {level: moderate, confidence: provisional, reason: "landing position must be controlled"}
     technical: {level: moderate, confidence: provisional, reason: "quality-limited by height; landing mechanics matter"}
     local_muscular: {level: moderate, confidence: provisional, reason: "short, high-intent sets rather than volume work"}
+
+  # Profiles promoted from the former local overlay on 2026-12-18.
+  bench_press_elevated_legs:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_explosive:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_from_pins:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_medium_grip:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_negative:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_reverse_grip:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_w_bands:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_w_cambered_bar:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  bench_press_w_chains:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  board_press:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  decline_bench_press:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  floor_press:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  incline_press:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported; same demand class as the bench press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: bench-supported position control; same demand class as the bench press
+    technical:
+      level: high
+      confidence: provisional
+      reason: bench-press variant; same demand class as the bench press
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range press; same demand class as the bench press
+  dumbbell_press_alternating:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bench-supported dumbbell press
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: alternating arms add an anti-rotation demand
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: stable bench setup, but alternating path and balance need control
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range chest, shoulder and triceps work
+  overhead_press_behind_the_neck:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: standing press; the trunk braces against an overhead load
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: standing position needs trunk control
+    technical:
+      level: high
+      confidence: provisional
+      reason: behind-the-neck bar path needs shoulder mobility and precise control
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range overhead pressing
+  1_arm_row:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: unsupported single-arm row; the trunk resists rotation
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: anti-rotation and hip position are limiting
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: simple pull, but the torso can rotate out of position
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range unilateral upper-back work
+  seal_row:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: chest-supported bench row
+    trunk_stability:
+      level: low
+      confidence: provisional
+      reason: the bench supports the torso
+    technical:
+      level: low
+      confidence: provisional
+      reason: supported fixed path with little positional risk
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range upper-back work
+  t_bar_row:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: supported or landmine row; trunk loading is below a free hinge row
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: torso position must be held, with partial support
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: stable path with a real positional requirement
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range upper-back work
+  close_grip_pulldown:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: seated and supported
+    trunk_stability:
+      level: low
+      confidence: provisional
+      reason: supported torso with a fixed path
+    technical:
+      level: low
+      confidence: provisional
+      reason: fixed path, simple to execute
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range lat work
+  deep_squat:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat through a deep range
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight bilateral squat; position must be controlled
+    technical:
+      level: high
+      confidence: provisional
+      reason: deep range makes bracing and position harder to hold
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  front_squat_to_box:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: front-rack squat; the trunk is loaded
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: front-rack and box position need active control
+    technical:
+      level: high
+      confidence: provisional
+      reason: front-rack position, depth and box touch all matter
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  landmine_squat:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: load is held in front and stays close; below a barbell squat
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: standing squat pattern with unilateral balance demand
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: simple pattern, but balance and depth can drift
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range leg work
+  side_lunges:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: unilateral loading keeps absolute spinal load below a bilateral squat
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: single-leg lateral stance with balance demand
+    technical:
+      level: high
+      confidence: provisional
+      reason: lateral position and depth fail quietly
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range unilateral leg work
+  squat_2s_pause:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat held under load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat with a longer isometric position
+    technical:
+      level: high
+      confidence: provisional
+      reason: pause removes bounce and exposes position errors
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_2s_pause_halfway_down:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat held under load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat with a pause in the descent
+    technical:
+      level: high
+      confidence: provisional
+      reason: pause and position control are technical
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_2s_pause_halfway_up:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat held under load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat with a pause in the ascent
+    technical:
+      level: high
+      confidence: provisional
+      reason: pause and position control are technical
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_from_pins:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat started under load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat position must be controlled
+    technical:
+      level: high
+      confidence: provisional
+      reason: pin setup and start position add technical demand
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_narrow_stance:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat; narrower stance does not remove spinal load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat position must be controlled
+    technical:
+      level: high
+      confidence: provisional
+      reason: narrow stance changes the balance and depth requirement
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_partial_range_of_motion:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat with a reduced range but heavy load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat position must be controlled
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: reduced range removes some positional risk
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: still a large-load bilateral leg stimulus
+  squat_to_box:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat to a box
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat position must be controlled
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: the box controls depth, reducing positional ambiguity
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  squat_w_bands:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat with added band tension
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat with changing resistance
+    technical:
+      level: high
+      confidence: provisional
+      reason: band tension changes the load curve and position
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  hyperextension:
+    axial_spinal:
+      level: moderate
+      confidence: provisional
+      reason: trunk loaded in extension with bodyweight or added load
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: position must be controlled through the range
+    technical:
+      level: low
+      confidence: provisional
+      reason: simple movement pattern
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: direct erector and hip-extensor work
+  reverse_hyperextension:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: supported trunk; no external axial compression
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: trunk must stay controlled while the legs move
+    technical:
+      level: low
+      confidence: provisional
+      reason: simple supported pattern
+    local_muscular:
+      level: moderate
+      confidence: provisional
+      reason: direct glute and hamstring work
+  squat_w_chains:
+    axial_spinal:
+      level: high
+      confidence: provisional
+      reason: barbell squat with added chain load
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: free-weight squat with changing resistance
+    technical:
+      level: high
+      confidence: provisional
+      reason: chain loading changes the load curve and position
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: large-range bilateral leg work
+  broad_jump:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: bodyweight horizontal jump; no external axial compression
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: landing and take-off need trunk control
+    technical:
+      level: high
+      confidence: provisional
+      reason: horizontal jump and landing quality are easy to lose
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: maximal-intent lower-body power
+  medicine_ball_chest_pass:
+    axial_spinal:
+      level: low
+      confidence: provisional
+      reason: implement-only throw; no external axial load
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: standing throw with trunk rotation control
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: simple chest pass, but pass speed and direction matter
+    local_muscular:
+      level: high
+      confidence: provisional
+      reason: maximal-intent upper-body power
+  conventional_deadlift:
+    axial_spinal:
+      level: high
+      confidence: supported
+      reason: It directly loads the back more than sumo
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: If the technique is wrong, you hurt the back
+    local_muscular:
+      level: high
+      confidence: supported
+      reason: Demanding lift
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: Need to keep back straight
+    systemic:
+      level: high
+      confidence: provisional
+      reason: All body workout very tiring
+  carry:
+    trunk_stability:
+      level: moderate
+      confidence: provisional
+      reason: stabilise trunk while walking
