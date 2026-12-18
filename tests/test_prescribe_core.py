@@ -1638,6 +1638,26 @@ def test_the_validity_guard_rejects_tampered_plans(store) -> None:
     issues = validate_prescription_output(source, wrong_date)
     assert "FOR_DATE_MISMATCH:2024-01-15->2024-01-16" in issues, issues
 
+    foreign = with_item(replace(item, exercise_id="trap_bar_deadlift"))
+    issues = validate_prescription_output(source, foreign)
+    assert any(
+        issue.startswith("TEMPLATE_EXERCISE_MISMATCH:trap_bar_deadlift") for issue in issues
+    ), issues
+
+    swapped_items = tuple(reversed(prescription.items[:2])) + prescription.items[2:]
+    issues = validate_prescription_output(source, replace(prescription, items=swapped_items))
+    assert any(issue.startswith("TEMPLATE_ORDER_MISMATCH:") for issue in issues), issues
+
+    heavy_items = tuple(
+        replace(
+            current, sets=100, load_kg=100.0, load_basis="e1rm",
+            unknown_load_reason=None,
+        )
+        for current in prescription.items
+    )
+    issues = validate_prescription_output(source, replace(prescription, items=heavy_items))
+    assert any(issue.startswith("SESSION_TIME_OVER_TARGET:") for issue in issues), issues
+
 
 def test_the_validity_guard_rechecks_stored_constraints(store) -> None:
     """A constrained document rejects a plan that prescribes the vetoed exercise."""
@@ -1650,3 +1670,42 @@ def test_the_validity_guard_rechecks_stored_constraints(store) -> None:
     constrained = _gathered_document(store)
     issues = validate_prescription_output(constrained, prescription)
     assert any(issue.startswith("CONSTRAINT_VETO:ssb_squat:") for issue in issues), issues
+
+
+def test_the_validity_guard_requires_resolver_pattern_coverage(store) -> None:
+    """A resolver assignment that omits required patterns is not a valid session."""
+    source = _gathered_document(store)
+    prescription = build_from_inputs(source)
+    item = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
+    notes = dict(prescription.notes)
+    notes["resolver"] = {
+        "assignment": {"squat_main": "ssb_squat"},
+        "assignment_order": [["squat_main", "ssb_squat"]],
+        "candidate_pools": {"squat_main": ["ssb_squat"]},
+    }
+    tampered = replace(
+        prescription,
+        items=(replace(item, order_index=0),),
+        notes=notes,
+    )
+    issues = validate_prescription_output(source, tampered)
+    assert any(issue.startswith("REQUIRED_PATTERN_MISSING:") for issue in issues), issues
+
+
+def test_the_validity_guard_checks_the_accessory_set_cap(store) -> None:
+    """An accessory-only session may not exceed the configured accessory set cap."""
+    source = _gathered_document(store)
+    prescription = build_from_inputs(source)
+    item = next(i for i in prescription.items if not i.essential)
+    tampered = replace(
+        prescription,
+        session_type="accessory",
+        items=tuple(
+            replace(current, sets=9) if current is item else current
+            for current in prescription.items
+        ),
+    )
+    issues = validate_prescription_output(source, tampered)
+    assert any(
+        issue.startswith(f"ACCESSORY_SETS_OVER_CAP:{item.exercise_id}:") for issue in issues
+    ), issues

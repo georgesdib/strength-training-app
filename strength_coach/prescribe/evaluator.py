@@ -67,8 +67,8 @@ class EvaluationInputs:
     #: The gathered dated block, so the evaluator's final build uses the same view/derived
     #: data the resolver already holds instead of re-gathering from a connection.
     derived: Any = None
-    # The sink candidate evaluations append calibration targets to. The resolver shares one, so
-    # a search records rows without any candidate writing mid-flight.
+    # The outermost caller's calibration sink. `evaluate_assignment` uses its own local sink
+    # and returns those targets, so candidate evaluations never touch this one.
     pending: Any = None
     # One rule evaluation for the builds that share this context (the resolver's finalists).
     # None means the build evaluates its own rule document.
@@ -176,6 +176,9 @@ class AssignmentEvaluation:
     replacement_reason: str | None = None
     structural_violations: tuple[str, ...] = ()
     quality: role_quality.RoleQualitySnapshot | None = None
+    # Calibration targets this evaluation produced. The resolver merges them after the search;
+    # candidate builds never append to a shared sink.
+    calibration_targets: tuple[Any, ...] = ()
 
     @property
     def quality_key(self) -> tuple:
@@ -548,6 +551,8 @@ def evaluate_assignment(
         for key, value in build_inputs.as_build_kwargs().items()
         if key not in {"config", "features", "budget"}
     }
+    calibration_targets: list[Any] = []
+    build_kwargs["pending"] = calibration_targets
     if history is not None:
         build_kwargs["history"] = history
     if build_inputs.derived is not None and getattr(store, "config", None) is not None:
@@ -721,4 +726,5 @@ def evaluate_assignment(
         replacement_reason=replacement_reason,
         structural_violations=structural_violations,
         quality=quality,
+        calibration_targets=tuple(calibration_targets),
     )

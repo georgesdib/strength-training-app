@@ -483,6 +483,45 @@ def test_build_resolved_evaluates_rules_once_for_every_evaluation(monkeypatch) -
     assert len(calls) == 1
 
 
+
+
+def test_search_merges_calibration_targets_deterministically(monkeypatch) -> None:
+    """Candidate targets return per evaluation and merge once, in evaluation order."""
+    from strength_coach.prescribe import engine
+
+    monkeypatch.setattr(
+        resolver.History, "from_store",
+        classmethod(lambda cls, store, **kwargs: None),
+    )
+    monkeypatch.setattr(
+        engine, "calibration_id_for", lambda target, for_date: target,
+    )
+    evaluations = (
+        SimpleNamespace(calibration_targets=("a", "b")),
+        SimpleNamespace(calibration_targets=("b", "c")),
+    )
+    result = SimpleNamespace(evaluated=evaluations)
+    monkeypatch.setattr(resolver.beam_mod, "search", lambda *args, **kwargs: result)
+    sink: list[str] = []
+    pools = SimpleNamespace(
+        template=SimpleNamespace(),
+        pools={},
+        required_patterns=(),
+        candidate_patterns={},
+    )
+    outcome = resolver._search_assignments(
+        SimpleNamespace(taxonomy=None),
+        for_date="2024-01-15",
+        session_type="squat",
+        pools=pools,
+        inputs=EvaluationInputs(pending=sink, policy_result=object()),
+        settings=SimpleNamespace(injury_preference_enabled=False),
+        effective_beam_config=resolver.beam_mod.BeamConfig(),
+    )
+    assert outcome is result
+    assert sink == ["a", "b", "c"]
+
+
 def test_the_full_evaluation_budget_is_profile_writable(monkeypatch) -> None:
     """Lowering it is a speed/coverage trade, so the value must reach the prescription."""
     _without_required_patterns(monkeypatch)

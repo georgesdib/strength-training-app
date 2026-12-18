@@ -684,7 +684,7 @@ def _search_assignments(
             ),
         )
     try:
-        return beam_mod.search(
+        result = beam_mod.search(
             store,
             for_date=for_date,
             base_template=pools.template,
@@ -713,6 +713,19 @@ def _search_assignments(
             "assignment_search", f"assignment search failed: {exc}", cause=exc,
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
+    pending = inputs.pending
+    if pending is not None:
+        from strength_coach.prescribe import engine as engine_mod
+
+        seen: set[str] = set()
+        for evaluation in getattr(result, "evaluated", ()):
+            for target in getattr(evaluation, "calibration_targets", ()):
+                calibration_id = engine_mod.calibration_id_for(target, for_date)
+                if calibration_id in seen:
+                    continue
+                seen.add(calibration_id)
+                pending.append(target)
+    return result
 
 
 def _validated_best(

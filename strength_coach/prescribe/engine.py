@@ -1379,8 +1379,8 @@ def build_prescription(
     them is waste. `features` and `budget` are derived from `config`; supplying them lets one
     resolver build share a single configuration read across every candidate. `pending` is the
     sink the build appends VBT calibration targets to; the outermost caller leaves it unset and
-    this function persists them, while the resolver passes one sink so candidate evaluations
-    record rows without each writing them mid-search.
+    this function persists them. On the resolver path candidate evaluations return their own
+    calibration targets and the resolver merges them into this sink after the search.
     `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
     the evaluator and forecast) and `True` requires the resolver.
     """

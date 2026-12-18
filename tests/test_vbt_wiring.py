@@ -420,8 +420,8 @@ def test_family_scope_metadata_reaches_the_plan_item(monkeypatch):
 def test_a_build_with_a_shared_sink_writes_nothing():
     """The core reports calibration rows; only the outermost caller writes them.
 
-    The resolver shares one sink across candidate evaluations, so no candidate may write
-    mid-search. The prescription still cites the ids it computed.
+    Candidate evaluations return their targets and the resolver merges them after the search,
+    so no candidate may write mid-search. The prescription still cites the ids it computed.
     """
     from strength_coach.prescribe import engine
 
@@ -448,6 +448,27 @@ def test_a_build_with_a_shared_sink_writes_nothing():
         written = conn.execute("SELECT COUNT(*) FROM vbt_calibration").fetchone()[0]
     assert ids == again == list(prescription.calibration_ids)
     assert written == 1
+
+
+def test_an_evaluation_returns_targets_instead_of_sharing_the_sink() -> None:
+    """An evaluation keeps its own calibration targets and leaves the caller's sink alone."""
+    from strength_coach.prescribe import evaluator, templates
+
+    base = templates.SessionTemplate.load("squat")
+    pool_map = {slot.id: [slot.exercises[0]] for slot in base.slots}
+    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    shared: list = []
+    with store_with(rows_with_velocity()) as store:
+        result = evaluator.evaluate_assignment(
+            store.connection,
+            for_date="2024-01-22",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pool_map,
+            inputs=evaluator.EvaluationInputs(pending=shared),
+        )
+    assert shared == []
+    assert result.calibration_targets
 
 
 def test_the_calibration_row_describes_the_target_the_core_cited():
