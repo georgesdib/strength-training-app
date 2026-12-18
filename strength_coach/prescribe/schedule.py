@@ -42,6 +42,8 @@ class NoSessionAvailable(ValueError):
     can surface the per-session reasons and let the athlete choose an explicit fallback.
     """
 
+    code = "schedule.no_session"
+
     def __init__(self, for_date: str, reasons: Mapping[str, str] | None = None):
         self.for_date = str(for_date)
         self.reasons = dict(reasons or {})

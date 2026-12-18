@@ -19,6 +19,8 @@ from strength_coach.utils import config_io
 class UndulationError(ValueError):
     """The undulation schedule is invalid."""
 
+    code = "config.undulation"
+
 
 @dataclass(frozen=True)
 class Undulation:

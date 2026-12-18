@@ -1709,3 +1709,75 @@ def test_the_validity_guard_checks_the_accessory_set_cap(store) -> None:
     assert any(
         issue.startswith(f"ACCESSORY_SETS_OVER_CAP:{item.exercise_id}:") for issue in issues
     ), issues
+
+
+def test_decision_payload_is_structured_and_separate_from_prose(store) -> None:
+    """The structured decision record excludes display prose and is JSON-safe."""
+    from strength_coach.prescribe.decisions import (
+        DECISION_SCHEMA_VERSION,
+        decision_payload,
+    )
+
+    source = _gathered_document(store)
+    prescription = build_from_inputs(source)
+    decisions = decision_payload(prescription)
+    assert decisions == prescription.decisions
+    assert decisions["schema_version"] == DECISION_SCHEMA_VERSION
+    assert decisions["session"]["for_date"] == prescription.for_date
+    assert decisions["issues"] == list(prescription.issues)
+    assert [item["exercise_id"] for item in decisions["items"]] == [
+        item.exercise_id for item in prescription.items
+    ]
+    assert "warnings" not in decisions
+    prose_keys = {"reason", "note", "summary", "disclaimer", "message", "upgrade"}
+
+    def assert_no_prose(value):
+        if isinstance(value, dict):
+            assert not (prose_keys & set(value)), value
+            for child in value.values():
+                assert_no_prose(child)
+        elif isinstance(value, list):
+            for child in value:
+                assert_no_prose(child)
+
+    assert_no_prose(decisions)
+    assert json.loads(json.dumps(decisions, sort_keys=True, allow_nan=False)) == decisions
+
+
+def test_build_errors_carry_stable_codes() -> None:
+    """Every build-facing error exposes a code that is safe to branch on."""
+    from strength_coach.prescribe import errors, resolver
+    from strength_coach.prescribe.beam import BeamError
+    from strength_coach.prescribe.document import DocumentError
+    from strength_coach.prescribe.generated import SnapshotError
+    from strength_coach.prescribe.generator import GenerationError
+    from strength_coach.prescribe.inputs import PrescriptionInputsError
+    from strength_coach.prescribe.schemes import SchemeError
+    from strength_coach.prescribe.templates import TemplateError
+    from strength_coach.prescribe.time_fit import SessionTargetRequired
+    from strength_coach.prescribe.undulation import UndulationError
+    from strength_coach.rules.loader import RuleDocumentError
+    from strength_coach.rules.policy import UnresolvedReference
+
+    cases = [
+        (DocumentError("x"), "input.document"),
+        (PrescriptionInputsError("x"), "input.invalid"),
+        (TemplateError("x"), "config.template"),
+        (SessionTargetRequired("2024-01-15"), "input.session_target"),
+        (UndulationError("x"), "config.undulation"),
+        (SchemeError("x"), "config.schemes"),
+        (GenerationError("x"), "pool_generation"),
+        (BeamError("x"), "assignment_search"),
+        (SnapshotError("x"), "final_integrity"),
+        (RuleDocumentError("x"), "config.rule_document"),
+        (UnresolvedReference("x"), "rules.evidence"),
+    ]
+    for exc, expected in cases:
+        assert exc.code == expected
+        assert errors.error_code(exc) == expected
+        assert errors.error_payload(exc) == {"code": expected, "message": str(exc)}
+    assert errors.error_code(ValueError("unclassified")) == errors.INTERNAL
+    for stage, expected in errors.RESOLVER_STAGE_CODES.items():
+        exc = resolver.ResolverBuildError(stage, "boom")
+        assert exc.code == expected
+        assert exc.as_dict()["code"] == expected

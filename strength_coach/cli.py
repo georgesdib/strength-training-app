@@ -900,7 +900,8 @@ def _cmd_resolver(args) -> int:
             except resolver.ResolverBuildError as exc:
                 if args.json:
                     print(json.dumps({
-                        "ok": False, "stage": exc.stage, "message": str(exc),
+                        "ok": False, "code": exc.code, "stage": exc.stage,
+                        "message": str(exc),
                         "beam": exc.beam_result.as_dict() if exc.beam_result else None,
                     }))
                 else:

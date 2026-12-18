@@ -25,6 +25,8 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 class TemplateError(ValueError):
     """The day template is missing a prescription block or contradicts the constitution."""
 
+    code = "config.template"
+
 
 @dataclass(frozen=True)
 class Slot:

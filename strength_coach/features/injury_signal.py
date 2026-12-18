@@ -71,6 +71,8 @@ WEIGHT_INDIRECT = 1
 class InjuryConfigError(ValueError):
     """The injury configuration is invalid or references something that does not exist."""
 
+    code = "config.injury"
+
 
 # ---------------------------------------------------------------------------
 # Configuration

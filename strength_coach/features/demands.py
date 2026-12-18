@@ -52,6 +52,8 @@ _ROOT_KEYS = frozenset({"schema_version", "reviewed_on", "evidence", "exercises"
 class DemandError(ValueError):
     """The catalogue is malformed or makes a claim it cannot support."""
 
+    code = "config.demands"
+
 
 @dataclass(frozen=True)
 class EvidenceEntry:

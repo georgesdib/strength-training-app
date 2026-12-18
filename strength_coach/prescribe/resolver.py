@@ -26,6 +26,7 @@ from strength_coach.prescribe import (
     templates,
 )
 from strength_coach.prescribe.canonical import canonical, content_digest, dtype_info
+from strength_coach.prescribe.errors import RESOLVER_STAGE_CODES
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -203,6 +204,7 @@ class ResolverBuildError(ValueError):
         if stage not in RESOLVER_STAGES:
             raise ValueError(f"unknown resolver failure stage {stage!r}")
         self.stage = stage
+        self.code = RESOLVER_STAGE_CODES[stage]
         self.message = message
         self.cause = cause
         self.beam_result = beam_result
@@ -211,6 +213,7 @@ class ResolverBuildError(ValueError):
 
     def as_dict(self) -> dict:
         return {
+            "code": self.code,
             "stage": self.stage,
             "message": self.message,
             "cause": None if self.cause is None else {

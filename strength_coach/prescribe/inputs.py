@@ -47,6 +47,8 @@ SCHEMA_VERSION = "prescription-inputs-v9"
 class PrescriptionInputsError(ValueError):
     """The input document is malformed, incomplete or from an unsupported schema version."""
 
+    code = "input.invalid"
+
 
 def _freeze(value: Any) -> Any:
     """Recursively freeze mappings and sequences so an input document cannot be mutated.

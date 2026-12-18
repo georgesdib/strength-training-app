@@ -20,6 +20,8 @@ from strength_coach.utils import config_io
 class SchemeError(ValueError):
     """Unknown scheme, or a scheme used where it is not allowed."""
 
+    code = "config.schemes"
+
 
 # DEC-RESOLVER-04 allows the prescribed hinge main lifts on maximal. Accessory/risk hinges
 # stay excluded even when the flag is on.

@@ -6117,6 +6117,7 @@ class Handler(BaseHTTPRequestHandler):
         except resolver.ResolverBuildError as exc:
             return {
                 "ok": False,
+                "code": exc.code,
                 "stage": exc.stage,
                 "message": str(exc),
                 "build_ms": _elapsed_ms(build_started),

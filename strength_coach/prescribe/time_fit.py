@@ -25,6 +25,8 @@ MODIFIER = "MOD-TIME-001"
 class SessionTargetRequired(ValueError):
     """The effective athlete profile has no maximum session time."""
 
+    code = "input.session_target"
+
     def __init__(self, for_date: str) -> None:
         self.for_date = str(for_date)
         super().__init__(

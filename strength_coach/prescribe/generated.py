@@ -16,6 +16,8 @@ from typing import Any
 class SnapshotError(ValueError):
     """A generated-session snapshot is present but not structurally trustworthy."""
 
+    code = "final_integrity"
+
 
 _MAX_TEXT = 200
 _SLOT_FIELDS = (

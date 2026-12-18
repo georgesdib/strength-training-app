@@ -33,6 +33,8 @@ SESSION_TYPES = templates.SESSION_TYPES
 class ResolverPolicyError(ValueError):
     """The resolver policy is malformed or contradicts the blueprint/taxonomy."""
 
+    code = "config.resolver_policy"
+
 
 @dataclass(frozen=True)
 class CandidateCatalogue:

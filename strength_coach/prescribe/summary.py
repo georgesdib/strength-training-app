@@ -49,6 +49,8 @@ LIFT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 class SummaryError(ValueError):
     """The configuration cannot be summarised without guessing."""
 
+    code = "presentation.summary"
+
 
 @dataclass(frozen=True)
 class SessionRow:

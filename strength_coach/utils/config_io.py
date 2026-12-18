@@ -30,6 +30,8 @@ from strength_coach.utils import paths, yaml_files
 class UnknownDocumentError(KeyError):
     """A caller named a configuration document that has no registered location."""
 
+    code = "config.document"
+
 
 #: Document key -> the function that locates it. Adding a configuration file means adding one
 #: entry here; no caller learns anything else about the layout. Each entry looks the location up

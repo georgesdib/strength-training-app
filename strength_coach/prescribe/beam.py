@@ -32,6 +32,8 @@ DEFAULT_FULL_EVALUATION_BUDGET = DEFAULT_BEAM_WIDTH
 class BeamError(ValueError):
     """The beam cannot form a complete assignment from the supplied pools."""
 
+    code = "assignment_search"
+
 
 class BeamEligibilityError(BeamError):
     """A field-level pool failure; no blueprint fallback is allowed."""

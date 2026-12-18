@@ -41,6 +41,8 @@ _ALLOWED_TYPE_PREFIX = "strength_coach."
 class DocumentError(ValueError):
     """A saved document is malformed, unsupported, or not a prescription document."""
 
+    code = "input.document"
+
 
 # --- public API ------------------------------------------------------------
 

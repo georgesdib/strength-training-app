@@ -118,6 +118,8 @@ class ResolvedExercise:
 class UnknownExerciseError(KeyError):
     """Raised in strict mode when a name cannot be resolved."""
 
+    code = "input.exercise_unknown"
+
 
 @dataclass(frozen=True)
 class Taxonomy:

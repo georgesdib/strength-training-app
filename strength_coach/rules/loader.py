@@ -31,6 +31,8 @@ RULE_ID_RE = re.compile(r"^[A-Z]{2,6}-[A-Z]{2,6}-\d{3}$")
 class RuleDocumentError(ValueError):
     """The rule document is malformed or internally inconsistent."""
 
+    code = "config.rule_document"
+
 
 @dataclass(frozen=True)
 class Rule:

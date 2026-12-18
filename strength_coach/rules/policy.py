@@ -34,6 +34,8 @@ _SEVERITY_ORDER = (VETO, DOWNGRADE, WARN, ADVISORY)
 class UnresolvedReference(RuntimeError):
     """An evidence reference does not resolve to a stored fact."""
 
+    code = "rules.evidence"
+
 
 @dataclass(frozen=True)
 class RuleVerdict:

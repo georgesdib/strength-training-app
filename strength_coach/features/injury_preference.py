@@ -32,6 +32,8 @@ SCHEMA_VERSION = "1.0.0"
 class InjuryPreferenceError(ValueError):
     """The injury-preference configuration is invalid."""
 
+    code = "config.injury_preference"
+
 
 @dataclass(frozen=True)
 class InjuryLoad:

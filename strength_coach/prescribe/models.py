@@ -288,6 +288,13 @@ class Prescription:
     notes: Mapping[str, Any] = field(default_factory=dict)
 
     @property
+    def decisions(self) -> Mapping[str, Any]:
+        """The machine-readable decisions, separate from display prose."""
+        from strength_coach.prescribe.decisions import decision_payload
+
+        return decision_payload(self)
+
+    @property
     def executable(self) -> bool:
         """V0-SCOPE §4.4: every load is real, rounded, and inside its RIR window."""
         return not self.issues and all(

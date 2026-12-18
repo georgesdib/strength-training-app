@@ -51,6 +51,8 @@ COVERAGE_FACTORS = {"balanced": 0.15, "under_target": 0.25, "strict": 0.35}
 class GenerationError(ValueError):
     """The generator cannot produce a valid session for a slot."""
 
+    code = "pool_generation"
+
     def __init__(
         self,
         message: str,
