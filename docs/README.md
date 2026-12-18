@@ -98,7 +98,7 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [UI-MAP.md](technical/reference/UI-MAP.md) — panel/route map and docs links
 - [UI-CLI-PARITY.md](technical/reference/UI-CLI-PARITY.md) — parity and intentional gaps
 - [OUTCOMES.md](technical/features/OUTCOMES.md) — descriptive 4/8/12-week review
-- [MONITORING-ANALYSIS.md](technical/features/MONITORING-ANALYSIS.md) — read-only exploratory analysis
+- [MONITORING-ANALYSIS.md](technical/features/MONITORING-ANALYSIS.md) — canonical monitoring analysis, metric catalogue, design history and Phase 5A review
 - [TRAINING-DAY-MODEL.md](technical/features/TRAINING-DAY-MODEL.md) — training day and session fragments
 - [RETROSPECTIVE-VALIDATION.md](technical/features/RETROSPECTIVE-VALIDATION.md) — retrospective walk-forward method and result
 - [LONGEVITY-REVIEW.md](technical/features/LONGEVITY-REVIEW.md) — do the training modalities match the goal?
@@ -159,9 +159,9 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 
 ## Internal design
 
-- [design/](design/) — internal design specifications (monitoring). These are maintained in the
-  repository but deliberately not shown in the Docs viewer; they are **public source**, not
-  private data.
+- [design/](design/) — historical monitoring design records. These are maintained in the repository
+  but deliberately not shown in the Docs viewer; they are **public source**, not private data. The
+  current summary and metric catalogue are in MONITORING-ANALYSIS.md.
 
 ## Client documentation
 

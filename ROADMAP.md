@@ -7,10 +7,10 @@ this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 [`ROADMAP-DONE.md`](ROADMAP-DONE.md); work that was retired or decided against lives in
 [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
-Last updated: 2026-12-05 · forward work only. The v1.x releases, the resolver structure
-WP0–WP9, the read-only Training Intelligence layer and AFC-2–AFC-4 are recorded in
-[`ROADMAP-DONE.md`](ROADMAP-DONE.md); withdrawn or retired work is in
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md).
+Last updated: 2026-12-18 · forward work only. The v1.x releases, the resolver structure
+WP0–WP9, the read-only Training Intelligence layer, AFC-2–AFC-4 and the closed Phase 5A
+validation are recorded in [`ROADMAP-DONE.md`](ROADMAP-DONE.md); withdrawn or retired work,
+including Phase 5B, is in [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md).
 
 ---
 
@@ -44,96 +44,16 @@ Only open and future work is listed. Released versions and completed phases are 
 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
-| Phase 5A | Prospective validation | **active; 2026-10-30 to 2027-01-22** | review gate 2027-01-22; monitored instruments stay frozen | §2A |
-| Phase 5B | Evidence-driven implementation | **gated; not approved** | starts only after the Phase 5A gate and explicit approval | §2A |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
-
-## 2A. Phase 5 — prospective validation and evidence-driven improvements
-
-Phase 5 is split into two gated stages. Only Phase 5A is active. Phase 5B must not begin
-until the 22 January 2027 review gate is completed and the user explicitly approves it.
-
-### Phase 5A — Prospective validation
-
-| Item | Value |
-|---|---|
-| Status | **active next stage** |
-| Observation start | 2026-10-30 |
-| Formal review date | 2027-01-22 |
-| Duration | 12 weeks |
-| Today follow-up | `phase5a_review` — Phase 5A — Prospective validation review |
-
-Objective: evaluate the existing monitoring system prospectively on real training data
-collected during normal use.
-
-During Phase 5A:
-
-- do not change monitoring model parameters, thresholds, metric definitions or eligibility;
-- do not change calibration factors/logic or prescription/optimisation behaviour;
-- do not introduce predictive models or tune thresholds to observations;
-- do not treat correlations as causal or silently change a metric because its result is unexpected;
-- data-integrity or incorrect-calculation bug fixes are permitted only when documented,
-  justified and tested;
-- AFC (§4.33a; the delivered AFC-2–AFC-4 record is in ROADMAP-DONE.md §4.33) is read-only composition and must not change `attendance.pct`, the flags in
-  `features/prospective.py`, monitoring/exposure/calibration configuration, or the end-screen
-  capture controls for session RPE, duration and productivity ([`AFC plan`](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md) §5).
-
-Evaluate/classify every metric using the existing monitoring analysis infrastructure:
-
-- data quality: completeness, missingness, consistency, provenance;
-- measurement reliability: stability and repeatability;
-- metric behaviour: distributions, variability, sensitivity, responsiveness;
-- calibration: evidence supporting the existing approach;
-- training response: plausible correspondence with performance and exposure, without causal claims;
-- practical utility: interpretability without overstated certainty.
-
-Evidence classes: **supported**, **provisionally supported**, **insufficient evidence**,
-**not validated**, **not applicable**, each with rationale.
-
-**22 January 2027 review gate:** document the evidence and choose exactly one:
-
-A. proceed to Phase 5B;
-B. extend Phase 5A once by approximately four weeks, documenting the missing evidence;
-C. close Phase 5A without Phase 5B, documenting which metrics remain unvalidated.
-
-**Documentation at the same gate:** fold the maintainer-only monitoring design history
-(docs/design/) into [docs/technical/features/MONITORING-ANALYSIS.md](docs/technical/features/MONITORING-ANALYSIS.md) and retire or mark
-the separate design trail; tracked in §4.19. Do it only after this review classifies the metrics.
-
-Completing the Today follow-up requires an explicit decision; it never starts Phase 5B or
-changes monitoring automatically.
-
-**Closed-item check:** parent/variant e1RM ratios remain closed as weakness, injury or automatic-selection measures (DEC-SELECT-09). The configured relative-strength ratios in Performance are descriptive only and do not reopen that decision. See DEC-MON-03.
-
-### Phase 5B — Evidence-driven implementation (gated)
-
-| Item | Value |
-|---|---|
-| Status | **gated; not approved or underway** |
-| Start | only after the Phase 5A gate and explicit user approval |
-| Initial duration | 4–8 weeks |
-
-Each proposed change must identify the Phase 5A finding, evidence, expected effect,
-unintended consequences, acceptance criteria, tests and documentation/limitations updates.
-Changes must be classified as measurement/data-quality correction, metric-definition
-correction, calibration improvement, threshold/classification adjustment, new analytical
-capability, or rejected proposal. Rejected proposals are documented with reasons.
-
-Phase 5B is complete only when every Phase 5A finding is assessed, supported changes are
-implemented or explicitly rejected, tests pass, no critical data-integrity/monitoring defect
-remains, and validated versus unvalidated capabilities are clearly distinguished.
-
-Phase 5B must not introduce predictive/prescriptive behaviour merely from a descriptive
-association without separate justification and validation.
 
 ## 3. Completed and retired archives
 
 Completed v0.1–v1.x work — including every released version, the resolver structure WP0–WP9,
-the read-only Training Intelligence layer, AFC-2–AFC-4 and the delivered cardio/longevity
-work — is recorded in [`ROADMAP-DONE.md`](ROADMAP-DONE.md). Work that was retired, withdrawn
-or explicitly decided against is recorded with its reason in
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Both are audit records, not a default read.
+the read-only Training Intelligence layer, AFC-2–AFC-4, the closed Phase 5A validation and the
+delivered cardio/longevity work — is recorded in [`ROADMAP-DONE.md`](ROADMAP-DONE.md). Work that
+was retired, withdrawn or explicitly decided against, including Phase 5B, is recorded with its
+reason in [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Both are audit records, not a default read.
 
 ## 4. Forward work (open items)
 
@@ -142,7 +62,6 @@ or explicitly decided against is recorded with its reason in
 | priority | action | status |
 |---|---|---|
 | P1 | Record **≥3 measured tests per main lift** so `MOD-E1RM-001` can calibrate the formula (the bias question is data-starved, not mechanism-starved) | **next** — `e1rm tests-needed` reports counted tests per main lift against the gate (the Athlete page shows the same table); `e1rm calibrate` shows the ratio and CI; record from the Athlete page, an Exercises row or the post-workout panel |
-| P2 | Fold the monitoring design history into docs/technical/features/MONITORING-ANALYSIS.md | **scheduled 2027-01-22, with the Phase 5A review gate** — summarise `docs/design/` into the canonical document and retire or mark the separate trail. Do not do it earlier: Phase 5A classifies each metric, and the design must not be presented as settled first |
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the

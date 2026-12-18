@@ -1,5 +1,10 @@
 # Training monitoring design specification
 
+> **Historical design record (closed 2026-12-18).** Phase 5A closed without Phase 5B
+> (`DEC-MON-05`). The canonical current summary, metric catalogue and evidence classification are in
+> [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md). This file is the detailed
+> historical rationale.
+
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness
 > tool/route exists. Statements in this document that treat readiness as a live input or
@@ -9,7 +14,7 @@
 
 | Item | Value |
 |---|---|
-| Status | **Implemented for Phases 0–4; Phase 5A prospective validation active. Authoritative for metric definitions.** |
+| Status | **Historical design record (closed 2026-12-18). Phases 0–4 implemented; Phase 5A closed without Phase 5B (`DEC-MON-05`). Canonical public summary and metric catalogue: [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md).** |
 | Repository | strength-training-app |
 | Branch audited | development |
 | Commit audited | aeba4ff (implementation closure baseline) |
@@ -17,8 +22,8 @@
 | Document date | 2026-10-30 |
 | Revision | 4 — implementation status reconciled |
 | Revision basis commit | 0fa4711 (baseline document); implementation closed from aeba4ff |
-| Scope | Metrics and methodology; implementation plan closed after Phase 0–4; Phase 5A active, Phase 5B gated. |
-| Intended next reader | Phase 5A reviewer and future evidence-driven implementation. |
+| Scope | Metrics and methodology; implementation plan closed after Phase 0–4; Phase 5A closed; Phase 5B retired. |
+| Intended next reader | Historical design reviewer; current readers start with MONITORING-ANALYSIS.md. |
 
 > **Non-negotiable framing.** The system described here is a set of **separate descriptive measurements**. It is not a universal workout score, not a fatigue model, not an injury predictor and not a prescription controller. Where the evidence is weak, this document says so and withholds the feature.
 

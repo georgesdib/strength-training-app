@@ -29,7 +29,7 @@ from strength_coach.prescribe.volume_budget import BudgetConfig
 from strength_coach.utils import paths
 
 PHASE_5A_START = "2026-10-30"
-PHASE_5A_REVIEW = "2027-01-22"
+PHASE_5A_REVIEW = "2026-12-18"
 
 
 def _relative(path: Path) -> str:
@@ -95,10 +95,11 @@ def revision(groups: list[dict[str, Any]]) -> str:
 
 
 def _monitoring_group() -> dict[str, Any]:
-    """Inventory the frozen monitoring definitions for the web UI.
+    """Inventory the monitoring definitions for the web UI.
 
-    These parameters are intentionally read-only during Phase 5A; each row names its source
-    so the UI can explain why no edit is offered.
+    These parameters are intentionally read-only under the Phase 5A rule; the values stayed
+    locked after the Phase 5A gate closed without Phase 5B. Each row names its source so the UI
+    can explain why no edit is offered.
     """
     cfg = monitoring.MonitoringConfig.load()
     raw = _load(paths.config_dir("monitoring.v1.yaml"))
@@ -123,7 +124,7 @@ def _monitoring_group() -> dict[str, Any]:
                 configured=configured,
                 editable=False,
                 editability=edit,
-                reason="Monitoring definition; frozen during Phase 5A.",
+                reason="Monitoring definition; locked after Phase 5A closed without Phase 5B.",
             )
         )
 
@@ -254,7 +255,7 @@ def _exposure_group() -> dict[str, Any]:
                 unit=unit,
                 configured=configured,
                 editability="phase5a_locked",
-                reason="Exposure definition; frozen during Phase 5A.",
+                reason="Exposure definition; locked after Phase 5A closed without Phase 5B.",
             )
         )
 
@@ -697,14 +698,13 @@ def build_inventory(today: str | None = None) -> dict[str, Any]:
     if on_date < PHASE_5A_START:
         period = "before"
         phase_note = "Phase 5A has not started; monitoring and exposure values are locked."
-    elif on_date <= PHASE_5A_REVIEW:
+    elif on_date < PHASE_5A_REVIEW:
         period = "active"
         phase_note = "Phase 5A is active; monitoring and exposure values are locked."
     else:
         period = "post_review"
         phase_note = (
-            "Phase 5A review date has passed; monitoring values remain locked until the "
-            "review outcome is recorded."
+            "Phase 5A closed without Phase 5B; monitoring and exposure values remain locked."
         )
     groups = [
         _monitoring_group(),
