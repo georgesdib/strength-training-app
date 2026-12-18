@@ -99,7 +99,7 @@ def main() -> int:
                 status, content = _request(base, asset)
                 _assert(status == 200 and content, f"{asset} is missing or empty")
 
-            status, doc_body = _request(base, "/api/docs/docs%2FWORKOUT-GENERATION.md")
+            status, doc_body = _request(base, "/api/docs/docs%2Ftechnical%2Fmethodology%2FWORKOUT-GENERATION.md")
             _assert(status == 200, f"workout-generation doc -> {status}")
             doc = json.loads(doc_body)
             _assert("How Workout Generation Works" in doc.get("title", ""), "doc title mismatch")
