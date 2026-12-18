@@ -1,7 +1,9 @@
 # REGIME-CHANGE DETECTION
 
-**Status:** implemented 2026-10-24. **Informational only:** read-only, no prescription effect, no alert
-and no automatic action.
+**Status:** **retired 2026-12-18** (`DEC-REGIME-02`). **Informational only:** read-only, no
+prescription effect, no alert and no automatic action. Removed from the weekly review, programme
+summary facts and assistant allow-list; the CLI, `/api/regime` and the web **Legacy** panel remain
+for historical review.
 
 ---
 
@@ -67,7 +69,7 @@ strength-coach regime --weeks 12 --json
 GET /api/regime?weeks=8&date=YYYY-MM-DD
 ```
 
-UI: **Prescribe → Regime change → Check 8-week regime**.
+UI: **Legacy → Regime change → Check 8-week regime**.
 
 Output:
 
@@ -82,6 +84,10 @@ Output:
 
 The check is **informational only**: nothing reads it to change a prescription, so a wrong finding
 costs only a review question.
+
+Since 2026-12-18 (`DEC-REGIME-02`) it is also out of active analysis: `get_weekly_review`,
+`get_programme_block_summary`, `strength://programme/current`, prompt facts and the method
+allow-list no longer include it. The detector, CLI and REST route remain for the Legacy panel.
 
 - no automatic prescription change;
 - no diagnosis or injury verdict;

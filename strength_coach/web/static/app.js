@@ -36,8 +36,7 @@ const VIEW_LOADERS = {
   "prescribe-fatigue": () => {
     loadExposure(); loadResidual();
   },
-  "prescribe-validation": () => {},
-  legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); loadFormEvaluation(); },
+  legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); loadRegime(); loadFormEvaluation(); loadHrRecovery(); },
   workout: () => {
     loadDropWindow();
     loadThrottlePatterns();
@@ -654,17 +653,19 @@ async function loadRepVelocityProgress() {
   }
 }
 
-// The probe's numbers, read-only: the owner should not have to run a CLI to remember what the
-// last measurement said. Nothing here is a decision or a threshold.
-function measurementHtml(task) {
-  const m = task.details && task.details.measurement;
-  if (!m) return "";
+// The retired probe's report, read-only: the owner should not have to run a CLI to remember
+// what the measurement said. Nothing here is a decision or a threshold.
+function hrReportHtml(m) {
   const within = m.within_session_sd == null ? "—" : m.within_session_sd;
   const between = m.between_session_sd == null ? "—" : m.between_session_sd;
   const load = m.corr_load == null ? "—" : m.corr_load;
-  return `<p class="muted">Last measurement: ${esc(String(m.sets_matched))}/${esc(String(m.set_completions))} sets, ` +
-    `within ${esc(String(within))} vs between ${esc(String(between))} bpm, r(load) ${esc(String(load))}.</p>` +
-    `<ul class="list">${(m.verdict || []).map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`;
+  const verdicts = (m.verdict || []).map((line) => `<li>${esc(line)}</li>`).join("");
+  return `<p class="muted">Corpus: ${esc(String(m.sessions ?? 0))} session(s), ` +
+    `${esc(String(m.sets_matched ?? 0))}/${esc(String(m.set_completions ?? 0))} sets matched ` +
+    `(coverage ${esc(String(m.coverage ?? 0))}). Median delta ${esc(String(m.median_bpm ?? "—"))} bpm; ` +
+    `within ${esc(String(within))} vs between ${esc(String(between))} bpm; r(load) ${esc(String(load))}.</p>` +
+    `<ul class="list">${verdicts}</ul>` +
+    `<p class="muted">${esc(m.caveat || "")}.</p>`;
 }
 
 async function loadReviews() {
@@ -718,7 +719,6 @@ async function loadReviews() {
           <span class="badge ${task.status === "ok" ? "" : "warn"}">${esc(task.status)}</span></div>
         <p><strong>${esc(task.summary)}</strong></p>
         ${linkedNote}
-        ${measurementHtml(task)}
         <p class="muted">${esc(task.why)}</p>
         <ul class="list">${details}</ul>
         ${dont ? `<p class="muted"><strong>Do not:</strong></p><ul class="list">${dont}</ul>` : ""}
@@ -729,6 +729,16 @@ async function loadReviews() {
       (planned ? ` ${planned} planned follow-up(s).` : "") + `</p>${cards}`;
   } catch (error) {
     $("#reviews").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+  }
+}
+
+async function loadHrRecovery() {
+  const target = $("#hr-recovery");
+  if (!target) return;
+  try {
+    target.innerHTML = hrReportHtml(await api("/api/hr-recovery"));
+  } catch (error) {
+    target.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
   }
 }
 
@@ -1187,14 +1197,17 @@ $("#prescribe-session-type").addEventListener("change", invalidateStalePrescript
 const volumeDate = $("#volume-date");
 const continuityDate = $("#continuity-date");
 const fatigueDate = $("#fatigue-date");
+const regimeDate = $("#regime-date");
 if (volumeDate && !volumeDate.value) volumeDate.value = $("#prescribe-date").value;
 if (continuityDate && !continuityDate.value) continuityDate.value = $("#prescribe-date").value;
 if (fatigueDate && !fatigueDate.value) fatigueDate.value = $("#prescribe-date").value;
+if (regimeDate && !regimeDate.value) regimeDate.value = $("#prescribe-date").value;
 if (volumeDate) volumeDate.addEventListener("change", loadVolume);
 if ($("#volume-weeks")) $("#volume-weeks").addEventListener("change", loadVolume);
 if ($("#volume-run")) $("#volume-run").addEventListener("click", loadVolume);
 if (continuityDate) continuityDate.addEventListener("change", loadContinuity);
 if ($("#fatigue-run")) $("#fatigue-run").addEventListener("click", loadFatigue);
+if (regimeDate) regimeDate.addEventListener("change", loadRegime);
 if ($("#state-e1rm-calibration-run")) $("#state-e1rm-calibration-run").addEventListener("click", function () { loadE1rmPreview("calibration"); });
 if ($("#state-e1rm-coverage-run")) $("#state-e1rm-coverage-run").addEventListener("click", function () { loadE1rmPreview("coverage"); });
 
@@ -3529,7 +3542,7 @@ async function loadVolumeBudget() {
 
 /* --- regime change ------------------------------------------------------ */
 async function loadRegime() {
-  const date = $("#prescribe-date").value;
+  const date = $("#regime-date").value || $("#prescribe-date").value;
   if (!date) { $("#regime-result").innerHTML = "<p class='empty'>Choose a date.</p>"; return; }
   $("#regime-msg").textContent = "Checking…";
   try {
@@ -4527,7 +4540,7 @@ const NARRATE_GUIDE = {
     example: {},
   },
   get_programme_block_summary: {
-    text: "Explain the programme block state: window, settings, deload, regime and attendance.",
+    text: "Explain the programme block state: window, settings, deload and attendance.",
     usage: "Payload: {} for today, or {\"as_of\":\"YYYY-MM-DD\",\"block_weeks\":4} (4, 6 or 8).",
     example: {},
   },

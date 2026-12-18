@@ -143,6 +143,7 @@ def test_the_page_and_overview_are_served(server):
     assert "Language model" in page
     assert "Regime change" in page
     assert "Form evaluation follow-up" in page
+    assert "Heart-rate recovery probe" in page
     assert "rejected as predictor" in page
     assert 'id="toast"' in page
     assert 'id="settings-theme"' in page
@@ -278,6 +279,19 @@ def test_regime_endpoint_is_read_only(server):
     assert data["window"]["weeks"] == 8
     assert "findings" in data and "coverage" in data
 
+def test_hr_recovery_endpoint_reports_the_retired_probe(server):
+    status, body = get(server, "/api/hr-recovery")
+    assert status == 200
+    data = json.loads(body)
+    assert "verdict" in data and "coverage" in data
+    assert data["caveat"] == "tracks set duration and load; not a recovery measure"
+
+
+def test_today_reviews_do_not_list_the_retired_hr_probe(server):
+    status, body = get(server, "/api/reviews?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert all(task["key"] != "hr_recovery_probe" for task in data["tasks"])
 
 def test_settings_endpoint_masks_the_key(server):
     status, body = get(server, "/api/settings")

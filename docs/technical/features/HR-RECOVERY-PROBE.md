@@ -1,11 +1,11 @@
 # Per-set heart-rate recovery: probe, display and decision
 
 **Status:** released 2026-11-22 — display only. The number appears next to the set that produced it
-in session detail (web and phone) with its caveat, the session reports the final set's recovery at
-one and two minutes, and the Today view carries a review card (`hr_recovery_probe`) that reports the
-measurement and prompts a re-run on a 12-week cadence. Nothing reads this value back. It shipped to
-production on 2026-11-22; no version tag was created, so the changelog entry remains under
-`[Unreleased]`.
+in session detail (web and phone) with its caveat, and the session reports the final set's recovery
+at one and two minutes. The probe was **retired from Today on 2026-12-18** (`DEC-HR-01`): the
+`hr_recovery_probe` review card is gone and the corpus report lives under
+**Legacy → Heart-rate recovery probe**. Nothing reads this value back. It shipped to production on
+2026-11-22; no version tag was created, so the changelog entry remains under `[Unreleased]`.
 `strength_coach.features.hr_recovery` is the single implementation;
 [`tools/hr_recovery_probe.py`](../../../tools/hr_recovery_probe.py) is the CLI over it.
 
@@ -49,7 +49,9 @@ the set was, and it varies more inside one session than between sessions.
   between that exercise's sets; it is descriptive, and a block with no sample shows nothing.
 - The web History detail also draws the stored trace with those exercise blocks overlaid. It is
   zoomable (wheel/drag/reset), never interpolates gaps and is display-only.
-- The Today card shows the corpus figures and the verdict, read-only.
+- The **Legacy → Heart-rate recovery probe** panel shows the corpus figures and the verdict,
+  read-only, from `GET /api/hr-recovery`. The retired Today review prompt and its 12-week
+  cadence/snooze are gone; no active review reads this report.
 - Nothing reads the value back: not adherence, not readiness, not the prescription, not the
   watch. It exists so the owner can see what was measured rather than take it on trust.
 
@@ -59,9 +61,10 @@ corpus at the time of writing) is lower than the corpus measurement's 64.
 
 ## When to re-run
 
-Four sessions cannot prove absence of signal, so the question is re-measured rather than settled
-for ever. The Today card waits visibly until 15 watch sessions carry telemetry, then asks for a
-review; a review is due again 12 weeks later. Run the probe on the host that holds the database:
+Four sessions cannot prove absence of signal. Historically the probe was re-measured on a 12-week
+cadence through the Today review prompt; that prompt was retired on 2026-12-18 (`DEC-HR-01`). The
+report remains read-only under **Legacy → Heart-rate recovery probe**, and the CLI still runs on
+the host that holds the database if the question is reopened under a new decision:
 
 ```
 python tools/hr_recovery_probe.py --db data/coach.db
@@ -73,12 +76,21 @@ and do not copy the database off the server to run it.
 
 ## Open question it exposed
 
-**Accepted as a design choice, 2026-11-22** (`LIM-72`). `corr(hr_end, set_duration)` is negative,
-which is not physiological. The watch's set boundaries are user taps, not sensor events, so "set
-duration" measures tap-to-tap time and includes whatever the athlete did before tapping. The app
-will not infer or synthesise set boundaries — the tap is the record of intent — so every
-timing-derived quantity (tempo, time under tension, velocity, per-set recovery windows) is bounded
-by tap precision and is therefore not computed. This is also the boundary that constrained the
-closed watch motion metrics project
+**Closed as a design choice, 2026-12-18** (`LIM-72`; accepted 2026-11-22, closed with the probe's
+move to Legacy under `DEC-HR-01`). `corr(hr_end, set_duration)` is negative, which is not
+physiological. The watch's set boundaries are user taps, not sensor events, so "set duration"
+measures tap-to-tap time and includes whatever the athlete did before tapping. The app will not
+infer or synthesise set boundaries — the tap is the record of intent — so every timing-derived
+quantity (tempo, time under tension, velocity, per-set recovery windows) is bounded by tap
+precision and is therefore not computed. This is also the boundary that constrained the closed
+watch motion metrics project
 ([`WATCH-MOTION-METRICS.md`](https://github.com/georgesdib/strength-app/blob/main/docs/history/WATCH-MOTION-METRICS.md)).
 Revisit only if set boundaries can be observed without a tap, validated against labelled captures.
+
+## Related
+
+- **UI surface:** [UI-MAP.md](../reference/UI-MAP.md)
+- **Evidence:** [REFERENCES.md](../reference/REFERENCES.md)
+- **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](../reference/OPEN-QUESTIONS.md)
+- **Roadmap:** [ROADMAP.md](../../../ROADMAP.md)

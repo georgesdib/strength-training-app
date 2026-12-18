@@ -30,6 +30,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `GET /api/workout/<id>/summary` | completed-workout descriptive summary: adherence, VBT, dose, strength, feedback, data-quality flags, reproducible evidence ids and at most one deterministic observation; 404 unknown, 409 in progress |
 | `GET /api/form-trend?weeks=N&date=N` | descriptive current/baseline form trend |
 | `GET /api/form-evaluation` | frozen status of the retired prospective form evaluation; read-only, no analysis |
+| `GET /api/hr-recovery` | read-only corpus report for the retired per-set heart-rate recovery probe (Legacy panel): sessions, matched sets, coverage, within/between SD, load correlation and the fixed verdict; aggregates only |
 | `POST /api/workout/<id>/form` | `{exercise_id, rating 1-5}` -> optional post-lift form rating |
 | `POST /api/workout/<id>/sets` | `{exercise_id, load_kg, reps, rir, velocity?, plan_item_index?}` -> add manual set; explicit plan-item identity is validated against the frozen exercise; omitted identity resolves only a unique item |
 | `POST /api/workout/<id>/remove-set` | `{set_id}` -> append a removal event |
@@ -75,7 +76,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `GET /api/observations?date=N&weeks=N` | AFC-3 longitudinal observations over the AFC-2 evidence contract: repeated RIR deviation, repeated incomplete work, VBT residual deviation; abstentions carry their reason. Persists new observations append-only (idempotent on the evidence id) |
 | `GET /api/nudge?date=N` | the unsuppressed AFC-4 review candidates in order — programme context (deload, then competition window) before AFC-3 observations — as the additive `nudges` array; `nudge` repeats the first for older clients, and both are empty/null when every candidate is suppressed or unsupported |
 | `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the remaining list (`nudges`, with `nudge` = first); dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
-| `GET /api/regime?weeks=N&date=N` | informational-only, read-only main-lift/substitute regime check |
+| `GET /api/regime?weeks=N&date=N` | retired informational-only, read-only main-lift/substitute regime check (Legacy panel) |
 | `GET /api/settings` | masked LLM settings, drop settings, config/database paths and app version |
 | `GET /api/settings/ios` | effective `ios.v1.yaml` values, defaults, ranges, labels, descriptions, path/source and per-request reload semantics |
 | `POST /api/settings/ios` | validate and atomically update only the four known `ios.v1.yaml` keys; the next request uses the new values, no restart |

@@ -4119,6 +4119,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: reviews_feature.status(c, day or datetime.date.today().isoformat())
                 ))
+            elif path == "/api/hr-recovery":
+                self._json(200, self._with_conn(lambda c: hr_recovery.report(c)))
             elif path == "/api/prospective":
                 query = parse_qs(urlparse(self.path).query)
                 weeks = int(query.get("weeks", ["8"])[0])
@@ -6019,7 +6021,6 @@ class Handler(BaseHTTPRequestHandler):
         if task_key not in {
             "readiness_thresholds", "exercise_substitution", "fatigue_signals",
             "phase5a_review", "afc_device_acceptance", "afc_5a_historical",
-            "hr_recovery_probe",
         }:
             raise ValueError("unknown periodic review task")
         action = str(body.get("action") or "completed").strip().lower()

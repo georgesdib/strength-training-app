@@ -62,7 +62,6 @@ FACT_PRIORITY: dict[str, tuple[str, ...]] = {
     ),
     "get_programme_block_summary": (
         "window",
-        "regime",
         "deload",
         "breaks",
         "attendance",

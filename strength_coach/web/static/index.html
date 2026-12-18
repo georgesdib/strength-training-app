@@ -61,7 +61,6 @@
               <button data-view="prescribe">Continuity</button>
               <button data-view="prescribe-volume">Volume</button>
               <button data-view="prescribe-fatigue">Fatigue &amp; load</button>
-              <button data-view="prescribe-validation">Regime</button>
             </div>
           </details>
           <button data-view="programme">Programme</button>
@@ -425,7 +424,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel" id="continuity-panel">
         <div class="panel-head"><h2>Continuity calibration</h2>
@@ -449,7 +447,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Weekly volume</h2>
@@ -480,7 +477,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exposure ratio</h2>
@@ -497,28 +493,6 @@
         <p class="muted">Shadow only; it never changes a prescription. Lift-scoped calibration only, at least
           5 comparable sets for a signal and 20 over 8 weeks on two lifts before any evaluation.</p>
         <div id="residual-report"></div>
-      </div>
-
-    </section>
-
-    <section id="view-prescribe-validation" class="view">
-      <nav class="subnav" aria-label="Prescribe sections">
-        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
-        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
-        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
-      </nav>
-      <div class="panel">
-        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
-        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/REGIME-CHANGE.md">Regime change</a></p>
-        <p class="muted">Checks whether a main lift's working volume fell sharply while a
-          same-category substitute rose. This is a prompt to ask what changed, not proof of
-          avoidance and not a prescription change.</p>
-        <div class="form-row">
-          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
-          <span class="muted" id="regime-msg"></span>
-        </div>
-        <div id="regime-result"><p class="empty">No regime check run.</p></div>
       </div>
 
     </section>
@@ -1707,6 +1681,19 @@
         <div id="validation-result"></div>
       </div>
       <div class="panel">
+        <div class="panel-head"><h2>Regime change</h2><span class="muted">retired; review question; no action</span></div>
+        <p class="section-help"><span>Retired main-lift/substitute check, kept for historical review only; no active analysis reads it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/REGIME-CHANGE.md">Regime change</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> The check is no longer part of the
+          weekly review, programme summary or assistant facts. This panel is read-only and changes
+          nothing.</div>
+        <div class="form-row">
+          <label>As of <input type="date" id="regime-date"></label>
+          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
+          <span class="muted" id="regime-msg"></span>
+        </div>
+        <div id="regime-result"><p class="empty">No regime check run.</p></div>
+      </div>
+      <div class="panel">
         <div class="panel-head"><h2>Form evaluation follow-up</h2>
           <span class="badge bad">retired</span></div>
         <p class="section-help"><span>Retired prospective form evaluation; historical status only, with no active analysis reading it.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
@@ -1714,6 +1701,14 @@
           ratings and the descriptive Form trend remain available; nothing here changes a load,
           set or prescription.</div>
         <div id="form-followup"><p class="empty">No form evaluation recorded.</p></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Heart-rate recovery probe</h2>
+          <span class="badge bad">retired probe</span></div>
+        <p class="section-help"><span>Retired probe; read-only corpus report kept for historical context. Per-set and final-set recovery values remain display-only in session detail.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/HR-RECOVERY-PROBE.md">HR recovery probe</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> The Today review prompt was removed;
+          nothing here changes a load, set or prescription.</div>
+        <div id="hr-recovery"><p class="empty">No probe report loaded.</p></div>
       </div>
     </section>
   </main>

@@ -23,12 +23,12 @@ from strength_coach.utils import exercises
 END_TOLERANCE_S = 10.0
 #: The +60 s endpoint is matched to the nearest sample within this window.
 SIXTY_TOLERANCE_S = 15.0
-#: Decision-rule bars, kept here so the probe and the Today card cannot disagree.
+#: Decision-rule bars, kept here so the probe and the Legacy panel cannot disagree.
 COVERAGE_BAR = 0.70
 CONFOUND_BAR = 0.40
 ASSOCIATION_BAR = 0.30
 MIN_SETS_FOR_CORRELATION = 30
-#: Corpus size below which the Today prompt waits instead of asking for a review.
+#: Historical Today-prompt threshold, retained in the report; the prompt was retired 2026-12-18.
 MIN_SESSIONS = 15
 #: Shown beside every value; the number is not a recovery capacity measure.
 CAVEAT = "tracks set duration and load; not a recovery measure"
@@ -437,7 +437,7 @@ def _loads_by_workout_set(conn, workout_id: str) -> dict[int, float]:
 
 
 def report(conn) -> dict[str, Any]:
-    """Corpus aggregates and the pre-registered verdict, for the Today card and the probe."""
+    """Corpus aggregates and the pre-registered verdict, for the Legacy panel and the probe."""
     values: list[float] = []
     medians: list[float] = []
     within: list[float] = []
@@ -568,4 +568,3 @@ def final_set_for_sessions(conn, session_ids: list[str]) -> dict[str, dict[str, 
         if value:
             out[str(session_id)] = value
     return out
-

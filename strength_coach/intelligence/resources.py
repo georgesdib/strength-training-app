@@ -14,7 +14,7 @@ import json
 import sqlite3
 
 from strength_coach import settings_profile
-from strength_coach.features import breaks, deload, programme, regime_change
+from strength_coach.features import breaks, deload, programme
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock, Period, Privacy
 from strength_coach.intelligence.service import (
@@ -177,7 +177,6 @@ PROGRAMME_MODULES = (
     "strength_coach.prescribe.undulation.Undulation.for_week",
     "strength_coach.prescribe.top_set.competition_window",
     "strength_coach.features.deload.decision",
-    "strength_coach.features.regime_change.detect",
     "strength_coach.features.breaks.active_on",
 )
 
@@ -196,7 +195,6 @@ def programme_current(
         deload_diagnostics: dict[str, object] = {}
         decision = deload.decision(conn, today, diagnostics=deload_diagnostics)
         header = programme.header(conn, today)
-        regime = regime_change.detect(conn, on_date=today)
         active = breaks.as_dict(breaks.active_on(conn, today))
 
         facts = {
@@ -242,15 +240,6 @@ def programme_current(
                 basis="derived",
                 method="strength_coach.features.programme.header",
             ),
-            "regime": FactBlock(
-                value={
-                    "window": regime.get("window"),
-                    "findings": len(regime.get("findings") or []),
-                    "coverage": regime.get("coverage"),
-                },
-                basis="derived",
-                method="strength_coach.features.regime_change.detect",
-            ),
             "breaks": FactBlock(
                 value=active,
                 basis="observed",
@@ -266,7 +255,6 @@ def programme_current(
 
         has_context = (
             state.get("profile_id") is not None
-            or bool((regime.get("coverage") or {}).get("main_lifts_checked"))
             or bool(active)
             or decision is not None
         )
@@ -283,18 +271,16 @@ def programme_current(
             observations=(),
             coverage={
                 "active_breaks": len(active),
-                "regime_findings": len(regime.get("findings") or []),
             },
             missing=tuple(missing),
             limitations=(
                 "No stored training block exists; settings and budget are the current profile.",
-                "Regime findings are counted here; the tool returns them in detail.",
             ),
             quality_flags=(),
             privacy=Privacy(
                 classification="training",
                 excluded_fields=("injury constraints", "symptoms", "notes"),
-                redactions=("regime findings reduced to a count",),
+                redactions=(),
             ),
             provenance=execution.provenance(
                 capability=PROGRAMME_RESOURCE,

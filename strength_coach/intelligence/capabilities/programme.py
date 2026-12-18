@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach import settings_profile
-from strength_coach.features import attendance, breaks, deload, regime_change
+from strength_coach.features import attendance, breaks, deload
 from strength_coach.intelligence.capabilities._common import (
     envelope,
     evidence_item,
@@ -35,13 +35,11 @@ CAPABILITY_NAME = "get_programme_block_summary"
 CAPABILITY_VERSION = "1.1.0"
 DEFAULT_WEEKS = 4
 ALLOWED_WEEKS = (4, 6, 8)
-MAX_FINDINGS = 10
 MAX_BREAKS = 10
 
 MODULES = (
     "strength_coach.settings_profile",
     "strength_coach.features.deload",
-    "strength_coach.features.regime_change",
     "strength_coach.features.breaks",
     "strength_coach.features.attendance",
 )
@@ -49,7 +47,6 @@ MODULES = (
 LIMITATIONS = (
     "No stored training block exists; this is a derived reporting window (DEC-PROGRAMME-01).",
     "Attendance is target-based; no planned-session calendar exists (DEC-W7-01).",
-    "Regime findings are descriptive questions, never a verdict or a prescription change.",
     "The volume budget is configuration, not a measured individual threshold (LIM-20).",
 )
 
@@ -118,7 +115,7 @@ def programme_block(
 ) -> Envelope:
     """Build the read-only programme-block envelope for the requested window.
 
-    The block is a reporting window, not a stored object: settings, deload state, regime,
+    The block is a reporting window, not a stored object: settings, deload state,
     declared breaks and attendance are all read as of the requested date. Each fact names its
     method so the model can cite it without recomputing anything.
     """
@@ -138,7 +135,6 @@ def programme_block(
         deload.decision(conn, day, diagnostics=deload_diagnostics),
         deload_diagnostics,
     )
-    regime = regime_change.detect(conn, on_date=day)
     declared = breaks.as_dict(breaks.all_breaks(conn))[:MAX_BREAKS]
     attendance_value = attendance.summary(
         conn, start=start, end=end, weeks=request.block_weeks,
@@ -166,17 +162,6 @@ def programme_block(
             value=deload_value,
             basis="derived",
             method="strength_coach.features.deload.decision",
-        ),
-        "regime": FactBlock(
-            value={
-                "window": regime.get("window"),
-                "findings": list(regime.get("findings") or [])[:MAX_FINDINGS],
-                "coverage": regime.get("coverage"),
-                "note": regime.get("note"),
-            },
-            basis="derived",
-            method="strength_coach.features.regime_change.detect",
-            n=len(list(regime.get("findings") or [])[:MAX_FINDINGS]),
         ),
         "breaks": FactBlock(
             value=declared,
@@ -234,7 +219,6 @@ def programme_block(
         coverage={
             "weeks": request.block_weeks,
             "completed_sessions": int(attendance_value.get("completed") or 0),
-            "regime_findings": len(list(regime.get("findings") or [])[:MAX_FINDINGS]),
             "breaks": len(declared),
         },
         missing=missing,
@@ -251,7 +235,7 @@ CAPABILITIES.register(
         version=CAPABILITY_VERSION,
         summary=(
             "Read-only summary of a derived 4/6/8-week programme window: settings and volume "
-            "budget, deload state, regime findings, declared breaks and target-based attendance. "
+            "budget, deload state, declared breaks and target-based attendance. "
             "No stored block or planned-session calendar exists."
         ),
         request_type=ProgrammeRequest,

@@ -192,6 +192,8 @@ def test_programme_block_is_a_derived_window(conn):
     env = result.envelope
     assert env.status == "ok"
     assert env.facts["window"].value["weeks"] == 4
+    assert "regime" not in env.facts
+    assert "regime_findings" not in env.coverage
     assert "no stored training block" in " ".join(env.limitations).lower()
     assert _run(conn, "get_programme_block_summary",
                 block_weeks=5).error.field == "block_weeks"

@@ -455,7 +455,7 @@ def _build_parser() -> argparse.ArgumentParser:
     observe.add_argument("--weeks", type=int, default=None, help="window in weeks (default 8)")
     observe.add_argument("--json", action="store_true")
 
-    regime = sub.add_parser("regime", help="read-only regime-change review")
+    regime = sub.add_parser("regime", help="legacy read-only regime-change review")
     regime.add_argument("--weeks", type=int, choices=(8, 12), default=8)
     regime.add_argument("--date", default=None)
     regime.add_argument("--json", action="store_true")

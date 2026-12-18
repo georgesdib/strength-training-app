@@ -136,5 +136,6 @@ Programme audits should look for *regime changes* rather than judging individual
 - near-empty months that are breaks rather than missed sessions.
 
 These are questions to ask the athlete, not verdicts. A substitution pattern that looks like
-avoidance may be a correct clinical decision. The main-lift/substitute check is implemented as
-the informational-only, read-only [`regime` command and Prescribe panel](../features/REGIME-CHANGE.md).
+avoidance may be a correct clinical decision. The main-lift/substitute check is kept as the
+retired informational-only [`regime` command, `/api/regime` and Legacy panel](../features/REGIME-CHANGE.md);
+it is no longer part of active analysis.

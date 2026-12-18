@@ -95,8 +95,8 @@ def register_resources(
         name="programme_current",
         description=(
             "Compact current-programme context: settings profile and volume budget, deload state, "
-            "a regime-finding count and any active declared break. Use the programme tool for the "
-            "finding detail. No stored block exists."
+            "and any active declared break. Use the programme tool for the window summary. "
+            "No stored block exists."
         ),
         db_path=db_path,
         config=config,

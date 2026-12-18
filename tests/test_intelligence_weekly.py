@@ -326,13 +326,16 @@ def test_progression_rows_expose_the_median_and_omission_count(conn):
     assert "tracked_lifts" in result.envelope.coverage
 
 
-def test_programme_surfaces_findings_and_the_policy_label(conn):
+def test_programme_surfaces_the_policy_label_and_not_retired_regime(conn):
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error
     value = result.envelope.facts["programme"].value
     assert value["deload_policy"] == "none_scheduled"
     assert value["deload"] == "none_scheduled"
-    assert isinstance(value["regime_findings_detail"], list)
+    assert "regime_review" not in value
+    assert "regime_findings" not in value
+    assert "regime_findings_detail" not in value
+    assert isinstance(value["breaks"], list)
 
 
 def test_programme_surfaces_a_failed_deload_evaluation(conn, monkeypatch):
