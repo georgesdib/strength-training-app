@@ -1913,7 +1913,7 @@ to reopen validation.
 
 **Documentation.** The monitoring design history was folded into MONITORING-ANALYSIS.md and the
 three docs/design monitoring documents are marked historical. The monitoring design-history
-action in §4.19 is closed. The app's date-driven Phase 5A window and its append-only
-`phase5a_review` follow-up were not changed by this record; the owner records the decision in the
-Today follow-up. P1 (measured tests for e1RM calibration) remains an open roadmap action outside
-this gate.
+action in §4.19 is closed. The app's phase inventory now reflects the 2026-12-18 closure (Phase 5A closed without Phase 5B;
+monitoring and exposure values remain locked), and the review follow-up is due on 2026-12-18;
+recording the decision in the Today follow-up remains the owner's action. P1 (measured tests for
+e1RM calibration) remains an open roadmap action outside this gate.

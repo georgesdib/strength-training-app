@@ -2816,16 +2816,16 @@ def test_phase5a_review_completion_through_api_is_persisted(server):
     payload = post(server, "/api/reviews", {
         "task_key": "phase5a_review",
         "action": "completed",
-        "date": "2027-01-22",
-        "decision": "changed",
-        "note": "proceed after review",
+        "date": "2026-12-18",
+        "decision": "not_applicable",
+        "note": "close without Phase 5B",
     })
     task = next(
         item for item in payload["tasks"] if item["key"] == "phase5a_review"
     )
     assert task["status"] == "completed"
-    assert task["details"]["decision"] == "changed"
-    assert task["details"]["last_completed"] == "2027-01-22"
+    assert task["details"]["decision"] == "not_applicable"
+    assert task["details"]["last_completed"] == "2026-12-18"
 
 
 def test_performance_ratios_are_cached(server, monkeypatch):
@@ -2878,8 +2878,8 @@ def test_monitoring_config_inventory_is_read_only_and_path_safe(server):
     payload = json.loads(get(server, "/api/settings/monitoring")[1])
     assert payload["read_only"] is True
     assert payload["phase"]["locked"] is True
-    assert payload["phase"]["period"] == "active"
-    assert payload["phase"]["review_due"] == "2027-01-22"
+    assert payload["phase"]["period"] == "post_review"
+    assert payload["phase"]["review_due"] == "2026-12-18"
     assert payload["groups"]
     groups = {group["key"]: group for group in payload["groups"]}
     assert "monitoring" in groups and "relationships" in groups

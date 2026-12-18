@@ -7,7 +7,7 @@ does not start consuming `workout.summary()`.
 The configuration-revision assertion that used to sit beside them was retired in `DEC-AFC-12`: it
 fired on every intentional config change and was satisfied by re-capturing its own constant.
 A failure here means the instrument's behaviour moved. Fix the change, not the constant, unless the
-2027-01-22 gate has been recorded and the commit says why the instrument changed.
+2026-12-18 gate has been recorded and the commit says why the instrument changed.
 """
 
 from __future__ import annotations

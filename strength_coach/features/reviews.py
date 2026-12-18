@@ -171,7 +171,7 @@ def _followup_task(conn, on_date: str, key: str, cfg: dict) -> ReviewTask:
 def _phase5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     """Explicit Phase 5A gate; never starts Phase 5B or changes monitoring."""
     start = str(cfg.get("start_date", "2026-10-30"))
-    due = str(cfg.get("due_date", "2027-01-22"))
+    due = str(cfg.get("due_date", "2026-12-18"))
     last = _latest(conn, "phase5a_review")
     if last and last["action"] == "completed":
         return ReviewTask(

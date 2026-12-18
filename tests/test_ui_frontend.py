@@ -178,7 +178,7 @@ def test_monitoring_inventory_settings_panel_is_read_only() -> None:
     assert 'id="settings-monitoring-search"' in page
     assert 'id="settings-monitoring-group"' in page
     assert "/api/settings/monitoring" in source
-    assert "Phase 5A locked" in source
+    assert "Phase 5A closed; locked" in source
     assert "Python default" in source
     assert "Canonical config" in source
     assert "Local override" in source
@@ -1721,7 +1721,7 @@ eval(CHUNK);
 renderMonitoringInventory({
   application_version: "1.1.0b1",
   revision: "abcdef123456",
-  phase: {note: "Phase 5A is active; monitoring and exposure values are locked.", review_due: "2027-01-22"},
+  phase: {note: "Phase 5A closed without Phase 5B; monitoring and exposure values remain locked.", review_due: "2026-12-18", period: "post_review"},
   groups: [{key: "monitoring", label: "Monitoring", parameters: [
     {key: "monitoring.a", label: "A", value: 2, unit: "kg",
      source: "config/monitoring.v1.yaml", source_kind: "canonical_config",
