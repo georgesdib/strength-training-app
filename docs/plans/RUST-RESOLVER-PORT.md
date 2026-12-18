@@ -1,6 +1,6 @@
 # Rust resolver port — plan
 
-**Status:** Draft for owner approval; standalone M0a Python subset landed 2026-12-18; no Rust work started.
+**Status:** Draft for owner approval; standalone M0a Python subset landed 2026-12-18; rules-location recommendation delivered (Option B, pending owner decision); no Rust work started.
 **Branch:** `development` (server repository; small slices, feature-flagged).
 **Scope:** server-only. No iOS change, no public API or contract change. Introduces a Rust sidecar; cutover requires the rule amendment in §11.
 **Approved decisions (2026-12-17):** valid-but-different plans are accepted through the validity guard (§4); stateless sidecar per call; `apply_selection` stays Python; canary starts opt-in over all session types on the non-injury/default-config path.
@@ -56,13 +56,24 @@ The port is preceded by a short Python-only phase that shrinks the Rust surface 
 
 - **Validity guard extraction.** Implement `validate(inputs, prescription) -> violations` as an independent pure function with adversarial tests. Apply it to Python results in shadow mode before any Rust result is accepted.
 - **Plain-data document contract.** Add a versioned adapter that converts the input document to Rust-friendly typed tables and records and back, rather than exposing pandas dtypes, indexes, attrs and object cells. Add round-trip and no-loss tests. Standardise numeric encoding for the contract (f64 plus NaN/inf rules, or tagged decimals) under the accepted rounding tolerance.
-- **Rules-location recommendation.** M0a's first output is a recommendation to the owner: port the registered rule predicates as pure functions over plain data, or keep rule evaluation in Python and inject outcomes (constraint/veto decisions) into the document. Porting is a larger Rust surface and requires the §11 amendment; injection shrinks the surface and keeps policy in Python but leaves less rule evaluation to parallelise. The owner decides before M2.
+- **Rules-location recommendation.** M0a's first output is a recommendation to the owner (delivered below): port the registered rule predicates as pure functions over plain data, or keep rule evaluation in Python and inject outcomes (constraint/veto decisions) into the document. Porting is a larger Rust surface and requires the §11 amendment; injection shrinks the surface and keeps policy in Python but leaves less rule evaluation to parallelise. The owner decides before M2.
 - **Remove shared mutable state.** Candidate evaluations currently append calibration targets to a shared `pending` list; return targets per evaluation and merge them deterministically instead.
 - **Error taxonomy and entry points.** Give failures stable error codes; expose a cache-independent build entry point; add a Python CLI/API that consumes the exact JSON document Rust will consume and emits the plan plus guard diagnostics (the parity harness).
 - **Determinism pass.** Audit ordering-sensitive set/dict iteration, sort explicitly, and run the golden corpus under multiple `PYTHONHASHSEED` values.
 - **Split decisions from prose.** Where practical, separate structured decisions from note/provenance text so Rust can initially return facts while Python renders prose.
 
 Not in scope: rewriting feature computation or the engine layout wholesale. M0a prepares the seam; it does not port logic.
+
+**M0a rules-location recommendation (2026-12-18, pending owner decision): Option B — keep rule evaluation in Python and inject its results into the ported build.**
+
+Evidence:
+
+- The five predicates take only `(document, rule, context)` and never the candidate assignment. `engine.evaluate` runs once per build before items exist; across the two finalist builds in the benchmark fixture, rule inputs and verdicts were identical. Up to `max_full_evaluations` (4) repeats per resolver build can share one Python evaluation.
+- Porting the rule layer is large: `registry.py`, `policy.py`, `context.py` and `loader.py` total about 1,780 lines, plus roughly 550 lines of rule tests. Injection leaves a bounded residual in the prescribe layer: five direct `document.rule(...)` call sites and the weekly-spinal cost arithmetic used for item-level checks, which still have to be implemented in the ported engine.
+- Measured on an instrumented 5,616-set synthetic history (ODROID development host, Python 3.13.5, 4 CPUs), one resolver build took about 18 s: the five predicate bodies took about 1.1 s (6 %), rule evaluation including evidence-reference validation took about 5.1 s (28 %, two finalists), and the rest took about 13 s. Most of the evaluation cost was `resolve_reference` for `day:` evidence (624 calls, about 3.9 s), which rebuilds a date set on every call. These are instrumented synthetic figures, not production timings; confirm on a production-shape benchmark before committing.
+- One policy implementation stays authoritative in Python, matching the rule-change and configuration workflow. The §11 exception for the ported build is still required, but it is narrower: Rust enforces supplied limits and search arithmetic rather than interpreting rule policy.
+- Recommended prerequisite either way: index `day:` references in `RuleContext` (as `set_keys`/`iso_weeks` already are) and evaluate rule verdicts once per build/request. That is a Python-only improvement likely to remove most of the 3.9 s evidence cost and the duplicate finalist evaluations.
+- Choose Option A (port predicates) only if a self-contained Rust policy engine is a deliberate long-term requirement, or if profiling after that Python fix still shows predicate logic dominating.
 
 ## 4. Validity guard and parity
 
@@ -93,7 +104,7 @@ Promotion from each stage requires: guard failures and safety divergences triage
 | WP | Deliverable | Exit gate | Estimate | Tokens |
 |---|---|---|---|---|
 | M0 — Contract and corpus | Dependency closure from `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope; dependency closure and corpus reviewed | 1–2 weeks | 150–300k |
-| M0a — Python enablement (partly done) | Done: reusable output guard; determinism pass; cache-free build entry point; guard/corpus matrix tests. Remaining: plain-data document adapter with round-trip/no-loss tests; remaining guard coverage (template shape, required patterns, volume/time bounds); pending-sink removal; broader error taxonomy; rules-location recommendation; split decisions from prose | Remaining guard coverage and plain-data round-trip pass; owner decides rules location and the §11 amendment | 1–3 weeks | 0.2–0.5M |
+| M0a — Python enablement (partly done) | Done: reusable output guard; determinism pass; cache-free build entry point; guard/corpus matrix tests; rules-location recommendation (Option B, pending owner decision). Remaining: plain-data document adapter with round-trip/no-loss tests; remaining guard coverage (template shape, required patterns, volume/time bounds); pending-sink removal; broader error taxonomy; split decisions from prose | Remaining guard coverage and plain-data round-trip pass; owner decides rules location and the §11 amendment | 1–3 weeks | 0.2–0.5M |
 | M1 — Walking skeleton | Rust workspace and sidecar binary; Python feature flag/wrapper; schema validation; guard wiring; shadow logging; fallback tests | End-to-end call works; no behaviour change | 1–2 weeks | 200–500k |
 | M2 — Foundation | Models/enums, canonicalisation, taxonomy/catalogue, history, input/derived/settings/policy structs, result assembly | Round-trip and corpus deserialisation tests pass | 2–4 weeks | 0.5–1M |
 | M3 — Rules and scoring | Evaluator/rules, volume budget, role quality, selection scoring/ranking, fatigue, minimum session, warmup/top-set/load handling | Module tests pass; shadow results guard-valid | 4–8 weeks | 1–2.5M |
