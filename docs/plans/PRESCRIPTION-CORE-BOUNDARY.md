@@ -553,8 +553,8 @@ not run from a document.
 re-derives dated state from the store for a real safety reason (a context built to a later end
 must not leak a future symptom into a past selection). Serving it from a document would mean
 running rule evaluation during gathering, inverting the pipeline. Selection is optional, never
-defines training policy, and nothing in WP4 needs it, so it stays adapter-only: the adapter
-path supports it, and `build_from_inputs` raises a clear error rather than pretending.
+defines training policy, and nothing in WP4 needs it, so it stayed adapter-only: the adapter
+path supported it, and `build_from_inputs` raised a clear error rather than pretending.
 
 **Resolved 2026-12-18.** The selector now reads through the view; see §12 and `DEC-RESOLVER-48`.
 
@@ -659,7 +659,7 @@ re-key the programme cache on the input document. Deliverable was "one code path
    `build_prescription` already calls `build_from_inputs`, so there is one *implementation*
    already; converting callers changes only where gathering happens.
 
-3. **Four of six entry paths reach `apply_selection`,** which `build_from_inputs` deliberately
+3. **Four of six entry paths reach `apply_selection`,** which `build_from_inputs` then deliberately
    rejects. Converting them would require running rule evaluation during gathering, inverting the
    pipeline. That is a design change with real behavioural risk, for architectural tidiness.
 
@@ -672,8 +672,9 @@ hand-maintained four-path list that missed twenty of the twenty-four documents t
 
 **What is left undone, deliberately:** production still calls `build_prescription`, so the
 document path is exercised by the CLI, the cache key and the tests rather than by request
-handling. If that ever matters, the cheapest route is converting `ios_plan_worker.py` (the only
-entry path without `apply_selection`), not all six.
+handling. If that ever matters, the cheapest route is converting `ios_plan_worker.py` (one of
+the two entry paths without `apply_selection`; the other is the internal resolver evaluator), not
+all six.
 
 **Total: WP1–WP4 took one session; WP5 not attempted.**
 
@@ -799,8 +800,8 @@ live store at this point.
 `selection.select` takes the build's live `RuleContext` and calls `context.as_of`, which
 deliberately re-derives dated state for a real safety reason. Serving it from a document would
 mean running rule evaluation during gathering — a behaviour change, not a refactor.
-`build_from_inputs` raises if `apply_selection` is set and no store is passed; the adapter path
-supports it as before. Four of the six entry paths reach it — `web/server.py`,
+`build_from_inputs` raised if `apply_selection` was set and no store was passed; the adapter
+path supported it as before. Four of the six entry paths reach it — `web/server.py`,
 `features/programme.py` and both `cli.py` paths; `web/ios_plan_worker.py` and
 `prescribe/evaluator.py` do not.
 

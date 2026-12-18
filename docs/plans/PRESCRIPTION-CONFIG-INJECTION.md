@@ -287,12 +287,13 @@ minimum session, technique throttle, structured top set, projected items) for al
 types. One live read was found by that matrix and closed: a requested top set parsed the resolver
 policy without its template and candidate-catalogue documents (WP4).
 
-What remains, measured on the merged tree: **56** `.load(` call sites in `prescribe/`, none on a
-document build path. 19 of them are adapter or §7 tooling (`summary`, `demand_scope`,
+What remained at that measurement on the merged tree: **56** `.load(` call sites in `prescribe/`,
+none on a document build path. 19 of them are adapter or §7 tooling (`summary`, `demand_scope`,
 `catalogue.build_catalogue`, `shadow`, `fatigue_selection`, `evaluator_ab`, `dwell_ab`,
-`volume_settings`, `gather`'s `History.load`, `store_view`'s `ResolverSettings.load`), 5 are
-`selection.select` (adapter-only by design) and 32 are optional-parameter fallbacks that every
-build-path caller satisfies — the shape §4.2 mechanism 2 prescribes.
+`volume_settings`, `gather`'s `History.load`, `store_view`'s `ResolverSettings.load`), five were
+`selection.select` (then adapter-only by design; since 2026-12-18 the selector reads through the
+view too — `DEC-RESOLVER-48`) and 32 are optional-parameter fallbacks that every build-path
+caller satisfies — the shape §4.2 mechanism 2 prescribes.
 
 ### WP0 — Document contract, reader and replay command (Slice A, 2–3 days)
 
@@ -374,8 +375,9 @@ helper that returns exactly the entry point's arguments. `load` is now that help
 classmethod, so the two cannot validate differently. No build site reads the catalogue yet: the
 consumers (`fatigue_selection`, `injury_preference`, the web UI, the CLI) are adapter/tooling, so
 this is the entry point the next consumer gets rather than a converted read. `ConfigBundle.selection` is an optional
-field gathered from the registered `selection` key (`config_io` already mapped it); it is
-carried for completeness, because exercise selection stays adapter-only. Evidence: 27 golden and
+field gathered from the registered `selection` key (`config_io` already mapped it). At the time it
+was carried for completeness because exercise selection stayed adapter-only; since 2026-12-18 the
+selector reads it through the view too (`DEC-RESOLVER-48`). Evidence: 27 golden and
 18 resolver-golden hashes unchanged; `test_the_demand_catalogue_from_document_matches_load` and
 `test_the_selection_document_from_document_matches_load` compare both entry points on the shipped
 documents. The `selection` field makes the programme fingerprint move once, as §10 Q3 records.
@@ -423,8 +425,9 @@ signature changed. Every site that runs with the view in hand now builds from
 and `build_accessory_template` (now taking optional `body`/`entities`), the generator's session
 state and candidate pools (which also pass the document to `templates.all_rep_ranges` instead of
 letting it read four files), and `volume_budget.template_rows`' accessory branch.
-`SessionTemplate.load` is down from 27 sites to 16, and all 16 are adapter/tooling:
-`selection.select` (adapter-only), `summary` and `demand_scope` (docs renderer and CLI),
+`SessionTemplate.load` was down from 27 sites to 16 at that point; since 2026-12-18
+`selection.select` reads `store.config.session_types` too (`DEC-RESOLVER-48`), leaving 15. The
+remaining sites are adapter/tooling: `summary` and `demand_scope` (docs renderer and CLI),
 `catalogue.build_catalogue` (connection-based), `fatigue_selection.suggest` and `shadow` (tooling),
 `evaluator_ab`/`dwell_ab`, `resolve_replacement` (mid-session swap through a connection), the
 `all_rep_ranges(body=None)` helper that tooling calls without a document, and the optional-body
@@ -472,8 +475,8 @@ on the view (`store.taxonomy`); `RuleContext.from_view`/`_from_history` take an 
 optional `entities` mapping, falling back to `exercises.taxonomy()` only when none is supplied.
 Carrying the mapping rather than the `Taxonomy` object avoids putting compiled patterns into a
 fingerprint; the object itself stays on the view for the few reads that need more than entities.
-Sites outside the document build (adapter-only selection, tooling, the generated-docs renderer)
-keep the singleton fallback by design.
+Sites outside the document build (tooling and the generated-docs renderer) keep the singleton
+fallback by design; selection is no longer one of them (`DEC-RESOLVER-48`).
 
 The probe's taxonomy read is in `rules/context.py`; that seam crosses one package boundary
 (`rules/` stays server-only and stateless), which is why WP5 is a day longer than the original
@@ -619,7 +622,8 @@ so a later call that drops the map fails even if the selector's gate stays corre
 - `utils.exercises.taxonomy()` outside `prescribe/`, including the web UI.
 - `measurements`, `symptom_vocabulary`, `observations`, `monitoring`, `injury_preference`,
   `heavy_spinal`, `derived_structure`, `shadow_report` — no in-`prescribe/` load site.
-- The `apply_selection` exception carried over from the predecessor plan.
+- The `apply_selection` exception carried over from the predecessor plan — out of scope at the
+  time; **closed 2026-12-18** (`DEC-RESOLVER-48`).
 - A published JSON schema, a cross-version compatibility guarantee or document migration — WP0
   defines one internal, versioned format and rejects unknown versions.
 - Replacing pandas with plain records inside the engine. The frames keep their dtypes and WP0's
