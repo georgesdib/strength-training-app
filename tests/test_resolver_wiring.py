@@ -440,6 +440,48 @@ def test_build_resolved_loads_history_once_for_every_evaluation(monkeypatch) -> 
     assert resolved.beam.as_dict()["evaluated"] == 4
     assert len(loads) == 1
 
+def test_build_resolved_evaluates_rules_once_for_every_evaluation(monkeypatch) -> None:
+    """Four candidate builds share one rule evaluation for the same context."""
+    _without_required_patterns(monkeypatch)
+    from strength_coach.prescribe import engine
+
+    calls: list[int] = []
+    real_evaluate = engine.evaluate
+
+    def counting_evaluate(document, context, **kwargs):
+        calls.append(1)
+        return real_evaluate(document, context, **kwargs)
+
+    monkeypatch.setattr(engine, "evaluate", counting_evaluate)
+    with store() as instance:
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": True},
+            resolver_enable_confirmed=True,
+            effective_from="2024-01-01",
+        )
+        wide = replace(
+            _pools(),
+            pools={
+                "power": ("box_jump",),
+                "squat_main": (
+                    "ssb_squat", "competition_squat", "belt_squat", "split_squat",
+                ),
+            },
+        )
+        monkeypatch.setattr(
+            resolver.generator, "candidate_pools", lambda *args, **kwargs: wide
+        )
+        resolved = resolver.build_resolved(
+            instance.connection,
+            for_date="2024-01-15",
+            session_type="squat",
+            inputs=EvaluationInputs(minimum_target_minutes=30, top_set_intent="off"),
+        )
+
+    assert resolved.beam.as_dict()["evaluated"] == 4
+    assert len(calls) == 1
+
 
 def test_the_full_evaluation_budget_is_profile_writable(monkeypatch) -> None:
     """Lowering it is a speed/coverage trade, so the value must reach the prescription."""

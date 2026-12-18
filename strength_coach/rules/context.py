@@ -193,11 +193,13 @@ class RuleContext:
     # The e1RM decay document resolved for this build; None falls back to the file for
     # adapter callers. Holding it here keeps the engine's replay arithmetic file-free.
     decay: Any = None
-    # Evidence indices, built once from `sets`. Resolving a `set:`/`session:`/`week:`
-    # citation by scanning the frame each time made a 12-session forecast take minutes.
+    # Evidence indices, built once from `sets`/`sessions`. Resolving a `set:`/`session:`/
+    # `week:`/`day:` citation by scanning the frame each time made rule evaluation scale
+    # with history length per reference.
     set_keys: frozenset[tuple[str, int]] = frozenset()
     session_ids: frozenset[str] = frozenset()
     iso_weeks: frozenset[str] = frozenset()
+    day_keys: frozenset[str] = frozenset()
     # Memo of `prior_to` views, keyed by (id(sets), for_date). The dict is owned by this
     # context, which keeps `sets` alive, so a frame id cannot be reused while an entry exists.
     # A context built by `prior_to` gets a fresh memo (see the replace call below).
@@ -239,6 +241,7 @@ class RuleContext:
             frozenset(sets["iso_week"].dropna())
             if "iso_week" in sets.columns else self.iso_weeks
         )
+        day_keys = _day_keys(sessions, sets)
         view = replace(
             self,
             sets=sets,
@@ -246,6 +249,7 @@ class RuleContext:
             set_keys=set_keys,
             session_ids=session_ids,
             iso_weeks=iso_weeks,
+            day_keys=day_keys,
             _prior_views={},
         )
         self._prior_views[cache_key] = view
@@ -309,6 +313,7 @@ class RuleContext:
                 frozenset(sets["iso_week"].dropna())
                 if "iso_week" in sets.columns else self.iso_weeks
             ),
+            day_keys=_day_keys(sessions, sets),
             _prior_views={},
         )
 
@@ -428,6 +433,7 @@ class RuleContext:
             else frozenset(),
             iso_weeks=frozenset(sets["iso_week"].dropna()) if "iso_week" in sets
             else frozenset(),
+            day_keys=_day_keys(sessions_frame, sets),
         )
 
 
@@ -435,6 +441,15 @@ def _set_keys(sets: pd.DataFrame) -> frozenset[tuple[str, int]]:
     if sets.empty:
         return frozenset()
     return frozenset(zip(sets["session_id"].astype(str), sets["set_id"].astype(int), strict=False))
+
+
+def _day_keys(sessions: pd.DataFrame, sets: pd.DataFrame) -> frozenset[str]:
+    """The evidence dates `day:` references name, from sessions or (when absent) sets."""
+    if not sessions.empty and "occurred_on" in sessions.columns:
+        return frozenset(str(day)[:10] for day in sessions["occurred_on"].dropna())
+    if sets.empty or "date" not in sets.columns:
+        return frozenset()
+    return frozenset(str(day)[:10] for day in sets["date"].dropna())
 
 
 def _with_iso_week(sets: pd.DataFrame) -> pd.DataFrame:

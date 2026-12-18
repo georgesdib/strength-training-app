@@ -671,6 +671,18 @@ def _search_assignments(
         store,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
     )
+    if inputs.policy_result is None:
+        from strength_coach.prescribe import engine as engine_mod
+
+        inputs = replace(
+            inputs,
+            policy_result=engine_mod.evaluate_build_policy(
+                store,
+                for_date=for_date,
+                history=history,
+                document=inputs.document,
+            ),
+        )
     try:
         return beam_mod.search(
             store,

@@ -1369,6 +1369,7 @@ def build_prescription(
     apply_drop: bool = True,
     projected_items: tuple[Mapping[str, Any], ...] = (),
     projected_sessions: int = 0,
+    policy_result: Any | None = None,
 ) -> Prescription:
     """Generate the deterministic session for `for_date`.
 
@@ -1428,7 +1429,9 @@ def build_prescription(
         projected_items=projected_items,
         projected_sessions=projected_sessions,
     )
-    prescription = build_from_inputs(inputs, store=store, pending=pending)
+    prescription = build_from_inputs(
+        inputs, store=store, pending=pending, policy_result=policy_result,
+    )
     if owns_pending:
         # The build computed the calibration rows; writing them is the adapter's job, and it
         # happens only after the build succeeded.
@@ -1499,6 +1502,7 @@ def build_from_inputs(
     store: StoreView | None = None,
     pending: list[Any] | None = None,
     use_cache: bool = True,
+    policy_result: Any | None = None,
 ) -> Prescription:
     """Build a prescription from the explicit input document.
 
@@ -1579,6 +1583,7 @@ def build_from_inputs(
         apply_drop=inputs.apply_drop,
         projected_items=inputs.projected_items,
         projected_sessions=inputs.projected_sessions,
+        policy_result=policy_result,
     )
     if cache_key is not None:
         _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
@@ -1608,6 +1613,57 @@ def build_from_view(
         owns_pending=False,
         **options,
     )
+
+
+def _build_rule_context(
+    store: StoreView,
+    *,
+    for_date: str,
+    history: History | None,
+    config: ConfigBundle,
+    features: Any,
+) -> RuleContext:
+    """The rule context for a build's shared rule inputs.
+
+    `_build_on_store` and the resolver both use this assembly so a policy result computed
+    once for the finalists is evaluated against exactly the context each candidate would use.
+    """
+    return RuleContext.from_view(
+        store,
+        end=for_date,
+        rep_ranges=templates.all_rep_ranges(body=config.session_types),
+        history=history,
+        spinal_cap=features.spinal_cap,
+        spinal_costs=features.spinal_costs,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
+    )
+
+
+def evaluate_build_policy(
+    store: StoreView,
+    *,
+    for_date: str,
+    history: History | None,
+    document=None,
+):
+    """Evaluate the rule document once for a build's shared rule inputs.
+
+    The resolver's finalist builds share one history, store view, date and rule document, so
+    one evaluation serves every candidate. Callers pass the result through
+    `EvaluationInputs.policy_result`; `_build_on_store` uses it instead of calling `evaluate`.
+    """
+    config = store.config
+    features = store.features
+    resolved_document = document or load_document_text(config.rule_document)
+    context = _build_rule_context(
+        store,
+        for_date=for_date,
+        history=history,
+        config=config,
+        features=features,
+    )
+    return evaluate(resolved_document, context)
 
 
 def _build_on_store(
@@ -1640,6 +1696,7 @@ def _build_on_store(
     apply_drop: bool = True,
     projected_items: tuple[Mapping[str, Any], ...] = (),
     projected_sessions: int = 0,
+    policy_result: Any | None = None,
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
@@ -1737,15 +1794,15 @@ def _build_on_store(
         )
     undulation = undulation or resolved.undulation
 
-    context = RuleContext.from_view(
-        store,
-        end=for_date,
-        rep_ranges=templates.all_rep_ranges(body=config.session_types), history=history,
-        spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
-        entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
+    context = _build_rule_context(
+        store, for_date=for_date, history=history, config=config, features=resolved,
     )
-    policy_result = evaluate(document, context)
+    if policy_result is None:
+        policy_result = evaluate(document, context)
+    elif policy_result.document_version != document.version:
+        raise ValueError(
+            "precomputed policy result belongs to a different rule document version"
+        )
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
     exposure_status = derived.exposure_status
 

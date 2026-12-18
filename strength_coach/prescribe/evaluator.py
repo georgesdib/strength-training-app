@@ -70,6 +70,9 @@ class EvaluationInputs:
     # The sink candidate evaluations append calibration targets to. The resolver shares one, so
     # a search records rows without any candidate writing mid-flight.
     pending: Any = None
+    # One rule evaluation for the builds that share this context (the resolver's finalists).
+    # None means the build evaluates its own rule document.
+    policy_result: Any = None
     apply_selection: bool = False
     selection_confirmed: bool = False
     minimum_session: bool = False
@@ -106,6 +109,7 @@ class EvaluationInputs:
             "features": self.features,
             "budget": self.budget,
             "pending": self.pending,
+            "policy_result": self.policy_result,
             "apply_selection": self.apply_selection,
             "selection_confirmed": self.selection_confirmed,
             "minimum_session": self.minimum_session,

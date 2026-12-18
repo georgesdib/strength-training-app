@@ -291,7 +291,10 @@ def test_reference_resolution(document):
     assert resolve_reference(ctx, f"set:{session_id}/{set_id}")
     assert resolve_reference(ctx, f"session:{session_id}")
     assert resolve_reference(ctx, "week:2024-W01")
+    assert resolve_reference(ctx, "day:2024-01-01")
+    assert ctx.day_keys == frozenset({"2024-01-01"})
     assert not resolve_reference(ctx, "set:1999-01-01/1")
+    assert not resolve_reference(ctx, "day:1999-01-01")
     assert not resolve_reference(ctx, "nonsense:1")
 
 
