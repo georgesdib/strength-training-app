@@ -140,7 +140,7 @@
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Today’s priorities</h2><span class="muted">actions and review status</span></div>
-        <p class="section-help"><span>Quick paths to the workout, session review, form follow-up, and detailed analytics.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/UI-MAP.md">Today and navigation map</a></p>
+        <p class="section-help"><span>Quick paths to the workout, session review and detailed analytics.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/UI-MAP.md">Today and navigation map</a></p>
         <div id="today-priorities" class="today-priorities" aria-live="polite"></div>
         <div class="panel">
           <div class="panel-head"><h2>Illness</h2></div>
@@ -163,11 +163,6 @@
         <p class="section-help"><span>Shows configured review prompts; they never apply automatic changes.</span> <a class="doc-link" href="#docs?doc=ROADMAP.md">Roadmap and review prompts</a></p>
         <div id="reviews"></div>
       </div>
-      <details class="panel">
-        <summary>Form evaluation follow-up details</summary>
-        <p class="section-help"><span>Manual review; it never changes a load or prescription.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
-        <div id="form-followup"></div>
-      </details>
     </section>
 
     <section id="view-history" class="view">
@@ -345,7 +340,7 @@
         <div id="outcomes-bodyweight"></div>
         <div class="panel">
           <div class="panel-head"><h2>Form trend</h2><span class="muted">descriptive; no prescription change</span></div>
-        <p class="section-help"><span>Descriptive form observations; no prescription change.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
+        <p class="section-help"><span>Descriptive form observations; no prescription change.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-USE-EVIDENCE.md">Form ratings evidence</a></p>
           <div id="form-trend-result"><p class="empty">No form review loaded.</p></div>
         </div>
       </div>
@@ -1710,7 +1705,17 @@
           <button class="ghost" id="validation-run">Run retrospective check</button>
         </div>
         <div id="validation-result"></div>
-      </div>    </section>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Form evaluation follow-up</h2>
+          <span class="badge bad">retired</span></div>
+        <p class="section-help"><span>Retired prospective form evaluation; historical status only, with no active analysis reading it.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> No analysis will be run. Form
+          ratings and the descriptive Form trend remain available; nothing here changes a load,
+          set or prescription.</div>
+        <div id="form-followup"><p class="empty">No form evaluation recorded.</p></div>
+      </div>
+    </section>
   </main>
 
   <dialog id="search-palette" class="search-palette" aria-label="Search the interface">

@@ -37,7 +37,7 @@ const VIEW_LOADERS = {
     loadExposure(); loadResidual();
   },
   "prescribe-validation": () => {},
-  legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); },
+  legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); loadFormEvaluation(); },
   workout: () => {
     loadDropWindow();
     loadThrottlePatterns();
@@ -361,17 +361,7 @@ async function loadOverview() {
     const activeWorkout = await api("/api/workout/active").catch(() => ({workout: null}));
     $("#today-session").textContent = todaySessionActionLabel(activeWorkout.workout);
     const signal = data.injury_signal;
-    const formEval = data.form_evaluation || {};
-    const formStatus = {
-      collecting: "collecting", threshold_met_waiting: "waiting",
-      ready: "ready", extended: "extended", insufficient: "insufficient",
-    }[formEval.status] || formEval.status || "unknown";
     const cards = [
-      ["Form review", formEval.low_events == null ? "—" :
-        formEval.low_events + "/" + formEval.target_events + " low",
-        formEval.low_lifts == null ? "" :
-          formEval.low_lifts + "/" + formEval.target_lifts + " lifts · " +
-          (formEval.due_on ? "due " + formEval.due_on : formStatus)],
       ["Block week", data.block_week ?? "unknown", "erector ramp / DUP"],
       ["Injury signal", signal?.status ?? "unknown", signal?.summary ?? ""],
       ["Cardio (4 wk avg)", data.cardio?.average_weekly_minutes != null
@@ -421,7 +411,6 @@ async function loadOverview() {
       <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`).join("") + scheduledCard;
     renderLocalDeloads(locals);
     renderProgrammeHeader(data.programme_header);
-    renderFormFollowup(formEval);
     renderRecent(data.sessions);
     renderTodayPriorities(data);
     fillSessionSelect();
@@ -494,17 +483,10 @@ function renderTodayPriorities(data) {
   const target = $("#today-priorities");
   if (!target) return;
   renderNudges(target);
-  const followup = data.form_evaluation || {};
-  const due = followup.due_on ? `Review due ${followup.due_on}` : followup.message || "No follow-up status available";
   target.innerHTML = `<div class="today-priority-row">
       <div><strong>Post-workout report</strong>
         <p class="muted">Finish a workout to read the descriptive report; no review step follows.</p></div>
       <a class="button-link" href="#workout" data-view-link="workout">Open workout</a>
-    </div>
-    <div class="today-priority-row">
-      <div><strong>Form follow-up: ${esc(followup.status || "unknown")}</strong>
-        <p class="muted">${esc(due)}</p></div>
-      <a class="button-link" href="#outcomes" data-view-link="outcomes">View Outcomes</a>
     </div>
     <div class="today-quick-links" aria-label="More today views">
       <a href="#programme" data-view-link="programme">Programme forecast</a>
@@ -559,6 +541,7 @@ function renderFormFollowup(formEval) {
   const label = {
     collecting: "collecting", threshold_met_waiting: "waiting for window",
     ready: "ready to analyse", extended: "extended", insufficient: "insufficient",
+    retired: "retired",
   }[formEval.status] || formEval.status;
   target.innerHTML = `<p><strong>${esc(label)}</strong> · ${esc(formEval.message || "")}</p>
     <p class="muted">Started ${esc(formEval.started_on)} · 12-week end ${esc(formEval.window_end)}
@@ -566,13 +549,23 @@ function renderFormFollowup(formEval) {
     <p>Low-form events: <strong>${formEval.low_events}</strong> / ${formEval.target_events}
       · lifts: <strong>${formEval.low_lifts}</strong> / ${formEval.target_lifts}</p>
     <p class="muted">${esc(formEval.note || "")}</p>
-    <p class="muted">This is a prospective follow-up because the earlier retrospective association
-      was near zero. Historical backfilled ratings are not counted. At the due date, the threshold
-      decides whether to analyse, extend, or report insufficient data; it never changes a load.</p>
+    <p class="muted">This was a prospective follow-up because the earlier retrospective
+      association was near zero. Historical backfilled ratings are not counted. It never changes
+      a load, set or prescription.</p>
     <p class="muted">Details:
       <a href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">prospective protocol</a> ·
       <a href="#docs?doc=docs/technical/readiness/FORM-USE-EVIDENCE.md">evidence and allowed uses</a> ·
       <a href="#outcomes" data-view-link="outcomes">Outcomes → Form trend</a>.</p>`;
+}
+
+async function loadFormEvaluation() {
+  const target = $("#form-followup");
+  if (!target) return;
+  try {
+    renderFormFollowup(await api("/api/form-evaluation"));
+  } catch (error) {
+    target.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+  }
 }
 
 async function loadProgress() {

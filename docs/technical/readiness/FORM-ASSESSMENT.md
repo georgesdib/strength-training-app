@@ -111,9 +111,10 @@ No load, set or prescription use.
 
 ## 8. Evidence and use
 
-See [`FORM-USE-EVIDENCE.md`](FORM-USE-EVIDENCE.md) and the open
+See [`FORM-USE-EVIDENCE.md`](FORM-USE-EVIDENCE.md) and the retired
 [`FORM-PROSPECTIVE.md`](FORM-PROSPECTIVE.md). Form is monitoring/rubric-only; the retrospective
-association was near zero and does not support e1RM filtering or load changes.
+association was near zero and does not support e1RM filtering or load changes. The prospective
+evaluation was retired on 2026-12-18 without analysis.
 
 ## 9. Files
 

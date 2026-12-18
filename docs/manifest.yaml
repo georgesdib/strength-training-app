@@ -277,8 +277,8 @@ documents:
   nav: true
 - id: form-prospective
   path: docs/technical/readiness/FORM-PROSPECTIVE.md
-  title: FORM RATING — PROSPECTIVE EVALUATION
-  description: 'open prospective form evaluation: anchors, sampling, outcomes and limits'
+  title: FORM RATING — PROSPECTIVE EVALUATION — retired
+  description: 'retired prospective form evaluation: historical anchors, sampling, outcomes and limits'
   category: technical-readiness
   status: canonical
   audience: public

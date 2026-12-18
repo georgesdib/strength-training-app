@@ -300,12 +300,12 @@ def test_prescribe_is_split_into_wired_subsections():
     legacy = text.split('<section id="view-legacy"', 1)[1].split("</section>", 1)[0]
     for heading in (
         "Prospective check", "Shadow review", "Strength fatigue diagnostic",
-        "Retrospective validation",
+        "Retrospective validation", "Form evaluation follow-up",
     ):
         assert legacy.count(f"<h2>{heading}</h2>") == 1, heading
     assert '<button data-view="legacy">Historical reports</button>' in text
     assert (
-        "legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); }"
+        "legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); loadFormEvaluation(); }"
         in script
     )
     # The left menu carries the same four sub-pages as the top sub-navigation.

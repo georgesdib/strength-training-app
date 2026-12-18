@@ -142,6 +142,7 @@ def test_the_page_and_overview_are_served(server):
     assert "A/B/C remains" not in page
     assert "Language model" in page
     assert "Regime change" in page
+    assert "Form evaluation follow-up" in page
     assert "rejected as predictor" in page
     assert 'id="toast"' in page
     assert 'id="settings-theme"' in page
@@ -191,7 +192,7 @@ def test_the_page_and_overview_are_served(server):
     assert status == 200
     data = json.loads(body)
     assert data["sessions"][0]["session_id"] == "2024-01-01"
-    assert data["form_evaluation"]["target_events"] == 10
+    assert "form_evaluation" not in data
     # The Today card reads these compact fields; the raw summary does not carry them.
     cardio = data["cardio"]
     assert cardio["average_weekly_minutes"] is not None
@@ -253,6 +254,15 @@ def test_form_trend_endpoint_is_read_only(server):
     data = json.loads(body)
     assert data["window"]["weeks"] == 4
     assert "forms" in data
+
+
+def test_form_evaluation_endpoint_reports_the_retired_status(server):
+    status, body = get(server, "/api/form-evaluation")
+    assert status == 200
+    data = json.loads(body)
+    assert data["status"] == "retired"
+    assert data["retired_on"] == "2026-12-18"
+    assert data["target_events"] == 10
 
 
 def test_outcomes_loads_the_form_trend_panel(server):

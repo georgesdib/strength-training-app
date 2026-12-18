@@ -799,7 +799,7 @@ not the cardio release and does not implement weakness targeting.
 
 | workstream | outcome | artifact |
 |---|---|---|
-| Post-workout form assessment | optional 1–5 per lift; Workout/History; rubric 1.2.0; prospective follow-up opened, still collecting | §4.8, `docs/technical/readiness/FORM-ASSESSMENT.md` |
+| Post-workout form assessment | optional 1–5 per lift; Workout/History; rubric 1.2.0; prospective follow-up opened, retired 2026-12-18 before analysis | §4.8, `docs/technical/readiness/FORM-ASSESSMENT.md` |
 | Fatigue model | Phase-1 diagnostic; full model rejected as a predictor; descriptive only | §4.16, `docs/technical/features/FATIGUE-FITNESS.md` |
 | UI documentation | P0–P4 complete: deep links, help on every panel, Related footers, automated checker | `docs/technical/reference/UI-MAP.md`, `tools/check_ui_docs.py` |
 | Parent-variant ratios | evidence review: relative performance, not weakness or injury | `docs/technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md` |

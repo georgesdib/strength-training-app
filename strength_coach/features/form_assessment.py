@@ -1,7 +1,8 @@
-"""Read-only form-rating trends and review context.
+"""Read-only form-rating trends, review context and the retired follow-up status.
 
-The ratings are post-lift self-assessments (1=worst, 5=best). They feed the rubric, but this
-module only describes them; nothing here changes a prescription.
+The ratings are optional post-lift self-assessments (1=worst, 5=best). The rubric that once
+weighted them is retired; this module only describes them and nothing here changes a
+prescription.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ CHANGE_THRESHOLD = 0.5   # practical display threshold, not a validated cut-poin
 EVALUATION_START = dt.date(2026, 10, 25)
 EVALUATION_WEEKS = 12
 EVALUATION_EXTENSION_WEEKS = 24
+# The prospective evaluation was retired before its first due date. The legacy status is
+# frozen at this date; later form ratings are not counted toward the retired evaluation.
+EVALUATION_RETIRED = dt.date(2026, 12, 18)
 LOW_FORM_TARGET = 10
 LOW_FORM_LIFT_TARGET = 4
 
@@ -102,16 +106,18 @@ def report(conn, *, weeks: int = 12, on_date: str | None = None) -> dict:
 
 
 def followup(conn, *, as_of: str | None = None) -> dict:
-    """Cumulative status of the prospective form evaluation, for the Today page."""
+    """Cumulative status of the retired prospective form evaluation, for Legacy."""
     day = dt.date.fromisoformat(as_of) if as_of else dt.date.today()
     window_end = EVALUATION_START + dt.timedelta(days=7 * EVALUATION_WEEKS)
     extension_end = EVALUATION_START + dt.timedelta(days=7 * EVALUATION_EXTENSION_WEEKS)
+    retired = day >= EVALUATION_RETIRED
+    count_through = min(day, EVALUATION_RETIRED)
     rows = conn.execute(
         "SELECT f.exercise_id, f.rating FROM session_form_rating f "
         "JOIN session s ON s.session_id = f.session_id "
         "WHERE s.occurred_on BETWEEN ? AND ? AND NOT EXISTS ("
         "SELECT 1 FROM session_form_rating child WHERE child.supersedes_id = f.form_id)",
-        (EVALUATION_START.isoformat(), min(day, extension_end).isoformat()),
+        (EVALUATION_START.isoformat(), min(count_through, extension_end).isoformat()),
     ).fetchall()
     low = [row for row in rows if int(row["rating"]) <= 2]
     events = len(low)
@@ -141,10 +147,18 @@ def followup(conn, *, as_of: str | None = None) -> dict:
         else:
             status = "insufficient"
             message = "Insufficient low-form events; keep descriptive and do not analyse a handful."
+    if retired:
+        status = "retired"
+        message = (
+            "Retired 2026-12-18; no analysis will be run. Historical counts are shown "
+            "as of retirement."
+        )
+        due = None
     return {
         "status": status,
         "message": message,
         "started_on": EVALUATION_START.isoformat(),
+        "retired_on": EVALUATION_RETIRED.isoformat(),
         "window_end": window_end.isoformat(),
         "extension_end": extension_end.isoformat(),
         "due_on": due.isoformat() if due else None,

@@ -1,6 +1,10 @@
 # FORM RATING — PROSPECTIVE EVALUATION
 
-**Status:** documentation and implementation complete 2026-10-25; prospective data collection open. No result yet. Descriptive only.
+**Status:** **retired 2026-12-18 (`DEC-FORM-06`).** The prospective evaluation will not be
+run. The protocol remains as the historical design; the Legacy panel shows its status frozen at
+retirement. Form ratings and the descriptive Form trend remain available, with no load, set or
+prescription effect.
+
 **Purpose:** test whether repeated low post-lift form ratings predict a worse next performance,
 higher sRPE or a symptom flare — without changing training.
 
@@ -72,6 +76,7 @@ do not add a form-based load rule.
 - `docs/technical/readiness/FORM-ASSESSMENT.md`
 - `docs/technical/readiness/FORM-USE-EVIDENCE.md`
 - Outcomes **Form trend** and Review **Form context**
+- Web UI: **Legacy → Form evaluation follow-up** (retired, frozen status)
 
 ## Related
 

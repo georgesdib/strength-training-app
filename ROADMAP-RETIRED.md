@@ -52,6 +52,11 @@ Section numbers are preserved so older references still resolve.
   the minimal selector was retired in Phase 1b; the deterministic selector remains. See
   `ROADMAP-DONE.md` §4.11.
 
+- **Prospective form evaluation follow-up** — retired 2026-12-18 (`DEC-FORM-06`). The status
+  moved to **Legacy → Form evaluation follow-up**, frozen at retirement; post-lift form ratings
+  and the descriptive Outcomes Form trend remain. No analysis will be run. See
+  `docs/technical/readiness/FORM-PROSPECTIVE.md`.
+
 ## 2. Moved from ROADMAP-DONE.md
 
 The sections below were retired items that had been archived with completed work. Their

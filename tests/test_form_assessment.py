@@ -88,13 +88,16 @@ def test_followup_counts_cumulative_low_form_events_and_due_date():
                     "VALUES (?, ?, 2)", (day, exercise),
                 )
         early = form_assessment.followup(store.connection, as_of="2026-11-23")
-        ready = form_assessment.followup(store.connection, as_of="2027-01-20")
+        retired = form_assessment.followup(store.connection, as_of="2027-01-20")
         late = form_assessment.followup(store.connection, as_of="2027-04-20")
     finally:
         store.close()
     assert early["status"] == "threshold_met_waiting"
     assert early["low_events"] == 16
     assert early["low_lifts"] == 4
-    assert ready["status"] == "ready"
-    assert ready["due_on"] == "2027-01-17"
-    assert late["status"] == "ready"
+    assert retired["status"] == "retired"
+    assert retired["retired_on"] == "2026-12-18"
+    assert retired["due_on"] is None
+    assert retired["low_events"] == 16
+    assert retired["low_lifts"] == 4
+    assert late["status"] == "retired"

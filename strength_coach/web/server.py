@@ -4158,6 +4158,10 @@ class Handler(BaseHTTPRequestHandler):
                     weeks=int(query.get("weeks", ["12"])[0]),
                     on_date=query.get("date", [None])[0],
                 )))
+            elif path == "/api/form-evaluation":
+                self._json(200, self._with_conn(
+                    lambda c: form_assessment_feature.followup(c)
+                ))
             elif path == "/api/outcomes":
                 query = parse_qs(urlparse(self.path).query)
                 weeks = int(query.get("weeks", ["8"])[0])
@@ -5558,7 +5562,6 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "local_deload_evaluation": local_deload_diagnostics,
             "sessions": _session_rows(conn, 12),
-            "form_evaluation": form_assessment_feature.followup(conn, as_of=today),
         }
 
     def _import(self, conn, body: dict) -> dict:
