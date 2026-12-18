@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-18
+
+Version 2.2.0 aligns the portfolio, backend and iOS repositories on one release line: the same
+code is tagged `v2.2` in the portfolio and the client, and `v2.2.0` here to match
+`pyproject.toml`. The schema changes are migration 0091 (illness episodes), 0092 and 0093
+(removing the retired readiness-acknowledgment and symptom-settled columns), and 0094 (server
+identity).
+
+Release-defining changes since 2.1.0:
+
+- **The prescription core builds from a versioned input document.** The build path reads an
+  injected read-only store view and carries its dated, configuration and resolver inputs in one
+  document; a document reader and replay, a frozen prescription document, a standalone `prescribe`
+  CLI with a parity harness, document-build caching and fingerprint work make the core runnable
+  and testable without the live store. The validity guard returns calibration targets per
+  evaluation, and stable prescription errors carry a structured decision payload.
+- **Injury, deload and weekly-volume decisions are explicit.** Lifts can provoke a region without
+  loading it, injury-aware candidate ordering and working-set caps apply to active injuries, and
+  an accessory-only plan is issued when no main lift is eligible. Scheduled deloads are decided
+  before a workout is requested, and the weekly volume cap and its drop branch are previewed and
+  applied in the budget.
+- **Illness episodes replace the retired readiness model.** Readiness is removed from the
+  resolver, web UI, web API, iOS API surface, import and reports; illness episodes now carry the
+  state used by Today, bodyweight logging and the UI. Migrations 0092 and 0093 drop the retired
+  columns.
+- **iOS reference data and late execution work are more robust.** The exercise reference library
+  is served as one bundle with deltas and conditional reads, keyed by server identity. Late
+  additions are accepted inside the reconciliation window, a closed window answers 409 rather
+  than 400, and a set correction counts as activity. VBT reports why a rep count has no target.
+
+Full details are in the history below and in the repository history since v2.1.0.
+
 ### Added
 
 - **A lift can provoke a region without loading it.** A region may now declare a third `links.irritants`
