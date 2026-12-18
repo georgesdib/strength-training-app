@@ -15,7 +15,7 @@ The boundary work (PRESCRIPTION-CORE-BOUNDARY, complete) made the engine a funct
 2. Build faster. Exact speedup is a benchmark result, not a promise in this plan.
 3. Keep the migration reversible: switching one feature flag off returns Python-only behaviour.
 
-Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_selection` (needs live rule context), resolver admin, A/B and shadow tooling, persistence, iOS/API changes, and changing training policy. Rust consumes resolved policy and settings; it does not introduce or tune them.
+Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_selection` (document-capable since `DEC-RESOLVER-48`, but still out of scope), resolver admin, A/B and shadow tooling, persistence, iOS/API changes, and changing training policy. Rust consumes resolved policy and settings; it does not introduce or tune them.
 
 ## 2. Decisions
 

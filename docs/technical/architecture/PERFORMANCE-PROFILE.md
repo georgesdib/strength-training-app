@@ -534,8 +534,9 @@ document digest.
 
 `build_from_inputs` now memoises its result in a bounded eight-entry process cache. The key was
 the SHA-256 of `PrescriptionInputs.fingerprint()` plus the cache-scheme version and the package
-version. Only non-selection builds are cached: selection applies live rule context that the
-document does not carry. A hit returns the same frozen prescription and appends the calibration
+version. Initially only non-selection builds were cached, because selection applied live rule
+context that the document did not carry; since 2026-12-18 selection reads through the document's
+view too and is cached (`DEC-RESOLVER-48`). A hit returns the same frozen prescription and appends the calibration
 targets the miss produced to the caller's sink, so the adapter's idempotent
 `persist_calibration` still runs. A process restart, or a changed document, never reuses an
 entry. The benchmark clears the cache before each measured build so its numbers remain

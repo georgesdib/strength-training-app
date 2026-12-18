@@ -533,7 +533,7 @@ def test_selection_b_requires_confirmation():
 
     from strength_coach.prescribe import selection as selection_mod
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="bench_support",
             current="bench_press_narrow",
@@ -552,7 +552,7 @@ def test_selection_b_requires_confirmation():
     ]
     with (
         store_with(rows) as store,
-        patch("strength_coach.prescribe.engine.selection_mod.select", fake_select),
+        patch("strength_coach.prescribe.selection.select_from_store", fake_select),
     ):
         prescription = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
@@ -569,7 +569,7 @@ def test_selection_b_requires_confirmation():
 def test_selection_c_is_never_automatic():
     from strength_coach.prescribe import selection as selection_mod
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="accessory_pull_up",
             current="lat_pulldown",
@@ -588,7 +588,7 @@ def test_selection_c_is_never_automatic():
     ]
     with store_with(rows) as store:
         from unittest.mock import patch
-        with patch("strength_coach.prescribe.engine.selection_mod.select", fake_select):
+        with patch("strength_coach.prescribe.selection.select_from_store", fake_select):
             prescription = build_prescription(
                 store.connection, for_date="2024-01-15", session_type="hinge",
                 apply_selection=True, selection_confirmed=True,
@@ -626,7 +626,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
     from strength_coach.prescribe import selection as selection_mod
     from strength_coach.prescribe.engine import validate_references
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="bench_support",
             current="bench_press_narrow",
@@ -639,7 +639,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
             requires_confirmation=True,
         )]
 
-    monkeypatch.setattr("strength_coach.prescribe.engine.selection_mod.select", fake_select)
+    monkeypatch.setattr("strength_coach.prescribe.selection.select_from_store", fake_select)
     rows = BASE_HISTORY + [
         {"Date": "2024-01-08", "Exercise": "Lat Pulldown", "Weight_Used": "60",
          "RIR": "2", "Reps_Done": "10"},

@@ -262,6 +262,24 @@ class RuleContext:
         a retrospective evaluation. Used by exercise selection so the as-of guarantee does not
         depend on how its caller happened to build the context.
         """
+        return self._as_of_with_state(dated_state(conn, on_date), on_date)
+
+    def as_of_store(self, store, on_date: str) -> RuleContext:
+        """`as_of`, reading the dated fields through the store view.
+
+        The view is bound to one build date. A document view cannot re-derive another date's
+        state from its carried snapshot, so a mismatched date raises rather than silently using
+        the wrong day's symptom, block week or profile.
+        """
+        if str(on_date) != str(store.for_date):
+            raise ValueError(
+                f"the view is bound to {store.for_date}, not {on_date}; create a view for "
+                "the selection date"
+            )
+        return self._as_of_with_state(dated_state_from_store(store, on_date), on_date)
+
+    def _as_of_with_state(self, state: DatedState, on_date: str) -> RuleContext:
+        """The shared as-of slice, from the dated fields the caller's view derived."""
         cutoff = pd.Timestamp(on_date)
         sets = (
             self.sets[self.sets["date"] <= cutoff]
@@ -272,7 +290,6 @@ class RuleContext:
             if not self.sessions.empty and "occurred_on" in self.sessions.columns
             else self.sessions
         )
-        state = dated_state(conn, on_date)
         has_set_keys = {"session_id", "set_id"} <= set(sets.columns)
         return replace(
             self,

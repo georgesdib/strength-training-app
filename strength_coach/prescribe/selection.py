@@ -1,9 +1,12 @@
 """Advisory exercise selection for variant slots (roadmap §4.15).
 
-Only the variants already configured for a slot are candidates. The score is transparent and
-does **not** change a prescription; it shows whether a different variant looks better given
-recent stress, rotation and preference. A future phase may apply one substitution
-under `MOD-SELECT-001`; this module deliberately stops short of that.
+Only the variants already configured for a slot are candidates. The score is transparent; it
+shows whether a different variant looks better given recent stress, rotation and preference.
+This module only ranks and suggests. Applying one substitution under `MOD-SELECT-001` and
+rebuilding the item is the engine's job.
+
+The selector reads its facts through `StoreView`, which is implemented by both the live store
+and a prepared input document. It therefore needs no connection, file or clock of its own.
 """
 
 from __future__ import annotations
@@ -11,17 +14,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import injury_signal, recent_stress
-from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.rules import RuleContext
-from strength_coach.store import queries
 from strength_coach.utils import config_io, exercises
+
+if TYPE_CHECKING:
+    from strength_coach.prescribe.store_view import StoreView
 
 
 @dataclass(frozen=True)
@@ -124,11 +128,10 @@ class SelectionConfig:
         return cls.from_document(raw or {}, source=source)
 
 
-def _catalogue() -> dict[str, dict[str, tuple[str, ...]]]:
-    path = config_io.document_path("variants")
-    if not path.exists():
-        return {}
-    raw, _loaded = config_io.load_yaml("variants", path)
+def _catalogue(
+    raw: Mapping[str, Any] | None,
+) -> dict[str, dict[str, tuple[str, ...]]]:
+    """The per-session variant additions carried by the variants document."""
     raw = raw or {}
     return {
         str(day): {
@@ -252,14 +255,19 @@ def _preference(exercise_id: str, suitability: Mapping[str, Mapping[str, Any]]) 
     return 1.0 if flags["will_do"] else 0.5
 
 
-def _history_context(context, exercise_id: str, window_days: int = 84) -> HistoryContext:
+def _history_context(
+    context, exercise_id: str, entities: Mapping[str, Mapping[str, Any]],
+    window_days: int = 84,
+) -> HistoryContext:
     """Own-history e1RM context only; deliberately not a weakness score.
 
     It compares the latest best e1RM with the median of that lift's own earlier
     observations. No parent ratio, no population norm, no ranking effect.
     """
     history = context.sets[
-        context.sets["exercise_id"].isin(exercises.history_equivalents(exercise_id))
+        context.sets["exercise_id"].isin(
+            exercises.history_equivalents(exercise_id, entities)
+        )
     ]
     if history.empty or "e1rm_kg" not in history.columns:
         return HistoryContext(None, None, None, 0, window_days, "insufficient")
@@ -290,19 +298,22 @@ def _history_context(context, exercise_id: str, window_days: int = 84) -> Histor
     return HistoryContext(latest, median, ratio, int(len(prior)), window_days, status)
 
 
-def _light_context(conn, on_date: str, exercise_ids: tuple[str, ...]) -> RuleContext:
+def _light_context(
+    store: StoreView, exercise_ids: tuple[str, ...],
+    entities: Mapping[str, Mapping[str, Any]],
+) -> RuleContext:
     """Only the candidate history is needed; loading the full enriched log made the UI slow.
 
-    The frame is bounded by `on_date` like every other context: an unbounded load let sets and
-    variants performed after a historical evaluation date decide that date's current variant,
-    rotation and history context.
+    The frame is bounded by the view's date like every other context: an unbounded load let sets
+    and variants performed after a historical evaluation date decide that date's current
+    variant, rotation and history context.
     """
-    sets = queries.clean_sets(conn, end=on_date, exercise_ids=exercise_ids)
-    sessions = queries.sessions(conn, end=on_date)
+    sets = store.clean_sets(end=store.for_date, exercise_ids=exercise_ids)
+    sessions = store.sessions(end=store.for_date)
     return RuleContext(
         sets=sets,
         sessions=sessions,
-        entities=exercises.taxonomy().entities,
+        entities=entities,
         block_week_index=None,
     )
 
@@ -321,6 +332,7 @@ def _rank_candidates(
     cfg,
     taxes,
     active_regions,
+    entities: Mapping[str, Mapping[str, Any]],
 ) -> tuple[str, tuple[Candidate, ...], set[str]]:
     """Score every eligible variant for one slot and return the ranked candidates.
 
@@ -346,7 +358,9 @@ def _rank_candidates(
         if stress_entry is not None:
             stress_score = _clamp(1.0 - stress_entry.decayed_sets / stress_cfg.high_decayed_sets)
         history = context.sets[
-            context.sets["exercise_id"].isin(exercises.history_equivalents(exercise_id))
+            context.sets["exercise_id"].isin(
+                exercises.history_equivalents(exercise_id, entities)
+            )
         ]
         days_since = (
             (context.sets["date"].max() - history["date"].max()).days
@@ -374,7 +388,7 @@ def _rank_candidates(
         candidates.append(Candidate(
             exercise_id, _clamp(score), tuple(reasons),
             comparison_class, comparison_reason,
-            _history_context(context, exercise_id),
+            _history_context(context, exercise_id, entities),
             taxes.for_exercise(exercise_id),
         ))
     ranked = tuple(sorted(candidates, key=lambda c: (-c.score, c.exercise_id)))
@@ -453,31 +467,79 @@ def select(
     include_different: bool = False,
     comparability: ComparisonConfig | None = None,
 ) -> list[SlotSelection]:
-    """Rank variants per slot; never modify the prescription."""
-    cfg = config if config is not None else SelectionConfig.load()
-    comparison = comparability if comparability is not None else ComparisonConfig.load()
-    template = templates.SessionTemplate.load(session_type)
-    extra = _catalogue().get(session_type, {})
+    """Adapter: rank variants through a live `StoreView` for `on_date`.
+
+    Callers that already hold a view, including a document build, call `select_from_store`
+    directly so they read the same configuration and dated state as the build.
+    """
+    from strength_coach.prescribe.store_view import StoreView
+
+    return select_from_store(
+        StoreView.from_connection(conn, on_date),
+        context,
+        session_type,
+        config=config,
+        include_different=include_different,
+        comparability=comparability,
+    )
+
+
+def select_from_store(
+    store: StoreView,
+    context: RuleContext | None,
+    session_type: str,
+    *,
+    config: SelectionConfig | None = None,
+    include_different: bool = False,
+    comparability: ComparisonConfig | None = None,
+) -> list[SlotSelection]:
+    """Rank variants per slot from the view's named reads; never modify the prescription.
+
+    The view supplies the selector configuration, dated facts and history, so a live adapter
+    build and a document build run the same code and cannot drift on where a fact came from.
+    """
+    on_date = store.for_date
+    cfg = (
+        config
+        if config is not None
+        else SelectionConfig.from_document(store.config.selection)
+    )
+    comparison = (
+        comparability
+        if comparability is not None
+        else ComparisonConfig.from_document(store.config.selection_comparability)
+    )
+    template = templates.SessionTemplate.from_document(
+        session_type, store.config.session_types,
+    )
+    extra = _catalogue(store.config.variants).get(session_type, {})
     slot_ids = {
         slot.id: tuple(dict.fromkeys((*slot.exercises, *extra.get(slot.id, ()))))
         for slot in template.slots
     }
+    entities = (
+        store.taxonomy.entities
+        if store.taxonomy is not None
+        else exercises.taxonomy().entities
+    )
     if context is None:
         wanted = tuple(sorted({item for ids in slot_ids.values() for item in ids}))
-        context = _light_context(conn, on_date, wanted)
+        context = _light_context(store, wanted, entities)
     else:
         # Never trust the caller's loaded range: a context built to a later end (or from a
         # whole-history frame) would otherwise let a future set, symptom or profile change a
         # past selection. The slice is inclusive, so a session on the date still counts.
-        context = context.as_of(conn, on_date)
-    injury = injury_signal.compute(conn, on_date, ramp_week=context.block_week_index)
-    stress = recent_stress.compute(context.sets, on_date)
-    stress_cfg = recent_stress.StressConfig.load()
+        context = context.as_of_store(store, on_date)
+    injury = store.injury_signal(ramp_week=context.block_week_index)
+    stress_cfg = recent_stress.StressConfig.from_document(store.config.stress)
+    stress = recent_stress.compute(
+        context.sets, on_date, config=stress_cfg, entities=entities,
+    )
     # Ratings are dated observations: a rating recorded after on_date must not vote.
-    suitability = queries.exercise_suitability(conn, as_of=on_date)
-    taxes = selection_tax.TaxConfig.load()
+    suitability = store.exercise_suitability(as_of=on_date)
+    taxes = selection_tax.TaxConfig.from_document(store.config.selection_tax)
     all_ids = sorted({item for ids in slot_ids.values() for item in ids})
-    veto_report = constraints_mod.evaluate(conn, all_ids, as_of=on_date)
+    veto_report = store.constraints(all_ids)
     vetoed = {exercise_id for exercise_id, _ in veto_report.vetoes}
     active_regions = {
         region.region: set(region.linked_exercises)
@@ -493,7 +555,7 @@ def select(
             context, slot, candidate_ids, comparison=comparison,
             include_different=include_different, vetoed=vetoed, suitability=suitability,
             stress=stress, stress_cfg=stress_cfg, cfg=cfg, taxes=taxes,
-            active_regions=active_regions,
+            active_regions=active_regions, entities=entities,
         )
         if not ranked:
             continue

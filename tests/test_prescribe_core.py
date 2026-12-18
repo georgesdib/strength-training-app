@@ -393,13 +393,12 @@ def test_gathering_fills_every_document_field(store) -> None:
     )
 
 
-def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
+def test_the_document_view_never_falls_back_to_a_connection(store) -> None:
     """`DocumentView` has no connection and cannot acquire one.
 
-    The `apply_selection` exception is deliberate; letting the document view fall back to a
-    connection would quietly undo the boundary instead of surfacing the gap.
+    Every read the build needs, selection included, comes from the document; letting the
+    view fall back to a connection would quietly undo the boundary.
     """
-    from strength_coach.prescribe.inputs import SCHEMA_VERSION, PrescriptionInputs
     from strength_coach.prescribe.store_view import DocumentView
 
     instance, _path = store
@@ -421,26 +420,13 @@ def test_the_document_view_refuses_to_fall_back_to_a_connection(store) -> None:
             derived=document.derived,
         )
 
-    # Selection is the one read a document cannot serve, and it says so.
-    with pytest.raises(NotImplementedError, match="adapter-only"):
-        view.selection(context=None, session_type="squat")
+    # Selection is served from the document like every other read.
+    rows = view.selection(context=None, session_type="squat")
+    assert isinstance(rows, list)
 
-    # And a document build that asks for it is refused before any work happens.
-    selecting = PrescriptionInputs(
-        schema_version=SCHEMA_VERSION,
-        for_date=document.for_date,
-        session_type=document.session_type,
-        history=document.history,
-        profile=document.profile,
-        dated=document.dated,
-        config=document.config,
-        catalogue=document.catalogue,
-        derived=document.derived,
-        document=None,
-        apply_selection=True,
-    )
-    with pytest.raises(ValueError, match="live rule context"):
-        build_from_inputs(selecting)
+    # And a selecting document builds without a connection or a store argument.
+    selecting = replace(document, apply_selection=True)
+    assert build_from_inputs(selecting) is not None
 
 
 # --- resolver history is carried in the document ---------------------------
@@ -869,16 +855,12 @@ def test_result_cache_reuses_a_document_and_replays_calibration_targets(
     assert len(calls) == 2
 
 
-def test_result_cache_skips_selection_builds(store, monkeypatch) -> None:
-    from strength_coach.prescribe.store_view import StoreView
-
-    instance, _path = store
+def test_result_cache_reuses_selection_builds(store, monkeypatch) -> None:
     source = replace(
         _gathered_document(store),
         apply_selection=True,
         selection_confirmed=True,
     )
-    view = StoreView.from_connection(instance.connection, "2024-01-15")
     calls = []
 
     def fake_build(_view, **kwargs):
@@ -886,8 +868,11 @@ def test_result_cache_skips_selection_builds(store, monkeypatch) -> None:
         return "prescription"
 
     monkeypatch.setattr(engine, "_build_on_store", fake_build)
-    assert build_from_inputs(source, store=view) == "prescription"
-    assert build_from_inputs(source, store=view) == "prescription"
+    assert build_from_inputs(source) == "prescription"
+    assert build_from_inputs(source) == "prescription"
+    assert len(calls) == 1
+    # Selection options are part of the cache identity too.
+    assert build_from_inputs(replace(source, selection_confirmed=False)) == "prescription"
     assert len(calls) == 2
 
 
@@ -898,6 +883,83 @@ def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:
     expected = core.prescription_payload(build_from_inputs(source))
     assert core.prescription_payload(build_from_inputs(restored)) == expected
     assert restored.fingerprint() == source.fingerprint()
+
+
+def test_a_selecting_document_matches_the_live_adapter(store) -> None:
+    """`apply_selection` runs from the document with the same result as the adapter."""
+    instance, _path = store
+    source = replace(
+        _gathered_document(store),
+        apply_selection=True,
+        selection_confirmed=True,
+    )
+    adapter = build_prescription(
+        instance.connection,
+        for_date=source.for_date,
+        session_type=source.session_type,
+        apply_selection=True,
+        selection_confirmed=True,
+    )
+    engine.clear_prescription_cache()
+    from_document = build_from_inputs(source)
+    assert core.prescription_payload(from_document) == core.prescription_payload(adapter)
+    assert from_document.notes["selection"]["requested"] is True
+
+
+def test_a_selecting_document_reads_its_own_suitability(store) -> None:
+    """The selector follows the document's suitability, not the live store or process files."""
+    from strength_coach.prescribe import selection
+    from strength_coach.prescribe.store_view import DocumentView
+
+    instance, _path = store
+    source = core.document_for(
+        instance.connection, for_date="2024-01-15", session_type="hinge",
+    )
+
+    def pull_slot(doc):
+        view = DocumentView.from_inputs(doc)
+        rows = selection.select_from_store(
+            view, None, "hinge", include_different=True,
+        )
+        return next(row for row in rows if row.slot_id == "accessory_pull_up")
+
+    assert "lat_pulldown" in {row.exercise_id for row in pull_slot(source).candidates}
+    rating = {**source.derived.suitability["lat_pulldown"], "can_do": False}
+    mutated = replace(
+        source,
+        derived=replace(
+            source.derived,
+            suitability={
+                **source.derived.suitability, "lat_pulldown": rating,
+            },
+        ),
+    )
+    assert "lat_pulldown" not in {
+        row.exercise_id for row in pull_slot(mutated).candidates
+    }
+
+
+def test_a_selecting_document_build_reads_no_config_in_a_cold_process(
+    store, tmp_path,
+) -> None:
+    """The selector resolves its config and dated facts from the document too."""
+    source = replace(
+        _gathered_document(store),
+        apply_selection=True,
+        selection_confirmed=True,
+    )
+    saved = tmp_path / "selecting-document.json"
+    document.write(saved, source)
+    repository = Path(__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", _COLD_REPLAY, str(saved)],
+        capture_output=True,
+        text=True,
+        cwd=str(repository),
+        env={**os.environ, "PYTHONPATH": str(repository)},
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip()
 
 def test_a_document_build_emits_json_safe_notes(store) -> None:
     """A frozen document container must not leak into the stored plan.

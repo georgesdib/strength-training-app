@@ -1,7 +1,8 @@
 # Prescription core boundary — plan
 
 **Status:** WP1–WP4 complete 2026-12-13, with one WP3 deliverable clause unmet (§5, WP3 note).
-WP5 superseded — see §5. No open questions (§10).
+WP5 superseded — see §5. No open questions (§10). **Addendum 2026-12-18:** the selection
+exception is closed; see §12.
 **Branch:** `development` (server repository; the work landed on `rust-port`, merged and the
 branch deleted 2026-12-14).
 **Scope:** server-only. No iOS change, no contract change, no Rust.
@@ -546,13 +547,16 @@ tests/test_resolver_policy.py tests/test_resolver_settings.py tests/test_resolve
 `pytest tests/test_resolver_golden.py` — 9 passed, hashes unchanged. `pytest tests/
 -p no:randomly` — 2878 passed. `ruff check strength_coach tests` clean.
 
-**One documented exception, not a gap.** `apply_selection` cannot run from a document.
+**One documented exception, not a gap (resolved 2026-12-18 — see §12).** `apply_selection` could
+not run from a document.
 `selection.select` takes the build's live `RuleContext` and calls `context.as_of`, which
 re-derives dated state from the store for a real safety reason (a context built to a later end
 must not leak a future symptom into a past selection). Serving it from a document would mean
 running rule evaluation during gathering, inverting the pipeline. Selection is optional, never
 defines training policy, and nothing in WP4 needs it, so it stays adapter-only: the adapter
 path supports it, and `build_from_inputs` raises a clear error rather than pretending.
+
+**Resolved 2026-12-18.** The selector now reads through the view; see §12 and `DEC-RESOLVER-48`.
 
 **The deliverable has three clauses. Two are met; the third is not.**
 
@@ -605,7 +609,9 @@ consumers call `exercises.taxonomy()`, not `Taxonomy.load()`.
   implementation to diff against. The harness compares the CLI's output against an in-process
   build from the same document, and the 27 golden hashes plus the 9 resolver hashes remain the
   behaviour reference. Diffing "old vs new" was written before that was known.
-- **`apply_selection` is out of scope** and rejected by the CLI with a clear error.
+- **`apply_selection` is out of scope** and rejected by the CLI with a clear error. *(Superseded
+  2026-12-18: the core CLI still has no flag, but a saved document carrying the option now
+  builds; see §12.)*
 
 **WP4 complete 2026-12-13.** `core.py` holds the pure half (gather, build, payload, render) and
 `core_cli.py` the adapter that opens the store, so the guard covers a module that is genuinely
@@ -656,6 +662,9 @@ re-key the programme cache on the input document. Deliverable was "one code path
 3. **Four of six entry paths reach `apply_selection`,** which `build_from_inputs` deliberately
    rejects. Converting them would require running rule evaluation during gathering, inverting the
    pipeline. That is a design change with real behavioural risk, for architectural tidiness.
+
+**Update 2026-12-18:** reason 3 no longer applies, because `apply_selection` is document-capable
+(§12). Call-site adoption is still undone and was not re-decided here.
 
 The one part of WP5 with a real payoff — the cache key — was done separately and more narrowly
 (§5, option 3): the key now hashes the `ConfigBundle` the build gathers instead of a
@@ -785,7 +794,8 @@ All five were open when this plan was written. All five are now answered; none i
 
 **Decided:** the WP1 baseline covers both build paths and uses synthetic fixtures only.
 
-**One documented exception.** `apply_selection` still requires a live store.
+**One documented exception (resolved 2026-12-18 — see §12).** `apply_selection` still required a
+live store at this point.
 `selection.select` takes the build's live `RuleContext` and calls `context.as_of`, which
 deliberately re-derives dated state for a real safety reason. Serving it from a document would
 mean running rule evaluation during gathering — a behaviour change, not a refactor.
@@ -793,6 +803,8 @@ mean running rule evaluation during gathering — a behaviour change, not a refa
 supports it as before. Four of the six entry paths reach it — `web/server.py`,
 `features/programme.py` and both `cli.py` paths; `web/ios_plan_worker.py` and
 `prescribe/evaluator.py` do not.
+
+**Resolved 2026-12-18.** Selection now reads through the view; see §12.
 
 ## 11. Approval
 
@@ -803,3 +815,20 @@ before implementation. This document is that plan.
 **Approved and implemented.** WP1–WP4 landed on `rust-port`; WP5 was superseded by owner decision
 after the benchmark recorded in §5. Behaviour is unchanged: the 27 golden hashes and the 9 resolver
 hashes are byte-identical to their pre-refactor values, and no hash was re-baselined.
+
+## 12. Addendum — exercise selection from a document (2026-12-18)
+
+**Status: implemented** (`DEC-RESOLVER-48`). The §10 exception is closed: `apply_selection` and
+`selection_confirmed` now build from a document with no store. `selection.select_from_store`
+reads configuration, dated state, injury, stress, suitability, constraints and history through
+`StoreView`; `selection.select` remains a thin live adapter. `RuleContext.as_of_store` keeps the
+point-in-time slice and raises when the view is bound to another date, so a document view is the
+as-of snapshot rather than a second way to read live state. `DocumentView.selection` is served,
+`build_from_inputs` no longer refuses the flags, and the result cache includes selection builds.
+The selector's opt-in policy, A/B/C guard, confirmation and output are unchanged, and no document
+schema change was needed.
+
+**Evidence.** `tests/test_prescribe_core.py` pins adapter/document parity for a selecting build,
+a cold-process replay with config reads poisoned, and a selection-build cache hit;
+`tests/test_selection.py` and `tests/test_selection_as_of.py` still pass against the live adapter,
+and the resolver still rejects the selection flags. The golden hashes are unchanged.

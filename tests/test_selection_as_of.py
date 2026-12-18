@@ -8,9 +8,11 @@ invokes it without a context.
 
 from __future__ import annotations
 
+import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import fatigue_selection, selection
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, repositories
 
@@ -68,6 +70,14 @@ def test_a_context_built_to_a_later_end_cannot_change_a_past_selection():
         assert report(conn, late) == report(conn, early)
         # And the slicing really removed rows rather than the two contexts agreeing by chance.
         assert len(late.sets) > len(late.as_of(conn, ON).sets)
+
+
+def test_a_selection_view_cannot_serve_another_date():
+    with store_with(PAST_ROWS) as store:
+        view = StoreView.from_connection(store.connection, ON)
+        context = RuleContext.from_store(store.connection, end="2024-02-15")
+        with pytest.raises(ValueError, match="bound to"):
+            context.as_of_store(view, "2024-02-15")
 
 
 def test_a_rating_recorded_later_does_not_vote_on_an_earlier_selection():

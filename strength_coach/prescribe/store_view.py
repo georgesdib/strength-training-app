@@ -314,7 +314,8 @@ class StoreView:
         )
 
     def selection(self, context: RuleContext, session_type: str) -> Any:
-        return selection_mod.select(self.conn, context, self.for_date, session_type)
+        """Rank variant slots through this view; the engine decides whether to apply."""
+        return selection_mod.select_from_store(self, context, session_type)
 
     def constraints(self, exercise_ids: Collection[str]) -> Any:
         return constraints_mod.evaluate_from_store(
@@ -338,12 +339,12 @@ class DocumentView:
     narrow. This is the second implementation of that seam: same method names, same return
     shapes, but every value comes from `PrescriptionInputs` and `DerivedInputs`.
 
-    It exists so `build_from_inputs` can run with no connection at all. Two reads cannot be
-    served this way and raise rather than guess:
+    It exists so `build_from_inputs` can run with no connection at all. The two reads that
+    still cannot be served this way raise rather than guess:
 
-    - `snapshot()` scopes a database cache; there is nothing to scope.
-    - `selection()` needs the build's live rule context and the dated state behind it, which
-      is produced *inside* the build. Selection stays an adapter-only feature.
+    - `session_clean_sets()`: the document does not carry per-session set rows; the role-quality
+      previous-choice preview stays on the adapter path.
+    - `generated_snapshot()`: the document carries no stored prescription rows.
 
     `conn` is `None` by construction. Anything that reaches for it is a bug this type is
     meant to surface, not a shortcut it should quietly support.
@@ -366,12 +367,24 @@ class DocumentView:
             raise ValueError("a DocumentView must not hold a connection")
 
     @classmethod
-    def from_inputs(cls, inputs: Any) -> DocumentView:
-        """Build the view from an input document and its derived block."""
+    def from_inputs(
+        cls, inputs: Any, *, taxonomy: exercises.Taxonomy | None = None,
+    ) -> DocumentView:
+        """Build the view from an input document and its derived block.
+
+        `taxonomy` lets a caller that already parsed it share the instance; otherwise it is
+        rebuilt from the document's catalogue, so the view never falls back to the process
+        taxonomy for a documented build.
+        """
         from strength_coach import settings_profile
 
         if inputs.derived is None:
             raise ValueError("a document view needs the derived block")
+        if taxonomy is None:
+            taxonomy = exercises.Taxonomy.from_document(
+                inputs.catalogue.taxonomy,
+                inputs.catalogue.overrides.get("taxonomy") or {},
+            )
         profile = inputs.profile
         features = settings_profile.features_from_documents(
             profile.values,
@@ -392,6 +405,7 @@ class DocumentView:
             ),
             derived=inputs.derived,
             dated=inputs.dated,
+            taxonomy=taxonomy,
         )
 
     # --- dated read-throughs, served from the document -----------------------
@@ -581,9 +595,8 @@ class DocumentView:
         return self.derived.e1rm_factors
 
     def selection(self, context: RuleContext, session_type: str) -> Any:
-        raise NotImplementedError(
-            "exercise selection needs the build's live rule context; it is adapter-only"
-        )
+        """Rank variant slots from the document's config, dated state and history."""
+        return selection_mod.select_from_store(self, context, session_type)
 
     def constraints(self, exercise_ids: Collection[str]) -> Any:
         return constraints_mod.evaluate_from_records(

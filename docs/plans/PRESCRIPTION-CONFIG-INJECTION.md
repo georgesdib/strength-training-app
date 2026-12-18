@@ -12,6 +12,10 @@ merged and deleted 2026-12-16.
 **Predecessor:** [PRESCRIPTION-CORE-BOUNDARY.md](PRESCRIPTION-CORE-BOUNDARY.md) — WP1–WP4
 complete; this plan finishes the one deliverable clause that plan left unmet.
 
+**Update 2026-12-18:** `apply_selection` now reads the carried selection documents through
+`DocumentView` (`DEC-RESOLVER-48`); statements below that describe exercise selection as
+adapter-only are historical on that point. No other claim changes.
+
 ## 1. Purpose
 
 The core-boundary work made the prescription engine a function of an explicit input document.

@@ -1507,10 +1507,10 @@ def build_from_inputs(
     adapter supplies both, and a caller that already holds a view can supply its own so one
     build shares a single configuration read.
 
-    Non-selection builds are memoised in this process by the document's versioned content
-    digest plus the code version. A repeat returns the same frozen prescription and replays the
-    calibration targets the miss produced. Selection applies live rule context that the
-    document does not carry, so those builds are never cached.
+    Every build, including a selection build, is memoised in this process by the document's
+    versioned content digest plus the code version. A repeat returns the same frozen
+    prescription and replays the calibration targets the miss produced; selection now reads
+    only the gathered document, so its options are part of that content digest too.
 
     This is an internal seam, not a published contract: see `prescribe/inputs.py`.
     """
@@ -1519,20 +1519,13 @@ def build_from_inputs(
             "build_from_inputs requires the derived block; gather it with "
             "gather.derived_inputs so the build reads no dated state of its own"
         )
-    if inputs.apply_selection and store is None:
-        raise ValueError(
-            "apply_selection needs the build's live rule context, which only the adapter can "
-            "supply; build through build_prescription for a confirmed selection"
-        )
     sink = [] if pending is None else pending
     before = len(sink)
-    cache_key = None
-    if not inputs.apply_selection:
-        try:
-            cache_key = _prescription_cache_key(inputs)
-        except (TypeError, ValueError):
-            # Caching is optional: an input the canonicaliser cannot describe still builds.
-            cache_key = None
+    try:
+        cache_key = _prescription_cache_key(inputs)
+    except (TypeError, ValueError):
+        # Caching is optional: an input the canonicaliser cannot describe still builds.
+        cache_key = None
     if cache_key is not None:
         cached = _cached_prescription(cache_key)
         if cached is not None:
@@ -1543,7 +1536,11 @@ def build_from_inputs(
         inputs.catalogue.taxonomy,
         inputs.catalogue.overrides.get("taxonomy") or {},
     )
-    base_view = store if store is not None else DocumentView.from_inputs(inputs)
+    base_view = (
+        store
+        if store is not None
+        else DocumentView.from_inputs(inputs, taxonomy=taxonomy)
+    )
     view = replace(base_view, taxonomy=taxonomy)
     prescription = _build_on_store(
         view,

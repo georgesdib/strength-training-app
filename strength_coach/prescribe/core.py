@@ -5,15 +5,13 @@ argument, so the same request must produce the same bytes whether it runs inside
 inside a test, or here. The command is how that claim is checked from outside Python, and how a
 future port would consume the engine.
 
-Two things it deliberately does **not** do:
+One thing it deliberately does **not** do:
 
 - It does not write. `build_prescription` persists the pending VBT calibration rows because it
   is the outermost caller on the adapter path; this command has no store to write to and never
   gains one. A prescription printed here can therefore cite a calibration id whose row does not
   exist, which is harmless: nothing resolves those ids back to rows, they are provenance
   strings (see `Prescription.calibration_ids`).
-- It does not accept `apply_selection`. Exercise selection needs the build's live rule context,
-  which only the adapter can supply, so the flag is rejected rather than silently ignored.
 
 Usage:
 
