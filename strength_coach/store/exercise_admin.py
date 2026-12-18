@@ -265,5 +265,5 @@ def save(entity_id: str, props: Mapping[str, Any]) -> dict[str, Any]:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    exercises.taxonomy.cache_clear()
+    exercises.reload_taxonomy()
     return catalog()

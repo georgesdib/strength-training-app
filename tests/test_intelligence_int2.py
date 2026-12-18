@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import service
 
 from strength_coach import workout
@@ -27,15 +27,9 @@ def _rows() -> list[dict[str, object]]:
 
 def _seed(conn) -> None:
     training = make_training(_rows())
-    readiness = make_readiness([
-        {"Date": (dt.date(2026, 9, 7) + dt.timedelta(days=7 * i)).isoformat(),
-         "Sleep": "4", "Soreness": "2", "Stress": "2", "HRV": "60", "RHR": "50"}
-        for i in range(8)
-    ])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         conn, effective_from="2026-01-01", sessions_per_week_target=3
@@ -119,33 +113,6 @@ def test_progression_unknown_exercise_and_ranges(conn):
                 as_of="2999-01-01").error.field == "as_of"
 
 
-def test_readiness_defaults_to_score_and_names_raw_fields(conn):
-    score = _run(conn, "get_readiness_history", **{"from": "2026-09-01", "to": "2026-11-14"})
-    assert score.ok, score.error
-    assert set(score.envelope.facts) == {"score_series"}
-    assert score.envelope.privacy.classification == "health"
-    assert score.envelope.coverage["observed_days"] == 8
-
-    raw = _run(conn, "get_readiness_history", **{
-        "from": "2026-09-01", "to": "2026-11-14", "fields": ["sleep", "hrv_ms"],
-    })
-    assert raw.ok
-    assert set(raw.envelope.facts) == {"readiness"}
-    assert all("sleep" in point for point in raw.envelope.facts["readiness"].value)
-
-
-def test_readiness_validation(conn):
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2026-09-01", "to": "2026-11-14", "fields": ["injuries"],
-    }).error.field == "fields"
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2026-11-14", "to": "2026-09-01",
-    }).error.field == "from"
-    assert _run(conn, "get_readiness_history", **{
-        "from": "2025-01-01", "to": "2026-11-14",
-    }).error.field == "from"
-
-
 PLAN = {
     "for_date": "2026-11-02",
     "session_type": "hinge",
@@ -156,8 +123,7 @@ READINESS_TODAY = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 
 
 
 def _completed_workout(conn) -> str:
-    started = workout.start(conn, for_date="2026-11-02", plan=PLAN,
-                            readiness=READINESS_TODAY)
+    started = workout.start(conn, for_date="2026-11-02", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     workout.end(conn, started["workout_id"], session_rpe=7, duration_min=50)
@@ -271,7 +237,6 @@ def test_catalogue_is_read_only(conn):
     envelopes = {}
     for name, arguments in (
         ("get_exercise_progression", {"exercise_id": "trap_bar_deadlift"}),
-        ("get_readiness_history", {"from": "2026-09-01", "to": "2026-11-14"}),
         ("get_adherence_analysis", {"weeks": 8}),
         ("get_prescription", {}),
         ("get_vbt_analysis", {"from": "2026-09-01", "to": "2026-11-14"}),
@@ -289,7 +254,6 @@ def test_catalogue_is_read_only(conn):
         for fact in result.envelope.facts.values():
             assert set(fact.evidence_ids) <= known, (name, fact.evidence_ids)
     assert envelopes["get_exercise_progression"].evidence
-    assert envelopes["get_readiness_history"].evidence
     assert envelopes["get_programme_block_summary"].evidence
     assert envelopes["compare_training_periods"].evidence
     assert conn.total_changes == changes
@@ -303,11 +267,9 @@ def test_progression_sessions_respect_the_window(conn):
         {"Date": "2026-11-10", "Exercise": "Trap Bar Deadlift", "Weight_Used": "170",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     importer.import_export(
-        conn, extra, readiness,
+        conn, extra,
         training_sha256=importer.sha256_frame(extra),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
 
     as_of = "2026-10-20"

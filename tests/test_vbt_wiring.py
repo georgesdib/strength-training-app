@@ -5,11 +5,11 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
-from strength_coach.prescribe import build_prescription
+from strength_coach.prescribe import build_prescription, engine
 from strength_coach.store import db, importer
 from strength_coach.web.server import prescription_dict
 
@@ -50,15 +50,13 @@ def rows_without_velocity() -> list[dict]:
 
 
 @contextmanager
-def store_with(rows, readiness_rows=None):
+def store_with(rows):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:
@@ -223,25 +221,6 @@ def test_without_enough_velocity_data_no_target_is_invented():
     assert "12 clean sets" in prescription.notes["vbt"]["reason"]
 
 
-def test_a_modified_session_still_gets_velocity_targets():
-    # A safety rule trims load and raises RIR, but the target is conditional on rep count and
-    # RIR band, not load: withholding it for the whole workout hid a valid comparison. The
-    # per-set rules exclude individual sets whose effort left the band (DEC-VBT-07).
-    with store_with(
-        rows_with_velocity(),
-        readiness_rows=[{"Date": "2024-01-22", "Sleep": "2", "Energy": "4"}],
-    ) as store:
-        prescription = build_prescription(store.connection, for_date="2024-01-22",
-                                          session_type="squat")
-
-    assert prescription.fallback_level == "fatigue_reduced"
-    squat = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
-    assert squat.velocity_target is not None
-    assert squat.vbt is not None
-    assert prescription.notes["vbt"]["status"] == "available"
-    assert prescription.notes["vbt"]["session_modified"] is True
-
-
 def test_hex_bar_velocity_targets_are_issued():
     rows = []
     for day in ("2024-01-04", "2024-01-11", "2024-01-18"):
@@ -284,7 +263,7 @@ def test_structured_metadata_survives_workout_start_and_retrieval():
             value for value in plan["items"] if value["exercise_id"] == "ssb_squat"
         )
         started = workout.start(
-            conn, for_date="2024-01-22", plan=plan, readiness=READINESS,
+            conn, for_date="2024-01-22", plan=plan,
         )
         stored = workout.get(conn, started["workout_id"])
 
@@ -309,7 +288,7 @@ def test_historical_target_stays_frozen_after_later_recalibration(monkeypatch):
             if value["exercise_id"] == "ssb_squat"
         )
         started = workout.start(
-            conn, for_date="2024-01-22", plan=first_plan, readiness=READINESS,
+            conn, for_date="2024-01-22", plan=first_plan,
         )
 
         replacement = vbt_calibration.CalibrationTarget(
@@ -325,6 +304,9 @@ def test_historical_target_stays_frozen_after_later_recalibration(monkeypatch):
                 targets=[replacement], excluded={}, params=replacement.params,
             ),
         )
+        # The result cache assumes the build code is fixed. This monkeypatch simulates a
+        # recalibration without changing the document, so clear the entry before rebuilding.
+        engine.clear_prescription_cache()
         second = build_prescription(
             conn, for_date="2024-01-22", session_type="squat",
         )
@@ -357,7 +339,7 @@ def test_a_legacy_plan_item_without_structured_metadata_is_not_backfilled():
     store = db.Store(":memory:")
     try:
         started = workout.start(
-            store.connection, for_date="2024-01-23", plan=plan, readiness=READINESS,
+            store.connection, for_date="2024-01-23", plan=plan,
         )
         stored = workout.get(store.connection, started["workout_id"])
     finally:
@@ -380,12 +362,12 @@ def test_calibration_ids_distinguish_lift_and_family_scope():
     store = db.Store(":memory:")
     try:
         conn = store.connection
-        lift_id = engine._persist_calibration(
+        lift_id = engine.persist_calibration(
             conn,
             vbt_calibration.CalibrationTarget(**base, scope="lift"),
             "2024-01-22",
         )
-        family_id = engine._persist_calibration(
+        family_id = engine.persist_calibration(
             conn,
             vbt_calibration.CalibrationTarget(**base, scope="family"),
             "2024-01-22",
@@ -433,3 +415,75 @@ def test_family_scope_metadata_reaches_the_plan_item(monkeypatch):
     assert item["vbt"]["family"] == "squat"
     assert row["scope"] == "family"
     assert row["vbt_family"] == "squat"
+
+
+def test_a_build_with_a_shared_sink_writes_nothing():
+    """The core reports calibration rows; only the outermost caller writes them.
+
+    Candidate evaluations return their targets and the resolver merges them after the search,
+    so no candidate may write mid-search. The prescription still cites the ids it computed.
+    """
+    from strength_coach.prescribe import engine
+
+    sink: list = []
+    with store_with(rows_with_velocity()) as store:
+        conn = store.connection
+        prescription = build_prescription(
+            conn, for_date="2024-01-22", session_type="squat", pending=sink,
+        )
+        written = conn.execute("SELECT COUNT(*) FROM vbt_calibration").fetchone()[0]
+        squat = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
+
+    assert prescription.calibration_ids
+    assert squat.vbt is not None
+    assert squat.vbt.calibration_id == prescription.calibration_ids[0]
+    assert len(sink) == 1
+    assert written == 0
+
+    with store_with(rows_with_velocity()) as store:
+        conn = store.connection
+        ids = [engine.persist_calibration(conn, target, "2024-01-22") for target in sink]
+        # Persisting twice is idempotent: the id is content-addressed.
+        again = [engine.persist_calibration(conn, target, "2024-01-22") for target in sink]
+        written = conn.execute("SELECT COUNT(*) FROM vbt_calibration").fetchone()[0]
+    assert ids == again == list(prescription.calibration_ids)
+    assert written == 1
+
+
+def test_an_evaluation_returns_targets_instead_of_sharing_the_sink() -> None:
+    """An evaluation keeps its own calibration targets and leaves the caller's sink alone."""
+    from strength_coach.prescribe import evaluator, templates
+
+    base = templates.SessionTemplate.load("squat")
+    pool_map = {slot.id: [slot.exercises[0]] for slot in base.slots}
+    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    shared: list = []
+    with store_with(rows_with_velocity()) as store:
+        result = evaluator.evaluate_assignment(
+            store.connection,
+            for_date="2024-01-22",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pool_map,
+            inputs=evaluator.EvaluationInputs(pending=shared),
+        )
+    assert shared == []
+    assert result.calibration_targets
+
+
+def test_the_calibration_row_describes_the_target_the_core_cited():
+    """The row the adapter writes is derived from the same target that produced the id."""
+    from strength_coach.prescribe import engine
+
+    target = vbt_calibration.CalibrationTarget(
+        exercise_id="ssb_squat", rep_count=3, rir_band=(2, 3),
+        velocity_median=0.40, velocity_low=0.38, velocity_high=0.42,
+        n_sets=18, n_sessions=3, velocity_mad=0.01, vbt_family="squat",
+        method_version=vbt_calibration.METHOD_VERSION, params={"k": 2.0}, scope="lift",
+    )
+    row = engine.calibration_row(target, "2024-01-22")
+    assert row["exercise_id"] == "ssb_squat"
+    assert row["scope"] == "lift"
+    assert engine.calibration_id_for(target, "2024-01-22") != engine.calibration_id_for(
+        target, "2024-01-23"
+    )

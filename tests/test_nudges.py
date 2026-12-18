@@ -29,7 +29,6 @@ def _session(conn, day, *, rir=2):
     started = workout.start(
         conn, for_date=day,
         plan={"for_date": day, "session_type": "hinge", "items": [item]},
-        readiness=dict(READINESS),
     )
     for _ in range(3):
         workout.add_set(

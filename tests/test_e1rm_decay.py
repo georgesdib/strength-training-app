@@ -6,7 +6,7 @@ import os
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import e1rm_decay
 from strength_coach.prescribe import build_prescription
@@ -32,12 +32,10 @@ def test_grace_and_bounded_linear_decay():
 
 def test_an_old_set_is_decayed_in_the_prescription():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     with db.Store(":memory:") as store:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         prescription = build_prescription(
             store.connection, for_date="2024-03-01", session_type="squat"

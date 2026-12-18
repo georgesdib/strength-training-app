@@ -38,6 +38,7 @@ from strength_coach.features import (
     strength_observations,
     vbt_analysis,
 )
+from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import session_feedback as session_feedback_feature
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
@@ -49,10 +50,6 @@ from strength_coach.prescribe.models import validate_plan_items
 from strength_coach.rules import RuleContext, load_document, registry
 from strength_coach.store import db, queries, repositories
 from strength_coach.utils import exercises
-from strength_coach.utils import readiness as readiness_utils
-
-REQUIRED_READINESS = ("sleep", "energy", "mood", "soreness", "stress")
-OPTIONAL_READINESS = ("hrv_ms", "rhr_bpm", "bodyweight_kg", "wearable_score")
 
 
 def _now() -> str:
@@ -83,37 +80,6 @@ def _parse(value: str | None) -> dt.datetime | None:
     return parsed
 
 
-def validate_readiness(values: Mapping[str, Any], *,
-                       allow_partial: bool = False) -> dict[str, float]:
-    """Validate supplied readiness fields; the five core fields are required by default.
-
-    ``allow_partial`` is the explicit "start without a complete score" path. Missing fields
-    stay absent, never invented, and the caller must have acknowledged that no readiness
-    score will be applied.
-    """
-    clean: dict[str, float] = {}
-    for key in REQUIRED_READINESS:
-        value = values.get(key)
-        if value in (None, ""):
-            if allow_partial:
-                continue
-            raise ValueError(f"readiness.{key} is required")
-        number = float(value)
-        if not 1 <= number <= 5:
-            raise ValueError(f"readiness.{key} must be between 1 and 5")
-        clean[key] = number
-    for key in OPTIONAL_READINESS:
-        value = values.get(key)
-        if value in (None, ""):
-            continue
-        try:
-            readiness_utils.validate(key, value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"readiness.{key}: {exc}") from None
-        clean[key] = float(value)
-    return clean
-
-
 def _plan(value: Any, *, allow_empty: bool = False) -> dict:
     if not isinstance(value, dict):
         raise ValueError("plan must be an object")
@@ -131,12 +97,10 @@ def start(
     *,
     for_date: str,
     plan: Mapping[str, Any],
-    readiness: Mapping[str, Any],
     session_type: str | None = None,
     prescription_id: str | None = None,
     owner_device_id: str | None = None,
     note: str | None = None,
-    allow_partial_readiness: bool = False,
     workout_id: str | None = None,
     allow_concurrent: bool = False,
     started_at: str | None = None,
@@ -205,9 +169,16 @@ def start(
         raise ValueError(
             "a recorded constraint blocks this session: " + ", ".join(refused)
         )
-    readiness_data = validate_readiness(
-        readiness, allow_partial=allow_partial_readiness
+    # Readiness is no longer captured. A supplied snapshot contributes only bodyweight, which
+    # is a load basis, never preparedness; other fields are ignored.
+    # The only stored context is the bodyweight basis for bodyweight movements, read from
+    # the measurement log. No preparedness snapshot is accepted or stored.
+    readiness_data: dict[str, float] = {}
+    bodyweight = measurements_feature.latest_value(
+        conn, metric_key="bodyweight_kg", on_or_before=for_date
     )
+    if bodyweight is not None:
+        readiness_data["bodyweight_kg"] = bodyweight
     if not (
         resolved_type in session_identity.ORIGINAL_TYPES
         or session_identity.is_volume_fill(resolved_type)
@@ -917,6 +888,12 @@ def summary(
 def _summary_payload(
     conn, workout_id: str, *, include_ratios: bool
 ) -> dict[str, Any]:
+    """Build the read-only summary of a completed workout.
+
+    Everything is derived from the clean-set frame and the session row; nothing is written.
+    A missing metric stays None (or unavailable) rather than becoming zero, and ratios are
+    only included when the caller asked for them.
+    """
     data = get(conn, workout_id)
     if data is None:
         raise ValueError("workout not found")
@@ -924,6 +901,8 @@ def _summary_payload(
         raise WorkoutNotCompleted("workout must be completed before a summary is available")
     session_id = str(data["workout_id"])
     for_date = str(data["for_date"])
+    # The summary reads the same clean-set frame as every other consumer; it never re-reads
+    # the raw import or recomputes a set from the plan.
     frame = queries.clean_sets(conn, start=for_date, end=for_date)
     if not frame.empty:
         frame = frame[frame["session_id"].astype(str).eq(session_id)].copy()
@@ -946,6 +925,7 @@ def _summary_payload(
         excluded_set_kinds=excluded_set_kinds,
     )
     actual_ids = sorted({str(value) for value in frame["exercise_id"]}) if not frame.empty else []
+    # Each exercise is summarised from its own rows; missing measurements remain unavailable.
     per_exercise = []
     for exercise_id in actual_ids:
         exercise_sets = frame[frame["exercise_id"].astype(str).eq(exercise_id)]
@@ -1695,6 +1675,9 @@ def update_set(
         conn, workout_id, "update_set",
         {**payload, "late": late_applied}, target_set_id=int(set_id),
     )
+    # A correction is a sign of life: without this, a long session whose last action was fixing
+    # a set could look idle to the warning and abandonment sweep. add_set and remove_set touch.
+    _touch(conn, workout_id)
     if late_applied:
         _repair_late_set(conn, workout_id, int(set_id))
     return get(conn, workout_id)
@@ -1954,6 +1937,25 @@ def _change_matches_payload(
     )
 
 
+def _same_substitute(
+    row: Mapping[str, Any], plan_item_index: int, exercise_id: str
+) -> bool:
+    """True when one performed set is an annotated substitution to this exercise.
+
+    Both columns carry the slot for an annotated substitution (DEC-RESOLVER-23). A set
+    attributed only by `prescription_item_index` is planned work, and a set annotated to a
+    different exercise is a different substitution: neither may be relabelled by a late event.
+    """
+    substituted = row["substitutes_plan_item_index"]
+    if substituted is None:
+        return False
+    try:
+        slot = int(substituted)
+    except (TypeError, ValueError):
+        return False
+    return slot == int(plan_item_index) and str(row["exercise_id"]) == exercise_id
+
+
 def record_execution_change(
     conn,
     workout_id: str,
@@ -1976,7 +1978,15 @@ def record_execution_change(
     A substitution takes its shape from the frozen plan item and a load solved from the
     replacement's own history; an addition takes the athlete's reps/RIR and the same solver.
     Duplicating a client_event_id returns the view unchanged, and reusing it for different
-    content is rejected, so a delayed replay can never rewrite history.
+    content is rejected, so a delayed replay can never rewrite history. A substitution whose
+    response was lost is confirmed late when every set already on the slot is an annotated
+    substitution to the same exercise; any planned or different-substitute set still rejects
+    it, because the replacement never takes over a partly completed slot.
+
+    An addition may arrive after the session was completed, inside its open reconciliation
+    window: the work was done, and D8 keeps a completed session from discarding it. It records
+    `late: true`. A substitution after completion is still refused, and a closed window raises
+    `reconciliation.WindowClosed` so the caller can preserve the arrival.
     """
     if kind not in EXECUTION_CHANGE_TYPES:
         raise ValueError("kind must be substitution or addition")
@@ -1992,8 +2002,26 @@ def record_execution_change(
         workout = get(conn, workout_id)
         if workout is None:
             raise ValueError("workout not found")
-        if workout["status"] != "in_progress":
-            raise ValueError("workout is not in progress")
+        # A late addition may still arrive after the phone finished; it is accepted only inside
+        # an open reconciliation window (D8). Nothing else may arrive after completion: a
+        # substitution would rewrite a settled slot, and a closed window preserves the arrival
+        # instead of deleting it. A live session is unaffected.
+        late_applied = _late_window(
+            conn,
+            workout,
+            kind == "addition",
+            {
+                "client_event_id": parsed,
+                "kind": kind,
+                "exercise_id": exercise_id,
+                "plan_item_index": plan_item_index,
+                "after_item_index": after_item_index,
+                "reps_low": reps_low,
+                "reps_high": reps_high,
+                "rir_target": rir_target,
+                "prefill_load_kg": prefill_load_kg,
+            },
+        )
         exercise_id = _validate_exercise(exercise_id)
         items = list((workout.get("plan") or {}).get("items") or [])
         if kind == "substitution":
@@ -2053,17 +2081,29 @@ def record_execution_change(
                 raise ValueError("event_id was already used for a different change")
             return execution_view(conn, workout_id)
 
+        late_confirmation = False
         if kind == "substitution":
             performed = conn.execute(
-                "SELECT 1 FROM workout_set WHERE workout_id = ? AND "
-                "(prescription_item_index = ? OR substitutes_plan_item_index = ?) "
-                "LIMIT 1",
+                "SELECT exercise_id, prescription_item_index, "
+                "substitutes_plan_item_index FROM workout_set "
+                "WHERE workout_id = ? AND "
+                "(prescription_item_index = ? OR substitutes_plan_item_index = ?)",
                 (workout_id, identity, identity),
-            ).fetchone()
-            if performed is not None:
-                raise ValueError(
-                    "cannot substitute a plan item after sets have been logged"
-                )
+            ).fetchall()
+            if performed:
+                # A change whose response was lost can arrive after the sets it already
+                # produced. Confirm it only when every set on the slot is an annotated
+                # substitution to this same exercise; a planned set or a different
+                # substitute means the slot was performed as something else, so the late
+                # event must not take it over.
+                if not all(
+                    _same_substitute(row, identity, exercise_id)
+                    for row in performed
+                ):
+                    raise ValueError(
+                        "cannot substitute a plan item after sets have been logged"
+                    )
+                late_confirmation = True
 
         prefill = _change_prefill(
             conn,
@@ -2093,6 +2133,12 @@ def record_execution_change(
             **slot_key,
             **prefill,
         }
+        if late_applied:
+            # Audit only: the addition arrived after the session was completed.
+            payload["late"] = True
+        if late_confirmation:
+            # Audit only: this event confirms sets that were already annotated to it.
+            payload["late_confirmation"] = True
         if device_id:
             payload["device_id"] = str(device_id)
         try:
@@ -3028,7 +3074,7 @@ def _complete(conn, workout: Mapping[str, Any], *, ended: str, duration: float,
         productivity=productivity,
     )
     # The dwell counter advances with the durable clean_set rows the materialise step just wrote,
-    # once per exercise per training day. See docs/DWELL-AND-ROTATION.md.
+    # once per exercise per training day. See docs/technical/methodology/DWELL-AND-ROTATION.md.
     profile = settings_profile.latest(conn, str(workout["for_date"]))
     resolved = settings_profile.resolved_registry(
         profile["overrides"] if profile else {}

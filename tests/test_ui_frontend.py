@@ -1,6 +1,6 @@
 """Static frontend contracts.
 
-The browser workflow is covered by the manual checklist in docs/WEB-UI.md. These checks
+The browser workflow is covered by the manual checklist in docs/technical/features/WEB-UI.md. These checks
 cover the parts that must never regress silently: executable inline handlers, missing
 script files, escaping regressions and unsafe date/error patterns added by later workstreams.
 """
@@ -66,6 +66,21 @@ def test_every_referenced_script_exists() -> None:
     for src in srcs:
         assert src.startswith("/static/"), src
         assert (STATIC / src.removeprefix("/static/")).is_file(), src
+
+
+def test_illness_history_is_shown_with_the_symptom_history() -> None:
+    page = INDEX.read_text(encoding="utf-8")
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'id="state-illness-history"' in page
+    assert "loadIllnessHistory" in app
+    assert "/api/illness" in app
+
+
+def test_static_scripts_do_not_call_removed_readiness_routes() -> None:
+    for path in STATIC.glob("*.js"):
+        source = path.read_text(encoding="utf-8")
+        assert "/api/readiness" not in source, path.name
+        assert "readiness_ack" not in source, path.name
 
 
 def test_top_level_script_selectors_exist_in_the_page() -> None:
@@ -306,29 +321,6 @@ def test_active_workout_is_card_based_and_keeps_context() -> None:
     assert 'id="workout-set-load").value = ""' not in workout
 
 
-def test_readiness_override_lives_with_the_daily_score() -> None:
-    page = INDEX.read_text(encoding="utf-8")
-    workflow = page.split('id="workflow-readiness"', 1)[1].split('id="workflow-preview"', 1)[0]
-    assert 'id="readiness-date"' in workflow
-    assert 'id="readiness-score"' in workflow
-    # One override form, inside the computed-readiness panel, with no scope picker.
-    panel = workflow.split('id="readiness-score"', 1)[1]
-    assert 'id="override-form"' in panel
-    assert 'id="override-date-label"' in panel
-    assert "override-scope" not in workflow
-    assert "category:" not in workflow
-
-    # The settings page keeps policy, not the daily score override.
-    settings = page.split('id="view-readiness"', 1)[1].split('id="view-cardio"', 1)[0]
-    assert 'id="override-form"' not in settings
-
-    app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "syncOverrideDateLabel" in app
-    assert 'date: $("#readiness-date").value' in app
-    assert "category_scores" not in app
-    assert "readiness_override" in app or "api(\"/api/readiness/override\"" in app
-
-
 def test_docs_viewer_uses_manifest_categories_as_sub_pages() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "category_label" in app
@@ -374,21 +366,11 @@ def test_today_progress_ratio_is_explained_and_links_to_its_doc() -> None:
     page = INDEX.read_text(encoding="utf-8")
     assert "session best e1RM" in page
     assert "prior 84-day best" in page
-    assert "docs/WEB-UI.md&amp;anchor=progress-snapshot-ratio-today" in page
-    doc = (ROOT / "docs" / "WEB-UI.md").read_text(encoding="utf-8")
+    assert "docs/technical/features/WEB-UI.md&amp;anchor=progress-snapshot-ratio-today" in page
+    doc = (ROOT / "docs" / "technical" / "features" / "WEB-UI.md").read_text(encoding="utf-8")
     assert "### Progress snapshot ratio (Today)" in doc
     assert "preceding 84 days" in doc
     assert "last 56 days" in doc
-
-
-def test_readiness_scale_labels_are_shared() -> None:
-    core = (STATIC / "core.js").read_text(encoding="utf-8")
-    assert "READINESS_SCALE_ENDS" in core
-    assert "stress: [\"extreme\", \"none\"]" in core
-    assert "soreness: [\"severe\", \"none\"]" in core
-    page = INDEX.read_text(encoding="utf-8")
-    assert 'id="workflow-readiness-presets"' in page
-    assert "5 means none" in page
 
 
 def test_workout_logger_precedes_plan_and_import() -> None:
@@ -489,7 +471,7 @@ def test_accessibility_and_navigation_guards() -> None:
     assert "Continue workout" in app and "/api/workout/active" in app
     assert "progressRatioSvg" in app
     assert 'id="rep-velocity-progress"' in page
-    assert 'id="workflow-readiness-presets"' in page
+    assert 'id="today-illness"' in page
     assert "aria-current" in app
     assert "sidebarFocusables" in app
     assert "main.inert" in app
@@ -509,16 +491,14 @@ def test_checkbox_states_are_read_from_checked_not_value() -> None:
     assert "[data-block=\"force\"]" in app
 
 
-def test_readiness_presets_show_values_and_open_yaml_editor() -> None:
+def test_illness_state_is_shown_and_recorded_from_today() -> None:
     page = INDEX.read_text(encoding="utf-8")
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert 'id="readiness-preset-dialog"' in page
-    assert 'id="readiness-preset-yaml"' in page
-    assert "/api/readiness/presets" in app
-    assert "edit-readiness-presets" in app
-    assert "preset-values" in app
-    assert "openReadinessPresetEditor" in app
-    assert "saveReadinessPresetEditor" in app
+    assert 'id="today-illness"' in page
+    assert "/api/illness" in app
+    assert 'data-action="illness"' in app
+    assert "recordIllness" in app
+    assert "readiness/presets" not in app
 
 
 def test_workout_group_prefill_follows_the_planned_order() -> None:
@@ -632,7 +612,7 @@ def test_volume_panel_is_consolidated_and_linked_to_its_guide() -> None:
     settings = (STATIC / "settings.js").read_text(encoding="utf-8")
 
     assert 'id="settings-volume-form"' in page
-    assert 'href="#docs?doc=docs/VOLUME-BUDGET.md"' in page
+    assert 'href="#docs?doc=docs/guides/VOLUME-BUDGET.md"' in page
     assert 'id="settings-drop-form"' not in page
     assert 'id="profile-volume' not in page
     assert 'setting.group === "Volume"' in settings
@@ -1747,11 +1727,11 @@ renderMonitoringInventory({
      source: "config/monitoring.v1.yaml", source_kind: "canonical_config",
      configured: true, editability: "phase5a_locked",
      reason: "<b>why</b> & <script>alert(1)</script>",
-     doc: "docs/MONITORING-ANALYSIS.md"},
+     doc: "docs/technical/features/MONITORING-ANALYSIS.md"},
     {key: "monitoring.b", label: "B", value: 3, unit: "kg",
      source: "config/monitoring.v1.yaml", source_kind: "canonical_config",
      configured: true, editability: "phase5a_locked", reason: "",
-     doc: "docs/MONITORING-ANALYSIS.md"}
+     doc: "docs/technical/features/MONITORING-ANALYSIS.md"}
   ]}]
 });
 const html = elements["settings-monitoring-groups"].innerHTML;

@@ -66,30 +66,14 @@ TRAINING_COLUMNS = {
     "Video": "",
 }
 
-READINESS_COLUMNS = {
-    "Sleep": "4",
-    "Energy": "4",
-    "Mood": "4",
-    "Soreness": "2",
-    "Stress": "2",
-    "Squat_Readiness": "4",
-    "Bench_Readiness": "4",
-    "Deadlift_Readiness": "4",
-    "HRV": "0",
-    "RHR": "0",
-    "Weight": "80.0",
-    "Fat_Percent": "20.0",
-}
-
 DEFAULT_URL = "http://127.0.0.1:8765/mcp"
 
 
-def _frames(sessions: int) -> tuple[pd.DataFrame, pd.DataFrame, dt.date]:
+def _frames(sessions: int) -> tuple[pd.DataFrame, dt.date]:
     end = dt.date.today() - dt.timedelta(days=1)
     span_days = min(1100, max(90, sessions * 2))
     start = end - dt.timedelta(days=span_days)
     training_rows: list[dict[str, str]] = []
-    readiness_rows: list[dict[str, str]] = []
     last_day = start
     for index in range(sessions):
         day = start + dt.timedelta(days=(index * span_days) // max(1, sessions - 1))
@@ -106,11 +90,8 @@ def _frames(sessions: int) -> tuple[pd.DataFrame, pd.DataFrame, dt.date]:
                     "RIR": "2",
                     **TRAINING_COLUMNS,
                 })
-        if index % 2 == 0:
-            readiness_rows.append({"Date": day.isoformat(), **READINESS_COLUMNS})
     training = pd.DataFrame(training_rows).astype(str)
-    readiness = pd.DataFrame(readiness_rows).astype(str)
-    return training, readiness, last_day
+    return training, last_day
 
 
 def _percentile(values: list[float], fraction: float) -> float:
@@ -132,13 +113,12 @@ def statistics_for(durations: list[float]) -> dict[str, float | int]:
 
 
 def dataset_metadata(
-    path: Path, sessions: int, sets: int, readiness: int, *, source: str
+    path: Path, sessions: int, sets: int, *, source: str
 ) -> dict:
     return {
         "source": source,
         "sessions": sessions,
         "sets": sets,
-        "readiness_days": readiness,
         "database_mb": round(path.stat().st_size / (1024 * 1024), 2) if path.exists() else None,
     }
 
@@ -195,8 +175,6 @@ def build_arguments(
                 unsupported[name] = "benchmark database has no clean sets"
             else:
                 arguments[name] = {"exercise_id": exercise_id, "as_of": as_of}
-        elif name == "get_readiness_history":
-            arguments[name] = {"from": start_90, "to": as_of}
         elif name == "get_adherence_analysis":
             arguments[name] = {"as_of": as_of, "weeks": 8}
         elif name == "get_prescription":
@@ -235,15 +213,13 @@ def build_arguments(
 def http_arguments(arguments: dict[str, dict]) -> dict[str, dict]:
     """Translate capability payloads to the MCP tool input schemas.
 
-    Most tools mirror the capability fields, but readiness and VBT expose start/end while their
-    capability payloads use from/to. Passing the wrong names is rejected by tool validation and
-    would measure a fast error, not the capability.
+    Most tools mirror the capability fields, but VBT exposes start/end while its capability
+    payload uses from/to. Passing the wrong names is rejected by tool validation and would
+    measure a fast error, not the capability.
     """
     out: dict[str, dict] = {}
     for name, payload in arguments.items():
-        if name == "get_readiness_history":
-            out[name] = {"start": payload["from"], "end": payload["to"]}
-        elif name == "get_vbt_analysis":
+        if name == "get_vbt_analysis":
             out[name] = {
                 "start": payload["from"],
                 "end": payload["to"],
@@ -421,7 +397,6 @@ def _analytics_state(path: Path) -> dict:
         "revision": snapshot.get("revision"),
         "core_ready": bool(core and core.get("ready")),
         "core_status": core.get("status") if core else None,
-        "readiness": core.get("readiness") if core else None,
     }
 
 
@@ -464,7 +439,6 @@ def _build_report(
     path: Path,
     sessions: int,
     sets: int,
-    readiness: int,
     source: str,
     arguments: dict[str, dict],
     unsupported: dict[str, str],
@@ -493,7 +467,7 @@ def _build_report(
     return {
         "environment": environment_metadata(),
         "dataset": {
-            **dataset_metadata(path, sessions, sets, readiness, source=source),
+            **dataset_metadata(path, sessions, sets, source=source),
             "analytics": _analytics_state(path),
         },
         "configuration": {
@@ -531,7 +505,7 @@ def run(sessions: int, runs: int, window_weeks: int) -> dict:
         "environment": report["environment"],
         "dataset": {
             key: report["dataset"][key]
-            for key in ("sessions", "sets", "exercises", "readiness_days", "database_mb")
+            for key in ("sessions", "sets", "exercises", "database_mb")
             if key in report["dataset"]
         },
         "execution": {
@@ -565,13 +539,12 @@ def run_extended(
     if db_path is None:
         tempdir = tempfile.TemporaryDirectory(prefix="intelligence-bench-")
         path = Path(tempdir.name) / "coach.db"
-        training, readiness, last_day = _frames(sessions)
+        training, last_day = _frames(sessions)
         store = db.Store(path)
         try:
             importer.import_export(
-                store.connection, training, readiness,
+                store.connection, training,
                 training_sha256=importer.sha256_frame(training),
-                readiness_sha256=importer.sha256_frame(readiness),
             )
             if build_analytics:
                 from strength_coach.analytics import core
@@ -580,14 +553,12 @@ def run_extended(
         finally:
             store.close()
         set_count = int(len(training))
-        readiness_count = int(len(readiness))
     else:
         path = Path(db_path)
         if not path.exists():
             raise SystemExit(f"database not found: {path}")
         last_day = dt.date.today()
         set_count = 0
-        readiness_count = 0
 
     conn = connect_readonly(path)
     try:
@@ -597,9 +568,6 @@ def run_extended(
         )
         session_count = int(conn.execute("SELECT COUNT(*) FROM session").fetchone()[0])
         set_count = int(conn.execute("SELECT COUNT(*) FROM clean_set").fetchone()[0])
-        readiness_count = int(
-            conn.execute("SELECT COUNT(*) FROM readiness_day").fetchone()[0]
-        )
     finally:
         conn.close()
 
@@ -627,7 +595,7 @@ def run_extended(
             )
 
     report = _build_report(
-        path=path, sessions=session_count, sets=set_count, readiness=readiness_count,
+        path=path, sessions=session_count, sets=set_count,
         source="synthetic" if db_path is None else "database",
         arguments=arguments, unsupported=unsupported, direct=direct, http=http,
         http_error=(http or {}).get("error"),

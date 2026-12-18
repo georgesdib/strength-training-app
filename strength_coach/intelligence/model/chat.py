@@ -33,7 +33,7 @@ class ChatClient(Protocol):
 _BASE_PROMPT = (
     "You are a training assistant. Answer only from the supplied training facts. Never prescribe "
     "a load or plan or give medical advice. Every digit in answer must appear in the facts or in "
-    "estimates; field is one of e1rm_kg, readiness.score or load_kg when it applies, otherwise "
+    "estimates; field is one of e1rm_kg or load_kg when it applies, otherwise "
     "omit field and use a label. Any number you compute that is not in the facts belongs in "
     "estimates. Keep answer under 200 words. Suggestions are proposals and are never applied."
 )
@@ -111,8 +111,8 @@ def _dossier_key(service: IntelligenceService, today: dt.date) -> tuple[Any, ...
 #: An empty mapping is the kill switch: the prompt stops offering fetches and the turn is single-call.
 FETCH_CAPABILITIES: dict[str, str] = {
     "get_weekly_review": (
-        "the full weekly review sections — activity, adherence, sessions, volume, readiness, "
-        "progression, programme — for one Monday-Sunday week; payload may set week_end "
+        "the full weekly review sections — activity, adherence, sessions, volume, progression, "
+        "programme — for one Monday-Sunday week; payload may set week_end "
         "(YYYY-MM-DD, defaults to the current week)"
     ),
     "get_session_details": (
@@ -122,10 +122,6 @@ FETCH_CAPABILITIES: dict[str, str] = {
     "get_prescription": (
         "one day's prescription items, modifiers and rule references; payload may set for_date "
         "(YYYY-MM-DD, defaults to today)"
-    ),
-    "get_readiness_history": (
-        "readiness scores for a window; payload takes from and to (YYYY-MM-DD) and "
-        "fields: [\"score\"]"
     ),
     "get_adherence_analysis": (
         "prescription adherence over a window; payload may set weeks (1-52) or from and to"
@@ -256,12 +252,11 @@ def _parse_fetch(text: str) -> tuple[str, dict[str, Any]] | None:
 def _build_dossier(
     service: IntelligenceService, today: dt.date, start: str
 ) -> tuple[list[dict[str, Any]], list[Any], list[str], tuple[str, ...]]:
-    """Execute the seven dossier capabilities and project each into its prompt block."""
+    """Execute the six dossier capabilities and project each into its prompt block."""
     cases = [
         ("get_weekly_review", {}),
         ("get_training_overview", {}),
         ("get_prescription", {}),
-        ("get_readiness_history", {"from": start, "to": today.isoformat(), "fields": ["score"]}),
         ("get_adherence_analysis", {"weeks": 12}),
         ("get_programme_block_summary", {}),
         ("get_longevity_assessment", {}),

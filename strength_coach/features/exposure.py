@@ -4,7 +4,7 @@ This is the arithmetic family of ACWR, which the project already rejected as an 
 rule (DEC-ACWR-01). It is therefore kept descriptive: it counts hard sets, compares the last
 seven days with the preceding four weeks, abstains whenever the data cannot support the
 comparison, and never changes a prescription unless the athlete explicitly enables the
-accessory trim (DEC-EXPOSURE-02, docs/FATIGUE-SIGNALS.md).
+accessory trim (DEC-EXPOSURE-02, docs/technical/features/FATIGUE-SIGNALS.md).
 
 Definitions:
 * hard set = a working set with RIR <= effort_max_rir, or a max/test exposure;
@@ -26,7 +26,7 @@ import pandas as pd
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 SIGNALS = ("high", "normal", "low", "unknown")
 ABSTAIN_REASONS = (
@@ -57,9 +57,14 @@ class ExposureConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ExposureConfig:
-        source = Path(path or paths.exposure_yaml())
-        raw = yaml_files.load_yaml_file(source) if source.is_file() else {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ExposureConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
         raw = raw or {}
         trim = raw.get("trim") or {}
         return cls(
@@ -74,8 +79,13 @@ class ExposureConfig:
             trim_max_sets_per_session=int(trim.get("max_sets_per_session", 2)),
             trim_max_sets_per_item=int(trim.get("max_sets_per_item", 1)),
             trim_floor_sets=int(trim.get("floor_sets", 1)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ExposureConfig:
+        raw, source = config_io.load_optional_yaml("exposure", path)
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)
@@ -248,7 +258,7 @@ def _group_for(exercise_id: str, entities: dict[str, dict[str, Any]]) -> str:
 
 def compute(conn, on_date: str, config: ExposureConfig | None = None) -> ExposureReport:
     """The rolling exposure report for one date. Read-only; writes nothing."""
-    cfg = config or ExposureConfig.load()
+    cfg = config if config is not None else ExposureConfig.load()
     day = dt.date.fromisoformat(str(on_date)[:10])
     acute_start, acute_end, chronic_start, chronic_end = _window(day, cfg)
     prev_start, prev_end, prev_chronic_start, prev_chronic_end = _window(

@@ -1,29 +1,31 @@
 """Advisory exercise selection for variant slots (roadmap §4.15).
 
-Only the variants already configured for a slot are candidates. The score is transparent and
-does **not** change a prescription; it shows whether a different variant looks better given
-readiness, recent stress, rotation and preference. A future phase may apply one substitution
-under `MOD-SELECT-001`; this module deliberately stops short of that.
+Only the variants already configured for a slot are candidates. The score is transparent; it
+shows whether a different variant looks better given recent stress, rotation and preference.
+This module only ranks and suggests. Applying one substitution under `MOD-SELECT-001` and
+rebuilding the item is the engine's job.
+
+The selector reads its facts through `StoreView`, which is implemented by both the live store
+and a prepared input document. It therefore needs no connection, file or clock of its own.
 """
 
 from __future__ import annotations
 
-import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
-import yaml
 
 from strength_coach.domain.athlete_state import suitability_values
-from strength_coach.features import injury_signal, readiness_score, recent_stress
-from strength_coach.prescribe import constraints as constraints_mod
+from strength_coach.features import injury_signal, recent_stress
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.rules import RuleContext
-from strength_coach.store import queries
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
+
+if TYPE_CHECKING:
+    from strength_coach.prescribe.store_view import StoreView
 
 
 @dataclass(frozen=True)
@@ -36,11 +38,15 @@ class ComparisonConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ComparisonConfig:
-        source = Path(path or paths.config_dir("selection-comparability.v1.yaml"))
-        if not source.exists():
-            return cls(source_path=source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ComparisonConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         default = str(raw.get("default_class", "B")).upper()
         if default not in {"A", "B", "C"}:
             raise ValueError(f"default_class must be A/B/C, got {default!r}")
@@ -58,7 +64,17 @@ class ComparisonConfig:
                     raise ValueError("each comparability pair needs two exercise ids")
                 pair_classes[frozenset((str(pair[0]), str(pair[1])))] = name
         return cls(default_class=default, load_basis=load_basis,
-                   pair_classes=pair_classes, source_path=source)
+                   pair_classes=pair_classes, source_path=source or Path())
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ComparisonConfig:
+        source = (
+            config_io.document_path("selection_comparability") if path is None else Path(path)
+        )
+        if not source.exists():
+            return cls(source_path=source)
+        raw, _loaded = config_io.load_yaml("selection_comparability", source)
+        return cls.from_document(raw or {}, source=source)
 
     def classify(self, current: str, candidate: str) -> tuple[str, str]:
         if current == candidate:
@@ -88,24 +104,35 @@ class SelectionConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> SelectionConfig:
-        source = Path(path or paths.selection_yaml())
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> SelectionConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         weights = {key: float(value) for key, value in (raw.get("weights") or {}).items()}
         total = sum(weights.values()) or 1.0
         return cls(
             weights={key: value / total for key, value in weights.items()},
             rotation_days=float(raw.get("rotation_days", 28)),
             injury_penalty=float(raw.get("injury_penalty", 0.15)),
-            source_path=source,
+            source_path=source or Path(),
         )
 
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> SelectionConfig:
+        raw, source = config_io.load_yaml("selection", path)
+        return cls.from_document(raw or {}, source=source)
 
-def _catalogue() -> dict[str, dict[str, tuple[str, ...]]]:
-    path = paths.config_dir("variants.v1.yaml")
-    if not path.exists():
-        return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+def _catalogue(
+    raw: Mapping[str, Any] | None,
+) -> dict[str, dict[str, tuple[str, ...]]]:
+    """The per-session variant additions carried by the variants document."""
+    raw = raw or {}
     return {
         str(day): {
             str(slot): tuple(str(item) for item in items)
@@ -228,14 +255,19 @@ def _preference(exercise_id: str, suitability: Mapping[str, Mapping[str, Any]]) 
     return 1.0 if flags["will_do"] else 0.5
 
 
-def _history_context(context, exercise_id: str, window_days: int = 84) -> HistoryContext:
+def _history_context(
+    context, exercise_id: str, entities: Mapping[str, Mapping[str, Any]],
+    window_days: int = 84,
+) -> HistoryContext:
     """Own-history e1RM context only; deliberately not a weakness score.
 
     It compares the latest best e1RM with the median of that lift's own earlier
     observations. No parent ratio, no population norm, no ranking effect.
     """
     history = context.sets[
-        context.sets["exercise_id"].isin(exercises.history_equivalents(exercise_id))
+        context.sets["exercise_id"].isin(
+            exercises.history_equivalents(exercise_id, entities)
+        )
     ]
     if history.empty or "e1rm_kg" not in history.columns:
         return HistoryContext(None, None, None, 0, window_days, "insufficient")
@@ -266,37 +298,163 @@ def _history_context(context, exercise_id: str, window_days: int = 84) -> Histor
     return HistoryContext(latest, median, ratio, int(len(prior)), window_days, status)
 
 
-def _light_context(conn, on_date: str, exercise_ids: tuple[str, ...]) -> RuleContext:
+def _light_context(
+    store: StoreView, exercise_ids: tuple[str, ...],
+    entities: Mapping[str, Mapping[str, Any]],
+) -> RuleContext:
     """Only the candidate history is needed; loading the full enriched log made the UI slow.
 
-    The frame is bounded by `on_date` like every other context: an unbounded load let sets and
-    variants performed after a historical evaluation date decide that date's current variant,
-    rotation and history context.
+    The frame is bounded by the view's date like every other context: an unbounded load let sets
+    and variants performed after a historical evaluation date decide that date's current
+    variant, rotation and history context.
     """
-    sets = queries.clean_sets(conn, end=on_date, exercise_ids=exercise_ids)
-    sessions = queries.sessions(conn, end=on_date)
+    sets = store.clean_sets(end=store.for_date, exercise_ids=exercise_ids)
+    sessions = store.sessions(end=store.for_date)
     return RuleContext(
         sets=sets,
         sessions=sessions,
-        entities=exercises.taxonomy().entities,
+        entities=entities,
         block_week_index=None,
     )
 
 
-def _readiness_baseline(conn, on_date: str) -> tuple[float | None, int]:
-    """Median of the prior 28 days' computed readiness, minimum 10 readings."""
-    rows = queries.readiness_history(conn, on_date, days=28)
-    scores = []
-    for row in rows:
-        try:
-            score = readiness_score.compute(conn, str(row["on_date"])).score
-        except Exception:
-            score = None
-        if score is not None:
-            scores.append(float(score))
-    if len(scores) < 10:
-        return None, len(scores)
-    return float(statistics.median(scores)), len(scores)
+def _rank_candidates(
+    context,
+    slot,
+    candidate_ids: list[str],
+    *,
+    comparison,
+    include_different: bool,
+    vetoed: set[str],
+    suitability,
+    stress,
+    stress_cfg,
+    cfg,
+    taxes,
+    active_regions,
+    entities: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, tuple[Candidate, ...], set[str]]:
+    """Score every eligible variant for one slot and return the ranked candidates.
+
+    Comparability filters run first: a class-C substitute is only listed when the caller asked
+    for it, a vetoed lift is never offered, and a "would not do" rating removes the lift.
+    Fatigue stays neutral because the model was rejected as a predictor (DEC-FFM-04); readiness
+    is excluded and the remaining weights are renormalised (DEC-READINESS-25), so the score
+    stays on the same 0-1 scale and the injury penalty keeps its meaning.
+    """
+    current = _current(slot, context)
+    linked = set().union(*active_regions.values()) if active_regions else set()
+    candidates: list[Candidate] = []
+    for exercise_id in candidate_ids:
+        comparison_class, comparison_reason = comparison.classify(current, exercise_id)
+        if comparison_class == "C" and not include_different:
+            continue
+        if exercise_id in vetoed:
+            continue
+        if not _preference(exercise_id, suitability):
+            continue
+        stress_entry = stress.get(exercise_id)
+        stress_score = 0.5
+        if stress_entry is not None:
+            stress_score = _clamp(1.0 - stress_entry.decayed_sets / stress_cfg.high_decayed_sets)
+        history = context.sets[
+            context.sets["exercise_id"].isin(
+                exercises.history_equivalents(exercise_id, entities)
+            )
+        ]
+        days_since = (
+            (context.sets["date"].max() - history["date"].max()).days
+            if not history.empty else cfg.rotation_days
+        )
+        rotation = _clamp(float(days_since) / cfg.rotation_days)
+        preference = _preference(exercise_id, suitability)
+        fatigue = 0.5
+        weights = dict(cfg.weights)
+        total_weight = sum(weights.values()) or 1.0
+        score = (
+            weights.get("stress", 0.25) * stress_score
+            + weights.get("rotation", 0.20) * rotation
+            + weights.get("preference", 0.10) * preference
+            + weights.get("fatigue", 0.10) * fatigue
+        ) / total_weight
+        if exercise_id in linked:
+            score -= cfg.injury_penalty
+        reasons = [
+            f"recent stress {stress_entry.status if stress_entry else 'unknown'}",
+            f"rotation {days_since}d",
+            f"preference {preference:.1f}",
+            "fatigue not used (diagnostic rejected)",
+        ]
+        candidates.append(Candidate(
+            exercise_id, _clamp(score), tuple(reasons),
+            comparison_class, comparison_reason,
+            _history_context(context, exercise_id, entities),
+            taxes.for_exercise(exercise_id),
+        ))
+    ranked = tuple(sorted(candidates, key=lambda c: (-c.score, c.exercise_id)))
+    return current, ranked, linked
+
+
+def _protective_suggestion(
+    slot,
+    ranked: tuple[Candidate, ...],
+    current: str,
+    *,
+    current_tax,
+    linked: set[str],
+    active_regions,
+    symptom_flare: bool,
+) -> tuple[str, str, str, str | None, dict[str, Any] | None, str, bool]:
+    """Choose the suggested variant, preferring a lower-tax lift when a symptom triggers.
+
+    A symptom or active region can ask for a protective substitution, but only a same-class
+    candidate with lower tax is eligible, and never one that loads the linked region; with no
+    such candidate the current lift is kept and the reason says so. A score tie keeps the
+    current variant, so the suggestion is stable across identical inputs.
+    """
+    symptom_trigger = bool(
+        (symptom_flare and current_tax is not None and current_tax.high)
+        or (current in linked and current_tax is not None)
+    )
+    trigger = "symptom" if symptom_trigger else "none"
+    trigger_reason = (
+        "symptom/active-region protective suggestion" if symptom_trigger else ""
+    )
+    suggested = ranked[0].exercise_id
+    source = "python"
+    reason = "highest deterministic score"
+    tax_reason = None
+    candidate_tax = None
+    if trigger != "none":
+        eligible = []
+        for candidate in ranked:
+            if candidate.exercise_id == current:
+                continue
+            if candidate.comparison_class not in {"A", "B"}:
+                continue
+            if symptom_trigger and candidate.exercise_id in linked:
+                continue
+            lower, why = selection_tax.lower_tax(
+                current_tax, candidate.tax, essential=bool(slot.essential),
+            )
+            if lower:
+                eligible.append((candidate, why))
+        if eligible:
+            suggested, tax_reason = eligible[0][0].exercise_id, eligible[0][1]
+            candidate_tax = eligible[0][0].tax.as_dict()
+            reason = f"{trigger_reason}; {tax_reason}"
+        else:
+            suggested = current
+            reason = f"{trigger_reason}; no lower-tax same-pattern candidate"
+            tax_reason = "no lower-tax candidate"
+        source = "python"
+    if suggested != current:
+        top = next(c for c in ranked if c.exercise_id == suggested)
+        current_c = next((c for c in ranked if c.exercise_id == current), None)
+        if current_c is not None and abs(top.score - current_c.score) < 1e-9:
+            suggested = current
+            reason = "tie; keep the current variant"
+    return suggested, source, reason, tax_reason, candidate_tax, trigger, symptom_trigger
 
 
 def select(
@@ -309,33 +467,79 @@ def select(
     include_different: bool = False,
     comparability: ComparisonConfig | None = None,
 ) -> list[SlotSelection]:
-    """Rank variants per slot; never modify the prescription."""
-    cfg = config or SelectionConfig.load()
-    comparison = comparability or ComparisonConfig.load()
-    template = templates.SessionTemplate.load(session_type)
-    extra = _catalogue().get(session_type, {})
+    """Adapter: rank variants through a live `StoreView` for `on_date`.
+
+    Callers that already hold a view, including a document build, call `select_from_store`
+    directly so they read the same configuration and dated state as the build.
+    """
+    from strength_coach.prescribe.store_view import StoreView
+
+    return select_from_store(
+        StoreView.from_connection(conn, on_date),
+        context,
+        session_type,
+        config=config,
+        include_different=include_different,
+        comparability=comparability,
+    )
+
+
+def select_from_store(
+    store: StoreView,
+    context: RuleContext | None,
+    session_type: str,
+    *,
+    config: SelectionConfig | None = None,
+    include_different: bool = False,
+    comparability: ComparisonConfig | None = None,
+) -> list[SlotSelection]:
+    """Rank variants per slot from the view's named reads; never modify the prescription.
+
+    The view supplies the selector configuration, dated facts and history, so a live adapter
+    build and a document build run the same code and cannot drift on where a fact came from.
+    """
+    on_date = store.for_date
+    cfg = (
+        config
+        if config is not None
+        else SelectionConfig.from_document(store.config.selection)
+    )
+    comparison = (
+        comparability
+        if comparability is not None
+        else ComparisonConfig.from_document(store.config.selection_comparability)
+    )
+    template = templates.SessionTemplate.from_document(
+        session_type, store.config.session_types,
+    )
+    extra = _catalogue(store.config.variants).get(session_type, {})
     slot_ids = {
         slot.id: tuple(dict.fromkeys((*slot.exercises, *extra.get(slot.id, ()))))
         for slot in template.slots
     }
+    entities = (
+        store.taxonomy.entities
+        if store.taxonomy is not None
+        else exercises.taxonomy().entities
+    )
     if context is None:
         wanted = tuple(sorted({item for ids in slot_ids.values() for item in ids}))
-        context = _light_context(conn, on_date, wanted)
+        context = _light_context(store, wanted, entities)
     else:
         # Never trust the caller's loaded range: a context built to a later end (or from a
         # whole-history frame) would otherwise let a future set, symptom or profile change a
         # past selection. The slice is inclusive, so a session on the date still counts.
-        context = context.as_of(conn, on_date)
-    assessment = readiness_score.compute(conn, on_date)
-    injury = injury_signal.compute(conn, on_date, ramp_week=context.block_week_index)
-    stress = recent_stress.compute(context.sets, on_date)
-    stress_cfg = recent_stress.StressConfig.load()
+        context = context.as_of_store(store, on_date)
+    injury = store.injury_signal(ramp_week=context.block_week_index)
+    stress_cfg = recent_stress.StressConfig.from_document(store.config.stress)
+    stress = recent_stress.compute(
+        context.sets, on_date, config=stress_cfg, entities=entities,
+    )
     # Ratings are dated observations: a rating recorded after on_date must not vote.
-    suitability = queries.exercise_suitability(conn, as_of=on_date)
-    taxes = selection_tax.TaxConfig.load()
-    readiness_baseline, baseline_n = _readiness_baseline(conn, on_date)
+    suitability = store.exercise_suitability(as_of=on_date)
+    taxes = selection_tax.TaxConfig.from_document(store.config.selection_tax)
     all_ids = sorted({item for ids in slot_ids.values() for item in ids})
-    veto_report = constraints_mod.evaluate(conn, all_ids, as_of=on_date)
+    veto_report = store.constraints(all_ids)
     vetoed = {exercise_id for exercise_id, _ in veto_report.vetoes}
     active_regions = {
         region.region: set(region.linked_exercises)
@@ -347,128 +551,21 @@ def select(
         candidate_ids = list(slot_ids.get(slot.id, slot.exercises))
         if len(candidate_ids) < 2:
             continue
-        current = _current(slot, context)
-        candidates: list[Candidate] = []
-        for exercise_id in candidate_ids:
-            comparison_class, comparison_reason = comparison.classify(current, exercise_id)
-            if comparison_class == "C" and not include_different:
-                continue
-            entity = context.entity(exercise_id)
-            if exercise_id in vetoed:
-                continue
-            if not _preference(exercise_id, suitability):
-                continue
-            base, _, _, _ = readiness_score.effective(
-                assessment, conn, exercise_id, entity, signal=injury
-            )
-            readiness = 1.0 if base is None else _clamp(float(base))
-            stress_entry = stress.get(exercise_id)
-            stress_score = 0.5
-            if stress_entry is not None:
-                stress_score = _clamp(1.0 - stress_entry.decayed_sets / stress_cfg.high_decayed_sets)
-            history = context.sets[
-                context.sets["exercise_id"].isin(exercises.history_equivalents(exercise_id))
-            ]
-            days_since = (
-                (context.sets["date"].max() - history["date"].max()).days
-                if not history.empty else cfg.rotation_days
-            )
-            rotation = _clamp(float(days_since) / cfg.rotation_days)
-            preference = _preference(exercise_id, suitability)
-            # The fatigue model was rejected as a predictor (DEC-FFM-04); keep this term
-            # neutral rather than letting a rejected state change the ranking.
-            fatigue = 0.5
-            score = (
-                cfg.weights.get("readiness", 0.35) * readiness
-                + cfg.weights.get("stress", 0.25) * stress_score
-                + cfg.weights.get("rotation", 0.20) * rotation
-                + cfg.weights.get("preference", 0.10) * preference
-                + cfg.weights.get("fatigue", 0.10) * fatigue
-            )
-            if any(exercise_id in linked for linked in active_regions.values()):
-                score -= cfg.injury_penalty
-            reasons = [
-                f"readiness {readiness:.2f}",
-                f"recent stress {stress_entry.status if stress_entry else 'unknown'}",
-                f"rotation {days_since}d",
-                f"preference {preference:.1f}",
-                "fatigue not used (diagnostic rejected)",
-            ]
-            candidates.append(Candidate(
-                exercise_id, _clamp(score), tuple(reasons),
-                comparison_class, comparison_reason,
-                _history_context(context, exercise_id),
-                taxes.for_exercise(exercise_id),
-            ))
-
-        if not candidates:
+        current, ranked, linked = _rank_candidates(
+            context, slot, candidate_ids, comparison=comparison,
+            include_different=include_different, vetoed=vetoed, suitability=suitability,
+            stress=stress, stress_cfg=stress_cfg, cfg=cfg, taxes=taxes,
+            active_regions=active_regions, entities=entities,
+        )
+        if not ranked:
             continue
-        ranked = tuple(sorted(candidates, key=lambda c: (-c.score, c.exercise_id)))
         current_tax = taxes.for_exercise(current)
-        linked = set().union(*active_regions.values()) if active_regions else set()
-        symptom_trigger = bool(
-            (context.symptom_flare and current_tax is not None and current_tax.high)
-            or (current in linked and current_tax is not None)
+        (
+            suggested, source, reason, tax_reason, candidate_tax, trigger, symptom_trigger,
+        ) = _protective_suggestion(
+            slot, ranked, current, current_tax=current_tax, linked=linked,
+            active_regions=active_regions, symptom_flare=bool(context.symptom_flare),
         )
-        current_stress = stress.get(current)
-        low_readiness = False
-        relative_note = ""
-        if assessment.score is not None:
-            if readiness_baseline is None:
-                low_readiness = assessment.score < 0.65
-                relative_note = f"fallback absolute <0.65; baseline n={baseline_n}"
-            else:
-                low_readiness = (
-                    assessment.score < 0.70
-                    and readiness_baseline - assessment.score >= 0.10
-                )
-                relative_note = (
-                    f"absolute <0.70 and {assessment.score - readiness_baseline:+.2f} "
-                    f"vs 28d median {readiness_baseline:.2f}"
-                )
-        stress_trigger = bool(
-            not symptom_trigger
-            and current_stress is not None
-            and current_stress.status == "high"
-            and current_tax is not None and current_tax.high
-            and low_readiness
-        )
-        trigger = "symptom" if symptom_trigger else (
-            "stress_readiness" if stress_trigger else "none"
-        )
-        trigger_reason = ""
-        if symptom_trigger:
-            trigger_reason = "symptom/active-region protective suggestion"
-        elif stress_trigger:
-            trigger_reason = f"high recent stress + readiness: {relative_note}"
-        suggested = ranked[0].exercise_id
-        source = "python"
-        reason = "highest deterministic score"
-        tax_reason = None
-        candidate_tax = None
-        if trigger != "none":
-            eligible = []
-            for candidate in ranked:
-                if candidate.exercise_id == current:
-                    continue
-                if candidate.comparison_class not in {"A", "B"}:
-                    continue
-                if symptom_trigger and candidate.exercise_id in linked:
-                    continue
-                lower, why = selection_tax.lower_tax(
-                    current_tax, candidate.tax, essential=bool(slot.essential),
-                )
-                if lower:
-                    eligible.append((candidate, why))
-            if eligible:
-                suggested, tax_reason = eligible[0][0].exercise_id, eligible[0][1]
-                candidate_tax = eligible[0][0].tax.as_dict()
-                reason = f"{trigger_reason}; {tax_reason}"
-            else:
-                suggested = current
-                reason = f"{trigger_reason}; no lower-tax same-pattern candidate"
-                tax_reason = "no lower-tax candidate"
-            source = "python"
         # Stable preference: a tie keeps the current variant.
         if suggested != current:
             top = next(c for c in ranked if c.exercise_id == suggested)

@@ -10,7 +10,7 @@ import sqlite3
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.prescribe import build_prescription, validate_references
@@ -30,13 +30,11 @@ HISTORY = [
 @contextmanager
 def store_with(rows=HISTORY):
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:

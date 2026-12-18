@@ -8,10 +8,18 @@ import urllib.error
 import urllib.request
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import settings_profile
-from strength_coach.prescribe import build_prescription, resolver, schedule
+from strength_coach.features import injury_signal
+from strength_coach.prescribe import (
+    build_prescription,
+    generator,
+    minimum_session,
+    resolver_policy,
+    schedule,
+)
+from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, repositories
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
@@ -33,11 +41,9 @@ BLOCKED = (
 
 def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         conn, effective_from="2024-01-01", sessions_per_week_target=3
@@ -91,6 +97,108 @@ def test_no_main_lift_still_raises_the_typed_error():
         assert raised.value.reasons
     finally:
         store.close()
+
+
+def test_a_mild_flare_keeps_the_family_it_does_not_load_directly():
+    """A level-1 reading removes direct loading, not the whole session.
+
+    The shoulder's direct press blocks the bench support, the low back's direct hinge blocks
+    the hinge main, and the squat (indirect low back) stays available for the mild back tier.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        for region in ("low_back", "core", "shoulder"):
+            repositories.append_symptom(
+                store.connection, logged_on=DAY, timing="pre_session",
+                region=region, level=1,
+            )
+        detail = schedule.availability(store.connection, DAY)
+        assert detail["squat"]["main_lift_available"] is True
+        assert detail["squat"]["modified_possible"] is True
+        assert detail["hinge"]["main_lift_available"] is False
+        assert detail["bench_squat"]["main_lift_available"] is False
+        assert schedule.next_session_type(store.connection, DAY) == "squat"
+    finally:
+        store.close()
+
+
+def test_a_full_flare_still_blocks_every_session():
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        for region in ("low_back", "core", "shoulder"):
+            repositories.append_symptom(
+                store.connection, logged_on=DAY, timing="pre_session",
+                region=region, level=2,
+            )
+        with pytest.raises(schedule.NoSessionAvailable):
+            schedule.next_session_type(store.connection, DAY)
+    finally:
+        store.close()
+
+
+def test_availability_reads_no_training_history(monkeypatch):
+    """Availability must not build the whole-history rule context.
+
+    Eligibility reads one dated field, the ramp week. Building a full RuleContext for each
+    identity cost seconds on the production database whenever no session type was available,
+    and that latency is what pushed the phone's 10 s longevity read over its budget.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="shoulder", level=3,
+        )
+
+        def _forbidden(*_args, **_kwargs):
+            raise AssertionError("availability built a full RuleContext")
+
+        monkeypatch.setattr(RuleContext, "from_store", classmethod(_forbidden))
+        available = generator.available_session_types(store.connection, DAY)
+        mains = generator.main_lift_availability(store.connection, DAY)
+    finally:
+        store.close()
+    # The active injury still blocks every full session and leaves the lower-body mains.
+    assert set(available) == set(schedule.SESSION_TYPES)
+    assert not any(available.values())
+    assert set(mains) == set(schedule.SESSION_TYPES)
+    assert any(mains.values())
+
+
+def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
+    """The four identities share one catalogue and one injury snapshot.
+
+    Loading the catalogue and computing the injury signal per identity parsed YAML and walked
+    every symptom entry four times in the same request.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="shoulder", level=3,
+        )
+        calls = {"catalogue": 0, "injury": 0}
+        original_catalogue = resolver_policy.load_candidate_catalogue
+        original_compute = injury_signal.compute
+
+        def _catalogue(policy, entities=None, **kwargs):
+            calls["catalogue"] += 1
+            return original_catalogue(policy, entities, **kwargs)
+
+        def _compute(*args, **kwargs):
+            calls["injury"] += 1
+            return original_compute(*args, **kwargs)
+
+        monkeypatch.setattr(resolver_policy, "load_candidate_catalogue", _catalogue)
+        monkeypatch.setattr(injury_signal, "compute", _compute)
+        generator.main_lift_availability(store.connection, DAY)
+    finally:
+        store.close()
+    assert calls == {"catalogue": 1, "injury": 1}
 
 
 def test_minimum_session_omits_the_blocked_support_slot(conn):
@@ -160,9 +268,36 @@ def test_an_active_injury_keeps_the_injury_modified_label():
     assert all(item["cause"] == "injury" for item in note["omitted_slots"])
 
 
-def test_requested_bench_session_still_fails(conn):
-    with pytest.raises(resolver.ResolverBuildError):
-        build_prescription(conn, for_date=DAY, session_type="bench_squat")
+def test_omission_does_not_blame_an_injury_when_the_candidate_only_needs_confirmation():
+    from dataclasses import replace
+
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+    from strength_coach.utils import exercises
+
+    store = db.Store(":memory:")
+    try:
+        settings = replace(
+            ResolverSettings.load(store.connection, DAY),
+            require_can_do=True, unrated_mode="confirm",
+        )
+    finally:
+        store.close()
+    taxonomy = exercises.taxonomy().entities
+    # Without the injury the candidate is still only a suggestion (unrated, needs
+    # confirmation), so the injury is not the cause of the empty slot.
+    result = generator._omission_diagnostic(
+        ["trap_bar_deadlift"], {"hinge"}, set(), {"trap_bar_deadlift"}, {},
+        settings, taxonomy, {"active_injury": 1},
+    )
+    assert result["cause"] == "suitability"
+
+
+def test_requested_bench_session_falls_back_to_accessories(conn):
+    prescription = build_prescription(conn, for_date=DAY, session_type="bench_squat")
+    assert prescription.session_type == minimum_session.ACCESSORY_SESSION_TYPE
+    note = prescription.notes["injury_modified"]
+    assert note["fallback"] == "accessory_only"
+    assert note["requested_session_type"] == "bench_squat"
 
 
 def test_worker_maps_the_failure_to_a_named_code():

@@ -35,7 +35,7 @@ def test_every_capability_passes_the_harness():
     store = seed_store()
     try:
         results = run_eval(service(store.connection), FakeClient())
-        assert len(results) == len(CASES) == 10
+        assert len(results) == len(CASES) == 9
         assert all(result.ok for result in results), [
             (result.capability, result.detail) for result in results if not result.ok
         ]

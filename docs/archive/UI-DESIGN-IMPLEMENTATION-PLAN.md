@@ -182,7 +182,7 @@ A concise final report containing:
 
 ## Initial code-map
 
-- Navigation/views: `strength_coach/web/static/index.html`, `app.js`, `docs/UI-MAP.md`.
+- Navigation/views: `strength_coach/web/static/index.html`, `app.js`, `docs/technical/reference/UI-MAP.md`.
 - Workouts/history/exercises: `workout.js`, `history.js`, `exercises.js`, `summary.js`; APIs in `server.py` and feature modules.
 - Chart presentation: `performance.js`, `analytics-charts.js`, `progress.js`, `style.css`; canonical computations remain in Python feature modules.
 - Contracts: `tests/test_ui_frontend.py`, `tests/test_web.py`, `tests/test_progress.py`, `tests/test_outcomes.py`, `tests/test_exercise_history.py`, and docs consistency checks.

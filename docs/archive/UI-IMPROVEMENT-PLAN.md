@@ -360,7 +360,7 @@ Keep these small and explicit; do not build a general parser.
 - Add `ruff>=0.6` to `[project.optional-dependencies].dev`; run `ruff check .` with the
   existing configuration at `pyproject.toml` 41.
 - Add a `browser` marker; keep it out of the default lane unless the browser is installed.
-- Update `docs/WEB-UI.md` with request limits, date policy, error behaviour and the module map.
+- Update `docs/technical/features/WEB-UI.md` with request limits, date policy, error behaviour and the module map.
 - Update `AGENTS.md` with the multi-statement transaction and no-inline-handler rules when the
   fixes land, not before.
 - Keep the existing `tests/test_docs_consistency.py` in every docs change.
@@ -522,7 +522,7 @@ installed; it remains the accepted coverage limitation for this closure.
 
 ## Related
 
-- **Evidence:** [WEB-UI.md](../WEB-UI.md), [UI-MAP.md](../UI-MAP.md)
-- **Decisions:** [DECISIONS.md](../DECISIONS.md)
-- **Open questions:** [OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md)
+- **Evidence:** [WEB-UI.md](../technical/features/WEB-UI.md), [UI-MAP.md](../technical/reference/UI-MAP.md)
+- **Decisions:** [DECISIONS.md](../technical/decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](../technical/reference/OPEN-QUESTIONS.md)
 - **Roadmap:** [ROADMAP.md](../../ROADMAP.md)

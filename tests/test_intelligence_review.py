@@ -82,8 +82,7 @@ class ChatClient:
 
 def _completed_workout(conn) -> str:
     started = workout.start(
-        conn, for_date=PLAN["for_date"], plan=PLAN, readiness=READINESS
-    )
+        conn, for_date=PLAN["for_date"], plan=PLAN)
     workout_id = started["workout_id"]
     workout.add_set(
         conn, workout_id, exercise_id="trap_bar_deadlift",
@@ -104,7 +103,6 @@ def _completed_workout(conn) -> str:
         timing="post_session",
         region="core",
         level=1,
-        settled_within_48h=True,
         note="mild tightness",
         attributed_session_id=workout_id,
         attributed_exercise_id="trap_bar_deadlift",

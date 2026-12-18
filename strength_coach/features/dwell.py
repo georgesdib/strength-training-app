@@ -1,6 +1,6 @@
 """Exercise dwell model: done-exposure counters, the dwell factor and the exploration draw.
 
-The model and its worked examples live in docs/DWELL-AND-ROTATION.md; the policy decision is
+The model and its worked examples live in docs/technical/methodology/DWELL-AND-ROTATION.md; the policy decision is
 DEC-RESOLVER-15 (which supersedes the deterministic dwell of DEC-RESOLVER-02).
 
 In short:

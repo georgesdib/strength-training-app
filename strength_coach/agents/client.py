@@ -5,7 +5,7 @@ is deliberately tiny: one method, text in, text out. There is no tool-calling su
 numbers are produced by Python and handed to the model as facts, never the other way round.
 
 `NullLLM` is the default. A run with it installed must be structurally identical to a run with
-a real model, differing only in narrative fields (docs/V0-SCOPE.md §4 criterion 5).
+a real model, differing only in narrative fields (docs/technical/reference/V0-SCOPE.md §4 criterion 5).
 """
 
 from __future__ import annotations

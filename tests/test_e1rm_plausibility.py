@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, config
 from strength_coach.store import db, importer, repositories
@@ -20,16 +20,12 @@ HISTORY_DAYS = ("2024-01-04", "2024-01-11", "2024-01-18")
 
 
 def store_with(rows, overrides=()):
-    dates = sorted({row["Date"] for row in rows})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": day} for day in dates])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection,
         training,
-        readiness,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     for override in overrides:
         repositories.append_e1rm_override(store.connection, **override)

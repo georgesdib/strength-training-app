@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.store import db, importer
 
@@ -20,17 +20,14 @@ def test_failed_import_rolls_back_data_and_marks_run_error(monkeypatch):
     try:
         conn = store.connection
         training = make_training(ROWS)
-        readiness = make_readiness([{"Date": "2024-01-01"}])
-
         def boom(*_args, **_kwargs):
             raise RuntimeError("injected import failure")
 
         monkeypatch.setattr(importer.repo, "store_clean_sets", boom)
         with pytest.raises(RuntimeError, match="injected import failure"):
             importer.import_export(
-                conn, training, readiness,
+                conn, training,
                 training_sha256=importer.sha256_frame(training),
-                readiness_sha256=importer.sha256_frame(readiness),
             )
         assert conn.execute("SELECT COUNT(*) AS c FROM raw_row").fetchone()["c"] == 0
         assert conn.execute("SELECT COUNT(*) AS c FROM clean_set").fetchone()["c"] == 0

@@ -69,7 +69,7 @@ render_unit() {
   cat <<EOF
 [Unit]
 Description=Strength Intelligence MCP server (read-only)
-Documentation=file:$ROOT/docs/INTELLIGENCE-DEPLOYMENT.md
+Documentation=file:$ROOT/docs/operations/INTELLIGENCE-DEPLOYMENT.md
 After=network-online.target
 Wants=network-online.target
 
@@ -152,6 +152,21 @@ grep -Eq '^[[:space:]]*enabled:[[:space:]]*true[[:space:]]*$' "$CONFIG" || {
   echo "$CONFIG does not set enabled: true; the server would refuse to start" >&2
   exit 1
 }
+# A schema change (a retired key, a renamed bound) reaches this operator file only when someone
+# reconciles it with the shipped config. Validate it here so the install fails with a useful
+# message instead of leaving the web service rejecting every intelligence call.
+if ! "$ROOT/.venv/bin/python" - "$CONFIG" <<'PY'
+import sys
+from strength_coach.intelligence.config import load_config
+
+load_config(sys.argv[1])
+PY
+then
+  echo "$CONFIG does not validate against this release's schema." >&2
+  echo "The web service reads this same file (STRENGTH_INTELLIGENCE_CONFIG). Reconcile it with" >&2
+  echo "config/intelligence.v1.yaml, then retry." >&2
+  exit 1
+fi
 [ -r "$TOKENS" ] || { echo "token file not found: $TOKENS" >&2; exit 1; }
 [ -r "$DB" ] || { echo "database not found: $DB" >&2; exit 1; }
 if command -v runuser >/dev/null 2>&1; then
@@ -165,7 +180,7 @@ else
   echo "warning: runuser unavailable; skipped the service-user read check" >&2
 fi
 if [ "$BIND_HOST" = "0.0.0.0" ]; then
-  echo "warning: bind_host is 0.0.0.0; bind a specific address (docs/INTELLIGENCE-DEPLOYMENT.md §9)" >&2
+  echo "warning: bind_host is 0.0.0.0; bind a specific address (docs/operations/INTELLIGENCE-DEPLOYMENT.md §9)" >&2
 fi
 
 # --- stop a manual listener so the unit can own the port -------------------------------

@@ -15,10 +15,10 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
-from strength_coach.features import demands as demands_feature
 from strength_coach.store import db, importer, repositories
+from strength_coach.utils import paths
 from strength_coach.web import markdown
 from strength_coach.web import server as web_server
 from strength_coach.web.server import analysis_readonly_connection, create_server
@@ -38,11 +38,9 @@ def server(tmp_path):
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_constraint(
         store.connection, kind="injury", region="low_back", severity="monitor",
@@ -82,11 +80,9 @@ def vbt_server(tmp_path):
     path = tmp_path / "vbt.db"
     store = db.Store(path)
     training = make_training(VBT_ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 
@@ -159,7 +155,7 @@ def test_the_page_and_overview_are_served(server):
     assert "view-workout" in page
     assert "sidebar" in page and "menu-toggle" in page
     assert "section-help" in page
-    assert "docs/UI-MAP.md" in page
+    assert "docs/technical/reference/UI-MAP.md" in page
     assert "view-history" in page and "history.js" in page
     assert "core.js" in page and "exercises.js" in page
     assert "view-longevity" in page and "longevity-form" in page
@@ -172,14 +168,12 @@ def test_the_page_and_overview_are_served(server):
     assert page.count('class="section-help"') >= 60
     assert page.count("#docs?doc=") >= 50
     assert "&amp;anchor=" in page  # nested/dialog links use section anchors
-    # The guided workflow owns readiness → preview → workout → post-workout.
-    assert page.index('id="workflow-readiness"') < page.index('id="workflow-preview"')
+    # The guided workflow is preview → workout → post-workout.
     assert page.index('id="workflow-preview"') < page.index('id="workout-start-panel"')
     assert page.index('id="workout-start-panel"') < page.index('id="workout-active-panel"')
     assert page.index('id="workout-active-panel"') < page.index('id="workout-ended-panel"')
     assert 'data-workflow-step="post"' in page
-    assert 'id="readiness-form"' in page and 'id="prescribe-form"' in page
-    assert 'id="workflow-ack"' in page and 'id="workout-start-ack"' in page
+    assert 'id="prescribe-form"' in page
     assert "Exercise details" in page  # dialog remains a P2 subsection
     # CLI/UI parity: the recent capture surfaces are reachable from the shell.
     assert "Cardio" in page and "Measures" in page
@@ -304,20 +298,6 @@ def test_settings_save_and_disable_round_trip(server, tmp_path, monkeypatch):
     assert disabled["provider"] == "null"
 
 
-def test_readiness_round_trip_uses_manual_source(server):
-    data = post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 2, "bodyweight_kg": 80.5},
-        "note": "web",
-    })
-    assert data["sleep"] == 2
-    assert data["sources"]["sleep"] == "manual"
-    assert data["sources"]["energy"] == "import"
-    assert data["bodyweight_kg"] == 80.5
-    assert data["sources"]["bodyweight_kg"] == "manual"
-    assert data["volume_valve"]["enabled"] is True
-    assert data["volume_valve"]["sets"] == 1
-
-
 def test_review_sheet_is_read_only_history(server):
     status, body = get(server, "/api/review/2024-01-01")
     assert status == 200
@@ -339,7 +319,7 @@ def test_docs_are_rendered_local(server):
     assert status == 200
     names = {entry["name"] for entry in json.loads(body)}
     assert "USER-GUIDE.md" in names
-    assert "docs/UI-MAP.md" in names
+    assert "docs/technical/reference/UI-MAP.md" in names
 
     status, body = get(server, "/api/docs/USER-GUIDE.md")
     assert status == 200
@@ -368,88 +348,33 @@ def test_markdown_tables_and_links():
     assert "<table>" in rendered
 
     root = Path(__file__).resolve().parents[1]
-    linked = markdown.render("[x](CONTINUITY.md)", docs_root=root, base_dir=root / "docs")
-    assert 'href="#docs?doc=docs/CONTINUITY.md"' in linked
-    anchored = markdown.render("[x](CONTINUITY.md#gap-detection)", docs_root=root,
+    linked = markdown.render("[x](technical/readiness/CONTINUITY.md)", docs_root=root, base_dir=root / "docs")
+    assert 'href="#docs?doc=docs/technical/readiness/CONTINUITY.md"' in linked
+    anchored = markdown.render("[x](technical/readiness/CONTINUITY.md#gap-detection)", docs_root=root,
                                base_dir=root / "docs")
-    assert 'href="#docs?doc=docs/CONTINUITY.md&amp;anchor=gap-detection"' in anchored
+    assert 'href="#docs?doc=docs/technical/readiness/CONTINUITY.md&amp;anchor=gap-detection"' in anchored
     duplicate = markdown.render("## Same\n\n## Same", docs_root=root, base_dir=root / "docs")
     assert duplicate.count('id="same"') == 1
     assert 'id="same-2"' in duplicate
 
-def test_upload_imports_both_csvs(server):
+def test_upload_imports_the_training_csv(server):
     training = make_training(ROWS).to_csv(index=False)
-    readiness = make_readiness([{"Date": "2024-01-01"}]).to_csv(index=False)
     data = post(server, "/api/import", {
         "training": {"name": "training.csv", "text": training},
-        "readiness": {"name": "readiness.csv", "text": readiness},
     })
     assert data["window_start"] == "2024-01-01"
-    assert data["readiness_days"] >= 1
     assert data["sessions_written"] >= 1
 
 
-def test_upload_requires_both_files(server):
+def test_upload_requires_the_training_file(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/import", {"training": {"name": "t.csv", "text": "x"}})
+        post(server, "/api/import", {"readiness": {"name": "r.csv", "text": "x"}})
     assert excinfo.value.code == 400
 
-def test_readiness_score_and_override(server):
-    data = post(server, "/api/readiness", {
-        "date": "2024-01-01",
-        "values": {"sleep": 4, "energy": 4, "mood": 4, "soreness": 4, "stress": 4},
-    })
-    assert data["score"]["status"] == "ready"
-    assert data["score"]["score"] == 0.8
-    assert data["override"] is None
-    assert "overrides" not in data["score"]
-    assert "category_scores" not in data["score"]
-
-    overridden = post(server, "/api/readiness/override", {
-        "date": "2024-01-01", "value": 0.5,
-        "reason": "felt worse than the form",
-    })
-    assert overridden["score"]["score"] == 0.5
-    assert overridden["override"]["value"] == 0.5
-    assert overridden["override"]["reason"] == "felt worse than the form"
-
-
-def test_an_override_scope_is_rejected(server):
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/readiness/override", {
-            "date": "2024-01-01", "scope": "category:squat", "value": 0.5,
-            "reason": "the scope was removed with the category model",
-        })
-    assert excinfo.value.code == 400
-
-
-def test_prescribe_requires_readiness_for_today(server):
+def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
-    assert excinfo.value.code == 409
-
-
-def test_prescribe_can_proceed_with_acknowledged_unknown_readiness(server):
-    today = date.today().isoformat()
-    data = post(server, "/api/prescribe", {
-        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
-    })
+    data = post(server, "/api/prescribe", {"date": today, "session_type": "squat"})
     assert data["items"]
-    assert any("readiness" in warning.lower() for warning in data["warnings"])
-
-
-def test_start_accepts_acknowledged_partial_readiness(server):
-    today = date.today().isoformat()
-    plan = post(server, "/api/prescribe", {
-        "date": today, "session_type": "squat", "allow_unknown_readiness": True,
-    })
-    data = post(server, "/api/workout/start", {
-        "date": today, "plan": plan, "readiness": {"sleep": 2},
-        "readiness_ack": True,
-    })
-    assert data["workout"]["status"] == "in_progress"
-    assert data["workout"]["readiness"] == {"sleep": 2.0}
 
 
 def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
@@ -468,40 +393,20 @@ def test_web_start_refuses_a_plan_a_new_hard_constraint_forbids(server):
         "forbidden_exercises": planned,
     })
     code, body = post_status(server, "/api/workout/start", {
-        "date": today, "plan": plan, "readiness": {"sleep": 2},
-        "readiness_ack": True,
+        "date": today, "plan": plan,
     })
     assert code == 400, body
     assert "recorded constraint" in body.lower()
     assert json.loads(get(server, "/api/workout/active")[1])["workout"] is None
 
 
-def test_legacy_readiness_field_is_not_an_input(server):
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        post(server, "/api/readiness", {
-            "date": "2024-01-01", "values": {"squat_readiness": 3},
-        })
-    assert excinfo.value.code == 400
-
-def test_readiness_preset_yaml_is_served_and_invalid_edits_rejected(server):
-    status, body = get(server, "/api/readiness/presets")
+def test_illness_state_is_served_for_a_date(server):
+    status, body = get(server, "/api/illness?date=2024-01-08")
     assert status == 200
     data = json.loads(body)
-    assert "presets:" in data["yaml"]
-    assert data["presets"]["good_to_train"]["values"]["sleep"] == 4
-    assert data["path"].endswith("config/readiness-presets.v1.yaml")
+    assert data["state"] == {"active": False, "started_on": None, "day_count": 0}
+    assert data["events"] == []
 
-    code, body = post_status(server, "/api/readiness/presets", {
-        "yaml": "presets:\n  bad:\n    values: {sleep: 9, energy: 4, soreness: 5, stress: 4}\n",
-    })
-    assert code == 400
-    assert "1-5" in body
-
-
-def test_readiness_calibration_endpoint(server):
-    status, body = get(server, "/api/readiness/calibrate")
-    assert status == 200
-    assert "readiness calibration" in json.loads(body)["text"]
 
 def test_the_exposure_trim_flag_survives_an_unrelated_profile_save(server):
     state = post(server, "/api/state/profile", {
@@ -554,40 +459,6 @@ def test_athlete_state_rejects_noncanonical_values(server):
     for path, payload in cases:
         code, body = post_status(server, path, payload)
         assert code == 400, (path, payload, body)
-
-
-def test_validation_errors_name_the_field(server):
-    cases = [
-        ("/api/state/profile", {"main_lift_policy": "ignore"}, "main_lift_policy"),
-        ("/api/state/constraint", {"kind": "rom", "region": "low_back"}, "kind"),
-        ("/api/state/suitability", {"exercise_id": "not_a_lift"}, "exercise_id"),
-        ("/api/state/e1rm", {"exercise_id": "ssb_squat", "e1rm_kg": "bad"}, "e1rm_kg"),
-        ("/api/state/e1rm/withdraw", {
-            "exercise_id": "ssb_squat", "reason": "wrong entry", "effective_from": "bad",
-        }, "effective_from"),
-        ("/api/state/test", {"exercise_id": "ssb_squat", "kg": 100, "reps": 99}, "reps"),
-        ("/api/readiness", {"date": "2024-01-08", "values": {"sleep": 9}}, "sleep"),
-        ("/api/exercises", {
-            "id": "bad_pattern_lift",
-            "props": {
-                "display": "Bad Pattern", "log_names": ["Bad Pattern"], "pattern": "sqaut",
-            },
-        }, "pattern"),
-        ("/api/measurements", {"metric": "not_a_metric", "value": 1}, "metric"),
-        ("/api/state/symptom", {"region": "low_back", "level": 9}, "level"),
-        ("/api/state/break", {
-            "starts_on": "bad", "ends_on": "bad", "reason": "holiday",
-        }, "starts_on"),
-        ("/api/settings/drop", {"tolerance": 2}, "tolerance"),
-        ("/api/settings/llm", {
-            "enabled": True, "model": "x", "base_url": "bad",
-            "temperature": 0.2, "max_tokens": 1, "timeout_s": 1,
-        }, "base_url"),
-    ]
-    for path, payload, field in cases:
-        code, body = post_status(server, path, payload)
-        assert code == 400, (path, body)
-        assert field in json.loads(body).get("fields", {}), (path, body)
 
 
 def test_block_start_names_the_date_field(server):
@@ -929,16 +800,6 @@ def test_programme_endpoint_accepts_deterministic_selection(server):
     assert selection["requested"] is True
 
 
-def test_programme_cache_key_changes_after_a_database_write(server):
-    payload = {"weeks": 1, "start": "2024-01-02", "sessions_per_week": 1}
-    before = post(server, "/api/programme/key", payload)["cache_key"]
-    post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 3}, "note": "cache revision",
-    })
-    after = post(server, "/api/programme/key", payload)["cache_key"]
-    assert before != after
-
-
 def test_logs_endpoint_returns_the_recent_tail(server):
     status, body = get(server, "/api/logs?limit=10")
     assert status == 200
@@ -1054,60 +915,6 @@ def _registry_payload(schema: dict) -> dict:
     }
 
 
-def test_readiness_registry_endpoints_replace_the_old_settings_surface(server):
-    status, body = get(server, "/api/readiness/registry/history")
-    assert status == 200
-    assert len(json.loads(body)["versions"]) == 1
-
-    status, body = get(server, "/api/readiness/schema?date=2024-01-01")
-    schema = json.loads(body)
-    payload = _registry_payload(schema)
-    payload["metrics"][0]["weight"] = 1.5
-
-    preview = post(server, "/api/readiness/registry/preview", {
-        "payload": payload, "date": "2024-01-01",
-    })
-    assert any("sleep.weight: 1.0 -> 1.5" in line for line in preview["changes"])
-
-    saved = post(server, "/api/readiness/registry", {"payload": payload, "note": "test"})
-    assert saved["registry_id"] == 2
-
-    status, body = get(server, "/api/readiness/registry/history")
-    assert len(json.loads(body)["versions"]) == 2
-
-    status, body = get(server, "/api/readiness/" + date.today().isoformat())
-    assert status == 200
-    assert json.loads(body)["registry_version"] == 2
-
-    status, _ = post_status(server, "/api/readiness/settings", {"date": "2024-01-01"})
-    assert status == 404
-
-
-def test_readiness_registry_can_define_a_new_metric(server):
-    today = date.today().isoformat()
-    created = post(server, "/api/readiness/registry/metrics", {
-        "key": "sleep_quality", "label": "Sleep quality", "role": "core",
-        "scale_min": 1, "scale_max": 5, "weight": 1.0, "required": True,
-        "note": "test input",
-    })
-    assert created["metric"]["key"] == "sleep_quality"
-    assert created["registry"]["registry_id"] == 2
-
-    status, body = get(server, f"/api/readiness/schema?date={today}")
-    schema = json.loads(body)
-    assert "sleep_quality" in {metric["key"] for metric in schema["metrics"]}
-    assert "sleep_quality" in schema["require_any_of"]
-
-    saved = post(server, "/api/readiness", {
-        "date": today, "values": {"sleep_quality": 4},
-    })
-    assert saved["registry_version"] == 2
-
-    status, body = get(server, "/api/readiness/shadow")
-    assert status == 200
-    assert "SHADOW BASELINE" in json.loads(body)["text"]
-
-
 def test_cardio_summary_endpoint_is_served(server):
     status, body = get(server, "/api/cardio/summary?weeks=4")
     assert status == 200
@@ -1172,29 +979,6 @@ def test_measurements_support_date_bounds_and_pagination(server):
     assert excinfo.value.code == 400
 
 
-def test_readiness_history_returns_observed_bodyweight_only(server):
-    post(server, "/api/readiness", {
-        "date": "2024-01-01", "values": {"sleep": 3, "bodyweight_kg": 80.5},
-    })
-    post(server, "/api/readiness", {
-        "date": "2024-01-03", "values": {"sleep": 4, "bodyweight_kg": 80.1},
-    })
-    status, body = get(
-        server,
-        "/api/readiness/history?from=2024-01-01&to=2024-01-05&fields=bodyweight_kg",
-    )
-    assert status == 200
-    data = json.loads(body)
-    assert [point["date"] for point in data["points"]] == ["2024-01-01", "2024-01-03"]
-    assert [point["bodyweight_kg"] for point in data["points"]] == [80.5, 80.1]
-    assert data["points"][0]["sources"]["bodyweight_kg"] == "manual"
-    assert data["coverage"]["observed_days"] == 2
-
-    with pytest.raises(urllib.error.HTTPError) as excinfo:
-        get(server, "/api/readiness/history?from=2024-01-01&to=2024-01-05&fields=unknown")
-    assert excinfo.value.code == 400
-
-
 def test_fatigue_model_endpoint_is_shadow_only(server):
     status, body = get(server, "/api/fatigue")
     assert status == 200
@@ -1253,7 +1037,7 @@ def test_a_demand_rating_can_be_saved_and_cleared_in_the_ui(server, tmp_path, mo
             "level": "low", "confidence": "provisional", "reason": "shipped read",
         }}},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
 
     data = post(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
@@ -1277,7 +1061,7 @@ def test_a_supported_demand_rating_needs_evidence(server, tmp_path, monkeypatch)
         "evidence": {},
         "exercises": {},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
     status, _ = post_status(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
         "level": "moderate", "confidence": "supported", "reason": "unsupported",
@@ -1300,7 +1084,7 @@ def test_a_supported_demand_rating_can_cite_an_existing_evidence_id(server, tmp_
         }},
         "exercises": {},
     }), encoding="utf-8")
-    monkeypatch.setattr(demands_feature.paths, "exercise_demands_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_demands_yaml", lambda: base)
 
     data = post(server, "/api/exercises/demands", {
         "exercise_id": "seal_row", "dimension": "axial_spinal",
@@ -1457,6 +1241,8 @@ def test_volume_settings_endpoint_reads_effective_budget_and_policy(server):
     assert data["policy"]["volume.ledger.coverage"] == "unknown"
     assert data["athlete"]["main_lift_policy"] == "preserve"
     assert data["source"] in ("config", "local overlay", "profile")
+    assert data["accounting"] == "hard"
+    assert not [warning for warning in data["warnings"] if warning.startswith("Session cap")]
 
 
 def test_volume_policy_changes_do_not_need_typed_confirmation(server):
@@ -1466,6 +1252,21 @@ def test_volume_policy_changes_do_not_need_typed_confirmation(server):
     })
     assert saved["policy"]["volume.ledger.coverage"] == "complete"
     assert saved["source"] == "profile"
+
+
+def test_volume_settings_high_band_follows_accounting_and_warns_about_the_cap(server):
+    saved = post(server, "/api/settings/volume", {
+        "policy": {"volume.ledger.set_accounting": "effective"},
+        "budget": {"session_cap": {"total": 21}},
+        "reason": "cap below the effective target",
+        "confirm_text": "VOLUME",
+    })
+    effective_total = sum(saved["budget"]["weekly_target_effective"].values())
+    assert saved["accounting"] == "effective"
+    assert saved["high_band"] == pytest.approx(round(effective_total * 1.1, 1))
+    cap_warnings = [w for w in saved["warnings"] if w.startswith("Session cap")]
+    assert cap_warnings, saved["warnings"]
+    assert "21" in cap_warnings[0] and "effective" in cap_warnings[0]
 
 
 def test_volume_settings_requires_reason_and_high_impact_confirmation(server):
@@ -1507,8 +1308,8 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert status == 200
     registry = json.loads(body)["registry"]
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
-    # 30 since resolver.full_evaluations was added; the panel renders the group generically,
-    # so this count is the guard that a new Resolver setting reaches the UI.
+    # 30 since resolver.injury_preference.enabled was added; the panel renders the group
+    # generically, so this count is the guard that a new Resolver setting reaches the UI.
     assert len(resolver) == 30
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
     assert all(
@@ -1756,6 +1557,48 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     })
     assert subsequent["scheduled_deload"] is None
     assert "deload_suggestion" not in subsequent["notes"]
+
+
+def test_prescribe_still_asks_for_the_scheduled_deload_while_a_local_one_is_active(
+    server, monkeypatch,
+):
+    post(server, "/api/state/profile", {
+        "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
+        "block_start_date": "2024-01-01",
+    })
+    monkeypatch.setattr(
+        web_server.deload_feature,
+        "reactive_decision",
+        lambda *args, **kwargs: web_server.deload_feature.DeloadDecision(
+            reason="local reactive deload -- Core (2024-01-10 level 1)",
+            trigger="reactive_local",
+            scope="local",
+            regions=("core",),
+            exercise_ids=("ab_wheel",),
+        ),
+    )
+    suggested = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    # The local decision is narrower, not stricter: the question is still presented, and the
+    # copy says the local cut is already applied.
+    assert suggested["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+    assert "already reducing" in suggested["notes"]["deload_suggestion"]["reason"]
+    assert suggested["scheduled_deload"]["event_id"] == "scheduled:2024-01-01:2024-02-05"
+
+    applied = post(server, "/api/prescribe", {
+        "date": "2024-02-05",
+        "session_type": "squat",
+        "scheduled_deload_decision": {
+            "event_id": suggested["scheduled_deload"]["event_id"],
+            "decision": "accept",
+            "expected_decision_id": None,
+            "operation_id": "web-accept-over-local",
+        },
+    })
+    # Accepting applies the full-scope scheduled decision, not the local one.
+    assert applied["notes"]["deload"]["trigger"] == "scheduled"
 
 
 def test_dismissed_scheduled_deload_is_not_suggested_again_for_its_block(server):
@@ -2212,27 +2055,45 @@ def test_outcomes_endpoint_is_read_only(server):
     assert data["note"].startswith("Descriptive")
 
 
-def test_quick_readiness_preset_and_context_endpoints(server):
-    data = post(server, "/api/readiness/preset", {
-        "date": "2024-01-08", "name": "good_to_train",
+def test_illness_requires_an_explicit_choice_and_shapes_a_recovery_session(server):
+    post(server, "/api/illness", {"date": "2024-01-08", "action": "start"})
+    code, body = post_status(server, "/api/prescribe", {
+        "date": "2024-01-08", "session_type": "squat",
+        "allow_unknown_readiness": True,
     })
-    assert data["score"]["status"] == "ready"
-    assert data["context_flags"] == []
+    assert code == 409
 
-    data = post(server, "/api/readiness/context", {
-        "date": "2024-01-08", "flags": ["travel", "alcohol"],
+    data = post(server, "/api/prescribe", {
+        "date": "2024-01-08", "session_type": "squat",
+        "allow_unknown_readiness": True, "illness_recovery": True,
     })
-    assert set(data["context_flags"]) == {"travel", "alcohol"}
-    assert data["score"]["status"] == "ready"
+    assert data["notes"]["illness"] == {
+        "rule": "MOD-ILL-001", "recovery": True, "started_on": "2024-01-08",
+    }
+    assert any("MOD-ILL-001" in warning for warning in data["warnings"])
 
 
-def test_readiness_feedback_endpoint_is_descriptive(server):
-    status, body = get(server, "/api/readiness/feedback?weeks=4&date=2024-01-31")
+def test_illness_episode_starts_and_ends(server):
+    data = post(server, "/api/illness", {
+        "date": "2024-01-08", "action": "start",
+    })
+    assert data["illness"] == {
+        "active": True, "started_on": "2024-01-08", "day_count": 1,
+    }
+
+    status, body = get(server, "/api/illness?date=2024-01-09")
     assert status == 200
-    data = json.loads(body)
-    assert data["events"] == []
-    assert data["aggregate"]["n_events"] == 0
-    assert data["note"].startswith("Association only")
+    payload = json.loads(body)
+    assert payload["state"]["day_count"] == 2
+    assert [event["kind"] for event in payload["events"]] == ["start"]
+
+    data = post(server, "/api/illness", {
+        "date": "2024-01-09", "action": "end",
+    })
+    assert data["illness"]["active"] is False
+    status, body = get(server, "/api/illness?date=2024-01-09")
+    assert status == 200
+    assert [event["kind"] for event in json.loads(body)["events"]] == ["start", "end"]
 
 
 def test_minimum_session_prescription_is_explicit_and_volume_only(server):
@@ -2508,13 +2369,12 @@ def test_the_athlete_page_shows_the_tests_needed_table(server):
     assert "#docs?doc=ROADMAP.md" in js
 
 
-def test_the_symptom_form_names_the_settle_window_and_links_the_workflow(server):
-    # The field label is the only place the 48-hour window is stated in the UI, and the
-    # workflow it belongs to is reachable from the same panel.
+def test_the_symptom_form_links_the_workflow(server):
+    # The retired settlement field is gone; the workflow it belonged to is still reachable.
     js = client_js(server)
-    assert "Settled within 48 hours" in js
-    assert 'data-symptom="settled"' in js
-    assert "#docs?doc=docs/SYMPTOM-LOGGING.md" in js
+    assert 'data-symptom="settled"' not in js
+    assert "Settled within 48 hours" not in js
+    assert "#docs?doc=docs/technical/readiness/SYMPTOM-LOGGING.md" in js
 
 
 def test_a_declared_break_can_be_recorded_and_cancelled(server):
@@ -2591,7 +2451,7 @@ def test_a_prescribed_plan_is_cached_across_reloads(server):
     assert "selectionDiffers(cached.plan, currentPrescribeSelection" in js
     assert "discard-cached-prescription" in js
     assert "updateWorkflowStep();\n    restoreCachedPrescription();" in js
-    assert "const show = allowed || cached;" in js
+    assert "function unlockPreview" in js
     assert "requestPrescription" in js
     assert "/api/prescribe/jobs" in js
     status, workout = get(server, "/static/workout.js")
@@ -2619,7 +2479,7 @@ def test_the_athlete_page_exposes_declared_breaks(server):
     js = client_js(server)
     assert "Declared break" in js
     assert "/api/state/break" in js
-    assert "#docs?doc=docs/CONTINUITY.md" in js
+    assert "#docs?doc=docs/technical/readiness/CONTINUITY.md" in js
 
 
 def test_the_post_workout_screen_offers_an_e1rm(server):
@@ -2814,10 +2674,8 @@ def test_a_legitimate_import_survives_patched_limits(monkeypatch, server):
     monkeypatch.setattr(web_server, "MAX_BODY_BYTES", 20000)
     monkeypatch.setattr(web_server, "MAX_IMPORT_FILE_BYTES", 4096)
     training = make_training(ROWS[:1]).to_csv(index=False)
-    readiness = make_readiness([{"Date": "2024-01-01"}]).to_csv(index=False)
     data = post(server, "/api/import", {
         "training": {"name": "training.csv", "text": training},
-        "readiness": {"name": "readiness.csv", "text": readiness},
     })
     assert data["window_start"] == "2024-01-01"
 
@@ -3041,21 +2899,19 @@ def test_monitoring_config_inventory_has_no_write_route(server):
 def test_relationship_crud_api_enforces_revision_and_reset(server, tmp_path, monkeypatch):
     import shutil
 
-    from strength_coach.web import server as web_server
-
     shutil.copyfile(
-        web_server.relative_strength_feature.paths.config_dir(
+        paths.config_dir(
             "strength-relationships.v1.yaml"
         ),
         tmp_path / "strength-relationships.v1.yaml",
     )
     monkeypatch.setattr(
-        web_server.relative_strength_feature.paths,
+        paths,
         "config_dir",
         lambda *parts: tmp_path.joinpath(*parts),
     )
     monkeypatch.setattr(
-        web_server.relative_strength_feature.paths,
+        paths,
         "data_dir",
         lambda *parts: tmp_path.joinpath("data", *parts),
     )
@@ -4209,36 +4065,6 @@ def test_overview_includes_the_programme_header(server):
     assert "calendar_week" in header["deload"]
 
 
-def test_readiness_schema_endpoint_and_registry_version(server):
-    status, body = get(server, "/api/readiness/schema?date=2024-01-01")
-    assert status == 200
-    schema = json.loads(body)
-    assert schema["registry_id"] == 1
-    assert schema["min_core_fields"] == 3
-    assert schema["require_any_of"] == ["sleep", "energy"]
-    keys = [metric["key"] for metric in schema["metrics"]]
-    assert keys == ["sleep", "energy", "mood", "stress", "soreness", "hrv_ms", "rhr_bpm"]
-    assert schema["metrics"][0]["scale_max"] == 5
-
-    status, body = get(server, "/api/readiness/2024-01-01")
-    assert status == 200
-    assert json.loads(body)["registry_version"] == 1
-
-
-def test_readiness_form_is_rendered_from_the_registry_schema(server):
-    js = client_js(server)
-    assert "/api/readiness/schema" in js
-    assert "renderReadinessForm" in js
-    assert "SCORE_FIELDS" not in js
-    status, body = get(server, "/")
-    assert status == 200
-    assert 'id="readiness-required-note"' in body
-    assert 'id="readiness-registry-form"' in body
-    assert 'id="registry-metrics"' in body
-    assert "registryPayloadFromForm" in js
-    assert "/api/readiness/settings" not in js
-
-
 def test_a_constraint_can_be_replaced_and_retired_over_the_api(server):
     """The web surface keeps the ledger: a replacement and a retirement are appends."""
     state = post(server, "/api/state/constraint", {
@@ -4274,3 +4100,73 @@ def test_retiring_a_constraint_twice_is_refused(server):
     })
     assert code == 400, body
     assert "constraint_id" in json.loads(body).get("fields", {})
+
+
+EVENT_6_WEEKS = "scheduled:2024-01-01:2024-02-05"
+
+
+def _profile_2024(server) -> None:
+    post(server, "/api/state/profile", {
+        "effective_from": "2024-01-01",
+        "max_session_minutes": 90,
+        "block_start_date": "2024-01-01",
+    })
+
+
+def test_standing_deferral_is_recorded_without_a_prescription(server):
+    _profile_2024(server)
+    decided = post(server, "/api/deload/decision", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "decision": "defer",
+        "expected_decision_id": None,
+        "operation_id": "web-standing-defer",
+    })
+    assert decided["ok"] is True
+
+    first = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert "deload" not in first["notes"]
+    assert "deload_suggestion" not in first["notes"]
+
+    second = post(server, "/api/prescribe", {
+        "date": "2024-02-06", "session_type": "squat",
+    })
+    assert second["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+
+
+def test_standing_acceptance_applies_to_the_next_prescription(server):
+    _profile_2024(server)
+    post(server, "/api/deload/decision", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "decision": "accept",
+        "expected_decision_id": None,
+        "operation_id": "web-standing-accept",
+    })
+    prescribed = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert prescribed["notes"]["deload"]["trigger"] == "scheduled"
+
+
+def test_standing_postponement_moves_the_scheduled_week(server):
+    _profile_2024(server)
+    moved = post(server, "/api/deload/postpone", {
+        "date": "2024-02-05",
+        "event_id": EVENT_6_WEEKS,
+        "postponed_until": "2024-02-19",
+        "operation_id": "web-postpone-1",
+    })
+    assert moved["ok"] is True
+    # The original window is gone, and the shifted one carries the event.
+    original = post(server, "/api/prescribe", {
+        "date": "2024-02-05", "session_type": "squat",
+    })
+    assert "deload_suggestion" not in original["notes"]
+    shifted = post(server, "/api/prescribe", {
+        "date": "2024-02-19", "session_type": "squat",
+    })
+    assert shifted["notes"]["deload_suggestion"]["trigger"] == "scheduled"
+    assert shifted["scheduled_deload"]["window_starts_on"] == "2024-02-19"

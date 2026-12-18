@@ -40,15 +40,6 @@ def _training(rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame([{**defaults, **row} for row in rows]).astype(str)
 
 
-def _readiness() -> pd.DataFrame:
-    return pd.DataFrame([{
-        "Date": "2024-01-01", "Sleep": "4", "Energy": "4", "Mood": "4",
-        "Soreness": "4", "Stress": "4", "Squat_Readiness": "4",
-        "Bench_Readiness": "4", "Deadlift_Readiness": "4", "HRV": "0", "RHR": "0",
-        "Weight": "80.0", "Fat_Percent": "20.0",
-    }]).astype(str)
-
-
 def _history(exercise: str, *, weight: float = 80.0, reps: int = 5,
              rir: int = 2) -> list[dict]:
     return [
@@ -322,18 +313,23 @@ def _changed_slots(a: dict[str, str] | None, b: dict[str, str] | None) -> list[s
 
 
 def _run_case(name: str) -> dict:
+    """
+    Run one synthetic A/B case through the resolved build and summarise both rankings.
+
+    Each case seeds an in-memory store from its fixed rows, forces the required-pattern policy
+    empty (so the comparison is about quality, not coverage), stubs the candidate pools, then
+    reports the classic and role-quality winners, their changed slots and every finalist.
+    """
     case = CASES[name]
     rows = list(case["rows"])
     if case.get("seed"):
         rows += _seed_rows(case["seed"])
     training = _training(rows)
-    readiness = _readiness()
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         if case.get("previous"):
             _previous_workout(store.connection, exercise_id=case["previous"])

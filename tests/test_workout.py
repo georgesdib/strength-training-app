@@ -1,4 +1,4 @@
-"""Live workout: required readiness, append-only sets, measured/manual end."""
+"""Live workout: optional snapshot, append-only sets, measured/manual end."""
 
 from __future__ import annotations
 
@@ -48,8 +48,7 @@ def conn():
 def test_a_minimum_session_reports_target_estimate_and_measured_time(conn):
     # LIM-47: the target is judged against a planning estimate, so the payload must carry both
     # that estimate and the clock, and recompute the estimate from the plan as it stands.
-    started = workout.start(conn, for_date="2024-01-01", plan=MINIMUM_PLAN,
-                            readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=MINIMUM_PLAN)
     summary = started["minimum_session"]
     assert summary["target_minutes"] == 45
     assert summary["estimated_minutes"] > 0
@@ -64,7 +63,7 @@ def test_a_minimum_session_reports_target_estimate_and_measured_time(conn):
 
 def test_a_workout_note_is_readable_from_history(conn):
     # The note is provenance for a backfilled session; the detail view shows it beside the sets.
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN,
                             note="backfilled from the 9 October session CSV")
     ended = workout.end(conn, started["workout_id"], session_rpe=7, duration_min=40)
     assert history.detail(conn, ended["workout_id"])["workout_note"] == (
@@ -73,7 +72,7 @@ def test_a_workout_note_is_readable_from_history(conn):
 
 
 def test_a_plan_without_a_minimum_session_has_no_summary(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     assert started["minimum_session"] is None
 
 
@@ -87,7 +86,7 @@ def test_start_accepts_an_unresolved_load_and_the_first_set_fills_it(conn):
             PLAN["items"][1],
         ],
     }
-    started = workout.start(conn, for_date="2024-01-01", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=plan)
     assert started["plan"]["items"][0]["load_kg"] is None
 
     updated = workout.add_set(
@@ -112,7 +111,7 @@ def test_start_rejects_inconsistent_set_groups_without_a_workout(conn):
         }],
     }
     with pytest.raises(ValueError, match="must equal item.sets"):
-        workout.start(conn, for_date="2024-01-01", plan=bad, readiness=READINESS)
+        workout.start(conn, for_date="2024-01-01", plan=bad)
     assert conn.execute("SELECT COUNT(*) FROM workout_session").fetchone()[0] == 0
 
 
@@ -131,7 +130,7 @@ def test_substitution_attribution_survives_materialisation(conn):
             ],
         }],
     }
-    started = workout.start(conn, for_date="2024-01-01", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=plan)
     workout.add_set(
         conn, started["workout_id"], exercise_id="competition_bench_press",
         load_kg=90, reps=5, rir=2, substitutes_plan_item_index=0,
@@ -147,86 +146,32 @@ def test_substitution_attribution_survives_materialisation(conn):
     assert row["set_role"] is None
 
 
-def test_start_requires_all_seven_readiness_fields(conn):
-    with pytest.raises(ValueError, match="readiness.energy"):
-        workout.start(conn, for_date="2024-01-01", plan=PLAN,
-                      readiness={**READINESS, "energy": None})
-    assert workout.active_workout(conn) is None
+def test_start_uses_the_latest_bodyweight_measurement(conn):
+    from strength_coach.features import measurements
+
+    measurements.record(conn, metric_key="bodyweight_kg", value=82.5,
+                        measured_on="2023-12-31")
+    measurements.record(conn, metric_key="bodyweight_kg", value=83.0,
+                        measured_on="2024-01-05")
+    measurements.record(conn, metric_key="bodyweight_kg", value=90.0,
+                        measured_on="2024-01-09")
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    assert started["readiness"]["bodyweight_kg"] == 82.5
 
 
-def test_start_accepts_explicitly_acknowledged_partial_readiness(conn):
-    clean = workout.validate_readiness({"sleep": 2}, allow_partial=True)
-    started = workout.start(
-        conn, for_date="2024-01-01", plan=PLAN, readiness=clean,
-        allow_partial_readiness=True,
-    )
-    assert started["readiness"] == {"sleep": 2.0}
-    assert workout.active_workout(conn)["workout_id"] == started["workout_id"]
-
-
-CORE_READINESS = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3}
-
-
-@pytest.mark.parametrize(
-    ("field", "value", "message"),
-    [
-        ("hrv_ms", -1, "readiness.hrv_ms"),
-        ("hrv_ms", 0, "readiness.hrv_ms"),
-        ("rhr_bpm", -1, "readiness.rhr_bpm"),
-        ("rhr_bpm", 0, "readiness.rhr_bpm"),
-        ("bodyweight_kg", -1, "readiness.bodyweight_kg"),
-        ("bodyweight_kg", 0, "readiness.bodyweight_kg"),
-        ("wearable_score", -1, "readiness.wearable_score"),
-        ("wearable_score", 101, "readiness.wearable_score"),
-        ("hrv_ms", "nan", "readiness.hrv_ms"),
-        ("rhr_bpm", "inf", "readiness.rhr_bpm"),
-        ("bodyweight_kg", "-inf", "readiness.bodyweight_kg"),
-        ("wearable_score", "nan", "readiness.wearable_score"),
-    ],
-)
-def test_validate_readiness_rejects_invalid_optional_device_values(field, value, message):
-    with pytest.raises(ValueError, match=message):
-        workout.validate_readiness({**CORE_READINESS, field: value})
-
-
-def test_validate_readiness_accepts_valid_optional_device_values():
-    clean = workout.validate_readiness({
-        **CORE_READINESS,
-        "hrv_ms": 55,
-        "rhr_bpm": 52,
-        "bodyweight_kg": 80.5,
-        "wearable_score": 0,
-    })
-    assert clean == {
-        **CORE_READINESS,
-        "hrv_ms": 55.0,
-        "rhr_bpm": 52.0,
-        "bodyweight_kg": 80.5,
-        "wearable_score": 0.0,
-    }
-
-
-def test_validate_readiness_preserves_missing_optional_and_partial_fields():
-    assert workout.validate_readiness(CORE_READINESS) == {
-        key: float(value) for key, value in CORE_READINESS.items()
-    }
-    assert workout.validate_readiness({"sleep": 2}, allow_partial=True) == {"sleep": 2.0}
-
-
-def test_validate_readiness_keeps_required_field_validation():
-    with pytest.raises(ValueError, match="readiness.energy is required"):
-        workout.validate_readiness({**CORE_READINESS, "energy": None})
-    with pytest.raises(ValueError, match="readiness.sleep must be between 1 and 5"):
-        workout.validate_readiness({**CORE_READINESS, "sleep": 6})
+def test_start_accepts_no_readiness_snapshot(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    assert started["readiness"] == {}
+    assert workout.get(conn, started["workout_id"]) is not None
 
 
 def test_start_add_remove_and_end(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     assert started["status"] == "in_progress"
     assert workout.active_workout(conn)["workout_id"] == started["workout_id"]
 
     with pytest.raises(ValueError, match="already in progress"):
-        workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+        workout.start(conn, for_date="2024-01-01", plan=PLAN)
 
     added = workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                             load_kg=100, reps=5, rir=2)
@@ -246,7 +191,7 @@ def test_start_add_remove_and_end(conn):
 
 
 def test_end_requires_srpe_or_explicit_not_recorded(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     with pytest.raises(ValueError, match="session_rpe"):
         workout.end(conn, started["workout_id"], session_rpe=None)
     ended = workout.end(conn, started["workout_id"], session_rpe=None, not_recorded=True)
@@ -255,7 +200,7 @@ def test_end_requires_srpe_or_explicit_not_recorded(conn):
 
 
 def test_end_materialises_session_and_comparison(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     ended = workout.end(conn, started["workout_id"], session_rpe=7, duration_min=55)
@@ -279,7 +224,7 @@ def test_end_materialises_session_and_comparison(conn):
 
 
 def test_a_unique_exercise_is_matched_without_an_explicit_index(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     added = workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,
@@ -292,7 +237,7 @@ def test_a_duplicate_exercise_is_matched_by_explicit_plan_item_index(conn):
         **PLAN,
         "items": [PLAN["items"][0], {**PLAN["items"][0], "sets": 1}],
     }
-    started = workout.start(conn, for_date="2024-01-01", plan=duplicate, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=duplicate)
     added = workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2, plan_item_index=1,
@@ -310,7 +255,7 @@ def test_a_duplicate_exercise_without_an_index_remains_ambiguous(conn):
         **PLAN,
         "items": [PLAN["items"][0], {**PLAN["items"][0], "sets": 2}],
     }
-    started = workout.start(conn, for_date="2024-01-01", plan=duplicate, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=duplicate)
     added = workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,
@@ -323,7 +268,7 @@ def test_a_duplicate_exercise_without_an_index_remains_ambiguous(conn):
 def test_a_stale_plan_item_index_is_preserved_as_extra_work(conn):
     # With a frozen plan the item index cannot change, so this only covers a stale or buggy
     # client index: the set is kept and never attributed to another exercise's slot.
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     result = workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2, plan_item_index=1,
@@ -338,7 +283,7 @@ def test_a_stale_plan_item_index_is_preserved_as_extra_work(conn):
 def test_sets_and_end_preserve_explicit_local_timestamps(conn):
     import datetime as dt
 
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     start = dt.datetime.fromisoformat(started["started_at"])
     performed = start + dt.timedelta(seconds=1)
     changed = workout.add_set(
@@ -409,7 +354,7 @@ def test_weekly_residual_uses_stored_plan_item_target(conn):
         }],
     )
     started = workout.start(
-        conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+        conn, for_date="2024-01-01", plan=PLAN,
         prescription_id="rx-1",
     )
     workout.add_set(
@@ -426,7 +371,7 @@ def test_weekly_residual_uses_stored_plan_item_target(conn):
 
 def test_end_writes_no_critique(conn):
     """The rubric is retired (DEC-EVAL-09): completion must not score the session."""
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     ended = workout.end(conn, started["workout_id"], session_rpe=7, duration_min=55)
@@ -464,7 +409,7 @@ def test_parse_import_maps_exercises_rpe_and_missing_velocity():
 
 
 def test_import_applies_and_replaces_without_duplicating(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     first = workout.import_csv(conn, started["workout_id"], CSV, apply=True)
     assert len(first["workout"]["sets"]) == 6
     second = workout.import_csv(conn, started["workout_id"], CSV, apply=True)
@@ -473,7 +418,7 @@ def test_import_applies_and_replaces_without_duplicating(conn):
 
 
 def test_import_rejects_unknown_exercise(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     text = "Exercise,Set,RPE,Value,Weight,Reps\nUnknown Lift,1,4,0.5m/s,20kg,5\n"
     preview = workout.parse_import(text)
     assert preview["errors"]
@@ -482,7 +427,7 @@ def test_import_rejects_unknown_exercise(conn):
 
 
 def test_update_actual_set_appends_correction(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     added = workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                             load_kg=100, reps=5, rir=2)
     set_id = added["sets"][0]["set_id"]
@@ -497,7 +442,7 @@ def test_update_actual_set_appends_correction(conn):
 
 
 def test_import_preview_reports_conflicts_and_undo_restores(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     first = workout.import_csv(conn, started["workout_id"], CSV, apply=True)
     assert first["workout"]["sets"][0]["load_kg"] == 20.0
     # The plan is frozen at start: an imported exercise that is not on it stays off-plan
@@ -518,7 +463,7 @@ def test_import_preview_reports_conflicts_and_undo_restores(conn):
 
 def test_workout_materialisation_uses_actual_main_lifts_and_marks_incomplete(conn):
     started = workout.start(
-        conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+        conn, for_date="2024-01-01", plan=PLAN,
     )
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
@@ -543,8 +488,12 @@ def test_workout_materialisation_keeps_added_bodyweight_load_basis(conn):
             "reps_high": 12, "load_kg": 0, "rir_target": 2,
         }],
     }
-    readiness = {**READINESS, "bodyweight_kg": 80}
-    started = workout.start(conn, for_date="2024-01-01", plan=plan, readiness=readiness)
+    from strength_coach.features import measurements
+
+    measurements.record(
+        conn, metric_key="bodyweight_kg", value=80.0, measured_on="2024-01-01"
+    )
+    started = workout.start(conn, for_date="2024-01-01", plan=plan)
     workout.add_set(
         conn, started["workout_id"], exercise_id="back_extension",
         load_kg=5, reps=10, rir=2,
@@ -577,7 +526,7 @@ def test_parse_rep_import_reads_mean_and_samples():
 
 
 def test_optional_rep_import_attaches_to_set_and_undo_restores(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.import_csv(conn, started["workout_id"], CSV, apply=True)
     preview = workout.import_csv(
         conn, started["workout_id"], CSV, apply=False, rep_text=REP_CSV
@@ -604,7 +553,7 @@ def test_optional_rep_import_attaches_to_set_and_undo_restores(conn):
 
 
 def test_per_rep_rows_must_match_a_main_set(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     rep_text = REP_CSV.replace("Push Press,1", "Push Press,9")
     preview = workout.import_csv(
         conn, started["workout_id"], CSV, apply=False, rep_text=rep_text
@@ -617,7 +566,7 @@ def test_per_rep_rows_must_match_a_main_set(conn):
 
 
 def test_manual_set_accepts_per_rep_velocities(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     updated = workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=3, rir=2,
@@ -640,7 +589,7 @@ def test_manual_set_accepts_per_rep_velocities(conn):
 
 
 def test_manual_per_rep_count_cannot_exceed_reps(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     with pytest.raises(ValueError, match="exceeds reps"):
         workout.add_set(
             conn, started["workout_id"], exercise_id="trap_bar_deadlift",
@@ -657,7 +606,7 @@ def test_manual_per_rep_count_cannot_exceed_reps(conn):
 def test_manual_per_rep_rejects_invalid_indices_and_velocities(conn):
     import math
 
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     cases = [
         ([{"rep_index": 4, "velocity_mps": 0.6}], "exceeds reps"),
         ([{"rep_index": 1.5, "velocity_mps": 0.6}], "positive integer"),
@@ -691,7 +640,7 @@ def test_manual_per_rep_rejects_invalid_indices_and_velocities(conn):
 
 
 def test_rep_import_materialises_clean_rep_rows(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.import_csv(
         conn, started["workout_id"], CSV, apply=True, rep_text=REP_CSV
     )
@@ -704,7 +653,7 @@ def test_rep_import_materialises_clean_rep_rows(conn):
 
 
 def test_rep_import_prefers_main_value_and_warns_on_mismatch(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     main = CSV.replace("Push Press,1,4,???,20.0kg,4", "Push Press,1,4,0.90m/s,20.0kg,4")
     preview = workout.import_csv(
         conn, started["workout_id"], main, apply=False, rep_text=REP_CSV
@@ -716,7 +665,7 @@ def test_rep_import_prefers_main_value_and_warns_on_mismatch(conn):
 
 
 def test_rep_import_rejects_unknown_metric(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     bad = REP_CSV.replace("Mean Concentric Velocity", "Peak Velocity")
     preview = workout.import_csv(
         conn, started["workout_id"], CSV, apply=False, rep_text=bad
@@ -727,7 +676,7 @@ def test_rep_import_rejects_unknown_metric(conn):
 
 def test_optional_post_lift_form_ratings_materialise(conn):
     started = workout.start(
-        conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+        conn, for_date="2024-01-01", plan=PLAN,
     )
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
@@ -747,7 +696,7 @@ def test_optional_post_lift_form_ratings_materialise(conn):
     ]
 
 def test_duplicate_set_index_is_idempotent_only_for_the_same_payload(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     kwargs = dict(
         exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2, set_index=1,
     )
@@ -763,7 +712,7 @@ def test_duplicate_set_index_is_idempotent_only_for_the_same_payload(conn):
 
 
 def test_end_retry_returns_the_completed_workout(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     ended = workout.end(conn, started["workout_id"], session_rpe=7, duration_min=55)
@@ -781,7 +730,7 @@ def test_end_retry_returns_the_completed_workout(conn):
 
 
 def test_end_failure_rolls_back_the_completion(conn, monkeypatch):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
                     load_kg=100, reps=5, rir=2)
     original = workout._event
@@ -811,7 +760,7 @@ def _prepared_file_store(tmp_path):
     path = tmp_path / "coach.db"
     with db.Store(path) as store:
         started = workout.start(
-            store.connection, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+            store.connection, for_date="2024-01-01", plan=PLAN,
         )
         workout.add_set(
             store.connection, started["workout_id"],
@@ -892,7 +841,7 @@ def test_two_concurrent_completions_run_the_side_effects_once(tmp_path, monkeypa
 
 
 def test_a_retry_must_match_the_complete_immutable_set_payload(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout_id = started["workout_id"]
     performed = started["started_at"]
     replica = [
@@ -994,5 +943,4 @@ def test_a_plan_carrying_a_constraint_veto_cannot_start(conn):
     with pytest.raises(ValueError, match="recorded constraint blocks"):
         workout.start(
             conn, for_date="2024-01-01", plan=plan,
-            readiness={"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3},
         )

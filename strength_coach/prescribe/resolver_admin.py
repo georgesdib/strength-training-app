@@ -120,6 +120,7 @@ def _backup_rows(directory: Path) -> list[dict]:
 
 
 def policy_state(path: str | Path | None = None, backups: str | Path | None = None) -> dict:
+    """Return the active policy text, digest and catalogue mode for the admin view."""
     source = policy_path(path)
     directory = backup_directory(backups)
     try:
@@ -175,6 +176,12 @@ def restore_latest(
     backups: str | Path | None = None,
     keep: int = BACKUP_KEEP,
 ) -> dict:
+    """
+    Restore the newest valid policy backup and back up the current policy first.
+
+    The candidate backup is validated before either file is touched, so a corrupt backup cannot
+    replace a working policy.
+    """
     source = policy_path(path)
     directory = backup_directory(backups)
     files = _backup_files(directory)

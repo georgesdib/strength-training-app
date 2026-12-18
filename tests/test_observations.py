@@ -36,7 +36,6 @@ def _session(conn, day, *, sets=3, logged=None, rir=2):
         conn,
         for_date=day,
         plan={"for_date": day, "session_type": "hinge", "items": [_item(sets)]},
-        readiness=dict(READINESS),
     )
     for _ in range(sets if logged is None else logged):
         workout.add_set(
@@ -208,7 +207,6 @@ def test_excluded_sessions_are_reported_with_reasons(conn):
     started = workout.start(
         conn, for_date="2024-02-04",
         plan={"for_date": "2024-02-04", "session_type": "hinge", "items": [_item(3)]},
-        readiness=dict(READINESS),
     )
     workout.abandon(conn, started["workout_id"])
 
@@ -226,7 +224,7 @@ def test_excluded_sessions_are_reported_with_reasons(conn):
 
 
 def test_imported_sessions_are_reported_as_excluded(conn):
-    from conftest import make_readiness, make_training
+    from conftest import make_training
 
     from strength_coach.store import importer
 
@@ -234,11 +232,9 @@ def test_imported_sessions_are_reported_as_excluded(conn):
         {"Date": "2024-02-01", "Exercise": "Trap Bar Deadlift",
          "Weight_Used": "150", "RIR": "2", "Reps_Done": "3"},
     ])
-    readiness = make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     payload = _analyse(conn)
     assert payload["excluded"]["imported"] == 1

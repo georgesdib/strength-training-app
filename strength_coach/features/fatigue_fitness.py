@@ -3,12 +3,13 @@
 Per canonical lift, and overall across lifts, hard-set load feeds a slow fitness term and a
 fast fatigue term; a linear model is fitted to the athlete's own e1RM observations. It is a
 diagnostic: nothing here changes a load. Half-lives are fixed rather than fitted, because four
-free parameters are not identifiable from ~3 sessions/week (docs/FATIGUE-FITNESS.md).
+free parameters are not identifiable from ~3 sessions/week (docs/technical/features/FATIGUE-FITNESS.md).
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ import pandas as pd
 
 from strength_coach.features import derived
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -36,9 +37,15 @@ class ModelConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> ModelConfig:
-        source = Path(path or paths.fatigue_fitness_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> ModelConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             enabled=bool(raw.get("enabled", True)),
             fitness_half_life_days=float(raw.get("fitness_half_life_days", 42)),
@@ -48,8 +55,13 @@ class ModelConfig:
             min_r2=float(raw.get("min_r2", 0.30)),
             max_condition=float(raw.get("max_condition", 1e8)),
             pooling_k=float(raw.get("pooling_k", 10)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> ModelConfig:
+        raw, source = config_io.load_yaml("fatigue_fitness", path)
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)
@@ -272,7 +284,7 @@ def _fit_model(
 
 
 def compute(conn, on_date: str, config: ModelConfig | None = None) -> list[LiftModel]:
-    cfg = config or ModelConfig.load()
+    cfg = config if config is not None else ModelConfig.load()
     if not cfg.enabled:
         return []
     raw = queries.clean_sets(conn)
@@ -402,7 +414,7 @@ def compute_cached(conn, on_date: str, config: ModelConfig | None = None) -> lis
     The model is expensive (~2 s on the real log) and is read-only; a fresh connection can
     reuse it until the SQLite file changes (mtime/size key). In-memory stores skip the cache.
     """
-    cfg = config or ModelConfig.load()
+    cfg = config if config is not None else ModelConfig.load()
     key = _cache_key(conn, on_date, cfg)
     if key is None:
         return compute(conn, on_date, cfg)

@@ -45,13 +45,6 @@ const READINESS_SCALE_ENDS = {
   stress: ["extreme", "none"],
 };
 
-function readinessScaleOptions(field) {
-  const ends = READINESS_SCALE_ENDS[field] || ["low", "high"];
-  return ['<option value="">—</option>'].concat([1, 2, 3, 4, 5].map((n) =>
-    `<option value="${n}">${n}${n === 1 ? " — " + ends[0] : n === 5 ? " — " + ends[1] : ""}</option>`
-  )).join("");
-}
-
 function fmt(value, digits = 1) {
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);

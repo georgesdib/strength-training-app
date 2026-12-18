@@ -78,8 +78,14 @@ def attach_bodyweight(
 
     Bodyweight is required to disambiguate bodyweight-style loads (DQ-BW-01). A nearest join
     within +/-7 days is used because weighing is sporadic but body mass is stable across a
-    week; outside the tolerance the load basis becomes `unknown` rather than a guess.
+    week; outside the tolerance the load basis becomes `unknown` rather than a guess. An
+    absent readiness frame now means no bodyweight is attached; bodyweight reaches the log
+    through measurements instead.
     """
+    if readiness is None or readiness.empty or "Date" not in readiness.columns:
+        out = frame.copy()
+        out["bodyweight_kg"] = pd.Series(float("nan"), index=frame.index, dtype="float64")
+        return out
     ready = readiness.copy()
     ready["date"] = dates.parse_dates(ready["Date"])
     weight = numeric.coerce_numeric(ready["Weight"])
@@ -106,7 +112,7 @@ def attach_bodyweight(
 
 def build_clean_sets(
     training: pd.DataFrame,
-    readiness: pd.DataFrame,
+    readiness: pd.DataFrame | None = None,
     *,
     bodyweight_tolerance_days: int = 7,
 ) -> CleanResult:

@@ -13,7 +13,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from strength_coach.prescribe import build_prescription, role_quality, templates
+from strength_coach.features import injury_preference, injury_signal
+from strength_coach.prescribe import (
+    build_prescription,
+    role_quality,
+    selection_tax,
+    templates,
+)
 from strength_coach.prescribe.models import Prescription
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard, annotations only
@@ -27,6 +33,10 @@ ISSUE_PENALTY = 10.0
 NON_EXECUTABLE_PENALTY = 2.0
 SPINAL_OVER_PENALTY = 3.0
 TIME_OVER_PENALTY = 1.0
+# Soft policy weight for an active-region load. It orders otherwise valid assignments; it is
+# not a utility and never changes feasibility. Calibrated so a level-1 back flare can prefer a
+# low-axial squat without overriding volume or time.
+INJURY_LOAD_WEIGHT = 2.0
 VOLUME_ERROR_WEIGHT = 2.0
 WARNING_PENALTY = 0.05
 SESSION_REPLACED_PENALTY = 5.0
@@ -49,7 +59,20 @@ class EvaluationInputs:
     undulation: Any = None
     history: Any = None
     vbt: Any = None
-    readiness_config: Any = None
+    # The gathered configuration and its resolved settings. Carrying them means one resolver
+    # build reads the config directory once, not once per candidate evaluation.
+    config: Any = None
+    features: Any = None
+    budget: Any = None
+    #: The gathered dated block, so the evaluator's final build uses the same view/derived
+    #: data the resolver already holds instead of re-gathering from a connection.
+    derived: Any = None
+    # The outermost caller's calibration sink. `evaluate_assignment` uses its own local sink
+    # and returns those targets, so candidate evaluations never touch this one.
+    pending: Any = None
+    # One rule evaluation for the builds that share this context (the resolver's finalists).
+    # None means the build evaluates its own rule document.
+    policy_result: Any = None
     apply_selection: bool = False
     selection_confirmed: bool = False
     minimum_session: bool = False
@@ -82,7 +105,11 @@ class EvaluationInputs:
             "undulation": self.undulation,
             "history": self.history,
             "vbt": self.vbt,
-            "readiness_config": self.readiness_config,
+            "config": self.config,
+            "features": self.features,
+            "budget": self.budget,
+            "pending": self.pending,
+            "policy_result": self.policy_result,
             "apply_selection": self.apply_selection,
             "selection_confirmed": self.selection_confirmed,
             "minimum_session": self.minimum_session,
@@ -114,6 +141,10 @@ class EvaluationComponents:
     time_over_planned: bool
     time_over_minutes: float
     warnings: int
+    # Soft injury preference: highest active-region load (0-1) and its region. Zero means no
+    # active mapped region, not "safe".
+    injury_load: float = 0.0
+    injury_region: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -126,6 +157,8 @@ class EvaluationComponents:
             "time_over_planned": self.time_over_planned,
             "time_over_minutes": round(self.time_over_minutes, 4),
             "warnings": self.warnings,
+            "injury_load": round(self.injury_load, 6),
+            "injury_region": self.injury_region,
         }
 
 
@@ -143,6 +176,9 @@ class AssignmentEvaluation:
     replacement_reason: str | None = None
     structural_violations: tuple[str, ...] = ()
     quality: role_quality.RoleQualitySnapshot | None = None
+    # Calibration targets this evaluation produced. The resolver merges them after the search;
+    # candidate builds never append to a shared sink.
+    calibration_targets: tuple[Any, ...] = ()
 
     @property
     def quality_key(self) -> tuple:
@@ -152,6 +188,7 @@ class AssignmentEvaluation:
             *vector,
             round(self.components.volume_error, 6),
             round(self.components.time_over_minutes, 3),
+            round(self.components.injury_load, 6),
             self.components.warnings,
             round(self.score, 6),
             self.assignment,
@@ -337,7 +374,12 @@ def _volume_error(prescription: Prescription) -> float:
     return error / total if total > 0 else 0.0
 
 
-def _components(prescription: Prescription) -> EvaluationComponents:
+def _components(
+    prescription: Prescription,
+    *,
+    injury_load: float = 0.0,
+    injury_region: str | None = None,
+) -> EvaluationComponents:
     spinal = prescription.notes.get("spinal_cap") or {}
     time = prescription.notes.get("session_time") or {}
     estimated = time.get("estimated_minutes")
@@ -357,6 +399,8 @@ def _components(prescription: Prescription) -> EvaluationComponents:
         time_over_planned=bool(time.get("over_planned")) or over_minutes > 0,
         time_over_minutes=over_minutes,
         warnings=len(prescription.warnings),
+        injury_load=injury_load,
+        injury_region=injury_region,
     )
 
 
@@ -392,11 +436,59 @@ def score_components(components: EvaluationComponents) -> tuple[float, tuple[str
     if components.warnings:
         score += WARNING_PENALTY * components.warnings
         reasons.append(f"{components.warnings} warning(s)")
+    if components.injury_load:
+        score += INJURY_LOAD_WEIGHT * components.injury_load
+        region = components.injury_region or "active"
+        reasons.append(
+            f"{region} load {components.injury_load:.2f} while the region is active"
+        )
     return round(score, 6), tuple(reasons)
 
 
+def _safety_top_set(
+    prescription: Prescription,
+    injury_load: injury_preference.InjuryLoad,
+    *,
+    eligible_lifts: Sequence[str],
+    primary_exercise: str | None,
+) -> tuple[Prescription, str | None]:
+    """Waive an unsatisfied top set when the safety preference kept the safer lift.
+
+    Only the ``outside_policy`` outcome is rewritten: a top set blocked for a missing load or a
+    design reason keeps its real status. The rewrite is additive on the wire (a reason code).
+    """
+    if not injury_load.active:
+        return prescription, None
+    if primary_exercise is not None and primary_exercise in eligible_lifts:
+        return prescription, None
+    top_set = prescription.notes.get("top_set") or {}
+    if (
+        top_set.get("status") != "unsatisfied"
+        or top_set.get("reason_code") != "outside_policy"
+    ):
+        return prescription, None
+    notes = dict(prescription.notes)
+    notes["top_set"] = {
+        **top_set,
+        "status": "fallback",
+        "reason_code": "safety_override",
+        "reason": (
+            f"active {injury_load.region} injury preference: the lower-load lift is not "
+            "top-set eligible, so the top set is waived"
+        ),
+    }
+    return replace(prescription, notes=notes), injury_load.region
+
+
+def _connection(store):
+    """The connection behind a store view, a plain connection, or nothing."""
+    if store is None:
+        return None
+    return getattr(store, "conn", store)
+
+
 def evaluate_assignment(
-    conn,
+    store,
     *,
     for_date: str,
     base_template: templates.SessionTemplate,
@@ -404,6 +496,7 @@ def evaluate_assignment(
     candidate_pools: Mapping[str, Sequence[str]],
     inputs: EvaluationInputs | None = None,
     history: History | None = None,
+    injury_preference_enabled: bool = True,
 ) -> AssignmentEvaluation:
     """Run one complete, validated assignment through the real engine read-only.
 
@@ -415,7 +508,12 @@ def evaluate_assignment(
     beam) load the enriched frame once; it is passed to the engine beside `inputs` rather than
     inside it, so the prescription input fingerprint keeps describing the request, not the
     history snapshot.
+
+    `store` is the read seam the build uses. A plain connection is still accepted for callers
+    that hold one, and `None` lets a caller that only needs the structural checks (a beam unit
+    test with a fake evaluator) pass nothing.
     """
+    conn = _connection(store)
     validated = validate_assignment(base_template, assignment, candidate_pools)
     build_inputs = inputs or EvaluationInputs()
     build_inputs.validate_for_resolver()
@@ -423,25 +521,108 @@ def evaluate_assignment(
     from strength_coach.prescribe import generator, resolver_policy
     from strength_coach.utils import exercises
 
+    # `store` may be a connection in unit tests that only need the structural checks; only a
+    # real view carries the build's taxonomy.
+    store_taxonomy = getattr(store, "taxonomy", None)
+    policy = build_inputs.resolver_policy or (
+        resolver_policy.ResolverPolicy.from_text(
+            build_inputs.config.resolver_policy,
+            entities=(
+                store_taxonomy.entities if store_taxonomy is not None else None
+            ),
+            templates_body=build_inputs.config.session_types,
+            catalogue_document=build_inputs.config.variants,
+        )
+        if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
+    )
+    taxonomy_entities = (
+        store_taxonomy.entities
+        if store_taxonomy is not None
+        else exercises.taxonomy().entities
+    )
     structural_violations = generator.required_pattern_violations(
         template,
         dict(validated),
-        build_inputs.resolver_policy or resolver_policy.ResolverPolicy.load(),
-        exercises.taxonomy().entities,
+        policy,
+        taxonomy_entities,
     )
-    build_kwargs = build_inputs.as_build_kwargs()
+    build_kwargs = {
+        key: value
+        for key, value in build_inputs.as_build_kwargs().items()
+        if key not in {"config", "features", "budget"}
+    }
+    calibration_targets: list[Any] = []
+    build_kwargs["pending"] = calibration_targets
     if history is not None:
         build_kwargs["history"] = history
-    prescription = build_prescription(
-        conn,
-        for_date=for_date,
-        session_type=base_template.session_type,
-        template=template,
-        use_resolver=False,
-        **build_kwargs,
+    if build_inputs.derived is not None and getattr(store, "config", None) is not None:
+        from strength_coach.prescribe import engine
+
+        prescription = engine.build_from_view(
+            store,
+            derived=build_inputs.derived,
+            for_date=for_date,
+            session_type=base_template.session_type,
+            template=template,
+            use_resolver=False,
+            apply_drop=False,
+            **build_kwargs,
+        )
+    else:
+        prescription = build_prescription(
+            conn,
+            for_date=for_date,
+            session_type=base_template.session_type,
+            template=template,
+            use_resolver=False,
+            # The resolver evaluates one assignment against its own template. The drop branch
+            # is a week-level decision taken before dispatch; applying it here would rename the
+            # session and make the candidate infeasible.
+            apply_drop=False,
+            **build_kwargs,
+        )
+    injury_preference_config = None
+    if (
+        build_inputs.config is not None
+        and build_inputs.config.injury_preference is not None
+    ):
+        injuries_config = (
+            injury_signal.InjuryConfig.from_document(
+                build_inputs.config.injuries, taxonomy=store_taxonomy
+            )
+            if build_inputs.config.injuries is not None
+            else None
+        )
+        injury_preference_config = (
+            injury_preference.InjuryPreferenceConfig.from_document(
+                build_inputs.config.injury_preference, injuries=injuries_config
+            )
+        )
+    injury_load = (
+        injury_preference.regional_load(
+            prescription, config=injury_preference_config
+        )
+        if injury_preference_enabled
+        else injury_preference.InjuryLoad(0.0, None, {})
     )
-    components = _components(prescription)
+    components = _components(
+        prescription,
+        injury_load=injury_load.load,
+        injury_region=injury_load.region,
+    )
     score, reasons = score_components(components)
+    safety_region = None
+    if injury_preference_enabled and injury_load.active:
+        prescription, safety_region = _safety_top_set(
+            prescription,
+            injury_load,
+            eligible_lifts=policy.top_set.eligible_lifts,
+            primary_exercise=template.primary_exercise,
+        )
+        if safety_region is not None:
+            reasons += (
+                f"top set waived to spare the active {safety_region} region",
+            )
     actual = tuple(item.exercise_id for item in prescription.items)
     expected = tuple(exercise_id for _slot_id, exercise_id in validated)
     assignment_preserved = actual == expected
@@ -474,10 +655,26 @@ def evaluate_assignment(
         if after < low or after > high:
             band_penalty = 1
     top_set = prescription.notes.get("top_set") or {}
-    intent_penalty = 1 if top_set.get("status") == "unsatisfied" else 0
+    intent_penalty = (
+        0
+        if safety_region is not None
+        else (1 if top_set.get("status") == "unsatisfied" else 0)
+    )
     quality = None
+    # A document build has no connection, but its derived block carries the same two reads
+    # the adapter's snapshot makes: the suitability ratings and the performed-slot history.
+    # Passing them keeps role-quality ranking (and its previous-choice exposure) on the replay
+    # path instead of silently dropping it. An adapter build leaves both unset and keeps the
+    # unchanged connection path.
+    derived = build_inputs.derived
+    document_ranked = (
+        conn is None
+        and derived is not None
+        and hasattr(derived, "suitability")
+        and hasattr(derived, "previous_choices")
+    )
     if (
-        conn is not None
+        (conn is not None or document_ranked)
         and prescription.items
         and assignment_preserved
         and not session_replaced
@@ -490,6 +687,33 @@ def evaluate_assignment(
             prescription=prescription,
             band_penalty=band_penalty,
             intent_penalty=intent_penalty,
+            # The build's own documents, when it gathered a bundle: the quality read then
+            # never re-reads the config directory or the process taxonomy singleton.
+            config=(
+                role_quality.RoleQualityConfig.from_document(
+                    build_inputs.config.role_quality
+                )
+                if build_inputs.config is not None
+                else None
+            ),
+            tax_config=(
+                selection_tax.TaxConfig.from_document(
+                    build_inputs.config.selection_tax
+                )
+                if build_inputs.config is not None
+                else None
+            ),
+            entities=(
+                store_taxonomy.entities if store_taxonomy is not None else None
+            ),
+            suitability=derived.suitability if document_ranked else None,
+            previous=derived.previous_choices if document_ranked else None,
+            # The carried map is keyed by configured-template position, while `base_template`
+            # is the resolver's shaped template. The gathered slot ids let the snapshot remap
+            # by identity, so pruning cannot move a performed choice onto a neighbour.
+            previous_slot_ids=(
+                derived.template_slot_ids if document_ranked else None
+            ),
         )
     return AssignmentEvaluation(
         assignment=validated,
@@ -502,4 +726,5 @@ def evaluate_assignment(
         replacement_reason=replacement_reason,
         structural_violations=structural_violations,
         quality=quality,
+        calibration_targets=tuple(calibration_targets),
     )

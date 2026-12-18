@@ -10,12 +10,10 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
-import yaml
-
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import hr_recovery, injury_signal, test_cadence
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -45,8 +43,8 @@ class ReviewTask:
 
 
 def _config() -> dict:
-    path = paths.config_dir("reviews.v1.yaml")
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw, _source = config_io.load_yaml("reviews")
+    return raw or {}
 
 
 def _latest(conn, task_key: str) -> dict | None:
@@ -87,14 +85,10 @@ def _task(conn, key: str, on_date: str, config: dict) -> ReviewTask:
         return _test_task(conn, on_date, cfg)
     if key == "srpe_coverage":
         return _srpe_task(conn, on_date, cfg)
-    if key == "readiness_baseline":
-        return _baseline_task(conn, on_date, cfg)
     if key == "back_pattern":
         return _back_task(conn, on_date, cfg)
     if key == "phase5a_review":
         return _phase5a_task(conn, on_date, cfg)
-    if key == "injury_attribution_phase3":
-        return _phase3_task(cfg)
     if key in {"afc_device_acceptance", "afc_5a_historical"}:
         return _followup_task(conn, on_date, key, cfg)
     if key == "hr_recovery_probe":
@@ -140,22 +134,6 @@ def _periodic_task(
         tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), True,
         {"last_completed": completed, "interval_weeks": cfg.get("interval_weeks", 12),
          "sessions_since": sessions_since},
-    )
-
-
-def _phase3_task(cfg: dict) -> ReviewTask:
-    """Visible, unscheduled Phase 3 follow-up; it never becomes due automatically."""
-    return ReviewTask(
-        "injury_attribution_phase3",
-        str(cfg.get("label", "Phase 3 — Exercise-level symptom research")),
-        "roadmap",
-        str(cfg.get("status", "planned")),
-        None,
-        str(cfg.get("summary", "Unscheduled research follow-up; Phase 1–2 are closed.")),
-        str(cfg.get("why", "")),
-        tuple(cfg.get("steps") or ()),
-        tuple(cfg.get("dont") or ()),
-        str(cfg.get("doc", "")),
     )
 
 
@@ -288,22 +266,6 @@ def _srpe_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     )
 
 
-def _baseline_task(conn, on_date: str, cfg: dict) -> ReviewTask:
-    days = int(cfg.get("window_days", 28))
-    start = (dt.date.fromisoformat(on_date) - dt.timedelta(days=days)).isoformat()
-    n = len(queries.readiness_dates(conn, start, on_date))
-    minimum = int(cfg.get("minimum_readings", 10))
-    status = "ok" if n >= minimum else "insufficient"
-    return ReviewTask(
-        "readiness_baseline", str(cfg.get("label", "Readiness baseline sufficiency")),
-        "data", status, None,
-        f"{n}/{minimum} readiness readings in the last {days} days.",
-        str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
-        tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), False,
-        {"readings": n, "minimum": minimum, "window_days": days},
-    )
-
-
 def _back_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     symptom = queries.latest_symptom(conn, on_date)
     recent = int(cfg.get("recent_days", 14))
@@ -311,7 +273,7 @@ def _back_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     # Use the shared flare definition so a settled level-1 reading is also not a false alarm.
     is_flare = bool(
         symptom
-        and flare_from(int(symptom["level"]), symptom.get("settled_within_48h")) is True
+        and flare_from(int(symptom["level"])) is True
     )
     status = "attention" if is_flare and symptom.get("logged_on") and (
         dt.date.fromisoformat(on_date) - dt.date.fromisoformat(str(symptom["logged_on"]))
@@ -439,7 +401,7 @@ def _injury_region_tasks(conn, on_date: str, config: dict) -> list[ReviewTask]:
                 why=str(cfg.get("why", "")),
                 steps=tuple(cfg.get("steps") or ()),
                 dont=tuple(cfg.get("dont") or ()),
-                doc=str(cfg.get("doc", "docs/INJURY-SIGNAL.md")),
+                doc=str(cfg.get("doc", "docs/technical/readiness/INJURY-SIGNAL.md")),
                 details={
                     "region": region.region,
                     "latest_level": region.latest_level,
@@ -456,8 +418,8 @@ def status(conn, on_date: str) -> dict:
     tasks = []
     for key in (
         "readiness_thresholds", "exercise_substitution", "fatigue_signals",
-        "strength_test", "srpe_coverage", "readiness_baseline",
-        "back_pattern", "phase5a_review", "injury_attribution_phase3",
+        "strength_test", "srpe_coverage",
+        "back_pattern", "phase5a_review",
         "afc_device_acceptance", "afc_5a_historical", "hr_recovery_probe",
     ):
         task = _task(conn, key, on_date, config).as_dict()

@@ -24,7 +24,7 @@ modules:
       - undulation.cycle_weeks
       - undulation.weeks
       - undulation.maximal_hinge_allowed
-    doc: docs/TRAINING-DYNAMICS.md
+    doc: docs/technical/methodology/TRAINING-DYNAMICS.md
 
   - id: deload
     label: Deload policy
@@ -54,7 +54,7 @@ modules:
     dependencies: [volume_ledger]
     citations: [MOD-VOL-001]
     factors: []
-    doc: docs/VOLUME-MANAGEMENT.md
+    doc: docs/technical/methodology/VOLUME-MANAGEMENT.md
 
   - id: under_mev
     label: Under-MEV progression
@@ -67,7 +67,7 @@ modules:
       - volume.under_mev.weeks
       - volume.under_mev.add_sets
       - volume.under_mev.max_sets_per_item
-    doc: docs/VOLUME-MANAGEMENT.md
+    doc: docs/technical/methodology/VOLUME-MANAGEMENT.md
 
   - id: readiness_set_valve
     label: Readiness set valve
@@ -93,7 +93,7 @@ modules:
       - e1rm.decay.grace_days
       - e1rm.decay.weekly_decay
       - e1rm.decay.max_decay
-    doc: docs/FATIGUE-FITNESS.md
+    doc: docs/technical/features/FATIGUE-FITNESS.md
 
   - id: e1rm_calibration
     label: e1RM calibration
@@ -108,7 +108,7 @@ modules:
       - e1rm.calibration.max_correction
       - e1rm.calibration.bootstrap_samples
       - e1rm.calibration.seed
-    doc: docs/FATIGUE-FITNESS.md
+    doc: docs/technical/features/FATIGUE-FITNESS.md
 
   - id: plausibility
     label: e1RM plausibility advisory
@@ -121,7 +121,7 @@ modules:
       - e1rm.plausibility.reference_days
       - e1rm.plausibility.min_sets
       - e1rm.plausibility.max_above_reference
-    doc: docs/FATIGUE-FITNESS.md
+    doc: docs/technical/features/FATIGUE-FITNESS.md
 
   - id: hinge_maximal
     label: Maximal scheme on hinges
@@ -131,7 +131,7 @@ modules:
     dependencies: [dup]
     citations: []
     factors: []
-    doc: docs/TRAINING-DYNAMICS.md
+    doc: docs/technical/methodology/TRAINING-DYNAMICS.md
 
   - id: spinal
     label: Spinal cap and costs
@@ -141,7 +141,7 @@ modules:
     dependencies: []
     citations: [PRG-SPINE-001, MOD-SPINE-001]
     factors: [spinal.override]
-    doc: docs/SPINAL-COST.md
+    doc: docs/technical/methodology/SPINAL-COST.md
 
 
   - id: continuity_calibration
@@ -164,7 +164,7 @@ modules:
       - continuity.factor_floor
       - continuity.allow_relax_fixed
       - continuity.seed
-    doc: docs/CONTINUITY.md
+    doc: docs/technical/readiness/CONTINUITY.md
 
   - id: fatigue_fitness
     label: Fatigue-fitness shadow
@@ -181,7 +181,7 @@ modules:
       - fatigue.min_r2
       - fatigue.max_condition
       - fatigue.pooling_k
-    doc: docs/FATIGUE-FITNESS.md
+    doc: docs/technical/features/FATIGUE-FITNESS.md
 
   - id: test_cadence
     label: Test cadence
@@ -193,7 +193,7 @@ modules:
     factors:
       - test_cadence.every_weeks
       - test_cadence.schemes
-    doc: docs/FATIGUE-FITNESS.md
+    doc: docs/technical/features/FATIGUE-FITNESS.md
 
   - id: warmup
     label: Warm-up ramp
@@ -206,7 +206,7 @@ modules:
       - warmup.percents
       - warmup.reps
       - warmup.apply_to_essential
-    doc: docs/ARCHITECTURE.md
+    doc: docs/technical/architecture/ARCHITECTURE.md
 
   - id: high_intensity_exposure
     label: High-intensity exposure guard
@@ -216,7 +216,7 @@ modules:
     dependencies: [spinal]
     citations: []
     factors: [high_intensity.override]
-    doc: docs/HIGH-INTENSITY-EXPOSURE-PLAN.md
+    doc: docs/plans/HIGH-INTENSITY-EXPOSURE-PLAN.md
 
   - id: selection
     label: Exercise selection (per session)
@@ -227,7 +227,7 @@ modules:
     dependencies: []
     citations: [MOD-SELECT-001]
     factors: []
-    doc: docs/SELECTION-COMPARABILITY.md
+    doc: docs/technical/features/SELECTION-COMPARABILITY.md
 
   - id: hard_constraints
     label: Constraints and injury ceilings
@@ -237,7 +237,7 @@ modules:
     dependencies: []
     citations: [PRG-INJURY-001]
     factors: []
-    doc: docs/DATA-MODEL.md
+    doc: docs/technical/architecture/DATA-MODEL.md
 
   - id: load_validation
     label: Load and RIR validation
@@ -247,4 +247,4 @@ modules:
     dependencies: []
     citations: [PRG-RIR-001]
     factors: []
-    doc: docs/RULES-FORMAT.md
+    doc: docs/technical/reference/RULES-FORMAT.md

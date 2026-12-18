@@ -8,7 +8,6 @@ applied after the automatic modifiers, so it can only take work away.
 from __future__ import annotations
 
 import datetime as dt
-import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,8 +15,7 @@ from typing import Any
 
 from strength_coach.prescribe import templates
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 MODIFIER = "MOD-MIN-001"
 ACCESSORY_SESSION_TYPE = "accessory"
@@ -37,9 +35,13 @@ class MinimumSessionConfig:
     accessory_max_sets: int = 4
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> MinimumSessionConfig:
-        source = Path(path or paths.config_dir("minimum-session.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None) -> MinimumSessionConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         targets = tuple(int(value) for value in (raw.get("targets_minutes") or (30, 45, 60)))
         default = int(raw.get("default_target_minutes") or 45)
         if not targets or any(value <= 0 for value in targets):
@@ -57,6 +59,11 @@ class MinimumSessionConfig:
             accessory_max_sets=max(1, int(raw.get("accessory_max_sets", 4))),
         )
 
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> MinimumSessionConfig:
+        raw, _source = config_io.load_yaml("minimum_session", path)
+        return cls.from_document(raw)
+
 
 def allowed_targets(config: MinimumSessionConfig | None = None) -> tuple[int, ...]:
     """The targets the builder accepts, shared by every request boundary.
@@ -64,7 +71,7 @@ def allowed_targets(config: MinimumSessionConfig | None = None) -> tuple[int, ..
     The web and iOS handlers validate against this list, so a client cannot ask for a target
     the builder will reject after the plan request has already been accepted.
     """
-    return (config or MinimumSessionConfig.load()).targets_minutes
+    return (config if config is not None else MinimumSessionConfig.load()).targets_minutes
 
 
 def targets_text(config: MinimumSessionConfig | None = None) -> str:
@@ -90,7 +97,7 @@ def estimate_minutes(items: Iterable[Any],
     ended-workout view recomputes the same estimate the build used instead of trusting a
     number the athlete may have edited away (`LIM-47`).
     """
-    cfg = config or MinimumSessionConfig.load()
+    cfg = config if config is not None else MinimumSessionConfig.load()
     total = 0.0
     for item in items:
         rest = float(_field(item, "rest_s") or 0)
@@ -117,13 +124,11 @@ def _slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]
 
 
 def _least_trained(
-    conn, end: str, slots: list[templates.Slot], taxonomy: Mapping[str, Mapping[str, Any]],
+    store, end: str, slots: list[templates.Slot], taxonomy: Mapping[str, Mapping[str, Any]],
     *, window_days: int,
 ) -> list[templates.Slot]:
-    if getattr(conn, "row_factory", None) is None:
-        conn.row_factory = sqlite3.Row
     start = (dt.date.fromisoformat(end) - dt.timedelta(days=window_days)).isoformat()
-    frame = queries.clean_sets(conn, start=start, end=end)
+    frame = store.clean_sets(start=start, end=end)
     latest: dict[str, str] = {}
     if not frame.empty:
         for row in frame.itertuples(index=False):
@@ -145,18 +150,33 @@ def _least_trained(
     )
 
 
-def build_accessory_template() -> templates.SessionTemplate:
+def build_accessory_template(
+    *,
+    body: str | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> templates.SessionTemplate:
     """A synthetic cross-template pool for an accessory-only session.
 
     No main-lift slots are present. Duplicate exercises are removed across templates so the
     same movement cannot appear twice; power slots are retained and ranked last by the shape.
+
+    `body` is the injected session-types document; `entities` the injected taxonomy. Without
+    them the file and the process singleton are read, which keeps the adapter and the shape
+    tooling working unchanged.
     """
+    documents = {
+        session_type: (
+            templates.SessionTemplate.from_document(session_type, body)
+            if body is not None
+            else templates.SessionTemplate.load(session_type)
+        )
+        for session_type in templates.SESSION_TYPES
+    }
     slots: list[templates.Slot] = []
     seen: set[tuple[str, ...]] = set()
     seen_patterns: set[str] = set()
-    taxonomy = exercises.taxonomy().entities
-    for session_type in templates.SESSION_TYPES:
-        source = templates.SessionTemplate.load(session_type)
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
+    for session_type, source in documents.items():
         for slot in source.slots:
             if slot.essential:
                 continue
@@ -171,7 +191,7 @@ def build_accessory_template() -> templates.SessionTemplate:
     if not slots:
         raise ValueError("accessory session has no eligible slots")
     digest = "accessory:" + ":".join(
-        templates.SessionTemplate.load(value).digest for value in templates.SESSION_TYPES
+        template.digest for template in documents.values()
     )
     return templates.SessionTemplate(
         session_type=ACCESSORY_SESSION_TYPE,
@@ -185,7 +205,7 @@ def build_accessory_template() -> templates.SessionTemplate:
 
 
 def build_resolver_shape(
-    conn,
+    store,
     *,
     for_date: str,
     session_type: str,
@@ -197,8 +217,12 @@ def build_resolver_shape(
 
     The resolver then assigns exercises only inside this frozen shape. This is what prevents
     the post-selection deletion that used to make minimum-session plans infeasible.
+
+    The view carries the configuration documents, so the shape is built from them and never
+    from `config/`.
     """
-    cfg = MinimumSessionConfig.load()
+    cfg = MinimumSessionConfig.from_document(store.config.minimum_session)
+    entities = store.taxonomy.entities if store.taxonomy is not None else None
     is_accessory = session_type == ACCESSORY_SESSION_TYPE
     if is_accessory:
         if target_minutes <= 0:
@@ -206,8 +230,14 @@ def build_resolver_shape(
         accessories_only = True
     elif target_minutes not in cfg.targets_minutes:
         raise ValueError(f"target_minutes must be one of {cfg.targets_minutes}")
-    template = build_accessory_template() if is_accessory else templates.SessionTemplate.load(session_type)
-    taxonomy = exercises.taxonomy().entities
+    template = (
+        build_accessory_template(body=store.config.session_types, entities=entities)
+        if is_accessory
+        else templates.SessionTemplate.from_document(
+            session_type, store.config.session_types
+        )
+    )
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     essential = [slot for slot in template.slots if slot.essential]
     optional = (
         list(template.slots) if is_accessory else [
@@ -216,7 +246,7 @@ def build_resolver_shape(
         ]
     )
     ranked_optional = _least_trained(
-        conn, for_date, optional, taxonomy, window_days=cfg.pattern_history_days,
+        store, for_date, optional, taxonomy, window_days=cfg.pattern_history_days,
     )
     base = [] if accessories_only else essential
     selection_base = base
@@ -250,7 +280,8 @@ def build_resolver_shape(
     added_sets = 0
     if is_accessory:
         # Fill the target with additional sets after patterns are chosen. The final engine
-        # pass enforces the same cap after readiness/volume modifiers, so later trims still win.
+        # pass enforces the same cap after volume modifiers and the injury ceiling, so later trims
+        # still win.
         by_id = {slot.id: slot for slot in resized}
         while True:
             best_id = None
@@ -340,7 +371,7 @@ def apply(items: Iterable[PrescriptionItem], *, target_minutes: int,
           include_main: bool = False,
           config: MinimumSessionConfig | None = None) -> dict[str, Any]:
     """Return items and a provenance note. Never adds work or changes load/RIR."""
-    cfg = config or MinimumSessionConfig.load()
+    cfg = config if config is not None else MinimumSessionConfig.load()
     if target_minutes not in cfg.targets_minutes:
         raise ValueError(f"target_minutes must be one of {cfg.targets_minutes}")
     current = list(items)

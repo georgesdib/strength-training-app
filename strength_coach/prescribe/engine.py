@@ -8,7 +8,7 @@ Order of operations is deliberate:
 
 1. read history only up to `for_date` — no look-ahead, or a backtest would be a lie;
 2. derive loads from e1RM (main lifts) or double progression (accessories);
-3. apply MOD-FAT-001, which can only *reduce* a load;
+3. apply the injury ceiling, which can only *reduce* a load;
 4. validate executability, including the weekly spinal cap, using the same function the
    rule uses — so a prescription cannot satisfy the engine and violate the constitution.
 """
@@ -18,31 +18,30 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Collection, Mapping
+import threading
+from collections import OrderedDict
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from strength_coach import settings_profile
+from strength_coach import __version__, settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
-from strength_coach.features import continuity_calibration, readiness_score, test_cadence, vbt_calibration
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
+from strength_coach.features import continuity_calibration, vbt_calibration
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import exposure as exposure_ratio_feature
-from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import injury_signal as injury_signal_mod
-from strength_coach.features import lift_readiness as lift_readiness_feature
-from strength_coach.features import readiness as readiness_mod
+from strength_coach.features import lift_adjustment as lift_adjustment_feature
 from strength_coach.features import recent_stress as recent_stress_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import deload as deload_mod
-from strength_coach.prescribe import loads, resolver_policy, resolver_settings, templates, warmup
+from strength_coach.prescribe import gather, load_guard, loads, resolver_policy, templates, warmup
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import selection as selection_mod
@@ -51,15 +50,26 @@ from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
+from strength_coach.prescribe.gather import load_config_bundle
+from strength_coach.prescribe.inputs import (
+    SCHEMA_VERSION,
+    ConfigBundle,
+    DerivedInputs,
+    HistoryInputs,
+    PrescriptionInputs,
+    override_in_force,
+    unfreeze,
+)
 from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
-from strength_coach.rules import History, RuleContext, evaluate, load_document, registry
+from strength_coach.prescribe.store_view import DocumentView, StoreView
+from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
+from strength_coach.rules.loader import load_document_text
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises as exercises_mod
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
-# Which readiness fields drive the modifier, and at what threshold, is config
-# (config/readiness.v1.yaml); this module no longer hardcodes either.
+# The only remaining load cap is the injury ceiling and the per-lift adjustment.
 
 
 def _primary_rir(items, primary_exercise: str | None) -> int | None:
@@ -76,75 +86,174 @@ def _primary_rir(items, primary_exercise: str | None) -> int | None:
 
 def _top_set_rir_bumps(
     base: int | None,
-    after_readiness: int | None,
+    after_adjustment: int | None,
     after_flare: int | None,
     final: int | None,
 ) -> tuple[int, str | None]:
-    """Split the primary RIR rise into a readiness step and a caution veto.
+    """Split the primary RIR rise into a per-lift step and a caution veto.
 
-    Only the readiness/floor step may be absorbed by the top-set ceiling: the top set stays
+    Only the per-lift step may be absorbed by the top-set ceiling: the top set stays
     the hardest set of the session and the back-offs take the raised RIR. A back flare or a
     return-to-training gap raises the working RIR for a safety reason, so those keep the
     straight-set fallback instead of being flattened into a near-normal top set.
     """
     if base is None or final is None:
         return 0, None
-    if after_readiness is None:
-        after_readiness = base
+    if after_adjustment is None:
+        after_adjustment = base
     if after_flare is None:
-        after_flare = after_readiness
-    readiness = max(0, int(after_readiness) - int(base))
-    flare = max(0, int(after_flare) - int(after_readiness))
+        after_flare = after_adjustment
+    adjustment = max(0, int(after_adjustment) - int(base))
+    flare = max(0, int(after_flare) - int(after_adjustment))
     later = max(0, int(final) - int(after_flare))
     if flare:
-        return readiness, "back flare held the primary lift; straight sets"
+        return adjustment, "back flare held the primary lift; straight sets"
     if later:
-        return readiness, "continuity caution held the primary lift; straight sets"
-    return readiness, None
+        return adjustment, "continuity caution held the primary lift; straight sets"
+    return adjustment, None
 
 
-def build_prescription(
-    conn,
+def _accessory_fallback(
+    store: StoreView,
+    derived: DerivedInputs,
     *,
     for_date: str,
-    session_type: str = "hinge",
-    document=None,
-    thresholds: config_mod.Thresholds | None = None,
-    template: templates.SessionTemplate | None = None,
-    readiness_config: readiness_mod.ReadinessConfig | None = None,
-    undulation: undulation_mod.Undulation | None = None,
-    history: History | None = None,
-    vbt: vbt_calibration.CalibrationResult | None = None,
-    apply_selection: bool = False,
-    selection_confirmed: bool = False,
-    minimum_session: bool = False,
-    minimum_target_minutes: int | None = None,
-    minimum_include_main: bool = False,
-    minimum_accessories_only: bool = False,
-    technique_throttle: bool = False,
-    technique_throttle_pattern: str | Collection[str] | None = None,
-    deload_decision: Any | None = None,
-    deload_diagnostics: Mapping[str, Any] | None = None,
-    drop_confirmed: bool = False,
-    top_set_intent: str | None = None,
-    use_resolver: bool | None = None,
-    projected_items: tuple[Mapping[str, Any], ...] = (),
-    projected_sessions: int = 0,
+    requested_session_type: str,
+    options,
+    resolver_mod,
+    session_types_body: str | None = None,
 ) -> Prescription:
-    """Generate the deterministic session for `for_date`.
+    """Build the safe accessory-only session used when no main lift is eligible."""
+    fallback_options = replace(
+        options,
+        minimum_session=True,
+        minimum_accessories_only=True,
+        minimum_target_minutes=30,
+    )
+    resolved = resolver_mod.build_resolved(
+        store.conn,
+        for_date=for_date,
+        session_type=minimum_session_mod.ACCESSORY_SESSION_TYPE,
+        inputs=fallback_options,
+        store=store,
+    )
+    signal = derived.injury_signal
+    active = list(signal.active_regions)
+    base = (
+        templates.SessionTemplate.from_document(requested_session_type, session_types_body)
+        if session_types_body is not None
+        else templates.SessionTemplate.load(requested_session_type)
+    )
+    main_slot = next(
+        (slot for slot in base.slots if base.primary_exercise in slot.exercises),
+        None,
+    )
+    # The view's taxonomy is the one the build was given: a document build derives it from
+    # `catalogue.taxonomy`, so reading the process singleton here would make the fallback's
+    # omitted-pattern note depend on files the replay never read. The adapter view always
+    # carries a taxonomy; the fallback keeps the guard for a view built without one.
+    entities = (
+        store.taxonomy.entities
+        if store.taxonomy is not None
+        else exercises_mod.taxonomy().entities
+    )
+    pattern = (entities.get(base.primary_exercise) or {}).get("pattern")
+    note = {
+        "applied": True,
+        "label": "Injury-modified accessory session",
+        "cause": "injury" if active else "mixed",
+        "fallback": "accessory_only",
+        "requested_session_type": requested_session_type,
+        "omitted_slots": [
+            {
+                "slot": main_slot.id if main_slot is not None else None,
+                "cause": "injury" if active else "mixed",
+                "reason": "no automatically eligible main lift",
+            }
+        ],
+        "omitted_required_patterns": [pattern] if pattern else [],
+        "active_regions": active,
+        "target_minutes": 30,
+    }
+    notes = dict(resolved.prescription.notes)
+    notes["injury_modified"] = note
+    warnings = resolved.prescription.warnings + (
+        f"accessory-only session: no eligible main lift for the requested "
+        f"{requested_session_type!r} session",
+    )
+    return replace(resolved.prescription, notes=notes, warnings=warnings)
 
-    `history` and `vbt` are optional precomputed inputs for callers that build more than one
-    prescription from the same past (the programme forecast): the enriched frame and the VBT
-    calibration do not change with the forecast date, so recomputing them per entry is waste.
-    `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
-    the evaluator and forecast) and `True` requires the resolver.
+
+def _drop_branch_applies(
+    store: StoreView,
+    *,
+    for_date: str,
+    session_type: str,
+    drop_confirmed: bool,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    features,
+    budget,
+) -> bool:
+    """Whether the volume-drop branch replaces this session.
+
+    It is decided before resolver dispatch: a derived session (technique or volume_fill_*) is
+    built by the fixed path, because the resolver only assigns exercises to a normal template and
+    rejects a replaced session as infeasible.
+
+    The resolved settings and budget are injected so this decision shares the build's one
+    configuration read instead of loading its own.
     """
-    # The maximum is a required athlete decision, not a fallback. Every build path fails
-    # before doing work when the effective profile version has no positive value.
-    required_minutes = time_fit_mod.required_target(conn, for_date)
+    if session_type not in templates.SESSION_TYPES:
+        return False
+    budget = replace(
+        budget,
+        set_accounting=features.volume.set_accounting,
+        indirect_by_group=features.volume.indirect_by_group or {},
+    )
+    plan = volume_budget_mod.plan_drop_from_store(
+        store,
+        for_date,
+        session_type,
+        config=budget,
+        confirmed=drop_confirmed,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+    )
+    return bool(plan.get("applied"))
+
+
+def _resolve_build_mode(
+    store: StoreView,
+    *,
+    for_date: str,
+    session_type: str,
+    template: templates.SessionTemplate | None,
+    use_resolver: bool | None,
+    minimum_session: bool,
+    minimum_accessories_only: bool,
+    minimum_target_minutes: int | None,
+    required_minutes: int,
+    drop_confirmed: bool,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    features,
+    budget,
+) -> tuple[bool, str, bool, bool, int | None]:
+    """Choose the build path and normalise an accessory-only request.
+
+    Returns ``(resolver_enabled, session_type, minimum_session,
+    minimum_accessories_only, minimum_target_minutes)``. The resolver is disabled for a
+    week-level volume-drop build: that decision renames the session and rewrites its slots,
+    which the resolver's evaluator correctly rejects as a replaced session, so the derived
+    shape takes the fixed path instead.
+    """
+    # `required_minutes` is the caller's already-resolved target. Recomputing it here read the
+    # store a second time and could disagree with the value the caller passed, which is the one
+    # the build goes on to use.
     resolver_enabled = False
     if use_resolver is not False:
-        resolver_enabled = resolver_settings.ResolverSettings.load(conn, for_date).enabled
+        resolver_enabled = store.resolver_settings.enabled
         if use_resolver is True:
             if not resolver_enabled:
                 from strength_coach.prescribe.resolver import ResolverBuildError
@@ -197,17 +306,1441 @@ def build_prescription(
         minimum_accessories_only = True
         if minimum_target_minutes is None:
             minimum_target_minutes = required_minutes
-    if resolver_enabled:
-        from strength_coach.prescribe import resolver
-        from strength_coach.prescribe.evaluator import EvaluationInputs
+    if (
+        resolver_enabled
+        and not minimum_accessories_only
+        and _drop_branch_applies(
+            store,
+            for_date=for_date,
+            session_type=session_type,
+            drop_confirmed=drop_confirmed,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+            features=features,
+            budget=budget,
+        )
+    ):
+        # The volume-drop branch is a week-level decision, not an assignment choice. It renames
+        # the session (technique, or volume_fill_<type>) and rewrites the slots, which the
+        # resolver's evaluator correctly treats as an invalid assignment ("session_replaced").
+        # A derived session takes the fixed path, exactly as it does when the resolver is
+        # disabled, instead of failing the whole build.
+        resolver_enabled = False
+    return (
+        resolver_enabled, session_type, minimum_session, minimum_accessories_only,
+        minimum_target_minutes,
+    )
 
-        options = EvaluationInputs(
+
+def _build_with_resolver(
+    store: StoreView,
+    derived: DerivedInputs,
+    *,
+    for_date: str,
+    session_type: str,
+    document,
+    thresholds,
+    undulation,
+    history,
+    vbt,
+    apply_selection: bool,
+    selection_confirmed: bool,
+    minimum_session: bool,
+    minimum_target_minutes: int | None,
+    minimum_include_main: bool,
+    minimum_accessories_only: bool,
+    technique_throttle: bool,
+    technique_throttle_pattern: str | Collection[str] | None,
+    deload_decision,
+    drop_confirmed: bool,
+    top_set_intent: str | None,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    config: ConfigBundle,
+    features,
+    budget,
+    pending: list[Any],
+) -> Prescription:
+    """Build through the resolver, falling back to an accessory-only session if needed.
+
+    The resolver owns candidate generation, bounded search and the final evaluation. When no
+    automatic main lift exists, the fixed accessory-only shape is the deliberate fallback
+    rather than a failed request.
+    """
+    from strength_coach.prescribe import resolver
+    from strength_coach.prescribe.evaluator import EvaluationInputs
+
+    options = EvaluationInputs(
+        document=document,
+        thresholds=thresholds,
+        undulation=undulation,
+        history=history,
+        vbt=vbt,
+        apply_selection=apply_selection,
+        selection_confirmed=selection_confirmed,
+        minimum_session=minimum_session,
+        minimum_target_minutes=minimum_target_minutes,
+        minimum_include_main=minimum_include_main,
+        minimum_accessories_only=minimum_accessories_only,
+        technique_throttle=technique_throttle,
+        technique_throttle_pattern=technique_throttle_pattern,
+        deload_decision=deload_decision,
+        drop_confirmed=drop_confirmed,
+        top_set_intent=top_set_intent,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+        config=config,
+        features=features,
+        budget=budget,
+        derived=derived,
+        pending=pending,
+    )
+    requested_type = session_type
+    try:
+        resolved = resolver.build_resolved(
+            store.conn,
+            for_date=for_date,
+            session_type=session_type,
+            inputs=options,
+            store=store,
+        )
+    except resolver.ResolverBuildError as exc:
+        if (
+            exc.details.get("no_main_lift")
+            and requested_type != minimum_session_mod.ACCESSORY_SESSION_TYPE
+        ):
+            return _accessory_fallback(
+                store,
+                derived,
+                for_date=for_date,
+                requested_session_type=requested_type,
+                options=options,
+                resolver_mod=resolver,
+                session_types_body=config.session_types,
+            )
+        raise
+    return resolved.prescription
+
+
+def _build_items_from_template(
+    derived: DerivedInputs,
+    context,
+    template: templates.SessionTemplate,
+    thresholds,
+    for_date: str,
+    decisions,
+    selection_rows: dict[str, selection_mod.SlotSelection],
+    selection_notes: list[dict],
+    selection_confirmed: bool,
+    e1rm_factors,
+) -> tuple[list[PrescriptionItem], list[str]]:
+    """Build one item per template slot, applying and explaining confirmed selections.
+
+    A class-C or unconfirmed class-B substitution is skipped with a warning rather than
+    applied silently: the athlete sees why the planned lift stayed. A confirmed selection
+    re-solves its load from the substitute's own history.
+    """
+    items: list[PrescriptionItem] = []
+    item_warnings: list[str] = []
+    for index, slot in enumerate(template.slots):
+        selected_row = selection_rows.get(slot.id)
+        selected_exercise = None
+        if selected_row is not None and selected_row.changed:
+            if selected_row.comparison_class == "C":
+                blocked = "different lift/load basis; never automatic"
+            elif selected_row.comparison_class == "B" and not selection_confirmed:
+                blocked = "near-comparable substitution requires confirmation"
+            else:
+                blocked = None
+            if blocked is None:
+                selected_exercise = selected_row.suggested
+            else:
+                item_warnings.append(
+                    f"selection skipped for {slot.id}: {selected_row.suggested} "
+                    f"({blocked})"
+                )
+                note = next(
+                    (row for row in selection_notes if row["slot_id"] == slot.id), None
+                )
+                if note is not None:
+                    note["blocked_reason"] = blocked
+        item, slot_warnings = build_item_from_store(
+            derived, context, slot, index, thresholds, for_date, decisions, template,
+            calibration_factors=e1rm_factors, exercise_id=selected_exercise,
+        )
+        if selected_exercise is not None:
+            item = replace(
+                item,
+                rationale_refs=item.rationale_refs + ("MOD-SELECT-001",),
+            )
+            note = next(
+                (row for row in selection_notes if row["slot_id"] == slot.id), None
+            )
+            if note is not None:
+                note["applied"] = True
+            item_warnings.append(
+                f"MOD-SELECT-001: {slot.id} selected {selected_exercise} "
+                f"({selected_row.source}, {selected_row.comparison_class}); "
+                f"load re-solved from its own history"
+            )
+        items.append(item)
+        item_warnings.extend(slot_warnings)
+    return items, item_warnings
+
+
+def _apply_undulation_week(
+    derived: DerivedInputs,
+    context,
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    thresholds,
+    for_date: str,
+    decisions,
+    undulation,
+    resolved,
+    e1rm_factors,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
+    """Apply the block's undulation week and return the resulting items and week plan."""
+    undulation_warnings: list[str] = []
+    dup_plan = None
+    if undulation.enabled and context.block_week_index:
+        items, dup_warnings, dup_plan = _apply_undulation(
+            derived, context, tuple(items), template, thresholds, for_date, decisions, undulation,
+            maximal_hinge_allowed=resolved.maximal_hinge_allowed,
+            calibration_factors=e1rm_factors,
+            config=config,
+        )
+        undulation_warnings.extend(dup_warnings)
+    return items, dup_plan, undulation_warnings
+
+
+def _scheme_for_week(
+    items, template: templates.SessionTemplate, dup_plan, resolved,
+    config: ConfigBundle | None = None,
+) -> str | None:
+    """Pick the primary lift's scheme, falling back to strength when it cannot apply."""
+    primary_scheme: str | None = None
+    if dup_plan:
+        primary_scheme = str(dup_plan.get("main") or "") or None
+        if primary_scheme is not None:
+            schemes = (
+                schemes_mod.Schemes.from_document(config.schemes)
+                if config is not None
+                else schemes_mod.Schemes.load()
+            )
+            primary_item = next(
+                (item for item in items if item.exercise_id == template.primary_exercise),
+                None,
+            )
+            if primary_item is not None and not schemes.applicable(
+                primary_scheme,
+                exercise_id=primary_item.exercise_id,
+                essential=primary_item.essential,
+                maximal_hinge_allowed=resolved.maximal_hinge_allowed,
+            ):
+                primary_scheme = "strength"
+    return primary_scheme
+
+
+def _apply_injury_and_lift_stage(
+    derived: DerivedInputs,
+    context,
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    for_date: str,
+    resolved,
+    vbt,
+    fallback_level: str,
+    *,
+    injury_config=None,
+):
+    """Apply the injury ceiling and per-lift adjustment, returning their provenance.
+
+    Injury status is computed before the per-lift adjustment because the ceiling needs it and
+    the advisory warnings reuse it. Active injury owns *added* volume, not just load
+    (DEC-INJURY-12), so the blocked volume keys travel with the items.
+    """
+    injury_warnings: list[str] = []
+    # Injury status is needed for the injury ceiling, so compute it before applying the
+    # per-lift adjustment. It is also used later for advisory warnings.
+    injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
+    # Active injury owns *added* volume, not just load (DEC-INJURY-12): the budget and
+    # under-MEV both skip a pattern whose direct links load an active region.
+    blocked_volume = _active_injury_volume_keys(injury)
+    vbt_cal = (
+        vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
+    )
+    (items, reduction_level, reduction_warnings, reduction_factors,
+     lift_adjustment) = _apply_injury_and_lift(
+        derived, context, tuple(items), for_date, injury, calibration=vbt_cal,
+        injury_config=injury_config,
+    )
+    if reduction_level == "fatigue_reduced":
+        fallback_level = "fatigue_reduced"
+    injury_warnings.extend(reduction_warnings)
+    post_adjustment_primary_rir = _primary_rir(items, template.primary_exercise)
+    return (
+        items, injury, blocked_volume, vbt_cal, fallback_level, reduction_factors,
+        lift_adjustment, post_adjustment_primary_rir, injury_warnings,
+    )
+
+
+def _apply_back_flare_stage(
+    context,
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    thresholds,
+    post_adjustment_primary_rir,
+):
+    """Hold effort and cap erector dose for a recorded back flare.
+
+    The effort hold runs after the per-lift adjustment; keeping it out of ``build_item`` stops
+    a low-adjustment case from solving load at a harder RIR and then displaying a higher RIR
+    (DEC-BACK-03). Only the mild level holds effort; both levels cap the erector dose.
+    """
+    flare_warnings: list[str] = []
+    post_flare_primary_rir = post_adjustment_primary_rir
+    flare_note: dict[str, list[str]] = {}
+    if context.symptom_flare is True:
+        # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
+        # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
+        # and then displaying a higher RIR (DEC-BACK-03).
+        mild = int(context.symptom_level or 0) == 1
+        items, flare_hold = _apply_back_flare_effort(
+            tuple(items), context, thresholds,
+            target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
+        )
+        if mild:
+            flare_dose = ()
+        else:
+            items, flare_dose = _apply_back_flare_dose(tuple(items), context, thresholds)
+        held = list(flare_hold)
+        reviewed = [item.exercise_id for item in items if item.flare == "reviewed"]
+        parts = []
+        if held:
+            parts.append("held " + ", ".join(held))
+        if flare_dose:
+            parts.append("erector dose " + ", ".join(flare_dose))
+        if reviewed:
+            parts.append("reviewed unchanged " + ", ".join(reviewed))
+        flare_warnings.append(
+            f"MOD-BACK-001: {'mild ' if mild else ''}back flare "
+            f"(level {context.symptom_level}, {context.symptom_on}); "
+            + ("; ".join(parts) if parts else "no item needed a change")
+        )
+        flare_note = {
+            "held": held,
+            "reviewed_unchanged": reviewed,
+            "dose": list(flare_dose),
+        }
+        post_flare_primary_rir = _primary_rir(items, template.primary_exercise)
+    return items, flare_note, post_flare_primary_rir, flare_warnings
+
+
+def _apply_continuity_stage(
+    context,
+    items: list[PrescriptionItem],
+    thresholds,
+    resolved,
+    fallback_level: str,
+    reduction_factors,
+):
+    """Apply the layoff-continuity multiplier and return its calibration for the note.
+
+    The continuity factor compares against the injury/per-lift factor instead of multiplying,
+    so a layoff never compounds with an adjustment into a harsher session than intended.
+    """
+    continuity_warnings: list[str] = []
+    continuity_cal = None
+    if context.gap_days is not None and context.gap_days >= thresholds.continuity_short_days:
+        continuity_cal = continuity_calibration.compute(
+            context.sets,
+            short_days=thresholds.continuity_short_days,
+            medium_days=thresholds.continuity_medium_days,
+            long_days=thresholds.continuity_long_days,
+            medium_multiplier=thresholds.continuity_medium_multiplier,
+            long_multiplier=thresholds.continuity_long_multiplier,
+            config=resolved.continuity,
+        )
+    items, gap_level, gap_warnings, load_factors = _apply_continuity(
+        context, tuple(items), thresholds, prior_factors=reduction_factors,
+        calibration=continuity_cal,
+    )
+    if gap_level == "fatigue_reduced":
+        fallback_level = "fatigue_reduced"
+    continuity_warnings.extend(gap_warnings)
+    return items, fallback_level, continuity_cal, continuity_warnings
+
+
+def _apply_top_set_stage(
+    store: StoreView,
+    profile: Mapping[str, Any],
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    for_date: str,
+    resolver_cfg,
+    top_set_intent: str | None,
+    deload_decision,
+    base_primary_rir,
+    post_adjustment_primary_rir,
+    post_flare_primary_rir,
+    primary_scheme: str | None,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
+    """Plan and apply the optional structured top set on the primary lift.
+
+    The per-request intent overrides the settings profile and the registry default. The
+    resolver policy is loaded only when a structure is actually requested, so "off" keeps the
+    fixed path independent of resolver configuration.
+    """
+    top_set_warnings: list[str] = []
+    top_set_note = None
+    primary_item = next(
+        (item for item in items if item.exercise_id == template.primary_exercise), None
+    )
+    # Per-request override, else the settings-profile value, else the registry default off.
+    intent = top_set_intent or resolver_cfg.top_set_mode
+    if primary_item is None:
+        top_set_note = {
+            "status": "not_applicable",
+            "reason_code": "intent_off" if intent == "off" else "blocked_by_design",
+            "reason": (
+                "top-set intent is off"
+                if intent == "off"
+                else "session has no eligible main lift"
+            ),
+        }
+    else:
+        adjustment_bump, top_set_block = _top_set_rir_bumps(
+            base_primary_rir,
+            post_adjustment_primary_rir,
+            post_flare_primary_rir,
+            primary_item.rir_target,
+        )
+        # The resolver policy is only needed when the structure is actually requested.
+        # Off keeps the fixed path independent of resolver configuration and avoids loading
+        # a policy during synthetic-template engine tests.
+        if intent == "off":
+            top_set_note = {
+                "status": "not_applicable",
+                "reason_code": "intent_off",
+                "reason": "top-set intent is off",
+            }
+        else:
+            policy_data = (
+                # The template and candidate-catalogue documents travel in the bundle, so a
+                # requested top set parses the policy from the document rather than from disk.
+                resolver_policy.ResolverPolicy.from_text(
+                    config.resolver_policy,
+                    entities=(
+                        store.taxonomy.entities
+                        if store.taxonomy is not None else None
+                    ),
+                    templates_body=config.session_types,
+                    catalogue_document=config.variants,
+                )
+                if config is not None else resolver_policy.ResolverPolicy.load()
+            )
+            top_plan = top_set_mod.plan_top_set(
+                primary_item,
+                settings=resolver_cfg,
+                eligible_lifts=policy_data.top_set.eligible_lifts,
+                primary_exercise=template.primary_exercise,
+                scheme=primary_scheme,
+                competition_date=profile.get("competition_date"),
+                for_date=for_date,
+                deload=deload_decision is not None,
+                intent=intent,
+                adjustment_bump=adjustment_bump,
+                blocked_reason=top_set_block,
+            )
+            top_set_note = {
+                "status": top_plan.status,
+                "reason_code": top_plan.reason_code,
+                "reason": top_plan.reason,
+                "top_set_rir": top_plan.top_set_rir,
+                "top_set_load_kg": top_plan.top_set_load,
+                "backoff_load_kg": top_plan.backoff_load,
+            }
+            if top_plan.applied:
+                replaced = top_set_mod.apply_plan(primary_item, top_plan)
+                items = [
+                    replaced if item.order_index == replaced.order_index else item
+                    for item in items
+                ]
+                top_set_warnings.append(f"top set: {top_plan.reason}")
+            elif intent == "required" and top_plan.status == "unsatisfied":
+                top_set_warnings.append(f"top set not applied: {top_plan.reason}")
+
+
+    return items, top_set_note, top_set_warnings
+
+
+def _apply_volume_stage(
+    store: StoreView,
+    derived: DerivedInputs,
+    context,
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    thresholds,
+    decisions,
+    for_date: str,
+    session_type: str,
+    requested_session_type: str,
+    budget_config,
+    e1rm_factors,
+    drop_applied: bool,
+    drop_plan,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    blocked_volume,
+) -> tuple[list[PrescriptionItem], dict[str, Any], dict[str, Any], list[str]]:
+    """Apply the weekly volume budget and the compensation slot.
+
+    The budget moves non-essential sets only, and a safety cut is skipped rather than re-added
+    (MOD-VOL-003). In drop mode the volume_fill template is already target-built, so the
+    budget is not applied twice. A synthetic (accessory-only) session has no catalogue
+    template and is left to its own minimum-session rules.
+    """
+    volume_warnings: list[str] = []
+    if drop_applied:
+        budget_note = {"enabled": True, "status": "drop", "drop": drop_plan}
+        compensation_note = {"status": "disabled", "reason": "drop mode"}
+    elif session_type not in templates.SESSION_TYPES:
+        # A synthetic session (accessory-only) is shaped by its own branch and has no catalogue
+        # template, so the weekly budget, which is indexed by catalogue session type, cannot and
+        # must not reshape it. Its minimum-session rules already own the volume.
+        budget_note = {"enabled": False, "status": "derived"}
+        compensation_note = {"status": "disabled", "reason": "derived session"}
+    else:
+        items, budget_warnings, budget_note = volume_budget_mod.apply_from_store(
+            tuple(items), store=store, context=context, for_date=for_date,
+            session_type=requested_session_type, config=budget_config,
+            projected_items=projected_items, projected_sessions=projected_sessions,
+            blocked_volume=blocked_volume,
+        )
+        volume_warnings.extend(budget_warnings)
+        items, compensation_warnings, compensation_note = _apply_compensation(
+            store, derived, context, tuple(items), for_date=for_date,
+            session_type=requested_session_type,
+            template=template, thresholds=thresholds, decisions=decisions,
+            budget_note=budget_note, config=budget_config,
+            calibration_factors=e1rm_factors,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+            blocked_volume=blocked_volume,
+        )
+        volume_warnings.extend(compensation_warnings)
+
+    return items, budget_note, compensation_note, volume_warnings
+
+
+def _apply_volume_trims(
+    store: StoreView,
+    derived: DerivedInputs,
+    context,
+    items: list[PrescriptionItem],
+    for_date: str,
+    document,
+    resolved,
+    blocked_volume,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], dict[str, Any], list[str]]:
+    """Run the ordered set-volume trims before validation.
+
+    Under-MEV is first so a later trim cannot be re-added by it (DEC-VOLUME-33); the exposure
+    trim skips anything under-MEV or the volume cap touched (DEC-EXPOSURE-02); and the spinal
+    trim runs last because the cap is a veto on the week, not a target (MOD-SPINE-001).
+    """
+    trim_warnings: list[str] = []
+    # The under-MEV progression must not re-add a set another rule removed in this session
+    # (DEC-VOLUME-33); the injury/per-lift step only changes load, so nothing is skipped here.
+    items, under_warnings, under_note = _apply_under_mev(
+        context, tuple(items), for_date, breaks=derived.declared_breaks,
+        config=resolved.volume,
+        blocked_volume=blocked_volume,
+    )
+    trim_warnings.extend(under_warnings)
+    # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
+    # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
+    profile = derived.profile or {}
+    items, exposure_warnings, exposure_note = _apply_exposure_trim(
+        context, tuple(items), for_date, report=derived.exposure_report,
+        enabled=bool(profile.get("exposure_trim_enabled")),
+        skip=set(under_note.get("exercise_ids") or ()),
+        config=(
+            exposure_ratio_feature.ExposureConfig.from_document(config.exposure_ratio)
+            if config is not None else None
+        ),
+    )
+    trim_warnings.extend(exposure_warnings)
+    items, volume_warnings, volume_note = _apply_volume_cap(
+        context, tuple(items), for_date, config=resolved.volume
+    )
+    trim_warnings.extend(volume_warnings)
+    # Last set change before validation: the spinal cap is a veto on the week, and the
+    # standard cycle sits exactly on it, so a non-essential exposure that pushes the week
+    # over is removed rather than turned into a dead prescription (MOD-SPINE-001).
+    items, spine_warnings, spine_note = _apply_spinal_trim(
+        context, tuple(items), for_date, document
+    )
+    trim_warnings.extend(spine_warnings)
+
+    return items, {
+        "under_mev": under_note,
+        "exposure_trim": exposure_note,
+        "volume_management": volume_note,
+        "spinal_trim": spine_note,
+    }, trim_warnings
+
+
+def _apply_technique_throttle_stage(
+    context,
+    items: list[PrescriptionItem],
+    technique_throttle: bool,
+    technique_throttle_pattern: str | Collection[str] | None,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
+    """Apply the athlete-requested technique throttle to main work.
+
+    This is a user request, so it runs after the automatic modifiers and compares with their
+    cumulative load factor rather than multiplying on top. It must precede the ramp attach,
+    which derives warm-up loads from the final top-set load.
+    """
+    technique_warnings: list[str] = []
+    # MOD-TECH-001 is a user request, so it runs after the automatic modifiers and compares
+    # with their cumulative load factor instead of multiplying on top. It must precede the
+    # ramp attach, which derives warm-up loads from the final top-set load.
+    technique_note = None
+    if technique_throttle:
+        throttle_cfg = (
+            technique_throttle_mod.TechniqueThrottleConfig.from_document(config.technique_throttle)
+            if config is not None
+            else technique_throttle_mod.TechniqueThrottleConfig.load()
+        )
+        patterns = {
+            item.exercise_id: str(context.entity(item.exercise_id).get("pattern") or "")
+            for item in items
+        }
+        throttle = technique_throttle_mod.apply(
+            tuple(items), patterns,
+            pattern=technique_throttle_pattern, config=throttle_cfg,
+        )
+        if throttle["applied"]:
+            items = list(throttle["items"])
+            technique_warnings.append(
+                f"MOD-TECH-001: user-declared technique throttle; {throttle['reason']}; "
+                "this session only"
+            )
+        else:
+            technique_warnings.append(f"MOD-TECH-001 not applied: {throttle['reason']}")
+        technique_note = {
+            key: value for key, value in throttle.items() if key != "items"
+        }
+
+    return items, technique_note, technique_warnings
+
+
+def _warmup_and_constraints(
+    derived: DerivedInputs,
+    context,
+    items: list[PrescriptionItem],
+    template: templates.SessionTemplate,
+    for_date: str,
+    resolved,
+) -> tuple[list[PrescriptionItem], Any, list[str]]:
+    """Attach the ramp, then evaluate hard constraints and omit vetoed secondary lifts.
+
+    The ramp is attached before a minimum session is estimated so warm-up cost is not hidden.
+    Constraint evaluation happens before the optional minimum tier because a hard veto must
+    refuse volume reduction, not hide it behind a non-executable prescription. A veto on the
+    primary lift is kept as an issue: the primary is the scheduling identity.
+    """
+    constraint_warnings: list[str] = []
+    # Attach the ramp before estimating a minimum session so its warm-up cost is not hidden.
+    items = warmup.attach(tuple(items), config=resolved.warmup)
+
+    # Constraint evaluation is needed before the optional minimum-session tier: a hard veto
+    # must refuse volume reduction rather than hide it behind a non-executable prescription.
+    constraint_report = _constraint_report(
+        derived, [item.exercise_id for item in items], entities=context.entities,
+    )
+    # A hard constraint on a secondary lift removes that lift, not the session. The primary
+    # lift is the scheduling identity; if it is vetoed the session stays non-executable.
+    omitted: list[dict[str, str]] = []
+    if constraint_report.vetoes:
+        keep = []
+        for item in items:
+            reasons = [reason for ex, reason in constraint_report.vetoes if ex == item.exercise_id]
+            if reasons and item.exercise_id != template.primary_exercise:
+                omitted.append({"exercise_id": item.exercise_id, "reason": reasons[0]})
+            else:
+                keep.append(item)
+        if omitted:
+            items = keep
+            constraint_report = _constraint_report(
+                derived, [item.exercise_id for item in items],
+            )
+            constraint_warnings.append(
+                "CONSTRAINT_OMITTED: " + ", ".join(
+                    f"{row['exercise_id']} ({row['reason']})" for row in omitted
+                )
+            )
+    return items, constraint_report, constraint_warnings
+
+
+def _apply_minimum_session_stage(
+    context,
+    items: list[PrescriptionItem],
+    document,
+    session_type: str,
+    for_date: str,
+    minimum_session: bool,
+    minimum_target_minutes: int | None,
+    minimum_include_main: bool,
+    constraint_report,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
+    """Trim the session to the athlete's minimum time when it is not executable as planned.
+
+    A hard constraint veto makes the reduction unavailable rather than hiding it behind a
+    non-executable prescription. Load and RIR are never changed by this trim.
+    """
+    minimum_warnings: list[str] = []
+    minimum_note: dict[str, Any] | None = None
+    if minimum_session:
+        minimum_cfg = (
+            minimum_session_mod.MinimumSessionConfig.from_document(config.minimum_session)
+            if config is not None
+            else minimum_session_mod.MinimumSessionConfig.load()
+        )
+        target = minimum_target_minutes or minimum_cfg.default_target_minutes
+        pre_issues = validate_prescription(
+            tuple(items), context, document, session_type, for_date
+        )
+        for exercise_id, reason in constraint_report.vetoes:
+            pre_issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
+        if pre_issues:
+            minimum_note = {
+                "requested": True, "applied": False, "status": "unavailable",
+                "reason": "prescription is not executable: " + "; ".join(pre_issues),
+                "target_minutes": target,
+                "include_main": minimum_include_main,
+            }
+            minimum_warnings.append(f"MOD-MIN-001 not applied: {minimum_note['reason']}")
+        else:
+            result = minimum_session_mod.apply(
+                tuple(items), target_minutes=target,
+                include_main=minimum_include_main, config=minimum_cfg,
+            )
+            if result["applied"]:
+                items = list(result["items"])
+                minimum_warnings.append(
+                    f"MOD-MIN-001: {result['status']}; {result['reason']}; "
+                    "load and RIR unchanged"
+                )
+            else:
+                minimum_warnings.append(
+                    f"MOD-MIN-001 not applied: {result['status']}; {result['reason']}"
+                )
+            minimum_note = {
+                key: value for key, value in result.items() if key != "items"
+            }
+
+    return items, minimum_note, minimum_warnings
+
+
+def _apply_deload_stage(
+    context,
+    items: list[PrescriptionItem],
+    deload_decision,
+    resolved,
+    fallback_level: str,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, str, list[str]]:
+    """Apply a planned deload after the minimum-session trim and before final validation.
+
+    A planned reduction must not restore work the minimum session removed (DEC-W3-02). Its
+    load factor is compared with the item's current factor, including the technique throttle,
+    never multiplied on top: otherwise a harder day could end up lighter.
+    """
+    deload_warnings: list[str] = []
+    deload_note: dict[str, Any] | None = None
+    if deload_decision is not None:
+        primary = {
+            item.exercise_id for item in items
+            if context.entity(item.exercise_id).get("primary_compound", False)
+        }
+        items, deload_warning, deload_note, deload_level = deload_mod.apply_items(
+            tuple(items), deload_decision, config=resolved.deload,
+            # Use the item's current factor, including technique throttle. Passing only the
+            # adjustment/continuity map made a normal adjustment multiply technique x deload
+            # while a low adjustment skipped technique, so a harder day could end up lighter.
+            prior_load_factors={
+                item.exercise_id: item.load_factor for item in items
+            },
+            primary_compounds=primary,
+        )
+        if deload_warning:
+            deload_warnings.append(deload_warning)
+        if deload_note is not None:
+            fallback_level = deload_level
+
+    return items, deload_note, fallback_level, deload_warnings
+
+
+def _apply_time_fit_stage(
+    items: list[PrescriptionItem],
+    required_minutes: int,
+    constraint_report,
+    *,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], int, dict[str, Any], list[str]]:
+    """Fit the session to the athlete's maximum time and describe what was removed."""
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
+    time_fit_warnings: list[str] = []
+    planned_minutes = required_minutes
+    time_cap_s = planned_minutes * 60
+    if constraint_report.vetoes:
+        time_fit_note = {
+            "target_minutes": planned_minutes,
+            "target_source": "athlete_profile.max_session_minutes",
+            "before_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
+            "after_minutes": minimum_session_mod.estimate_minutes(
+                tuple(items), config=minimum_cfg
+            ),
+            "applied": False,
+            "target_met": False,
+            "status": "unavailable",
+            "reason": "a hard constraint vetoes an item in this session",
+            "removed_sets": 0,
+            "trimmed_accessory_sets": 0,
+            "trimmed_essential_sets": 0,
+            "removed_exercises": [],
+            "main_lifts_preserved": True,
+            "main_lift_sets_reduced": False,
+        }
+        if time_fit_note["before_minutes"] > planned_minutes:
+            time_fit_warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
+    else:
+        fit = time_fit_mod.apply(
+            tuple(items), target_minutes=planned_minutes, config=minimum_cfg
+        )
+        items = list(fit["items"])
+        time_fit_note = {key: value for key, value in fit.items() if key != "items"}
+        time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
+        if fit["status"] == "applied":
+            removed = []
+            if fit["trimmed_accessory_sets"]:
+                removed.append(f"{fit['trimmed_accessory_sets']} accessory set(s)")
+            if fit["trimmed_essential_sets"]:
+                removed.append(f"{fit['trimmed_essential_sets']} main-lift set(s)")
+            if fit["removed_exercises"]:
+                removed.append(
+                    "removed " + ", ".join(fit["removed_exercises"])
+                )
+            warning = (
+                f"MOD-TIME-001: {fit['reason']}; "
+                + ("removed " + " and ".join(removed) + "; " if removed else "")
+                + "load and RIR unchanged"
+            )
+            time_fit_warnings.append(warning)
+        elif fit["status"] == "partial":
+            time_fit_warnings.append(
+                f"MOD-TIME-001: {fit['reason']}; main lifts preserved, every set left is "
+                "at its floor; load and RIR unchanged"
+            )
+        elif fit["status"] == "unavailable":
+            time_fit_warnings.append(f"MOD-TIME-001 not applied: {fit['reason']}")
+
+    return items, time_cap_s, time_fit_note, time_fit_warnings
+
+
+def _finalize_prescription(
+    store: StoreView,
+    context,
+    items: list[PrescriptionItem],
+    session_type: str,
+    document,
+    for_date: str,
+    resolver_cfg,
+    injury,
+    constraint_report,
+    policy_result,
+    required_minutes: int,
+    time_fit_note: dict[str, Any],
+    budget_note: dict[str, Any],
+    budget_config,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    deload_diagnostics: Mapping[str, Any] | None,
+    *,
+    config: ConfigBundle | None = None,
+):
+    """Apply final provenance work and compute the read-only session panels.
+
+    Structured items store the set-weighted intensity so the summary is not understated
+    (DEC-RESOLVER-18); the injury signals stay advisory (DEC-INJURY-01); unrecorded athlete
+    state is reported, never read as permission; and the spinal/volume panels are read-only
+    projections for the UI and audit trail.
+    """
+    minimum_document = config.minimum_session if config is not None else None
+    minimum_cfg = (
+        minimum_session_mod.MinimumSessionConfig.from_document(minimum_document)
+        if minimum_document is not None
+        else None
+    )
+    final_warnings: list[str] = []
+    planned_minutes = required_minutes
+    items, top_resize_warnings = _resize_top_set_groups(
+        tuple(items), protect=resolver_cfg.top_set_protect_top_set
+    )
+    final_warnings.extend(top_resize_warnings)
+    # A structured item's summary load is the back-off load, so dividing it by e1RM
+    # understates the session. The stored intensity is the set-weighted mean over the final
+    # groups, computed after every load and set modifier and before validation and the
+    # append-only ledger (DEC-RESOLVER-18). The weekly spinal projection deliberately keeps
+    # the pre-structure estimate in this package: moving it would change a safety gate and
+    # needs its own measured comparison.
+    items = [
+        replace(item, intensity=_set_weighted_intensity(item))
+        if item.set_groups else item
+        for item in items
+    ]
+    load_stack = _load_stack(items)
+    if load_stack:
+        worst = load_stack[0]
+        final_warnings.append(
+            f"combined load reduction {worst['reduction_pct']:.1f}% on "
+            f"{worst['exercise_id']} ({', '.join(worst['components'])}); "
+            "the 20% cap covers the per-lift adjustment+continuity only, not e1RM decay or deload"
+        )
+
+    # Injury signals are context, never policy: a flaring region adds a warning naming the
+    # lifts that load it, but never vetoes or edits a load (DEC-INJURY-01).
+    final_warnings.extend(_injury_warnings(injury, tuple(items)))
+
+    # Stored athlete state is applied deterministically: a hard constraint vetoes, a
+    # suitability rating is surfaced. Unrecorded state is reported, never read as permission.
+    if not constraint_report.recorded:
+        final_warnings.append(
+            "athlete state not recorded: constraints were not evaluated (they are unknown, "
+            "not absent)"
+        )
+    final_warnings.extend(constraint_report.warnings)
+
+    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
+        cap_cfg = (
+            minimum_cfg
+            if minimum_cfg is not None
+            else minimum_session_mod.MinimumSessionConfig.load()
+        )
+        capped = []
+        capped_ids = []
+        for item in items:
+            if not item.essential and int(item.sets) > cap_cfg.accessory_max_sets:
+                capped.append(replace(
+                    item,
+                    sets=cap_cfg.accessory_max_sets,
+                    rationale_refs=tuple(item.rationale_refs) + ("MOD-MIN-001",),
+                ))
+                capped_ids.append(item.exercise_id)
+            else:
+                capped.append(item)
+        if capped_ids:
+            items = capped
+            final_warnings.append(
+                "MOD-MIN-001: accessory set cap applied after modifiers; "
+                f"trimmed {', '.join(capped_ids)} to {cap_cfg.accessory_max_sets} set(s)"
+            )
+
+    issues = validate_prescription(tuple(items), context, document, session_type, for_date)
+    for exercise_id, reason in constraint_report.vetoes:
+        issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
+
+    for verdict in policy_result.unknowns:
+        final_warnings.append(
+            f"{verdict.rule_id} not assessable: missing {', '.join(verdict.missing_inputs)}"
+        )
+
+    # Advisory recent stress: visible context, never a load change (DEC-STRESS-01).
+    stress_document = config.stress if config is not None else None
+    stress_cfg = (
+        recent_stress_feature.StressConfig.from_document(stress_document)
+        if stress_document is not None
+        else None
+    )
+    stress = recent_stress_feature.compute(
+        context.sets, for_date, config=stress_cfg, entities=context.entities
+    )
+    final_warnings.extend(recent_stress_feature.advisories(
+        stress, tuple(item.exercise_id for item in items), config=stress_cfg
+    ))
+
+    # The target is required from the profile. MOD-TIME-001 has already fitted the items;
+    # a partial fit is the only case that can still be over target.
+    estimated_minutes = minimum_session_mod.estimate_minutes(
+        tuple(items), config=minimum_cfg
+    )
+    session_time = {
+        "planned_minutes": planned_minutes,
+        "estimated_minutes": estimated_minutes,
+        "over_planned": estimated_minutes > planned_minutes,
+        "configured_max_minutes": required_minutes,
+        "time_fit_status": time_fit_note["status"],
+    }
+
+    spine_rule = document.rule("PRG-SPINE-001")
+    span_week, spine_cost, spine_cap, _spine_mix = _week_spinal(
+        spine_rule, context, tuple(items), for_date
+    )
+    spinal_cap = {
+        "week": span_week,
+        "cost": spine_cost,
+        "cap": spine_cap,
+        "headroom": round(spine_cap - spine_cost, 2),
+        "at_cap": abs(spine_cost - spine_cap) < 1e-9,
+        "over_cap": spine_cost > spine_cap,
+    }
+
+    volume_panel = None
+    if budget_note.get("enabled"):
+        volume_panel = volume_budget_mod.week_panel_from_store(
+            store, for_date, tuple(items), config=budget_config, session_type=session_type,
+            projected_items=projected_items, projected_sessions=projected_sessions,
+        )
+    if deload_diagnostics is not None and deload_diagnostics.get("status") == "failed":
+        failures = deload_diagnostics.get("failures") or []
+        detail = "; ".join(
+            str(item.get("error") or item.get("trigger") or "unknown")
+            for item in failures
+        ) or "the reactive trigger could not be evaluated"
+        final_warnings.append(f"DELOAD-EVAL-FAILED: {detail}")
+    return (
+        items, issues, final_warnings, session_time, spinal_cap, volume_panel, load_stack,
+        stress,
+    )
+
+
+def _budget_config(conn, for_date: str, config: ConfigBundle) -> volume_budget_mod.BudgetConfig:
+    """Build the volume budget from the gathered documents plus the stored profile overlay."""
+    return volume_budget_mod.BudgetConfig.from_document(
+        config.volume,
+        config.volume_indirect,
+        profile_budget=settings_profile.budget_overrides(conn, for_date),
+    )
+
+
+def build_prescription(
+    conn,
+    *,
+    for_date: str,
+    session_type: str = "hinge",
+    document=None,
+    thresholds: config_mod.Thresholds | None = None,
+    template: templates.SessionTemplate | None = None,
+    undulation: undulation_mod.Undulation | None = None,
+    history: History | None = None,
+    vbt: vbt_calibration.CalibrationResult | None = None,
+    config: ConfigBundle | None = None,
+    features: Any | None = None,
+    budget: volume_budget_mod.BudgetConfig | None = None,
+    pending: list[Any] | None = None,
+    apply_selection: bool = False,
+    selection_confirmed: bool = False,
+    minimum_session: bool = False,
+    minimum_target_minutes: int | None = None,
+    minimum_include_main: bool = False,
+    minimum_accessories_only: bool = False,
+    technique_throttle: bool = False,
+    technique_throttle_pattern: str | Collection[str] | None = None,
+    deload_decision: Any | None = None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
+    drop_confirmed: bool = False,
+    top_set_intent: str | None = None,
+    use_resolver: bool | None = None,
+    apply_drop: bool = True,
+    projected_items: tuple[Mapping[str, Any], ...] = (),
+    projected_sessions: int = 0,
+    policy_result: Any | None = None,
+) -> Prescription:
+    """Generate the deterministic session for `for_date`.
+
+    `history`, `vbt`, `config`, `features` and `budget` are optional precomputed inputs for
+    callers that build more than one prescription from the same past and settings (the programme
+    forecast, the resolver's candidate evaluation): none of them change per entry, so recomputing
+    them is waste. `features` and `budget` are derived from `config`; supplying them lets one
+    resolver build share a single configuration read across every candidate. `pending` is the
+    sink the build appends VBT calibration targets to; the outermost caller leaves it unset and
+    this function persists them. On the resolver path candidate evaluations return their own
+    calibration targets and the resolver merges them into this sink after the search.
+    `use_resolver=None` follows the stored flag, `False` forces the fixed template path (used by
+    the evaluator and forecast) and `True` requires the resolver.
+    """
+    config = config or load_config_bundle()
+    store = StoreView.from_connection(
+        conn, for_date, config=config, features=features, budget=budget,
+    )
+    owns_pending = pending is None
+    pending = [] if pending is None else pending
+    inputs = PrescriptionInputs(
+        schema_version=SCHEMA_VERSION,
+        for_date=for_date,
+        session_type=session_type,
+        history=_history_inputs(history, store),
+        profile=gather.profile_inputs(store.conn, for_date),
+        dated=gather.dated_state_inputs(store.conn, for_date),
+        config=store.config,
+        catalogue=gather.catalogue_inputs(),
+        derived=gather.derived_inputs(
+            store,
+            window_days=(
+                thresholds.e1rm_window_days
+                if thresholds is not None
+                else store.features.thresholds.e1rm_window_days
+            ),
+        ),
+        document=document,
+        thresholds=thresholds,
+        undulation=undulation,
+        vbt=vbt,
+        template=template,
+        apply_selection=apply_selection,
+        selection_confirmed=selection_confirmed,
+        minimum_session=minimum_session,
+        minimum_target_minutes=minimum_target_minutes,
+        minimum_include_main=minimum_include_main,
+        minimum_accessories_only=minimum_accessories_only,
+        technique_throttle=technique_throttle,
+        technique_throttle_pattern=technique_throttle_pattern,
+        deload_decision=deload_decision,
+        deload_diagnostics=deload_diagnostics,
+        drop_confirmed=drop_confirmed,
+        top_set_intent=top_set_intent,
+        use_resolver=use_resolver,
+        apply_drop=apply_drop,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+    )
+    prescription = build_from_inputs(
+        inputs, store=store, pending=pending, policy_result=policy_result,
+    )
+    if owns_pending:
+        # The build computed the calibration rows; writing them is the adapter's job, and it
+        # happens only after the build succeeded.
+        for target in pending:
+            persist_calibration(store.conn, target, for_date)
+    return prescription
+
+
+def _history_inputs(history: History | None, store: StoreView) -> Any:
+    """The document's history half, reusing a caller's precomputed frame when given."""
+    if history is not None:
+        return HistoryInputs(sets=history.sets, sessions=history.sessions)
+    return gather.history_inputs(store.conn)
+
+
+_PRESCRIPTION_CACHE_VERSION = "prescription-result-v2"
+_PRESCRIPTION_CACHE_MAX = 8
+_PRESCRIPTION_CACHE: OrderedDict[
+    tuple[str, str, str], tuple[Prescription, tuple[Any, ...]]
+] = OrderedDict()
+_PRESCRIPTION_CACHE_LOCK = threading.Lock()
+
+
+def clear_prescription_cache() -> None:
+    """Forget every built prescription held by this process's result cache.
+
+    The cache is in-process only. Tests and benchmarks clear it so a repeated request is
+    measured from the engine rather than as a hit.
+    """
+    with _PRESCRIPTION_CACHE_LOCK:
+        _PRESCRIPTION_CACHE.clear()
+
+
+def _prescription_cache_key(inputs: PrescriptionInputs) -> tuple[str, str, str]:
+    """The content key for one built prescription: scheme, code version and document digest."""
+    return (
+        _PRESCRIPTION_CACHE_VERSION,
+        __version__,
+        inputs.digest(),
+    )
+
+
+def _cached_prescription(
+    key: tuple[str, str, str],
+) -> tuple[Prescription, tuple[Any, ...]] | None:
+    """Return a cached build and move it to the most-recently-used end."""
+    with _PRESCRIPTION_CACHE_LOCK:
+        entry = _PRESCRIPTION_CACHE.get(key)
+        if entry is not None:
+            _PRESCRIPTION_CACHE.move_to_end(key)
+        return entry
+
+
+def _cache_prescription(
+    key: tuple[str, str, str], entry: tuple[Prescription, tuple[Any, ...]],
+) -> None:
+    """Store one build in the bounded in-process cache."""
+    with _PRESCRIPTION_CACHE_LOCK:
+        _PRESCRIPTION_CACHE[key] = entry
+        _PRESCRIPTION_CACHE.move_to_end(key)
+        while len(_PRESCRIPTION_CACHE) > _PRESCRIPTION_CACHE_MAX:
+            _PRESCRIPTION_CACHE.popitem(last=False)
+
+
+def build_from_inputs(
+    inputs: PrescriptionInputs,
+    *,
+    store: StoreView | None = None,
+    pending: list[Any] | None = None,
+    use_cache: bool = True,
+    policy_result: Any | None = None,
+) -> Prescription:
+    """Build a prescription from the explicit input document.
+
+    The document carries every dated fact, document and option the build reads, so this function
+    needs no database, no `config/` directory and no clock. `store` is the read seam for the
+    build's own queries and `pending` is the sink calibration targets are appended to; the
+    adapter supplies both, and a caller that already holds a view can supply its own so one
+    build shares a single configuration read.
+
+    Every build, including a selection build, is memoised in this process by the document's
+    versioned content digest plus the code version. A repeat returns the same frozen
+    prescription and replays the calibration targets the miss produced; selection now reads
+    only the gathered document, so its options are part of that content digest too. Pass
+    `use_cache=False` for a fresh evaluation or a timing measurement.
+
+    This is an internal seam, not a published contract: see `prescribe/inputs.py`.
+    """
+    if inputs.derived is None:
+        raise ValueError(
+            "build_from_inputs requires the derived block; gather it with "
+            "gather.derived_inputs so the build reads no dated state of its own"
+        )
+    sink = [] if pending is None else pending
+    before = len(sink)
+    cache_key = None
+    if use_cache:
+        try:
+            cache_key = _prescription_cache_key(inputs)
+        except (TypeError, ValueError):
+            # Caching is optional: an input the canonicaliser cannot describe still builds.
+            cache_key = None
+    if cache_key is not None:
+        cached = _cached_prescription(cache_key)
+        if cached is not None:
+            prescription, targets = cached
+            sink.extend(targets)
+            return prescription
+    taxonomy = exercises_mod.Taxonomy.from_document(
+        inputs.catalogue.taxonomy,
+        inputs.catalogue.overrides.get("taxonomy") or {},
+    )
+    base_view = (
+        store
+        if store is not None
+        else DocumentView.from_inputs(inputs, taxonomy=taxonomy)
+    )
+    view = replace(base_view, taxonomy=taxonomy)
+    prescription = _build_on_store(
+        view,
+        derived=inputs.derived,
+        for_date=inputs.for_date,
+        session_type=inputs.session_type,
+        document=inputs.document,
+        thresholds=inputs.thresholds,
+        template=inputs.template,
+        undulation=inputs.undulation,
+        history=(
+            None if inputs.history is None else History(
+                sets=inputs.history.sets, sessions=inputs.history.sessions,
+            )
+        ),
+        vbt=inputs.vbt,
+        pending=sink,
+        owns_pending=False,
+        apply_selection=inputs.apply_selection,
+        selection_confirmed=inputs.selection_confirmed,
+        minimum_session=inputs.minimum_session,
+        minimum_target_minutes=inputs.minimum_target_minutes,
+        minimum_include_main=inputs.minimum_include_main,
+        minimum_accessories_only=inputs.minimum_accessories_only,
+        technique_throttle=inputs.technique_throttle,
+        technique_throttle_pattern=inputs.technique_throttle_pattern,
+        deload_decision=inputs.deload_decision,
+        deload_diagnostics=inputs.deload_diagnostics,
+        drop_confirmed=inputs.drop_confirmed,
+        top_set_intent=inputs.top_set_intent,
+        use_resolver=inputs.use_resolver,
+        apply_drop=inputs.apply_drop,
+        projected_items=inputs.projected_items,
+        projected_sessions=inputs.projected_sessions,
+        policy_result=policy_result,
+    )
+    if cache_key is not None:
+        _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
+    return prescription
+
+
+def build_from_view(
+    store: StoreView,
+    *,
+    derived: DerivedInputs,
+    for_date: str,
+    session_type: str,
+    template: templates.SessionTemplate | None = None,
+    **options: Any,
+) -> Prescription:
+    """Build from an already-resolved view and derived block.
+
+    This is the evaluator's and the replay path's entry point: unlike `build_prescription`, it
+    gathers nothing, so a document view can drive it with no connection.
+    """
+    return _build_on_store(
+        store,
+        derived=derived,
+        for_date=for_date,
+        session_type=session_type,
+        template=template,
+        owns_pending=False,
+        **options,
+    )
+
+
+def _build_rule_context(
+    store: StoreView,
+    *,
+    for_date: str,
+    history: History | None,
+    config: ConfigBundle,
+    features: Any,
+) -> RuleContext:
+    """The rule context for a build's shared rule inputs.
+
+    `_build_on_store` and the resolver both use this assembly so a policy result computed
+    once for the finalists is evaluated against exactly the context each candidate would use.
+    """
+    return RuleContext.from_view(
+        store,
+        end=for_date,
+        rep_ranges=templates.all_rep_ranges(body=config.session_types),
+        history=history,
+        spinal_cap=features.spinal_cap,
+        spinal_costs=features.spinal_costs,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
+    )
+
+
+def evaluate_build_policy(
+    store: StoreView,
+    *,
+    for_date: str,
+    history: History | None,
+    document=None,
+):
+    """Evaluate the rule document once for a build's shared rule inputs.
+
+    The resolver's finalist builds share one history, store view, date and rule document, so
+    one evaluation serves every candidate. Callers pass the result through
+    `EvaluationInputs.policy_result`; `_build_on_store` uses it instead of calling `evaluate`.
+    """
+    config = store.config
+    features = store.features
+    resolved_document = document or load_document_text(config.rule_document)
+    context = _build_rule_context(
+        store,
+        for_date=for_date,
+        history=history,
+        config=config,
+        features=features,
+    )
+    return evaluate(resolved_document, context)
+
+
+def _build_on_store(
+    store: StoreView,
+    *,
+    derived: DerivedInputs,
+    for_date: str,
+    session_type: str,
+    document=None,
+    thresholds: config_mod.Thresholds | None = None,
+    template: templates.SessionTemplate | None = None,
+    undulation: undulation_mod.Undulation | None = None,
+    history: History | None = None,
+    vbt: vbt_calibration.CalibrationResult | None = None,
+    pending: list[Any] | None = None,
+    owns_pending: bool = True,
+    apply_selection: bool = False,
+    selection_confirmed: bool = False,
+    minimum_session: bool = False,
+    minimum_target_minutes: int | None = None,
+    minimum_include_main: bool = False,
+    minimum_accessories_only: bool = False,
+    technique_throttle: bool = False,
+    technique_throttle_pattern: str | Collection[str] | None = None,
+    deload_decision: Any | None = None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
+    drop_confirmed: bool = False,
+    top_set_intent: str | None = None,
+    use_resolver: bool | None = None,
+    apply_drop: bool = True,
+    projected_items: tuple[Mapping[str, Any], ...] = (),
+    projected_sessions: int = 0,
+    policy_result: Any | None = None,
+) -> Prescription:
+    """Build the prescription from a resolved view. The shared body of both entry points."""
+    config = store.config
+    injury_config = (
+        injury_signal_mod.InjuryConfig.from_document(
+            config.injuries, taxonomy=store.taxonomy
+        )
+        if config.injuries is not None
+        else None
+    )
+    features = store.features
+    budget = store.budget
+    pending = [] if pending is None else pending
+    required_minutes = derived.required_minutes
+    (
+        resolver_enabled, session_type, minimum_session, minimum_accessories_only,
+        minimum_target_minutes,
+    ) = _resolve_build_mode(
+        store,
+        for_date=for_date,
+        session_type=session_type,
+        template=template,
+        use_resolver=use_resolver,
+        minimum_session=minimum_session,
+        minimum_accessories_only=minimum_accessories_only,
+        minimum_target_minutes=minimum_target_minutes,
+        required_minutes=required_minutes,
+        drop_confirmed=drop_confirmed,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+        features=features,
+        budget=budget,
+    )
+    if resolver_enabled:
+        return _build_with_resolver(
+            store,
+            derived,
+            for_date=for_date,
+            session_type=session_type,
             document=document,
             thresholds=thresholds,
             undulation=undulation,
             history=history,
             vbt=vbt,
-            readiness_config=readiness_config,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
             minimum_session=minimum_session,
@@ -221,54 +1754,61 @@ def build_prescription(
             top_set_intent=top_set_intent,
             projected_items=projected_items,
             projected_sessions=projected_sessions,
+            config=config,
+            features=features,
+            budget=budget,
+            pending=pending,
         )
-        return resolver.build_resolved(
-            conn,
-            for_date=for_date,
-            session_type=session_type,
-            inputs=options,
-        ).prescription
-
     if minimum_accessories_only:
         raise ValueError(
             "accessories-only minimum session requires the resolver; "
             "disable the option or enable Settings -> Resolver"
         )
-    resolved = settings_profile.feature_settings(conn, for_date)
-    resolver_cfg = resolver_settings.ResolverSettings.load(conn, for_date)
-    document = document or load_document()
+    resolved = features
+    resolver_cfg = store.resolver_settings
+    document = document or load_document_text(config.rule_document)
     thresholds = thresholds or resolved.thresholds
-    budget_config = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=for_date)
     budget_config = replace(
-        budget_config,
+        budget,
         set_accounting=resolved.volume.set_accounting,
         indirect_by_group=resolved.volume.indirect_by_group or {},
     )
     requested_session_type = session_type
-    drop_plan = volume_budget_mod.plan_drop(
-        conn, for_date, session_type, config=budget_config, confirmed=drop_confirmed,
-        projected_items=projected_items, projected_sessions=projected_sessions,
-    )
+    # A caller that supplies its own template has already shaped the session (the resolver's
+    # candidate evaluation and the accessory-only fallback). Applying the drop branch there would
+    # rename the session inside the evaluation and make every candidate infeasible, and it cannot
+    # even load the synthetic accessory template.
+    drop_plan: Mapping[str, Any] = {"applied": False}
+    if apply_drop and session_type in templates.SESSION_TYPES:
+        drop_plan = volume_budget_mod.plan_drop_from_store(
+            store, for_date, session_type, config=budget_config, confirmed=drop_confirmed,
+            projected_items=projected_items, projected_sessions=projected_sessions,
+        )
     drop_applied = bool(drop_plan.get("applied"))
     if drop_applied:
         session_type = str(drop_plan["session_type"])
         template = drop_plan["template"]
     elif template is None:
-        template = templates.SessionTemplate.load(session_type)
-    readiness_config = readiness_config or resolved.readiness
+        template = templates.SessionTemplate.from_document(
+            session_type, config.session_types,
+        )
     undulation = undulation or resolved.undulation
 
-    context = RuleContext.from_store(
-        conn, end=for_date, rep_ranges=templates.all_rep_ranges(), history=history,
-        spinal_cap=resolved.spinal_cap, spinal_costs=resolved.spinal_costs,
+    context = _build_rule_context(
+        store, for_date=for_date, history=history, config=config, features=resolved,
     )
-    policy_result = evaluate(document, context)
+    if policy_result is None:
+        policy_result = evaluate(document, context)
+    elif policy_result.document_version != document.version:
+        raise ValueError(
+            "precomputed policy result belongs to a different rule document version"
+        )
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
-    exposure_status = exposure_feature.status(conn, for_date, config=resolved.exposure)
+    exposure_status = derived.exposure_status
 
     items: list[PrescriptionItem] = []
     warnings: list[str] = []
-    same_date_sessions = queries.sessions(conn, start=for_date, end=for_date)
+    same_date_sessions = derived.same_date_sessions
     same_date_note = None
     if not same_date_sessions.empty:
         same_date_note = {
@@ -301,574 +1841,103 @@ def build_prescription(
     selection_rows: dict[str, selection_mod.SlotSelection] = {}
     selection_notes: list[dict] = []
     if apply_selection:
-        selected = selection_mod.select(
-            conn, context, for_date, session_type,
-        )
+        selected = store.selection(context, session_type)
         selection_rows = {row.slot_id: row for row in selected}
         selection_notes = [row.as_dict() for row in selected]
 
-    e1rm_factors = e1rm_calibration_feature.factors(
-        conn, for_date, window_days=thresholds.e1rm_window_days,
-        config=resolved.calibration, decay_config=resolved.decay,
+    e1rm_factors = derived.e1rm_factors
+    items, item_warnings = _build_items_from_template(
+        derived, context, template, thresholds, for_date, decisions,
+        selection_rows, selection_notes, selection_confirmed, e1rm_factors,
     )
-    for index, slot in enumerate(template.slots):
-        selected_row = selection_rows.get(slot.id)
-        selected_exercise = None
-        if selected_row is not None and selected_row.changed:
-            if selected_row.comparison_class == "C":
-                blocked = "different lift/load basis; never automatic"
-            elif selected_row.comparison_class == "B" and not selection_confirmed:
-                blocked = "near-comparable substitution requires confirmation"
-            else:
-                blocked = None
-            if blocked is None:
-                selected_exercise = selected_row.suggested
-            else:
-                warnings.append(
-                    f"selection skipped for {slot.id}: {selected_row.suggested} "
-                    f"({blocked})"
-                )
-                note = next(
-                    (row for row in selection_notes if row["slot_id"] == slot.id), None
-                )
-                if note is not None:
-                    note["blocked_reason"] = blocked
-        item, slot_warnings = build_item(
-            conn, context, slot, index, thresholds, for_date, decisions, template,
-            calibration_factors=e1rm_factors, exercise_id=selected_exercise,
-        )
-        if selected_exercise is not None:
-            item = replace(
-                item,
-                rationale_refs=item.rationale_refs + ("MOD-SELECT-001",),
-            )
-            note = next(
-                (row for row in selection_notes if row["slot_id"] == slot.id), None
-            )
-            if note is not None:
-                note["applied"] = True
-            warnings.append(
-                f"MOD-SELECT-001: {slot.id} selected {selected_exercise} "
-                f"({selected_row.source}, {selected_row.comparison_class}); "
-                f"load re-solved from its own history"
-            )
-        items.append(item)
-        warnings.extend(slot_warnings)
-    dup_plan = None
-    if undulation.enabled and context.block_week_index:
-        items, dup_warnings, dup_plan = _apply_undulation(
-            conn, context, tuple(items), template, thresholds, for_date, decisions, undulation,
-            maximal_hinge_allowed=resolved.maximal_hinge_allowed,
-            calibration_factors=e1rm_factors,
-        )
-        warnings.extend(dup_warnings)
-
+    warnings.extend(item_warnings)
+    items, dup_plan, undulation_warnings = _apply_undulation_week(
+        derived, context, items, template, thresholds, for_date, decisions, undulation,
+        resolved, e1rm_factors, config=config,
+    )
+    warnings.extend(undulation_warnings)
     base_primary_rir = _primary_rir(items, template.primary_exercise)
-    primary_scheme: str | None = None
-    if dup_plan:
-        primary_scheme = str(dup_plan.get("main") or "") or None
-        if primary_scheme is not None:
-            schemes = schemes_mod.Schemes.load()
-            primary_item = next(
-                (item for item in items if item.exercise_id == template.primary_exercise),
-                None,
-            )
-            if primary_item is not None and not schemes.applicable(
-                primary_scheme,
-                exercise_id=primary_item.exercise_id,
-                essential=primary_item.essential,
-                maximal_hinge_allowed=resolved.maximal_hinge_allowed,
-            ):
-                primary_scheme = "strength"
-
-    fallback_level = "full"
-    # Injury status is needed for the readiness ceiling, so compute it before applying the
-    # readiness factor. It is also used later for advisory warnings.
-    injury = injury_signal_mod.compute(
-        conn, for_date, ramp_week=context.block_week_index
+    primary_scheme = _scheme_for_week(items, template, dup_plan, resolved, config=config)
+    (
+        items, injury, blocked_volume, vbt_cal, fallback_level,
+        reduction_factors, lift_adjustment, post_adjustment_primary_rir,
+        injury_warnings,
+    ) = _apply_injury_and_lift_stage(
+        derived, context, items, template, for_date, resolved, vbt, "full",
+        injury_config=injury_config,
     )
-    readiness = queries.readiness_day(conn, for_date)
-    assessment = readiness_score.compute(conn, for_date)
-    trigger = readiness_config.trigger(readiness)
-    if assessment.status == "unknown":
-        # An explicit override is not a score, but it is applied; saying otherwise would be
-        # false and would hide the only readiness statement for the day (DEC-READINESS-17).
-        tail = (
-            "manual override applied; no numeric score"
-            if assessment.override else "fatigue modifier not applied"
-        )
-        warnings.append(f"readiness unknown for {for_date}; {tail}")
-    elif assessment.status == "insufficient":
-        tail = (
-            "manual override applied; no numeric score"
-            if assessment.override else "score not applied"
-        )
-        warnings.append(
-            f"readiness insufficient for {for_date}: {assessment.basis}; {tail}"
-        )
-
-    vbt_cal = (
-        vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
+    warnings.extend(injury_warnings)
+    items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
+        context, items, template, thresholds, post_adjustment_primary_rir,
     )
-    (items, readiness_level, readiness_warnings, readiness_factors, lift_readiness,
-     readiness_sets_reduced) = _apply_readiness_score(
-        conn, context, tuple(items), for_date, assessment, injury, trigger, thresholds,
-        readiness_config=readiness_config, calibration=vbt_cal,
+    warnings.extend(flare_warnings)
+    items, fallback_level, continuity_cal, continuity_warnings = _apply_continuity_stage(
+        context, items, thresholds, resolved, fallback_level, reduction_factors,
     )
-    if readiness_level == "fatigue_reduced":
-        fallback_level = "fatigue_reduced"
-    warnings.extend(readiness_warnings)
-    post_readiness_primary_rir = _primary_rir(items, template.primary_exercise)
-    post_flare_primary_rir = post_readiness_primary_rir
-
-    flare_note: dict[str, list[str]] = {}
-    if context.symptom_flare is True:
-        # Effort hold runs after readiness; the erector dose ceiling follows it. Keeping the
-        # hold out of build_item stops a low-readiness case from solving load at a harder RIR
-        # and then displaying a higher RIR (DEC-BACK-03).
-        items, flare_hold = _apply_back_flare_effort(tuple(items), context, thresholds)
-        items, flare_dose = _apply_back_flare_dose(tuple(items), context, thresholds)
-        held = list(flare_hold)
-        reviewed = [item.exercise_id for item in items if item.flare == "reviewed"]
-        parts = []
-        if held:
-            parts.append("held " + ", ".join(held))
-        if flare_dose:
-            parts.append("erector dose " + ", ".join(flare_dose))
-        if reviewed:
-            parts.append("reviewed unchanged " + ", ".join(reviewed))
-        warnings.append(
-            f"MOD-BACK-001: back flare (level {context.symptom_level}, {context.symptom_on}); "
-            + ("; ".join(parts) if parts else "no item needed a change")
-        )
-        flare_note = {
-            "held": held,
-            "reviewed_unchanged": reviewed,
-            "dose": list(flare_dose),
-        }
-        post_flare_primary_rir = _primary_rir(items, template.primary_exercise)
-
-    continuity_cal = None
-    if context.gap_days is not None and context.gap_days >= thresholds.continuity_short_days:
-        continuity_cal = continuity_calibration.compute(
-            context.sets,
-            short_days=thresholds.continuity_short_days,
-            medium_days=thresholds.continuity_medium_days,
-            long_days=thresholds.continuity_long_days,
-            medium_multiplier=thresholds.continuity_medium_multiplier,
-            long_multiplier=thresholds.continuity_long_multiplier,
-            config=resolved.continuity,
-        )
-    items, gap_level, gap_warnings, load_factors = _apply_continuity(
-        context, tuple(items), thresholds, prior_factors=readiness_factors,
-        calibration=continuity_cal,
-    )
-    if gap_level == "fatigue_reduced":
-        fallback_level = "fatigue_reduced"
-    warnings.extend(gap_warnings)
+    warnings.extend(continuity_warnings)
     items, stack_warnings = _cap_automatic_load_stack(tuple(items))
     warnings.extend(stack_warnings)
 
-    top_set_note = None
-    primary_item = next(
-        (item for item in items if item.exercise_id == template.primary_exercise), None
+    items, top_set_note, top_set_warnings = _apply_top_set_stage(
+        store, derived.profile or {}, items, template, for_date, resolver_cfg,
+        top_set_intent, deload_decision,
+        base_primary_rir, post_adjustment_primary_rir, post_flare_primary_rir,
+        primary_scheme, config=config,
     )
-    # Per-request override, else the settings-profile value, else the registry default off.
-    intent = top_set_intent or resolver_cfg.top_set_mode
-    if primary_item is None:
-        top_set_note = {
-            "status": "not_applicable",
-            "reason_code": "intent_off" if intent == "off" else "blocked_by_design",
-            "reason": (
-                "top-set intent is off"
-                if intent == "off"
-                else "session has no eligible main lift"
-            ),
-        }
-    else:
-        readiness_bump, top_set_block = _top_set_rir_bumps(
-            base_primary_rir,
-            post_readiness_primary_rir,
-            post_flare_primary_rir,
-            primary_item.rir_target,
-        )
-        profile = queries.athlete_profile(conn, as_of=for_date) or {}
-        # The resolver policy is only needed when the structure is actually requested.
-        # Off keeps the fixed path independent of resolver configuration and avoids loading
-        # a policy during synthetic-template engine tests.
-        if intent == "off":
-            top_set_note = {
-                "status": "not_applicable",
-                "reason_code": "intent_off",
-                "reason": "top-set intent is off",
-            }
-        else:
-            policy_data = resolver_policy.ResolverPolicy.load()
-            top_plan = top_set_mod.plan_top_set(
-                primary_item,
-                settings=resolver_cfg,
-                eligible_lifts=policy_data.top_set.eligible_lifts,
-                primary_exercise=template.primary_exercise,
-                scheme=primary_scheme,
-                competition_date=profile.get("competition_date"),
-                for_date=for_date,
-                deload=deload_decision is not None,
-                intent=intent,
-                readiness_bump=readiness_bump,
-                blocked_reason=top_set_block,
-            )
-            top_set_note = {
-                "status": top_plan.status,
-                "reason_code": top_plan.reason_code,
-                "reason": top_plan.reason,
-                "top_set_rir": top_plan.top_set_rir,
-                "top_set_load_kg": top_plan.top_set_load,
-                "backoff_load_kg": top_plan.backoff_load,
-            }
-            if top_plan.applied:
-                replaced = top_set_mod.apply_plan(primary_item, top_plan)
-                items = [
-                    replaced if item.order_index == replaced.order_index else item
-                    for item in items
-                ]
-                warnings.append(f"top set: {top_plan.reason}")
-            elif intent == "required" and top_plan.status == "unsatisfied":
-                warnings.append(f"top set not applied: {top_plan.reason}")
-
-
-    # The volume budget is off by default and enabled only in the athlete profile. It moves
-    # non-essential sets; a safety cut is skipped, not re-added (MOD-VOL-003). In drop mode the
-    # volume_fill template is already target-built, so 9b is not applied again.
-    if drop_applied:
-        budget_note = {"enabled": True, "status": "drop", "drop": drop_plan}
-        compensation_note = {"status": "disabled", "reason": "drop mode"}
-    else:
-        items, budget_warnings, budget_note = volume_budget_mod.apply(
-            tuple(items), conn=conn, context=context, for_date=for_date,
-            session_type=requested_session_type, config=budget_config,
-            projected_items=projected_items, projected_sessions=projected_sessions,
-        )
-        warnings.extend(budget_warnings)
-        items, compensation_warnings, compensation_note = _apply_compensation(
-            conn, context, tuple(items), for_date=for_date,
-            session_type=requested_session_type,
-            template=template, thresholds=thresholds, decisions=decisions,
-            budget_note=budget_note, config=budget_config,
-            calibration_factors=e1rm_factors,
-            projected_items=projected_items,
-            projected_sessions=projected_sessions,
-        )
-        warnings.extend(compensation_warnings)
-
-    items, calibration_ids, vbt_note = _attach_vbt_targets(
-        conn, context, tuple(items), for_date, fallback_level,
-        calibration=vbt_cal, vbt_settings=resolved.vbt,
-    )
-
-    # A readiness set cut is a safety valve, so the under-MEV progression must not re-add the
-    # same set in the same session (DEC-VOLUME-33). Safety wins; the volume target waits.
-    items, under_warnings, under_note = _apply_under_mev(
-        context, tuple(items), for_date, conn=conn, config=resolved.volume,
-        skip=readiness_sets_reduced,
-    )
-    warnings.extend(under_warnings)
-    # Off by default (DEC-EXPOSURE-02): the athlete enables the trim on the profile. It runs
-    # after under-MEV so it cannot be re-added, and skips anything those two rules touched.
-    profile = queries.athlete_profile(conn, as_of=for_date) or {}
-    items, exposure_warnings, exposure_note = _apply_exposure_trim(
-        context, tuple(items), for_date, conn=conn,
-        enabled=bool(profile.get("exposure_trim_enabled")),
-        skip=set(readiness_sets_reduced) | set(under_note.get("exercise_ids") or ()),
-    )
-    warnings.extend(exposure_warnings)
-    items, volume_warnings, volume_note = _apply_volume_cap(
-        context, tuple(items), for_date, config=resolved.volume
+    warnings.extend(top_set_warnings)
+    items, budget_note, compensation_note, volume_warnings = _apply_volume_stage(
+        store, derived, context, items, template, thresholds, decisions, for_date,
+        session_type,
+        requested_session_type, budget_config, e1rm_factors, drop_applied, drop_plan,
+        projected_items, projected_sessions, blocked_volume,
     )
     warnings.extend(volume_warnings)
-    # Last set change before validation: the spinal cap is a veto on the week, and the
-    # standard cycle sits exactly on it, so a non-essential exposure that pushes the week
-    # over is removed rather than turned into a dead prescription (MOD-SPINE-001).
-    items, spine_warnings, spine_note = _apply_spinal_trim(
-        context, tuple(items), for_date, document
+    items, calibration_ids, vbt_note = _attach_vbt_targets(
+        context, tuple(items), for_date, fallback_level,
+        calibration=vbt_cal, vbt_settings=resolved.vbt, pending=pending,
     )
-    warnings.extend(spine_warnings)
 
-    # MOD-TECH-001 is a user request, so it runs after the automatic modifiers and compares
-    # with their cumulative load factor instead of multiplying on top. It must precede the
-    # ramp attach, which derives warm-up loads from the final top-set load.
-    technique_note = None
-    if technique_throttle:
-        throttle_cfg = technique_throttle_mod.TechniqueThrottleConfig.load()
-        patterns = {
-            item.exercise_id: str(context.entity(item.exercise_id).get("pattern") or "")
-            for item in items
-        }
-        throttle = technique_throttle_mod.apply(
-            tuple(items), patterns,
-            pattern=technique_throttle_pattern, config=throttle_cfg,
-        )
-        if throttle["applied"]:
-            items = list(throttle["items"])
-            warnings.append(
-                f"MOD-TECH-001: user-declared technique throttle; {throttle['reason']}; "
-                "this session only"
-            )
-        else:
-            warnings.append(f"MOD-TECH-001 not applied: {throttle['reason']}")
-        technique_note = {
-            key: value for key, value in throttle.items() if key != "items"
-        }
-
-    # Attach the ramp before estimating a minimum session so its warm-up cost is not hidden.
-    items = warmup.attach(tuple(items), config=resolved.warmup)
-
-    # Constraint evaluation is needed before the optional minimum-session tier: a hard veto
-    # must refuse volume reduction rather than hide it behind a non-executable prescription.
-    constraint_report = constraints_mod.evaluate(
-        conn, [item.exercise_id for item in items], as_of=for_date
+    items, trim_notes, trim_warnings = _apply_volume_trims(
+        store, derived, context, items, for_date, document, resolved, blocked_volume,
+        config=config,
     )
-    # A hard constraint on a secondary lift removes that lift, not the session. The primary
-    # lift is the scheduling identity; if it is vetoed the session stays non-executable.
-    omitted: list[dict[str, str]] = []
-    if constraint_report.vetoes:
-        keep = []
-        for item in items:
-            reasons = [reason for ex, reason in constraint_report.vetoes if ex == item.exercise_id]
-            if reasons and item.exercise_id != template.primary_exercise:
-                omitted.append({"exercise_id": item.exercise_id, "reason": reasons[0]})
-            else:
-                keep.append(item)
-        if omitted:
-            items = keep
-            constraint_report = constraints_mod.evaluate(
-                conn, [item.exercise_id for item in items], as_of=for_date
-            )
-            warnings.append(
-                "CONSTRAINT_OMITTED: " + ", ".join(
-                    f"{row['exercise_id']} ({row['reason']})" for row in omitted
-                )
-            )
-    minimum_note = None
-    if minimum_session:
-        minimum_cfg = minimum_session_mod.MinimumSessionConfig.load()
-        target = minimum_target_minutes or minimum_cfg.default_target_minutes
-        pre_issues = validate_prescription(
-            tuple(items), context, document, session_type, for_date
-        )
-        for exercise_id, reason in constraint_report.vetoes:
-            pre_issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
-        if pre_issues:
-            minimum_note = {
-                "requested": True, "applied": False, "status": "unavailable",
-                "reason": "prescription is not executable: " + "; ".join(pre_issues),
-                "target_minutes": target,
-                "include_main": minimum_include_main,
-            }
-            warnings.append(f"MOD-MIN-001 not applied: {minimum_note['reason']}")
-        else:
-            result = minimum_session_mod.apply(
-                tuple(items), target_minutes=target,
-                include_main=minimum_include_main, config=minimum_cfg,
-            )
-            if result["applied"]:
-                items = list(result["items"])
-                warnings.append(
-                    f"MOD-MIN-001: {result['status']}; {result['reason']}; "
-                    "load and RIR unchanged"
-                )
-            else:
-                warnings.append(
-                    f"MOD-MIN-001 not applied: {result['status']}; {result['reason']}"
-                )
-            minimum_note = {
-                key: value for key, value in result.items() if key != "items"
-            }
-
-    # Deload runs after the minimum-session trim and before final validation. A planned
-    # reduction must not restore work the minimum session removed (DEC-W3-02). Its load
-    # factor is compared with the cumulative readiness/continuity factor, never multiplied.
-    deload_note = None
-    if deload_decision is not None:
-        primary = {
-            item.exercise_id for item in items
-            if context.entity(item.exercise_id).get("primary_compound", False)
-        }
-        items, deload_warning, deload_note, deload_level = deload_mod.apply_items(
-            tuple(items), deload_decision, config=resolved.deload,
-            # Use the item's current factor, including technique throttle. Passing only the
-            # readiness/continuity map made normal readiness multiply technique x deload
-            # while low readiness skipped technique, so a harder day could end up lighter.
-            prior_load_factors={
-                item.exercise_id: item.load_factor for item in items
-            },
-            primary_compounds=primary,
-        )
-        if deload_warning:
-            warnings.append(deload_warning)
-        if deload_note is not None:
-            fallback_level = deload_level
-
-    planned_minutes = required_minutes
-    time_cap_s = planned_minutes * 60
-    if constraint_report.vetoes:
-        time_fit_note = {
-            "target_minutes": planned_minutes,
-            "target_source": "athlete_profile.max_session_minutes",
-            "before_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
-            "after_minutes": minimum_session_mod.estimate_minutes(tuple(items)),
-            "applied": False,
-            "target_met": False,
-            "status": "unavailable",
-            "reason": "a hard constraint vetoes an item in this session",
-            "removed_sets": 0,
-            "trimmed_accessory_sets": 0,
-            "trimmed_essential_sets": 0,
-            "removed_exercises": [],
-            "main_lifts_preserved": True,
-            "main_lift_sets_reduced": False,
-        }
-        if time_fit_note["before_minutes"] > planned_minutes:
-            warnings.append(f"MOD-TIME-001 not applied: {time_fit_note['reason']}")
-    else:
-        fit = time_fit_mod.apply(tuple(items), target_minutes=planned_minutes)
-        items = list(fit["items"])
-        time_fit_note = {key: value for key, value in fit.items() if key != "items"}
-        time_fit_note["target_source"] = "athlete_profile.max_session_minutes"
-        if fit["status"] == "applied":
-            removed = []
-            if fit["trimmed_accessory_sets"]:
-                removed.append(f"{fit['trimmed_accessory_sets']} accessory set(s)")
-            if fit["trimmed_essential_sets"]:
-                removed.append(f"{fit['trimmed_essential_sets']} main-lift set(s)")
-            if fit["removed_exercises"]:
-                removed.append(
-                    "removed " + ", ".join(fit["removed_exercises"])
-                )
-            warning = (
-                f"MOD-TIME-001: {fit['reason']}; "
-                + ("removed " + " and ".join(removed) + "; " if removed else "")
-                + "load and RIR unchanged"
-            )
-            warnings.append(warning)
-        elif fit["status"] == "partial":
-            warnings.append(
-                f"MOD-TIME-001: {fit['reason']}; main lifts preserved, every set left is "
-                "at its floor; load and RIR unchanged"
-            )
-        elif fit["status"] == "unavailable":
-            warnings.append(f"MOD-TIME-001 not applied: {fit['reason']}")
-
-    items, top_resize_warnings = _resize_top_set_groups(
-        tuple(items), protect=resolver_cfg.top_set_protect_top_set
+    warnings.extend(trim_warnings)
+    under_note = trim_notes["under_mev"]
+    exposure_note = trim_notes["exposure_trim"]
+    volume_note = trim_notes["volume_management"]
+    spine_note = trim_notes["spinal_trim"]
+    items, technique_note, technique_warnings = _apply_technique_throttle_stage(
+        context, items, technique_throttle, technique_throttle_pattern, config=config,
     )
-    warnings.extend(top_resize_warnings)
-    # A structured item's summary load is the back-off load, so dividing it by e1RM
-    # understates the session. The stored intensity is the set-weighted mean over the final
-    # groups, computed after every load and set modifier and before validation and the
-    # append-only ledger (DEC-RESOLVER-18). The weekly spinal projection deliberately keeps
-    # the pre-structure estimate in this package: moving it would change a safety gate and
-    # needs its own measured comparison.
-    items = [
-        replace(item, intensity=_set_weighted_intensity(item))
-        if item.set_groups else item
-        for item in items
-    ]
-    load_stack = _load_stack(items)
-    if load_stack:
-        worst = load_stack[0]
-        warnings.append(
-            f"combined load reduction {worst['reduction_pct']:.1f}% on "
-            f"{worst['exercise_id']} ({', '.join(worst['components'])}); "
-            "the 20% cap covers readiness+continuity only, not e1RM decay or deload"
-        )
-
-    # Injury signals are context, never policy: a flaring region adds a warning naming the
-    # lifts that load it, but never vetoes or edits a load (DEC-INJURY-01).
-    warnings.extend(_injury_warnings(injury, tuple(items)))
-
-    # Stored athlete state is applied deterministically: a hard constraint vetoes, a
-    # suitability rating is surfaced. Unrecorded state is reported, never read as permission.
-    if not constraint_report.recorded:
-        warnings.append(
-            "athlete state not recorded: constraints were not evaluated (they are unknown, "
-            "not absent)"
-        )
-    warnings.extend(constraint_report.warnings)
-
-    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
-        cap_cfg = minimum_session_mod.MinimumSessionConfig.load()
-        capped = []
-        capped_ids = []
-        for item in items:
-            if not item.essential and int(item.sets) > cap_cfg.accessory_max_sets:
-                capped.append(replace(
-                    item,
-                    sets=cap_cfg.accessory_max_sets,
-                    rationale_refs=tuple(item.rationale_refs) + ("MOD-MIN-001",),
-                ))
-                capped_ids.append(item.exercise_id)
-            else:
-                capped.append(item)
-        if capped_ids:
-            items = capped
-            warnings.append(
-                "MOD-MIN-001: accessory set cap applied after modifiers; "
-                f"trimmed {', '.join(capped_ids)} to {cap_cfg.accessory_max_sets} set(s)"
-            )
-
-    issues = validate_prescription(tuple(items), context, document, session_type, for_date)
-    for exercise_id, reason in constraint_report.vetoes:
-        issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
-
-    for verdict in policy_result.unknowns:
-        warnings.append(
-            f"{verdict.rule_id} not assessable: missing {', '.join(verdict.missing_inputs)}"
-        )
-
-    # Advisory recent stress: visible context, never a load change (DEC-STRESS-01).
-    stress = recent_stress_feature.compute(context.sets, for_date)
-    warnings.extend(recent_stress_feature.advisories(
-        stress, tuple(item.exercise_id for item in items)
-    ))
-
-    # The target is required from the profile. MOD-TIME-001 has already fitted the items;
-    # a partial fit is the only case that can still be over target.
-    estimated_minutes = minimum_session_mod.estimate_minutes(tuple(items))
-    session_time = {
-        "planned_minutes": planned_minutes,
-        "estimated_minutes": estimated_minutes,
-        "over_planned": estimated_minutes > planned_minutes,
-        "configured_max_minutes": required_minutes,
-        "time_fit_status": time_fit_note["status"],
-    }
-
-    spine_rule = document.rule("PRG-SPINE-001")
-    span_week, spine_cost, spine_cap, _spine_mix = _week_spinal(
-        spine_rule, context, tuple(items), for_date
+    warnings.extend(technique_warnings)
+    items, constraint_report, constraint_warnings = _warmup_and_constraints(
+        derived, context, items, template, for_date, resolved,
     )
-    spinal_cap = {
-        "week": span_week,
-        "cost": spine_cost,
-        "cap": spine_cap,
-        "headroom": round(spine_cap - spine_cost, 2),
-        "at_cap": abs(spine_cost - spine_cap) < 1e-9,
-        "over_cap": spine_cost > spine_cap,
-    }
-
-    volume_panel = None
-    if budget_note.get("enabled"):
-        volume_panel = volume_budget_mod.week_panel(
-            conn, for_date, tuple(items), config=budget_config, session_type=session_type,
-            projected_items=projected_items, projected_sessions=projected_sessions,
-        )
-    if deload_diagnostics is not None and deload_diagnostics.get("status") == "failed":
-        failures = deload_diagnostics.get("failures") or []
-        detail = "; ".join(
-            str(item.get("error") or item.get("trigger") or "unknown")
-            for item in failures
-        ) or "the reactive trigger could not be evaluated"
-        warnings.append(f"DELOAD-EVAL-FAILED: {detail}")
-    return Prescription(
+    warnings.extend(constraint_warnings)
+    items, minimum_note, minimum_warnings = _apply_minimum_session_stage(
+        context, items, document, session_type, for_date, minimum_session,
+        minimum_target_minutes, minimum_include_main, constraint_report, config=config,
+    )
+    warnings.extend(minimum_warnings)
+    items, deload_note, fallback_level, deload_warnings = _apply_deload_stage(
+        context, items, deload_decision, resolved, fallback_level,
+    )
+    warnings.extend(deload_warnings)
+    items, time_cap_s, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
+        items, required_minutes, constraint_report, config=config,
+    )
+    warnings.extend(time_fit_warnings)
+    (
+        items, issues, final_warnings, session_time, spinal_cap, volume_panel, load_stack,
+        stress,
+    ) = _finalize_prescription(
+        store, context, items, session_type, document, for_date, resolver_cfg, injury,
+        constraint_report, policy_result, required_minutes, time_fit_note,
+        budget_note, budget_config, projected_items, projected_sessions,
+        deload_diagnostics, config=config,
+    )
+    warnings.extend(final_warnings)
+    prescription = Prescription(
         for_date=for_date,
         session_type=session_type,
         fallback_level=fallback_level,
@@ -878,13 +1947,15 @@ def build_prescription(
         warnings=tuple(warnings),
         issues=tuple(issues),
         calibration_ids=tuple(calibration_ids),
-        notes={
+        # The document's containers are frozen; the prescription is stored as JSON, so the
+        # notes boundary hands every carried value over as plain data (see `unfreeze`).
+        notes=unfreeze({
             # VBT now attaches a real target where the calibration is trustworthy, and says so
             # when it is not. The upgrade path (per-rep velocity loss, individual load-velocity
-            # profiles) is recorded in docs/VBT-CALIBRATION.md.
+            # profiles) is recorded in docs/technical/features/VBT-CALIBRATION.md.
             "vbt": vbt_note,
             "recent_stress": recent_stress_feature.as_dict(stress),
-            "per_lift_readiness": lift_readiness_feature.as_dict(lift_readiness),
+            "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
             "e1rm_calibration": {
                 key: {"factor": row.correction_factor, "reason": row.correction_reason}
                 for key, row in e1rm_factors.items()
@@ -902,14 +1973,6 @@ def build_prescription(
             "injury_signal": injury.as_dict(),
             "policy_outcome": policy_result.outcome,
             "e1rm_window_days": thresholds.e1rm_window_days,
-            "fatigue_trigger": trigger,
-            "readiness_fields": list(readiness_config.modifier_fields),
-            "readiness_set_reduction": {
-                "enabled": readiness_config.set_reduction_enabled,
-                "score_below": readiness_config.set_reduction_score_below,
-                "sets": readiness_config.set_reduction_sets,
-                "include_essential": readiness_config.set_reduction_include_essential,
-            },
             "back_flare": bool(context.symptom_flare),
             "back_flare_review": flare_note,
             "same_date_session": same_date_note,
@@ -917,9 +1980,7 @@ def build_prescription(
             "session_type": session_type,
             "under_mev": under_note,
             "exposure_trim": exposure_note,
-            "test_cadence": test_cadence.status(
-                conn, for_date, config=resolved.test_cadence
-            ),
+            "test_cadence": derived.test_cadence,
             "high_intensity_exposure": exposure_status.as_dict(),
             "volume_management": volume_note,
             "volume_budget": budget_note,
@@ -945,11 +2006,17 @@ def build_prescription(
                 "applied": any(row.get("applied") for row in selection_notes),
                 "slots": selection_notes,
             },
-        },
+        }),
     )
+    if owns_pending:
+        # The build computed the calibration rows; writing them is the adapter's job, and it
+        # happens only after the build succeeded.
+        for target in pending:
+            persist_calibration(store.conn, target, for_date)
+    return prescription
 
 
-# Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/VBT-EVIDENCE.md).
+# Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/technical/features/VBT-EVIDENCE.md).
 # Empty: the owner rejected the earlier hex-bar exclusion, so the trap bar is now eligible for a
 # target like every other calibrated lift. The hook stays so a future exclusion is one edit here
 # instead of a change to _attach_vbt_targets, and the plan note still reports anything withheld.
@@ -961,12 +2028,22 @@ QUALITY_STOP_DEFAULT = (
 
 
 
-def _reset_weeks(conn, for_date: str, weeks: int) -> tuple[int, ...]:
+def _constraint_report(
+    derived: DerivedInputs, exercise_ids: list[str], *, entities=None
+) -> Any:
+    """The constraint report from the document's stored rules and ratings."""
+    return constraints_mod.evaluate_from_records(
+        derived.constraints, derived.constraints_ratings, exercise_ids, entities=entities,
+    )
+
+
+def _reset_weeks(breaks: Sequence[Mapping[str, Any]], for_date: str,
+                 weeks: int) -> tuple[int, ...]:
     """ISO weeks to reset the under-MEV clock: declared breaks/deloads in the window."""
     end = pd.Timestamp(for_date)
     current = end.normalize() - pd.Timedelta(days=end.weekday())
     start = current - pd.Timedelta(weeks=max(1, weeks) - 1)
-    breaks = queries.declared_breaks(conn)
+
     cancelled = {
         int(row["cancels_break_id"]) for row in breaks
         if row.get("cancels_break_id") is not None
@@ -992,9 +2069,10 @@ def _apply_under_mev(
     items: tuple[PrescriptionItem, ...],
     for_date: str,
     *,
-    conn=None,
+    breaks: Sequence[Mapping[str, Any]] = (),
     config: volume_feature.VolumeConfig | None = None,
     skip: Collection[str] = (),
+    blocked_volume: Mapping[str, str] | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict]:
     """Add one accessory set to a pattern that has been below MEV for the configured window.
 
@@ -1002,11 +2080,12 @@ def _apply_under_mev(
     licence to raise the primary strength dose. The MRV cap runs afterwards and can still
     remove a set if the result would exceed the ceiling.
 
-    `skip` names items a safety modifier already reduced this session. A readiness set cut is
+    `skip` names items a safety modifier already reduced this session. An earlier set cut is
     a recovery valve, so the progression must not undo it (DEC-VOLUME-33); the pattern stays
-    under target for that week instead.
+    under target for that week instead. `blocked_volume` maps a pattern to the active region
+    whose direct links load it; those patterns get no added set (DEC-INJURY-12).
     """
-    cfg = config or volume_feature.VolumeConfig.load()
+    cfg = config if config is not None else volume_feature.VolumeConfig.load()
     if not cfg.under_mev_enabled or not cfg.landmarks:
         return items, (), {"applied": False}
     # A plan on a date with a recorded session is a revision: the date's work is what the
@@ -1014,7 +2093,8 @@ def _apply_under_mev(
     report = volume_feature.compute(
         context.prior_to(for_date).sets, on_date=for_date,
         config=replace(cfg, window_weeks=cfg.under_mev_weeks),
-        reset_weeks=_reset_weeks(conn, for_date, cfg.under_mev_weeks) if conn else (),
+        reset_weeks=_reset_weeks(breaks, for_date, cfg.under_mev_weeks) if breaks else (),
+        entities=context.entities,
     )
     # Status is judged on the landmark group, so the key to act on is the group, not the
     # raw pattern a row happens to name (DEC-VOLUME-05).
@@ -1022,6 +2102,7 @@ def _apply_under_mev(
         str(row.get("group") or volume_feature.volume_target_key(row["pattern"]))
         for row in report["patterns"] if row["status"] == "under"
     }
+    blocked_injury: list[dict[str, str]] = []
     if not under:
         return items, (), {"applied": False}
     out = list(items)
@@ -1039,6 +2120,9 @@ def _apply_under_mev(
         ]
         if not indexes:
             continue
+        if blocked_volume and key in blocked_volume:
+            blocked_injury.append({"key": key, "region": blocked_volume[key]})
+            continue
         index = indexes[0]
         item = out[index]
         add = min(cfg.under_mev_add_sets, cfg.under_mev_max_sets - item.sets)
@@ -1051,13 +2135,22 @@ def _apply_under_mev(
         )
         changed.append(f"{key}:{item.exercise_id}+{add}")
         changed_ids.append(item.exercise_id)
-    if not changed:
-        return tuple(out), (), {"applied": False}
-    warning = (
-        "MOD-VOL-002: under-MEV accessory progression: " + ", ".join(changed)
-    )
-    return tuple(out), (warning,), {
-        "applied": True, "changes": changed, "exercise_ids": changed_ids,
+    warnings: tuple[str, ...] = ()
+    if changed:
+        warnings = (
+            "MOD-VOL-002: under-MEV accessory progression: " + ", ".join(changed),
+        )
+    if blocked_injury:
+        warnings += (
+            "MOD-INJURY-001: no added volume on "
+            + ", ".join(
+                f"{row['key']} ({row['region'].replace('_', ' ')})"
+                for row in blocked_injury
+            ),
+        )
+    return tuple(out), warnings, {
+        "applied": bool(changed), "changes": changed, "exercise_ids": changed_ids,
+        "injury_blocked": blocked_injury,
     }
 
 
@@ -1145,7 +2238,7 @@ def _apply_volume_cap(
     never auto-filled. The MRV landmark is a coaching heuristic, not a measured individual
     threshold, so only accessories are trimmed; an essential item is never silently cut.
     """
-    cfg = config or volume_feature.VolumeConfig.load()
+    cfg = config if config is not None else volume_feature.VolumeConfig.load()
     if not cfg.apply_mrv_cap or cfg.landmarks is None:
         return items, (), {"applied": False, "reason": "cap disabled"}
 
@@ -1328,6 +2421,37 @@ def _apply_spinal_trim(
     }
 
 
+def _active_injury_volume_keys(
+    signal: injury_signal_mod.InjurySignal,
+) -> dict[str, str]:
+    """Volume-pattern keys that must not receive *added* sets while a region is active.
+
+    Direct links only. A lift may load a region indirectly and still be trained, but an active
+    region must not have its weekly volume raised: the load ceiling and MOD-BACK-001 control
+    effort and erector dose, never the set count. The weekly budget's top-up and the under-MEV
+    progression both read this map and skip a blocked pattern (DEC-INJURY-12); *trimming* a
+    pattern is still allowed.
+
+    The low back is included here, unlike the load ceiling: this lever adds volume, which is
+    exactly what an active back should not receive.
+
+    Returns pattern key -> the region that blocks it. Deterministic: the signal preserves
+    configuration order, so the first active region naming a key wins.
+    """
+    blocked: dict[str, str] = {}
+    for region in signal.regions:
+        if region.status != injury_signal_mod.STATUS_ACTIVE:
+            continue
+        for exercise_id in region.direct_exercises:
+            if str(exercise_id).startswith("pattern:"):
+                key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1])
+            else:
+                key = volume_budget_mod.pattern_key(str(exercise_id))
+            if key and str(key) in volume_budget_mod.MANAGED_KEYS:
+                blocked.setdefault(str(key), region.region)
+    return blocked
+
+
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,
                      items: tuple[PrescriptionItem, ...]) -> list[str]:
     """Name the prescribed lifts that load a flaring or monitored region.
@@ -1364,117 +2488,66 @@ def _injury_warnings(signal: injury_signal_mod.InjurySignal,
     return warnings
 
 
-def _apply_readiness_score(
-    conn,
+def _apply_injury_and_lift(
+    derived: DerivedInputs,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     for_date: str,
-    assessment,
     injury,
-    trigger: str | None,
-    thresholds,
     *,
-    readiness_config: readiness_mod.ReadinessConfig | None = None,
     calibration: vbt_calibration.CalibrationResult | None = None,
+    injury_config=None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
-           dict[str, lift_readiness_feature.LiftReadiness]]:
-    """Apply the readiness factor per item, with the old sleep/energy floor.
+           dict[str, lift_adjustment_feature.LiftAdjustment]]:
+    """Apply the injury ceiling and the per-lift adjustment.
 
-    The injury ceiling is folded into the per-item score before the factor is chosen, so a
-    high readiness score can never lift an item above its injury status. The old
-    sleep/energy trigger remains a floor for partial days that cannot form a score.
+    The ceiling is the only remaining load cap. The removed readiness factor, the sleep/energy
+    floor and the set valve are gone; the per-lift prior can take one step down.
     """
-    floor_factor = thresholds.fatigue_load_multiplier if trigger else 1.0
-    # Per-lift readiness: a lower score may reduce this lift's load; a higher one never
-    # raises it. Without a ready global score there is no base to adjust, so it stays empty.
-    lift_scores: dict[str, lift_readiness_feature.LiftReadiness] = {}
-    # The injury ceiling is computed on every day, not only on scored days: a flaring region
-    # caps the lifts that load it regardless of whether a readiness score exists
-    # (DEC-INJURY-04). When no base score is available the effective score is the ceiling
-    # itself, so the factor is the ceiling and never an invented readiness number.
-    prepared: dict[str, tuple[float | None, float, int, float]] = {}
+    lift_scores = lift_adjustment_feature.compute(
+        context.sets,
+        [item.exercise_id for item in items],
+        for_date,
+        calibration=calibration,
+        entities=context.entities,
+    )
+    prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
         entity = (context.entities or {}).get(item.exercise_id, {})
-        prepared[item.exercise_id] = readiness_score.effective(
-            assessment, conn, item.exercise_id, entity, signal=injury
+        ceiling = load_guard.injury_ceiling_from_signal(
+            item.exercise_id, entity, signal=injury, config=injury_config,
         )
-    if assessment.status == "ready":
-        base_scores = {
-            item.exercise_id: float(prepared[item.exercise_id][0])
-            for item in items if prepared[item.exercise_id][0] is not None
-        }
-        lift_scores = lift_readiness_feature.compute(
-            context.sets, base_scores, for_date, calibration=calibration
-        )
-    config = readiness_config or readiness_mod.ReadinessConfig.load()
-    poor_for_sets = bool(
-        config.set_reduction_enabled
-        and (
-            trigger is not None
-            or (assessment.score is not None
-                and assessment.score < config.set_reduction_score_below)
-        )
-    )
+        score = min(1.0, ceiling)
+        factor, rir_bump = load_guard.factor_for(score)
+        prepared[item.exercise_id] = (score, factor, rir_bump, ceiling)
+
     out: list[PrescriptionItem] = []
     reduced = False
     capped = False
-    scored = False
-    override_used = False
     lift_reduced: list[str] = []
-    sets_reduced: list[str] = []
     factors: dict[str, float] = {}
     for item in items:
-        entity = (context.entities or {}).get(item.exercise_id, {})
-        factor = 1.0
-        rir_bump = 0
-        score = None
-        ceiling = 1.0
-        if assessment.status == "ready":
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-            scored = True
-            lift = lift_scores.get(item.exercise_id)
-            if lift is not None and lift.score < score:
-                # Asymmetric on purpose: evidence for per-lift readiness is weak, so it can
-                # only add caution, never make the session harder.
-                previous = factor
-                score = min(lift.score, ceiling)
-                factor, rir_bump = readiness_score.factor_for(score)
-                if factor < previous:
-                    lift_reduced.append(item.exercise_id)
-                scored = True
-        elif assessment.override is not None:
-            # The day's override takes effect. The prepared tuple is still capped by the
-            # injury ceiling, so an override can never lift a flaring region.
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-            if factor < 1.0:
-                override_used = True
-        else:
-            # No readiness score and no override: the injury ceiling alone still applies.
-            # The score here is the ceiling, never a fabricated readiness value.
-            score, factor, rir_bump, ceiling = prepared[item.exercise_id]
-        factor = min(factor, floor_factor)
-        if trigger and floor_factor < 1.0:
-            rir_bump = max(rir_bump, 1)
-        factors[item.exercise_id] = min(factors.get(item.exercise_id, 1.0), factor)
-        new_sets = item.sets
-        if (poor_for_sets and config.set_reduction_sets > 0
-                and (config.set_reduction_include_essential or not item.essential)):
-            new_sets = max(1, item.sets - config.set_reduction_sets)
-            if new_sets != item.sets:
-                sets_reduced.append(item.exercise_id)
-        if factor >= 1.0 and rir_bump == 0 and new_sets == item.sets:
+        _score, factor, rir_bump, ceiling = prepared[item.exercise_id]
+        lift_ref: str | None = None
+        if ceiling < 1.0:
+            capped = True
+        lift = lift_scores.get(item.exercise_id)
+        if lift is not None and lift.triggered:
+            previous = factor
+            factor, rir_bump = load_guard.step_down(factor, rir_bump)
+            if factor < previous:
+                lift_reduced.append(item.exercise_id)
+                lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"
+        factors[item.exercise_id] = factor
+        if factor >= 1.0 and rir_bump == 0:
             out.append(item)
             continue
         reduced = True
-        refs = item.rationale_refs + ("MOD-FAT-001", f"readiness:{for_date}")
-        if score is not None and assessment.score is not None:
-            # No computed global score on a partial day: cite the override, not a score.
-            refs += (f"readiness_score:{score:.3f}",)
+        refs = item.rationale_refs
         if ceiling < 1.0:
-            capped = True
-        override = assessment.override
-        if override is not None:
-            refs += (f"readiness_override:{override['override_id']}",)
+            refs += (f"injury_ceiling:{ceiling:.2f}",)
+        if lift_ref is not None:
+            refs += (lift_ref,)
         new_rir = (
             item.rir_target
             if item.effort_model == "quality" or item.rir_target is None
@@ -1489,9 +2562,6 @@ def _apply_readiness_score(
                 and new_load > 0
                 and item.load_basis != "bodyweight_total"
             ):
-                # The load was solved for the old RIR. Re-solve it from the same e1RM,
-                # scaled by the readiness factor, at the bumped RIR so the printed RIR and
-                # the load describe the same set (DEC-READINESS-18).
                 base_e1rm = e1rm_mod.epley_rir_adjusted(
                     float(new_load), int(item.reps_low), int(item.rir_target)
                 )
@@ -1509,43 +2579,31 @@ def _apply_readiness_score(
                 new_load = loads.round_down(
                     new_load * factor, item.rounding_increment_kg
                 )
-        out.append(
-            replace(
-                item,
-                sets=new_sets,
-                load_kg=new_load,
-                rir_target=new_rir,
-                rationale_refs=refs,
-                load_factor=item.load_factor * factor,
-            )
-        )
+        out.append(replace(
+            item,
+            load_kg=new_load,
+            rir_target=new_rir,
+            rationale_refs=refs,
+            load_factor=item.load_factor * factor,
+        ))
     warnings: list[str] = []
     if reduced:
-        pieces = []
-        if scored and assessment.score is not None:
-            pieces.append(f"readiness score {assessment.score:.2f}")
-        if override_used and assessment.score is None:
-            pieces.append("manual readiness override")
-        if trigger:
-            pieces.append(f"floor {trigger}")
+        pieces: list[str] = []
         if capped:
             pieces.append("injury ceiling applied")
         if lift_reduced:
-            pieces.append("per-lift readiness applied: " + ", ".join(lift_reduced))
-        if sets_reduced:
-            pieces.append("sets reduced: " + ", ".join(sets_reduced))
-        warnings.append(
-            "MOD-FAT-001: " + "; ".join(pieces) + "; session reduced"
-        )
+            pieces.append("per-lift adjustment applied: " + ", ".join(lift_reduced))
+        warnings.append("automatic load adjustment: " + "; ".join(pieces))
     return (tuple(out), ("fatigue_reduced" if reduced else "full"), tuple(warnings),
-            factors, lift_scores, tuple(sets_reduced))
+            factors, lift_scores)
 
 
 def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
     """Items whose cumulative load factor is below 0.80, with the visible components."""
     labels = (
         ("MOD-E1RM-DECAY-001", "e1RM decay"),
-        ("MOD-FAT-001", "readiness"),
+        ("injury_ceiling", "injury ceiling"),
+        ("per_lift_adjustment", "per-lift adjustment"),
         ("MOD-GAP-001", "continuity"),
         ("MOD-DELOAD-001", "deload"),
         ("MOD-TECH-001", "technique throttle"),
@@ -1569,7 +2627,7 @@ def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
 def _cap_automatic_load_stack(
     items: tuple[PrescriptionItem, ...], *, floor: float = 0.80,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Keep automatic load reductions (decay/readiness/continuity) at or above the floor.
+    """Keep automatic load reductions (decay/adjustment/continuity) at or above the floor.
 
     Deload and the explicit technique throttle run later, so a planned reduction can still go
     below this floor. This prevents the automatic stack from silently exceeding the 20% guard.
@@ -1591,7 +2649,7 @@ def _cap_automatic_load_stack(
             item,
             load_kg=new_load,
             load_factor=floor,
-            rationale_refs=item.rationale_refs + ("MOD-FAT-001",),
+            rationale_refs=item.rationale_refs + ("automatic_load_cap",),
         ))
         dropped.append(item.exercise_id)
     if dropped:
@@ -1658,8 +2716,8 @@ def _apply_continuity(
             prior = prior_factors.get(item.exercise_id, 1.0)
             applied = multiplier
             if prior * multiplier < 0.80:
-                # The readiness factor is already on the item; do not let the pair exceed the
-                # 20% combined cap. If readiness alone is beyond it, add nothing further.
+                # The per-lift adjustment is already on the item; do not let the pair exceed the
+                # 20% combined cap. If the adjustment alone is beyond it, add nothing further.
                 applied = min(1.0, 0.80 / prior)
                 capped = capped or applied > multiplier
             factors_out[item.exercise_id] = prior * applied
@@ -1674,7 +2732,7 @@ def _apply_continuity(
             ))
         elif multiplier < 1.0 and item.load_basis == "bodyweight_total":
             # Bodyweight work cannot shed load, so it loses a set instead. The factor still
-            # comes from the same readiness+continuity budget and must be bound here: a
+            # comes from the same adjustment+continuity budget and must be bound here: a
             # bodyweight item can be the first one in the loop (box jump), and reading
             # `applied` from the branch above left it unbound (DEC-W3-02).
             prior = prior_factors.get(item.exercise_id, 1.0)
@@ -1702,7 +2760,7 @@ def _apply_continuity(
     warnings = (
         f"MOD-GAP-001: {context.gap_days}-day gap; prescription amended "
         f"({'load reduced, ' if multiplier < 1 else ''}one extra RIR"
-        f"{'; combined readiness+continuity capped at 20%' if capped else ''}"
+        f"{'; combined adjustment+continuity capped at 20%' if capped else ''}"
         f"{calibration_note})",
     )
     return (tuple(out), "fatigue_reduced" if multiplier < 1 else "full", warnings,
@@ -1778,8 +2836,8 @@ def _pooled_covers(target, item) -> bool:
 
 
 def _rep_targets(
-    conn, result, item, primary, for_date: str, ids: list[str],
-    *, policy: Mapping[str, Any] | None = None,
+    result, item, primary, for_date: str, ids: list[str],
+    *, policy: Mapping[str, Any] | None = None, pending: list[Any],
 ):
     """Freeze the calibration target for every other rep count the prescription allows.
 
@@ -1792,6 +2850,7 @@ def _rep_targets(
     the range through its rep term and needs no vector.
     """
     low, high = int(item.reps_low), int(item.reps_high)
+    reasons = getattr(result, "notes", None) or {}
     if high <= low or _pooled_covers(primary, item):
         return ()
     entries = []
@@ -1802,7 +2861,8 @@ def _rep_targets(
         if target is None:
             continue
         value, entry_low, entry_high, basis = _target_values(target, item)
-        calibration_id = _persist_calibration(conn, target, for_date)
+        pending.append(target)
+        calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
         entries.append(VbtTarget(
             target_mps=float(value),
@@ -1836,7 +2896,16 @@ def _rep_targets(
             median_high_mps=target.velocity_high,
             policy=dict(policy or {}),
         ).as_dict())
-    return tuple(entries)
+    # The rep counts this prescription allows that the calibration could not cover, with the
+    # reason, so the report can say why rather than only that no target exists.
+    unavailable = []
+    for reps in range(low, high + 1):
+        if result.lookup(item.exercise_id, reps) is not None:
+            continue
+        note = reasons.get((str(item.exercise_id), int(reps)))
+        if note:
+            unavailable.append({"rep_count": int(reps), **note})
+    return tuple(entries), tuple(unavailable)
 
 
 def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings):
@@ -1846,11 +2915,11 @@ def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings)
         for_date,
         window_days=settings.window_days,
         params=settings.calibration_params(),
+        entities=context.entities,
     )
 
 
 def _attach_vbt_targets(
-    conn,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     for_date: str,
@@ -1858,8 +2927,13 @@ def _attach_vbt_targets(
     *,
     calibration: vbt_calibration.CalibrationResult | None = None,
     vbt_settings: VbtSettings | None = None,
+    pending: list[Any],
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict[str, Any]]:
     """Attach velocity targets from the per-lift calibration, when it is trustworthy.
+
+    Each target is appended to `pending` rather than written: the core computes the id and the
+    row, and the adapter persists them once the build succeeds (or, on the resolver path, once
+    the outermost build finishes).
 
     The calibration needs 12 sets across 3 sessions per lift before it produces a target; with
     the current export that is often unavailable, and the honest answer is "no target" rather
@@ -1892,7 +2966,7 @@ def _attach_vbt_targets(
             "reason": "no lift has 12 clean sets across 3 sessions with velocity",
             "session_modified": modified,
             "upgrade": "per-rep velocity and individual load-velocity profiles are deferred "
-                       "(docs/VBT-CALIBRATION.md)",
+                       "(docs/technical/features/VBT-CALIBRATION.md)",
         }
 
     out: list[PrescriptionItem] = []
@@ -1910,10 +2984,11 @@ def _attach_vbt_targets(
             out.append(item)
             continue
         value, low, high, basis = _target_values(target, item)
-        calibration_id = _persist_calibration(conn, target, for_date)
+        pending.append(target)
+        calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
-        per_rep = _rep_targets(
-            conn, result, item, target, for_date, ids, policy=policy
+        per_rep, unavailable = _rep_targets(
+            result, item, target, for_date, ids, policy=policy, pending=pending,
         )
         out.append(
             replace(
@@ -1954,6 +3029,7 @@ def _attach_vbt_targets(
                     median_high_mps=target.velocity_high,
                     policy=dict(policy),
                     per_rep=per_rep,
+                    unavailable=unavailable,
                 ),
             )
         )
@@ -1966,19 +3042,20 @@ def _attach_vbt_targets(
         "window_days": int(settings.window_days),
         "calibration_ids": list(unique_ids),
         "withheld": sorted(set(withheld)),
-        "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/VBT-CALIBRATION.md)",
+        "upgrade": "mean velocity only; per-rep velocity loss deferred (docs/technical/features/VBT-CALIBRATION.md)",
     }
     if not ids:
         note["reason"] = "no planned lift has a target at its prescribed rep count"
     return tuple(out), unique_ids, note
 
 
-def _persist_calibration(conn, target, for_date: str) -> str:
-    """Store the target (append-only) and return a stable id for the prescription to cite.
+def calibration_id_for(target, for_date: str) -> str:
+    """The content-addressed id of one calibration target on one build date.
 
     The id covers every piece of target provenance, not only the numeric median and sample
     size: a lift target and a family target with coincidentally equal numbers are different
-    objects. Existing rows are never updated; a changed target creates a new id.
+    objects. It is a pure function of the target, so the core can cite an id it will not
+    itself persist.
     """
     params_hash = json.dumps(
         target.params, sort_keys=True, separators=(",", ":"), default=str
@@ -1993,46 +3070,60 @@ def _persist_calibration(conn, target, for_date: str) -> str:
         f"{target.fit_method}|{target.velocity_rep_coef}|{target.reps_min}|{target.reps_max}|"
         f"{target.window_start}|{params_hash}|{for_date}"
     )
-    calibration_id = "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    return "vbt-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def calibration_row(target, for_date: str) -> dict[str, Any]:
+    """The append-only row for one target; the adapter writes it, the core only describes it."""
+    return dict(
+        exercise_id=target.exercise_id,
+        vbt_family=target.vbt_family,
+        scope=target.scope if target.scope in ("lift", "family") else "global_prior",
+        rep_count=target.rep_count,
+        rir_band=target.rir_band,
+        velocity_median=target.velocity_median,
+        velocity_mad=target.velocity_mad,
+        velocity_low=target.velocity_low,
+        velocity_high=target.velocity_high,
+        n_sets=target.n_sets,
+        n_sessions=target.n_sessions,
+        method_version=target.method_version,
+        params=target.params,
+        window_start=target.window_start,
+        window_end=for_date,
+        source=str(target.source),
+        velocity_slope=target.velocity_slope,
+        velocity_intercept=target.velocity_intercept,
+        velocity_rir_coef=target.velocity_rir_coef,
+        velocity_residual_mad=target.velocity_residual_mad,
+        load_min=target.load_min,
+        load_max=target.load_max,
+        fit_method=target.fit_method,
+        velocity_rep_coef=target.velocity_rep_coef,
+        reps_min=target.reps_min,
+        reps_max=target.reps_max,
+        )
+
+
+def persist_calibration(conn, target, for_date: str) -> str:
+    """Ensure the target's append-only row exists and return its id.
+
+    Writing is the adapter's job: a build computes the id and the row, and this is what puts
+    it in the store. The existence check keeps the append idempotent across a retried build.
+    """
+    calibration_id = calibration_id_for(target, for_date)
     existing = conn.execute(
         "SELECT 1 FROM vbt_calibration WHERE calibration_id = ?", (calibration_id,)
     ).fetchone()
     if existing is None:
         repositories.append_calibration(
-            conn,
-            calibration_id=calibration_id,
-            exercise_id=target.exercise_id,
-            vbt_family=target.vbt_family,
-            scope=target.scope if target.scope in ("lift", "family") else "global_prior",
-            rep_count=target.rep_count,
-            rir_band=target.rir_band,
-            velocity_median=target.velocity_median,
-            velocity_mad=target.velocity_mad,
-            velocity_low=target.velocity_low,
-            velocity_high=target.velocity_high,
-            n_sets=target.n_sets,
-            n_sessions=target.n_sessions,
-            method_version=target.method_version,
-            params=target.params,
-            window_start=target.window_start,
-            window_end=for_date,
-            source=str(target.source),
-            velocity_slope=target.velocity_slope,
-            velocity_intercept=target.velocity_intercept,
-            velocity_rir_coef=target.velocity_rir_coef,
-            velocity_residual_mad=target.velocity_residual_mad,
-            load_min=target.load_min,
-            load_max=target.load_max,
-            fit_method=target.fit_method,
-            velocity_rep_coef=target.velocity_rep_coef,
-            reps_min=target.reps_min,
-            reps_max=target.reps_max,
+            conn, calibration_id=calibration_id, **calibration_row(target, for_date),
         )
     return calibration_id
 
 
 def _apply_undulation(
-    conn,
+    derived: DerivedInputs,
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
     template: templates.SessionTemplate,
@@ -2043,6 +3134,7 @@ def _apply_undulation(
     *,
     maximal_hinge_allowed: bool = False,
     calibration_factors: Mapping[str, object] | None = None,
+    config: ConfigBundle | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], Mapping[str, str] | None]:
     """Apply the week's rep schemes, rebuilding each item's load through the solver.
 
@@ -2055,7 +3147,11 @@ def _apply_undulation(
     if not plan:
         return items, (), None
 
-    schemes = schemes_mod.Schemes.load()
+    schemes = (
+        schemes_mod.Schemes.from_document(config.schemes)
+        if config is not None
+        else schemes_mod.Schemes.load()
+    )
     cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).
@@ -2109,8 +3205,8 @@ def _apply_undulation(
                 else None
             ),
         )
-        rebuilt, _ = build_item(
-            conn, context, slot, item.order_index, thresholds, for_date, decisions, template,
+        rebuilt, _ = build_item_from_store(
+            derived, context, slot, item.order_index, thresholds, for_date, decisions, template,
             calibration_factors=calibration_factors,
         )
         out.append(rebuilt)
@@ -2123,22 +3219,24 @@ def _apply_back_flare_effort(
     items: tuple[PrescriptionItem, ...],
     context: RuleContext,
     thresholds: config_mod.Thresholds,
+    *,
+    target_rir: int | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Apply the back-flare main-lift effort hold after readiness.
+    """Apply the back-flare main-lift effort hold after the per-lift adjustment.
 
     The hold changes the displayed RIR, so the load must be solved at the final RIR. Applying
-    it inside build_item made a low-readiness item solve at RIR 3 and then display RIR 4,
+    it inside build_item made a low-adjustment item solve at RIR 3 and then display RIR 4,
     which left the load slightly high (DEC-BACK-03). A final RIR already at the hold level is
     reviewed unchanged rather than re-solved.
     """
     out: list[PrescriptionItem] = []
     changed: list[str] = []
-    target_rir = int(thresholds.back_flare_main_rir)
+    hold_rir = int(target_rir if target_rir is not None else thresholds.back_flare_main_rir)
     for item in items:
         if item.flare != "hold" or item.effort_model == "quality" or item.rir_target is None:
             out.append(item)
             continue
-        target = max(int(item.rir_target), target_rir)
+        target = max(int(item.rir_target), hold_rir)
         if target == item.rir_target:
             out.append(replace(item, flare="reviewed"))
             continue
@@ -2168,7 +3266,7 @@ def _apply_back_flare_dose(
     context: RuleContext,
     thresholds: config_mod.Thresholds,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
-    """Apply the weeks 1-3 erector dose as a ceiling after readiness has run.
+    """Apply the weeks 1-3 erector dose as a ceiling after the per-lift adjustment has run.
 
     Readiness may already have removed a set; the ceiling preserves that lower dose instead of
     restoring the third set (DEC-SPINE-07). A no-op item is marked `reviewed`, not cited.
@@ -2207,7 +3305,8 @@ def _apply_back_flare_dose(
     return tuple(out), tuple(changed)
 
 def _apply_compensation(
-    conn,
+    store: StoreView,
+    derived: DerivedInputs,
     context,
     items,
     *,
@@ -2221,8 +3320,15 @@ def _apply_compensation(
     calibration_factors,
     projected_items=(),
     projected_sessions=0,
+    blocked_volume=None,
 ):
-    """Apply the selected 9b compensation slot. Only a real, executable load is added."""
+    """Apply the selected 9b compensation slot. Only a real, executable load is added.
+
+    `blocked_volume` maps a pattern to the active region whose direct links load it. The slot
+    is additive like the budget top-up and under-MEV, so a blocked pattern is never a receiver:
+    the simulation skips it and tries the next eligible one (DEC-INJURY-13). Without this gate
+    compensation could re-add volume the injury had just refused.
+    """
     if not budget_note.get("enabled") or not config.compensation_apply:
         return tuple(items), (), {
             "status": "disabled",
@@ -2235,17 +3341,19 @@ def _apply_compensation(
             "sets": int(item.sets),
             "essential": bool(item.essential),
             "rest_s": int(item.rest_s or 0),
-            "key": volume_budget_mod.pattern_key(item.exercise_id),
+            "key": volume_budget_mod.pattern_key(
+                item.exercise_id, context.entities
+            ),
         }
         for item in items
     ]
-    data = volume_budget_mod.report(
-        conn, for_date, config=config, session_type=session_type,
+    data = volume_budget_mod.report_from_store(
+        store, for_date, config=config, session_type=session_type,
         projected_items=projected_items, projected_sessions=projected_sessions,
     )
     projected = volume_budget_mod.projection(
         data["completed"],
-        volume_budget_mod.pattern_sets(rows),
+        volume_budget_mod.pattern_sets(rows, entities=context.entities),
         [entry["sets"] for entry in data["future"]],
     )
     selection = volume_budget_mod.simulate_compensation(
@@ -2255,6 +3363,7 @@ def _apply_compensation(
         effective=data["effective_targets"],
         projected=projected,
         config=config,
+        blocked_volume=blocked_volume,
     )
     if selection.get("status") != "simulated" or not selection.get("selected"):
         return tuple(items), (), {
@@ -2281,16 +3390,16 @@ def _apply_compensation(
         load_source=str(selected["load_source"]),
         exercise=exercise_id,
     )
-    item, slot_warnings = build_item(
-        conn, context, slot, len(items), thresholds, for_date, decisions, template,
+    item, slot_warnings = build_item_from_store(
+        derived, context, slot, len(items), thresholds, for_date, decisions, template,
         calibration_factors=calibration_factors, exercise_id=exercise_id,
     )
     if item.load_kg is None or item.unknown_load_reason is not None:
         # Retry with the e1RM basis so a manual e1RM can satisfy 9b.
         if str(slot.load_source) != "e1rm":
             retry_slot = replace(slot, load_source="e1rm")
-            retry, retry_warnings = build_item(
-                conn, context, retry_slot, len(items), thresholds, for_date, decisions,
+            retry, retry_warnings = build_item_from_store(
+                derived, context, retry_slot, len(items), thresholds, for_date, decisions,
                 template, calibration_factors=calibration_factors,
                 exercise_id=exercise_id,
             )
@@ -2340,6 +3449,183 @@ def _resolve_flare_policy(slot, entity, power_exercise: bool, context) -> str:
     return "none"
 
 
+def _resolve_item_load(
+    derived: DerivedInputs,
+    context: RuleContext,
+    exercise_id: str,
+    slot: templates.Slot,
+    thresholds: config_mod.Thresholds,
+    for_date: str,
+    decisions: Mapping[str, Any],
+    *,
+    bodyweight: bool,
+    power_exercise: bool,
+    effective_rir,
+    calibration_factors,
+    flare: str,
+    quality_stop: str,
+) -> tuple:
+    """Resolve one item's load from e1RM or working history, with its provenance.
+
+    Every branch returns an explicit unknown rather than a guessed load: no recent e1RM falls
+    back to the last working load (visible in the warning), bodyweight work starts at 0, and
+    power work is never load-progressed. The returned refs and e1RM fields feed the item's
+    rationale so the athlete can see which rule chose the number.
+    """
+    load_warnings: list[str] = []
+    increment = thresholds.increment_for(exercise_id)
+    load: float | None
+    refs: tuple[str, ...] = ()
+    unknown_reason: str | None = None
+    e1rm_source_sets: int | None = None
+    e1rm_for_intensity: float | None = None
+    e1rm_ref: str | None = None
+    e1rm_quality: str | None = None
+    e1rm_age_days: int | None = None
+    decayed = False
+    decay_factor = 1.0
+
+    if calibration_factors is None:
+        calibration_factors = derived.e1rm_factors
+    if power_exercise:
+        if bodyweight:
+            load = 0.0
+        else:
+            load = None
+            unknown_reason = f"{exercise_id}: power work is bodyweight/implement-only"
+    elif slot.load_source == "bodyweight":
+        if bodyweight:
+            load = 0.0
+            if not slot.power:
+                load_warnings.append(
+                    f"{exercise_id}: bodyweight; progress by reps or sets, not load"
+                )
+        else:
+            load = None
+            unknown_reason = (
+                f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
+            )
+    elif slot.load_source == "e1rm":
+        found = _latest_load_base(derived, context, exercise_id, for_date,
+                                  thresholds.e1rm_window_days, calibration_factors,
+                                  source=thresholds.e1rm_source,
+                                  robust_window_days=thresholds.e1rm_robust_window_days)
+        if found is None:
+            # No recent e1RM is common after a layoff. Reusing the last working load is
+            # safer than refusing to prescribe: the load is a real, previously managed
+            # weight, and the warning makes the staleness visible.
+            last_set = _last_working_set(context, exercise_id)
+            if last_set is None:
+                load = None
+                refs = ()
+                unknown_reason = (
+                    f"no usable e1RM for {exercise_id} in the last "
+                    f"{thresholds.e1rm_window_days} days, and no earlier working load"
+                )
+            else:
+                prior_load, ref = last_set
+                load = loads.round_down(prior_load, increment)
+                refs = ("PRG-RIR-001", ref)
+                load_warnings.append(
+                    f"{exercise_id}: no e1RM in the last "
+                    f"{thresholds.e1rm_window_days} days; reused the last working load"
+                )
+        else:
+            e1rm_kg = found.kg
+            ref = found.ref
+            calibrated = found.calibrated
+            decayed = found.decayed
+            coverage = found.coverage
+            decay_factor = found.decay
+            e1rm_for_intensity = e1rm_kg
+            e1rm_source_sets = coverage
+            e1rm_ref = ref
+            e1rm_quality = found.quality
+            e1rm_age_days = found.age_days
+            if coverage == 1:
+                load_warnings.append(
+                    f"{exercise_id}: e1RM source has one eligible set; confidence limited"
+                )
+            elif coverage is not None and thresholds.e1rm_source == config_mod.E1RM_MEDIAN:
+                # Say what the estimate summarised: a median is not a single stored set, and
+                # the cited reference names only the most recent contributor.
+                load_warnings.append(
+                    f"{exercise_id}: e1RM is the median of {coverage} sets over up to "
+                    f"{thresholds.e1rm_robust_window_days} days"
+                )
+            load = loads.solve_load(e1rm_kg, slot.reps_low, effective_rir, increment)
+            refs = ("PRG-RIR-001", ref)
+            if calibrated:
+                refs += ("MOD-E1RM-001",)
+                load_warnings.append(
+                    f"{exercise_id}: e1RM calibrated from measured tests "
+                    f"(x{float(calibration_factors[exercise_id].correction_factor):.3f})"
+                )
+            if decayed:
+                refs += ("MOD-E1RM-DECAY-001",)
+                load_warnings.append(
+                    f"{exercise_id}: e1RM is old; decayed for the load basis "
+                    f"({e1rm_kg:g} kg effective)"
+                )
+            if ref.startswith("e1rm_override:"):
+                load_warnings.append(
+                    f"{exercise_id}: using a manual e1RM override ({e1rm_kg:g} kg)"
+                )
+            calibration_row = (calibration_factors or {}).get(exercise_id)
+            advisory = _e1rm_plausibility(
+                context, exercise_id, e1rm_kg, for_date, thresholds,
+                calibration_factor=(
+                    1.0 if calibration_row is None
+                    else float(calibration_row.correction_factor)
+                ),
+            )
+            if advisory:
+                load_warnings.append(advisory)
+    else:
+        found = _last_working_set(context, exercise_id)
+        if found is None and bodyweight:
+            # Bodyweight work needs no history to start: week 1 of an erector ramp is
+            # bodyweight by definition, so prescribing 0 is correct, not a guess.
+            load = 0.0
+            refs = ()
+            load_warnings.append(f"{exercise_id}: no history; starting at bodyweight")
+        elif found is None:
+            load = None
+            refs = ()
+            unknown_reason = f"no working history for {exercise_id}"
+        else:
+            prior_load, ref = found
+            decision = decisions.get(exercise_id, {}).get("decision", "hold_load")
+            if bodyweight and prior_load == 0:
+                # Unweighted bodyweight work: adding 0.5 kg to nothing is not a
+                # progression. Bodyweight progression acts on reps or sets instead
+                # (DEC-LOAD-02), so the load stays 0 and the warning says why.
+                load = 0.0
+                load_warnings.append(
+                    f"{exercise_id}: bodyweight, progress by reps or sets, not load"
+                )
+            else:
+                load = prior_load + increment if decision == "add_increment" else prior_load
+                load = loads.round_down(load, increment)
+            refs = ("PRG-DP-001", ref)
+
+    if power_exercise:
+        # A power set is not progressed by load or scored by RIR; the rationale is intent and
+        # quality, so no rule citation is attached and the warning carries the stop rule.
+        refs = ()
+        load_warnings.append(f"{exercise_id}: power work — {quality_stop}")
+
+    if flare == "hold":
+        refs = refs + ("MOD-BACK-001",)
+        if context.symptom_on:
+            refs = refs + (f"symptom:{context.symptom_on}",)
+
+    return (
+        load, refs, unknown_reason, e1rm_source_sets, e1rm_for_intensity, e1rm_ref,
+        e1rm_quality, e1rm_age_days, decayed, decay_factor, load_warnings,
+    )
+
+
 def build_item(
     conn,
     context: RuleContext,
@@ -2359,6 +3645,28 @@ def build_item(
     themselves; every caller must use the same solver as the deterministic path, or the two
     would drift.
     """
+    view = StoreView.from_connection(conn, for_date)
+    return build_item_from_store(
+        gather.derived_inputs(view, window_days=thresholds.e1rm_window_days),
+        context, slot, index, thresholds, for_date, decisions, template,
+        calibration_factors=calibration_factors, exercise_id=exercise_id,
+    )
+
+
+def build_item_from_store(
+    derived: DerivedInputs,
+    context: RuleContext,
+    slot: templates.Slot,
+    index: int,
+    thresholds: config_mod.Thresholds,
+    for_date: str,
+    decisions: Mapping[str, Any],
+    template: templates.SessionTemplate,
+    *,
+    calibration_factors: Mapping[str, object] | None = None,
+    exercise_id: str | None = None,
+) -> tuple[PrescriptionItem, tuple[str, ...]]:
+    """`build_item`, reading through the store view."""
     warnings: list[str] = []
     if exercise_id is None:
         exercise_id, chosen_variant = _choose_exercise(slot, context)
@@ -2379,157 +3687,22 @@ def build_item(
         str(slot.quality_stop or QUALITY_STOP_DEFAULT) if power_exercise else None
     )
     flare = _resolve_flare_policy(slot, props, power_exercise, context)
-    # Back-flare effort is applied after readiness so its RIR bump cannot make the
-    # pre-readiness load basis harder than the shown final set (DEC-BACK-03).
+    # Back-flare effort is applied after the per-lift adjustment so its RIR bump cannot make the
+    # pre-adjustment load basis harder than the shown final set (DEC-BACK-03).
     effective_rir = None if power_exercise else slot.rir_low
-    load: float | None
-    refs: tuple[str, ...] = ()
-    unknown_reason: str | None = None
-    e1rm_source_sets: int | None = None
-    e1rm_for_intensity: float | None = None
-    e1rm_ref: str | None = None
-    e1rm_quality: str | None = None
-    e1rm_age_days: int | None = None
-    decayed = False
-    decay_factor = 1.0
-
-    if calibration_factors is None:
-        calibration_factors = e1rm_calibration_feature.factors(
-            conn, for_date, window_days=thresholds.e1rm_window_days
-        )
-    if power_exercise:
-        if bodyweight:
-            load = 0.0
-        else:
-            load = None
-            unknown_reason = f"{exercise_id}: power work is bodyweight/implement-only"
-    elif slot.load_source == "bodyweight":
-        if bodyweight:
-            load = 0.0
-            if not slot.power:
-                warnings.append(
-                    f"{exercise_id}: bodyweight; progress by reps or sets, not load"
-                )
-        else:
-            load = None
-            unknown_reason = (
-                f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
-            )
-    elif slot.load_source == "e1rm":
-        found = _latest_load_base(conn, context, exercise_id, for_date,
-                                  thresholds.e1rm_window_days, calibration_factors,
-                                  source=thresholds.e1rm_source,
-                                  robust_window_days=thresholds.e1rm_robust_window_days)
-        if found is None:
-            # No recent e1RM is common after a layoff. Reusing the last working load is
-            # safer than refusing to prescribe: the load is a real, previously managed
-            # weight, and the warning makes the staleness visible.
-            last_set = _last_working_set(context, exercise_id)
-            if last_set is None:
-                load = None
-                refs = ()
-                unknown_reason = (
-                    f"no usable e1RM for {exercise_id} in the last "
-                    f"{thresholds.e1rm_window_days} days, and no earlier working load"
-                )
-            else:
-                prior_load, ref = last_set
-                load = loads.round_down(prior_load, increment)
-                refs = ("PRG-RIR-001", ref)
-                warnings.append(
-                    f"{exercise_id}: no e1RM in the last "
-                    f"{thresholds.e1rm_window_days} days; reused the last working load"
-                )
-        else:
-            e1rm_kg = found.kg
-            ref = found.ref
-            calibrated = found.calibrated
-            decayed = found.decayed
-            coverage = found.coverage
-            decay_factor = found.decay
-            e1rm_for_intensity = e1rm_kg
-            e1rm_source_sets = coverage
-            e1rm_ref = ref
-            e1rm_quality = found.quality
-            e1rm_age_days = found.age_days
-            if coverage == 1:
-                warnings.append(
-                    f"{exercise_id}: e1RM source has one eligible set; confidence limited"
-                )
-            elif coverage is not None and thresholds.e1rm_source == config_mod.E1RM_MEDIAN:
-                # Say what the estimate summarised: a median is not a single stored set, and
-                # the cited reference names only the most recent contributor.
-                warnings.append(
-                    f"{exercise_id}: e1RM is the median of {coverage} sets over up to "
-                    f"{thresholds.e1rm_robust_window_days} days"
-                )
-            load = loads.solve_load(e1rm_kg, slot.reps_low, effective_rir, increment)
-            refs = ("PRG-RIR-001", ref)
-            if calibrated:
-                refs += ("MOD-E1RM-001",)
-                warnings.append(
-                    f"{exercise_id}: e1RM calibrated from measured tests "
-                    f"(x{float(calibration_factors[exercise_id].correction_factor):.3f})"
-                )
-            if decayed:
-                refs += ("MOD-E1RM-DECAY-001",)
-                warnings.append(
-                    f"{exercise_id}: e1RM is old; decayed for the load basis "
-                    f"({e1rm_kg:g} kg effective)"
-                )
-            if ref.startswith("e1rm_override:"):
-                warnings.append(
-                    f"{exercise_id}: using a manual e1RM override ({e1rm_kg:g} kg)"
-                )
-            calibration_row = (calibration_factors or {}).get(exercise_id)
-            advisory = _e1rm_plausibility(
-                context, exercise_id, e1rm_kg, for_date, thresholds,
-                calibration_factor=(
-                    1.0 if calibration_row is None
-                    else float(calibration_row.correction_factor)
-                ),
-            )
-            if advisory:
-                warnings.append(advisory)
-    else:
-        found = _last_working_set(context, exercise_id)
-        if found is None and bodyweight:
-            # Bodyweight work needs no history to start: week 1 of an erector ramp is
-            # bodyweight by definition, so prescribing 0 is correct, not a guess.
-            load = 0.0
-            refs = ()
-            warnings.append(f"{exercise_id}: no history; starting at bodyweight")
-        elif found is None:
-            load = None
-            refs = ()
-            unknown_reason = f"no working history for {exercise_id}"
-        else:
-            prior_load, ref = found
-            decision = decisions.get(exercise_id, {}).get("decision", "hold_load")
-            if bodyweight and prior_load == 0:
-                # Unweighted bodyweight work: adding 0.5 kg to nothing is not a
-                # progression. Bodyweight progression acts on reps or sets instead
-                # (DEC-LOAD-02), so the load stays 0 and the warning says why.
-                load = 0.0
-                warnings.append(
-                    f"{exercise_id}: bodyweight, progress by reps or sets, not load"
-                )
-            else:
-                load = prior_load + increment if decision == "add_increment" else prior_load
-                load = loads.round_down(load, increment)
-            refs = ("PRG-DP-001", ref)
-
-    if power_exercise:
-        # A power set is not progressed by load or scored by RIR; the rationale is intent and
-        # quality, so no rule citation is attached and the warning carries the stop rule.
-        refs = ()
-        warnings.append(f"{exercise_id}: power work — {quality_stop}")
-
-    if flare == "hold":
-        refs = refs + ("MOD-BACK-001",)
-        if context.symptom_on:
-            refs = refs + (f"symptom:{context.symptom_on}",)
-
+    (
+        load, refs, unknown_reason, e1rm_source_sets, e1rm_for_intensity, e1rm_ref,
+        e1rm_quality, e1rm_age_days, decayed, decay_factor, load_warnings,
+    ) = _resolve_item_load(
+        derived, context, exercise_id, slot, thresholds, for_date, decisions,
+        bodyweight=bodyweight,
+        power_exercise=power_exercise,
+        effective_rir=effective_rir,
+        calibration_factors=calibration_factors,
+        flare=flare,
+        quality_stop=quality_stop,
+    )
+    warnings.extend(load_warnings)
     item = PrescriptionItem(
         order_index=index,
         exercise_id=exercise_id,
@@ -2627,11 +3800,15 @@ def resolve_replacement(
     items, _ = _apply_back_flare_effort((item,), context, resolved.thresholds)
     items, _ = _apply_back_flare_dose(items, context, resolved.thresholds)
     item = warmup.attach(items, config=resolved.warmup)[0]
+    pending: list[Any] = []
     items, _, vbt_note = _attach_vbt_targets(
-        conn, context, (item,), for_date, "full",
+        context, (item,), for_date, "full",
         calibration=_calibration_for(context, for_date, resolved.vbt),
         vbt_settings=resolved.vbt,
+        pending=pending,
     )
+    for target in pending:
+        persist_calibration(conn, target, for_date)
     return items[0], warnings, vbt_note
 
 
@@ -2664,11 +3841,12 @@ def _e1rm_decay(context: RuleContext, age_days: float) -> float:
     """
     if context.gap_days is not None and context.gap_days >= 28:
         return 1.0
-    return e1rm_decay_feature.factor(age_days)
+    return e1rm_decay_feature.factor(age_days, getattr(context, "decay", None))
 
 
 def _latest_load_base(
-    conn, context: RuleContext, exercise_id: str, for_date: str, window_days: int,
+    derived: DerivedInputs, context: RuleContext, exercise_id: str, for_date: str,
+    window_days: int,
     calibration_factors: Mapping[str, object] | None = None,
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
@@ -2679,7 +3857,9 @@ def _latest_load_base(
     The selector owns the algorithm; this function owns the store lookup and the engine's
     continuity-aware decay. Calibration factors are already in force when they arrive.
     """
-    override = queries.e1rm_override(conn, exercise_id, for_date)
+    override = override_in_force(
+        derived.e1rm_overrides, derived.e1rm_withdrawals, exercise_id, for_date,
+    )
     calibration = (calibration_factors or {}).get(exercise_id)
     calibration_factor = 1.0 if calibration is None else float(calibration.correction_factor)
     return e1rm_source_feature.select_load_base(
@@ -2692,7 +3872,9 @@ def _latest_load_base(
         override=override,
         calibration_factor=calibration_factor,
         decay_factor=lambda age: _e1rm_decay(context, age),
-        history_equivalents=exercises_mod.history_equivalents(exercise_id),
+        history_equivalents=exercises_mod.history_equivalents(
+            exercise_id, entities=context.entities
+        ),
     )
 
 
@@ -2704,8 +3886,9 @@ def _latest_e1rm(
     robust_window_days: int = 28,
 ) -> tuple[float, str, bool, bool, int | None, float] | None:
     """Compatibility wrapper returning the engine's original tuple shape."""
+    view = StoreView.from_connection(conn, for_date)
     estimate = _latest_load_base(
-        conn,
+        gather.derived_inputs(view, window_days=window_days),
         context,
         exercise_id,
         for_date,
@@ -2758,7 +3941,9 @@ def _e1rm_plausibility(
         days=thresholds.plausibility_reference_days
     )
     reference = frame[
-        frame["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        frame["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & frame["e1rm_kg"].notna()
         & (frame["date"] >= cutoff)
     ]
@@ -2799,7 +3984,9 @@ def _last_working_set(
     if context.sets.empty:
         return None
     usable = context.sets[
-        context.sets["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+        context.sets["exercise_id"].isin(
+            exercises_mod.history_equivalents(exercise_id, entities=context.entities)
+        )
         & context.sets["is_working_set"]
         & context.sets["load_kg"].notna()
     ]
@@ -2883,7 +4070,10 @@ def validate_references(
     readiness row when the fatigue modifier fired. A citation that resolves to nothing is a
     hallucination even when Python produced it.
     """
-    document = document or load_document()
+    if document is None:
+        from strength_coach.rules import loader as rules_loader
+
+        document = rules_loader.load_document()
     known = set(document.rule_ids) | {
         str(modifier.get("id")) for modifier in document.modifiers
     }
@@ -2893,14 +4083,6 @@ def validate_references(
             if RULE_REF_RE.match(ref):
                 if ref not in known:
                     problems.append(f"{item.exercise_id}: unknown rule {ref}")
-            elif ref.startswith("readiness:"):
-                if queries.readiness_day(conn, ref.split(":", 1)[1]) is None:
-                    problems.append(f"{item.exercise_id}: no readiness row for {ref}")
-            elif ref.startswith("readiness_score:"):
-                try:
-                    float(ref.split(":", 1)[1])
-                except ValueError:
-                    problems.append(f"{item.exercise_id}: malformed reference {ref}")
             elif ref.startswith("e1rm_override:"):
                 try:
                     override_id = int(ref.split(":", 1)[1])
@@ -2919,7 +4101,6 @@ def _apply_exposure_trim(
     items: tuple[PrescriptionItem, ...],
     for_date: str,
     *,
-    conn,
     enabled: bool,
     skip: Collection[str] = (),
     report: exposure_ratio_feature.ExposureReport | None = None,
@@ -2929,12 +4110,14 @@ def _apply_exposure_trim(
 
     Opt-in and off by default (DEC-EXPOSURE-02). The ratio is contested; this only ever
     removes non-essential accessory sets, never a main lift or essential item, and never a set
-    readiness already reduced or under-MEV just added today.
+    an earlier modifier reduced or under-MEV just added today.
     """
     if not enabled:
         return items, (), {"enabled": False, "applied": False}
-    cfg = config or exposure_ratio_feature.ExposureConfig.load()
-    found = report or exposure_ratio_feature.compute(conn, for_date, cfg)
+    cfg = config if config is not None else exposure_ratio_feature.ExposureConfig.load()
+    found = report
+    if found is None:
+        raise ValueError("exposure trim needs the gathered exposure report")
     if found.signal != "high":
         return items, (), {
             "enabled": True, "applied": False, "signal": found.signal,

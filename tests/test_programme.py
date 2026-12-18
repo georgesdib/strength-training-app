@@ -6,7 +6,7 @@ import datetime as dt
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.features import breaks as breaks_feature
@@ -26,13 +26,11 @@ ROWS = [
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:
@@ -112,7 +110,7 @@ def test_two_flaring_sessions_trigger_a_reactive_deload():
         for day in ("2024-01-01", "2024-01-03"):
             repositories.append_symptom(
                 conn, logged_on=day, timing="pre_session", region="low_back",
-                level=2, settled_within_48h=0,
+                level=2,
             )
         entries = programme.build_programme(
             conn, start="2024-01-04", weeks=1, per_week=3, start_session_type="squat",
@@ -176,11 +174,9 @@ def test_programme_cli_prints_a_horizon(tmp_path, capsys):
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

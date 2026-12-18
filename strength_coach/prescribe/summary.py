@@ -15,14 +15,12 @@ than being silently dropped.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 
 from strength_coach.prescribe import templates
 from strength_coach.rules import load_document
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 BEGIN = "<!-- BEGIN GENERATED PROGRAMME SUMMARY -->"
 END = "<!-- END GENERATED PROGRAMME SUMMARY -->"
@@ -50,6 +48,8 @@ LIFT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 class SummaryError(ValueError):
     """The configuration cannot be summarised without guessing."""
+
+    code = "presentation.summary"
 
 
 @dataclass(frozen=True)
@@ -171,17 +171,9 @@ def _format_sets(value: float) -> str:
 
 def source_digest() -> str:
     """A stable fingerprint of every config input the summary reads."""
-    sources = (
-        paths.session_types_yaml(),
-        paths.taxonomy_yaml(),
-        paths.volume_yaml(),
-        paths.programme_rules_yaml(),
+    return config_io.source_digest(
+        ("session_types", "taxonomy", "volume", "programme_rules")
     )
-    digest = hashlib.sha256()
-    for path in sources:
-        digest.update(Path(path).read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()[:16]
 
 
 def render() -> str:

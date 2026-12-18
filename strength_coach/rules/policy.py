@@ -34,6 +34,8 @@ _SEVERITY_ORDER = (VETO, DOWNGRADE, WARN, ADVISORY)
 class UnresolvedReference(RuntimeError):
     """An evidence reference does not resolve to a stored fact."""
 
+    code = "rules.evidence"
+
 
 @dataclass(frozen=True)
 class RuleVerdict:
@@ -183,9 +185,9 @@ def evaluate(
 def resolve_reference(context: RuleContext, ref: str) -> bool:
     """Whether an evidence reference names a fact that exists in this context.
 
-    The context carries the lookup indices (`set_keys`, `session_ids`, `iso_weeks`) so this
-    is O(1) per citation. Rebuilding them here made a rule-heavy forecast take minutes; the
-    fallbacks keep a hand-built context correct.
+    The context carries the lookup indices (`set_keys`, `session_ids`, `iso_weeks`,
+    `day_keys`) so this is O(1) per citation. Rebuilding them here made a rule-heavy forecast
+    take minutes; the fallbacks keep a hand-built context correct.
     """
     kind, _, value = ref.partition(":")
     if kind == "set":
@@ -207,6 +209,8 @@ def resolve_reference(context: RuleContext, ref: str) -> bool:
             return value in context.session_ids
         return value in set(context.sets["session_id"].astype(str))
     if kind == "day":
+        if context.day_keys:
+            return value in context.day_keys
         if not context.sessions.empty:
             return value in {
                 str(day)[:10] for day in context.sessions["occurred_on"].dropna()

@@ -35,7 +35,7 @@ def conn():
 
 
 def _started(conn):
-    return workout.start(conn, for_date="2026-11-01", plan=PLAN, readiness=READINESS)
+    return workout.start(conn, for_date="2026-11-01", plan=PLAN)
 
 
 def _finish(conn, workout_id, pending=None):
@@ -295,7 +295,7 @@ def test_a_late_correction_cannot_resurrect_a_removed_set(conn):
 def test_a_later_finish_records_the_earlier_instant_without_rewriting(conn):
     """D7/D8: the recorded completion stands; the earlier instant is preserved as an event."""
     started = workout.start(
-        conn, for_date="2026-11-01", plan=PLAN, readiness=READINESS,
+        conn, for_date="2026-11-01", plan=PLAN,
         started_at="2026-11-01T10:00:00+00:00",
     )
     workout_id = started["workout_id"]

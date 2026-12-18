@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, validate_references
 from strength_coach.rules import RuleContext
@@ -26,11 +26,12 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # rung (first warm-up = min(20 kg, 50% ramp), 10 reps), a deliberate prescription change.
 # Regenerated 2026-11-24 for the owner's template volume reduction (DEC-PROGRAMME-11).
 # Regenerated 2026-11-30 for the squat bench_support split (narrow/pause instead of plain).
+# Regenerated 2026-12-06 for the readiness removal (resolver weights renormalised).
 GOLDEN_ROWS_SHA256 = {
-    "squat": "b5077547678aab1f0b33ab51e7248cadc0fdf1612e0bfbe902c0713738d86db9",
-    "hinge": "980130c7672d071d362b18ae858a467d91bdefec449d03a8fe78fd88dfc37386",
-    "bench_squat": "147975f6930fd13d9ecc25378154a15a3cf9ba64bc2d51bd4d8700f56175c61e",
-    "bench_hinge": "06a683240e5737a2e4905e8b17f65fa49965374cf2955132ecbff24f0d05a0c1",
+    "squat": "a3d9ac49d0c1850e552da9a1852826675bfe5ce6b9ca5712fd0e64f1cb49d78e",
+    "hinge": "9acf39b72d8feda1600a06af5833a9ec7d4dbca802e8d0c57189759a8a51bfdb",
+    "bench_squat": "b734bc2193ffe1873ad1298801915cbb90eb26a213c28791e473ad760df62b5e",
+    "bench_hinge": "b4e2634d1ad1c8e4366d0771c2df7f1c15d4f2ac5c2fe206e7725fe9d2da12d3",
 }
 
 
@@ -81,14 +82,12 @@ def history_rows_all_days() -> list[dict]:
     return rows
 
 
-def build_store(readiness_rows):
+def build_store():
     training = make_training(history_rows_all_days())
-    readiness = make_readiness(readiness_rows)
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -96,7 +95,7 @@ def build_store(readiness_rows):
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_session_types(session_type):
     expected = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))[session_type]
-    with build_store([{}]) as store:
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type=session_type
         )
@@ -122,7 +121,7 @@ def test_golden_session_types(session_type):
 
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_prescription_rows_are_byte_stable(session_type):
-    with build_store([{}]) as store:
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type=session_type
         )
@@ -133,13 +132,15 @@ def test_golden_prescription_rows_are_byte_stable(session_type):
     assert hashlib.sha256(payload.encode()).hexdigest() == GOLDEN_ROWS_SHA256[session_type]
 
 
-def test_golden_fatigue_reduction():
-    with build_store([{"Date": "2024-02-01", "Sleep": "2"}]) as store:
+def test_golden_fatigue_reduction_is_gone():
+    # Readiness was removed from the decision path (DEC-READINESS-25): a low sleep score no
+    # longer reduces a load or changes the fallback level.
+    with build_store() as store:
         prescription = build_prescription(
             store.connection, for_date="2024-02-01", session_type="hinge"
         )
-    assert prescription.fallback_level == "fatigue_reduced"
-    assert any(
+    assert prescription.fallback_level == "full"
+    assert not any(
         "MOD-FAT-001" in item.rationale_refs
         for item in prescription.items if item.load_kg is not None
     )

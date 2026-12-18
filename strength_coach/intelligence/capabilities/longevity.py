@@ -132,6 +132,12 @@ def _status(last_week: dict[str, Any] | None) -> str:
 def longevity_assessment(
     conn: sqlite3.Connection, request: LongevityRequest, execution: ExecutionContext
 ) -> Envelope:
+    """Build the read-only longevity envelope from cardio history and volume headroom.
+
+    A failing programme-side budget read degrades only the patterns block: it is reported as
+    unknown with the reason in `missing`, never as empty and never as a capability failure.
+    Every block follows the same basis/method/sample-size contract as the other capabilities.
+    """
     day = request.as_of
     headroom: dict[str, Any] | None = None
     # A programme-side budget read must not take the cardio capability down. When the stored

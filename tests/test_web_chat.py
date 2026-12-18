@@ -98,8 +98,8 @@ class TwoFetchClient:
             text = json.dumps(
                 {
                     "fetch": {
-                        "capability": "get_readiness_history",
-                        "payload": {"from": "2026-01-01", "to": "2026-02-01"},
+                        "capability": "get_adherence_analysis",
+                        "payload": {"weeks": 4},
                     }
                 }
             )
@@ -131,7 +131,7 @@ def test_chat_returns_a_two_fetch_turn_end_to_end(web, monkeypatch):
         "user",
         "user",
     ]
-    assert {"get_prescription", "get_readiness_history"} <= set(body["tools"])
+    assert {"get_prescription", "get_adherence_analysis"} <= set(body["tools"])
     assert "Authorization" not in json.dumps(body["raw"])
 
     store = db.Store(path)

@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, config
 from strength_coach.store import db, importer
@@ -19,16 +19,12 @@ from strength_coach.web.server import _item_dict
 
 
 def store_with(rows):
-    dates = sorted({row["Date"] for row in rows})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": day} for day in dates])
     store = db.Store(":memory:")
     importer.import_export(
         store.connection,
         training,
-        readiness,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

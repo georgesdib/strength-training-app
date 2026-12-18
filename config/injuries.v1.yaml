@@ -7,10 +7,17 @@
 #   1. exposure  — which canonical exercises load a region, and how directly.
 #   2. recovery  — how long a symptom-free streak and how many tolerated loaded sessions are
 #                  needed before the app may *suggest* a suitability review.
+#   3. selection — availability and the generator exclude direct links for a mild (level-1)
+#                  flare and every linked lift for a full one (DEC-INJURY-09). Displays and
+#                  the local deload scope keep direct and indirect together.
+#   4. provocation — an `irritants` clause names lifts that provoke the region by position
+#                  without loading it. They are excluded at any active reading and are never
+#                  exposure: they add no tolerated-session evidence and do not widen the
+#                  deload scope (DEC-INJURY-10).
 #
 # It is an exposure model, not a causal model (ASSUMPTION-10). "This lift loads that region"
 # is a mechanical statement; it does not claim the lift caused the injury. The evidence notes
-# are in docs/INJURY-SIGNAL.md; the guiding decisions are DEC-INJURY-01/02/03.
+# are in docs/technical/readiness/INJURY-SIGNAL.md; the guiding decisions are DEC-INJURY-01/02/03.
 #
 # Precedence at read time: this file > defaults below > values in code.
 
@@ -62,7 +69,7 @@ regions:
   low_back:
     label: "Low back"
     # Joins the injury signal; the back rules (MOD-BACK-001) keep reading this region
-    # directly. The whole-session flare trigger is unchanged, and a local deload on top of it
+    # directly. A local deload on top of it
     # cannot double the load cut: the reducer compares against the factor already applied.
     policy: {signal: true, deload: true}
     links:
@@ -146,6 +153,14 @@ regions:
       # That is what stops a shoulder reading from deleting every pulling exercise.
       indirect:
         patterns: [horizontal_pull, vertical_pull, rear_delt_pull, lat_isolation]
+      # Provokes without loading. The low-bar squat does not train the shoulder, but the bar
+      # sits on the posterior shoulder in a position that needs shoulder extension and external
+      # rotation, so the position -- not the weight -- is the irritant. Excluded at any active
+      # reading, including a level-1 niggle, because a lighter set repeats the same position.
+      # No exposure is claimed, so a squat session never counts as shoulder loading.
+      # To add or remove one: docs/guides/INJURY-CONFIG.md §3.8 (there is no UI editor).
+      irritants:
+        exercises: [competition_squat]
 
   upper_back:
     label: "Upper back"

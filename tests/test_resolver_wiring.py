@@ -7,12 +7,13 @@ from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, settings_profile, workout
 from strength_coach.features import programme
 from strength_coach.prescribe import (
     build_prescription,
+    evaluator,
     generator,
     resolver,
     resolver_policy,
@@ -43,13 +44,11 @@ DROP_ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
-            instance.connection, training, readiness,
+            instance.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield instance
     finally:
@@ -59,13 +58,11 @@ def store():
 @contextmanager
 def drop_store():
     training = make_training(DROP_ROWS)
-    readiness = make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
-            instance.connection, training, readiness,
+            instance.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield instance
     finally:
@@ -102,6 +99,13 @@ def _without_required_patterns(monkeypatch):
         "load",
         classmethod(lambda cls, path=None: empty),
     )
+    # The production path now prefers the policy injected in the build's config document, so
+    # the permissive stub has to cover that entry point too.
+    monkeypatch.setattr(
+        resolver_policy.ResolverPolicy,
+        "from_text",
+        classmethod(lambda cls, body, **kwargs: empty),
+    )
     return empty
 
 
@@ -135,6 +139,7 @@ def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> Non
     assert squat_slot["exercise_id"] == "ssb_squat"
     assert squat_slot["sets"] >= 1
     assert metadata["beam"]["best"]["feasible"] is True
+
     payload = server.prescription_dict(prescription)
     assert payload["generated_session"] == metadata["generated_session"]
     assert payload["policy_digest"] == "p" * 64
@@ -150,6 +155,47 @@ def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> Non
     assert row["policy_digest"] == metadata["policy_digest"]
     assert row["input_hash"] == metadata["input_hash"]
     assert row["generated_session_json"]
+
+
+def test_a_resolver_build_gathers_the_configuration_once(monkeypatch) -> None:
+    """The build's configuration and resolved settings are shared by every candidate.
+
+    Candidate evaluation re-enters `build_prescription` once per assignment. Without the
+    injected document each entry would re-read the config directory and the profile, which is
+    both the cost this boundary removes and a drift risk.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+
+    counts = {"gather": 0, "features": 0}
+    real_gather = engine_mod.load_config_bundle
+    real_features = settings_profile.feature_settings
+
+    def counting_gather():
+        counts["gather"] += 1
+        return real_gather()
+
+    def counting_features(conn, on_date, *, config=None):
+        counts["features"] += 1
+        return real_features(conn, on_date, config=config)
+
+    _without_required_patterns(monkeypatch)
+    with store() as instance:
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": True},
+            resolver_enable_confirmed=True,
+            effective_from="2024-01-01",
+        )
+        monkeypatch.setattr(engine_mod, "load_config_bundle", counting_gather)
+        monkeypatch.setattr(settings_profile, "feature_settings", counting_features)
+        monkeypatch.setattr(
+            resolver.generator, "candidate_pools", lambda *args, **kwargs: _pools()
+        )
+        prescription = build_prescription(
+            instance.connection, for_date="2024-01-15", session_type="squat"
+        )
+    assert prescription.executable, prescription.issues
+    assert counts == {"gather": 1, "features": 1}
 
 
 def test_cached_resolver_build_matches_uncached_serialization(monkeypatch) -> None:
@@ -202,10 +248,6 @@ def test_resolver_marks_unrated_suggestions_as_pending_and_blocks_start(monkeypa
         with pytest.raises(ValueError, match="rate the suggested exercise"):
             workout.start(
                 instance.connection, for_date="2024-01-15", plan=payload,
-                readiness={
-                    "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                    "stress": 4, "nutrition": 4, "hydration": 4,
-                },
             )
         count = instance.connection.execute(
             "SELECT COUNT(*) FROM workout_session"
@@ -237,12 +279,92 @@ def test_unrated_suggestions_do_not_block_start_when_can_do_is_not_required(monk
         payload = server.prescription_dict(prescription)
         started = workout.start(
             instance.connection, for_date="2024-01-15", plan=payload,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
     assert started["status"] == "in_progress"
+
+
+def test_level_one_back_flare_prefers_the_low_axial_squat() -> None:
+    """A level-1 back flare keeps the squat family but penalises the axial choice."""
+    with store() as instance:
+        repositories.append_symptom(
+            instance.connection,
+            logged_on="2024-01-15",
+            timing="pre_session",
+            region="low_back",
+            level=1,
+        )
+        # Bench + squat has no erector slot, so a level-1 back flare leaves the whole
+        # template feasible; the squat support pool is where the preference is visible.
+        pools = generator.candidate_pools(
+            instance.connection, for_date="2024-01-15", session_type="bench_squat"
+        )
+        assert "ssb_squat" in pools.pools["squat_support"]
+        assert "belt_squat" in pools.pools["squat_support"]
+        base = {
+            slot.id: pools.pools[slot.id][0] for slot in pools.template.slots
+        }
+        ssb = {**base, "squat_support": "ssb_squat"}
+        belt = {**base, "squat_support": "belt_squat"}
+        inputs = EvaluationInputs()
+        high = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=ssb,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+        )
+        low = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=belt,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+        )
+        off = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=pools.template,
+            assignment=belt,
+            candidate_pools=pools.pools,
+            inputs=inputs,
+            injury_preference_enabled=False,
+        )
+    assert low.components.injury_load < high.components.injury_load
+    assert low.quality_key < high.quality_key
+    assert off.components.injury_load == 0.0
+
+
+def test_required_top_set_yields_to_the_injury_preference() -> None:
+    with store() as instance:
+        repositories.append_symptom(
+            instance.connection,
+            logged_on="2024-01-15",
+            timing="pre_session",
+            region="low_back",
+            level=1,
+        )
+        # Drop the erector slot (a direct back link) so the level-1 flare leaves a feasible
+        # template; the point under test is the top-set decision, not slot omission.
+        full = templates.SessionTemplate.load("squat")
+        slots = tuple(slot for slot in full.slots if slot.id != "erector")
+        base = replace(full, slots=slots)
+        pools = {slot.id: tuple(slot.exercises) for slot in slots}
+        pools["squat_main"] = ("ssb_squat", "belt_squat")
+        assignment = {slot.id: pools[slot.id][0] for slot in slots}
+        assignment["squat_main"] = "belt_squat"
+        evaluated = evaluator.evaluate_assignment(
+            instance.connection,
+            for_date="2024-01-15",
+            base_template=base,
+            assignment=assignment,
+            candidate_pools=pools,
+            inputs=EvaluationInputs(top_set_intent="required"),
+        )
+    top_set = evaluated.prescription.notes["top_set"]
+    assert top_set["status"] == "fallback"
+    assert top_set["reason_code"] == "safety_override"
 
 
 def test_enabled_resolver_rejects_selection_override(monkeypatch) -> None:
@@ -274,13 +396,21 @@ def test_build_resolved_loads_history_once_for_every_evaluation(monkeypatch) -> 
     _without_required_patterns(monkeypatch)
     loads: list[int] = []
     real_load = History.load.__func__
+    real_from_store = History.from_store.__func__
 
     @classmethod
     def counting_load(cls, conn, **kwargs):
         loads.append(1)
         return real_load(cls, conn, **kwargs)
 
+    @classmethod
+    def counting_from_store(cls, store, **kwargs):
+        loads.append(1)
+        return real_from_store(cls, store, **kwargs)
+
+    # The resolver reads through the view, so the view entry point is what counts.
     monkeypatch.setattr(History, "load", counting_load)
+    monkeypatch.setattr(History, "from_store", counting_from_store)
     with store() as instance:
         settings_profile.save(
             instance.connection,
@@ -309,6 +439,87 @@ def test_build_resolved_loads_history_once_for_every_evaluation(monkeypatch) -> 
 
     assert resolved.beam.as_dict()["evaluated"] == 4
     assert len(loads) == 1
+
+def test_build_resolved_evaluates_rules_once_for_every_evaluation(monkeypatch) -> None:
+    """Four candidate builds share one rule evaluation for the same context."""
+    _without_required_patterns(monkeypatch)
+    from strength_coach.prescribe import engine
+
+    calls: list[int] = []
+    real_evaluate = engine.evaluate
+
+    def counting_evaluate(document, context, **kwargs):
+        calls.append(1)
+        return real_evaluate(document, context, **kwargs)
+
+    monkeypatch.setattr(engine, "evaluate", counting_evaluate)
+    with store() as instance:
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": True},
+            resolver_enable_confirmed=True,
+            effective_from="2024-01-01",
+        )
+        wide = replace(
+            _pools(),
+            pools={
+                "power": ("box_jump",),
+                "squat_main": (
+                    "ssb_squat", "competition_squat", "belt_squat", "split_squat",
+                ),
+            },
+        )
+        monkeypatch.setattr(
+            resolver.generator, "candidate_pools", lambda *args, **kwargs: wide
+        )
+        resolved = resolver.build_resolved(
+            instance.connection,
+            for_date="2024-01-15",
+            session_type="squat",
+            inputs=EvaluationInputs(minimum_target_minutes=30, top_set_intent="off"),
+        )
+
+    assert resolved.beam.as_dict()["evaluated"] == 4
+    assert len(calls) == 1
+
+
+
+
+def test_search_merges_calibration_targets_deterministically(monkeypatch) -> None:
+    """Candidate targets return per evaluation and merge once, in evaluation order."""
+    from strength_coach.prescribe import engine
+
+    monkeypatch.setattr(
+        resolver.History, "from_store",
+        classmethod(lambda cls, store, **kwargs: None),
+    )
+    monkeypatch.setattr(
+        engine, "calibration_id_for", lambda target, for_date: target,
+    )
+    evaluations = (
+        SimpleNamespace(calibration_targets=("a", "b")),
+        SimpleNamespace(calibration_targets=("b", "c")),
+    )
+    result = SimpleNamespace(evaluated=evaluations)
+    monkeypatch.setattr(resolver.beam_mod, "search", lambda *args, **kwargs: result)
+    sink: list[str] = []
+    pools = SimpleNamespace(
+        template=SimpleNamespace(),
+        pools={},
+        required_patterns=(),
+        candidate_patterns={},
+    )
+    outcome = resolver._search_assignments(
+        SimpleNamespace(taxonomy=None),
+        for_date="2024-01-15",
+        session_type="squat",
+        pools=pools,
+        inputs=EvaluationInputs(pending=sink, policy_result=object()),
+        settings=SimpleNamespace(injury_preference_enabled=False),
+        effective_beam_config=resolver.beam_mod.BeamConfig(),
+    )
+    assert outcome is result
+    assert sink == ["a", "b", "c"]
 
 
 def test_the_full_evaluation_budget_is_profile_writable(monkeypatch) -> None:
@@ -374,10 +585,6 @@ def test_preview_payload_freezes_into_workout_start(monkeypatch) -> None:
             instance.connection,
             for_date="2024-01-15",
             plan=payload,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
         frozen = workout.get(instance.connection, started["workout_id"])
     assert [item["exercise_id"] for item in frozen["plan"]["items"]] == [
@@ -420,10 +627,6 @@ def test_resolver_top_set_executes_and_materialises_attribution(monkeypatch) -> 
             for_date="2024-01-15",
             plan=payload,
             prescription_id=prescription_id,
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
-            },
         )
         import json
 
@@ -475,10 +678,6 @@ def test_resolver_top_set_executes_and_materialises_attribution(monkeypatch) -> 
                     "exercise_id": "ssb_squat", "sets": 1, "reps_low": 5,
                     "reps_high": 5, "load_kg": 100.0, "rir_target": 2,
                 }],
-            },
-            readiness={
-                "sleep": 4, "energy": 4, "mood": 4, "soreness": 2,
-                "stress": 4, "nutrition": 4, "hydration": 4,
             },
         )
         workout.end(instance.connection, second["workout_id"], session_rpe=7, duration_min=10)
@@ -688,7 +887,13 @@ def test_invalid_resolver_failure_stage_is_rejected() -> None:
         resolver.ResolverBuildError("not-a-stage", "boom")
 
 
-def test_actual_volume_drop_is_not_a_successful_assignment(monkeypatch) -> None:
+def test_a_volume_drop_builds_the_derived_session_before_dispatch(monkeypatch) -> None:
+    """A drop day belongs to the drop branch, not to the resolver.
+
+    The branch renames the session and owns its slots, which the resolver's evaluator rightly
+    treats as an invalid assignment. Deciding it before dispatch keeps the day buildable with the
+    resolver enabled instead of failing the request.
+    """
     with drop_store() as instance:
         settings_profile.save(
             instance.connection,
@@ -708,23 +913,25 @@ def test_actual_volume_drop_is_not_a_successful_assignment(monkeypatch) -> None:
             volume_budget_enabled=True,
             main_lift_policy="drop",
         )
-        monkeypatch.setattr(
-            resolver.generator,
-            "candidate_pools",
-            lambda *args, **kwargs: _pools("hinge"),
-        )
-        with pytest.raises(resolver.ResolverBuildError) as caught:
-            build_prescription(
-                instance.connection,
-                for_date="2026-10-29",
-                session_type="hinge",
-                drop_confirmed=True,
-                use_resolver=True,
+
+        def _unexpected(*args, **kwargs):
+            raise AssertionError(
+                "the drop branch must be decided before resolver dispatch"
             )
-    assert caught.value.stage == "assignment_search"
-    assert caught.value.beam_result is not None
-    assert caught.value.beam_result.diagnostic is not None
-    assert caught.value.beam_result.diagnostic.session_replaced is True
+
+        monkeypatch.setattr(resolver, "build_resolved", _unexpected)
+        prescription = build_prescription(
+            instance.connection,
+            for_date="2026-10-29",
+            session_type="hinge",
+            drop_confirmed=True,
+            use_resolver=True,
+        )
+    assert (
+        prescription.session_type == "technique"
+        or prescription.session_type.startswith("volume_fill_")
+    )
+    assert any("MOD-VOL-005" in warning for warning in prescription.warnings)
 
 
 def test_final_structural_integrity_is_rechecked(monkeypatch) -> None:
@@ -900,6 +1107,62 @@ def test_fingerprint_nonfinite_and_dataframe_schema_are_distinct() -> None:
     assert resolver._canonical(category) != resolver._canonical(
         pd.DataFrame({"value": ["a", "b"]})
     )
+
+
+def test_prescription_fingerprint_digests_each_component_once(monkeypatch) -> None:
+    paths: list[str] = []
+    real = resolver.content_digest
+
+    def counting(value, *, path="input"):
+        paths.append(path)
+        return real(value, path=path)
+
+    monkeypatch.setattr(resolver, "content_digest", counting)
+    resolver.prescription_input_fingerprint(
+        for_date="2024-01-15",
+        session_type="squat",
+        assignment=(("power", "box_jump"),),
+        template_digest="t" * 64,
+        policy_digest="p" * 64,
+        catalogue_digest="c" * 64,
+        inputs=EvaluationInputs(minimum_target_minutes=30),
+        resolved={"a": 1},
+        resolver_settings={"enabled": True},
+        candidate_pools={"power": ("box_jump",)},
+    )
+    assert paths == [
+        "inputs",
+        "resolved_settings",
+        "resolver_settings",
+        "candidate_pools",
+        "beam_config",
+    ]
+
+
+def test_prescription_fingerprint_is_stable_and_frame_sensitive() -> None:
+    import pandas as pd
+
+    def fingerprint(frame):
+        return resolver.prescription_input_fingerprint(
+            for_date="2024-01-15",
+            session_type="squat",
+            assignment=(("power", "box_jump"),),
+            template_digest="t" * 64,
+            policy_digest="p" * 64,
+            catalogue_digest="c" * 64,
+            inputs=EvaluationInputs(history={"sets": frame}),
+            resolved={},
+            resolver_settings={},
+            candidate_pools={},
+        )
+
+    frame = pd.DataFrame({"value": [1.0, float("nan")]})
+    assert fingerprint(frame) == fingerprint(frame.copy())
+    changed = frame.copy()
+    changed.loc[0, "value"] = 2.0
+    assert fingerprint(frame) != fingerprint(changed)
+    nullable = pd.DataFrame({"value": [1.0, float("nan")]}, dtype="Float64")
+    assert fingerprint(frame) != fingerprint(nullable)
 
 
 def test_resolver_failure_has_a_structured_stage(monkeypatch) -> None:

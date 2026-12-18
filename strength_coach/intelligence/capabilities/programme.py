@@ -116,6 +116,12 @@ def _deload_value(
 def programme_block(
     conn: sqlite3.Connection, request: ProgrammeRequest, execution: ExecutionContext
 ) -> Envelope:
+    """Build the read-only programme-block envelope for the requested window.
+
+    The block is a reporting window, not a stored object: settings, deload state, regime,
+    declared breaks and attendance are all read as of the requested date. Each fact names its
+    method so the model can cite it without recomputing anything.
+    """
     end = request.as_of
     start = end - dt.timedelta(days=7 * request.block_weeks - 1)
     day = end.isoformat()

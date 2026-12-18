@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import injury_signal
 from strength_coach.rules import RuleContext
@@ -30,13 +30,11 @@ SESSIONS = [
 @contextmanager
 def store_with(rows=None):
     training = make_training(rows or SESSIONS)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store
     finally:
@@ -46,7 +44,7 @@ def store_with(rows=None):
 def log(conn, day, level, *, region="low_back", settled=None, timing="pre_session"):
     repositories.append_symptom(
         conn, logged_on=day, timing=timing, region=region,
-        level=level, settled_within_48h=settled,
+        level=level,
     )
 
 
@@ -68,6 +66,41 @@ def test_every_configured_region_is_reported():
         signal = injury_signal.compute(store.connection, "2024-03-01", config=CONFIG)
 
     assert len(signal.as_dict()["regions"]) == 11
+
+
+def test_a_mild_flare_excludes_direct_links_only():
+    with store_with() as store:
+        log(store.connection, "2024-02-01", 1, region="low_back")
+        signal = injury_signal.compute(
+            store.connection, "2024-02-01", config=CONFIG
+        )
+
+    region = signal.region("low_back")
+    assert region.status == "active"
+    rule = CONFIG.regions["low_back"]
+    assert injury_signal.excluded_exercises(signal) == frozenset(
+        injury_signal.direct_linked_exercises(rule)
+    )
+    # A hinge loads the low back directly; a squat only indirectly, so it stays selectable
+    # for the level-1 back tier to hold at RIR 2-4.
+    assert "trap_bar_deadlift" in injury_signal.direct_linked_exercises(rule)
+    assert "ssb_squat" not in injury_signal.excluded_exercises(signal)
+    # The internal direct set must not widen the wire payload.
+    assert "direct_exercises" not in region.as_dict()
+
+
+def test_a_full_flare_excludes_every_linked_lift():
+    with store_with() as store:
+        log(store.connection, "2024-02-01", 2, region="low_back")
+        signal = injury_signal.compute(
+            store.connection, "2024-02-01", config=CONFIG
+        )
+
+    rule = CONFIG.regions["low_back"]
+    assert injury_signal.excluded_exercises(signal) == frozenset(
+        injury_signal.linked_exercises(rule)
+    )
+    assert "ssb_squat" in injury_signal.excluded_exercises(signal)
 
 
 def test_a_region_names_the_patterns_it_loads_not_just_canonical_lifts():
@@ -427,5 +460,36 @@ def test_a_region_with_no_links_at_all_still_fails(tmp_path):
     source = tmp_path / "injuries.yaml"
     source.write_text(yaml.safe_dump(raw))
 
-    with pytest.raises(injury_signal.InjuryConfigError, match="no direct or indirect"):
+    with pytest.raises(
+        injury_signal.InjuryConfigError, match="no direct, indirect or irritant"
+    ):
         injury_signal.InjuryConfig.load(source)
+
+def test_a_continuation_reading_does_not_reset_the_episode():
+    # A flare logged on the following day continues the same episode: it must not zero the
+    # loaded evidence or count as a prior flare (DEC-SYMPTOM-09).
+    with store_with() as store:
+        conn = store.connection
+        log(conn, "2024-01-08", 1, timing="post_session")
+        log(conn, "2024-01-09", 1)
+        region = injury_signal.compute(
+            conn, "2024-01-10", config=CONFIG
+        ).region("low_back")
+
+    assert region.prior_flares == 0
+    assert region.loaded_sessions == 1
+    assert region.flared_sessions == 1
+
+
+def test_a_clear_reading_between_flares_starts_a_new_episode():
+    with store_with() as store:
+        conn = store.connection
+        log(conn, "2024-01-08", 1)
+        log(conn, "2024-01-09", 0)
+        log(conn, "2024-01-15", 1)
+        region = injury_signal.compute(
+            conn, "2024-01-16", config=CONFIG
+        ).region("low_back")
+
+    assert region.prior_flares == 1
+    assert region.window_days == CONFIG.regions["low_back"].window_days(1)

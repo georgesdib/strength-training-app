@@ -20,7 +20,7 @@ pytest.importorskip("mcp", reason="optional intelligence MCP extra")
 pytest.importorskip("httpx2", reason="MCP client dependency")
 import httpx2
 import uvicorn
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -64,16 +64,13 @@ def _seed(path: Path) -> str:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2026-10-19", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         started = workout.start(
-            store.connection, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-        )
+            store.connection, for_date="2026-11-02", plan=PLAN)
         workout.add_set(store.connection, started["workout_id"],
                         exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2)
         workout.end(store.connection, started["workout_id"], session_rpe=7, duration_min=50)
@@ -179,7 +176,6 @@ def test_live_http_tools_and_resource(live):
         "get_training_overview",
         "get_session_details",
         "get_exercise_progression",
-        "get_readiness_history",
         "get_adherence_analysis",
         "get_prescription",
         "get_vbt_analysis",

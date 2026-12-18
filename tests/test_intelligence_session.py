@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import service
 
 from strength_coach import history, workout
@@ -55,8 +55,7 @@ def conn():
 
 def _completed_workout(conn) -> str:
     started = workout.start(
-        conn, for_date=PLAN["for_date"], plan=PLAN, readiness=READINESS
-    )
+        conn, for_date=PLAN["for_date"], plan=PLAN)
     workout.add_set(
         conn, started["workout_id"], exercise_id="trap_bar_deadlift",
         load_kg=100, reps=5, rir=2,
@@ -118,11 +117,9 @@ def test_imported_session_reports_sets_and_unavailable_analysis(conn):
         {"Date": "2026-10-26", "Exercise": "Trap Bar Deadlift", "Weight_Used": "155",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     session_id = "2026-10-19"
     result = _session(conn, session_id=session_id)
@@ -141,11 +138,9 @@ def test_voided_imported_session_is_no_data(conn):
         {"Date": "2026-10-19", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     history.void_session(conn, "2026-10-19", reason="duplicate")
     result = _session(conn, session_id="2026-10-19")
@@ -156,8 +151,7 @@ def test_voided_imported_session_is_no_data(conn):
 
 def test_active_workout_is_invalid_state(conn):
     started = workout.start(
-        conn, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-    )
+        conn, for_date="2026-11-02", plan=PLAN)
     result = _session(conn, workout_id=started["workout_id"])
     assert not result.ok
     assert result.error.code == "invalid_state"

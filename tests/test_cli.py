@@ -7,11 +7,10 @@ AFC-3 longitudinal observations.
 
 from __future__ import annotations
 
-import datetime
 import json
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import cli
 from strength_coach.store import db, importer
@@ -35,12 +34,10 @@ ROWS = [
 def database(tmp_path):
     path = tmp_path / "coach.db"
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
     return path
@@ -66,27 +63,12 @@ def test_resolver_policy_validation_and_preview_failure(capsys):
     assert "digest" in capsys.readouterr().out
 
 
-def test_resolver_preview_enforces_readiness_and_date_rules(database, capsys):
-    today = datetime.date.today().isoformat()
-    code = cli.main([
-        "--db", str(database), "resolver", "preview", "--date", today,
-        "--session-type", "squat",
-    ])
-    assert code == 2
-    assert "readiness required" in capsys.readouterr().out
-
+def test_resolver_preview_enforces_the_date_rule(database, capsys):
     code = cli.main([
         "--db", str(database), "resolver", "preview", "--date", "not-a-date",
     ])
     assert code == 2
     assert "YYYY-MM-DD" in capsys.readouterr().out
-
-    code = cli.main([
-        "--db", str(database), "resolver", "preview", "--date", today,
-        "--session-type", "squat", "--allow-unknown-readiness", "--json",
-    ])
-    assert code == 2
-    assert '"stage": "dispatch"' in capsys.readouterr().out
 
 
 def test_cli_resolver_enable_requires_acknowledgement(database, capsys):
@@ -165,12 +147,10 @@ def test_run_squat_uses_the_squat_template(tmp_path, capsys):
              "RIR": "2", "Reps_Done": "10"},
         ]
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 

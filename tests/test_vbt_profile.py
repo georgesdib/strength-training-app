@@ -2,7 +2,7 @@
 
 import pandas as pd
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import derived
 from strength_coach.features import vbt_profile as profile
@@ -16,7 +16,7 @@ def enriched(rows: list[dict]) -> pd.DataFrame:
 def clean_sets(rows: list[dict]):
     from strength_coach.ingest import clean
 
-    return clean.build_clean_sets(make_training(rows), make_readiness([{}])).sets
+    return clean.build_clean_sets(make_training(rows)).sets
 
 
 def bench_rows(loads, velocity, *, rir="2", days=("2024-01-01", "2024-01-08", "2024-01-15", "2024-01-22")):

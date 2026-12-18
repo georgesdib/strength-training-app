@@ -13,8 +13,9 @@ from dataclasses import replace
 
 import pytest
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.prescribe import (
     SessionTemplate,
@@ -32,17 +33,14 @@ from strength_coach.store import db, importer
 
 
 @contextmanager
-def store_with(rows, readiness_rows=None):
+def store_with(rows):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
             store.connection,
             training,
-            readiness,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         from strength_coach.store import repositories
 
@@ -163,6 +161,80 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
 # --- the engine ------------------------------------------------------------
 
 
+
+def _gathered_settings(conn, for_date):
+    """The settings a build gathers once and shares, without building a prescription."""
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe.gather import load_config_bundle
+
+    config = load_config_bundle()
+    features = settings_profile.feature_settings(conn, for_date, config=config)
+    return features, engine_mod._budget_config(conn, for_date, config)
+
+
+def _view(conn, for_date):
+    """The read seam a build hands to its stages."""
+    from strength_coach.prescribe.store_view import StoreView
+
+    return StoreView.from_connection(conn, for_date)
+
+
+def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import volume_budget as volume_budget_mod
+
+    calls: list[tuple] = []
+
+    def applied(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {"applied": True, "session_type": "volume_fill_hinge"}
+
+    monkeypatch.setattr(volume_budget_mod, "plan_drop_from_store", applied)
+    with store_with(BASE_HISTORY) as store:
+        features, budget = _gathered_settings(store.connection, "2024-01-15")
+        assert engine_mod._drop_branch_applies(
+            _view(store.connection, "2024-01-15"),
+            for_date="2024-01-15",
+            session_type="hinge",
+            drop_confirmed=False,
+            projected_items=(),
+            projected_sessions=0,
+            features=features,
+            budget=budget,
+        )
+        assert len(calls) == 1
+
+    monkeypatch.setattr(
+        volume_budget_mod, "plan_drop_from_store",
+        lambda *args, **kwargs: {"applied": False},
+    )
+    with store_with(BASE_HISTORY) as store:
+        features, budget = _gathered_settings(store.connection, "2024-01-15")
+        assert not engine_mod._drop_branch_applies(
+            _view(store.connection, "2024-01-15"),
+            for_date="2024-01-15",
+            session_type="hinge",
+            drop_confirmed=False,
+            projected_items=(),
+            projected_sessions=0,
+            features=features,
+            budget=budget,
+        )
+        # Derived and synthetic session types are never probed: only the four catalogue
+        # templates can be replaced, and plan_drop cannot load the others.
+        for derived in ("accessory", "volume_fill_hinge", "technique"):
+            assert not engine_mod._drop_branch_applies(
+                _view(store.connection, "2024-01-15"),
+                for_date="2024-01-15",
+                session_type=derived,
+                drop_confirmed=False,
+                projected_items=(),
+                projected_sessions=0,
+                features=features,
+                budget=budget,
+            )
+
+
 def test_engine_builds_an_executable_prescription():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(store.connection, for_date="2024-01-08")
@@ -257,32 +329,23 @@ def test_engine_does_not_look_ahead():
     assert [i.load_kg for i in before.items] == [i.load_kg for i in after.items]
 
 
-def test_fatigue_modifier_reduces_loads_and_cites_readiness():
-    with store_with(BASE_HISTORY, readiness_rows=[{"Date": "2024-01-08", "Sleep": "2"}]) as store:
-        prescription = build_prescription(store.connection, for_date="2024-01-08")
+def test_readiness_no_longer_changes_a_prescription():
+    with store_with(BASE_HISTORY) as store:
+        poor = build_prescription(store.connection, for_date="2024-01-08")
         context = RuleContext.from_store(store.connection, end="2024-01-08")
-        assert not validate_references(prescription, context, store.connection)
+        assert not validate_references(poor, context, store.connection)
+    with store_with(
+        BASE_HISTORY
+    ) as store:
+        good = build_prescription(store.connection, for_date="2024-01-08")
 
-    assert prescription.fallback_level == "fatigue_reduced"
-    assert any("MOD-FAT-001" in warning for warning in prescription.warnings)
-    for item in prescription.items:
-        assert "MOD-FAT-001" in item.rationale_refs
-        assert "readiness:2024-01-08" in item.rationale_refs
-        assert loads.is_multiple_of(item.load_kg, 0.5)
-
-
-def test_a_readiness_set_cut_is_not_undone_by_the_under_mev_top_up():
-    # DEC-VOLUME-33: the squat session's accessories are below MEV, so the progression would
-    # normally add a set back; a poor-readiness cut must win instead.
-    with store_with(BASE_HISTORY, readiness_rows=[{"Date": "2024-01-08", "Sleep": "2"}]) as store:
-        prescription = build_prescription(
-            store.connection, for_date="2024-01-08", session_type="squat"
-        )
-
-    row = next(i for i in prescription.items if i.exercise_id == "dumbbell_row")
-    assert row.sets == 2
-    assert "MOD-FAT-001" in row.rationale_refs
-    assert "MOD-VOL-002" not in row.rationale_refs
+    assert [(i.sets, i.load_kg, i.rir_target) for i in poor.items] == [
+        (i.sets, i.load_kg, i.rir_target) for i in good.items
+    ]
+    assert not any("MOD-FAT-001" in warning for warning in poor.warnings)
+    assert not any(
+        "MOD-FAT-001" in ref for item in poor.items for ref in item.rationale_refs
+    )
 
 
 def test_a_missing_e1rm_is_reported_not_invented():
@@ -343,7 +406,7 @@ def test_accessories_progress_by_double_progression():
 
 
 def test_core_work_is_prescribed_on_the_strength_days_only():
-    # DEC-CORE-01 / docs/CORE-TRAINING.md: two reps-based core slots, never on the hinge day,
+    # DEC-CORE-01 / docs/technical/methodology/CORE-TRAINING.md: two reps-based core slots, never on the hinge day,
     # and never time-based (progressing a plank "top of range" would mean holding longer).
     squat = [e for slot in SessionTemplate.load("squat").slots for e in slot.exercises]
     bench_squat = [e for slot in SessionTemplate.load("bench_squat").slots
@@ -470,7 +533,7 @@ def test_selection_b_requires_confirmation():
 
     from strength_coach.prescribe import selection as selection_mod
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="bench_support",
             current="bench_press_narrow",
@@ -489,7 +552,7 @@ def test_selection_b_requires_confirmation():
     ]
     with (
         store_with(rows) as store,
-        patch("strength_coach.prescribe.engine.selection_mod.select", fake_select),
+        patch("strength_coach.prescribe.selection.select_from_store", fake_select),
     ):
         prescription = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
@@ -506,7 +569,7 @@ def test_selection_b_requires_confirmation():
 def test_selection_c_is_never_automatic():
     from strength_coach.prescribe import selection as selection_mod
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="accessory_pull_up",
             current="lat_pulldown",
@@ -525,7 +588,7 @@ def test_selection_c_is_never_automatic():
     ]
     with store_with(rows) as store:
         from unittest.mock import patch
-        with patch("strength_coach.prescribe.engine.selection_mod.select", fake_select):
+        with patch("strength_coach.prescribe.selection.select_from_store", fake_select):
             prescription = build_prescription(
                 store.connection, for_date="2024-01-15", session_type="hinge",
                 apply_selection=True, selection_confirmed=True,
@@ -537,29 +600,33 @@ def test_selection_c_is_never_automatic():
         assert prescription.notes["selection"]["applied"] is False
 
 
-def test_per_lift_readiness_can_only_lower_a_load():
+def test_per_lift_adjustment_can_only_lower_a_load():
     rows = BASE_HISTORY + [
         {"Date": "2024-01-06", "Exercise": "Trap Bar Deadlift", "Weight_Used": "100",
          "RIR": "0", "Reps_Done": "5"},
     ]
-    readiness = [{"Date": "2024-01-08", "Sleep": "4", "Energy": "4", "Mood": "4",
-                  "Stress": "4", "Soreness": "4"}]
-    with store_with(rows, readiness_rows=readiness) as store:
+    with store_with(rows) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-01-08", session_type="hinge"
         )
 
-    entry = prescription.notes["per_lift_readiness"]["trap_bar_deadlift"]
-    assert entry["score"] < 0.8
-    assert any("MOD-FAT-001" in warning for warning in prescription.warnings)
-    assert any("per-lift readiness applied" in warning for warning in prescription.warnings)
+    entry = prescription.notes["per_lift_adjustment"]["trap_bar_deadlift"]
+    assert entry["triggered"] is True
+    assert entry["adjustment"] <= -0.15
+    assert any("per-lift adjustment applied" in warning for warning in prescription.warnings)
+    affected = next(
+        item for item in prescription.items if item.exercise_id == "trap_bar_deadlift"
+    )
+    assert any(
+        ref.startswith("per_lift_adjustment:") for ref in affected.rationale_refs
+    )
 
 
 def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
     from strength_coach.prescribe import selection as selection_mod
     from strength_coach.prescribe.engine import validate_references
 
-    def fake_select(conn, context, on_date, day, **kwargs):
+    def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="bench_support",
             current="bench_press_narrow",
@@ -572,7 +639,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
             requires_confirmation=True,
         )]
 
-    monkeypatch.setattr("strength_coach.prescribe.engine.selection_mod.select", fake_select)
+    monkeypatch.setattr("strength_coach.prescribe.selection.select_from_store", fake_select)
     rows = BASE_HISTORY + [
         {"Date": "2024-01-08", "Exercise": "Lat Pulldown", "Weight_Used": "60",
          "RIR": "2", "Reps_Done": "10"},
@@ -795,3 +862,123 @@ def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
     assert cap_issues
     assert "trap_bar_deadlift" in cap_issues[0]
     assert "back_extension" in cap_issues[0]
+
+
+# --- the input document ----------------------------------------------------
+
+
+def test_a_document_build_needs_no_connection(monkeypatch):
+    """`build_from_inputs` runs after the store is closed and matches the adapter.
+
+    This is the boundary's whole claim: the document plus the derived block are enough, so a
+    build cannot depend on the database still being open. Closing the store first means any
+    remaining read would fail loudly rather than quietly succeed.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import gather
+    from strength_coach.prescribe.inputs import (
+        SCHEMA_VERSION,
+        HistoryInputs,
+        PrescriptionInputs,
+    )
+    from strength_coach.prescribe.store_view import StoreView
+
+    rows = week_sessions("2024-01-02", "2024-01-04", "2024-01-09", "2024-01-11")
+    with store_with(rows) as store:
+        direct = build_prescription(store.connection, for_date="2024-01-15", session_type="squat")
+        view = StoreView.from_connection(store.connection, "2024-01-15")
+        history = gather.history_inputs(store.connection)
+        document = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date="2024-01-15",
+            session_type="squat",
+            history=HistoryInputs(sets=history.sets, sessions=history.sessions),
+            profile=gather.profile_inputs(store.connection, "2024-01-15"),
+            dated=gather.dated_state_inputs(store.connection, "2024-01-15"),
+            config=view.config,
+            catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                view, window_days=view.features.thresholds.e1rm_window_days,
+            ),
+            document=None,
+        )
+        # Poison the connection rather than closing it: sqlite3 keeps answering after
+        # `close()` on a pooled handle, so a read would silently succeed. A view that has no
+        # connection at all is the real claim under test.
+        store.close()
+        # WP2 ratchet: the converted sites must read their document, not the config files.
+        # A fall-through to `load()` fails here instead of quietly reading disk.
+        from strength_coach.features import recent_stress
+        from strength_coach.prescribe import minimum_session as minimum_session_mod
+        from strength_coach.prescribe import schemes as schemes_mod
+
+        def _must_not_load(*_args, **_kwargs):
+            raise AssertionError("a document build called a config file loader")
+
+        for config_type in (
+            minimum_session_mod.MinimumSessionConfig,
+            schemes_mod.Schemes,
+            recent_stress.StressConfig,
+        ):
+            monkeypatch.setattr(config_type, "load", staticmethod(_must_not_load))
+
+        # WP5 ratchet: a document build rebuilds the taxonomy from its catalogue and never
+        # falls back to the process singleton.
+        from strength_coach.utils import exercises as exercises_mod
+
+        def _must_not_read_taxonomy(*_args, **_kwargs):
+            raise AssertionError("a document build read the taxonomy singleton")
+
+        monkeypatch.setattr(exercises_mod, "taxonomy", _must_not_read_taxonomy)
+
+        from_document = engine_mod.build_from_inputs(document)
+
+    assert from_document.items == direct.items
+    assert from_document.notes == direct.notes
+    assert from_document.warnings == direct.warnings
+    assert from_document.issues == direct.issues
+
+
+def test_build_from_inputs_matches_the_conn_adapter():
+    """The document path and the connection path produce the same prescription.
+
+    `build_prescription` gathers the document and then calls `build_from_inputs`, so the two
+    must agree on every field. This is the parity check that keeps the seam honest: a document
+    that lost a dated fact would change the plan here, not silently in production.
+    """
+    from strength_coach.prescribe import engine as engine_mod
+    from strength_coach.prescribe import gather
+    from strength_coach.prescribe.inputs import (
+        SCHEMA_VERSION,
+        HistoryInputs,
+        PrescriptionInputs,
+    )
+    from strength_coach.prescribe.store_view import StoreView
+
+    rows = week_sessions("2024-01-02", "2024-01-04", "2024-01-09", "2024-01-11")
+    with store_with(rows) as store:
+        direct = build_prescription(store.connection, for_date="2024-01-15", session_type="squat")
+        view = StoreView.from_connection(store.connection, "2024-01-15")
+        history = gather.history_inputs(store.connection)
+        document = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date="2024-01-15",
+            session_type="squat",
+            history=HistoryInputs(sets=history.sets, sessions=history.sessions),
+            profile=gather.profile_inputs(store.connection, "2024-01-15"),
+            dated=gather.dated_state_inputs(store.connection, "2024-01-15"),
+            config=view.config,
+            catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                view, window_days=view.features.thresholds.e1rm_window_days,
+            ),
+            document=None,
+        )
+        from_document = engine_mod.build_from_inputs(document, store=view)
+
+    assert from_document.for_date == direct.for_date
+    assert from_document.session_type == direct.session_type
+    assert from_document.items == direct.items
+    assert from_document.warnings == direct.warnings
+    assert from_document.issues == direct.issues
+    assert from_document.notes == direct.notes

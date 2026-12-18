@@ -5,9 +5,12 @@ model -- the LLM layer may only *explain* what this produced.
 """
 
 from strength_coach.prescribe.config import Thresholds
+from strength_coach.prescribe.decisions import decision_payload
 from strength_coach.prescribe.engine import build_prescription, validate_references
+from strength_coach.prescribe.errors import error_code, error_payload
 from strength_coach.prescribe.models import Prescription, PrescriptionItem
 from strength_coach.prescribe.templates import SessionTemplate, Slot, TemplateError
+from strength_coach.prescribe.validity import validate_prescription_output
 
 __all__ = [
     "SessionTemplate",
@@ -17,5 +20,9 @@ __all__ = [
     "TemplateError",
     "Thresholds",
     "build_prescription",
+    "decision_payload",
+    "error_code",
+    "error_payload",
+    "validate_prescription_output",
     "validate_references",
 ]

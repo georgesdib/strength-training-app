@@ -2,7 +2,8 @@
 
 This is a report, not a prescription controller. It answers "how much did each pattern get?"
 and compares the average to a broad config range, so volume drift is visible without inventing
-automatic set caps. The set valve under poor readiness remains a separate, explicit rule.
+automatic set caps. The readiness set valve was removed on 2026-12-06 (DEC-READINESS-25);
+no poor-readiness set cut exists.
 """
 
 from __future__ import annotations
@@ -10,10 +11,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -34,9 +36,19 @@ class VolumeConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> VolumeConfig:
-        source = Path(path or paths.config_dir("volume.v1.yaml"))
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls,
+        raw: Mapping[str, Any] | None,
+        indirect_raw: Mapping[str, Any] | None = None,
+        *,
+        source: Path | None = None,
+    ) -> VolumeConfig:
+        """Build from already-parsed volume and indirect-volume documents.
+
+        The core-boundary path uses this: both documents are part of the input, so the engine
+        never reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         targets = {
             str(key): (float(value[0]), float(value[1]))
             for key, value in (raw.get("targets") or {}).items()
@@ -57,10 +69,6 @@ class VolumeConfig:
         accounting = str((raw.get("ledger") or {}).get("set_accounting", "hard"))
         if accounting not in ("hard", "effective"):
             raise ValueError("volume ledger set_accounting must be hard or effective")
-        indirect_source = paths.config_dir("volume-indirect.v1.yaml")
-        indirect_raw = (
-            yaml_files.load_yaml_file(indirect_source) if indirect_source.exists() else {}
-        )
         indirect = {
             str(group): {str(target): float(weight) for target, weight in (targets or {}).items()}
             for group, targets in ((indirect_raw or {}).get("by_group") or {}).items()
@@ -77,8 +85,14 @@ class VolumeConfig:
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),
             under_mev_max_sets=max(1, int(under.get("max_sets_per_item", 8))),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> VolumeConfig:
+        raw, source = config_io.load_yaml("volume", path)
+        indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
+        return cls.from_document(raw, indirect_raw, source=source)
 
     def landmark(self, pattern: str) -> tuple[float, float, float, float] | None:
         if self.landmarks:
@@ -173,8 +187,18 @@ def compute(
     config: VolumeConfig | None = None,
     excluded_weeks: Iterable[int] = (),
     reset_weeks: Iterable[int] = (),
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict:
-    cfg = config or VolumeConfig.load()
+    """Compute rolling calendar-window volume for each landmark group.
+
+    The window is the current ISO week plus the configured preceding weeks. Weeks may be
+    excluded or reset; a reset week breaks the evidence chain and is not counted as a training
+    week. Patterns are judged as a *landmark group*, not individually, and effective accounting
+    adds indirect sets to the receiving group. The returned coverage block states the
+    denominator and which weeks were observed, so a sparse ledger is visible rather than read
+    as zero training.
+    """
+    cfg = config if config is not None else VolumeConfig.load()
     if sets.empty or "date" not in sets or "exercise_id" not in sets:
         return {"from": on_date, "to": on_date, "weeks": [], "patterns": [],
                 "source_sessions": []}
@@ -196,9 +220,9 @@ def compute(
         return {"from": start.date().isoformat(), "to": end.date().isoformat(),
                 "weeks": [], "patterns": [], "source_sessions": []}
 
-    taxonomy = exercises.taxonomy()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
     frame["pattern"] = frame["exercise_id"].map(
-        lambda value: (taxonomy.entities.get(str(value), {}) or {}).get("pattern")
+        lambda value: (taxonomy.get(str(value), {}) or {}).get("pattern")
     )
     frame = frame[frame["pattern"].notna()]
     frame["iso_week"] = frame["date"].dt.isocalendar().week.astype(int)
@@ -206,9 +230,11 @@ def compute(
     excluded = {int(week) for week in excluded_weeks}
     resets = {int(week) for week in reset_weeks}
     labels = [week for week in calendar_labels if week not in excluded]
+    # Unknown coverage cannot claim an unobserved week as zero; only observed weeks count.
     if cfg.ledger_coverage == "unknown":
         labels = [week for week in observed if week not in excluded]
     training_weeks = len((set(observed) - resets) & set(labels))
+    # A reset (zero/missed/break) week deliberately does not count as training evidence.
     denominator = max(1, len(labels))
     # Two passes: collect the raw patterns, then judge each *landmark group* as a whole.
     # Judging a raw pattern against a merged landmark is what made a low hanging_leg_raise
@@ -299,6 +325,7 @@ def compute(
             "average": round(total / denominator, 2),
             "effective_average": round(effective_total / denominator, 2),
         })
+    # Report zero weeks explicitly; the caller must see a sparse ledger, not infer it.
     zero_weeks = [week for week in labels if week not in set(observed)]
     return {
         "from": start.date().isoformat(),

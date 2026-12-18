@@ -1,6 +1,5 @@
 {
   "coverage": {
-    "days_with_readiness": 4,
     "sessions_considered": 2,
     "tracked_lifts": 2,
     "tracked_lifts_omitted": 0,
@@ -115,25 +114,6 @@
           "recent_median_kg": 122.1
         }
       ]
-    },
-    "readiness": {
-      "basis": "derived",
-      "comparability": null,
-      "evidence_ids": [
-        "ev:1f4733fbe7e4d9b361aec2d9"
-      ],
-      "gate": "signal",
-      "method": "strength_coach.features.readiness_score.compute",
-      "n": 4,
-      "note": null,
-      "quality_flags": [],
-      "unit": null,
-      "value": {
-        "direction": "flat",
-        "first_date": "2026-11-02",
-        "last_date": "2026-11-08",
-        "observed_days": 4
-      }
     },
     "sessions": {
       "basis": "observed",

@@ -5,7 +5,6 @@ sessions, and writes every artifact inside a single run trace. The acceptance cr
 phase 3 lives here -- importing the same export twice writes no second copy of anything,
 while two genuinely repeated sets stay two rows.
 
-Readiness is imported as `raw_row` only. Materialising `readiness_day` requires the
 duplicate-row merge rule (DQ-RD-01), which is still an open question (Q6), and inventing an
 answer here would bake a guess into storage.
 """
@@ -21,11 +20,9 @@ import pandas as pd
 from strength_coach import __version__
 from strength_coach.analytics import revision as analytics_revision
 from strength_coach.ingest import clean
-from strength_coach.ingest import readiness as readiness_mod
 from strength_coach.ingest import sessions as sessions_mod
 from strength_coach.store import db
 from strength_coach.store import repositories as repo
-from strength_coach.utils import measurements as measurement_utils
 from strength_coach.utils import paths
 
 
@@ -40,8 +37,6 @@ class ImportReport:
     clean_sets_existing: int
     sessions_written: int
     quarantined: int
-    readiness_days: int = 0
-    body_fat_measurements: int = 0
     issues: dict[str, int] = field(default_factory=dict)
     window_start: str | None = None
     window_end: str | None = None
@@ -81,7 +76,6 @@ def config_hash() -> str:
         paths.thresholds_yaml(),
         # Readiness derivation decides whether a session is downgraded, so it belongs in the
         # run's config hash for the same reason the load thresholds do.
-        paths.readiness_yaml(),
         # The measurement catalogue decides which exported body-fat values are imported and
         # how they are declared, so it is part of the run's config hash too.
         paths.measurements_yaml(),
@@ -99,17 +93,13 @@ def config_hash() -> str:
 def import_export(
     conn,
     training: pd.DataFrame,
-    readiness: pd.DataFrame,
     *,
     training_sha256: str,
-    readiness_sha256: str,
     config_hash_value: str | None = None,
     run_id: str | None = None,
 ) -> ImportReport:
-    """Clean a raw export pair and persist it; idempotent in content."""
-    input_hash = hashlib.sha256(
-        f"{training_sha256}:{readiness_sha256}".encode()
-    ).hexdigest()
+    """Clean a raw training export and persist it; idempotent in content."""
+    input_hash = hashlib.sha256(training_sha256.encode()).hexdigest()
 
     run = repo.start_run(
         conn,
@@ -126,11 +116,7 @@ def import_export(
             training_raw, training_inserted = repo.store_raw_rows(
                 conn, training, table_name="training", file_sha256=training_sha256
             )
-            readiness_raw, readiness_inserted = repo.store_raw_rows(
-                conn, readiness, table_name="readiness", file_sha256=readiness_sha256
-            )
-
-            result = clean.build_clean_sets(training, readiness)
+            result = clean.build_clean_sets(training)
             reconstructed = sessions_mod.build_sessions(result.sets)
 
             # Sessions first: clean_set.session_id is a foreign key into session.
@@ -154,27 +140,6 @@ def import_export(
                 )
             quarantined = repo.store_quarantine(conn, result.quarantine, raw_ids=training_raw)
 
-            # Readiness is merged here because the prescription engine needs one row per date for
-            # MOD-FAT-001; the merge rule is the documented Q6 default (DEC-READINESS-01).
-            readiness_result = readiness_mod.build_readiness_day(readiness)
-            readiness_days = repo.upsert_readiness_days(conn, readiness_result.days)
-
-            # Body fat is a periodic outcome, not a readiness input (DEC-MEASURE-02): the
-            # export's Fat_Percent column feeds the measurement log instead. Dates that
-            # already carry the metric are left alone so a re-import never duplicates a row.
-            catalogue = measurement_utils.MeasurementConfig.load()
-            body_spec = catalogue.metrics.get("body_fat_pct")
-            body_fat_measurements = 0
-            if body_spec is not None:
-                repo.ensure_metric_definition(conn, body_spec)
-                body_fat_measurements = repo.append_measurements_missing(
-                    conn,
-                    body_spec,
-                    readiness_mod.body_fat_measurements(readiness),
-                    source="device",
-                    method="imported from readiness Fat_Percent",
-                )
-
             dates = (result.sets["date"].dropna() if "date" in result.sets
                      else pd.Series(dtype="object"))
             window_start = pd.Timestamp(dates.min()).date().isoformat() if len(dates) else None
@@ -186,9 +151,7 @@ def import_export(
                 "input",
                 {
                     "training_sha256": training_sha256,
-                    "readiness_sha256": readiness_sha256,
                     "training_rows": int(len(training)),
-                    "readiness_rows": int(len(readiness)),
                 },
             )
             repo.log_event(
@@ -196,27 +159,23 @@ def import_export(
                 run.run_id,
                 "artifact",
                 {
-                    "raw_rows_inserted": training_inserted + readiness_inserted,
+                    "raw_rows_inserted": training_inserted,
                     "clean_sets_inserted": inserted,
                     "clean_sets_existing": existing,
                     "sessions_written": len(reconstructed),
                     "quarantined": quarantined,
-                    "readiness_days": readiness_days,
-                    "body_fat_measurements": body_fat_measurements,
                 },
             )
             repo.finish_run(conn, run.run_id, status="ok")
 
         return ImportReport(
             run_id=run.run_id,
-            raw_rows_inserted=training_inserted + readiness_inserted,
-            raw_rows_overlap=len(training) + len(readiness) - training_inserted - readiness_inserted,
+            raw_rows_inserted=training_inserted,
+            raw_rows_overlap=len(training) - training_inserted,
             clean_sets_inserted=inserted,
             clean_sets_existing=existing,
             sessions_written=len(reconstructed),
             quarantined=quarantined,
-            readiness_days=readiness_days,
-            body_fat_measurements=body_fat_measurements,
             issues=dict(result.issues),
             window_start=window_start,
             window_end=window_end,

@@ -1,4 +1,4 @@
-# Companion demand catalogue (docs/EXERCISE-DEMANDS.md, DEC-DEMAND-01).
+# Companion demand catalogue (docs/technical/features/EXERCISE-DEMANDS.md, DEC-DEMAND-01).
 #
 # Demand profiles are evidence claims about a movement, not fatigue scores. Values are
 # qualitative per dimension (low/moderate/high) and "unknown" is the default: an unrated

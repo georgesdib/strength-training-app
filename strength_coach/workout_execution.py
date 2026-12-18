@@ -244,11 +244,48 @@ def analytics(
     conn, workout_id: str, device_id: str | None = None, *,
     require_owner: bool = True,
 ) -> dict[str, Any] | None:
+    """Derive the observational timing of one workout from its appended events.
+
+    A set's duration is its start/completion pair; a rest's is its start and deliberate end,
+    with the prescribed interval from the start payload (plus any extensions). Exercise
+    intervals may legitimately overlap for supersets. The summary merges all intervals so an
+    overlap is counted once, and anything left over is unclassified rather than guessed.
+    Attribution is strictly observational: this never creates or edits a performed set.
+    """
     workout = _workout_row(conn, workout_id)
     if workout is None:
         return None
     if require_owner and (not device_id or not _owns_workout(conn, workout_id, device_id)):
         return None
+    events = _load_execution_events(conn, workout_id)
+    started = _parse_timestamp(str(workout["started_at"]), "started_at")
+    ended = (
+        _parse_timestamp(str(workout["ended_at"]), "ended_at")
+        if workout["ended_at"] else datetime.datetime.now(datetime.UTC)
+    )
+    total = max(0.0, (ended - started).total_seconds())
+    sets, rests, exercises = _pair_execution_events(events)
+    return {
+        "workout_id": workout_id,
+        "status": workout["status"],
+        "started_at": workout["started_at"],
+        "ended_at": workout["ended_at"],
+        "total_elapsed_s": round(total, 3),
+        "events": events,
+        "sets": sets,
+        "rests": rests,
+        "exercises": exercises,
+        "summary": _timing_summary(total, sets, rests, exercises),
+        "data_quality": _data_quality(workout, events, sets, rests),
+    }
+
+
+def _load_execution_events(conn, workout_id: str) -> list[dict[str, Any]]:
+    """Read one workout's events in timeline order and decode their payloads.
+
+    Ordering by occurred_at, then received_at and event_id, makes the pairing deterministic
+    even when two devices delivered events out of order.
+    """
     events = []
     for row in conn.execute(
         "SELECT * FROM workout_execution_event WHERE workout_id = ? "
@@ -258,13 +295,19 @@ def analytics(
         item = dict(row)
         item["payload"] = json.loads(item.pop("payload_json") or "{}")
         events.append(item)
-    started = _parse_timestamp(str(workout["started_at"]), "started_at")
-    ended = (
-        _parse_timestamp(str(workout["ended_at"]), "ended_at")
-        if workout["ended_at"] else datetime.datetime.now(datetime.UTC)
-    )
-    total = max(0.0, (ended - started).total_seconds())
+    return events
 
+
+def _pair_execution_events(
+    events: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Pair starts with deliberate ends to derive set, rest and exercise intervals.
+
+    A set is keyed by local id (falling back to the server id), so a replayed event pair
+    remains one set. Only one rest can be open at a time; a new rest_started closes the
+    previous interval without inventing an end. Exercises are keyed by slot or exercise id,
+    so superset members may overlap.
+    """
     sets: list[dict[str, Any]] = []
     open_sets: dict[str, dict[str, Any]] = {}
     rests: list[dict[str, Any]] = []
@@ -299,6 +342,8 @@ def analytics(
                         "duration_s": duration,
                     })
         elif event_type == "rest_started":
+            # A second start without an end means the first interval was never closed here;
+            # discard it rather than pairing it with the wrong terminal event.
             if open_rest is not None:
                 open_rest = None
             payload = event.get("payload") or {}
@@ -349,7 +394,21 @@ def analytics(
                         "ended_at": occurred,
                         "duration_s": duration,
                     })
+    return sets, rests, exercises
 
+
+def _timing_summary(
+    total: float,
+    sets: list[dict[str, Any]],
+    rests: list[dict[str, Any]],
+    exercises: list[dict[str, Any]],
+) -> dict[str, float]:
+    """Merge the derived intervals into active, recovery, transition and unclassified time.
+
+    Intervals are union-merged per category so overlapping supersets are counted once. Any
+    elapsed time not covered by a merged interval is reported as unclassified, never assigned
+    to the nearest category.
+    """
     # Completion order is not start order once two exercises overlap, so order the timeline
     # before deriving the gaps between exercises.
     exercises.sort(key=lambda item: _parse_timestamp(item["started_at"], "started_at"))
@@ -375,48 +434,50 @@ def analytics(
     counted = _merge(active_intervals + rest_intervals + transition_intervals)
     counted_total = sum(end - start for start, end in counted)
     return {
-        "workout_id": workout_id,
-        "status": workout["status"],
-        "started_at": workout["started_at"],
-        "ended_at": workout["ended_at"],
+        "active_lifting_s": round(active, 3),
+        "recorded_recovery_s": round(recovery, 3),
+        "exercise_transition_s": round(transitions, 3),
+        "unclassified_s": round(max(0.0, total - counted_total), 3),
         "total_elapsed_s": round(total, 3),
-        "events": events,
-        "sets": sets,
-        "rests": rests,
-        "exercises": exercises,
-        "summary": {
-            "active_lifting_s": round(active, 3),
-            "recorded_recovery_s": round(recovery, 3),
-            "exercise_transition_s": round(transitions, 3),
-            "unclassified_s": round(max(0.0, total - counted_total), 3),
-            "total_elapsed_s": round(total, 3),
-        },
-        "data_quality": {
-            "event_count": len(events),
-            "set_started_events": sum(
-                1 for item in events if item["event_type"] == "set_started"
-            ),
-            "set_completed_events": sum(
-                1 for item in events if item["event_type"] == "set_completed"
-            ),
-            "rest_started_events": sum(
-                1 for item in events if item["event_type"] == "rest_started"
-            ),
-            "rest_ended_events": sum(
-                1 for item in events
-                if item["event_type"] in {"rest_completed", "rest_skipped"}
-            ),
-            "exercise_started_events": sum(
-                1 for item in events if item["event_type"] == "exercise_started"
-            ),
-            "exercise_completed_events": sum(
-                1 for item in events if item["event_type"] == "exercise_completed"
-            ),
-            "sets_with_duration": len(sets),
-            "rests_with_actual": len(rests),
-            "rests_without_prescribed": sum(
-                1 for item in rests if item.get("prescribed_rest_s") is None
-            ),
-            "workout_has_end": workout["ended_at"] is not None,
-        },
+    }
+
+
+def _data_quality(
+    workout,
+    events: list[dict[str, Any]],
+    sets: list[dict[str, Any]],
+    rests: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Report event coverage so missing pairs are visible instead of silently inferred.
+
+    A start without an end is not repaired: the counts and the measurable-duration totals
+    let the caller see that coverage is partial.
+    """
+    return {
+        "event_count": len(events),
+        "set_started_events": sum(
+            1 for item in events if item["event_type"] == "set_started"
+        ),
+        "set_completed_events": sum(
+            1 for item in events if item["event_type"] == "set_completed"
+        ),
+        "rest_started_events": sum(
+            1 for item in events if item["event_type"] == "rest_started"
+        ),
+        "rest_ended_events": sum(
+            1 for item in events
+            if item["event_type"] in {"rest_completed", "rest_skipped"}
+        ),
+        "exercise_started_events": sum(
+            1 for item in events if item["event_type"] == "exercise_started"
+        ),
+        "exercise_completed_events": sum(
+            1 for item in events if item["event_type"] == "exercise_completed"
+        ),
+        "sets_with_duration": len(sets),
+        "rests_with_actual": len(rests),
+        "rests_without_prescribed": sum(
+            1 for item in rests if item.get("prescribed_rest_s") is None
+        ),
+        "workout_has_end": workout["ended_at"] is not None,
     }

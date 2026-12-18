@@ -22,7 +22,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +118,8 @@ class ResolvedExercise:
 class UnknownExerciseError(KeyError):
     """Raised in strict mode when a name cannot be resolved."""
 
+    code = "input.exercise_unknown"
+
 
 @dataclass(frozen=True)
 class Taxonomy:
@@ -137,18 +138,29 @@ class Taxonomy:
     ) -> Taxonomy:
         source = Path(path or paths.taxonomy_yaml())
         raw = yaml_files.load_yaml_file(source)
-
-        entities = {str(k): dict(v) for k, v in (raw.get("entities") or {}).items()}
-        # UI edits live in a separate file so the checked-in taxonomy keeps its comments and
-        # the base values remain auditable. Overrides are field-wise patches, not a replacement.
         if overrides_path is None and path is None:
             overrides_path = paths.exercise_overrides_yaml()
-        if overrides_path is not None and Path(overrides_path).exists():
-            overrides = yaml_files.load_yaml_file(overrides_path) or {}
-            for entity_id, patch in (overrides.get("entities") or {}).items():
-                merged = dict(entities.get(str(entity_id), {}))
-                merged.update(dict(patch or {}))
-                entities[str(entity_id)] = merged
+        overrides = (
+            yaml_files.load_yaml_file(overrides_path)
+            if overrides_path is not None and Path(overrides_path).exists() else None
+        )
+        return cls.from_document(raw, overrides)
+
+    @classmethod
+    def from_document(
+        cls, raw: Mapping[str, Any], overrides: Mapping[str, Any] | None = None,
+    ) -> Taxonomy:
+        """Build from already-parsed taxonomy and override documents.
+
+        The core-boundary path uses this: both documents travel in the input, so the engine
+        never reads a file. `load` delegates here so the two paths cannot validate differently.
+        Overrides are field-wise patches, not a replacement, and are applied over the base.
+        """
+        entities = {str(k): dict(v) for k, v in (raw.get("entities") or {}).items()}
+        for entity_id, patch in ((overrides or {}).get("entities") or {}).items():
+            merged = dict(entities.get(str(entity_id), {}))
+            merged.update(dict(patch or {}))
+            entities[str(entity_id)] = merged
         aliases = {
             str(item["match"]): dict(item)
             for item in (raw.get("alias_overrides") or [])
@@ -290,10 +302,43 @@ _PROP_KEYS = frozenset(
 )
 
 
-@lru_cache(maxsize=1)
+_TAXONOMY_CACHE: dict[str, tuple[tuple, Taxonomy]] = {}
+
+
+def reload_taxonomy() -> None:
+    """Drop the cached default taxonomy; the next read reloads it from disk."""
+    _TAXONOMY_CACHE.pop("entry", None)
+
+
 def taxonomy() -> Taxonomy:
-    """Process-wide default taxonomy (cached; tests pass an explicit path instead)."""
-    return Taxonomy.load()
+    """Process-wide default taxonomy, reloaded when its definition files change.
+
+    The taxonomy is read on nearly every request, so it is cached. A cache without a stamp
+    would hide an edited exercise until the process restarted, and the offline reference
+    bundle is built from this object: an added exercise would never reach the phone. The
+    stamp is two stat calls, so an unchanged definition costs almost nothing.
+    """
+    stamp_parts: list[tuple[int, int]] = []
+    for candidate in (paths.taxonomy_yaml(), paths.exercise_overrides_yaml()):
+        try:
+            stat = Path(candidate).stat()
+            stamp_parts.append((stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            stamp_parts.append((0, 0))
+    stamp = tuple(stamp_parts)
+    cached = _TAXONOMY_CACHE.get("entry")
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    try:
+        built = Taxonomy.load()
+    except OSError:
+        # A missing definition file is a transient state (a test in isolation, a half-written
+        # checkout). Keeping the last good taxonomy beats failing every request that reads it.
+        if cached is not None:
+            return cached[1]
+        raise
+    _TAXONOMY_CACHE["entry"] = (stamp, built)
+    return built
 
 
 def canonical_id(name: str | None, on_date: str | None = None) -> str | None:
@@ -334,13 +379,16 @@ def canonical_muscles() -> tuple[str, ...]:
     return tuple(sorted(values))
 
 
-def history_equivalents(exercise_id: str) -> tuple[str, ...]:
+def history_equivalents(
+    exercise_id: str, entities: Mapping[str, Mapping[str, Any]] | None = None
+) -> tuple[str, ...]:
     """Ids whose rows count as history for this lift.
 
     `back_extension` carries `hyperextension` (DEC-BACKEXT-02): the rows keep their own
     identity, but the same movement's history is usable for load and dose lookups.
+    `entities` lets a document build pass the taxonomy it was given instead of reading one.
     """
-    entities = taxonomy().entities
+    entities = entities if entities is not None else taxonomy().entities
     equivalents = [exercise_id]
     for candidate, props in entities.items():
         if props.get("history_equivalent_of") == exercise_id:

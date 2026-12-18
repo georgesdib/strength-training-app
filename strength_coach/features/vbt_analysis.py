@@ -263,6 +263,7 @@ def _base_result(
     reasons: Sequence[str],
     target: Mapping[str, Any] | None = None,
     target_source: str | None = None,
+    note: str | None = None,
     actual_velocity: float | None = None,
     velocity_source: str | None = None,
     actual_load_basis: str | None = None,
@@ -304,6 +305,7 @@ def _base_result(
         "within_calibration_band": within,
         "comparable": comparable,
         "reasons": sorted(set(reasons)),
+        "note": note,
         "actual_rir": actual_rir,
         "prescribed_rir": prescribed_rir,
         "target_rir_low": target.get("rir_low"),
@@ -371,6 +373,42 @@ def _covers_span(target: Mapping[str, Any] | None, span: Mapping[str, Any]) -> b
         return True
     return any(_target_for_rep(target, reps) is not None for reps in range(low, high + 1))
 
+
+def _rep_note(item: Mapping[str, Any], reps: int) -> str | None:
+    """Why this rep count has no target, in the athlete's own numbers.
+
+    The plan records, for every rep count its prescription allows, what the calibration
+    found lacking. A bare "no calibrated target exists" made the athlete guess whether the
+    gap was volume, effort or history; this names it.
+    """
+    vbt = item.get("vbt") or {}
+    for entry in vbt.get("unavailable") or ():
+        try:
+            if int(entry.get("rep_count")) != int(reps):
+                continue
+        except (TypeError, ValueError):
+            continue
+        reason = entry.get("reason")
+        sets = entry.get("sets")
+        need = entry.get("needs_sets")
+        sessions = entry.get("sessions")
+        need_sessions = entry.get("needs_sessions")
+        if reason == "too_few_sets" and sets is not None and need is not None:
+            return (
+                f"No {reps}-rep target: {sets} of your {reps}-rep sets qualify "
+                f"(velocity and effort); the calibration needs {need}."
+            )
+        if reason == "too_few_sessions" and sessions is not None:
+            return (
+                f"No {reps}-rep target: those sets span {sessions} sessions; "
+                f"the calibration needs {need_sessions}."
+            )
+        if reason == "no_fit":
+            return (
+                f"No {reps}-rep target: your {reps}-rep sets do not separate load "
+                "from velocity yet."
+            )
+    return None
 
 def _target_for_reps(
     item: Mapping[str, Any],
@@ -441,7 +479,16 @@ def _compare_item(
     flags: Sequence[str] = (),
     ordinal: int = 0,
 ) -> dict[str, Any]:
+    """Compare one performed set with the velocity target on its plan item.
+
+    Every exclusion is recorded as a reason and the set is still returned with what was
+    observed. A rep- or effort-gated set has no applicable band, so it gets no within/outside
+    verdict even though the issued band remains visible as provenance. Comparability is the
+    absence of a hard reason, never a separate guess.
+    """
     reasons: list[str] = []
+    # A substituted set has no target for its own exercise; grading it against the original
+    # lift would describe a load the athlete did not do.
     if row.get("substitutes_plan_item_index") is not None:
         return _missing_result(
             row,
@@ -474,6 +521,7 @@ def _compare_item(
         reasons.append("invalid_velocity")
     actual_rir = _integer(row.get("rir"))
     working = _integer(row.get("is_working_set"))
+    # Warm-ups (and RIR 6, the app's warm-up marker) are context, never graded work.
     if working == 0 or actual_rir == 6:
         reasons.append("warm_up")
     if target is None:
@@ -489,8 +537,13 @@ def _compare_item(
     reps = _integer(row.get("reps"))
     frozen = target
     target, rep_reason = _target_for_reps(item, frozen, reps)
+    note = None
     if rep_reason is not None:
         reasons.append(rep_reason)
+        if reps is not None and rep_reason in (
+            "rep_mismatch", "rep_outside_prescription", "rep_outside_fitted_range",
+        ):
+            note = _rep_note(item, reps)
     group, group_error = _group_for_set(item, ordinal)
     if group_error:
         reasons.append(group_error)
@@ -631,6 +684,8 @@ def _compare_item(
         and actual is not None and low is not None and high is not None
         else None
     )
+    # A set beyond the item's prescribed count stays visible as an extra set rather than
+    # being discarded or silently folded into the last planned set.
     extra_set = bool(
         _integer(row.get("set_index")) is not None
         and _integer(item.get("sets")) is not None
@@ -648,7 +703,7 @@ def _compare_item(
         actual_rir=actual_rir, delta=delta, delta_pct=delta_pct, within=within,
         comparable=comparable, extra_set=extra_set, flags=flags,
         prescribed_rir=prescribed_rir, expected=expected, basis=basis,
-        extrapolated=extrapolated,
+        extrapolated=extrapolated, note=note,
     )
 
 

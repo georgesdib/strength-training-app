@@ -82,13 +82,16 @@ allowed_patterns:
     - squat_unilateral
 
 # Explicit pools are used instead of the catalogue for that slot. The hinge main lift needs
-# this because the catalogue has no hinge_main entry: the accepted main pool is trap bar and
-# sumo (conventional deadlift is not a taxonomy main lift).
+# this because the catalogue has no hinge_main entry: the accepted main pool is trap bar, sumo
+# and conventional deadlift. Conventional is a taxonomy primary_compound, not a main lift: the
+# role distinction and its programme accounting are unchanged (DEC-RESOLVER-13).
 #
-# The four conventional-band/chain variants were added at the owner's request (2026-11-18) and
-# sit after the two originals so the existing rank order is unchanged. Two consequences to keep
-# in view: their spinal_cost is 3 (trap bar 2, sumo 2.5), so a week holding one costs more
-# against the PRG-SPINE-001 cap of 6, which is a veto; and accommodating resistance is not
+# The conventional deadlift was added to the pool and the top-set list at the owner's request
+# (2026-12-12, DEC-RESOLVER-39); it sits after the two original hinges. The four band/chain
+# variants were added at the owner's request (2026-11-18) and sit after the named hinges so the
+# existing rank order is unchanged. Two consequences to keep in view: the conventional pull and
+# the band/chain variants have spinal_cost 3 (trap bar 2, sumo 2.5), so a week holding one costs
+# more against the PRG-SPINE-001 cap of 6, which is a veto; and accommodating resistance is not
 # modelled — load_kg is bar load, so e1RM, double progression and RIR read them as straight
 # weight, under-reading top-range effort and over-reading bottom-range effort.
 slot_pools:
@@ -96,6 +99,7 @@ slot_pools:
     hinge_main:
       - trap_bar_deadlift
       - sumo_deadlift
+      - conventional_deadlift
       - deadlift_w_bands
       - deadlift_w_chains
       - deadlift_w_chains_off_blocks
@@ -124,8 +128,9 @@ top_set:
     - high_bar_squat
     - trap_bar_deadlift
     - sumo_deadlift
-    # conventional_deadlift is valid since DEC-RESOLVER-13 classified it as a primary
-    # compound, but it is deliberately not opted in here: the list stays explicit.
+    # conventional_deadlift is a primary compound, not a main lift; the explicit list opts it
+    # in without changing its programme role (DEC-RESOLVER-39).
+    - conventional_deadlift
     - bench_press
     - bench_press_narrow
     - bench_press_pause

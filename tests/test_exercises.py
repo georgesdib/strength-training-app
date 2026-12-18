@@ -81,7 +81,7 @@ def test_competition_deadlift_is_date_scoped(taxonomy):
 
 
 def test_cleaning_resolves_the_same_name_by_row_date():
-    from conftest import make_readiness, make_training
+    from conftest import make_training
 
     from strength_coach.ingest import clean as clean_mod
 
@@ -89,7 +89,7 @@ def test_cleaning_resolves_the_same_name_by_row_date():
         {"Date": "2024-01-01", "Exercise": "Competition Deadlift"},
         {"Date": "2026-09-01", "Exercise": "Competition Deadlift"},
     ]
-    result = clean_mod.build_clean_sets(make_training(rows), make_readiness([{}]))
+    result = clean_mod.build_clean_sets(make_training(rows))
     ids = list(result.sets.sort_values("date")["exercise_id"])
     assert ids == ["sumo_deadlift", "trap_bar_deadlift"]
 

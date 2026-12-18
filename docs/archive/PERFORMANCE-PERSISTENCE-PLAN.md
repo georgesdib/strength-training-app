@@ -1,14 +1,14 @@
 # PERFORMANCE PERSISTENCE — CONTINUOUS FOLLOW-UP PRE-REGISTRATION
 
 **Status:** **closed 2026-11-24 — label `carry-over`.** Gates were approved before the single
-run and recorded as `ASSUMPTION-59` in [SANITY-CHECKS.md](../SANITY-CHECKS.md); no gate was changed
+run and recorded as `ASSUMPTION-59` in [SANITY-CHECKS.md](../technical/reference/SANITY-CHECKS.md); no gate was changed
 afterwards. The result authorises a descriptive sentence only. No rule, prescription or client
 behaviour was built.
 **Relationship to Phase 0:** this is a **new question on the same record**, not a re-analysis.
 Phase 0 closed with verdict \`stop\` and that verdict stands
 ([archive/PERFORMANCE-CARRYOVER-PHASE0.md](PERFORMANCE-CARRYOVER-PHASE0.md)).
 Nothing here reopens the current-session controller.
-**Precedent:** [RETROSPECTIVE-VALIDATION.md](../RETROSPECTIVE-VALIDATION.md) — pre-declared
+**Precedent:** [RETROSPECTIVE-VALIDATION.md](../technical/features/RETROSPECTIVE-VALIDATION.md) — pre-declared
 comparison, confidence interval, one look.
 
 ---
@@ -123,7 +123,7 @@ used as a rescue.
 ## 5. Pre-registered gates and labels
 
 Gate values are judgement calls, fixed before the run. On approval they are recorded as a single
-\`ASSUMPTION\` row in [SANITY-CHECKS.md](../SANITY-CHECKS.md).
+\`ASSUMPTION\` row in [SANITY-CHECKS.md](../technical/reference/SANITY-CHECKS.md).
 
 **Yield gate (all required):**
 
@@ -245,8 +245,8 @@ private report (not committed).
 ## Related
 
 - [archive/PERFORMANCE-CARRYOVER-PHASE0.md](PERFORMANCE-CARRYOVER-PHASE0.md) — the closed Phase 0 record
-- [RETROSPECTIVE-VALIDATION.md](../RETROSPECTIVE-VALIDATION.md) — pre-declared comparison precedent
-- [VBT-CALIBRATION.md](../VBT-CALIBRATION.md) — targets, ladder, band
-- [SANITY-CHECKS.md](../SANITY-CHECKS.md) — where the approved gates become an assumption
-- [DECISIONS.md](../DECISIONS.md) — \`DEC-VBT-04\`, \`DEC-VBT-05\`, \`DEC-RESIDUAL-01\`
+- [RETROSPECTIVE-VALIDATION.md](../technical/features/RETROSPECTIVE-VALIDATION.md) — pre-declared comparison precedent
+- [VBT-CALIBRATION.md](../technical/features/VBT-CALIBRATION.md) — targets, ladder, band
+- [SANITY-CHECKS.md](../technical/reference/SANITY-CHECKS.md) — where the approved gates become an assumption
+- [DECISIONS.md](../technical/decisions/DECISIONS.md) — \`DEC-VBT-04\`, \`DEC-VBT-05\`, \`DEC-RESIDUAL-01\`
 - [ROADMAP.md](../../ROADMAP.md) — status authority

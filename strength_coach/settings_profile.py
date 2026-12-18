@@ -16,13 +16,13 @@ from strength_coach.features import e1rm_calibration as calibration_feature
 from strength_coach.features import e1rm_decay as decay_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
 from strength_coach.features import high_intensity_exposure as exposure_feature
-from strength_coach.features import readiness as readiness_feature
 from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import undulation as undulation_feature
 from strength_coach.prescribe import warmup as warmup_feature
 from strength_coach.prescribe.config import Thresholds
+from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.store import repositories
 
 # Narrow historical-profile compatibility. These keys were retired after the resolver audit;
@@ -245,7 +245,7 @@ def save(
         conn, effective_from=day, overrides=merged, reason=(reason or None),
     )
     # A lowered dwell target must not strand every over-cap lift outside automatic selection;
-    # the pass is part of the same effective-dated save. See docs/DWELL-AND-ROTATION.md.
+    # the pass is part of the same effective-dated save. See docs/technical/methodology/DWELL-AND-ROTATION.md.
     before_target = int(before.get("resolver.dwell.target", 0) or 0)
     after_target = int(after.get("resolver.dwell.target", 0) or 0)
     if after_target > 0 and after_target != before_target:
@@ -266,17 +266,19 @@ def state(conn, on_date: str) -> dict[str, Any]:
 
     row = latest(conn, on_date)
     overrides = row["overrides"] if row else {}
+    resolved = resolved_registry(overrides)
     budget_config = BudgetConfig.load(conn=conn, on_date=on_date)
     budget = budget_snapshot(budget_config)
-    budget["high_band"] = round(
-        budget_config.total_target() * (1.0 + budget_config.tolerance), 1
+    # The band bounds the column the engine plans against; a policy override can change it.
+    budget["high_band"] = budget_config.high_band(
+        str(resolved.get("volume.ledger.set_accounting") or budget_config.set_accounting)
     )
     return {
         "profile_id": row["profile_id"] if row else None,
         "effective_from": row["effective_from"] if row else None,
         "reason": row["reason"] if row else None,
         "overrides": overrides,
-        "resolved": resolved_registry(overrides),
+        "resolved": resolved,
         "budget": budget,
         "history": history(conn),
     }
@@ -330,7 +332,6 @@ class FeatureSettings:
     spinal_costs: dict[str, float]
     deload: deload_feature.DeloadConfig
     volume: volume_feature.VolumeConfig
-    readiness: readiness_feature.ReadinessConfig
     thresholds: Thresholds
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
@@ -343,13 +344,25 @@ class FeatureSettings:
     budget: Any
 
 
-def feature_settings(conn, on_date: str) -> FeatureSettings:
-    row = latest(conn, on_date)
-    overrides = row["overrides"] if row else {}
-    values = resolved_registry(overrides)
+def features_from_documents(
+    values: Mapping[str, Any],
+    overrides: Mapping[str, Any],
+    config: ConfigBundle,
+    *,
+    profile_id: int | None = None,
+    budget: Any = None,
+) -> FeatureSettings:
+    """Resolve every feature setting from already-gathered inputs.
+
+    Pure: `values` is the flattened settings registry, `overrides` the stored profile overrides
+    and `config` every YAML document the feature layer reads. The registry defines which keys
+    exist; this function only merges the overrides on top of the document defaults and returns
+    immutable config objects. It computes no training decision and writes nothing.
+    """
     from strength_coach.prescribe.volume_budget import BudgetConfig
 
-    undulation = undulation_feature.Undulation.load()
+    # Each block below applies only its own overrides, so a missing key keeps the YAML default.
+    undulation = undulation_feature.Undulation.from_document(config.undulation)
     if "undulation.enabled" in overrides or "undulation.cycle_weeks" in overrides:
         weeks = undulation.weeks
         if "undulation.weeks" in overrides:
@@ -361,7 +374,8 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
             weeks=weeks,
         )
 
-    deload = deload_feature.DeloadConfig.load()
+    # --- scheduled and reactive deload ---
+    deload = deload_feature.DeloadConfig.from_document(config.deload)
     deload = replace(
         deload,
         enabled=bool(values["deload.enabled"]),
@@ -378,7 +392,8 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         rir_add=int(values["deload.prescription.rir_add"]),
     )
 
-    volume = volume_feature.VolumeConfig.load()
+    # --- weekly volume ledger, landmarks and under-MEV progression ---
+    volume = volume_feature.VolumeConfig.from_document(config.volume, config.volume_indirect)
     landmarks = dict(volume.landmarks or {})
     for group in settings_registry.LANDMARK_GROUPS:
         landmark = list(landmarks.get(group) or (0.0, 0.0, 0.0, 0.0))
@@ -399,18 +414,8 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         under_mev_max_sets=int(values["volume.under_mev.max_sets_per_item"]),
     )
 
-    readiness = readiness_feature.ReadinessConfig.load()
-    readiness = replace(
-        readiness,
-        set_reduction_enabled=bool(values["readiness.set_reduction.enabled"]),
-        set_reduction_score_below=float(values["readiness.set_reduction.score_below"]),
-        set_reduction_sets=int(values["readiness.set_reduction.sets"]),
-        set_reduction_include_essential=bool(
-            values["readiness.set_reduction.include_essential"]
-        ),
-    )
-
-    thresholds = Thresholds.load()
+    # --- e1RM estimation and plausibility ---
+    thresholds = Thresholds.from_document(config.thresholds)
     thresholds = replace(
         thresholds,
         e1rm_window_days=int(values["e1rm.window_days"]),
@@ -424,9 +429,10 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         ),
     )
 
+    # --- velocity-based training and load decay ---
     vbt = _vbt_settings(values)
 
-    decay = decay_feature.DecayConfig.load()
+    decay = decay_feature.DecayConfig.from_document(config.decay)
     decay = replace(
         decay,
         apply=bool(values["e1rm.decay.apply"]),
@@ -435,7 +441,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         max_decay=float(values["e1rm.decay.max_decay"]),
     )
 
-    calibration = calibration_feature.E1RMCalibrationConfig.load()
+    calibration = calibration_feature.E1RMCalibrationConfig.from_document(config.calibration)
     calibration = replace(
         calibration,
         apply=bool(values["e1rm.calibration.apply"]),
@@ -446,7 +452,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         seed=int(values["e1rm.calibration.seed"]),
     )
 
-    continuity = continuity_feature.CalibrationConfig.load()
+    continuity = continuity_feature.CalibrationConfig.from_document(config.continuity)
     continuity = replace(
         continuity,
         enabled=bool(values["continuity.enabled"]),
@@ -464,7 +470,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         seed=int(values["continuity.seed"]),
     )
 
-    fatigue = fatigue_feature.ModelConfig.load()
+    fatigue = fatigue_feature.ModelConfig.from_document(config.fatigue)
     fatigue = replace(
         fatigue,
         enabled=bool(values["fatigue.enabled"]),
@@ -477,7 +483,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         pooling_k=float(values["fatigue.pooling_k"]),
     )
 
-    test_cadence = cadence_feature.CadenceConfig.load()
+    test_cadence = cadence_feature.CadenceConfig.from_document(config.test_cadence)
     test_cadence = replace(
         test_cadence,
         enabled=bool(values["test_cadence.enabled"]),
@@ -485,7 +491,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         schemes=tuple(str(x) for x in (values["test_cadence.schemes"] or [])),
     )
 
-    warmup = warmup_feature.WarmupConfig.load()
+    warmup = warmup_feature.WarmupConfig.from_document(config.warmup)
     warmup = replace(
         warmup,
         enabled=bool(values["warmup.enabled"]),
@@ -494,7 +500,7 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         apply_to_essential=bool(values["warmup.apply_to_essential"]),
     )
 
-    exposure = exposure_feature.ExposureConfig.load()
+    exposure = exposure_feature.ExposureConfig.from_document(config.exposure)
     exposure_override = overrides.get("high_intensity.override") or {}
     if exposure_override:
         windows = {str(k): int(v) for k, v in (exposure.windows or {}).items()}
@@ -512,23 +518,23 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
             windows=windows,
         )
 
-    spinal_base = settings_registry._spinal_defaults()
+    spinal_base = settings_registry.spinal_defaults_from_document(config.programme_rules)
     spinal_override = overrides.get("spinal.override") or {}
     spinal_cap = float(spinal_override.get("cap", spinal_base.get("cap", 6)))
     spinal_costs = {
         **{str(k): float(v) for k, v in (spinal_base.get("costs") or {}).items()},
         **{str(k): float(v) for k, v in (spinal_override.get("costs") or {}).items()},
     }
-    budget = BudgetConfig.load(conn=conn, on_date=on_date)
+    if budget is None:
+        budget = BudgetConfig.from_document(config.volume, config.volume_indirect)
     return FeatureSettings(
-        profile_id=row["profile_id"] if row else None,
+        profile_id=profile_id,
         undulation=undulation,
         maximal_hinge_allowed=bool(values["undulation.maximal_hinge_allowed"]),
         spinal_cap=spinal_cap,
         spinal_costs=spinal_costs,
         deload=deload,
         volume=volume,
-        readiness=readiness,
         thresholds=thresholds,
         vbt=vbt,
         decay=decay,
@@ -538,5 +544,35 @@ def feature_settings(conn, on_date: str) -> FeatureSettings:
         test_cadence=test_cadence,
         warmup=warmup,
         exposure=exposure,
+        budget=budget,
+    )
+
+
+def feature_settings(
+    conn, on_date: str, *, config: ConfigBundle | None = None,
+) -> FeatureSettings:
+    """Resolve every feature setting for a date from the stored overrides and defaults.
+
+    The adapter half of `features_from_documents`: it reads the profile row, the settings
+    registry and (unless one is injected) the YAML documents, then delegates. A caller that
+    already holds the documents passes `config` and no file is read.
+    """
+    from strength_coach.prescribe.gather import load_config_bundle
+    from strength_coach.prescribe.volume_budget import BudgetConfig
+
+    row = latest(conn, on_date)
+    overrides = row["overrides"] if row else {}
+    values = resolved_registry(overrides)
+    config = config or load_config_bundle()
+    budget = BudgetConfig.from_document(
+        config.volume,
+        config.volume_indirect,
+        profile_budget=budget_overrides(conn, on_date),
+    )
+    return features_from_documents(
+        values,
+        overrides,
+        config,
+        profile_id=row["profile_id"] if row else None,
         budget=budget,
     )

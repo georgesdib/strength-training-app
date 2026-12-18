@@ -21,7 +21,6 @@ from strength_coach.features import (
     exposure,
     monitoring,
     monitoring_analysis,
-    readiness,
     relative_strength,
     volume,
 )
@@ -62,7 +61,7 @@ def _parameter(
     editability: str = "read_only",
     source_kind: str = "canonical_config",
     reason: str = "",
-    doc: str = "docs/MONITORING-ANALYSIS.md",
+    doc: str = "docs/technical/features/MONITORING-ANALYSIS.md",
 ) -> dict[str, Any]:
     return {
         "key": key,
@@ -96,11 +95,17 @@ def revision(groups: list[dict[str, Any]]) -> str:
 
 
 def _monitoring_group() -> dict[str, Any]:
+    """Inventory the frozen monitoring definitions for the web UI.
+
+    These parameters are intentionally read-only during Phase 5A; each row names its source
+    so the UI can explain why no edit is offered.
+    """
     cfg = monitoring.MonitoringConfig.load()
     raw = _load(paths.config_dir("monitoring.v1.yaml"))
     rows = []
 
     def add(key, label, value, dotted, unit=None, edit="phase5a_locked"):
+        # Resolve the source for this row: local overlay, canonical file, or Python default.
         _, configured = _mapping(raw, dotted)
         source, source_kind = (
             (_relative(paths.config_dir("monitoring.v1.yaml")), "canonical_config")
@@ -310,7 +315,7 @@ def _calibration_group() -> dict[str, Any]:
                 configured=configured,
                 editability=editability,
                 reason="Calibration algorithm input; changing it requires a separate decision.",
-                doc="docs/FATIGUE-FITNESS.md",
+                doc="docs/technical/features/FATIGUE-FITNESS.md",
             )
         )
 
@@ -351,7 +356,7 @@ def _relationship_group() -> dict[str, Any]:
             editability="read_only",
             source_kind=source_kind,
             reason="Pair CRUD is separate from this read-only inventory.",
-            doc="docs/MONITORING-ANALYSIS.md",
+            doc="docs/technical/features/MONITORING-ANALYSIS.md",
         )
     ]
     for item, item_source, item_kind in records:
@@ -370,70 +375,10 @@ def _relationship_group() -> dict[str, Any]:
                     unit=unit,
                     editability="read_only",
                     reason="Pair configuration is managed outside this inventory.",
-                    doc="docs/MONITORING-ANALYSIS.md",
+                    doc="docs/technical/features/MONITORING-ANALYSIS.md",
                 )
             )
     return {"key": "relationships", "label": "Relative-strength pairs", "parameters": rows}
-
-
-def _readiness_group() -> dict[str, Any]:
-    cfg = readiness.ReadinessConfig.load()
-    path = paths.readiness_yaml()
-    raw = _load(path)
-    rows = []
-
-    def add(key, label, value, dotted, unit=None):
-        _, configured = _mapping(raw, dotted)
-        source, source_kind = (
-            (_relative(path), "canonical_config")
-            if configured
-            else ("python-default: strength_coach/features/readiness.py", "python_default")
-        )
-        rows.append(
-            _parameter(
-                key,
-                label,
-                value,
-                source=source,
-                source_kind=source_kind,
-                unit=unit,
-                configured=configured,
-                editability="read_only",
-                reason="Readiness policy is not editable from the monitoring inventory.",
-                doc="docs/READINESS.md",
-            )
-        )
-
-    add("readiness.merge.strategy", "Readiness merge strategy", cfg.merge_strategy, "merge.strategy")
-    add("readiness.merge.tie_break", "Readiness tie-break", cfg.tie_break, "merge.tie_break")
-    add(
-        "readiness.modifier.at_or_below",
-        "Readiness modifier threshold",
-        cfg.at_or_below,
-        "modifier.at_or_below",
-        "score",
-    )
-    add(
-        "readiness.set_reduction.enabled",
-        "Readiness set reduction",
-        cfg.set_reduction_enabled,
-        "set_reduction.enabled",
-    )
-    add(
-        "readiness.set_reduction.score_below",
-        "Readiness set-reduction threshold",
-        cfg.set_reduction_score_below,
-        "set_reduction.score_below",
-        "score",
-    )
-    add(
-        "readiness.set_reduction.sets",
-        "Readiness set-reduction sets",
-        cfg.set_reduction_sets,
-        "set_reduction.sets",
-        "sets",
-    )
-    return {"key": "readiness", "label": "Readiness parameters", "parameters": rows}
 
 
 VOLUME_CANONICAL = "config/volume.v1.yaml"
@@ -491,6 +436,12 @@ def _budget_total_provenance(
 
 
 def _prescription_group() -> dict[str, Any]:
+    """Inventory the read-only prescription and volume parameters for the web UI.
+
+    Source precedence is reported per row: a local override wins, then the canonical config
+    file, then the Python default. The group is read-only by design; the reason is carried in
+    every row so the UI does not offer an edit that would bypass a policy document.
+    """
     threshold_path = paths.thresholds_yaml()
     volume_path = paths.config_dir("volume.v1.yaml")
     thresholds = Thresholds.load()
@@ -536,7 +487,7 @@ def _prescription_group() -> dict[str, Any]:
                 configured=configured,
                 editability="read_only",
                 reason="Prescription/volume policy; editing is not part of this workstream.",
-                doc="docs/WEB-UI.md",
+                doc="docs/technical/features/WEB-UI.md",
             )
         )
 
@@ -669,7 +620,7 @@ def _prescription_group() -> dict[str, Any]:
             configured=total_configured,
             editability="read_only",
             reason="Prescription/volume policy; editing is not part of this workstream.",
-            doc="docs/WEB-UI.md",
+            doc="docs/technical/features/WEB-UI.md",
         )
     )
     effective_source, effective_kind, effective_configured = _budget_total_provenance(
@@ -691,7 +642,7 @@ def _prescription_group() -> dict[str, Any]:
             configured=effective_configured,
             editability="read_only",
             reason="Prescription/volume policy; editing is not part of this workstream.",
-            doc="docs/WEB-UI.md",
+            doc="docs/technical/features/WEB-UI.md",
         )
     )
     return {"key": "prescription", "label": "Prescription and volume", "parameters": rows}
@@ -712,7 +663,7 @@ def _analysis_group() -> dict[str, Any]:
                 configured=False,
                 editability="fixed",
                 reason="Code constant.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
             _parameter(
                 "analysis.seed",
@@ -723,7 +674,7 @@ def _analysis_group() -> dict[str, Any]:
                 configured=False,
                 editability="fixed",
                 reason="Reproducibility constant.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
             _parameter(
                 "analysis.correlation_min_pairs",
@@ -735,7 +686,7 @@ def _analysis_group() -> dict[str, Any]:
                 unit="pairs",
                 editability="fixed",
                 reason="Insufficient-data rule; not a user setting.",
-                doc="docs/MONITORING-ANALYSIS.md",
+                doc="docs/technical/features/MONITORING-ANALYSIS.md",
             ),
         ],
     }
@@ -760,7 +711,6 @@ def build_inventory(today: str | None = None) -> dict[str, Any]:
         _exposure_group(),
         _calibration_group(),
         _relationship_group(),
-        _readiness_group(),
         _prescription_group(),
         _analysis_group(),
     ]

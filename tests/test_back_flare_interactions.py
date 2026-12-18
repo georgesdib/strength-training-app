@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.prescribe import build_prescription
@@ -60,15 +60,13 @@ HINGE_ROWS = [
 
 
 @contextmanager
-def store_with(rows, *, readiness_rows=None, block_start=None):
+def store_with(rows, block_start=None):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         if block_start:
             repositories.append_athlete_profile(
@@ -84,7 +82,7 @@ def store_with(rows, *, readiness_rows=None, block_start=None):
 def log_flare(conn, date="2024-01-02"):
     repositories.append_symptom(
         conn, logged_on=date, timing="pre_session", region="low_back",
-        level=2, settled_within_48h=None,
+        level=2,
     )
 
 
@@ -94,8 +92,7 @@ def item(prescription, exercise_id):
 
 def test_low_readiness_flare_never_increases_main_load():
     with store_with(
-        SQUAT_ROWS, readiness_rows=[{**POOR_READINESS, "Date": "2024-01-02"}]
-    ) as store:
+        SQUAT_ROWS) as store:
         before = build_prescription(
             store.connection, for_date="2024-01-02", session_type="squat",
         )
@@ -112,18 +109,17 @@ def test_low_readiness_flare_never_increases_main_load():
 
 def test_flare_never_restores_a_readiness_cut_erector_set():
     with store_with(
-        SQUAT_ROWS, readiness_rows=[{**POOR_READINESS, "Date": "2024-01-02"}]
-    ) as store:
+        SQUAT_ROWS) as store:
         log_flare(store.connection, "2024-01-02")
         prescription = build_prescription(
             store.connection, for_date="2024-01-02", session_type="squat",
         )
 
     erector = item(prescription, "back_extension")
-    assert erector.sets == 2                    # readiness cut, flare did not restore 3
+    assert erector.sets == 3                    # no readiness cut to restore
     assert erector.load_kg == 0.0
     assert erector.load_basis == "bodyweight_total"
-    assert "MOD-FAT-001" in erector.rationale_refs
+    assert "MOD-FAT-001" not in erector.rationale_refs
     assert "MOD-BACK-001" in erector.rationale_refs   # the load reset did change it
     assert "symptom:2024-01-02" in erector.rationale_refs
     assert "back_extension" in prescription.notes["back_flare_review"]["dose"]
@@ -135,14 +131,14 @@ def test_a_bodyweight_erector_item_is_reviewed_not_cited():
         {**row, "Weight_Used": "0"} if row["Exercise"] == "Back Extension" else row
         for row in SQUAT_ROWS
     ]
-    with store_with(rows, readiness_rows=[{**POOR_READINESS, "Date": "2024-01-02"}]) as store:
+    with store_with(rows) as store:
         log_flare(store.connection, "2024-01-02")
         prescription = build_prescription(
             store.connection, for_date="2024-01-02", session_type="squat",
         )
 
     erector = item(prescription, "back_extension")
-    assert erector.sets == 2
+    assert erector.sets == 3
     assert erector.load_kg == 0.0
     assert "MOD-BACK-001" not in erector.rationale_refs
     assert "back_extension" in prescription.notes["back_flare_review"]["reviewed_unchanged"]
@@ -187,8 +183,7 @@ def test_sumo_takes_the_allowed_maximal_scheme_after_alignment():
 
 def test_deload_composes_with_the_flare_ceiling():
     with store_with(
-        SQUAT_ROWS, readiness_rows=[{**POOR_READINESS, "Date": "2024-01-02"}]
-    ) as store:
+        SQUAT_ROWS) as store:
         log_flare(store.connection, "2024-01-02")
         prescription = build_prescription(
             store.connection, for_date="2024-01-02", session_type="squat",

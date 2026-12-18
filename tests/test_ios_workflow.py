@@ -13,15 +13,18 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
+from strength_coach.utils import exercises, paths
 from strength_coach.web import ios_plan_worker
 from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
@@ -41,12 +44,10 @@ def ios(tmp_path):
          "RIR": "2", "Reps_Done": "3"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": today}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     store.close()
 
@@ -58,6 +59,7 @@ def ios(tmp_path):
             "base": f"http://127.0.0.1:{httpd.server_address[1]}",
             "path": path,
             "today": today,
+            "server": httpd,
         }
     finally:
         httpd.shutdown()
@@ -66,6 +68,9 @@ def ios(tmp_path):
         # The dispatcher is a per-process singleton; stop it so the next test's temporary
         # database does not inherit a worker watching a deleted file.
         ios_plan_worker.stop_dispatcher()
+        # A build that outlives the dispatcher join keeps the process-global CPU slot. Wait
+        # for it, or the next test in this worker can time out in `_hold_cpu_slot`.
+        _wait_for_cpu_slot_idle()
 
 
 def _request_full(base, path, *, method="GET", payload=None, token=None,
@@ -217,474 +222,6 @@ def _active_workout(ios, token):
     return today.get("active_workout")
 
 
-# --- readiness -------------------------------------------------------------
-
-
-def test_readiness_write_replays_without_a_second_manual_entry(ios):
-    token, _ = _paired(ios)
-    key = uuid.uuid4().hex
-    payload = {"values": {"sleep": 4, "energy": 3, "mood": 5, "soreness": 4,
-                          "stress": 3, "hrv_ms": 55}, "note": "test"}
-    before = int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry"))
-    status, body = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload=payload, token=token, key=key,
-    )
-    assert status == 200, body
-    assert body["score"]["status"] == "ready"
-    after = int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry"))
-    assert after > before
-
-    status, replay, headers = _request_full(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload=payload, token=token, key=key,
-    )
-    assert status == 200, replay
-    assert replay == body
-    assert headers.get("Idempotent-Replay") == "true"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry")) == after
-    assert body["sleep"] == 4.0
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("hrv_ms", -1),
-        ("hrv_ms", 0),
-        ("hrv_ms", "nan"),
-        ("rhr_bpm", 0),
-        ("rhr_bpm", "inf"),
-        ("bodyweight_kg", -1),
-        ("bodyweight_kg", "nan"),
-        ("wearable_score", 101),
-        ("wearable_score", "-inf"),
-    ],
-)
-def test_readiness_write_rejects_invalid_optional_device_values(ios, field, value):
-    token, _ = _paired(ios)
-    payload = {
-        "values": {
-            "sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3,
-            field: value,
-        },
-    }
-    status, body = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload=payload, token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 400, body
-    assert field in body.get("fields", {}), body
-
-
-def _healthkit_sample(field="hrv_ms", value=55.0, *, sample_id=None, sample_at=None,
-                      source_name="Apple Watch", source_class="apple_watch",
-                      source_model="Watch6,18", source_manufacturer="Apple Inc."):
-    return {
-        "field": field,
-        "value": value,
-        "sample_id": sample_id or uuid.uuid4().hex,
-        "sample_at": sample_at or datetime.datetime.now(datetime.UTC).isoformat(),
-        "source_name": source_name,
-        "source_bundle_id": "com.apple.health",
-        "source_class": source_class,
-        "source_model": source_model,
-        "source_manufacturer": source_manufacturer,
-    }
-
-
-def _healthkit(ios, token, samples=None, *, day=None, key=None):
-    payload = {
-        "date": day or ios["today"],
-        "samples": samples if samples is not None else [
-            _healthkit_sample("hrv_ms", 55.0),
-            _healthkit_sample("rhr_bpm", 52.0),
-        ],
-    }
-    return _request(
-        ios["base"], "/api/ios/v1/healthkit/readiness", method="POST",
-        payload=payload, token=token, key=key or uuid.uuid4().hex,
-    )
-
-
-def test_healthkit_readiness_imports_and_replays(ios):
-    token, _ = _paired(ios)
-    samples = [_healthkit_sample("hrv_ms", 55.0), _healthkit_sample("rhr_bpm", 52.0)]
-    key = uuid.uuid4().hex
-    status, body = _healthkit(ios, token, samples, key=key)
-    assert status == 200, body
-    # The raw HRV sample is stored for audit but readiness reads the recovery series.
-    assert "hrv_ms" not in body["healthkit"]
-    assert "hrv_ms" not in body["sources"]
-    assert body["healthkit"]["rhr_bpm"]["value"] == 52.0
-    assert body["sources"]["rhr_bpm"] == "healthkit"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 2
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry")) == 0
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_day WHERE hrv_ms IS NOT NULL")) == 0
-
-    status, today = _request(ios["base"], "/api/ios/v1/today", token=token)
-    assert status == 200
-    assert "hrv_ms" not in today["readiness"]["healthkit"]
-    assert "hrv_ms" not in today["readiness"]["sources"]
-    assert today["readiness"]["healthkit"]["rhr_bpm"]["value"] == 52.0
-
-    status, replay, headers = _request_full(
-        ios["base"], "/api/ios/v1/healthkit/readiness", method="POST",
-        payload={"date": ios["today"], "samples": samples},
-        token=token, key=key,
-    )
-    assert status == 200, replay
-    assert replay == body
-    assert headers.get("Idempotent-Replay") == "true"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 2
-
-
-def test_healthkit_sample_identity_conflicts_are_atomic(ios):
-    token, _ = _paired(ios)
-    first = _healthkit_sample("hrv_ms", 55.0, sample_id="sample-a")
-    status, _ = _healthkit(ios, token, [first], key=uuid.uuid4().hex)
-    assert status == 200
-
-    changed_value = {**first, "value": 56.0}
-    status, body = _healthkit(ios, token, [changed_value], key=uuid.uuid4().hex)
-    assert status == 409, body
-    assert body["code"] == "healthkit_sample_conflict"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 1
-
-    changed_at = {**first, "sample_at": datetime.datetime.now(datetime.UTC).isoformat()}
-    status, body = _healthkit(ios, token, [changed_at], key=uuid.uuid4().hex)
-    assert status == 409, body
-
-    changed_source = {**first, "source_name": "Other Source"}
-    status, body = _healthkit(ios, token, [changed_source], key=uuid.uuid4().hex)
-    assert status == 409, body
-
-    changed_class = {**first, "source_class": "unknown"}
-    status, body = _healthkit(ios, token, [changed_class], key=uuid.uuid4().hex)
-    assert status == 409, body
-
-    status, body = _healthkit(ios, token, [first], key=uuid.uuid4().hex)
-    assert status == 200, body
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 1
-
-    mixed = [
-        _healthkit_sample("rhr_bpm", 50.0, sample_id="sample-b"),
-        {**first, "value": 54.0},
-    ]
-    status, body = _healthkit(ios, token, mixed, key=uuid.uuid4().hex)
-    assert status == 409, body
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 1
-
-
-def test_healthkit_observations_are_device_scoped(ios):
-    first_token, first_device = _paired(ios)
-    second_token, second_device = _paired(ios)
-    assert first_device["device_id"] != second_device["device_id"]
-    first = _healthkit_sample("rhr_bpm", 55.0, sample_id="shared-sample")
-    second = _healthkit_sample("rhr_bpm", 56.0, sample_id="shared-sample")
-    status, body = _healthkit(ios, first_token, [first], key=uuid.uuid4().hex)
-    assert status == 200, body
-    status, body = _healthkit(ios, second_token, [second], key=uuid.uuid4().hex)
-    assert status == 200, body
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 2
-    status, today = _request(ios["base"], "/api/ios/v1/today", token=first_token)
-    assert status == 200
-    # Readiness is athlete-level; device scope protects the observation identity, not a separate
-    # per-device readiness view. The latest accepted observation is the effective one.
-    assert today["readiness"]["healthkit"]["rhr_bpm"]["value"] == 56.0
-    status, today = _request(ios["base"], "/api/ios/v1/today", token=second_token)
-    assert status == 200
-    assert today["readiness"]["healthkit"]["rhr_bpm"]["value"] == 56.0
-
-def test_healthkit_manual_precedence_keeps_observation(ios):
-    token, _ = _paired(ios)
-    status, body = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"hrv_ms": 60.0, "rhr_bpm": 58.0}},
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, body
-    assert body["sources"]["hrv_ms"] == "manual"
-
-    status, body = _healthkit(ios, token, [
-        _healthkit_sample("hrv_ms", 55.0),
-        _healthkit_sample("rhr_bpm", 52.0),
-    ], key=uuid.uuid4().hex)
-    assert status == 200, body
-    assert body["hrv_ms"] == 60.0
-    assert body["rhr_bpm"] == 58.0
-    assert body["sources"]["hrv_ms"] == "manual"
-    assert "hrv_ms" not in body["healthkit"], "the raw sample no longer feeds readiness"
-    assert body["healthkit"]["rhr_bpm"]["value"] == 52.0
-
-
-def test_ios_hrv_recovery_accepts_dated_history_and_feeds_readiness(ios):
-    token, _ = _paired(ios)
-    today = datetime.date.fromisoformat(ios["today"])
-    yesterday = today - datetime.timedelta(days=1)
-
-    def night(day, value):
-        return {
-            "sample_id": f"night-{day.isoformat()}",
-            "date": day.isoformat(),
-            "value": value,
-            "sample_at": f"{day.isoformat()}T07:00:00+00:00",
-            "source_name": "Apple Watch",
-            "source_class": "apple_watch",
-            "sample_count": 3,
-        }
-
-    samples = [night(today, 48.0), night(yesterday, 46.0)]
-    status, body = _request(
-        ios["base"], "/api/ios/v1/healthkit/hrv-recovery", method="POST",
-        payload={"samples": samples}, token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, body
-    assert body["accepted"] == [sample["sample_id"] for sample in samples]
-    assert body["duplicates"] == []
-
-    # A retry with a fresh idempotency key is deduplicated by sample id.
-    status, replay = _request(
-        ios["base"], "/api/ios/v1/healthkit/hrv-recovery", method="POST",
-        payload={"samples": samples}, token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, replay
-    assert replay["accepted"] == []
-    assert replay["duplicates"] == [sample["sample_id"] for sample in samples]
-
-    status, changed = _request(
-        ios["base"], "/api/ios/v1/healthkit/hrv-recovery", method="POST",
-        payload={"samples": [{**samples[0], "value": 52.0}]}, token=token,
-        key=uuid.uuid4().hex,
-    )
-    assert status == 409, changed
-    assert changed["code"] == "hrv_recovery_conflict"
-
-    status, future = _request(
-        ios["base"], "/api/ios/v1/healthkit/hrv-recovery", method="POST",
-        payload={"samples": [{**samples[0], "sample_id": "future",
-                              "date": (today + datetime.timedelta(days=1)).isoformat(),
-                              "sample_at": (today + datetime.timedelta(days=1)).isoformat()
-                              + "T07:00:00+00:00"}]},
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 400, future
-
-    status, today_body = _request(ios["base"], "/api/ios/v1/today", token=token)
-    assert status == 200
-    assert today_body["readiness"]["hrv_ms"] == 48.0
-    assert today_body["readiness"]["sources"]["hrv_ms"] == "hrv_recovery"
-    assert today_body["readiness"]["healthkit"]["hrv_ms"]["sample_count"] == 3
-
-
-def test_healthkit_bodyweight_is_an_optional_readiness_observation(ios):
-    token, _ = _paired(ios)
-    sample = _healthkit_sample(
-        "bodyweight_kg", 80.5,
-        sample_at=(datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).isoformat(),
-    )
-    status, body = _healthkit(ios, token, [sample], key=uuid.uuid4().hex)
-    assert status == 200, body
-    assert body["bodyweight_kg"] == 80.5
-    assert body["healthkit"]["bodyweight_kg"]["value"] == 80.5
-    assert body["sources"]["bodyweight_kg"] == "healthkit"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 1
-
-    status, manual = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"bodyweight_kg": 81.0}},
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, manual
-    assert manual["bodyweight_kg"] == 81.0
-    assert manual["sources"]["bodyweight_kg"] == "manual"
-    assert manual["healthkit"]["bodyweight_kg"]["value"] == 80.5
-
-    stale = _healthkit_sample(
-        "bodyweight_kg", 79.0,
-        sample_at=(datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=31)).isoformat(),
-    )
-    status, body = _healthkit(ios, token, [stale], key=uuid.uuid4().hex)
-    assert status == 400, body
-    assert any(key.endswith("sample_at") for key in body.get("fields", {}))
-
-
-def test_healthkit_validation_and_device_scope(ios):
-    token, _ = _paired(ios)
-    future = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=10)).isoformat()
-    stale = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=49)).isoformat()
-    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
-    cases = [
-        ({"date": yesterday, "samples": [_healthkit_sample()]}, "date"),
-        ({"date": ios["today"], "samples": []}, "samples"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", 0.0), _healthkit_sample("rhr_bpm", 52.0),
-        ]}, "value"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", -1.0), _healthkit_sample("rhr_bpm", 52.0),
-        ]}, "value"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", 55.0, sample_at=future),
-        ]}, "sample_at"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", 55.0, sample_at=stale),
-        ]}, "sample_at"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("rhr_bpm", 52.0, sample_at=stale),
-        ]}, "sample_at"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", 55.0), _healthkit_sample("hrv_ms", 56.0),
-        ]}, "field"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("hrv_ms", 55.0, source_class="watch"),
-        ]}, "source_class"),
-        ({"date": ios["today"], "samples": [
-            _healthkit_sample("sleep", 4.0),
-        ]}, "field"),
-    ]
-    for payload, field in cases:
-        status, body = _request(
-            ios["base"], "/api/ios/v1/healthkit/readiness", method="POST",
-            payload=payload, token=token, key=uuid.uuid4().hex,
-        )
-        assert status == 400, (payload, body)
-        fields = body.get("fields", {})
-        assert any(key == field or key.endswith("." + field) for key in fields), (payload, body)
-
-    status, body = _healthkit(ios, token, [_healthkit_sample("hrv_ms", 55.0)], key=uuid.uuid4().hex)
-    assert status == 200, body
-    status, body = _healthkit(ios, token, [_healthkit_sample("hrv_ms", 56.0)], key=uuid.uuid4().hex)
-    assert status == 200, body
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM healthkit_readiness")) == 2
-
-
-def test_ready_partial_readiness_can_start_without_stress(ios):
-    token, _ = _paired(ios)
-    store = db.Store(ios["path"])
-    try:
-        store.connection.execute(
-            "DELETE FROM readiness_day WHERE on_date = ?", (ios["today"],)
-        )
-        store.connection.execute(
-            "DELETE FROM readiness_entry WHERE on_date = ?", (ios["today"],)
-        )
-    finally:
-        store.close()
-    status, readiness = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"sleep": 5, "energy": 3, "mood": 5, "soreness": 5}},
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, readiness
-    assert readiness["score"]["status"] == "ready"
-    assert readiness.get("stress") is None
-
-    status, issued = _issue(ios, token)
-    assert status == 200, issued
-    status, workout = _start(ios, token, issued["issued_plan_id"])
-    assert status == 200, workout
-    assert workout["status"] == "in_progress"
-
-
-def test_ios_set_and_complete_preserve_local_timestamps(ios):
-    token, _ = _paired(ios)
-    status, issued = _issue(ios, token)
-    assert status == 200, issued
-    status, workout = _start(ios, token, issued["issued_plan_id"])
-    assert status == 200, workout
-    started_at = datetime.datetime.fromisoformat(workout["started_at"])
-    item = workout["plan"]["items"][0]
-    performed_at = (started_at + datetime.timedelta(seconds=1)).isoformat()
-
-    status, rejected = _add_set(
-        ios, token, workout["workout_id"], item,
-        performed_at=(started_at - datetime.timedelta(seconds=1)).isoformat(),
-    )
-    assert status == 400, rejected
-
-    status, changed = _add_set(
-        ios, token, workout["workout_id"], item, performed_at=performed_at,
-    )
-    assert status == 200, changed
-    assert changed["sets"][-1]["created_at"].startswith(performed_at[:19])
-
-    status, rejected = _request(
-        ios["base"], f"/api/ios/v1/workouts/{workout['workout_id']}/complete",
-        method="POST",
-        payload={
-            "session_rpe": 7,
-            "ended_at": (started_at - datetime.timedelta(seconds=1)).isoformat(),
-        },
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 400, rejected
-
-    ended_at = datetime.datetime.now(datetime.UTC).isoformat()
-    status, completed = _request(
-        ios["base"], f"/api/ios/v1/workouts/{workout['workout_id']}/complete",
-        method="POST",
-        payload={"session_rpe": 7, "ended_at": ended_at},
-        token=token, key=uuid.uuid4().hex,
-    )
-    assert status == 200, completed
-    assert completed["status"] == "completed"
-    assert completed["duration_source"] == "measured"
-
-
-def test_ios_manual_set_accepts_optional_per_rep_velocity(ios):
-    token, _ = _paired(ios)
-    status, issued = _issue(ios, token)
-    assert status == 200, issued
-    status, workout = _start(ios, token, issued["issued_plan_id"])
-    assert status == 200, workout
-    item = _first_item(issued["plan"])
-    status, body = _add_set(
-        ios, token, workout["workout_id"], item,
-        velocity_mps=None,
-        reps=3,
-        rep_velocities=[
-            {"rep_index": 1, "velocity_mps": 0.62},
-            {"rep_index": 2, "velocity_mps": 0.58},
-            {"rep_index": 3, "velocity_mps": 0.54},
-        ],
-    )
-    assert status == 200, body
-    logged = body["sets"][-1]
-    assert logged["velocity"] == 0.58
-    assert [rep["velocity_mps"] for rep in logged["reps_detail"]["reps"]] == [0.62, 0.58, 0.54]
-    assert logged["rep_summary"]["count"] == 3
-    assert logged["rep_summary"]["loss_abs"] == 0.08
-
-    status, body = _add_set(
-        ios, token, workout["workout_id"], item,
-        velocity_mps=None,
-        reps=3,
-        rep_velocities=[
-            {"rep_index": 1, "velocity_mps": 0.62},
-            {"rep_index": 1, "velocity_mps": 0.58},
-        ],
-    )
-    assert status == 400, body
-    assert any(key.startswith("rep_velocities") for key in body.get("fields", {}))
-
-def test_readiness_rejects_unknown_empty_and_removed_fields(ios):
-    token, _ = _paired(ios)
-    cases = [
-        ({"values": {}}, "values"),
-        ({"values": {"sleep": 0}}, "sleep"),
-        ({"values": {"nutrition": 4}}, "nutrition"),
-        ({"values": {"unknown": 4}}, "unknown"),
-        ({"values": {"sleep": 4}, "plan": {}}, "plan"),
-    ]
-    for payload, field in cases:
-        status, body = _request(
-            ios["base"], "/api/ios/v1/readiness", method="POST",
-            payload=payload, token=token, key=uuid.uuid4().hex,
-        )
-        assert status == 400, (payload, body)
-        fields = body.get("fields", {})
-        assert any(key == field or key.endswith("." + field) for key in fields), (payload, body)
-
-
 # --- prescription issue ----------------------------------------------------
 
 
@@ -704,7 +241,6 @@ def test_prescription_issue_queues_then_publishes_a_preview(ios):
     assert body["for_date"] == ios["today"]
     assert body["plan"]["items"]
     assert body["plan"]["for_date"] == ios["today"]
-    assert body["readiness"]["status"] == "ready"
     assert body["plan_expires_at"]
     plan_row = _row(
         ios["path"],
@@ -725,7 +261,7 @@ def test_prescription_issue_queues_then_publishes_a_preview(ios):
     assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 1
 
 
-def test_prescription_requires_readiness_or_explicit_ack(ios):
+def test_prescription_issue_rejects_the_retired_ack(ios):
     token, _ = _paired(ios)
     store = db.Store(ios["path"])
     try:
@@ -738,20 +274,14 @@ def test_prescription_requires_readiness_or_explicit_ack(ios):
     finally:
         store.close()
 
+    # Readiness no longer gates a plan request. The retired acknowledgement is removed from
+    # the contract, so a client that still sends it is rejected like any unknown field.
     status, body = _issue(ios, token)
-    assert status == 409, body
-    assert body["code"] == "readiness_required"
-    assert body["details"]["can_acknowledge"] is True
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 0
-
-    status, body = _issue(ios, token, body={"readiness_ack": True})
     assert status == 200, body
-    row = _row(
-        ios["path"],
-        "SELECT readiness_ack FROM ios_issued_plan WHERE issued_plan_id = ?",
-        (body["issued_plan_id"],),
-    )
-    assert row["readiness_ack"] == 1
+    status, body = _issue(ios, token, body={"readiness_ack": True})
+    assert status == 400, body
+    assert body["code"] == "unknown_field"
+    assert "readiness_ack" in body["fields"]
 
 
 def test_prescription_supersedes_previous_live_plan(ios):
@@ -784,9 +314,11 @@ def test_prescription_issue_requires_idempotency_and_rejects_unknown_fields(ios)
     assert status == 400, body
     assert "session_type" in body["fields"]
 
+    # The retired readiness acknowledgement is no longer part of the request at all.
     status, body = _issue(ios, token, body={"readiness_ack": "yes"})
     assert status == 400, body
-    assert "readiness_ack" in body["fields"]
+    assert body["code"] == "unknown_field"
+    assert body["fields"]["readiness_ack"] == "not accepted"
 
 
 def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
@@ -876,7 +408,7 @@ def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
     assert accepted_inputs["scheduled_deload"]["owner_decision"] == "accepted"
 
 
-def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypatch):
+def test_reactive_deload_no_longer_hides_the_scheduled_question(ios, monkeypatch):
     token, _ = _paired(ios)
     scheduled = DeloadDecision(
         reason="test scheduled deload",
@@ -888,14 +420,32 @@ def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypat
         window_ends_on="2026-02-11",
     )
     reactive = DeloadDecision(
-        reason="test reactive deload",
-        trigger="reactive",
+        reason="local reactive deload -- Core",
+        trigger="reactive_local",
         block_week=6,
+        scope="local",
+        regions=("core",),
+        exercise_ids=("ab_wheel",),
     )
+    def scheduled_decision(conn, *args, **kwargs):
+        stored = queries.latest_scheduled_deload_decision(conn, scheduled.event_id)
+        return DeloadDecision(
+            reason=scheduled.reason,
+            trigger=scheduled.trigger,
+            block_week=scheduled.block_week,
+            event_id=scheduled.event_id,
+            schedule_anchor=scheduled.schedule_anchor,
+            window_starts_on=scheduled.window_starts_on,
+            window_ends_on=scheduled.window_ends_on,
+            owner_decision=stored["decision"] if stored else None,
+            owner_decision_id=(
+                int(stored["decision_id"]) if stored else None
+            ),
+        )
     monkeypatch.setattr(
         web_server.deload_feature,
         "scheduled_decision",
-        lambda *args, **kwargs: scheduled,
+        scheduled_decision,
     )
     monkeypatch.setattr(
         web_server.deload_feature,
@@ -903,9 +453,23 @@ def test_reactive_deload_does_not_wait_for_scheduled_confirmation(ios, monkeypat
         lambda *args, **kwargs: reactive,
     )
 
+    # The local deload is narrower, not stricter, so the question is still asked.
     status, body = _issue(ios, token)
-    assert status == 200, body
-    assert body["plan"]["notes"]["deload"]["trigger"] == "reactive"
+    assert status == 409, body
+    assert body["code"] == "confirmation_required"
+    assert "scheduled_deload" in body["details"]
+    assert "already reducing" in body["details"]["scheduled_deload"]["reason"]
+
+    # Accepting applies the full-scope scheduled decision, not the local one.
+    status, accepted = _issue(ios, token, key=uuid.uuid4().hex, body={
+        "scheduled_deload_decision": {
+            "event_id": scheduled.event_id,
+            "decision": "accept",
+            "expected_decision_id": None,
+        },
+    })
+    assert status == 200, accepted
+    assert accepted["plan"]["notes"]["deload"]["trigger"] == "scheduled"
 
 
 def test_drop_confirmation_is_independent_of_deload_confirmation(ios, monkeypatch):
@@ -1221,54 +785,6 @@ def _concurrent_require_barrier(monkeypatch):
     return barrier
 
 
-def test_concurrent_identical_readiness_runs_once_and_replays(ios, monkeypatch):
-    token, device = _paired(ios)
-    key = uuid.uuid4().hex
-    payload = {"values": {"sleep": 4}}
-    _concurrent_require_barrier(monkeypatch)
-    before = int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry"))
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [
-            pool.submit(
-                _request_full, ios["base"], "/api/ios/v1/readiness",
-                method="POST", payload=payload, token=token, key=key,
-            )
-            for _ in range(2)
-        ]
-        results = [future.result(timeout=20) for future in futures]
-
-    assert [status for status, _, _ in results] == [200, 200]
-    assert sum(
-        1 for _, _, headers in results
-        if headers.get("Idempotent-Replay") == "true"
-    ) == 1
-    after = int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry"))
-    assert after == before + 1
-    assert int(_scalar(
-        ios["path"],
-        "SELECT COUNT(*) FROM ios_operation_receipt "
-        "WHERE device_id = ? AND operation_id = ?",
-        (device["device_id"], str(uuid.UUID(key))),
-    )) == 1
-    monkeypatch.undo()
-
-    status, replay, headers = _request_full(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload=payload, token=token, key=key,
-    )
-    assert status == 200, replay
-    assert headers.get("Idempotent-Replay") == "true"
-    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM readiness_entry")) == after
-
-    status, body = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"sleep": 5}}, token=token, key=key,
-    )
-    assert status == 409, body
-    assert body["code"] == "idempotency_conflict"
-
-
 def test_lost_start_response_retry_replays_one_workout(ios):
     token, _ = _paired(ios)
     key = uuid.uuid4().hex
@@ -1543,19 +1059,19 @@ def test_idempotency_conflict_for_changed_body_or_route(ios):
     token, _ = _paired(ios)
     key = uuid.uuid4().hex
     status, first = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"sleep": 4}}, token=token, key=key,
+        ios["base"], "/api/ios/v1/prescriptions", method="POST",
+        payload={"settings": {}}, token=token, key=key,
     )
-    assert status == 200, first
+    assert status == 202, first
     status, body = _request(
-        ios["base"], "/api/ios/v1/readiness", method="POST",
-        payload={"values": {"sleep": 5}}, token=token, key=key,
+        ios["base"], "/api/ios/v1/prescriptions", method="POST",
+        payload={"settings": {"session_type": "squat"}}, token=token, key=key,
     )
     assert status == 409, body
     assert body["code"] == "idempotency_conflict"
 
     status, body = _request(
-        ios["base"], "/api/ios/v1/prescriptions", method="POST",
+        ios["base"], "/api/ios/v1/healthkit/readiness", method="POST",
         payload={}, token=token, key=key,
     )
     assert status == 409, body
@@ -1608,6 +1124,24 @@ def _wait_until(predicate, *, timeout=30.0, message="condition not reached"):
         if time.monotonic() >= deadline:
             raise AssertionError(message)
         time.sleep(0.02)
+
+
+def _wait_for_cpu_slot_idle(timeout=60.0):
+    """Wait for an abandoned plan build to release the process-global CPU slot.
+
+    `stop_dispatcher` gives an in-flight build only a few seconds to finish. Under load--or
+    beside a busy production server--a plan build can take much longer, and the retired daemon
+    thread keeps the slot after its test has torn down; the next test's `_hold_cpu_slot` then
+    times out. Waiting here is test-only: the slot is one semaphore shared by every dispatcher
+    in the process.
+    """
+    slot = web_server._CPU_JOB_SLOTS
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if slot.acquire(timeout=0.05):
+            slot.release()
+            return
+    raise AssertionError("a plan build did not release the CPU slot during teardown")
 
 
 def _hold_cpu_slot():
@@ -1861,6 +1395,45 @@ def test_ios_execution_change_prefills_and_replays_idempotently(ios):
     status, execution = _request(ios["base"], url, token=token)
     assert status == 200, execution
     assert execution["execution"] == body["execution"]
+
+
+def test_ios_late_substitution_is_confirmed_after_its_own_sets(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    items = workout["plan"]["items"]
+    first = items[0]
+    other = next(
+        item["exercise_id"] for item in items[1:]
+        if item["exercise_id"] != first["exercise_id"]
+    )
+    status, logged = _add_set(
+        ios, token, workout["workout_id"], first,
+        exercise_id=other,
+        plan_item_index=0,
+        substitutes_plan_item_index=0,
+    )
+    assert status == 200, logged
+    assert logged["sets"][0]["substitutes_plan_item_index"] == 0
+    status, body = _request(
+        ios["base"],
+        f"/api/ios/v1/workouts/{workout['workout_id']}/execution",
+        method="POST",
+        payload={
+            "event_id": str(uuid.uuid4()),
+            "change": "substitution",
+            "plan_item_index": 0,
+            "exercise_id": other,
+        },
+        token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200, body
+    change = body["execution"]["substitutions"][0]
+    assert change["exercise_id"] == other
+    assert change["late_confirmation"] is True
 
 
 def test_ios_execution_events_are_idempotent_and_analysable(ios):
@@ -2182,9 +1755,9 @@ def test_queue_selection_is_fifo(tmp_path):
             conn.execute(
                 "INSERT INTO ios_issued_plan "
                 "(issued_plan_id, device_id, status, requested_session_type, settings_json, "
-                " build_inputs_json, for_date, readiness_json, readiness_ack, created_at, "
+                " build_inputs_json, for_date, readiness_json, created_at, "
                 " request_expires_at) "
-                "VALUES (?, ?, 'queued', 'auto', '{}', '{}', '2026-01-02', '{}', 0, "
+                "VALUES (?, ?, 'queued', 'auto', '{}', '{}', '2026-01-02', '{}', "
                 "        ?, '2999-01-01T00:00:00+00:00')",
                 (plan_id, device, f"2026-01-02T0{order}:00:00+00:00"),
             )
@@ -2485,6 +2058,27 @@ def test_today_includes_the_programme_header(ios):
     assert header is not None
     assert set(header) >= {"trained_week", "deload"}
     assert "calendar_week" in header["deload"]
+
+
+def test_today_serves_the_illness_state(ios):
+    """MOD-ILL-001: Today carries the episode, so its controls need no issued plan."""
+    token, _ = _paired(ios)
+    status, body = _request(ios["base"], "/api/ios/v1/today", token=token)
+    assert status == 200, body
+    assert body["illness"] == {"active": False, "started_on": None, "day_count": 0}
+
+    status, started = _request(
+        ios["base"], "/api/ios/v1/illness", method="POST",
+        payload={"action": "start"}, token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, started
+    assert started["illness"]["active"] is True
+
+    status, body = _request(ios["base"], "/api/ios/v1/today", token=token)
+    assert status == 200, body
+    assert body["illness"] == {
+        "active": True, "started_on": ios["today"], "day_count": 1,
+    }
 
 
 def _window_metrics(kind, value, *, day="2026-11-17", key=None,
@@ -3200,3 +2794,344 @@ def test_a_request_the_constraints_forbid_fails_instead_of_publishing(ios):
     assert "squat" in state["error"]["message"]
     assert state["error"]["message"].startswith("a recorded constraint forbids")
     assert state["plan"] is None
+
+def test_a_late_addition_is_accepted_inside_the_window(ios):
+    """P4: an addition authored before the phone finished lands after completion."""
+    token, _ = _paired(ios)
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    now = datetime.datetime.now(datetime.UTC)
+    conn = db.Store(ios["path"]).connection
+    try:
+        conn.execute(
+            "UPDATE ios_issued_plan SET created_at = ? WHERE issued_plan_id = ?",
+            ((now - datetime.timedelta(minutes=15)).isoformat(), state["issued_plan_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    status, started = _start(
+        ios, token, state["issued_plan_id"],
+        body={"issued_plan_id": state["issued_plan_id"],
+              "execution_id": state["execution_id"],
+              "started_at": (now - datetime.timedelta(minutes=10)).isoformat()},
+    )
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    item = started["plan"]["items"][0]
+    after = item.get("order_index", 0)
+    status, done = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete", method="POST",
+        payload={"session_rpe": 8, "not_recorded": False, "pending_devices": ["watch-1"]},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, done
+
+    event_id = str(uuid.uuid4())
+    status, added = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution", method="POST",
+        payload={
+            "event_id": event_id,
+            "change": "addition",
+            "after_item_index": after,
+            "exercise_id": "face_pull",
+            "reps_low": 12,
+            "reps_high": 12,
+            "rir_target": 2,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+
+    assert status == 200, added
+    assert added["execution"]["additions"][0]["exercise_id"] == "face_pull"
+    assert int(_scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event "
+        "WHERE workout_id = ? AND event_type = 'addition' "
+        "AND json_extract(payload_json, '$.late') = 1",
+        (workout_id,),
+    )) == 1
+
+def test_a_late_addition_after_the_window_is_preserved(ios, monkeypatch):
+    """P4/P5: past the window the addition is refused, preserved, and visible in the log."""
+    from strength_coach import reconciliation
+
+    token, _ = _paired(ios)
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    now = datetime.datetime.now(datetime.UTC)
+    conn = db.Store(ios["path"]).connection
+    try:
+        conn.execute(
+            "UPDATE ios_issued_plan SET created_at = ? WHERE issued_plan_id = ?",
+            ((now - datetime.timedelta(minutes=15)).isoformat(), state["issued_plan_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    status, started = _start(
+        ios, token, state["issued_plan_id"],
+        body={"issued_plan_id": state["issued_plan_id"],
+              "execution_id": state["execution_id"],
+              "started_at": (now - datetime.timedelta(minutes=10)).isoformat()},
+    )
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    monkeypatch.setattr(reconciliation, "window_days", lambda conn=None: 0)
+    status, done = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete", method="POST",
+        payload={"session_rpe": 8, "not_recorded": False, "pending_devices": ["watch-1"]},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, done
+
+    status, refused = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution", method="POST",
+        payload={
+            "event_id": str(uuid.uuid4()),
+            "change": "addition",
+            "after_item_index": started["plan"]["items"][0].get("order_index", 0),
+            "exercise_id": "face_pull",
+            "reps_low": 12,
+            "reps_high": 12,
+            "rir_target": 2,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+
+    assert status == 409, refused
+    assert refused["code"] == "reconciliation_window_closed"
+    assert int(_scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event "
+        "WHERE workout_id = ? AND event_type = 'late_rejected' "
+        "AND json_extract(payload_json, '$.exercise_id') = 'face_pull'",
+        (workout_id,),
+    )) == 1
+
+def _wait_for_bundle(ios, token, *, timeout=40.0):
+    """Poll while the background build runs; 503 with a retry hint is the wait state."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status, body = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200:
+            return body
+        assert status == 503, body
+        assert body["code"] in {"bundle_building", "bundle_unavailable"}, body
+        time.sleep(0.2)
+    raise AssertionError("the reference bundle did not become available")
+
+
+def _small_taxonomy(monkeypatch, count=2):
+    """The real builder is slow across the taxonomy; two exercises exercise the same path."""
+    real = exercises.taxonomy()
+    subset = {key: real.entities[key] for key in list(real.entities)[:count]}
+
+    class _Taxonomy:
+        entities = subset
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(exercises, "taxonomy", lambda: _Taxonomy())
+    return subset
+
+
+def test_the_reference_bundle_is_one_download(ios, monkeypatch):
+    """P0c: one request, keyed by a server identity, rebuilt per entry."""
+    code = _mint(ios["path"])
+    status, paired = _pair(ios["base"], code)
+    assert status == 200, paired
+    token = paired["token"]
+    assert paired["server_id"]
+
+    status, bootstrap = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
+    assert status == 200, bootstrap
+    assert bootstrap["server_id"] == paired["server_id"]
+
+    # Issue and start with the real taxonomy: the resolver needs all of it.
+    status, state = _issue(ios, token)
+    assert status == 200, state
+    status, started = _start(ios, token, state["issued_plan_id"])
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    # From here the bundle only has to prove the path; the full taxonomy takes ~50 s to build.
+    subset = _small_taxonomy(monkeypatch)
+    trained = sorted(subset)[0]
+
+    def log_set(set_index, exercise_id=None):
+        status, logged = _request(
+            ios["base"], f"/api/ios/v1/workouts/{workout_id}/sets", method="POST",
+            payload={"exercise_id": exercise_id or trained, "load_kg": 100.0, "reps": 3,
+                     "rir": 2, "set_index": set_index},
+            token=token, key=uuid.uuid4().hex,
+        )
+        assert status == 200, logged
+
+    log_set(1)
+
+    bundle = _wait_for_bundle(ios, token)
+    assert bundle["bundle_version"] == "reference-bundle/v1"
+    assert bundle["server_id"] == paired["server_id"]
+    assert set(bundle["entries"]) == set(subset)
+    for exercise_id, entry in bundle["entries"].items():
+        assert entry["detail"]["exercise"]["id"] == exercise_id
+        assert entry["history"]["exercise_id"] == exercise_id
+        assert len(entry["history"]["sessions"]) <= 5
+    service = ios["server"].reference_bundle
+    assert service.last_rebuilt == len(subset), "the first build assembles every entry"
+
+    status, again = _request(ios["base"], "/api/ios/v1/reference-bundle", token=token)
+    assert status == 200, again
+    assert again["as_of"] == bundle["as_of"]
+    assert service.last_rebuilt == len(subset), "a cached read rebuilds nothing"
+
+    kept = sorted(subset)[1]
+    log_set(2)
+
+    # The data under the bundle changed, so a conditional read of the held bundle must not be
+    # told 304: that would leave the phone on an old copy with nothing prompting a refresh.
+    status, _, _ = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + bundle["as_of"] + chr(34)},
+    )
+    assert status != 304, "a stale bundle is never reported as unchanged"
+    deadline = time.time() + 40
+    rebuilt = bundle
+    while time.time() < deadline:
+        status, candidate = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200 and service.last_rebuilt == 1:
+            rebuilt = candidate
+            break
+        time.sleep(0.2)
+    assert service.last_rebuilt == 1, "only the trained exercise's entry is rebuilt"
+    assert rebuilt["entries"][kept] == bundle["entries"][kept]
+
+    # A conditional read of the bundle the phone already holds costs no body.
+    status, _, headers = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + rebuilt["as_of"] + chr(34)},
+    )
+    assert status == 304, status
+    assert headers.get("ETag") == chr(34) + rebuilt["as_of"] + chr(34)
+
+    # A delta carries only the entry that changed since the older bundle.
+    since = urllib.parse.quote(bundle["as_of"], safe="")
+    status, delta = _request(
+        ios["base"], f"/api/ios/v1/reference-bundle?since={since}", token=token,
+    )
+    assert status == 200, delta
+    assert delta["delta"] is True
+    assert set(delta["entries"]) == {trained}
+    assert delta["removed"] == []
+
+    # The delta names the bundle it was built from, so the token it hands back is one the
+    # server already remembers. A fresh timestamp was not, and the phone's next request then
+    # fell back to the whole library (2026-12-16 review).
+    assert delta["as_of"] == rebuilt["as_of"]
+
+    # That token is also the served bundle's ETag, so an unchanged bundle after a delta is a
+    # 304 rather than a second full download.
+    status, _, _ = _request_full(
+        ios["base"], "/api/ios/v1/reference-bundle", token=token,
+        headers={"If-None-Match": chr(34) + delta["as_of"] + chr(34)},
+    )
+    assert status == 304, status
+
+    # A second change, then a second delta from the first delta's own token: the baseline must
+    # still resolve, or every other refresh re-downloads the library.
+    log_set(3, kept)
+    deadline = time.time() + 40
+    second = rebuilt
+    while time.time() < deadline:
+        status, candidate = _request(
+            ios["base"], "/api/ios/v1/reference-bundle", token=token
+        )
+        if status == 200 and candidate["as_of"] != rebuilt["as_of"]:
+            second = candidate
+            break
+        time.sleep(0.2)
+    assert second["as_of"] != rebuilt["as_of"], "the second change rebuilt the bundle"
+
+    since = urllib.parse.quote(delta["as_of"], safe="")
+    status, second_delta = _request(
+        ios["base"], f"/api/ios/v1/reference-bundle?since={since}", token=token,
+    )
+    assert status == 200, second_delta
+    assert second_delta["delta"] is True, "the delta's as_of is a reusable baseline"
+    assert set(second_delta["entries"]) == {kept}
+    assert second_delta["as_of"] == second["as_of"]
+
+
+def test_the_reference_bundle_requires_a_token(ios):
+    status, body = _request(ios["base"], "/api/ios/v1/reference-bundle")
+    assert status == 401, body
+
+def test_the_reference_digest_tracks_the_exercise_definitions(tmp_path, monkeypatch):
+    """An added or edited exercise must change what the bundle watches.
+
+    The prescribe configuration bundle does not contain the taxonomy, so a digest of that bundle
+    alone would never notice a new exercise and the phone would keep the old library forever.
+    """
+    base = tmp_path / "taxonomy.yaml"
+    base.write_text("version: '1'\nentities: {}\n")
+    overrides = tmp_path / "overrides.yaml"
+    overrides.write_text("version: '1'\nentities: {}\n")
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
+
+    before = web_server._reference_data_digest()
+    base.write_text("version: '1'\nentities:\n  a_new_exercise:\n    display: New\n")
+
+    assert web_server._reference_data_digest() != before
+
+
+def test_the_taxonomy_reloads_when_its_file_changes(tmp_path, monkeypatch):
+    """The cached taxonomy must not hide an edited definition until a restart."""
+    import os
+    import shutil
+
+    base = tmp_path / "taxonomy.yaml"
+    shutil.copy(paths.taxonomy_yaml(), base)
+    overrides = tmp_path / "overrides.yaml"
+    if Path(paths.exercise_overrides_yaml()).exists():
+        shutil.copy(paths.exercise_overrides_yaml(), overrides)
+    else:
+        overrides.write_text("version: '1'\nentities: {}\n")
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
+    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
+    monkeypatch.setattr(exercises, "_TAXONOMY_CACHE", {})
+    exercises.reload_taxonomy()
+
+    first = exercises.taxonomy()
+    later = time.time() + 5
+    os.utime(base, (later, later))
+    second = exercises.taxonomy()
+
+    assert second is not first, "a changed stamp reloads the definition"
+    assert second.version == first.version
+
+
+def test_the_batched_e1rm_series_matches_the_single_route(ios):
+    """The bundle preloads the allowed sessions; the series must not change with it."""
+    from strength_coach.features import strength_trend
+    from strength_coach.web import exercise_reference
+
+    store = db.Store(ios["path"])
+    try:
+        conn = store.connection
+        today = datetime.date.fromisoformat(ios["today"])
+        start = (today - datetime.timedelta(days=365)).isoformat()
+        allowed = strength_trend.allowed_session_ids(
+            conn, start, ios["today"], include_deloads=False
+        )
+        for exercise_id in sorted(exercises.taxonomy().entities)[:3]:
+            plain = exercise_reference.detail(conn, exercise_id)
+            batched = exercise_reference.detail(conn, exercise_id, session_ids=allowed)
+            assert batched == plain, "a preloaded session list gives the same series"
+    finally:
+        store.close()

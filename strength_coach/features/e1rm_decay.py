@@ -6,13 +6,15 @@ capacity. The decay is bounded and conservative; the rate is an assumption, not 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -26,8 +28,26 @@ class DecayConfig:
     source_path: Path = Path()
 
     @classmethod
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> DecayConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
+        return cls(
+            apply=bool(raw.get("apply", True)),
+            grace_days=float(raw.get("grace_days", 21)),
+            weekly_decay=float(raw.get("weekly_decay", 0.01)),
+            max_decay=float(raw.get("max_decay", 0.10)),
+            source_path=source or Path(),
+        )
+
+    @classmethod
     def load(cls, path: str | Path | None = None) -> DecayConfig:
-        source = Path(path or paths.e1rm_decay_yaml())
+        source = config_io.document_path("e1rm_decay") if path is None else Path(path)
         stat = source.stat()
         return _load_stamped(str(source), stat.st_mtime_ns, stat.st_size)
 
@@ -49,21 +69,15 @@ def _load_stamped(source: str, _mtime_ns: int, _size: int) -> DecayConfig:
     """
     path = Path(source)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return DecayConfig(
-        apply=bool(raw.get("apply", True)),
-        grace_days=float(raw.get("grace_days", 21)),
-        weekly_decay=float(raw.get("weekly_decay", 0.01)),
-        max_decay=float(raw.get("max_decay", 0.10)),
-        source_path=path,
-    )
+    return DecayConfig.from_document(raw, source=path)
 
 
 def factor(age_days: float, config: DecayConfig | None = None) -> float:
-    return (config or DecayConfig.load()).factor(age_days)
+    return (config if config is not None else DecayConfig.load()).factor(age_days)
 
 
 def as_dict(config: DecayConfig | None = None) -> dict:
-    cfg = config or DecayConfig.load()
+    cfg = config if config is not None else DecayConfig.load()
     return {
         "apply": cfg.apply,
         "grace_days": cfg.grace_days,

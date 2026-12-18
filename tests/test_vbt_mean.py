@@ -1,7 +1,7 @@
 """Effective set velocity: stored mean, set-mean override, or the mean of the per-rep rows."""
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.store import db, importer, queries
 
@@ -13,11 +13,9 @@ def store():
         "Date": "2024-01-01", "Exercise": "Competition Bench Press",
         "Weight_Used": "100", "Reps_Done": "3", "RIR": "2", "Avg_velocity": "0.000000",
     }])
-    readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     try:
         yield store
@@ -99,11 +97,9 @@ def test_a_stored_mean_still_wins_over_the_rep_mean():
             "Date": "2024-01-01", "Exercise": "Competition Bench Press",
             "Weight_Used": "100", "Reps_Done": "3", "RIR": "2", "Avg_velocity": "0.440000",
         }])
-        readiness = make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            seeded.connection, training, readiness,
+            seeded.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         set_id = seeded.connection.execute("SELECT set_id FROM clean_set").fetchone()[0]
         for index, velocity in enumerate((0.60, 0.55, 0.50), start=1):

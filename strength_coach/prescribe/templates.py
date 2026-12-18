@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
@@ -24,6 +24,8 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 
 class TemplateError(ValueError):
     """The day template is missing a prescription block or contradicts the constitution."""
+
+    code = "config.template"
 
 
 @dataclass(frozen=True)
@@ -82,18 +84,32 @@ class SessionTemplate:
         return ranges
 
     @classmethod
+    def from_document(
+        cls, session_type: str, body: str, *, source_name: str | None = None,
+    ) -> SessionTemplate:
+        """Build one session type from the document body already in memory.
+
+        The core-boundary path uses this: the template document travels in the input, so the
+        engine never reads a file. The body — not a parsed mapping — is the input because the
+        template's provenance digest is a SHA-256 of those exact bytes, and a re-serialised
+        mapping would not reproduce it. `load` delegates here.
+        """
+        source = source_name or "<document>"
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        return _parse_session_template(str(session_type), source, digest, body)
+
+    @classmethod
     def load(cls, session_type: str,
              path: str | Path | None = None) -> SessionTemplate:
         """Load and validate one session type from the versioned template file."""
-        source = Path(path or paths.session_types_yaml())
-        body = source.read_text(encoding="utf-8")
-        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-        return _parse_session_template(str(session_type), str(source), digest, body)
+        body, source = config_io.read_text("session_types", path)
+        return cls.from_document(session_type, body, source_name=str(source))
 
 
 @lru_cache(maxsize=8)
 def _parse_session_template(session_type: str, source_name: str, digest: str,
                             body: str) -> SessionTemplate:
+    """Parse one session type's prescription block into an immutable template."""
     raw = yaml.safe_load(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
@@ -127,16 +143,22 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
     )
 
 
-def all_rep_ranges(path: str | Path | None = None) -> dict[str, tuple[int, int]]:
+def all_rep_ranges(*, body: str | None = None) -> dict[str, tuple[int, int]]:
     """Rep range per exercise across every day.
 
     The rule that needs these (`PRG-DP-001`) scopes the whole accessory collection, not just
     the day being prescribed. Using the current day's ranges left it unassessable on every day
     because each template is missing at least one scoped exercise (OPEN-QUESTIONS Q16).
+
+    `body` is the injected template document; without it the file is read.
     """
     ranges: dict[str, tuple[int, int]] = {}
     for session_type in SESSION_TYPES:
-        ranges.update(SessionTemplate.load(session_type).rep_ranges())
+        template = (
+            SessionTemplate.from_document(session_type, body)
+            if body is not None else SessionTemplate.load(session_type)
+        )
+        ranges.update(template.rep_ranges())
     return ranges
 
 
@@ -184,6 +206,7 @@ def validate_text(body: str) -> dict[str, Any]:
 
 
 def _parse_slot(entry: Mapping[str, Any], day: str) -> Slot:
+    """Parse one slot entry, validating its load source, flare policy and rep range."""
     where = f"{day}: slot {entry.get('id', '<unnamed>')}"
     exercise = entry.get("exercise")
     variants = tuple(str(v) for v in (entry.get("exercise_variants") or ()))

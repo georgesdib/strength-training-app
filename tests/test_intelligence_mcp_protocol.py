@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("mcp", reason="optional intelligence MCP extra")
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config, service
 from mcp import Client
 
@@ -42,12 +42,10 @@ def _seed(path: Path) -> None:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{"Date": "2026-10-26", "Sleep": "4", "Soreness": "2"}])
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()
@@ -80,12 +78,12 @@ def test_tools_are_discoverable_with_input_schemas(db_path):
 
     listed = asyncio.run(run())
     names = [tool.name for tool in listed.tools]
-    assert len(names) == 11
-    assert len(set(names)) == 11
+    assert len(names) == 10
+    assert len(set(names)) == 10
     assert set(names) == {
         "compare_training_periods", "get_adherence_analysis", "get_exercise_progression",
         "get_longevity_assessment", "get_prescription", "get_programme_block_summary",
-        "get_readiness_history", "get_session_details", "get_training_overview",
+        "get_session_details", "get_training_overview",
         "get_vbt_analysis", "get_weekly_review",
     }
     overview = next(tool for tool in listed.tools if tool.name == "get_training_overview")
@@ -177,8 +175,7 @@ def test_session_tool_returns_detail_and_evidence(db_path):
     store = db.Store(db_path)
     try:
         started = workout.start(
-            store.connection, for_date="2026-11-02", plan=PLAN, readiness=READINESS
-        )
+            store.connection, for_date="2026-11-02", plan=PLAN)
         workout.add_set(store.connection, started["workout_id"],
                         exercise_id="trap_bar_deadlift", load_kg=100, reps=5, rir=2)
         workout.end(store.connection, started["workout_id"], session_rpe=7, duration_min=50)

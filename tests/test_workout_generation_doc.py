@@ -17,7 +17,7 @@ from test_prescribe import BASE_HISTORY
 from tools import workout_generation_example as example
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs" / "WORKOUT-GENERATION.md"
+DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 
 
 def test_the_fixture_is_the_prescribe_base_history():
@@ -36,7 +36,7 @@ def test_the_documented_block_is_generated_from_the_engine(rendered_block):
 
 
 def test_the_example_pins_the_current_hinge_result():
-    normal, poor = example.build()
+    normal = example.build()
 
     assert normal.session_type == "hinge"
     assert normal.fallback_level == "full"
@@ -60,19 +60,7 @@ def test_the_example_pins_the_current_hinge_result():
     assert "MOD-VOL-002" in next(
         item for item in normal.items if item.exercise_id == "dumbbell_row"
     ).rationale_refs
-    assert any("readiness unknown" in warning for warning in normal.warnings)
     assert any("one eligible set" in warning for warning in normal.warnings)
-
-    assert poor.fallback_level == "fatigue_reduced"
-    assert [item.sets for item in poor.items] == [2, 3, 3, 2, 2, 2, 2, 2, 2]
-    assert [item.load_kg for item in poor.items] == [
-        0.0, 146.0, 87.5, 0.0, 27.5, 18.5, 55.5, 27.5, 27.5,
-    ]
-    assert all(
-        item.rir_target is None if item.effort_model == "quality" else item.rir_target == 3
-        for item in poor.items
-    )
-    assert poor.notes["under_mev"]["applied"] is False
 
 
 def test_the_example_block_round_trips(rendered_block):

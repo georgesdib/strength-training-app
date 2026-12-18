@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import exposure
 from strength_coach.store import db, importer, repositories
@@ -20,12 +20,10 @@ def row(day: str, *, rir: str = "2", exercise: str = "Safety Squat Bar",
 
 def store_with(rows):
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

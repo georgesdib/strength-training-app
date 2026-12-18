@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import catalogue, config, engine, loads, templates
 from strength_coach.rules import RuleContext
@@ -27,12 +27,10 @@ def seeded(tmp_path):
         rows.append({"Date": day, "Exercise": "Competition Bench Press",
                      "Weight_Used": "100", "RIR": "2", "Reps_Done": "5"})
     training = make_training(rows)
-    readiness = make_readiness([{"Date": days[0]}])
     store = db.Store(path)
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     yield {"conn": store.connection, "today": days[0]}
     store.close()

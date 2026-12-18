@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import yaml
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import selection
 from strength_coach.prescribe.selection import _preference
@@ -29,12 +29,10 @@ def store_with(rows=None):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 

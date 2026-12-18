@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, workout
 from strength_coach.store import db, importer, queries
@@ -19,11 +19,9 @@ ROWS = [
 def _store():
     store = db.Store(":memory:")
     training = make_training(ROWS)
-    readiness = make_readiness([{"Date": "2024-01-01"}])
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     return store
 
@@ -110,11 +108,9 @@ def test_sets_keep_the_order_they_were_logged():
     store = db.Store(":memory:")
     try:
         training = make_training(rows)
-        readiness = make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         page = history.list_sessions(store.connection)
         session_id = page["sessions"][0]["session_id"]
@@ -315,12 +311,11 @@ def test_history_edit_preserves_set_role_and_plan_identity():
             ],
         }],
     }
-    readiness = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3}
     store = db.Store(":memory:")
     try:
         conn = store.connection
         started = workout.start(
-            conn, for_date="2024-01-01", plan=plan, readiness=readiness,
+            conn, for_date="2024-01-01", plan=plan,
         )
         # Historical role-tagged rows: a role is no longer a logging input
         # (DEC-RESOLVER-23), but stored provenance must survive an audited history edit.

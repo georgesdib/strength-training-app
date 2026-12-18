@@ -25,8 +25,6 @@ from typing import Any
 import pandas as pd
 
 from strength_coach.domain import rir as rir_mod
-from strength_coach.store import healthkit_readiness, hrv_recovery
-from strength_coach.utils import readiness as readiness_utils
 
 _SET_COLUMNS = {
     "set_id": "set_id",
@@ -617,6 +615,29 @@ def latest_scheduled_deload_decision(conn, event_id: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
+def exposure_symptom(conn, day: str, *, region: str) -> dict | None:
+    """The reading that belongs to one loaded exposure.
+
+    A session's response is logged on the session day (any timing) or the next morning.
+    "Latest at or before" is the wrong question here: it let one old reading describe
+    several exposures, and let a stale clear reading end a sequence it never observed
+    (DEC-PROGRAMME-21).
+    """
+    row = conn.execute(
+        "SELECT * FROM symptom_log WHERE region = ? AND logged_on = ? "
+        "ORDER BY log_id DESC LIMIT 1",
+        (str(region), str(day)),
+    ).fetchone()
+    if row is not None:
+        return dict(row)
+    row = conn.execute(
+        "SELECT * FROM symptom_log WHERE region = ? AND logged_on = date(?, '+1 day') "
+        "AND timing = 'next_morning' ORDER BY log_id DESC LIMIT 1",
+        (str(region), str(day)),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def latest_pending_scheduled_deload_deferral(
     conn, *, not_before_window: str | None = None,
 ) -> dict | None:
@@ -678,6 +699,24 @@ def symptom_entries(conn, *, since: str | None = None,
     return rows
 
 
+def symptom_levels_before(conn, *, before: str) -> dict[str, int]:
+    """The latest recorded level per region strictly before `before`.
+
+    A symptom level is a persistent state: the row stands until a newer row for the same region
+    replaces it. A reporting window needs that carried-in state, otherwise a region that flared
+    before the window looks resolved because it has no row inside it.
+    """
+    rows = conn.execute(
+        "SELECT region, level FROM symptom_log WHERE logged_on < ? "
+        "ORDER BY logged_on, log_id",
+        (str(before),),
+    ).fetchall()
+    levels: dict[str, int] = {}
+    for row in rows:
+        levels[str(row["region"])] = int(row["level"])
+    return levels
+
+
 def _symptom_characters(conn, log_ids: list[int]) -> dict[int, list[str]]:
     found: dict[int, list[str]] = {}
     # Chunked because SQLite caps bound parameters; the history view can ask for everything.
@@ -731,263 +770,111 @@ def _after_recovery_cutover(recorded_at: object) -> bool:
     return stamp >= dt.datetime.fromisoformat(RECOVERY_HRV_CUTOVER)
 
 
-def _effective_readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
-    """Merge imported readiness, HealthKit observations and manual/preset entries.
+def illness_events(conn, *, start: str | None = None,
+                   end: str | None = None) -> list[dict]:
+    """Illness start/end events, oldest first, optionally bounded by date."""
+    clauses, params = [], []
+    if start is not None:
+        clauses.append("on_date >= ?")
+        params.append(str(start))
+    if end is not None:
+        clauses.append("on_date <= ?")
+        params.append(str(end))
+    sql = "SELECT * FROM illness_event"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY on_date, created_at, event_id"
+    return [dict(row) for row in conn.execute(sql, params)]
 
-    Precedence is manual/preset > HealthKit > imported. Every readiness consumer must use this
-    helper (directly or through readiness_day/readiness_series/readiness_history) so a HealthKit
-    value cannot be interpreted differently in Today, history, scoring or baseline eligibility.
 
-    HRV is the exception: it comes only from the hrv_recovery series (a night's median), or from a
-    manual entry recorded after RECOVERY_HRV_CUTOVER. The raw newest-sample HRV and imported HRV
-    never reach readiness, because they measured a different quantity.
-    """
-    base_rows = {
-        str(row["on_date"]): dict(row)
-        for row in conn.execute(
-            """
-            SELECT * FROM readiness_day
-             WHERE on_date BETWEEN ? AND ?
-             ORDER BY on_date
-            """,
-            (str(start), str(end)),
-        )
-    }
-    entries = conn.execute(
+def latest_illness_event(conn, on_date: str) -> dict | None:
+    """The most recent illness event at or before a date, or None when none exists."""
+    row = conn.execute(
+        "SELECT * FROM illness_event WHERE on_date <= ? "
+        "ORDER BY on_date DESC, created_at DESC, event_id DESC LIMIT 1",
+        (str(on_date),),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def last_completed_workout(conn, *, session_type: str, before_date: str) -> dict | None:
+    """The most recent completed workout of one type strictly before `before_date`."""
+    row = conn.execute(
         """
-        SELECT on_date, field, value, source, recorded_at, entry_id
-          FROM readiness_entry
-         WHERE on_date BETWEEN ? AND ?
-         ORDER BY on_date, recorded_at, rowid
+        SELECT workout_id, plan_json FROM workout_session
+         WHERE session_type = ? AND for_date < ? AND status = 'completed'
+         ORDER BY for_date DESC, started_at DESC LIMIT 1
         """,
-        (str(start), str(end)),
-    ).fetchall()
-    healthkit = healthkit_readiness.latest_observations(conn, str(start), str(end))
-    recovery = hrv_recovery.latest_by_date(conn, str(start), str(end))
-
-    days = set(base_rows) | set(healthkit) | {str(entry["on_date"]) for entry in entries}
-    merged_by_day: dict[str, dict] = {}
-    for day in sorted(days):
-        base = base_rows.get(day)
-        merged: dict = dict(base) if base is not None else {"on_date": day}
-        sources: dict[str, str] = {}
-        if base is not None:
-            for field in readiness_utils.READINESS_FIELDS:
-                if base.get(field) is not None:
-                    sources[field] = "import"
-
-        healthkit_provenance: dict[str, dict] = {}
-        for field in healthkit_readiness.FIELDS:
-            # Readiness reads the recovery series for HRV, never the newest raw sample. The raw
-            # series stays in healthkit_readiness for audit; an imported or manually entered
-            # HRV is explicit user data and keeps its existing precedence.
-            if field == "hrv_ms":
-                continue
-            observation = healthkit.get(day, {}).get(field)
-            if observation is None:
-                continue
-            merged[field] = observation["value"]
-            sources[field] = "healthkit"
-            healthkit_provenance[field] = healthkit_readiness.provenance(observation)
-
-        # A recovery night replaces whatever imported value the day carried, so one definition
-        # drives the baseline. The manual loop below may still override it, but only with a
-        # recovery-era entry; old manual and imported values are removed here and cannot return.
-        recovered = recovery.get(day)
-        if recovered is not None:
-            merged["hrv_ms"] = recovered["value"]
-            sources["hrv_ms"] = "hrv_recovery"
-            healthkit_provenance["hrv_ms"] = hrv_recovery.provenance(recovered)
-        else:
-            merged["hrv_ms"] = None
-            sources.pop("hrv_ms", None)
-            healthkit_provenance.pop("hrv_ms", None)
-
-        manual_note: dict[str, dict] = {}
-        manual_fields: list[str] = []
-        for entry in entries:
-            if str(entry["on_date"]) != day:
-                continue
-            field = str(entry["field"])
-            if (field == "hrv_ms" and str(entry["source"]) == "manual"
-                    and not _after_recovery_cutover(entry["recorded_at"])):
-                continue
-            if str(entry["source"]) == "manual" and base is not None:
-                manual_note[field] = {
-                    "imported": base.get(field),
-                    "manual": entry["value"],
-                    "winner": "manual",
-                }
-            merged[field] = entry["value"]
-            sources[field] = str(entry["source"])
-            if str(entry["source"]) == "manual":
-                manual_fields.append(field)
-
-        merged["sources"] = sources
-        merged["healthkit"] = healthkit_provenance
-        merged["manual_merge_note"] = json.dumps(manual_note, sort_keys=True)
-        merged["manual_fields"] = sorted(set(manual_fields))
-        merged_by_day[day] = merged
-    return merged_by_day
+        (str(session_type), str(before_date)),
+    ).fetchone()
+    return dict(row) if row is not None else None
 
 
-def readiness_metric_keys(conn, before: str) -> set[str]:
-    """Registry metric keys declared by any version effective on or before `before`.
-
-    The union is deliberate: a date may predate a metric being disabled, and a historical row
-    is still readiness data even when the current version no longer scores it.
-    """
-    keys: set[str] = set()
+def completed_workout_plans(conn, *, session_type: str, before_date: str,
+                            limit: int = 52) -> list[dict]:
+    """Completed workouts of one type before a date, newest first."""
     rows = conn.execute(
-        "SELECT payload_json FROM readiness_registry WHERE effective_from <= ?",
-        (str(before),),
-    )
-    for row in rows:
-        try:
-            payload = json.loads(row["payload_json"])
-        except (TypeError, ValueError):
-            continue
-        for metric in payload.get("metrics") or []:
-            key = metric.get("key")
-            if isinstance(key, str) and key:
-                keys.add(key)
-    return keys
-
-
-def readiness_field_names(conn, before: str) -> set[str]:
-    """Every field that can make a date readiness data: legacy fields plus registry metrics."""
-    return set(readiness_utils.READINESS_FIELDS) | readiness_metric_keys(conn, before)
-
-
-def readiness_day(conn, on_date: str) -> dict | None:
-    """One canonical effective readiness row, or None when the date has no usable data.
-
-    Imported values come from readiness_day, HealthKit observations are the middle layer, and
-    manual/preset entries win **per field** (DEC-READINESS-03). This is why a partial manual
-    reading does not erase the imported fields around it.
-    """
-    day = str(on_date)
-    merged = _effective_readiness_rows(conn, day, day).get(day)
-    fields = readiness_field_names(conn, day)
-    if merged is None or not any(merged.get(field) is not None for field in fields):
-        return None
-    return merged
-
-
-def readiness_series(conn, start: str, end: str, fields: tuple[str, ...]) -> list[dict]:
-    """Effective readiness values for an inclusive date window, observed dates only.
-
-    Uses the same canonical merge as readiness_day and readiness_history. Dates with no requested
-    value are omitted rather than filled.
-    """
-    wanted = tuple(str(field) for field in fields)
-    rows = _effective_readiness_rows(conn, str(start), str(end))
-    points = []
-    for day in sorted(rows):
-        row = rows[day]
-        values = {
-            field: row.get(field) for field in wanted
-            if row.get(field) is not None
-        }
-        if not values:
-            continue
-        points.append({
-            "date": day,
-            **values,
-            "sources": {field: row["sources"][field] for field in values},
-            "healthkit": {
-                field: row["healthkit"][field]
-                for field in values if field in row.get("healthkit", {})
-            },
-        })
-    return points
-
-
-def readiness_history(conn, before: str, days: int = 28) -> list[dict]:
-    """Effective readiness rows in the window [before-days, before), newest last.
-
-    The baseline for HRV/RHR must include manual and HealthKit values, not just the imported
-    row, or an entered/imported morning reading would silently not count.
-    """
-    boundary = dt.date.fromisoformat(str(before))
-    start = (boundary - dt.timedelta(days=int(days))).isoformat()
-    end = (boundary - dt.timedelta(days=1)).isoformat()
-    rows = _effective_readiness_rows(conn, start, end)
-    return [rows[day] for day in sorted(rows)]
-
-
-def readiness_rows(conn, start: str, end: str) -> dict[str, dict]:
-    """Effective merged readiness rows for an inclusive window.
-
-    A thin public wrapper over the canonical merge, used when a caller needs the whole row for
-    several dates and must not re-read the window once per date.
-    """
-    return _effective_readiness_rows(conn, str(start), str(end))
-
-
-def readiness_contexts(conn, start: str, end: str) -> dict[str, list[str]]:
-    """Current context flags per date in one read, latest occurrence first."""
-    rows = conn.execute(
-        "SELECT on_date, flag FROM readiness_context "
-        "WHERE on_date BETWEEN ? AND ? "
-        "ORDER BY on_date, created_at DESC, context_id DESC",
-        (str(start), str(end)),
-    ).fetchall()
-    out: dict[str, list[str]] = {}
-    for row in rows:
-        day = str(row["on_date"])
-        flags = out.setdefault(day, [])
-        flag = str(row["flag"])
-        if flag not in flags:
-            flags.append(flag)
-    return out
-
-
-def readiness_overrides(conn, start: str, end: str) -> dict[str, dict]:
-    """The latest readiness override per date in one read."""
-    rows = conn.execute(
-        "SELECT * FROM readiness_override WHERE effective_on BETWEEN ? AND ? "
-        "ORDER BY effective_on, created_at DESC, rowid DESC",
-        (str(start), str(end)),
-    ).fetchall()
-    out: dict[str, dict] = {}
-    for row in rows:
-        out.setdefault(str(row["effective_on"]), dict(row))
-    return out
-
-
-def readiness_registry_rows(conn, before: str) -> list[dict]:
-    """Registry rows effective on or before a date, oldest first."""
-    rows = conn.execute(
-        "SELECT * FROM readiness_registry WHERE effective_from <= ? "
-        "ORDER BY effective_from, registry_id",
-        (str(before),),
+        """
+        SELECT for_date, plan_json FROM workout_session
+         WHERE session_type = ? AND for_date < ? AND status = 'completed'
+         ORDER BY for_date DESC, started_at DESC
+         LIMIT ?
+        """,
+        (str(session_type), str(before_date), int(limit)),
     ).fetchall()
     return [dict(row) for row in rows]
 
 
-def readiness_dates(conn, start: str, end: str) -> list[str]:
-    """Dates with at least one effective readiness value in the inclusive window."""
-    rows = _effective_readiness_rows(conn, str(start), str(end))
-    fields = readiness_field_names(conn, str(end))
+def prescription_item_history(conn, *, session_type: str, before_date: str,
+                              limit: int = 520) -> list[dict]:
+    """Prescribed items of one session type before a date, newest plan first."""
+    rows = conn.execute(
+        """
+        SELECT p.prescription_id, p.for_date, pi.order_index, pi.exercise_id
+          FROM prescription p
+          JOIN prescription_item pi ON pi.prescription_id = p.prescription_id
+         WHERE p.session_type = ? AND p.for_date < ?
+         ORDER BY p.for_date DESC, p.created_at DESC, p.prescription_id DESC,
+                  pi.order_index ASC
+         LIMIT ?
+        """,
+        (str(session_type), str(before_date), int(limit)),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def last_session_before(conn, *, before: str) -> str | None:
+    """The most recent non-voided session date strictly before `before`."""
+    row = conn.execute(
+        "SELECT MAX(occurred_on) AS last FROM session"
+        " WHERE occurred_on < ? AND voided = 0",
+        (str(before),),
+    ).fetchone()
+    return None if row is None or row["last"] is None else str(row["last"])
+
+
+def measured_override_dates(conn, *, start: str, end: str) -> list[str]:
+    """Effective dates of test-derived e1RM overrides in [start, end]."""
     return [
-        day for day in sorted(rows)
-        if any(rows[day].get(field) is not None for field in fields)
+        str(row["effective_from"])
+        for row in conn.execute(
+            "SELECT effective_from FROM e1rm_override "
+            "WHERE source = 'measured' AND effective_from >= ? AND effective_from <= ?",
+            (str(start), str(end)),
+        )
     ]
 
 
-def readiness_override(conn, on_date: str) -> dict | None:
-    """The readiness override in force for a date (the latest row), or None."""
-    row = conn.execute(
-        """
-        SELECT * FROM readiness_override
-         WHERE effective_on = ?
-         ORDER BY created_at DESC, rowid DESC
-         LIMIT 1
-        """,
-        (str(on_date),),
-    ).fetchone()
-    return dict(row) if row is not None else None
+def session_dates_between(conn, *, start: str, end: str) -> list[str]:
+    """Non-voided session dates in [start, end], ascending."""
+    return [
+        str(row["occurred_on"])
+        for row in conn.execute(
+            "SELECT occurred_on FROM session"
+            " WHERE occurred_on >= ? AND occurred_on <= ? AND voided = 0",
+            (str(start), str(end)),
+        )
+    ]
 
 
 def sessions(conn, *, start: str | None = None, end: str | None = None,
@@ -1031,60 +918,6 @@ def _flags_to_ingest_form(raw: str) -> str:
 def metric_definitions(conn) -> dict[str, dict]:
     rows = conn.execute("SELECT * FROM metric_definition ORDER BY metric_key")
     return {str(row["metric_key"]): dict(row) for row in rows}
-
-
-def readiness_registry_row(conn, on_date: str) -> dict | None:
-    """Effective readiness registry for a date: latest effective_from <= date.
-
-    The payload is validated by the readiness registry model, not here; this is the read path
-    and mirrors the settings_profile semantic so a dated prescription sees the version that
-    was effective for it.
-    """
-    row = conn.execute(
-        "SELECT * FROM readiness_registry WHERE effective_from <= ? "
-        "ORDER BY effective_from DESC, registry_id DESC LIMIT 1",
-        (on_date,),
-    ).fetchone()
-    return dict(row) if row else None
-
-
-def readiness_input_specs(conn, on_date: str) -> dict[str, dict]:
-    """Accepted readiness inputs for a date.
-
-    Enabled registry metrics plus the two non-score inputs that are still stored here:
-    bodyweight (a measurement) and the wearable score (a blend input). A disabled or unknown
-    metric is absent, so callers reject it rather than storing a value nothing reads.
-    """
-    specs: dict[str, dict] = {
-        "bodyweight_kg": {"role": "measure"},
-        "wearable_score": {"role": "wearable"},
-    }
-    row = readiness_registry_row(conn, on_date)
-    if row is None:
-        return specs
-    payload = json.loads(row["payload_json"])
-    definitions = metric_definitions(conn)
-    for metric in payload.get("metrics") or []:
-        if not metric.get("enabled"):
-            continue
-        definition = definitions.get(metric["key"]) or {}
-        specs[str(metric["key"])] = {
-            "role": metric.get("role"),
-            "scale_min": definition.get("scale_min"),
-            "scale_max": definition.get("scale_max"),
-            "label": definition.get("label"),
-        }
-    return specs
-
-
-def readiness_registry_history(conn, limit: int = 50) -> list[dict]:
-    """Registry versions, newest first; history is read-only and append-only."""
-    rows = conn.execute(
-        "SELECT * FROM readiness_registry "
-        "ORDER BY effective_from DESC, registry_id DESC LIMIT ?",
-        (int(limit),),
-    )
-    return [dict(row) for row in rows]
 
 
 def measurements(
@@ -1163,19 +996,6 @@ def high_intensity_exposures(conn, end: str | None = None,
     return [dict(row) for row in rows]
 
 
-def readiness_context(conn, on_date: str) -> list[str]:
-    """Current context flags for a date, latest occurrence first."""
-    rows = conn.execute(
-        "SELECT flag FROM readiness_context WHERE on_date = ? "
-        "ORDER BY created_at DESC, context_id DESC",
-        (str(on_date),),
-    ).fetchall()
-    seen = []
-    for row in rows:
-        flag = str(row["flag"])
-        if flag not in seen:
-            seen.append(flag)
-    return seen
 
 def shadow_decisions(conn, *, since: str | None = None,
                      component: str | None = None, limit: int = 200) -> list[dict]:

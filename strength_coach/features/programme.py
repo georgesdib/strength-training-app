@@ -134,7 +134,6 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
             document=document,
             thresholds=resolved.thresholds,
             template=session_types[current_type],
-            readiness_config=resolved.readiness,
             undulation=resolved.undulation,
             history=history,
             vbt=vbt,
@@ -147,17 +146,21 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
         )
         # A deferral is not presentable here: this forecast is not a prescription request, so
         # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
-        suggests_deload = (
-            reactive is None
-            and scheduled is not None
-            and scheduled.owner_decision is None
-        )
-        if suggests_deload:
-            prescription = deload_mod.suggest(prescription, scheduled)
+        # A reactive local deload no longer suppresses the annotation: it is narrower, not
+        # stricter, than the scheduled decision, so the forecast must not imply the week is
+        # already reduced everywhere (DEC-PROGRAMME-14).
+        scheduled_suggestion = None
+        if scheduled is not None and scheduled.owner_decision is None:
+            scheduled_suggestion = deload_feature.suggestion_copy(
+                scheduled, reactive, config=resolved.deload
+            )
+            prescription = deload_mod.suggest(
+                prescription, scheduled, reason=scheduled_suggestion
+            )
         out.append(ProgrammeEntry(
             date.isoformat(), prescription, prescription.session_type,
             reactive.reason if reactive else None,
-            deload_suggestion=scheduled.reason if suggests_deload else None,
+            deload_suggestion=scheduled_suggestion,
             deload_applied=reactive is not None,
         ))
         for item in prescription.items:
@@ -231,18 +234,22 @@ def header(
     )
     live_notes = (live_plan or {}).get("notes") or {}
     live_deload = live_notes.get("deload") if isinstance(live_notes, Mapping) else None
-    if reactive is not None:
+    accepted = scheduled is not None and scheduled.owner_decision == "accepted"
+    if accepted:
+        # An accepted scheduled decision applies the full deload, so it is the active one even
+        # when a local reactive decision also qualifies: full scope subsumes local scope and
+        # only one decision ever reaches the reducer.
         status: str | None = "active"
+        trigger = scheduled.trigger
+        reason = scheduled.reason
+    elif reactive is not None:
+        status = "active"
         trigger = reactive.trigger
         reason = reactive.reason
     elif isinstance(live_deload, Mapping) and live_deload:
         status = "active"
         trigger = live_deload.get("trigger")
         reason = live_deload.get("reason")
-    elif scheduled is not None and scheduled.owner_decision == "accepted":
-        status = "active"
-        trigger = scheduled.trigger
-        reason = scheduled.reason
     elif scheduled is not None:
         # One rule with issuance and the nudge: a deferral is not an actionable suggestion while
         # it is in force; the next prescription issuance presents it again.
@@ -254,6 +261,34 @@ def header(
         status = "none"
         trigger = None
         reason = None
+
+
+
+    # A due scheduled event is standing state, not a request: it has to be visible without
+    # building a prescription, the same way a reactive deload is. The block is additive so
+    # older clients ignore it; the reason carries the fact for clients that only render
+    # `reason` (DEC-PROGRAMME-18).
+    pending_scheduled = (
+        scheduled is not None
+        and not accepted
+        and scheduled.owner_decision is None
+    )
+    if pending_scheduled and reactive is not None:
+        reason = (
+            f"{reason}; scheduled deload due "
+            f"{scheduled.window_starts_on} to {scheduled.window_ends_on}"
+        )
+    scheduled_block = (
+        {
+            "event_id": scheduled.event_id,
+            "window_starts_on": scheduled.window_starts_on,
+            "window_ends_on": scheduled.window_ends_on,
+            "decision": scheduled.owner_decision,
+            "decision_id": scheduled.owner_decision_id,
+            "pending": pending_scheduled,
+        }
+        if scheduled is not None else None
+    )
 
     calendar_week = None
     if anchor is not None:
@@ -272,6 +307,7 @@ def header(
         "decision": (
             scheduled.owner_decision if scheduled is not None else None
         ),
+        "scheduled": scheduled_block,
         # "none" alone cannot tell a clean evaluation from one that never ran. Readers that
         # depend on the safety check (the coaching cue, the reports) can now tell them apart.
         "evaluation": {

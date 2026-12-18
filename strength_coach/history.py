@@ -432,9 +432,16 @@ def _edit_session_impl(conn, session_id: str, *, sets: list[dict],
                        productivity: int | None = None,
                        notes: str | None = None,
                        reason: str | None = None) -> dict:
+    """Append a correction revision to a session without mutating its base rows.
+
+    The current values are snapshotted first and every incoming set is parsed and validated
+    before any write, so a malformed edit aborts entirely. A voided session must be unvoided
+    first; the correction itself is append-only and keeps both sides for the audit trail.
+    """
     session = detail(conn, session_id)
     if session.get("voided"):
         raise ValueError("unvoid the session before editing it")
+    # Freeze the pre-edit values for the append-only correction event.
     before = {"sets": session["sets"], "forms": session.get("forms") or [],
               "session_rpe": session.get("session_rpe"),
               "duration_min": session.get("duration_min"),
@@ -442,6 +449,8 @@ def _edit_session_impl(conn, session_id: str, *, sets: list[dict],
               "notes": (session.get("feedback") or {}).get("note")}
     existing = {int(item["set_id"]): item for item in session["sets"]}
     form_writes = _validated_forms(session, forms)
+    # Parse and validate every incoming set before the first write; one bad row aborts the
+    # whole edit rather than leaving a partial revision.
     incoming = []
     for index, item in enumerate(sets):
         try:

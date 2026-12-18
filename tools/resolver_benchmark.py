@@ -1,15 +1,20 @@
-"""Time the resolver on a database copy or a fixed synthetic fixture.
+"""Time the resolver through the production build path on a copy or a synthetic fixture.
 
 Real-database mode copies the source database to a temporary directory, enables the resolver
 on the copy, and never writes to the source. Synthetic mode reuses the fixed-history
 `evaluator_ab` fixtures, so the same inputs can be compared before/after and on another
-machine without copying the athlete's data.
+machine without copying the athlete's data. Both modes call `engine.build_prescription`, the
+adapter the server uses, so the measurement includes document gathering and the resolver
+fingerprint rather than only the resolver's own entry point.
+
+Each measured build clears the engine's in-process result cache, so these are uncached
+engine timings rather than cache-hit timings.
 
     python tools/resolver_benchmark.py --db /path/to/coach.db --runs 10
     python tools/resolver_benchmark.py --synthetic --case secondary_complementarity --runs 10
     python tools/resolver_benchmark.py --synthetic --case straight --runs 10 --json out.json
 
-The deployment target is the ODROID-C4 (see docs/PERFORMANCE-PROFILE.md); absolute seconds on
+The deployment target is the ODROID-C4 (see docs/technical/architecture/PERFORMANCE-PROFILE.md); absolute seconds on
 a laptop are not deployment numbers. The report names the machine and marks the ODROID
 measurement pending until the command is run there.
 """
@@ -37,10 +42,12 @@ from unittest.mock import patch
 
 from strength_coach import settings_profile
 from strength_coach.features import programme as programme_feature
+from strength_coach.prescribe import engine as engine_mod
 from strength_coach.prescribe import evaluator as evaluator_mod
-from strength_coach.prescribe import evaluator_ab, resolver, resolver_policy, role_quality, templates
-from strength_coach.prescribe.evaluator import EvaluationInputs
+from strength_coach.prescribe import evaluator_ab, generator, resolver_policy, role_quality, templates
 from strength_coach.store import db, importer, repositories
+
+SYNTHETIC_MAX_SESSION_MINUTES = 120
 
 
 def _copy_database(source: Path) -> tuple[Path, tempfile.TemporaryDirectory]:
@@ -113,20 +120,46 @@ def _counted_build() -> Iterator[tuple[Callable[[], int], Callable[[bool], None]
         evaluator_mod.build_prescription = original
 
 
-def _beam_counts(resolved) -> dict[str, Any]:
-    result = resolved.beam
+@contextlib.contextmanager
+def _counted_from_view() -> Iterator[tuple[Callable[[], int], Callable[[bool], None]]]:
+    """Wrap the production per-finalist build call in this process only.
+
+    The resolver evaluates a finalist through `engine.build_from_view` when the adapter has
+    supplied the gathered documents. The wrapper counts exactly those complete builds and is
+    never imported by the application.
+    """
+    original = engine_mod.build_from_view
+    state = {"count": 0, "enabled": False}
+
+    def wrapper(*args, **kwargs):
+        if state["enabled"]:
+            state["count"] += 1
+        return original(*args, **kwargs)
+
+    engine_mod.build_from_view = wrapper
+    try:
+        yield lambda: state["count"], lambda enabled: state.__setitem__("enabled", enabled)
+    finally:
+        engine_mod.build_from_view = original
+
+
+def _beam_counts(prescription) -> dict[str, Any]:
+    """Read the beam and pool counts from the prescription's resolver notes."""
+    metadata = prescription.notes.get("resolver") or {}
+    beam = metadata.get("beam") or {}
+    pools = metadata.get("candidate_pools") or {}
     return {
-        "finalist_evaluations": len(result.evaluated),
-        "candidate_count": sum(len(pool) for pool in resolved.pools.pools.values()),
-        "beam_config": dict(resolved.generated_session.get("beam_config") or {}),
-        "truncated": result.truncated,
-        "candidate_cap_applied": result.candidate_cap_applied,
-        "evaluation_budget_applied": result.evaluation_budget_applied,
-        "candidate_ids_removed": result.candidate_ids_removed,
-        "pruned": result.pruned,
-        "structural_pruned": result.structural_pruned,
-        "final_assignments_pruned": result.final_assignments_pruned,
-        "exhaustive": result.exhaustive,
+        "finalist_evaluations": beam.get("evaluated"),
+        "candidate_count": sum(len(pool) for pool in pools.values()),
+        "beam_config": dict(metadata.get("beam_config") or {}),
+        "truncated": beam.get("truncated"),
+        "candidate_cap_applied": beam.get("candidate_cap_applied"),
+        "evaluation_budget_applied": beam.get("evaluation_budget_applied"),
+        "candidate_ids_removed": beam.get("candidate_ids_removed"),
+        "pruned": beam.get("pruned"),
+        "structural_pruned": beam.get("structural_pruned"),
+        "final_assignments_pruned": beam.get("final_assignments_pruned"),
+        "exhaustive": beam.get("exhaustive"),
     }
 
 
@@ -146,22 +179,21 @@ def _synthetic_fixture(name: str) -> tuple[Any, dict, Any, resolver_policy.Resol
     if case.get("seed"):
         rows += evaluator_ab._seed_rows(case["seed"])
     training = evaluator_ab._training(rows)
-    readiness = evaluator_ab._readiness()
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     if case.get("previous"):
         evaluator_ab._previous_workout(
             store.connection, exercise_id=case["previous"]
         )
-    if case.get("volume_budget"):
-        repositories.append_athlete_profile(
-            store.connection, effective_from="2024-01-01",
-            volume_budget_enabled=True, main_lift_policy="preserve",
-        )
+    repositories.append_athlete_profile(
+        store.connection, effective_from="2024-01-01",
+        max_session_minutes=SYNTHETIC_MAX_SESSION_MINUTES,
+        volume_budget_enabled=bool(case.get("volume_budget")),
+        main_lift_policy="preserve",
+    )
     base = evaluator_ab._full_pools(case) if case.get("slots") else evaluator_ab._pools()
     for slot in base.template.slots:
         for exercise_id in base.pools.get(slot.id, ()):
@@ -190,33 +222,40 @@ def _synthetic_measure(
     """Time repeated builds with the same fixed fixture.
 
     `baseline_key` disables the role-quality snapshot to measure the same builds under the
-    pre-WP6 selection key. The build inputs and finalist set are unchanged.
+    pre-WP6 selection key. The build inputs and finalist set are unchanged. Each run goes
+    through the production adapter, with the fixture's candidate pools and empty required
+    patterns injected the way the earlier direct-resolver harness did.
     """
-    inputs = EvaluationInputs(top_set_intent=case["intent"])
     patchers = [
+        patch.object(
+            resolver_policy.ResolverPolicy, "from_text",
+            classmethod(lambda cls, *args, **kwargs: policy),
+        ),
         patch.object(
             resolver_policy.ResolverPolicy, "load",
             classmethod(lambda cls, path=None: policy),
         ),
-        patch.object(resolver.generator, "candidate_pools", lambda *a, **k: base),
+        patch.object(generator, "candidate_pools", lambda *a, **k: base),
     ]
     if baseline_key:
         patchers.append(patch.object(role_quality, "snapshot", lambda **kwargs: None))
     samples: list[float] = []
     cold_s: float | None = None
     counts: dict[str, Any] | None = None
-    with contextlib.ExitStack() as stack, _counted_build() as (build_count, set_enabled):
+    with contextlib.ExitStack() as stack, _counted_from_view() as (build_count, set_enabled):
         for patcher in patchers:
             stack.enter_context(patcher)
         for run in range(runs + 1):
             set_enabled(True)
             before = build_count()
+            engine_mod.clear_prescription_cache()
             started = time.perf_counter()
-            resolved = resolver.build_resolved(
+            prescription = engine_mod.build_prescription(
                 conn,
                 for_date=case.get("for_date", "2024-01-15"),
                 session_type=case.get("session_type", "squat"),
-                inputs=inputs,
+                top_set_intent=case["intent"],
+                use_resolver=True,
             )
             elapsed = time.perf_counter() - started
             builds = build_count() - before
@@ -225,7 +264,7 @@ def _synthetic_measure(
                 cold_s = elapsed
             else:
                 samples.append(elapsed)
-            counts = {**_beam_counts(resolved), "prescription_builds": builds}
+            counts = {**_beam_counts(prescription), "prescription_builds": builds}
     samples.sort()
     return {
         "cold_start_s": round(cold_s or 0.0, 3),
@@ -330,29 +369,29 @@ def _real_report(args) -> dict:
         conn = store.connection
         _enable_resolver(conn, effective_from="2000-01-01")
 
-        build_count, set_enabled = counter.enter_context(_counted_build())
+        build_count, set_enabled = counter.enter_context(_counted_from_view())
 
         def build():
             set_enabled(True)
             before = build_count()
-            resolved = resolver.build_resolved(
+            engine_mod.clear_prescription_cache()
+            prescription = engine_mod.build_prescription(
                 conn,
                 for_date=args.date,
                 session_type=args.session_type,
-                inputs=EvaluationInputs(
-                    minimum_target_minutes=args.minimum_target_minutes,
-                    top_set_intent="off",
-                ),
+                minimum_target_minutes=args.minimum_target_minutes,
+                top_set_intent="off",
+                use_resolver=True,
             )
             builds = build_count() - before
             set_enabled(False)
-            return resolved, [item.exercise_id for item in resolved.prescription.items], builds
+            return prescription, [item.exercise_id for item in prescription.items], builds
 
         cold_started = time.perf_counter()
         warm, _items, warm_builds = build()
         cold_s = time.perf_counter() - cold_started
         resolver_run = _timed(build, max(1, args.runs))
-        resolved, items, builds = resolver_run["result"]
+        prescription, items, builds = resolver_run["result"]
 
         profiled: dict | None = None
         if args.profile is not None:
@@ -378,7 +417,7 @@ def _real_report(args) -> dict:
                 "p95_s": resolver_run["p95_s"],
                 "max_s": resolver_run["max_s"],
                 "counts": {
-                    **_beam_counts(resolved),
+                    **_beam_counts(prescription),
                     "prescription_builds": builds,
                     "warm_builds": warm_builds,
                 },

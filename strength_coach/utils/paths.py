@@ -41,7 +41,6 @@ def docs_dir(*parts: str) -> Path:
 # Same filenames the user supplied, so a refresh of the backup drops straight in.
 
 TRAINING_LOG_CSV = "training_log.csv"
-READINESS_CSV = "readiness.csv"
 
 TAXONOMY_YAML = "exercises/taxonomy.v1.yaml"
 EXERCISE_OVERRIDES_YAML = "exercises/overrides.v1.yaml"
@@ -50,8 +49,8 @@ EXPOSURE_YAML = "exposure.v1.yaml"
 SHADOW_YAML = "shadow.v1.yaml"
 PROGRAMME_RULES_YAML = "rules/programme.v1.yaml"
 THRESHOLDS_YAML = "thresholds.v1.yaml"
-READINESS_YAML = "readiness.v1.yaml"
 INJURIES_YAML = "injuries.v1.yaml"
+INJURY_PREFERENCE_YAML = "injury-preference.v1.yaml"
 CARDIO_YAML = "cardio.v1.yaml"
 MEASUREMENTS_YAML = "measurements.v1.yaml"
 STRESS_YAML = "stress.v1.yaml"
@@ -70,10 +69,6 @@ SYMPTOMS_YAML = "symptoms.v1.yaml"
 
 def training_log_csv() -> Path:
     return raw_data_dir() / TRAINING_LOG_CSV
-
-
-def readiness_csv() -> Path:
-    return raw_data_dir() / READINESS_CSV
 
 
 def taxonomy_yaml() -> Path:
@@ -96,12 +91,12 @@ def thresholds_yaml() -> Path:
     return config_dir(THRESHOLDS_YAML)
 
 
-def readiness_yaml() -> Path:
-    return config_dir(READINESS_YAML)
-
-
 def injuries_yaml() -> Path:
     return config_dir(INJURIES_YAML)
+
+
+def injury_preference_yaml() -> Path:
+    return config_dir(INJURY_PREFERENCE_YAML)
 
 
 def symptoms_yaml() -> Path:

@@ -102,12 +102,16 @@ def cancel(conn, break_id: int, *, note: str | None = None) -> int:
 
 
 def all_breaks(conn) -> list[DeclaredBreak]:
-    """Every break, newest record included, with the cancelled flag resolved.
+    """Every break, newest record included, with the cancelled flag resolved."""
+    return breaks_from_rows(queries.declared_breaks(conn))
+
+
+def breaks_from_rows(rows: list[dict]) -> list[DeclaredBreak]:
+    """`all_breaks` from rows a caller already holds.
 
     Rows that exist only to cancel another row are audit records, not breaks, so they are not
     listed as intervals of their own.
     """
-    rows = queries.declared_breaks(conn)
     cancelled_ids = {
         int(row["cancels_break_id"]) for row in rows if row["cancels_break_id"]
     }
@@ -136,10 +140,15 @@ def active_on(conn, on_date: str) -> list[DeclaredBreak]:
 
 def break_weeks(conn, start: str, end: str) -> set[tuple[int, int]]:
     """ISO (year, week) keys of every week that contains a break day inside [start, end]."""
+    return break_weeks_from_rows(queries.declared_breaks(conn), start, end)
+
+
+def break_weeks_from_rows(rows: list[dict], start: str, end: str) -> set[tuple[int, int]]:
+    """`break_weeks` from rows a caller already holds."""
     first = _date(start, "start")
     last = _date(end, "end")
     weeks: set[tuple[int, int]] = set()
-    for item in all_breaks(conn):
+    for item in breaks_from_rows(rows):
         if item.cancelled:
             continue
         day = max(_date(item.starts_on, "starts_on"), first)

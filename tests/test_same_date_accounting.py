@@ -11,7 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import PrescriptionItem, build_prescription, engine, volume_budget
@@ -37,13 +37,11 @@ HINGE_ROWS = [
 @contextmanager
 def store_with(rows, *, volume_budget=False, main_lift_policy="preserve"):
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         if volume_budget:
             repositories.append_athlete_profile(
@@ -228,13 +226,13 @@ def test_plan_drop_supplies_the_same_date_plan_as_the_revision(monkeypatch):
     with store_with(rows, volume_budget=True, main_lift_policy="drop") as store:
         cfg = volume_budget.BudgetConfig.load(conn=store.connection, on_date="2024-01-08")
         captured = {}
-        real_report = volume_budget.report
+        real_report = volume_budget.report_from_store
 
         def spy(*args, **kwargs):
             captured.update(kwargs)
             return real_report(*args, **kwargs)
 
-        monkeypatch.setattr(volume_budget, "report", spy)
+        monkeypatch.setattr(volume_budget, "report_from_store", spy)
         volume_budget.plan_drop(
             store.connection, "2024-01-08", "squat", config=cfg,
         )

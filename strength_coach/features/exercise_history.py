@@ -71,6 +71,8 @@ def _analytics(conn, included: tuple[str, ...], start: str | None, end: str | No
         "s.voided = 0", "cs.exercise_id IN (" + placeholders + ")",
         "cs.is_working_set = 1", _CURRENT_SET,
     ]
+    # Only current, non-voided working sets for the selected ids: a superseded set is history,
+    # not a second observation, and a voided set never happened.
     params: list[Any] = list(included)
     if start:
         where.append("s.occurred_on >= ?")
@@ -97,6 +99,8 @@ def _analytics(conn, included: tuple[str, ...], start: str | None, end: str | No
     tonnage_total = 0.0
     tonnage_sets = 0
     for row in rows:
+        # Aggregate per day and per load basis. A missing load, rep count or RIR is counted
+        # separately; it is never imputed or treated as zero.
         date = str(row["occurred_on"])[:10]
         day = days.setdefault(date, {"sessions": set(), "working_sets": 0, "tonnage_kg": 0.0,
                                     "tonnage_sets": 0, "tonnage_missing": 0})
@@ -218,8 +222,13 @@ def history(conn, exercise_id: str, *, limit: int = 5, offset: int = 0,
     placeholders = ",".join("?" for _ in included)
     where = [
         "s.voided = 0",
-        "EXISTS (SELECT 1 FROM clean_set cs WHERE cs.session_id = s.session_id "
-        f"AND cs.exercise_id IN ({placeholders}) AND cs.is_working_set = 1 "
+        # An IN subquery rather than a correlated EXISTS: SQLite answered the EXISTS by
+        # scanning every working set once per session (2 s on the main server for one
+        # exercise), while the IN form searches the exercise's sets once and then looks the
+        # sessions up by primary key (8 ms). Same rows, and the offline bundle builds 144 of
+        # these.
+        "s.session_id IN (SELECT cs.session_id FROM clean_set cs "
+        f"WHERE cs.exercise_id IN ({placeholders}) AND cs.is_working_set = 1 "
         f"AND {_CURRENT_SET})",
     ]
     params: list[Any] = list(included)

@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history, workout
 from strength_coach.analytics import (
@@ -41,11 +41,9 @@ def import_rows(conn, rows=None):
     training = make_training(rows or [
         {"Exercise": "Trap Bar Deadlift", "Weight_Used": "150", "RIR": "2"},
     ])
-    readiness = make_readiness([{}])
     return importer.import_export(
-        conn, training, readiness,
+        conn, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
 
 
@@ -91,7 +89,7 @@ def test_rollback_leaves_neither_source_row_nor_revision(conn):
 
 
 def test_workout_end_appends_one_revision(conn):
-    started = workout.start(conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     workout.end(conn, started["workout_id"], session_rpe=7, duration_min=40)
     rows = conn.execute("SELECT * FROM analytics_revision").fetchall()
     assert len(rows) == 1

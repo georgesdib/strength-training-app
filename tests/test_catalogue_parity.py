@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, catalogue, engine
 from strength_coach.store import db, importer, repositories
@@ -34,13 +34,11 @@ TODAY = "2024-01-02"
 @contextmanager
 def store_with(rows=ROWS):
     training = make_training(rows)
-    readiness = make_readiness([{"Date": TODAY}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield store.connection
     finally:
@@ -110,7 +108,7 @@ def test_the_catalogue_matches_the_online_resolver_during_a_flare():
     with store_with() as conn:
         repositories.append_symptom(
             conn, logged_on=TODAY, timing="pre_session", region="low_back",
-            level=2, settled_within_48h=None,
+            level=2,
         )
         built = catalogue.build_catalogue(conn, for_date=TODAY, session_type="squat")
         _, items = _plan_item(conn)
@@ -123,7 +121,7 @@ def test_the_catalogue_caps_the_direct_erector_dose_like_the_resolver():
     with store_with() as conn:
         repositories.append_symptom(
             conn, logged_on=TODAY, timing="pre_session", region="low_back",
-            level=2, settled_within_48h=None,
+            level=2,
         )
         built = catalogue.build_catalogue(conn, for_date=TODAY, session_type="squat")
         resolved, _, _ = engine.resolve_replacement(

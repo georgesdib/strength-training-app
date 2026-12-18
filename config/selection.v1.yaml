@@ -9,7 +9,6 @@
 
 schema_version: "1.0.0"
 weights:
-  readiness: 0.35
   stress: 0.25
   rotation: 0.20
   preference: 0.10

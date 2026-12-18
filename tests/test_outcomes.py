@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pandas as pd
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import outcomes
 from strength_coach.store import db, importer, repositories
@@ -24,13 +24,10 @@ def _store(rows=None):
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{"Date": d, "Sleep": 4, "Energy": 4, "Mood": 4}
-                                for d in ("2024-01-01", "2024-01-08", "2024-01-15")])
     store = db.Store(":memory:")
     importer.import_export(
-        store.connection, training, readiness,
+        store.connection, training,
         training_sha256=importer.sha256_frame(training),
-        readiness_sha256=importer.sha256_frame(readiness),
     )
     repositories.append_athlete_profile(
         store.connection, effective_from="2024-01-01", sessions_per_week_target=3,
@@ -54,7 +51,6 @@ def test_outcome_review_reports_strength_and_coverage():
         assert report["strength"]["attendance"]["completed"] == 3
         assert report["coverage"]["strength_lifts"] == 2
         assert report["longevity"]["cardio"]["sessions"] == 0
-        assert report["longevity"]["readiness"]["fields"]["sleep"]["n"] == 3
         # Empty weeks are real weeks with zero minutes, so the four-week average is 0, not None.
         assert report["longevity"]["cardio"]["rolling_4w_average"] == 0.0
         assert report["note"].startswith("Descriptive")

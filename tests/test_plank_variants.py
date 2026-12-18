@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.store import db, importer
 from strength_coach.utils import exercises
@@ -63,11 +63,9 @@ def test_migration_splits_rows_imported_before_the_split():
     try:
         conn = store.connection
         training = make_training(ROWS)
-        readiness = make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            conn, training, readiness,
+            conn, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         # Rewind to the pre-split state: every plank variant was stored as `plank`.
         conn.execute("DROP TRIGGER clean_set_no_update")

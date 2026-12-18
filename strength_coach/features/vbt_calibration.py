@@ -1,6 +1,6 @@
 """VBT calibration: historical velocity data -> per-lift, per-rep-count targets.
 
-Deterministic and versioned, never an LLM decision (docs/VBT-CALIBRATION.md).
+Deterministic and versioned, never an LLM decision (docs/technical/features/VBT-CALIBRATION.md).
 
 The hard part is not the arithmetic, it is honesty about sparse data. A velocity target
 derived from four sets is not the same object as one derived from two hundred, so every
@@ -13,8 +13,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -131,6 +133,14 @@ class CalibrationResult:
     targets: list[CalibrationTarget]
     excluded: dict[str, int]          # exclusion criterion -> rows removed
     params: dict
+    # Why a rep count has no target, per (exercise_id, rep_count): the athlete is told what
+    # the gap is (qualifying sets, sessions, loads) instead of only that no target exists.
+    notes: dict = None
+
+    @property
+    def reasons(self) -> dict:
+        """Per rep count, why no target was produced (empty when every bucket fitted)."""
+        return self.notes or {}
 
     def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
         """Find a target, preferring lift scope over family over pooled."""
@@ -162,6 +172,7 @@ class RecentCalibration:
         self.targets = [*recent.targets, *full.targets]
         self.excluded = recent.excluded
         self.params = recent.params
+        self.notes = {**(getattr(full, "notes", None) or {}), **(getattr(recent, "notes", None) or {})}
 
     def lookup(self, exercise_id: str, rep_count: int) -> CalibrationTarget | None:
         return self.recent.lookup(exercise_id, rep_count) or self.full.lookup(
@@ -174,13 +185,25 @@ def default_params() -> CalibrationParams:
     return CalibrationParams()
 
 
-def _frame_digest(sets: pd.DataFrame, params: CalibrationParams) -> str:
+def _frame_digest(
+    sets: pd.DataFrame,
+    params: CalibrationParams,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> str:
     columns = tuple(str(column) for column in sets.columns)
     values = (
         pd.util.hash_pandas_object(sets, index=True).to_numpy().tobytes()
         if not sets.empty else b""
     )
-    material = repr(columns).encode() + values + repr(params.as_dict()).encode()
+    families = repr(
+        sorted(
+            (eid, dict(entity).get("vbt_family"))
+            for eid, entity in (entities or {}).items()
+        )
+    ).encode()
+    material = (
+        repr(columns).encode() + values + repr(params.as_dict()).encode() + families
+    )
     return hashlib.sha256(METHOD_VERSION.encode() + material).hexdigest()
 
 
@@ -189,16 +212,26 @@ _CALIBRATION_CACHE_LOCK = threading.Lock()
 _CALIBRATION_CACHE_MAX = 8
 
 
-def calibrate(sets: pd.DataFrame, *, params: CalibrationParams | None = None) -> CalibrationResult:
+def calibrate(
+    sets: pd.DataFrame,
+    *,
+    params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+) -> CalibrationResult:
     """Build calibration targets from clean, enriched sets, cached by immutable frame content."""
     effective = params or default_params()
-    digest = _frame_digest(sets, effective)
+    effective_entities = (
+        entities if entities is not None else exercises.taxonomy().entities
+    )
+    digest = _frame_digest(sets, effective, effective_entities)
     with _CALIBRATION_CACHE_LOCK:
         cached = _CALIBRATION_CACHE.get(digest)
     if cached is not None:
         # Callers may annotate or sort their result; never let that mutate the cache.
         return copy.deepcopy(cached)
-    result = _calibrate_uncached(sets, params=effective)
+    result = _calibrate_uncached(
+        sets, params=effective, entities=effective_entities
+    )
     with _CALIBRATION_CACHE_LOCK:
         if len(_CALIBRATION_CACHE) >= _CALIBRATION_CACHE_MAX:
             _CALIBRATION_CACHE.pop(next(iter(_CALIBRATION_CACHE)))
@@ -212,6 +245,7 @@ def calibrate_recent(
     *,
     window_days: int = RECENCY_WINDOW_DAYS,
     params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalibrationResult | RecentCalibration:
     """Calibrate on the recent window, with the full history as a per-lookup fallback.
 
@@ -224,18 +258,23 @@ def calibrate_recent(
         return CalibrationResult(
             targets=[], excluded={}, params=(params or default_params()).as_dict()
         )
-    full = calibrate(sets, params=params)
+    full = calibrate(sets, params=params, entities=entities)
     if "date" not in sets:
         return full
     cutoff = pd.Timestamp(for_date) - pd.Timedelta(days=window_days)
     recent = sets[sets["date"] >= cutoff]
     if recent.empty or len(recent) == len(sets):
         return full
-    return RecentCalibration(calibrate(recent, params=params), full, window_days)
+    return RecentCalibration(
+        calibrate(recent, params=params, entities=entities), full, window_days
+    )
 
 
 def _calibrate_uncached(
-    sets: pd.DataFrame, *, params: CalibrationParams | None = None,
+    sets: pd.DataFrame,
+    *,
+    params: CalibrationParams | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalibrationResult:
     """Build calibration targets from clean, enriched sets.
 
@@ -243,10 +282,10 @@ def _calibrate_uncached(
     `e1rm_kg`).
     """
     params = params or default_params()
-    taxonomy = exercises.taxonomy()
+    entities = entities if entities is not None else exercises.taxonomy().entities
     family_of = {
-        eid: (entity.get("vbt_family") or None)
-        for eid, entity in taxonomy.entities.items()
+        eid: (dict(entity).get("vbt_family") or None)
+        for eid, entity in entities.items()
     }
 
     excluded: dict[str, int] = {}
@@ -290,12 +329,26 @@ def _calibrate_uncached(
     frame = _drop_velocity_outliers(frame, k=4.0)
 
     targets: list[CalibrationTarget] = []
+    notes: dict = {}
     for (exercise_id, reps), group in frame.groupby(["exercise_id", "reps"]):
         target = _target_from_group(
             group, exercise_id=str(exercise_id), reps=int(reps), scope="lift",
             params=params, vbt_family=family_of.get(str(exercise_id)),
         )
-        if target and len(group) >= params.min_sets_lift and group["date"].nunique() >= params.min_sessions_lift:
+        counts = {
+            "sets": int(len(group)),
+            "sessions": int(group["date"].nunique()),
+            "distinct_loads": int(group["load_kg"].nunique()),
+            "needs_sets": int(params.min_sets_lift),
+            "needs_sessions": int(params.min_sessions_lift),
+        }
+        if target is None:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "no_fit"}
+        elif len(group) < params.min_sets_lift:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sets"}
+        elif group["date"].nunique() < params.min_sessions_lift:
+            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sessions"}
+        else:
             targets.append(target)
 
     # Family fallback fills the rep counts a lift could not support on its own.
@@ -334,7 +387,9 @@ def _calibrate_uncached(
             if target is not None:
                 targets.append(target)
 
-    return CalibrationResult(targets=targets, excluded=excluded, params=params.as_dict())
+    return CalibrationResult(
+        targets=targets, excluded=excluded, params=params.as_dict(), notes=notes,
+    )
 
 
 def _target_from_group(

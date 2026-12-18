@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.prescribe import (
@@ -30,13 +30,11 @@ ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
-            instance.connection, training, readiness,
+            instance.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield instance
     finally:
@@ -316,7 +314,11 @@ def test_shared_input_contract_covers_every_build_input() -> None:
         "undulation",
         "history",
         "vbt",
-        "readiness_config",
+        "config",
+        "features",
+        "budget",
+        "pending",
+        "policy_result",
         "apply_selection",
         "selection_confirmed",
         "minimum_session",
@@ -460,7 +462,17 @@ def test_shared_input_contract_matches_build_signature() -> None:
     optional = {
         name
         for name, parameter in signature.parameters.items()
-        if name not in {"conn", "for_date", "session_type", "template", "use_resolver"}
+        if name
+        not in {
+            # Dispatch and shaping controls, not athlete inputs: the evaluator supplies its own
+            # template and must not re-apply the volume-drop branch inside a candidate build.
+            "conn",
+            "for_date",
+            "session_type",
+            "template",
+            "use_resolver",
+            "apply_drop",
+        }
     }
     assert set(evaluator.EvaluationInputs().as_build_kwargs()) == optional
 

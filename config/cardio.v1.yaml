@@ -6,7 +6,7 @@
 #
 # Source: WHO 2020 guidelines (Bull et al., doi:10.1136/bjsports-2020-102955) — 150-300 min
 # of moderate aerobic activity, or 75-150 min vigorous, per week, plus 2+ strengthening days.
-# The reference is a population guideline, not an individual target; docs/LONGEVITY-REVIEW.md
+# The reference is a population guideline, not an individual target; docs/technical/features/LONGEVITY-REVIEW.md
 # explains why the recommended structure here is 2x zone-2 plus one interval session.
 
 schema_version: "1.0.0"

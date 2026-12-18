@@ -4,25 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach import history
 from strength_coach.features import reviews
 from strength_coach.store import db, importer, repositories
-
-
-def test_phase3_research_is_a_visible_planned_follow_up():
-    store = db.Store(":memory:")
-    try:
-        tasks = reviews.status(store.connection, "2024-01-01")["tasks"]
-        task = next(t for t in tasks if t["key"] == "injury_attribution_phase3")
-        assert task["status"] == "planned"
-        assert task["kind"] == "roadmap"
-        assert task["periodic"] is False
-        assert "Phase 3" in task["label"]
-        assert any("pre-register" in step.lower() for step in task["steps"])
-    finally:
-        store.close()
 
 
 def test_readiness_review_is_due_then_completed_and_snoozed():
@@ -87,7 +73,6 @@ def test_review_status_reports_data_gaps_without_writing():
     # The rubric calibration prompt is retired (DEC-EVAL-08); its absence is the contract.
     assert "rubric_labels" not in tasks
     assert tasks["srpe_coverage"]["status"] == "attention"
-    assert tasks["readiness_baseline"]["status"] == "insufficient"
     assert tasks["back_pattern"]["status"] == "ok"
 
 
@@ -103,7 +88,7 @@ def test_back_pattern_review_only_fires_on_an_actual_flare():
             if item["key"] == "back_pattern"
         )
         assert task["status"] == "ok"
-        assert task["doc"] == "docs/SYMPTOM-LOGGING.md"
+        assert task["doc"] == "docs/technical/readiness/SYMPTOM-LOGGING.md"
 
         repositories.append_symptom(
             conn, logged_on="2024-01-11", timing="pre_session", region="low_back", level=2,
@@ -148,7 +133,7 @@ def test_the_fatigue_signal_review_is_periodic_and_points_at_the_adr():
         )
         assert task["periodic"] is True
         assert task["status"] == "due"
-        assert task["doc"] == "docs/FATIGUE-SIGNALS.md"
+        assert task["doc"] == "docs/technical/features/FATIGUE-SIGNALS.md"
         assert any("Shadow review" in step for step in task["steps"])
         repositories.append_maintenance_review(
             conn, task_key="fatigue_signals", action="completed",
@@ -253,11 +238,9 @@ def test_hr_probe_review_waits_for_sessions_then_repeats_on_a_cadence(monkeypatc
             "Date": "2024-01-01", "Exercise": "Competition Bench Press",
             "Weight_Used": "80", "RIR": "2", "Reps_Done": "5",
         }])
-        readiness = make_readiness([{"Date": "2024-01-01"}])
         importer.import_export(
-            conn, training, readiness,
+            conn, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         _one_telemetry_session(conn)
         due = next(

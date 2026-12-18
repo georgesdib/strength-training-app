@@ -88,6 +88,7 @@ def default_session_target(monkeypatch, request):
     from strength_coach.prescribe import time_fit
 
     real = time_fit.required_target
+    real_from_store = time_fit.required_target_from_store
 
     def with_default(conn, for_date):
         try:
@@ -95,7 +96,26 @@ def default_session_target(monkeypatch, request):
         except time_fit.SessionTargetRequired:
             return 120
 
+    def with_default_from_store(store, for_date):
+        try:
+            return real_from_store(store, for_date)
+        except time_fit.SessionTargetRequired:
+            return 120
+
+    # Both entry points: the build reads through the view, and a test that calls the
+    # conn-facing adapter directly must see the same default.
     monkeypatch.setattr(time_fit, "required_target", with_default)
+    monkeypatch.setattr(time_fit, "required_target_from_store", with_default_from_store)
+
+
+@pytest.fixture(autouse=True)
+def clear_prescription_result_cache():
+    """Keep the in-process result cache from carrying one test's build into another."""
+    from strength_coach.prescribe import engine
+
+    engine.clear_prescription_cache()
+    yield
+    engine.clear_prescription_cache()
 
 
 @pytest.fixture(scope="session")
@@ -107,7 +127,7 @@ def repo_root() -> Path:
 def data_available() -> bool:
     from strength_coach.utils import paths
 
-    return paths.training_log_csv().exists() and paths.readiness_csv().exists()
+    return paths.training_log_csv().exists()
 
 
 @pytest.fixture(scope="session")
@@ -141,16 +161,11 @@ def populated_db(tmp_path_factory, training_frame, readiness_frame):
 
     path = tmp_path_factory.mktemp("store") / "coach.db"
     store = db.Store(path)
-    shas = (
-        importer.sha256_file(paths.training_log_csv()),
-        importer.sha256_file(paths.readiness_csv()),
-    )
+    shas = (importer.sha256_file(paths.training_log_csv()),)
     report = importer.import_export(
         store.connection,
         training_frame,
-        readiness_frame,
         training_sha256=shas[0],
-        readiness_sha256=shas[1],
     )
     yield store, report, shas
     store.close()
@@ -185,26 +200,3 @@ def make_training(rows: list[dict]):
     }
     merged = [{**defaults, **row} for row in rows]
     return pd.DataFrame(merged, dtype="str" if hasattr(pd, "StringDtype") else None).astype(str)
-
-
-def make_readiness(rows: list[dict]):
-    """Build a raw-shaped readiness frame from partial rows (Date + Weight matter most)."""
-    import pandas as pd
-
-    defaults = {
-        "Date": "2024-01-01",
-        "Sleep": "4",
-        "Energy": "4",
-        "Mood": "4",
-        "Soreness": "4",
-        "Stress": "4",
-        "Squat_Readiness": "4",
-        "Bench_Readiness": "4",
-        "Deadlift_Readiness": "4",
-        "HRV": "0",
-        "RHR": "0",
-        "Weight": "80.0",
-        "Fat_Percent": "20.0",
-    }
-    merged = [{**defaults, **row} for row in rows]
-    return pd.DataFrame(merged).astype(str)

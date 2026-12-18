@@ -9,11 +9,11 @@ from typing import Any
 import yaml
 
 from strength_coach.prescribe import templates, volume_budget
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 
 def _locations(base_path: str | Path | None = None) -> tuple[Path, Path]:
-    base = Path(base_path or paths.config_dir("volume.v1.yaml"))
+    base = Path(base_path) if base_path else config_io.document_path("volume")
     overlay = base.with_name("volume.local.yaml")
     return base, overlay
 
@@ -27,7 +27,7 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
         "max_slots_per_group": cfg.drop_max_slots_per_group,
         "technique_minutes": cfg.drop_technique_minutes,
         "tolerance": cfg.tolerance,
-        "high_band": round(cfg.total_target() * (1.0 + cfg.tolerance), 1),
+        "high_band": cfg.high_band(),
         "slots": {
             group: [dict(entry) for entry in entries]
             for group, entries in cfg.drop_slots.items()
@@ -37,6 +37,7 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
 
 
 def _validated_slots(raw: Any) -> dict[str, list[dict[str, Any]]]:
+    """Validate the editable drop-slot candidates against the taxonomy and set bounds."""
     if not isinstance(raw, dict):
         raise ValueError("drop slots must be an object keyed by movement group")
     taxonomy = exercises.taxonomy().entities
@@ -81,6 +82,7 @@ def _validated_slots(raw: Any) -> dict[str, list[dict[str, Any]]]:
 
 
 def save_drop(payload: dict[str, Any], *, base_path: str | Path | None = None) -> dict[str, Any]:
+    """Validate and persist the drop overlay without touching the read-only base config."""
     base, overlay = _locations(base_path)
     current = load_drop(base)
     enabled = bool(payload.get("enabled", current["enabled"]))

@@ -137,7 +137,7 @@ def default_increment_kg(load_kg: float | None) -> float:
 
     This log contains 0.5, 1.0 and 2.5 kg steps, so a single global constant would
     over-prescribe small lifts. Until the per-exercise increment table is confirmed
-    (docs/DATA-QUALITY.md), small loads get a smaller step.
+    (docs/technical/architecture/DATA-QUALITY.md), small loads get a smaller step.
     """
     if load_kg is None:
         return DEFAULT_INCREMENT_KG

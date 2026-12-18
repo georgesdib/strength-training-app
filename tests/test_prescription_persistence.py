@@ -48,7 +48,7 @@ def test_store_plan_writes_prescription_and_provenance():
             ("MOD-MIN-001", "2024-01-01"),
         ]
         started = workout.start(
-            conn, for_date="2024-01-01", plan=PLAN, readiness=READINESS,
+            conn, for_date="2024-01-01", plan=PLAN,
             prescription_id=prescription_id,
         )
         assert started["prescription_id"] == prescription_id

@@ -2,7 +2,7 @@
 
 The athlete says technique felt off today; Python applies a bounded load cap and an RIR
 floor to the scoped items. It is a *request*, not a derived rule: it reads no form rating,
-stores no state, and does not repeat on the next session (docs/TECHNIQUE-THROTTLE.md).
+stores no state, and does not repeat on the next session (docs/technical/methodology/TECHNIQUE-THROTTLE.md).
 
 The load reduction is compared with the cumulative factor the automatic modifiers already
 applied, never multiplied on top, so an already-reduced session is left alone.
@@ -15,11 +15,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach.prescribe import loads
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 MODIFIER = "MOD-TECH-001"
 
@@ -33,9 +31,15 @@ class TechniqueThrottleConfig:
     rir_cap: int = 4
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> TechniqueThrottleConfig:
-        source = Path(path or paths.config_dir("technique-throttle.v1.yaml"))
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None,
+    ) -> TechniqueThrottleConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         multiplier = float(raw.get("load_multiplier", 0.90))
         floor = int(raw.get("rir_floor", 3))
         cap = int(raw.get("rir_cap", 4))
@@ -47,6 +51,11 @@ class TechniqueThrottleConfig:
         if not 1 <= cap <= 5:
             raise ValueError("rir_cap must be between 1 and 5")
         return cls(load_multiplier=multiplier, rir_floor=floor, rir_cap=cap)
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> TechniqueThrottleConfig:
+        raw, _source = config_io.load_yaml("technique_throttle", path)
+        return cls.from_document(raw or {})
 
 
 def _scope_patterns(
@@ -138,7 +147,7 @@ def apply(items: Iterable[PrescriptionItem], patterns: Mapping[str, str], *,
     caller names one or more patterns. Bodyweight work cannot shed external load, so it keeps
     its load and gets the RIR floor only — never a silently scaled total mass.
     """
-    cfg = config or TechniqueThrottleConfig.load()
+    cfg = config if config is not None else TechniqueThrottleConfig.load()
     current = list(items)
     include_main, scope = _scope_patterns(pattern)
     scoped = [item for item in current if _scoped(item, include_main, scope, patterns)]

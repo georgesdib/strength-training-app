@@ -1,5 +1,10 @@
 # Derived analytics layer — repository audit and architecture
 
+> **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
+> (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness
+> tool/route exists. Statements in this document that treat readiness as a live input or
+> capability are historical; the live statement is [`docs/READINESS.md`](../READINESS.md).
+
 **Status:** Phase 0 architecture approved; **Milestone A implemented and audited 2026-11-14**.
 The document records the audit of the current analytics, the proposed shared derived layer, and
 the Milestone A outcome. Milestone A changed the schema and runtime only by adding the revision
@@ -11,7 +16,7 @@ iOS `llm-integration` `43292bb`. Milestone A: backend `bf2775f`, audit remediati
 Measurements below are from the ODROID-class deployment host (Linux 6.18.44 aarch64, 4 cores,
 Python 3.13.5) on a synthetic 377-session / 6,786-set database, using the method in
 `tools/intelligence_benchmark.py` and the §18 profiling in
-`docs/INTELLIGENCE-IMPLEMENTATION.md`.
+`docs/technical/architecture/INTELLIGENCE-IMPLEMENTATION.md`.
 
 ## 1. Executive summary
 
@@ -367,7 +372,7 @@ The service uses the existing writable build path and cursor, publishes only com
 reports state through `/api/analytics/status`; consumers retain the on-demand fallback when a
 build is not ready. It is deliberately a scheduled one-shot service, not an in-web-process or
 long-lived worker. Deployment, verification and recovery are documented in
-[`INTELLIGENCE-DEPLOYMENT.md`](../INTELLIGENCE-DEPLOYMENT.md#14-maintenance-worker-c-1).
+[`INTELLIGENCE-DEPLOYMENT.md`](../operations/INTELLIGENCE-DEPLOYMENT.md#14-maintenance-worker-c-1).
 
 ### 4.6 Performance expectations (targets, not claims)
 
@@ -492,6 +497,6 @@ Commands used:
     # RuleContext.from_store, outcomes.report, monitoring_analysis.build_analysis,
     # strength_trend.observations, on a read-only connection to the synthetic database
 
-The benchmark and profiling method are recorded in `docs/INTELLIGENCE-IMPLEMENTATION.md` §18.
+The benchmark and profiling method are recorded in `docs/technical/architecture/INTELLIGENCE-IMPLEMENTATION.md` §18.
 No source file, schema, cache or production database was modified for this report.
 

@@ -12,9 +12,15 @@ from strength_coach import settings_registry
 from strength_coach.features import dwell
 from strength_coach.prescribe import generator, resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext, loader
 from strength_coach.store import db, repositories
 from strength_coach.utils import exercises, paths
+
+
+def _view(conn, for_date):
+    """The read seam the generator reads through."""
+    return StoreView.from_connection(conn, for_date)
 
 
 def _settings(**overrides) -> ResolverSettings:
@@ -412,6 +418,28 @@ def test_hinge_main_pool_includes_sumo() -> None:
         store.close()
 
 
+def test_hinge_main_pool_can_choose_the_conventional_deadlift() -> None:
+    store = db.Store(":memory:")
+    try:
+        _rate_defaults(store.connection, "hinge")
+        # Make the two original hinges unavailable, then rate the newly pooled conventional
+        # pull (DEC-RESOLVER-39).
+        _rate(
+            store.connection, "trap_bar_deadlift", can_do=False, rated_on="2026-10-31"
+        )
+        _rate(store.connection, "sumo_deadlift", can_do=False, rated_on="2026-10-31")
+        _rate(store.connection, "conventional_deadlift", rated_on="2026-10-31")
+        session = generator.generate(
+            store.connection,
+            for_date="2026-11-01",
+            session_type="hinge",
+            settings=_strict(**{"resolver.dwell.probability": 1.0}),
+        )
+        assert session.template.primary_exercise == "conventional_deadlift"
+    finally:
+        store.close()
+
+
 def test_bench_hinge_support_pool_includes_the_trap_bar() -> None:
     policy = resolver_policy.ResolverPolicy.load()
     assert policy.slot_pools["bench_hinge"]["hinge_support"] == (
@@ -608,9 +636,7 @@ def test_history_merges_workout_and_prescription_by_date() -> None:
             "competition_squat",
             for_date="2026-10-29",
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "ssb_squat"
         assert history[1][1] == "competition_squat"
         assert all(entry.get(1) != "front_squat" for entry in history)
@@ -637,9 +663,7 @@ def test_completed_workout_with_empty_mapping_blocks_prescription() -> None:
             "front_squat",
             for_date="2026-10-30",
         )
-        assert generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        ) == []
+        assert _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01") == []
     finally:
         store.close()
 
@@ -660,9 +684,7 @@ def test_completed_workout_with_malformed_mapping_blocks_prescription() -> None:
             "front_squat",
             for_date="2026-10-30",
         )
-        assert generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        ) == []
+        assert _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01") == []
     finally:
         store.close()
 
@@ -676,9 +698,7 @@ def test_prescription_is_used_only_without_a_completed_workout() -> None:
             "front_squat",
             for_date="2026-10-29",
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "front_squat"
     finally:
         store.close()
@@ -693,9 +713,7 @@ def test_multiple_prescriptions_on_one_date_are_deterministic() -> None:
         _prescription(
             store.connection, "p-b", "competition_squat", for_date="2026-10-29"
         )
-        history = generator._choice_history(
-            store.connection, "squat", "2026-11-01"
-        )
+        history = _view(store.connection, "2026-11-01").choice_history("squat", "2026-11-01")
         assert history[0][1] == "competition_squat"
         assert all(entry.get(1) != "front_squat" for entry in history)
     finally:

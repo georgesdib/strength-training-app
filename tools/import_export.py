@@ -24,27 +24,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=None, help="database path (default: data/coach.db)")
     parser.add_argument("--training", default=None)
-    parser.add_argument("--readiness", default=None)
     args = parser.parse_args(argv)
 
     training_path = Path(args.training) if args.training else paths.training_log_csv()
-    readiness_path = Path(args.readiness) if args.readiness else paths.readiness_csv()
-    for path in (training_path, readiness_path):
+    for path in (training_path,):
         if not path.exists():
             print(f"missing input: {path}")
             return 2
 
     training = io_utils.read_raw_csv(training_path)
-    readiness = io_utils.read_raw_csv(readiness_path)
 
     store = db.Store(args.db)
     try:
         report = importer.import_export(
             store.connection,
             training,
-            readiness,
             training_sha256=importer.sha256_file(training_path),
-            readiness_sha256=importer.sha256_file(readiness_path),
         )
     finally:
         store.close()
@@ -54,7 +49,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  clean sets inserted: {report.clean_sets_inserted} "
           f"(already present: {report.clean_sets_existing})")
     print(f"  sessions:            {report.sessions_written}")
-    print(f"  readiness days:      {report.readiness_days}")
     print(f"  quarantined rows:    {report.quarantined}")
     if report.window_start:
         print(f"  window:              {report.window_start} .. {report.window_end}")

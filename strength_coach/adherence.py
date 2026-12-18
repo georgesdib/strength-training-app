@@ -539,6 +539,13 @@ def _analyse_view(
     substitutions: Mapping[int, Mapping[str, Any]] | None = None,
     structure_config: derived_structure.StructureConfig | None = None,
 ) -> dict[str, Any]:
+    """Measure one prescription view against the date's performed working sets.
+
+    A performed set is claimed by identity, never by position, so a reordered or revised plan
+    cannot silently re-assign work. Warm-up rows are excluded at the workout level. Anything
+    left unclaimed is reported with a reason in `quality.unmatched`; it is never dropped or
+    counted as a match. The result is observational: it does not change the prescription.
+    """
     if not items:
         unmatched = [
             _unmatched_entry(row, "no_prescription_items") for row in working
@@ -570,6 +577,8 @@ def _analyse_view(
             },
         }
 
+    # Both the current and the original item lists are indexed: a revised plan can move or
+    # remove an item, and a set recorded before the revision must still find its owner.
     other_by_identity = _items_by_identity(other_items)
     exercise_occurrences: dict[str, int] = {}
     for value in items:
@@ -591,6 +600,8 @@ def _analyse_view(
     missing_total = 0
     unattributable_planned = 0
 
+    # Each planned item claims its performed sets by identity. A claimed set is never offered
+    # to a later item, which is what keeps the totals from double-counting.
     for position, item in enumerate(items):
         identity = item_identity(item, position)
         exercise_id = str(item.get("exercise_id"))

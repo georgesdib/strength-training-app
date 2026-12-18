@@ -87,7 +87,6 @@ def test_dwell_prefers_a_dwell_labelled_setting(entries):
         ("where do I edit a past session?", {"history"}),
         ("where do I configure relative strength ratios?", {"performance"}),
         ("where do I rate resolver suggestions?", {"settings-resolver"}),
-        ("where do I change the readiness baseline?", {"readiness"}),
         ("where do I import a CSV?", {"import", "workout"}),
         ("where do I log a symptom before training?", {"state-symptoms"}),
         ("where do I see the resolver generation preview?", {"settings-resolver"}),
@@ -243,7 +242,7 @@ def test_settings_is_split_into_wired_subsections():
     assert views == [
         "settings", "settings-ios", "settings-training",
         "settings-resolver", "settings-reports", "settings-profile",
-        "readiness", "settings-panels",
+        "settings-panels",
     ]
     for view in views:
         assert f'<section id="view-{view}"' in text, view
@@ -284,8 +283,7 @@ def test_prescribe_is_split_into_wired_subsections():
     )
     for heading in (
         "Continuity calibration", "Weekly volume", "Volume budget", "Exposure ratio",
-        "Performance residual", "Shadow review", "Strength fatigue diagnostic",
-        "Regime change", "Retrospective validation",
+        "Performance residual", "Regime change",
     ):
         assert joined.count(f"<h2>{heading}</h2>") == 1, heading
 
@@ -293,9 +291,23 @@ def test_prescribe_is_split_into_wired_subsections():
     assert "prescribe: () => loadContinuity()" in script
     assert '"prescribe-volume": () => { loadVolume(); loadVolumeBudget(); }' in script
     assert '"prescribe-fatigue": () => {' in script
-    assert "loadExposure(); loadResidual(); loadShadowReview(); loadFatigue();" in script
+    assert "loadExposure(); loadResidual();" in script
     assert '"prescribe-selection": () => {}' not in script
     assert '"prescribe-validation": () => {}' in script
+
+    # Historical/diagnostic reports live together under Legacy.
+    assert '<section id="view-legacy" class="view">' in text
+    legacy = text.split('<section id="view-legacy"', 1)[1].split("</section>", 1)[0]
+    for heading in (
+        "Prospective check", "Shadow review", "Strength fatigue diagnostic",
+        "Retrospective validation",
+    ):
+        assert legacy.count(f"<h2>{heading}</h2>") == 1, heading
+    assert '<button data-view="legacy">Historical reports</button>' in text
+    assert (
+        "legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); }"
+        in script
+    )
     # The left menu carries the same four sub-pages as the top sub-navigation.
     nav = re.search(r"<summary>Prescribe</summary>(.*?)</details>", text, re.S)
     assert nav is not None

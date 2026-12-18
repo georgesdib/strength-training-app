@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Render the worked example in docs/WORKOUT-GENERATION.md from a synthetic fixture.
+"""Render the worked example in docs/technical/methodology/WORKOUT-GENERATION.md from a synthetic fixture.
 
     python tools/workout_generation_example.py            # print the block
     python tools/workout_generation_example.py --check    # exit 1 when the document is stale
@@ -18,7 +18,6 @@ import argparse
 import difflib
 import hashlib
 import math
-import re
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -29,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from conftest import make_readiness, make_training  # noqa: E402
+from conftest import make_training  # noqa: E402
 
 from strength_coach.domain import e1rm as e1rm_mod  # noqa: E402
 from strength_coach.prescribe import build_prescription, loads  # noqa: E402
@@ -37,7 +36,7 @@ from strength_coach.store import db, importer, repositories  # noqa: E402
 from strength_coach.utils import exercises, paths  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "workout_generation_example.yaml"
-DOC = ROOT / "docs" / "WORKOUT-GENERATION.md"
+DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 BEGIN = "<!-- BEGIN GENERATED WORKOUT EXAMPLE -->"
 END = "<!-- END GENERATED WORKOUT EXAMPLE -->"
 STALE_HINT = "run: python tools/workout_generation_example.py --write"
@@ -52,17 +51,14 @@ def load_fixture(path: Path = FIXTURE) -> dict:
 
 
 @contextmanager
-def _store(rows: list[dict], readiness_rows: list[dict]):
+def _store(rows: list[dict]):
     training = make_training(rows)
-    readiness = make_readiness(readiness_rows or [{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
             store.connection,
             training,
-            readiness,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_athlete_profile(
             store.connection,
@@ -75,16 +71,13 @@ def _store(rows: list[dict], readiness_rows: list[dict]):
         store.close()
 
 
-def build(fixture: dict | None = None) -> tuple[object, object]:
-    """Return the normal and poor-readiness prescriptions for the fixture."""
+def build(fixture: dict | None = None) -> object:
+    """Return the prescription for the fixture."""
     data = fixture or load_fixture()
     for_date = str(data["for_date"])
     session_type = str(data["session_type"])
-    with _store(data["history"], data.get("readiness") or []) as conn:
-        normal = build_prescription(conn, for_date=for_date, session_type=session_type)
-    with _store(data["history"], data.get("poor_readiness") or []) as conn:
-        poor = build_prescription(conn, for_date=for_date, session_type=session_type)
-    return normal, poor
+    with _store(data["history"]) as conn:
+        return build_prescription(conn, for_date=for_date, session_type=session_type)
 
 
 def source_digest(fixture: dict | None = None) -> str:
@@ -94,7 +87,6 @@ def source_digest(fixture: dict | None = None) -> str:
         paths.taxonomy_yaml(),
         paths.thresholds_yaml(),
         paths.programme_rules_yaml(),
-        paths.readiness_yaml(),
         paths.volume_yaml(),
         paths.config_dir("warmup.v1.yaml"),
         paths.config_dir("minimum-session.v1.yaml"),
@@ -193,7 +185,7 @@ def _load_arithmetic(history: list[dict], item, for_date: str) -> list[str]:
 
 def render(fixture: dict | None = None) -> str:
     data = fixture or load_fixture()
-    normal, poor = build(data)
+    normal = build(data)
     for_date = str(data["for_date"])
     history = data["history"]
 
@@ -205,10 +197,6 @@ def render(fixture: dict | None = None) -> str:
         "",
         f"- **Prescription date:** `{for_date}`",
         f"- **Requested session:** `{normal.session_type}`",
-        "- **Readiness fields considered:** "
-        f"{', '.join(normal.notes.get('readiness_fields') or []) or 'none'}. There is no "
-        "readiness row for this date, so the engine reports readiness unknown and applies no "
-        "fatigue modifier.",
         "- **Load increment:** 0.5 kg; loads are rounded down.",
         "- **History available:** only rows dated on or before the prescription date.",
         "",
@@ -287,31 +275,6 @@ def render(fixture: dict | None = None) -> str:
     if not normal.warnings:
         lines.append("- none")
 
-    score_match = re.search(
-        r"MOD-FAT-001: readiness score ([0-9.]+)", "\n".join(poor.warnings)
-    )
-    score = score_match.group(1) if score_match else "unknown"
-    lines.extend([
-        "",
-        "### 12.4 Poor-readiness comparison",
-        "",
-        f"The same fixture with a readiness row for `{for_date}` and `Sleep = 2` produces "
-        f"fallback level `{poor.fallback_level}` (readiness score {score}). This is the "
-        "implemented policy path, not evidence that the threshold is a validated individual "
-        "fatigue threshold.",
-        "",
-        "| Exercise | Sets | Reps | Load | Target effort | Provenance |",
-        "|---|---:|---:|---:|---|---|",
-    ])
-    for item in poor.items:
-        lines.append(
-            f"| {_display(item.exercise_id)} | {item.sets} | {item.reps_low}–{item.reps_high} | "
-            f"{_load(item)} | {_effort(item)} | {_refs(item)} |"
-        )
-    lines.extend(["", "Readiness warnings:", ""])
-    lines.extend(
-        f"- {warning}" for warning in poor.warnings if "MOD-FAT-001" in warning
-    )
     lines.append(END)
     return "\n".join(lines)
 

@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("mcp", reason="optional intelligence MCP extra")
 import uvicorn
-from conftest import make_readiness, make_training
+from conftest import make_training
 from intelligence_support import enabled_config
 
 from strength_coach.intelligence.mcp.app import build_app
@@ -41,12 +41,10 @@ def _seed(path: Path) -> None:
         {"Date": "2026-11-02", "Exercise": "Trap Bar Deadlift", "Weight_Used": "160",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
     finally:
         store.close()

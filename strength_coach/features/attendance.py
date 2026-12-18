@@ -68,7 +68,10 @@ def summary(conn, *, start: dt.date, end: dt.date, weeks: int,
     injury_free = None
     if entries:
         free_weeks = 0
-        latest_by_region: dict[str, int] = {}
+        # Seed from the state carried into the window: a region that flared before `start`
+        # keeps that level until a newer entry changes it, and no row inside the window may
+        # exist for it.
+        latest_by_region = queries.symptom_levels_before(conn, before=start.isoformat())
         index = 0
         week_start = start + dt.timedelta(days=(7 - start.weekday()) % 7)
         while week_start + dt.timedelta(days=6) <= end:

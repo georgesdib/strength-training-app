@@ -105,7 +105,7 @@ def build_catalogue(
     Cost is two `build_item` calls per taxonomy exercise against one shared history context, so
     it stays a single pass over the same facts the plan build already loaded.
     """
-    resolved = thresholds or config_mod.Thresholds.load()
+    resolved = thresholds if thresholds is not None else config_mod.Thresholds.load()
     template = templates.SessionTemplate.load(session_type)
     from strength_coach.rules import RuleContext
 

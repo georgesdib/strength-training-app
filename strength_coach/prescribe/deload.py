@@ -15,20 +15,31 @@ from strength_coach.prescribe import loads, warmup
 from strength_coach.prescribe.models import Prescription, PrescriptionItem
 
 
-def suggest(prescription: Prescription, decision: DeloadDecision | None) -> Prescription:
-    """Record a scheduled deload as a suggestion, without changing the session."""
+def suggest(
+    prescription: Prescription,
+    decision: DeloadDecision | None,
+    *,
+    reason: str | None = None,
+) -> Prescription:
+    """Record a scheduled deload as a suggestion, without changing the session.
+
+    `reason` lets the caller add the context only it has (for example a local reactive
+    deload already in force on part of the session). The policy copy is composed in
+    `features.deload.suggestion_copy`; this layer never invents wording.
+    """
     if decision is None:
         return prescription
+    text = reason or decision.reason
     return replace(
         prescription,
         warnings=prescription.warnings + (
-            f"deload suggested: {decision.reason}; train as planned unless confirmed",
+            f"deload suggested: {text}; train as planned unless confirmed",
         ),
         notes={
             **prescription.notes,
             "deload_suggestion": {
                 "trigger": decision.trigger,
-                "reason": decision.reason,
+                "reason": text,
                 "block_week": decision.block_week,
                 "applied": False,
             },
@@ -53,7 +64,7 @@ def apply_items(
     """
     if decision is None:
         return tuple(items), None, None, "full"
-    cfg = config or DeloadConfig.load()
+    cfg = config if config is not None else DeloadConfig.load()
     factors = dict(prior_load_factors or {})
     primary = {str(value) for value in primary_compounds}
     refs = ("MOD-DELOAD-001",)
@@ -141,8 +152,16 @@ def apply_items(
             f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
             f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
             f"RIR +{cfg.rir_add}; {unchanged}. "
-            f"Clears with a level 0 reading, or a level 1 recorded as settled "
-            f"within 48 h."
+            f"Clears with a level 0 reading."
+        )
+    elif decision.scope == "spinal_cost":
+        warning = (
+            f"MOD-DELOAD-001: {label}{decision.reason}; "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}; in scope: {len(decision.exercise_ids)} high-fatigue "
+            f"spinal exercise(s); unrelated work unchanged. Clears when the weekly spinal "
+            f"cost returns under the cap."
         )
     else:
         warning = (

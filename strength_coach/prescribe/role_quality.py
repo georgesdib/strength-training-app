@@ -12,7 +12,6 @@ prescription.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -23,9 +22,8 @@ from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.prescribe.models import Prescription
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
-CONFIG_NAME = "resolver-role-quality.v1.yaml"
 VERSION = "role-quality-v3"
 
 # Surfaced in the response snapshot. The stimulus rating is an ordinal assumption seeded from
@@ -36,9 +34,7 @@ STIMULUS_MISSING = "stimulus_to_fatigue_missing_rating"
 
 def config_digest() -> str:
     """Digest of the role-quality class config, so a class change moves the fingerprint."""
-    return hashlib.sha256(
-        paths.config_dir(CONFIG_NAME).read_bytes()
-    ).hexdigest()
+    return config_io.document_digest("role_quality")
 
 
 @dataclass(frozen=True)
@@ -100,8 +96,15 @@ class RoleQualityConfig:
     stimulus_to_fatigue: ClassScale
 
     @classmethod
-    def load(cls) -> RoleQualityConfig:
-        raw = yaml_files.load_yaml_file(paths.config_dir(CONFIG_NAME)) or {}
+    def from_document(cls, raw: Mapping[str, Any] | None) -> RoleQualityConfig:
+        """Build from an already-parsed document, falling back to class defaults.
+
+        Every field is read defensively so a missing section keeps the documented default
+        rather than changing how roles are compared. The core-boundary path uses this: the
+        document is part of the input, so the engine never reads a file. `load` delegates here
+        so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         specificity = raw.get("specificity") or {}
         classes = specificity.get("classes") or {}
         exposure = raw.get("exposure") or {}
@@ -140,6 +143,12 @@ class RoleQualityConfig:
             },
             stimulus_to_fatigue=_scale(raw, "stimulus_to_fatigue"),
         )
+
+    @classmethod
+    def load(cls) -> RoleQualityConfig:
+        """Load the role-quality configuration from YAML, falling back to class defaults."""
+        raw, _source = config_io.load_yaml("role_quality")
+        return cls.from_document(raw)
 
 
 def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None) -> str:
@@ -222,7 +231,7 @@ def _performed_identity(row: Mapping[str, Any]) -> int | None:
     return None
 
 
-def _previous_choices(
+def previous_choices(
     conn,
     *,
     session_type: str,
@@ -244,14 +253,7 @@ def _previous_choices(
     rows) resolves only when exactly one plan item names that exercise. Everything else is
     ignored rather than guessed.
     """
-    row = conn.execute(
-        """
-        SELECT workout_id, plan_json FROM workout_session
-         WHERE session_type = ? AND for_date < ? AND status = 'completed'
-         ORDER BY for_date DESC, started_at DESC LIMIT 1
-        """,
-        (session_type, before_date),
-    ).fetchone()
+    row = queries.last_completed_workout(conn, session_type=session_type, before_date=before_date)
     if row is None:
         return {}
     import json
@@ -622,26 +624,78 @@ class RoleQualitySnapshot:
 
 def snapshot(
     *,
-    conn,
+    conn=None,
     for_date: str,
     base: templates.SessionTemplate,
     assignment: Mapping[str, str],
     prescription: Prescription,
     band_penalty: int,
     intent_penalty: int,
+    config: RoleQualityConfig | None = None,
+    tax_config: selection_tax.TaxConfig | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+    suitability: Mapping[str, Any] | None = None,
+    previous: Mapping[int, str] | None = None,
+    previous_slot_ids: tuple[str, ...] | None = None,
 ) -> RoleQualitySnapshot:
-    """Build the role-quality vector for one complete finalist."""
-    config = RoleQualityConfig.load()
-    taxonomy = exercises.taxonomy().entities
-    suitability = queries.exercise_suitability(conn, as_of=for_date)
-    tax_config = selection_tax.TaxConfig.load()
+    """Build the role-quality vector for one complete finalist.
+
+    `config`, `tax_config` and `entities` are the build's own documents and taxonomy. A
+    caller that holds them passes them, so the quality read never re-reads `config/` or the
+    process singleton; an adapter caller that has none keeps the file path.
+
+    `suitability` and `previous` are the two connection-only reads. A document build carries
+    both, so it passes them and no connection is needed; an adapter caller passes neither and
+    the values come from the store exactly as before. Supplying an empty mapping is meaningful:
+    it is the "nothing recorded" state the classes already treat as neutral, not a request to
+    fall back to a database.
+
+    `previous` is keyed by *configured-template* position, but `base` may be the resolver's
+    shaped template: minimum-session shaping prunes optional slots and reorders nothing, so a
+    configured position can name a different slot (or none) here. `previous_slot_ids` is the
+    configured template's slot ids in order; when it is supplied the map is remapped by slot
+    identity, and a shaped slot with no configured counterpart stays neutral. Passing `None`
+    (the adapter path) reads the positions as they are, which is what the connection read
+    already keyed them by.
+    """
+    config = config if config is not None else RoleQualityConfig.load()
+    taxonomy = entities if entities is not None else exercises.taxonomy().entities
+    tax_config = tax_config if tax_config is not None else selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
-    previous = _previous_choices(
-        conn,
-        session_type=base.session_type,
-        before_date=for_date,
-        slot_ids=tuple(slot.id for slot in base.slots),
-    )
+    if suitability is None:
+        if conn is None:
+            raise ValueError(
+                "role-quality needs suitability: a document build must carry the ratings it "
+                "gathered, because there is no connection to read them from"
+            )
+        suitability = queries.exercise_suitability(conn, as_of=for_date)
+    if previous is None:
+        if conn is None:
+            raise ValueError(
+                "role-quality needs the previous performed choices: a document build must "
+                "carry them, because there is no connection to read them from"
+            )
+        previous = previous_choices(
+            conn,
+            session_type=base.session_type,
+            before_date=for_date,
+            slot_ids=tuple(slot.id for slot in base.slots),
+        )
+    if previous_slot_ids:
+        # The carried map names positions in the configured template; this snapshot ranks the
+        # shaped template. Remap by slot id so a pruned or synthesised slot cannot shift a
+        # performed choice onto a neighbour. A shaped slot with no configured counterpart
+        # (an accessory session's synthetic slots) is simply absent and reads neutral.
+        by_slot_id = {
+            slot_id: previous[position]
+            for position, slot_id in enumerate(previous_slot_ids)
+            if position in previous
+        }
+        previous = {
+            position: by_slot_id[slot.id]
+            for position, slot in enumerate(base.slots)
+            if slot.id in by_slot_id
+        }
     main_slot = _main_slot(base)
     items = {item.order_index: item for item in prescription.items}
     selected_by_slot = {slot.id: assignment.get(slot.id) for slot in base.slots}

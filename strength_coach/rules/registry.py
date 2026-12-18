@@ -31,7 +31,7 @@ UNKNOWN = "unknown"
 
 @dataclass(frozen=True)
 class Evidence:
-    """A citable fact. `ref` must resolve (docs/RULES-FORMAT.md §3)."""
+    """A citable fact. `ref` must resolve (docs/technical/reference/RULES-FORMAT.md §3)."""
 
     ref: str
     detail: str
@@ -621,7 +621,11 @@ def double_progression_decision(
             continue
         top = int(rep_range[1])
         history = sets[
-            sets["exercise_id"].isin(exercises_mod.history_equivalents(exercise_id))
+            sets["exercise_id"].isin(
+                exercises_mod.history_equivalents(
+                    exercise_id, entities=context.entities
+                )
+            )
         ].sort_values(["date", "set_id"])
         if history.empty:
             # Never trained is not "unknown": there is simply nothing to progress yet. The

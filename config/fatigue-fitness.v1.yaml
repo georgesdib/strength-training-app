@@ -6,7 +6,7 @@
 # small or ill-conditioned.
 #
 # The half-lives and minimums are assumptions (ASSUMPTION-28). Strength-specific evidence is
-# small and the fatigue component may not improve prediction (docs/FATIGUE-FITNESS.md); the
+# small and the fatigue component may not improve prediction (docs/technical/features/FATIGUE-FITNESS.md); the
 # fixed half-lives avoid fitting four unstable parameters at once.
 
 schema_version: "1.0.0"

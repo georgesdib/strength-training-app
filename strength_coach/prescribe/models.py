@@ -179,6 +179,9 @@ class VbtTarget:
     # carry only the rep-3 target, and a 5-rep set would have nothing to be compared with
     # (DEC-VBT-11). Empty for a single-rep prescription.
     per_rep: tuple[dict[str, Any], ...] = ()
+    # Rep counts the prescription allows that have no target, with the calibration's reason
+    # (too few qualifying sets, sessions or loads). The comparison turns this into a sentence.
+    unavailable: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -213,6 +216,7 @@ class VbtTarget:
             "median_high_mps": self.median_high_mps,
             "policy": dict(self.policy),
             "per_rep": [dict(entry) for entry in self.per_rep],
+            "unavailable": [dict(entry) for entry in self.unavailable],
         }
 
 
@@ -238,7 +242,7 @@ class PrescriptionItem:
     # Set when the engine refused to invent a load. The prescription is then not executable.
     unknown_load_reason: str | None = None
     # VBT target from the per-lift calibration, when one is trustworthy enough to cite.
-    # None means "no target", never a guessed velocity (docs/VBT-CALIBRATION.md).
+    # None means "no target", never a guessed velocity (docs/technical/features/VBT-CALIBRATION.md).
     velocity_target: float | None = None
     vbt_basis: str | None = None
     # Structured target provenance; additive to velocity_target/vbt_basis and frozen into
@@ -282,6 +286,13 @@ class Prescription:
     issues: tuple[str, ...] = ()
     calibration_ids: tuple[str, ...] = ()
     notes: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def decisions(self) -> Mapping[str, Any]:
+        """The machine-readable decisions, separate from display prose."""
+        from strength_coach.prescribe.decisions import decision_payload
+
+        return decision_payload(self)
 
     @property
     def executable(self) -> bool:

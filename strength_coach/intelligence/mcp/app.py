@@ -22,7 +22,7 @@ INSTRUCTIONS = (
     "Read-only strength-training intelligence for one athlete. Every tool returns a versioned "
     "envelope with explicit status, coverage, missing data and limitations; reported metrics are "
     "computed by the deterministic backend and never by a model. No tool can change a "
-    "prescription, workout, readiness score or any other stored state."
+    "prescription, workout or any other stored state."
 )
 
 

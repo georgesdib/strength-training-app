@@ -1,4 +1,4 @@
-"""Advisory recent-stress decay per lift (option B, docs/FATIGUE-FITNESS.md).
+"""Advisory recent-stress decay per lift (option B, docs/technical/features/FATIGUE-FITNESS.md).
 
 This is not a fitness-fatigue fit. It counts working sets weighted by an exponential decay so
 the Prescribe page can say "this lift has had a lot of recent work". It never changes a load;
@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 STATUSES = ("high", "normal", "low")
 
@@ -32,18 +32,26 @@ class StressConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> StressConfig:
-        source = Path(path or paths.stress_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None
+    ) -> StressConfig:
+        """Build from an already-parsed document; `load` delegates here."""
+        document = raw or {}
         return cls(
-            half_life_hours=float(raw.get("half_life_hours", 48)),
-            window_days=int(raw.get("window_days", 10)),
-            high_decayed_sets=float(raw.get("high_decayed_sets", 6)),
-            normal_decayed_sets=float(raw.get("normal_decayed_sets", 3)),
-            warning_within_hours=float(raw.get("warning_within_hours", 48)),
-            effort_max_rir=int(raw.get("effort_max_rir", 4)),
-            source_path=source,
+            half_life_hours=float(document.get("half_life_hours", 48)),
+            window_days=int(document.get("window_days", 10)),
+            high_decayed_sets=float(document.get("high_decayed_sets", 6)),
+            normal_decayed_sets=float(document.get("normal_decayed_sets", 3)),
+            warning_within_hours=float(document.get("warning_within_hours", 48)),
+            effort_max_rir=int(document.get("effort_max_rir", 4)),
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> StressConfig:
+        """Read the shipped document; the file-reading adapter for `from_document`."""
+        raw, source = config_io.load_yaml("stress", path)
+        return cls.from_document(raw or {}, source=source)
 
 
 @dataclass(frozen=True)
@@ -78,8 +86,9 @@ def compute(
     sets: pd.DataFrame,
     on_date: str | pd.Timestamp,
     config: StressConfig | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, StressEntry]:
-    cfg = config or StressConfig.load()
+    cfg = config if config is not None else StressConfig.load()
     day = pd.Timestamp(on_date)
     if sets is None or sets.empty:
         return {}
@@ -94,7 +103,7 @@ def compute(
     if frame.empty:
         return {}
 
-    entities = exercises.taxonomy().entities
+    entities = entities if entities is not None else exercises.taxonomy().entities
     frame["canonical"] = [
         _canonical_id(str(value), entities) for value in frame["exercise_id"]
     ]
@@ -132,7 +141,7 @@ def advisories(
     Advisory only: it never edits a load. An exercise absent from the report has no recent
     work and produces no warning.
     """
-    cfg = config or StressConfig.load()
+    cfg = config if config is not None else StressConfig.load()
     warnings: list[str] = []
     seen: set[str] = set()
     for exercise_id in exercise_ids:

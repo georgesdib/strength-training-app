@@ -3,7 +3,7 @@
 This replaces the single back-progression summary with a **general** signal plus one per
 region (low back, biceps, knee, and any region added to `config/injuries.v1.yaml`).
 
-Three ideas hold it together:
+Four ideas hold it together:
 
 1. **Exposure is measured, not assumed.** A region is loaded by an exercise according to the
    link table in `config/injuries.v1.yaml`; direct loading weighs 2, indirect 1. The table is
@@ -14,6 +14,10 @@ Three ideas hold it together:
 3. **The window scales with history.** More previous flares means a longer symptom-free
    streak and more tolerated sessions are required, because recurrence is predicted by prior
    episodes (ASSUMPTION-08; da Silva 2019).
+4. **A lift can provoke a region without loading it.** The `irritants` clause names lifts whose
+   position provokes symptoms while the region is not the loaded tissue. They are excluded at
+   any active reading and are never counted as exposure, so they cannot earn tolerated-session
+   evidence or widen the deload scope (DEC-INJURY-10, ASSUMPTION-61).
 
 It may recommend; it may never set `exercise_suitability` or clear a constraint
 (DEC-BACKSIGNAL-01, DEC-INJURY-01).
@@ -34,7 +38,7 @@ import yaml
 
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 DISCLAIMER = (
     "Not medical clearance. A symptom-free streak is weak evidence; the athlete decides, and "
@@ -44,6 +48,9 @@ DISCLAIMER = (
 STATUS_UNKNOWN = "unknown"
 STATUS_INSUFFICIENT = "insufficient"
 STATUS_ACTIVE = "active"
+#: A level-1 reading is the mild tier: the region is symptomatic but the athlete trains.
+#: Availability excludes only its direct links; a full flare excludes every linked lift.
+MILD_FLARE_LEVEL = 1
 STATUS_MONITORING = "monitoring"
 STATUS_REVIEW = "review"
 
@@ -63,6 +70,8 @@ WEIGHT_INDIRECT = 1
 
 class InjuryConfigError(ValueError):
     """The injury configuration is invalid or references something that does not exist."""
+
+    code = "config.injury"
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +111,10 @@ class RegionRule:
     label: str
     direct: ExerciseLink
     indirect: ExerciseLink
+    #: Lifts that provoke the region without loading it -- a position, not a dose. They are
+    #: excluded whenever the region is active, at any flare level, and never enter the exposure
+    #: evidence (DEC-INJURY-10). Required: every rule states its provocations, even if empty.
+    irritants: ExerciseLink
     base_symptom_free_days: int
     days_per_prior_flare: int
     max_symptom_free_days: int
@@ -147,21 +160,37 @@ class InjuryConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> InjuryConfig:
-        source = Path(path or paths.injuries_yaml())
+        source = config_io.document_path("injuries") if path is None else Path(path)
         if not source.exists():
             # A missing file means no region is configured; the signal then says `unknown`
             # rather than pretending the athlete is fine.
             return cls(regions=MappingProxyType({}), source_path=source)
-        body = source.read_text(encoding="utf-8")
+        body, _source = config_io.read_text("injuries", source)
         # The signal is rebuilt for every projected session; parsing and validating the same
         # file each time is pure waste. The digest keeps an edited file from being cached.
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         return _parse_config(str(source), digest, body)
 
     @classmethod
-    def _from_raw(cls, source: Path, raw: Mapping[str, Any]) -> InjuryConfig:
+    def from_document(
+        cls,
+        raw: Mapping[str, Any],
+        *,
+        source: Path | None = None,
+        taxonomy: exercises.Taxonomy | None = None,
+    ) -> InjuryConfig:
+        """Build from an already-parsed document; `load` delegates here."""
+        return cls._from_raw(source or Path(), raw, taxonomy=taxonomy)
+
+    @classmethod
+    def _from_raw(
+        cls,
+        source: Path,
+        raw: Mapping[str, Any],
+        taxonomy: exercises.Taxonomy | None = None,
+    ) -> InjuryConfig:
         defaults = raw.get("defaults") or {}
-        taxonomy = exercises.taxonomy()
+        taxonomy = taxonomy if taxonomy is not None else exercises.taxonomy()
         known_patterns, known_flags, known_muscles, known_ids = _taxonomy_vocabulary(taxonomy)
 
         regions: dict[str, RegionRule] = {}
@@ -181,6 +210,8 @@ class InjuryConfig:
                              known_flags, known_muscles, known_ids),
                 indirect=_link(links.get("indirect") or {}, region, known_patterns,
                                known_flags, known_muscles, known_ids),
+                irritants=_link(links.get("irritants") or {}, region, known_patterns,
+                                known_flags, known_muscles, known_ids),
                 base_symptom_free_days=_value(
                     body, defaults, "base_symptom_free_days", 28
                 ),
@@ -278,16 +309,23 @@ def _validate_rule(rule: RegionRule) -> None:
     # there is evidence to build one on.
     needs_links = rule.signal_enabled or rule.deload_enabled
     # Exposure is direct or indirect (weight 2 or 1); an indirect-only region is loadable and
-    # must not be rejected just because it has no direct link.
+    # must not be rejected just because it has no direct link. An irritant counts too: a region
+    # whose only job is excluding a lift that provokes it is coherent, and rejecting it would
+    # force a loading link the athlete does not have -- the false claim this clause exists to
+    # avoid (DEC-INJURY-10). Such a region can only ever report a flare or plain monitoring,
+    # because it has no exposure to build tolerated-session evidence from.
     has_links = bool(
         rule.direct.patterns or rule.direct.muscles
         or rule.direct.flags or rule.direct.exercises
         or rule.indirect.patterns or rule.indirect.muscles
         or rule.indirect.flags or rule.indirect.exercises
+        or rule.irritants.patterns or rule.irritants.muscles
+        or rule.irritants.flags or rule.irritants.exercises
     )
     if needs_links and not has_links:
         raise InjuryConfigError(
-            f"{rule.region}: no direct or indirect loading links; it can never load"
+            f"{rule.region}: no direct, indirect or irritant links; it can never load or "
+            f"exclude anything"
         )
 
 
@@ -329,10 +367,16 @@ class RegionSignal:
     loaded_sessions: int
     tolerated_sessions: int
     unverified_sessions: int
+    #: Provoking links only (positional, not load). Exposed to clients because the athlete
+    #: should be able to see *why* a lift is gone, but never counted as exposure.
+    irritant_exercises: tuple[str, ...]
     flared_sessions: int = 0
     symptomatic_load_sessions: int = 0
     latest_level: int | None = None
     linked_exercises: tuple[str, ...] = ()
+    #: Direct links only (the region is the target or a prime mover). Deliberately not part
+    #: of as_dict(): it changes availability, not the API payload the clients read.
+    direct_exercises: tuple[str, ...] = ()
     recommendation: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -353,6 +397,7 @@ class RegionSignal:
             "symptomatic_load_sessions": self.symptomatic_load_sessions,
             "latest_level": self.latest_level,
             "linked_exercises": list(self.linked_exercises),
+            "irritant_exercises": list(self.irritant_exercises),
             "recommendation": self.recommendation,
         }
 
@@ -400,21 +445,75 @@ def _props_for(taxonomy: exercises.Taxonomy, exercise_id: str) -> Mapping[str, A
     return {}
 
 
-def linked_exercises(rule: RegionRule, taxonomy: exercises.Taxonomy | None = None) -> tuple[str, ...]:
-    """What loads this region, for display next to the signal.
+def _linked_exercises(
+    rule: RegionRule,
+    taxonomy: exercises.Taxonomy,
+    *,
+    direct_only: bool,
+) -> tuple[str, ...]:
+    """Canonical ids and missing-pattern slugs for one side of the exposure map."""
+    ids: set[str] = set()
+    for exercise_id, props in taxonomy.entities.items():
+        weight = rule.weight(exercise_id, props)
+        if weight == 0 or (direct_only and weight != WEIGHT_DIRECT):
+            continue
+        ids.add(exercise_id)
+    covered = {taxonomy.entities[i].get("pattern") for i in ids}
+    patterns = set(rule.direct.patterns)
+    if not direct_only:
+        patterns |= set(rule.indirect.patterns)
+    for pattern in patterns:
+        if pattern not in covered:
+            ids.add(f"pattern:{pattern}")
+    return tuple(sorted(ids))
 
-    Canonical entity ids plus `pattern:<family>` slugs for linked patterns that have no
-    entity of their own (rows, curls, swings). Without the slugs, the biceps region would
-    list only pull-ups and silently omit every curl.
+
+def linked_exercises(rule: RegionRule, taxonomy: exercises.Taxonomy | None = None) -> tuple[str, ...]:
+    """Everything that loads this region, direct and indirect, for display and easing.
+
+    Canonical entity ids plus pattern slugs for linked patterns that have no entity of their
+    own (rows, curls, swings). Without the slugs, the biceps region would list only pull-ups
+    and silently omit every curl.
+    """
+    return _linked_exercises(
+        rule, taxonomy or exercises.taxonomy(), direct_only=False
+    )
+
+
+def direct_linked_exercises(
+    rule: RegionRule, taxonomy: exercises.Taxonomy | None = None
+) -> tuple[str, ...]:
+    """Direct links only: the region is the target or a prime mover there.
+
+    A mild flare excludes just these from availability. Indirect links are still exposure,
+    but they are braced/stabilising work that the local deload eases, not a contraindication
+    (DEC-INJURY-09).
+    """
+    return _linked_exercises(
+        rule, taxonomy or exercises.taxonomy(), direct_only=True
+    )
+
+
+def irritant_exercises(
+    rule: RegionRule, taxonomy: exercises.Taxonomy | None = None
+) -> tuple[str, ...]:
+    """Everything that provokes this region without loading it.
+
+    Same shape as `linked_exercises` (canonical ids plus pattern slugs for patterns with no
+    entity of their own), read from the `irritants` clause instead of the load map. It is
+    deliberately not part of `linked_exercises`: that set feeds tolerated-session evidence,
+    the region-scoped deload and the soft resolver preference, and a provocation is none of
+    those (DEC-INJURY-10).
     """
     taxonomy = taxonomy or exercises.taxonomy()
+    link = rule.irritants
     ids = {
         exercise_id
-        for exercise_id in taxonomy.entities
-        if rule.weight(exercise_id, taxonomy.entities[exercise_id]) > 0
+        for exercise_id, props in taxonomy.entities.items()
+        if link.matches(exercise_id, props)
     }
-    covered = {taxonomy.entities[i].get("pattern") for i in ids}
-    for pattern in set(rule.direct.patterns) | set(rule.indirect.patterns):
+    covered = {taxonomy.entities[exercise_id].get("pattern") for exercise_id in ids}
+    for pattern in link.patterns:
         if pattern not in covered:
             ids.add(f"pattern:{pattern}")
     return tuple(sorted(ids))
@@ -423,7 +522,7 @@ def linked_exercises(rule: RegionRule, taxonomy: exercises.Taxonomy | None = Non
 def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
             ramp_week: int | None = None) -> InjurySignal:
     """Build the general signal and one per configured region."""
-    cfg = config or InjuryConfig.load()
+    cfg = config if config is not None else InjuryConfig.load()
     if not cfg.regions:
         return InjurySignal(
             STATUS_UNKNOWN, "no injury regions are configured", (), ramp_week
@@ -441,6 +540,37 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
         regions=signals,
         ramp_week=ramp_week,
     )
+
+
+def excluded_exercises(signal: InjurySignal) -> frozenset[str]:
+    """Exercises selection and availability must refuse for the signal's active regions.
+
+    A full flare (level 2-3) excludes everything the region's exposure map links, direct and
+    indirect, because the athlete reported more than a slight response. A mild flare
+    (level 1) excludes only the direct links: the region is the target or a prime mover
+    there, while an indirect link is braced/stabilising work the local deload eases. That
+    keeps a mild reading from deleting an entire session family -- a shoulder reading once
+    removed every pull -- and it lets the level-1 back tier and the regional deload act on a
+    session instead of there being none (DEC-INJURY-09).
+
+    Irritants are ungraded: a provoked lift is excluded at any active reading, because the
+    mechanism is the position and repeating it at a lighter load does not dodge it
+    (DEC-INJURY-10). They carry no exposure, so adding one never changes tolerated-session
+    evidence or the deload scope.
+
+    Non-active regions add nothing. An active region with no recorded level is treated as a
+    full flare, so a missing field fails safe rather than opening.
+    """
+    terms: set[str] = set()
+    for region in signal.regions:
+        if region.status != STATUS_ACTIVE:
+            continue
+        terms.update(region.irritant_exercises)
+        if region.latest_level == MILD_FLARE_LEVEL:
+            terms.update(region.direct_exercises)
+        else:
+            terms.update(region.linked_exercises)
+    return frozenset(terms)
 
 
 def _aggregate_status(signals: Iterable[RegionSignal]) -> str:
@@ -473,6 +603,9 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         if str(e["region"]).lower() == rule.region and str(e["logged_on"]) <= on_date
     ])
     linked = linked_exercises(rule, taxonomy)
+    direct = direct_linked_exercises(rule, taxonomy)
+    # Provocations are not exposure: they exclude, and nothing else reads them.
+    provoked = irritant_exercises(rule, taxonomy)
     if not region_entries:
         return RegionSignal(
             region=rule.region, label=rule.label, status=STATUS_UNKNOWN,
@@ -481,17 +614,21 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
             window_days=rule.window_days(0),
             required_tolerated_sessions=rule.required_sessions(0),
             loaded_sessions=0, tolerated_sessions=0, unverified_sessions=0,
-            latest_level=None, linked_exercises=linked,
+            latest_level=None, linked_exercises=linked, direct_exercises=direct,
+            irritant_exercises=provoked,
         )
 
     latest = region_entries[-1]
     latest_level = int(latest["level"])
     age = _days_between(str(latest["logged_on"]), on_date)
-    flares = [e for e in region_entries if flare_from(int(e["level"]), e["settled_within_48h"])]
+    flares = [e for e in region_entries if flare_from(int(e["level"]))]
     last_flare = str(flares[-1]["logged_on"]) if flares else None
-    # The flare that ended the current streak is not evidence of a *recurring* problem; the
-    # ones before it are. That is what the window scales on (ASSUMPTION-08).
-    prior_flares = max(0, len(flares) - 1) if flares else 0
+    episodes = _flare_episodes(region_entries)
+    # An episode is a run of flare readings with no level-0 between; a continuation reading is
+    # the same episode. The current episode (latest reading is a flare) is not a *prior* one,
+    # and its loaded window starts at its first reading, not at the latest (DEC-SYMPTOM-09).
+    completed_episodes = len(episodes) - 1 if latest_level > 0 and episodes else len(episodes)
+    prior_flares = max(0, completed_episodes)
     window = rule.window_days(prior_flares)
     required = rule.required_sessions(prior_flares)
 
@@ -503,7 +640,10 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         streak = max(0, _days_between(start, on_date))
         streak_summary = f"{streak} days since the last flare (or first clean entry)"
 
-    start = last_flare or str(region_entries[0]["logged_on"])
+    if latest_level > 0 and episodes:
+        start = str(episodes[-1][0]["logged_on"])
+    else:
+        start = last_flare or str(region_entries[0]["logged_on"])
     loaded = loaded_dates_for(conn, rule, start, on_date, taxonomy)
     states = {day: _exposure_state(rule, region_entries, day) for day in loaded}
     tolerated = sum(1 for state in states.values() if state == "tolerated")
@@ -518,7 +658,8 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         loaded_sessions=len(loaded), tolerated_sessions=tolerated,
         unverified_sessions=unverified, flared_sessions=flared,
         symptomatic_load_sessions=symptomatic, latest_level=latest_level,
-        linked_exercises=linked,
+        linked_exercises=linked, direct_exercises=direct,
+        irritant_exercises=provoked,
     )
 
     if age > rule.max_entry_age_days:
@@ -529,7 +670,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
             **base,
         )
 
-    current_flare = flare_from(latest_level, latest["settled_within_48h"])
+    current_flare = flare_from(latest_level)
     if current_flare:
         return RegionSignal(
             status=STATUS_ACTIVE,
@@ -603,6 +744,27 @@ def _dedupe_entries(entries: list[dict]) -> list[dict]:
     )
 
 
+def _flare_episodes(entries: list[dict]) -> list[list[dict]]:
+    """Split ordered readings into flare episodes; a level-0 reading ends a run.
+
+    A flare logged on a later day while the region is still flaring is a continuation of the
+    same episode, not a second flare. The streak/loaded window and the prior-flare scaling use
+    episodes, not rows, so a continuation cannot reset the recovery evidence or inflate the
+    review bar (DEC-SYMPTOM-09).
+    """
+    episodes: list[list[dict]] = []
+    run: list[dict] = []
+    for entry in entries:
+        if flare_from(int(entry["level"])) is True:
+            run.append(entry)
+        elif run:
+            episodes.append(run)
+            run = []
+    if run:
+        episodes.append(run)
+    return episodes
+
+
 def _exposure_state(rule: RegionRule, entries: list[dict], day: str) -> str:
     """Classify one loaded date: tolerated, flared, symptomatic load or unverified.
 
@@ -620,14 +782,14 @@ def _exposure_state(rule: RegionRule, entries: list[dict], day: str) -> str:
             and str(entry["timing"]) == "post_session"
         )
     ]
-    if any(flare_from(int(e["level"]), e["settled_within_48h"]) for e in followups):
+    if any(flare_from(int(e["level"])) for e in followups):
         return "flared"
     same_day_pre = [
         entry for entry in entries
         if str(entry["logged_on"])[:10] == day
         and str(entry["timing"]) == "pre_session"
     ]
-    if any(flare_from(int(e["level"]), e["settled_within_48h"]) for e in same_day_pre):
+    if any(flare_from(int(e["level"])) for e in same_day_pre):
         return "symptomatic_load"
     if followups:
         return "tolerated"

@@ -1364,10 +1364,10 @@ The existing MOD-E1RM-001 gates (minimum tests, bootstrap CI excluding 1, ±10% 
 | tests/test_performance_api.py | Create | 3 | Performance API |
 | tests/test_comparisons.py | Create | 3 | Comparability |
 | tests/test_calibration_observations.py | Create | 4 | Calibration read model |
-| docs/UI-MAP.md | Modify at implementation | 2/3 | New view/panel map |
-| docs/WEB-UI.md | Modify at implementation | 2/3 | API/UI documentation |
+| docs/technical/reference/UI-MAP.md | Modify at implementation | 2/3 | New view/panel map |
+| docs/technical/features/WEB-UI.md | Modify at implementation | 2/3 | API/UI documentation |
 | ROADMAP.md | Modify at implementation | 2/3 | Phase status |
-| docs/DECISIONS.md | Modify only if a new decision is approved | 2/4 | Productivity/migration/calibration decisions |
+| docs/technical/decisions/DECISIONS.md | Modify only if a new decision is approved | 2/4 | Productivity/migration/calibration decisions |
 
 No other application files should be changed.
 
@@ -1672,23 +1672,23 @@ Resolved decisions D1–D3 are recorded in §0.3. They must not remain as open q
 ## 19. Related documents
 
 - [Training monitoring design specification](TRAINING-MONITORING-SPEC.md)
-- [Data model](../DATA-MODEL.md)
-- [Decisions](../DECISIONS.md)
-- [Data quality](../DATA-QUALITY.md)
-- [References](../REFERENCES.md)
-- [Web UI](../WEB-UI.md)
-- [UI map](../UI-MAP.md)
+- [Data model](../technical/architecture/DATA-MODEL.md)
+- [Decisions](../technical/decisions/DECISIONS.md)
+- [Data quality](../technical/architecture/DATA-QUALITY.md)
+- [References](../technical/reference/REFERENCES.md)
+- [Web UI](../technical/features/WEB-UI.md)
+- [UI map](../technical/reference/UI-MAP.md)
 - [Roadmap](../../ROADMAP.md)
-- [Fatigue, fitness and strength](../FATIGUE-FITNESS.md)
-- [Volume management](../VOLUME-MANAGEMENT.md)
-- [High-intensity exposure](../HIGH-INTENSITY-EXPOSURE-PLAN.md)
-- [Spinal cost](../SPINAL-COST.md)
-- [Exercise demands](../EXERCISE-DEMANDS.md)
-- [Per-rep velocity](../REP-VELOCITY.md)
-- [VBT evidence](../VBT-EVIDENCE.md)
-- [Parent-variant ratios and weakness](../PARENT-VARIANT-WEAKNESS-EVIDENCE.md)
-- [Privacy](../PRIVACY.md)
-- [Limitations register](../LIMITATIONS-REGISTER.md)
+- [Fatigue, fitness and strength](../technical/features/FATIGUE-FITNESS.md)
+- [Volume management](../technical/methodology/VOLUME-MANAGEMENT.md)
+- [High-intensity exposure](../plans/HIGH-INTENSITY-EXPOSURE-PLAN.md)
+- [Spinal cost](../technical/methodology/SPINAL-COST.md)
+- [Exercise demands](../technical/features/EXERCISE-DEMANDS.md)
+- [Per-rep velocity](../technical/features/REP-VELOCITY.md)
+- [VBT evidence](../technical/features/VBT-EVIDENCE.md)
+- [Parent-variant ratios and weakness](../technical/features/PARENT-VARIANT-WEAKNESS-EVIDENCE.md)
+- [Privacy](../technical/reference/PRIVACY.md)
+- [Limitations register](../technical/reference/LIMITATIONS-REGISTER.md)
 - [Repository instructions](../../AGENTS.md)
 
 ---
@@ -1742,14 +1742,14 @@ started or been approved. See [ROADMAP.md](../../ROADMAP.md) section 2A.
 
 ### 21.3 Decisions and open questions
 
-The closure decisions are recorded in [DECISIONS.md](../DECISIONS.md) (DEC-MON-01 to
+The closure decisions are recorded in [DECISIONS.md](../technical/decisions/DECISIONS.md) (DEC-MON-01 to
 DEC-MON-04). The remaining Phase 5A evidence classification is recorded as Q30 in
-[OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md). Phase 5B proposals are not decisions and must trace
+[OPEN-QUESTIONS.md](../technical/reference/OPEN-QUESTIONS.md). Phase 5B proposals are not decisions and must trace
 to Phase 5A findings.
 
 ### 21.4 UI and documentation links
 
-- Performance and Monitoring analysis: [MONITORING-ANALYSIS.md](../MONITORING-ANALYSIS.md)
-- Web surface and API: [WEB-UI.md](../WEB-UI.md)
-- Dashboard/task map: [UI-MAP.md](../UI-MAP.md)
-- Limitations: [LIMITATIONS-REGISTER.md](../LIMITATIONS-REGISTER.md)
+- Performance and Monitoring analysis: [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md)
+- Web surface and API: [WEB-UI.md](../technical/features/WEB-UI.md)
+- Dashboard/task map: [UI-MAP.md](../technical/reference/UI-MAP.md)
+- Limitations: [LIMITATIONS-REGISTER.md](../technical/reference/LIMITATIONS-REGISTER.md)

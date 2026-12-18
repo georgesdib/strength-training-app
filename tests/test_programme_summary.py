@@ -14,7 +14,7 @@ from strength_coach.prescribe import summary, templates
 from strength_coach.utils import exercises
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEW = ROOT / "docs" / "STRENGTH-PROGRAM-REVIEW.md"
+REVIEW = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
 
 
 def test_the_review_names_the_sumo_and_the_hinge_accessories():

@@ -445,7 +445,7 @@ def _plan(*items, notes=None):
 
 def _completed_session(conn, plan, sets=()):
     started = workout.start(
-        conn, for_date="2024-01-08", plan=plan, readiness=READINESS,
+        conn, for_date="2024-01-08", plan=plan,
     )
     for kwargs in sets:
         workout.add_set(conn, started["workout_id"], **kwargs)
@@ -454,7 +454,7 @@ def _completed_session(conn, plan, sets=()):
 
 
 def _choices(conn, slot_ids=()):
-    return role_quality._previous_choices(
+    return role_quality.previous_choices(
         conn, session_type="squat", before_date="2024-01-15", slot_ids=slot_ids,
     )
 
@@ -538,7 +538,7 @@ def test_previous_exposure_is_the_last_set_performed_for_a_slot() -> None:
 
 def _legacy_attributionless_session(conn, plan) -> None:
     """A completed session whose set row predates plan attribution (NULL slot columns)."""
-    started = workout.start(conn, for_date="2024-01-08", plan=plan, readiness=READINESS)
+    started = workout.start(conn, for_date="2024-01-08", plan=plan)
     conn.execute(
         "INSERT INTO workout_set (workout_id, exercise_id, set_index, load_kg, reps, rir, "
         "source, created_at) VALUES (?, 'competition_squat', 1, 100.0, 5, 2, 'import', ?)",
@@ -588,6 +588,6 @@ def test_previous_exposure_keeps_slot_identity_when_positions_shift() -> None:
         # not the frozen position.
         assert _choices(conn, ("squat_main", "power")) == {0: "belt_squat"}
         # The same frozen plan without a snapshot keeps the positional fallback.
-        assert role_quality._previous_choices(
+        assert role_quality.previous_choices(
             conn, session_type="squat", before_date="2024-01-15",
         ) == {1: "belt_squat"}

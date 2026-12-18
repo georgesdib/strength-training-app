@@ -26,7 +26,7 @@ REQUIRED = (
     "run-web.sh",
     "config/rules/programme.v1.yaml",
     "config/templates/session-types.v1.yaml",
-    "docs/WORKOUT-GENERATION.md",
+    "docs/technical/methodology/WORKOUT-GENERATION.md",
     "strength_coach/web/static/index.html",
     "strength_coach/web/static/app.js",
 )
@@ -99,7 +99,7 @@ def main() -> int:
                 status, content = _request(base, asset)
                 _assert(status == 200 and content, f"{asset} is missing or empty")
 
-            status, doc_body = _request(base, "/api/docs/docs%2FWORKOUT-GENERATION.md")
+            status, doc_body = _request(base, "/api/docs/docs%2Ftechnical%2Fmethodology%2FWORKOUT-GENERATION.md")
             _assert(status == 200, f"workout-generation doc -> {status}")
             doc = json.loads(doc_body)
             _assert("How Workout Generation Works" in doc.get("title", ""), "doc title mismatch")
@@ -108,27 +108,6 @@ def main() -> int:
             status, active = _request(base, "/api/workout/active")
             _assert(status == 200 and "workout" in json.loads(active),
                     "active-workout response invalid")
-
-            readiness = {
-                "date": today,
-                "values": {
-                    "sleep": 4, "energy": 4, "mood": 4, "soreness": 4,
-                    "stress": 4,
-                },
-            }
-            status, saved = _request(base, "/api/readiness", method="POST", body=readiness)
-            saved_data = json.loads(saved)
-            _assert(
-                status == 200 and saved_data.get("score", {}).get("status") == "ready",
-                "readiness save failed",
-            )
-
-            status, readiness_body = _request(base, f"/api/readiness/{today}")
-            _assert(
-                status == 200
-                and json.loads(readiness_body).get("score", {}).get("status") == "ready",
-                "readiness read-back failed",
-            )
 
             # DEC-TIME-01 makes the session limit required before any time-dependent build.
             status, _ = _request(
@@ -147,7 +126,6 @@ def main() -> int:
                     "date": today,
                     "session_type": "auto",
                     "apply_selection": False,
-                    "allow_unknown_readiness": True,
                     "minimum_session": False,
                     "technique_throttle": False,
                 },

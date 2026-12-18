@@ -20,7 +20,7 @@ from strength_coach.utils import exercises
 
 # The dimension a substitution reduces first. Axial and local load are the fatigue-relevant
 # ones; trunk stability and technical demand follow. systemic stays unknown for now, so it can
-# never be the targeted dimension (docs/EXERCISE-DEMANDS.md).
+# never be the targeted dimension (docs/technical/features/EXERCISE-DEMANDS.md).
 DIMENSION_PRIORITY = ("axial_spinal", "local_muscular", "technical", "trunk_stability")
 
 _LEVEL_RANK = {"none": 0, "low": 1, "moderate": 2, "high": 3}
@@ -133,7 +133,7 @@ def suggest(
             "cannot be used for an as-of suggestion"
         )
     found = exposure_report or exposure_feature.compute(conn, on_date, config)
-    catalogue = catalogue or demands_feature.load()
+    catalogue = catalogue if catalogue is not None else demands_feature.load()
     abstain: list[str] = []
 
     # The trim flag is profile state: use the version in force on the evaluation date, not the

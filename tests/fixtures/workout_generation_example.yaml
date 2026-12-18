@@ -1,4 +1,4 @@
-# Synthetic inputs for the worked example in docs/WORKOUT-GENERATION.md.
+# Synthetic inputs for the worked example in docs/technical/methodology/WORKOUT-GENERATION.md.
 #
 # This is deliberately small and fixed: every value the document shows is rendered from these
 # rows by tools/workout_generation_example.py, so an engine change either updates the document

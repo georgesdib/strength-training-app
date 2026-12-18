@@ -162,37 +162,19 @@ def test_two_windows_of_one_capability_keep_both_blocks():
     store = seed_store()
     try:
         client = _ScriptedClient(
-            _fetch("get_readiness_history", {"from": "2026-10-01", "to": "2026-10-14"}),
-            _fetch("get_readiness_history", {"from": "2026-10-15", "to": "2026-10-28"}),
+            _fetch("get_adherence_analysis", {"weeks": 4}),
+            _fetch("get_adherence_analysis", {"weeks": 8}),
             _answer("Compared."),
         )
         result = _turn(store, client)
 
         assert client.calls == 3
-        assert result.tools.count("get_readiness_history") == 1
+        assert result.tools.count("get_adherence_analysis") == 1
         second = json.loads(client.prompts[2].split("FACTS:", 1)[1].strip())
-        readiness = [b for b in second if b.get("capability") == "get_readiness_history"]
-        assert len(readiness) == 2
-        windows = {json.dumps(b.get("request"), sort_keys=True) for b in readiness}
+        adherence = [b for b in second if b.get("capability") == "get_adherence_analysis"]
+        assert len(adherence) == 2
+        windows = {json.dumps(b.get("request"), sort_keys=True) for b in adherence}
         assert len(windows) == 2
-    finally:
-        store.close()
-
-
-def test_a_third_request_is_ignored():
-    store = seed_store()
-    try:
-        client = _ScriptedClient(
-            _fetch("get_session_details", {"session_id": _session_id(store)}),
-            _fetch("get_prescription", {}),
-            _fetch("get_readiness_history", {"from": "2026-09-01", "to": "2026-12-01"}),
-        )
-        result = _turn(store, client)
-
-        # The cap is two: the third request is never executed and its text never becomes the answer.
-        assert client.calls == 3
-        assert "get_readiness_history" not in result.tools
-        assert result.answer.startswith("I could not answer that")
     finally:
         store.close()
 

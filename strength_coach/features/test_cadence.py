@@ -7,13 +7,13 @@ test date, not from a calendar block.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-
-import yaml
+from typing import Any
 
 from strength_coach.store import queries
-from strength_coach.utils import paths
+from strength_coach.utils import config_io
 
 
 @dataclass(frozen=True)
@@ -26,9 +26,15 @@ class CadenceConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> CadenceConfig:
-        source = Path(path or paths.config_dir("test-cadence.v1.yaml"))
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> CadenceConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         schemes = tuple(str(x) for x in raw.get("schemes", ["3RM", "5RM"]))
         if not schemes:
             raise ValueError("test cadence needs at least one scheme")
@@ -36,8 +42,13 @@ class CadenceConfig:
             enabled=bool(raw.get("enabled", True)),
             every_weeks=max(1, int(raw.get("every_weeks", 10))),
             schemes=schemes,
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> CadenceConfig:
+        raw, source = config_io.load_yaml("test_cadence", path)
+        return cls.from_document(raw, source=source)
 
 
 def _measured_coverage(conn, on_date: str) -> dict:
@@ -70,7 +81,7 @@ def _measured_coverage(conn, on_date: str) -> dict:
 
 
 def status(conn, on_date: str, *, config: CadenceConfig | None = None) -> dict:
-    cfg = config or CadenceConfig.load()
+    cfg = config if config is not None else CadenceConfig.load()
     covered = _measured_coverage(conn, on_date)
     if not cfg.enabled:
         return {

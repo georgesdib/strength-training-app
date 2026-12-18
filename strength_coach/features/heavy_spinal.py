@@ -11,9 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_io, exercises
 
 
 @dataclass(frozen=True)
@@ -26,8 +25,11 @@ class HeavySpinalConfig:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> HeavySpinalConfig:
-        source = Path(path or paths.config_dir("spinal-heavy-exposure.v1.yaml"))
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        source = (
+            config_io.document_path("spinal_heavy_exposure") if path is None else Path(path)
+        )
+        raw, _loaded = config_io.load_yaml("spinal_heavy_exposure", source)
+        raw = raw or {}
         return cls(
             window_weeks=int(raw.get("window_weeks", 4)),
             rir_max=int(raw.get("rir_max", 1)),
@@ -44,7 +46,7 @@ def _iso_week(value) -> str:
 def compute(sets: pd.DataFrame, *, on_date: str,
             config: HeavySpinalConfig | None = None) -> dict:
     """Return a small, descriptive report; never a pass/fail verdict."""
-    cfg = config or HeavySpinalConfig.load()
+    cfg = config if config is not None else HeavySpinalConfig.load()
     if sets is None or sets.empty or "rir" not in sets.columns:
         return {
             "window_weeks": cfg.window_weeks,

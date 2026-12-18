@@ -78,6 +78,12 @@ def build_analysis(
     as_of: str,
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
+    """Build the read-only monitoring analysis for one date.
+
+    Produces per-session dose rows, per-exercise e1RM-trend and lagged associations, and the
+    calibration context. Only exercises with at least two observed sessions are considered,
+    and every association is descriptive: nothing here is causal or feeds a prescription.
+    """
     sessions = queries.sessions(conn, end=as_of)
     from strength_coach.analytics import core as derived_core
 
@@ -104,6 +110,7 @@ def build_analysis(
     feedback_count = 0
     exposure_config = exposure.ExposureConfig.load()
     empty_sets = sets.iloc[0:0]
+    # Pre-group once so each session's and exercise's rows are not rescanned per iteration.
     sets_by_session = (
         {str(key): group for key, group in sets.groupby("session_id", sort=False)}
         if not sets.empty else {}
@@ -116,6 +123,8 @@ def build_analysis(
         conn, "1900-01-01", as_of, None, True
     )
     excluded_sets = strength_trend._excluded_sets(conn)
+    # Feedback is merged once per session. A session with no feedback is unavailable below,
+    # never treated as zero load.
     feedback_by_session = {
         str(session["session_id"]): feedback_feature.merged(
             conn, str(session["session_id"])
@@ -129,7 +138,10 @@ def build_analysis(
         feedback = feedback_by_session.get(session_id)
         if feedback:
             feedback_count += 1
-        load = monitoring.session_load(feedback) if feedback else monitoring.Unavailable("no feedback")
+        load = (
+            monitoring.session_load(feedback) if feedback
+            else monitoring.Unavailable("no feedback")
+        )
         tonnage, tonnage_status = _session_tonnage(group, work)
         dose_rows.append({
             "session_id": session_id,

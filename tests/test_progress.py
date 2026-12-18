@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.features import progress, weekly
 from strength_coach.store import db, importer, repositories
@@ -18,13 +18,11 @@ def test_dashboard_reports_coverage_performance_and_volume():
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_session_feedback(
             store.connection, session_id="2024-01-08", srpe=6, duration_min=None,
@@ -56,13 +54,11 @@ def test_dashboard_lists_recent_symptoms_across_regions():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_symptom(
             store.connection, logged_on="2024-01-06", timing="pre_session",
@@ -94,13 +90,11 @@ def test_dashboard_drops_a_region_after_a_none_reading():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_symptom(
             store.connection, logged_on="2024-01-06", timing="pre_session",
@@ -124,13 +118,11 @@ def test_dashboard_uses_the_latest_reading_per_region():
         {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "150",
          "RIR": "2", "Reps_Done": "5"},
     ])
-    readiness = make_readiness([{}])
     store = db.Store(":memory:")
     try:
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         repositories.append_symptom(
             store.connection, logged_on="2024-01-06", timing="pre_session",
@@ -165,11 +157,9 @@ def test_weekly_history_reports_rir_tonnage_and_missing_weeks():
     store = db.Store(":memory:")
     try:
         training = make_training(rows)
-        readiness = make_readiness([{}])
         importer.import_export(
-            store.connection, training, readiness,
+            store.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         report = weekly.history(store.connection, "2024-01-15", weeks=3)
     finally:
@@ -231,6 +221,33 @@ def test_injury_free_uses_the_latest_entry_not_the_worst():
     finally:
         store.close()
     assert result["injury_free_weeks"] == 1
+
+
+def test_injury_free_carries_a_region_flared_before_the_window():
+    import datetime as dt
+
+    from strength_coach.features import attendance
+
+    store = db.Store(":memory:")
+    try:
+        # The back flares before the window and is never resolved; a knee entry inside the
+        # window is the only row the query returns. The carried-in state must keep the week
+        # from counting as free.
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-03", timing="pre_session",
+            region="low_back", level=3,
+        )
+        repositories.append_symptom(
+            store.connection, logged_on="2024-01-10", timing="pre_session",
+            region="knee", level=0,
+        )
+        result = attendance.summary(
+            store.connection, start=dt.date(2024, 1, 8), end=dt.date(2024, 1, 14),
+            weeks=1, target_per_week=3,
+        )
+    finally:
+        store.close()
+    assert result["injury_free_weeks"] == 0
 
 
 def test_injury_free_counts_only_complete_calendar_weeks():

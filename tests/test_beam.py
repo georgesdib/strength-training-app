@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from conftest import make_readiness, make_training
+from conftest import make_training
 
 from strength_coach.prescribe import beam, templates
 from strength_coach.store import db, importer
@@ -24,13 +24,11 @@ ROWS = [
 @contextmanager
 def store():
     training = make_training(ROWS)
-    readiness = make_readiness([{}])
     instance = db.Store(":memory:")
     try:
         importer.import_export(
-            instance.connection, training, readiness,
+            instance.connection, training,
             training_sha256=importer.sha256_frame(training),
-            readiness_sha256=importer.sha256_frame(readiness),
         )
         yield instance
     finally:

@@ -45,7 +45,8 @@ def _legacy_connection(tmp_path):
     partial = tmp_path / "migrations"
     partial.mkdir()
     for path in sorted(source.glob("*.sql")):
-        if path.name.startswith("0056"):
+        # 0056 is the migration under test; 0092 drops a column the legacy rows still carry.
+        if path.name.startswith(("0056", "0092")):
             continue
         shutil.copy2(path, partial / path.name)
     conn = db.connect(tmp_path / "coach.db")
@@ -126,7 +127,7 @@ def test_migration_preserves_every_legacy_row(tmp_path):
             "SELECT COUNT(*) FROM prescription_item"
         ).fetchone()[0]
 
-        assert _migrate(conn) == ["0056"]
+        assert _migrate(conn) == ["0056", "0092"]
 
         rows = {
             row["issued_plan_id"]: dict(row)
@@ -182,7 +183,7 @@ def test_migration_keeps_receipts_and_the_live_index(tmp_path):
             "        '2026-01-01T00:00:00+00:00', '2999-01-01T00:00:00+00:00')"
         )
 
-        assert _migrate(conn) == ["0056"]
+        assert _migrate(conn) == ["0056", "0092"]
 
         receipt = conn.execute(
             "SELECT response_status, response_json FROM ios_operation_receipt "
@@ -196,10 +197,10 @@ def test_migration_keeps_receipts_and_the_live_index(tmp_path):
             conn.execute(
                 "INSERT INTO ios_issued_plan "
                 "(issued_plan_id, device_id, status, requested_session_type, settings_json, "
-                " build_inputs_json, for_date, readiness_json, readiness_ack, created_at, "
+                " build_inputs_json, for_date, readiness_json, created_at, "
                 " request_expires_at) "
                 "VALUES ('plan-2', 'device-a', 'queued', 'auto', '{}', '{}', '2026-01-02', "
-                "        '{}', 0, '2026-01-02T09:00:00+00:00', "
+                "        '{}', '2026-01-02T09:00:00+00:00', "
                 "        '2026-01-02T09:15:00+00:00')"
             )
     finally:

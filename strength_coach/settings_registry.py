@@ -22,7 +22,6 @@ from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features.deload import DeloadConfig
 from strength_coach.features.e1rm_calibration import E1RMCalibrationConfig
 from strength_coach.features.e1rm_decay import DecayConfig
-from strength_coach.features.readiness import ReadinessConfig
 from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
@@ -95,6 +94,13 @@ def _d(key, group, label, kind, default, source, classification, description, **
 
 
 def _definitions() -> tuple[SettingDefinition, ...]:
+    """Return the declarative registry of every editable setting.
+
+    Each entry names its key, UI group, type, default, owning config file and guard class.
+    The order is the UI order. This is a data table, deliberately not split: a reader can
+    scan every key and its default in one place, and the guard class is what prevents an
+    unsafe category from being edited freely.
+    """
     items = [
         _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
            "templates/undulation.v1.yaml", "prescription_policy",
@@ -171,16 +177,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("volume.under_mev.max_sets_per_item", "Volume", "Under-MEV max", "int", 8,
            "volume.v1.yaml", "prescription_policy", "Per-item ceiling.",
            minimum=1, maximum=12),
-        _d("readiness.set_reduction.enabled", "Readiness", "Readiness set cut", "bool", True,
-           "readiness.v1.yaml", "prescription_policy", "Reduce sets on a low score."),
-        _d("readiness.set_reduction.score_below", "Readiness", "Readiness threshold", "float", 0.50,
-           "readiness.v1.yaml", "prescription_policy", "Score below which sets are cut.",
-           minimum=0.0, maximum=1.0),
-        _d("readiness.set_reduction.sets", "Readiness", "Readiness sets cut", "int", 1,
-           "readiness.v1.yaml", "prescription_policy", "Sets removed.",
-           minimum=0, maximum=4),
-        _d("readiness.set_reduction.include_essential", "Readiness", "Cut main lifts", "bool", True,
-           "readiness.v1.yaml", "prescription_policy", "Include essential items (DEC-READINESS-22)."),
         _d("e1rm.window_days", "e1RM", "e1RM window days", "int", 84,
            "thresholds.v1.yaml", "prescription_policy", "Look-back for usable sets.",
            minimum=7, maximum=365),
@@ -363,17 +359,17 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.dwell.target", "Resolver", "Dwell target (done exposures)", "int", 7,
            "settings profile (registry defaults)", "prescription_policy",
            "Completed exposures of a lift in one cycle before its counter resets. "
-           "See docs/DWELL-AND-ROTATION.md.",
+           "See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=1, maximum=52),
         _d("resolver.dwell.tau", "Resolver", "Dwell exposure scale (tau)", "float", 0.5,
            "settings profile (registry defaults)", "prescription_policy",
            "Scale in f(c) = 1 - exp(-c / tau); larger values make the counter matter for "
-           "longer. See docs/DWELL-AND-ROTATION.md.",
+           "longer. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.05, maximum=10.0),
         _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
            0.1, "settings profile (registry defaults)", "prescription_policy",
            "Chance that a slot explores its best alternative instead of keeping its last "
-           "choice. See docs/DWELL-AND-ROTATION.md.",
+           "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", False,
            "settings profile (registry defaults)", "prescription_policy",
@@ -389,6 +385,10 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.eligibility.feels_bad_blocks", "Resolver", "feels_bad blocks auto", "bool",
            True, "settings profile (registry defaults)", "prescription_policy",
            "feels_bad=1 is suggestion-only, not auto-selected."),
+        _d("resolver.injury_preference.enabled", "Resolver", "Spare active injuries", "bool",
+           True, "settings profile (registry defaults)", "prescription_policy",
+           "Penalise lifts that load an active region; soft only, never a hard exclusion or an "
+           "injury boost. See docs/plans/INJURY-AWARE-SELECTION.md."),
         _d("resolver.coverage.priority", "Resolver", "Coverage priority", "str", "balanced",
            "settings profile (registry defaults)", "prescription_policy",
            "balanced, under_target or strict pattern-coverage preference.",
@@ -401,10 +401,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            1.0, "settings profile (registry defaults)", "prescription_policy",
            "Relative weight for avoiding an over-target or MRV breach.",
            minimum=0.0, maximum=10.0),
-        _d("resolver.weights.readiness", "Resolver", "Weight: readiness", "float", 0.30,
-           "settings profile (registry defaults)", "prescription_policy",
-           "Starting weight; tuned only after the generator is evaluated.",
-           minimum=0.0, maximum=1.0),
         _d("resolver.weights.fatigue", "Resolver", "Weight: fatigue", "float", 0.10,
            "settings profile (registry defaults)", "prescription_policy",
            "Recent-stress penalty weight.", minimum=0.0, maximum=1.0),
@@ -419,7 +415,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("resolver.weights.dwell", "Resolver", "Weight: dwell", "float", 0.10,
            "settings profile (registry defaults)", "prescription_policy",
            "Weight of the dwell factor f(c) = 1 - exp(-c / tau). Higher values make the "
-           "current lift stickier; see docs/DWELL-AND-ROTATION.md.",
+           "current lift stickier; see docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", 4,
            "settings profile (registry defaults)", "prescription_policy",
@@ -504,6 +500,18 @@ class SettingsSnapshot:
         return self.values[key]
 
 
+def spinal_defaults_from_document(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """The spinal cap and costs from an already-parsed programme-rules document."""
+    for rule in raw.get("rules") or []:
+        if rule.get("id") == "PRG-SPINE-001":
+            params = rule.get("params") or {}
+            return {
+                "cap": float(params.get("cap", 6)),
+                "costs": dict(params.get("costs") or {}),
+            }
+    return {}
+
+
 def _spinal_defaults() -> dict[str, Any]:
     source = paths.config_dir("rules/programme.v1.yaml")
     try:
@@ -521,22 +529,21 @@ def _spinal_defaults_for_stamp(
     raw = yaml.safe_load(
         paths.config_dir("rules/programme.v1.yaml").read_text(encoding="utf-8")
     ) or {}
-    for rule in raw.get("rules") or []:
-        if rule.get("id") == "PRG-SPINE-001":
-            params = rule.get("params") or {}
-            return {"cap": float(params.get("cap", 6)),
-                    "costs": dict(params.get("costs") or {})}
-    return {}
+    return spinal_defaults_from_document(raw)
 
 
 def _snapshot_values() -> dict[str, Any]:
+    """Flatten every feature config file into the registry's default values.
+
+    This is the "no overrides" snapshot. Stored profile overrides are applied later by
+    ``resolved_registry``; loading all files here keeps that merge free of per-key I/O.
+    """
     undulation = undulation_mod.Undulation.load()
     raw_undulation = yaml.safe_load(
         paths.undulation_yaml().read_text(encoding="utf-8")
     ) or {}
     deload = DeloadConfig.load()
     volume = VolumeConfig.load()
-    readiness = ReadinessConfig.load()
     thresholds = Thresholds.load()
     decay = DecayConfig.load()
     calibration = E1RMCalibrationConfig.load()
@@ -572,12 +579,6 @@ def _snapshot_values() -> dict[str, Any]:
         "volume.under_mev.weeks": int(volume.under_mev_weeks),
         "volume.under_mev.add_sets": int(volume.under_mev_add_sets),
         "volume.under_mev.max_sets_per_item": int(volume.under_mev_max_sets),
-        "readiness.set_reduction.enabled": bool(readiness.set_reduction_enabled),
-        "readiness.set_reduction.score_below": float(readiness.set_reduction_score_below),
-        "readiness.set_reduction.sets": int(readiness.set_reduction_sets),
-        "readiness.set_reduction.include_essential": bool(
-            readiness.set_reduction_include_essential
-        ),
         "e1rm.window_days": int(thresholds.e1rm_window_days),
         "e1rm.source": str(thresholds.e1rm_source),
         "e1rm.robust_window_days": int(thresholds.e1rm_robust_window_days),

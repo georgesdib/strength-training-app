@@ -38,3 +38,58 @@ def test_build_counter_restores_the_evaluator_callable() -> None:
         set_enabled(True)
         assert count() == 0
     assert evaluator_mod.build_prescription is original
+
+
+def test_from_view_counter_restores_the_engine_callable() -> None:
+    original = benchmark.engine_mod.build_from_view
+    with benchmark._counted_from_view() as (count, set_enabled):
+        assert benchmark.engine_mod.build_from_view is not original
+        set_enabled(True)
+        assert count() == 0
+    assert benchmark.engine_mod.build_from_view is original
+
+
+def test_synthetic_fixture_has_a_session_target() -> None:
+    store, _case, _base, _policy = benchmark._synthetic_fixture("straight")
+    try:
+        row = store.connection.execute(
+            "SELECT max_session_minutes FROM athlete_profile "
+            "ORDER BY effective_from DESC, profile_id DESC LIMIT 1"
+        ).fetchone()
+        assert row["max_session_minutes"] == benchmark.SYNTHETIC_MAX_SESSION_MINUTES
+    finally:
+        store.close()
+
+
+def test_synthetic_measure_uses_the_production_entry(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    class FakePrescription:
+        notes = {
+            "resolver": {
+                "beam": {"evaluated": 2},
+                "candidate_pools": {"squat_main": ("ssb_squat", "competition_squat")},
+                "beam_config": {"width": 4},
+            }
+        }
+
+    def fake_build(conn, **kwargs):
+        calls.append(kwargs)
+        return FakePrescription()
+
+    monkeypatch.setattr(benchmark.engine_mod, "build_prescription", fake_build)
+    result = benchmark._synthetic_measure(
+        conn=object(),
+        case={"intent": "off", "for_date": "2024-01-15", "session_type": "squat"},
+        base=object(),
+        policy=object(),
+        runs=1,
+        baseline_key=False,
+    )
+    assert len(calls) == 2
+    assert all(call["use_resolver"] is True for call in calls)
+    assert all(call["top_set_intent"] == "off" for call in calls)
+    assert all(call["for_date"] == "2024-01-15" for call in calls)
+    assert result["counts"]["finalist_evaluations"] == 2
+    assert result["counts"]["candidate_count"] == 2
+    assert result["counts"]["prescription_builds"] == 0

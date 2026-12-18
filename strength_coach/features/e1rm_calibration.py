@@ -12,6 +12,7 @@ a single robust ratio is the smallest defensible adjustment (`ASSUMPTION-26`).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -23,7 +24,7 @@ import pandas as pd
 
 from strength_coach.features import derived, e1rm_decay, e1rm_override_ledger
 from strength_coach.store import queries
-from strength_coach.utils import exercises, paths, yaml_files
+from strength_coach.utils import config_io, exercises
 
 DEFAULT_WINDOW_DAYS = 84
 
@@ -41,9 +42,15 @@ class E1RMCalibrationConfig:
     source_path: Path = Path()
 
     @classmethod
-    def load(cls, path: str | Path | None = None) -> E1RMCalibrationConfig:
-        source = Path(path or paths.e1rm_calibration_yaml())
-        raw = yaml_files.load_yaml_file(source) or {}
+    def from_document(
+        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+    ) -> E1RMCalibrationConfig:
+        """Build from an already-parsed document.
+
+        The core-boundary path uses this: the document is part of the input, so the engine never
+        reads a file. `load` delegates here so the two paths cannot validate differently.
+        """
+        raw = raw or {}
         return cls(
             apply=bool(raw.get("apply", True)),
             min_tests=int(raw.get("min_tests", 3)),
@@ -51,8 +58,13 @@ class E1RMCalibrationConfig:
             max_correction=float(raw.get("max_correction", 0.10)),
             bootstrap_samples=int(raw.get("bootstrap_samples", 2000)),
             seed=int(raw.get("seed", 20261020)),
-            source_path=source,
+            source_path=source or Path(),
         )
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> E1RMCalibrationConfig:
+        raw, source = config_io.load_yaml("e1rm_calibration", path)
+        return cls.from_document(raw, source=source)
 
 
 @dataclass(frozen=True)
@@ -236,7 +248,7 @@ def build(
     Rows are not limited to lifts with a measured test: before the first test the current
     formula e1RM and last set are still useful context, and the status says "formula only".
     """
-    cfg = config or E1RMCalibrationConfig.load()
+    cfg = config if config is not None else E1RMCalibrationConfig.load()
     measured_overrides = [
         row for row in queries.e1rm_overrides(conn)
         if row.get("source") == "measured"
@@ -309,7 +321,7 @@ def build(
         if row.kind == e1rm_override_ledger.KIND_OVERRIDE and row.status == "active":
             active_overrides[_canonical(row.exercise_id, entities)] = row
 
-    cfg_decay = decay_config or e1rm_decay.DecayConfig.load()
+    cfg_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
     out: list[LiftCalibration] = []
     for key in sorted(set(points) | set(summaries)):
         ordered = tuple(sorted(points.get(key, []), key=lambda p: p.measured_on))
@@ -386,7 +398,7 @@ def coverage(
     `report` lets a caller that already built the calibration table reuse it; it must have
     been built with the same `config`, `window_days` and `as_of`.
     """
-    cfg = config or E1RMCalibrationConfig.load()
+    cfg = config if config is not None else E1RMCalibrationConfig.load()
     if report is not None:
         rows = report
     else:
@@ -394,7 +406,7 @@ def coverage(
         # depend on the assignment, so it is built once per database state, not once per
         # candidate. Same memo key as the factor cache above.
         data_version, changes = _db_stamp(conn)
-        effective_decay = decay_config or e1rm_decay.DecayConfig.load()
+        effective_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
         if as_of is None:
             rows = build(conn, window_days=window_days, as_of=as_of, config=cfg)
         else:
@@ -506,8 +518,8 @@ def factors(
     The effective config is part of the memo key, as are SQLite's data version and the
     connection write count, so a settings or database change cannot reuse an old factor.
     """
-    effective_config = config or E1RMCalibrationConfig.load()
-    effective_decay = decay_config or e1rm_decay.DecayConfig.load()
+    effective_config = config if config is not None else E1RMCalibrationConfig.load()
+    effective_decay = decay_config if decay_config is not None else e1rm_decay.DecayConfig.load()
     data_version, changes = _db_stamp(conn)
     return _cached_factors(
         conn, on_date, window_days, effective_config, effective_decay,

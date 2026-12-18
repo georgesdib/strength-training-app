@@ -10,7 +10,7 @@ from pathlib import Path
 EXPLICIT_FILE = re.compile(r"([A-Za-z0-9_.-]+\.(?:md|py|swift|ya?ml))", re.IGNORECASE)
 
 EXPANSIONS = {
-    "readiness": ("readiness", "score", "composite"),
+
     "calculated": ("calculate", "formula", "composite"),
     "deload": ("deload", "reactive", "flare", "flares", "back-off", "backoff", "injury"),
     "injury": ("injury", "symptom", "flare", "flares", "deload"),
@@ -103,7 +103,7 @@ def _rerank(candidates: list[RetrievedChunk], question: str) -> list[RetrievedCh
         if path_text.startswith("config/") or "/config/" in path_text:
             score += 700
         key_terms = {
-            "injury", "deload", "volume", "performance", "readiness", "agents",
+            "injury", "deload", "volume", "performance", "agents",
             "srpe", "vbt", "calibration", "prescription", "programme", "block",
         }
         for term in terms:
