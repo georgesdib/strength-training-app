@@ -806,7 +806,7 @@ documents:
 - id: rust-resolver-port-plan
   path: docs/plans/RUST-RESOLVER-PORT.md
   title: Rust resolver port — plan
-  description: 'draft, server-sidecar port not decided: pre-port Python enablement (validity guard, plain-data contract, determinism); the 2026-12-18 phone-hosted direction, decision gate and phone-owned training record data track are deferred (no phone or data-track work); a stateless Rust sidecar for the non-selection build remains the server-sidecar option; M0a standalone Python subset landed 2026-12-18 (no Rust work started); requires amending the Python-authoritative rule'
+  description: 'deferred 2026-12-18: the server-sidecar Rust port is a performance option only, with no work package active; the phone-hosted direction, decision gate and phone-owned training record data track are deferred too; the Python-only M0a subset landed 2026-12-18 (validity guard, determinism, error codes, structured decisions); no Rust work started; revival requires a measured performance need and the Python-authoritative rule amendment'
   category: plans
   status: plan
   audience: public
