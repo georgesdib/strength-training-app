@@ -102,13 +102,14 @@ def test_prescription_defaults_match_thresholds_loader(tmp_path, monkeypatch):
 def test_phase_boundaries_distinguish_before_active_and_post_review():
     before = config_inventory.build_inventory(today="2026-10-29")
     start = config_inventory.build_inventory(today="2026-10-30")
-    review = config_inventory.build_inventory(today="2027-01-22")
-    after = config_inventory.build_inventory(today="2027-01-23")
+    review = config_inventory.build_inventory(today="2026-12-18")
+    after = config_inventory.build_inventory(today="2026-12-19")
 
     assert before["phase"]["period"] == "before"
     assert start["phase"]["period"] == "active"
-    assert review["phase"]["period"] == "active"
+    assert review["phase"]["period"] == "post_review"
     assert after["phase"]["period"] == "post_review"
+    assert "closed without Phase 5B" in review["phase"]["note"]
     assert all(item["phase"]["locked"] is True for item in (before, start, review, after))
 
 
@@ -121,7 +122,7 @@ def test_inventory_groups_values_and_phase_lock():
     assert len(payload["revision"]) == 64
     assert payload["phase"]["locked"] is True
     assert payload["phase"]["period"] == "active"
-    assert payload["phase"]["review_due"] == "2027-01-22"
+    assert payload["phase"]["review_due"] == "2026-12-18"
     assert set(groups) == {
         "monitoring",
         "exposure",
@@ -177,10 +178,10 @@ def test_inventory_has_no_absolute_paths_or_athlete_data():
 
 
 def test_after_review_date_inventory_remains_locked():
-    payload = config_inventory.build_inventory(today="2027-01-23")
+    payload = config_inventory.build_inventory(today="2026-12-19")
     assert payload["phase"]["locked"] is True
     assert payload["phase"]["period"] == "post_review"
-    assert "review date has passed" in payload["phase"]["note"]
+    assert "closed without Phase 5B" in payload["phase"]["note"]
 
 
 def _budget_rows(tmp_path, monkeypatch, mutate=None, local=None):

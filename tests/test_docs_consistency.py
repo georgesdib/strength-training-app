@@ -145,12 +145,10 @@ def test_public_docs_do_not_expose_profile_values() -> None:
 
 
 def test_status_matches_roadmap() -> None:
-    # ROADMAP.md is forward-looking: there may be no version in progress, but there must be
-    # an explicitly active phase. If a beta/in-progress version is listed, README must agree.
+    # ROADMAP.md is forward-looking. After Phase 5A closed on 2026-12-18 there is no active
+    # implementation phase; the live table lists only gated/future work. If a beta/in-progress
+    # version is listed, README must agree.
     roadmap = _read("ROADMAP.md")
-    assert "| Phase 5A | Prospective validation | **active" in roadmap, (
-        "ROADMAP has no active phase"
-    )
     current = set(re.findall(r"(v\d+\.\d+)\s+beta", roadmap))
     if not current:
         current = set(re.findall(r"(v\d+\.\d+)\s+in progress", roadmap))

@@ -1891,3 +1891,29 @@ intelligence routes are web-scoped. No backend code changed for WP-B. Client rec
 `tests/test_intelligence_chat.py`, `tests/test_web_narrate.py`, `tests/test_web_chat.py`,
 `tests/test_ui_frontend.py`. Docs: `API.md`, `WEB-UI.md`, `UI-MAP.md`,
 `INTELLIGENCE-IMPLEMENTATION.md` and the portfolio contract/plan/ADR.
+
+## 2026-12-18 — Phase 5A prospective validation closed without Phase 5B
+
+**Outcome: gate option C.** The owner treated 2026-12-18 as the finish of Phase 5A and closed it
+without Phase 5B (`DEC-MON-05`). The observation ran seven weeks (2026-10-30 to 2026-12-18), not
+the planned twelve.
+
+**Evidence.** 15 completed sessions (3 Nov–16 Dec); latest feedback sRPE and duration 15/15,
+productivity 14/15; 185 working sets; RIR 185/185; load and tonnage 181/185; per-rep velocity 58
+working sets (56 rep-event batches); 0 counted measured tests (0/3 for each of the seven main
+lifts); 0 structured power quality-stop events; no pre-registered protocol found. The full
+classification is in
+[MONITORING-ANALYSIS.md](docs/technical/features/MONITORING-ANALYSIS.md).
+
+**Review decision.** No metric is rated supported; all 41 metrics are recorded as provisionally
+supported (descriptive only), insufficient evidence, not validated or not applicable. Monitoring
+parameters, thresholds, calibration and prescription behaviour did not change. Phase 5B is
+retired; a new owner decision, a pre-registered protocol and adequate measured tests are required
+to reopen validation.
+
+**Documentation.** The monitoring design history was folded into MONITORING-ANALYSIS.md and the
+three docs/design monitoring documents are marked historical. The monitoring design-history
+action in §4.19 is closed. The app's phase inventory now reflects the 2026-12-18 closure (Phase 5A closed without Phase 5B;
+monitoring and exposure values remain locked), and the review follow-up is due on 2026-12-18;
+recording the decision in the Today follow-up remains the owner's action. P1 (measured tests for
+e1RM calibration) remains an open roadmap action outside this gate.

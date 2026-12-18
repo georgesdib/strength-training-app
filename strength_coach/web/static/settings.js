@@ -1494,7 +1494,7 @@ const MONITORING_SOURCE_LABELS = {
 };
 
 const MONITORING_EDIT_LABELS = {
-  phase5a_locked: "Phase 5A locked",
+  phase5a_locked: "Phase 5A closed; locked",
   read_only: "Read-only",
   fixed: "Fixed",
   editable: "Editable",
@@ -1534,7 +1534,9 @@ function renderMonitoringInventory(data) {
   }
   const phase = $("#settings-monitoring-phase");
   if (phase && data.phase) {
-    phase.textContent = data.phase.note + " Review due " + data.phase.review_due + ".";
+    phase.textContent = data.phase.period === "post_review"
+      ? data.phase.note
+      : data.phase.note + " Review due " + data.phase.review_due + ".";
   }
   groupsBox.innerHTML = groups.map(function (group) {
     const firstDoc = (group.parameters || []).find(function (row) { return row.doc; });

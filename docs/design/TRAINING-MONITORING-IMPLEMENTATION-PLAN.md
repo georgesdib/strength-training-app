@@ -1,18 +1,23 @@
 # Training monitoring implementation plan
 
+> **Historical implementation record (closed 2026-12-18).** Phases 0–4 were implemented and
+> reviewed; Phase 5A closed without Phase 5B (`DEC-MON-05`). The canonical public summary and the
+> Phase 5A evidence are in
+> [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md).
+
 **Repository-specific implementation plan for the approved monitoring specification**
 
 | Item | Value |
 |---|---|
-| Status | **Closed 2026-10-30.** Phases 0–4 implemented and reviewed; Phase 5A prospective validation is the active roadmap follow-up; Phase 5B is gated and not approved. |
+| Status | **Historical record.** Phases 0–4 implemented and reviewed; Phase 5A closed 2026-12-18 without Phase 5B (`DEC-MON-05`). |
 | Repository | strength-training-app |
 | Branch | development |
 | Baseline commit | 2711a6e (approved specification) |
 | Specification | [Training monitoring design specification](TRAINING-MONITORING-SPEC.md) |
 | Document date | 2026-10-30 |
 | Plan revision | 4 — implementation closed; Phase 5A/5B split |
-| Scope | Phase 0–4 implemented; Phase 5A active validation; Phase 5B gated; closure, decisions and follow-ups recorded |
-| Intended reader | Human approver first, then one coding agent per phase |
+| Scope | Phase 0–4 implemented; Phase 5A closed; Phase 5B retired; closure, decisions and follow-ups recorded |
+| Intended reader | Historical implementation reviewer; current readers start with MONITORING-ANALYSIS.md |
 
 > The approved specification is authoritative for metric definitions. If this plan and the specification disagree, the specification wins and the discrepancy must be raised rather than silently resolved.
 
@@ -1706,9 +1711,10 @@ Resolved decisions D1–D3 are recorded in §0.3. They must not remain as open q
 
 ## 21. Closure, decisions and follow-ups
 
-**Plan status: closed 2026-10-30.** Phases 0–4 were implemented and reviewed. Phase 5A is the
-active prospective-validation stage (2026-10-30 to 2027-01-22); Phase 5B is gated and has not
-started or been approved. See [ROADMAP.md](../../ROADMAP.md) section 2A.
+**Plan status: historical record.** Phases 0–4 were implemented and reviewed. Phase 5A was the
+prospective-validation stage and closed on 2026-12-18 without Phase 5B (`DEC-MON-05`). See
+[ROADMAP-DONE.md](../../ROADMAP-DONE.md) and
+[MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md).
 
 ### 21.1 Closed items
 
@@ -1728,14 +1734,14 @@ started or been approved. See [ROADMAP.md](../../ROADMAP.md) section 2A.
 
 ### 21.2 Follow-ups
 
-- Complete the Phase 5A review by 2027-01-22 and classify each metric as supported,
-  provisionally supported, insufficient evidence, not validated or not applicable.
-- Decide proceed/extend/close at the gate; Phase 5B requires explicit approval.
+- Phase 5A review completed 2026-12-18 by owner decision (gate option C); each metric is classified in
+  [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md).
+- Decided to close Phase 5A without Phase 5B; Phase 5B is retired and no monitoring change is approved.
 - Measured-test protocol/equipment/formula-version capture is **closed as a design choice**
   (LIM-59, 2026-11-06): the transparency view keeps reporting both as unknown and the factor
   as current-as-of. Reviving it needs a separately approved schema enhancement.
 - Equipment changes remain undetectable in trend series (LIM-58).
-- Monitoring metrics remain provisional until Phase 5A (LIM-61).
+- Monitoring metrics remain provisional; Phase 5A closed without validating them (LIM-61).
 - Existing out-of-scope data/interpretation defects recorded during the audit remain separate:
   manual duration labelling, progress e1RM applicability, and the calibration latest-date
   label.
@@ -1743,9 +1749,9 @@ started or been approved. See [ROADMAP.md](../../ROADMAP.md) section 2A.
 ### 21.3 Decisions and open questions
 
 The closure decisions are recorded in [DECISIONS.md](../technical/decisions/DECISIONS.md) (DEC-MON-01 to
-DEC-MON-04). The remaining Phase 5A evidence classification is recorded as Q30 in
-[OPEN-QUESTIONS.md](../technical/reference/OPEN-QUESTIONS.md). Phase 5B proposals are not decisions and must trace
-to Phase 5A findings.
+DEC-MON-05). The Phase 5A evidence classification was recorded as Q30 and closed on 2026-12-18;
+Phase 5B is retired. Phase 5B proposals were never decisions and would have had to trace to
+Phase 5A findings.
 
 ### 21.4 UI and documentation links
 

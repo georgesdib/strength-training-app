@@ -537,3 +537,12 @@ owner decision if either happens.
 
 - Grip-strength readiness input — rejected (`DEC-GRIP-01`); grip remains a periodic
   measurement, not a daily readiness input.
+
+### Phase 5B — evidence-driven implementation  (retired 2026-12-18)
+
+**Status: retired 2026-12-18 by owner decision; not approved or underway.** Phase 5A closed
+without Phase 5B (gate option C, `DEC-MON-05`). No metric reached supported, so no Phase 5B
+proposal had a documented Phase 5A finding to trace to, and no proposal was approved. Reopening
+requires a new owner decision, a new pre-registered validation and explicit approval. The closed
+Phase 5A record is in ROADMAP-DONE; the evidence classification is in
+[MONITORING-ANALYSIS.md](docs/technical/features/MONITORING-ANALYSIS.md).

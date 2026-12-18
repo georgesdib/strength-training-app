@@ -374,7 +374,7 @@ documents:
 - id: monitoring-analysis
   path: docs/technical/features/MONITORING-ANALYSIS.md
   title: Monitoring analysis
-  description: 'read-only exploratory monitoring analysis: dose, lagged associations, calibration transparency, API/UI/CLI, non-causal limits and privacy'
+  description: 'canonical monitoring analysis: descriptive metrics, Phase 5A review and evidence classes, design history and metric catalogue, API/UI/CLI, non-causal limits and privacy'
   category: technical-features
   status: canonical
   audience: public
@@ -694,7 +694,7 @@ documents:
 - id: design-monitoring-config-ui-plan
   path: docs/design/MONITORING-CONFIG-UI-PLAN.md
   title: Monitoring configuration and report-control UI plan
-  description: Monitoring configuration and report-control UI plan
+  description: Historical monitoring configuration and report-control UI plan (Phase 5A closed 2026-12-18)
   category: design
   status: design
   audience: maintainer
@@ -702,7 +702,7 @@ documents:
 - id: design-training-monitoring-spec
   path: docs/design/TRAINING-MONITORING-SPEC.md
   title: Training monitoring design specification
-  description: Training monitoring design specification
+  description: Historical training monitoring design specification (closed 2026-12-18); detailed rationale; canonical summary in MONITORING-ANALYSIS.md
   category: design
   status: design
   audience: maintainer
@@ -710,7 +710,7 @@ documents:
 - id: design-training-monitoring-implementation-plan
   path: docs/design/TRAINING-MONITORING-IMPLEMENTATION-PLAN.md
   title: Training monitoring implementation plan
-  description: Training monitoring implementation plan
+  description: Historical training monitoring implementation plan (Phases 0-4; Phase 5A closed 2026-12-18 without Phase 5B)
   category: design
   status: design
   audience: maintainer

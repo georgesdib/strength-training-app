@@ -16,11 +16,11 @@ def test_phase5a_task_dates_and_status_transition():
         conn = store.connection
         planned = _task(conn, "2026-10-29")
         active = _task(conn, "2026-10-30")
-        due = _task(conn, "2027-01-22")
+        due = _task(conn, "2026-12-18")
 
     assert planned["status"] == "planned"
     assert active["status"] == "due"
-    assert active["due_on"] == "2027-01-22"
+    assert active["due_on"] == "2026-12-18"
     assert active["details"]["start_date"] == "2026-10-30"
     assert active["label"] == "Phase 5A — Prospective validation review"
     assert due["status"] == "attention"
@@ -33,9 +33,9 @@ def test_phase5a_completion_is_persisted_with_decision():
         conn = store.connection
         repositories.append_maintenance_review(
             conn, task_key="phase5a_review", action="completed",
-            reviewed_on="2027-01-22", decision="changed", note="proceed",
+            reviewed_on="2026-12-18", decision="not_applicable", note="close without Phase 5B",
         )
-        completed = _task(conn, "2027-01-23")
+        completed = _task(conn, "2026-12-19")
         assert completed["status"] == "completed"
-        assert completed["details"]["decision"] == "changed"
-        assert completed["details"]["last_completed"] == "2027-01-22"
+        assert completed["details"]["decision"] == "not_applicable"
+        assert completed["details"]["last_completed"] == "2026-12-18"

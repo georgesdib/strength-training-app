@@ -103,12 +103,12 @@ fatigue_signals:
 phase5a_review:
   label: Phase 5A — Prospective validation review
   start_date: "2026-10-30"
-  due_date: "2027-01-22"
+  due_date: "2026-12-18"
   snooze_days: 14
   doc: docs/technical/features/MONITORING-ANALYSIS.md
   why: >
-    The 12-week prospective observation window must be reviewed before any monitoring
-    improvement is approved. This is a review gate, not an automatic change.
+    The Phase 5A prospective observation window closed on 2026-12-18 without Phase 5B.
+    Record the gate decision here; this review does not change monitoring automatically.
   steps:
   - Review data quality, completeness, missingness and provenance across the observation window.
   - Assess measurement reliability, metric distributions, variability and responsiveness.
@@ -118,7 +118,7 @@ phase5a_review:
     not validated or not applicable, and record the rationale.
   - Decide whether to proceed to Phase 5B, extend Phase 5A once by about four weeks, or close Phase 5A without Phase 5B.
   dont:
-  - Do not change monitoring parameters, calibration, thresholds or prescriptions during Phase 5A.
+  - Do not change monitoring parameters, calibration, thresholds or prescriptions as part of this review.
   - Do not treat an observed correlation as causal or as a validated predictor.
   - Do not begin Phase 5B before an explicit review decision.
 
@@ -148,7 +148,8 @@ afc_5a_historical:
   doc: docs/plans/AFC.md
   why: >
     AFC-5a is a pre-registered historical counterfactual. It may start only after the Phase 5A
-    gate closes on 2027-01-22, and its criteria are written before any number is inspected.
+    gate, which closed on 2026-12-18 without Phase 5B; AFC-5 remains separately gated and its
+    criteria are written before any number is inspected.
   steps:
   - Confirm the Phase 5A review decision is recorded.
   - Write the 12-week window, the 20-session minimum and the success/failure criteria before
