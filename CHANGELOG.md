@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.2.1] — 2026-12-18
+
+Version 2.2.1 is a same-day follow-up to 2.2.0. The optional release suite's volume-budget
+modality test now passes an explicit effective date, so the release pipeline no longer depends
+on the calendar day it runs. It also includes the Phase 5A monitoring closeout merged into
+development after the 2.2.0 tag: the review due date and monitoring copy now record that Phase
+5A closed without Phase 5B. No schema migration or training-policy decision changes.
+
 ## [2.2.0] — 2026-12-18
 
 Version 2.2.0 aligns the portfolio, backend and iOS repositories on one release line: the same
