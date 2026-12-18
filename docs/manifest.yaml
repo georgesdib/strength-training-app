@@ -806,7 +806,7 @@ documents:
 - id: rust-resolver-port-plan
   path: docs/plans/RUST-RESOLVER-PORT.md
   title: Rust resolver port — plan
-  description: 'draft server-only plan: pre-port Python enablement (validity guard, plain-data contract, determinism), then a stateless Rust sidecar for the non-selection prescription build with validity-not-identity parity, staged canary and parallel evaluation after correctness; requires amending the Python-authoritative rule'
+  description: 'draft server-only plan: pre-port Python enablement (validity guard, plain-data contract, determinism), then a stateless Rust sidecar for the non-selection prescription build with validity-not-identity parity, staged canary and parallel evaluation after correctness; M0a standalone Python subset landed 2026-12-18 (no Rust work started); requires amending the Python-authoritative rule'
   category: plans
   status: plan
   audience: public

@@ -1,11 +1,13 @@
 # Rust resolver port — plan
 
-**Status:** Draft for owner approval; no work started (2026-12-17).
+**Status:** Draft for owner approval; standalone M0a Python subset landed 2026-12-18; no Rust work started.
 **Branch:** `development` (server repository; small slices, feature-flagged).
 **Scope:** server-only. No iOS change, no public API or contract change. Introduces a Rust sidecar; cutover requires the rule amendment in §11.
 **Approved decisions (2026-12-17):** valid-but-different plans are accepted through the validity guard (§4); stateless sidecar per call; `apply_selection` stays Python; canary starts opt-in over all session types on the non-injury/default-config path.
 
 **Summary.** Port the non-selection prescription build reachable from `build_from_inputs` to a stateless Rust sidecar. Python stays the adapter: it gathers data, supplies resolved configuration, owns persistence and caching, validates every Rust result, and falls back on any failure. Rust is compared against Python by safety and validity invariants, not output identity; parallel execution must not change the plan relative to sequential Rust. A short Python enablement phase (M0a, §3.4) precedes the sidecar: extract the validity guard, establish a plain-data document contract, remove shared mutable evaluation state, and decide where rule evaluation lives.
+
+**Progress (2026-12-18):** The standalone Python subset of M0a is implemented on server `development`: the reusable output guard `validate_prescription_output`, explicit hash-seed determinism tests, a cache-free `build_from_inputs` option, and guard/corpus agreement tests. No Rust port work has started; remaining M0a work is in §6.
 
 ## 1. Purpose
 
@@ -91,7 +93,7 @@ Promotion from each stage requires: guard failures and safety divergences triage
 | WP | Deliverable | Exit gate | Estimate | Tokens |
 |---|---|---|---|---|
 | M0 — Contract and corpus | Dependency closure from `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope; dependency closure and corpus reviewed | 1–2 weeks | 150–300k |
-| M0a — Python enablement | Validity guard; plain-data document adapter with round-trip/no-loss tests; pending-sink removal; error taxonomy and cache-free entry point; determinism pass; rules-location recommendation | Guard and plain-data round-trip pass; owner decides rules location and the §11 amendment | 2–4 weeks | 0.3–0.8M |
+| M0a — Python enablement (partly done) | Done: reusable output guard; determinism pass; cache-free build entry point; guard/corpus matrix tests. Remaining: plain-data document adapter with round-trip/no-loss tests; remaining guard coverage (template shape, required patterns, volume/time bounds); pending-sink removal; broader error taxonomy; rules-location recommendation; split decisions from prose | Remaining guard coverage and plain-data round-trip pass; owner decides rules location and the §11 amendment | 1–3 weeks | 0.2–0.5M |
 | M1 — Walking skeleton | Rust workspace and sidecar binary; Python feature flag/wrapper; schema validation; guard wiring; shadow logging; fallback tests | End-to-end call works; no behaviour change | 1–2 weeks | 200–500k |
 | M2 — Foundation | Models/enums, canonicalisation, taxonomy/catalogue, history, input/derived/settings/policy structs, result assembly | Round-trip and corpus deserialisation tests pass | 2–4 weeks | 0.5–1M |
 | M3 — Rules and scoring | Evaluator/rules, volume budget, role quality, selection scoring/ranking, fatigue, minimum session, warmup/top-set/load handling | Module tests pass; shadow results guard-valid | 4–8 weeks | 1–2.5M |
@@ -99,7 +101,7 @@ Promotion from each stage requires: guard failures and safety divergences triage
 | M5 — Parity hardening and parallelism | Guard coverage, differential/fuzz tests, error-path parity, benchmarks, rayon enablement, ordered collection, spawn-overhead measurement | Parallel output identical to sequential; speedup and memory measured; divergences categorised | 2–4 weeks | 0.5–1.5M |
 | M6 — Shadow, canary, cutover | Stages 0–3, metrics, rollback drill, deployment docs, manifest/index updates | Default-on after a stable window; Python path retained | 2–4 weeks | 0.2–0.6M |
 
-Total: roughly 16–30 weeks of engineering time (about 4–7 months) and 3–9M tokens. Re-baseline after M0.
+Total: roughly 15–29 weeks of engineering time (about 3.5–6.5 months) and 3–9M tokens after the landed M0a subset. Re-baseline after M0.
 
 ## 7. Testing
 
