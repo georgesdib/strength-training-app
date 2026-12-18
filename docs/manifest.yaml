@@ -806,7 +806,7 @@ documents:
 - id: rust-resolver-port-plan
   path: docs/plans/RUST-RESOLVER-PORT.md
   title: Rust resolver port — plan
-  description: 'draft, port not decided: pre-port Python enablement (validity guard, plain-data contract, determinism), plus the 2026-12-18 owner direction for a standalone iPhone prescription core (phone exports one way to the server for analytics; no sync); the decision gate covers selection, rule evaluation, gather/derivation, config interpretation and iOS packaging; a stateless Rust sidecar for the non-selection build remains the server-sidecar option; M0a standalone Python subset landed 2026-12-18 (no Rust work started); requires amending the Python-authoritative rule'
+  description: 'draft, server-sidecar port not decided: pre-port Python enablement (validity guard, plain-data contract, determinism); the 2026-12-18 phone-hosted direction, decision gate and phone-owned training record data track are deferred (no phone or data-track work); a stateless Rust sidecar for the non-selection build remains the server-sidecar option; M0a standalone Python subset landed 2026-12-18 (no Rust work started); requires amending the Python-authoritative rule'
   category: plans
   status: plan
   audience: public
