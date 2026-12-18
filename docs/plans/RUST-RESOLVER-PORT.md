@@ -1,13 +1,13 @@
 # Rust resolver port — plan
 
-**Status:** Draft for owner approval; standalone M0a Python subset landed 2026-12-18; rules-location decision accepted: Option B (2026-12-18); day-index and shared policy evaluation landed 2026-12-18; no Rust work started.
+**Status:** Draft for owner approval; standalone M0a Python subset landed 2026-12-18; day-index and shared rule-evaluation prerequisite landed 2026-12-18; no Rust work started. **Owner direction 2026-12-18:** the target is a standalone iPhone that prescribes without the server; the phone is the sole writer of the training record and exports it one way for the server's analytics, with no sync. The port is **not decided**: the phone-surface dependency closure, the plain-data contract, the corpus and a small iOS toolchain spike come first, followed by a decision report (§12). The rules-location decision (Option B) and the selection exclusion remain the server-sidecar decision; both are reopened for the phone host. **Owner decisions recorded 2026-12-18:** the server authors the config/rules/catalogue; the phone fetches a versioned config bundle read-only with a bundled fallback; the existing history is seeded to the phone once; no server-created training data or prescriptions reach the phone.
 **Branch:** `development` (server repository; small slices, feature-flagged).
-**Scope:** server-only. No iOS change, no public API or contract change. Introduces a Rust sidecar; cutover requires the rule amendment in §11.
-**Approved decisions (2026-12-17):** valid-but-different plans are accepted through the validity guard (§4); stateless sidecar per call; `apply_selection` stays Python; canary starts opt-in over all session types on the non-injury/default-config path.
+**Scope:** The original scope was server-only (no iOS change, no public API or contract change). Under the 2026-12-18 phone direction the port decision must cover the full standalone-phone prescription surface — selection, rule evaluation, gather/derivation and config interpretation — plus iOS packaging (§12). Implementation in this plan remains the server-sidecar port; the phone's local store and the one-way export are a cross-repository data track recorded in §12 and need their own portfolio plan and contract. Cutover requires the rule amendment in §11.
+**Approved decisions (2026-12-17; server-sidecar scope):** valid-but-different plans are accepted through the validity guard (§4); stateless sidecar per call; `apply_selection` stays Python; canary starts opt-in over all session types on the non-injury/default-config path. The phone direction reopens the selection and rule-evaluation exclusions (§12).
 
-**Summary.** Port the non-selection prescription build reachable from `build_from_inputs` to a stateless Rust sidecar. Python stays the adapter: it gathers data, supplies resolved configuration, owns persistence and caching, validates every Rust result, and falls back on any failure. Rust is compared against Python by safety and validity invariants, not output identity; parallel execution must not change the plan relative to sequential Rust. A short Python enablement phase (M0a, §3.4) precedes the sidecar: extract the validity guard, establish a plain-data document contract, remove shared mutable evaluation state, and decide where rule evaluation lives.
+**Summary.** The server-sidecar goal is to port the non-selection prescription build reachable from `build_from_inputs` to a stateless Rust sidecar. Python stays the adapter for that host: it gathers data, supplies resolved configuration, owns persistence and caching, validates every Rust result, and falls back on any failure. Rust is compared against Python by safety and validity invariants, not output identity; parallel execution must not change the plan relative to sequential Rust. A short Python enablement phase (M0a, §3.4) precedes the sidecar. **The 2026-12-18 owner direction adds a much larger candidate:** the iPhone runs the prescription core itself, with no server and no Python. That host needs everything the build consumes, so the port decision must be based on the phone-surface closure in §12, not only on the sidecar.
 
-**Progress (2026-12-18):** The standalone Python subset of M0a is implemented on server `development`: the reusable output guard `validate_prescription_output`, explicit hash-seed determinism tests, a cache-free `build_from_inputs` option, and guard/corpus agreement tests. The Option B prerequisites also landed: `RuleContext` indexes `day:` references, and resolver finalists share one rule evaluation through `EvaluationInputs.policy_result`. No Rust port work has started; remaining M0a work is in §6.
+**Progress (2026-12-18):** The standalone Python subset of M0a is implemented on server `development`: the reusable output guard `validate_prescription_output`, explicit hash-seed determinism tests, a cache-free `build_from_inputs` option, and guard/corpus agreement tests. The Option B prerequisites also landed: `RuleContext` indexes `day:` references, and resolver finalists share one rule evaluation through `EvaluationInputs.policy_result`. No Rust port work has started; remaining M0a work is in §6. The owner's phone direction is recorded in §12; it adds the decision gate and reopens the phone-host scope.
 
 ## 1. Purpose
 
@@ -16,8 +16,9 @@ The boundary work (PRESCRIPTION-CORE-BOUNDARY, complete) made the engine a funct
 1. Remove Python's serialisation of CPU-heavy builds: Rust can evaluate candidates and assignments on all available cores and accept concurrent calls.
 2. Build faster. Exact speedup is a benchmark result, not a promise in this plan.
 3. Keep the migration reversible: switching one feature flag off returns Python-only behaviour.
+4. Make the prescription core portable enough for a standalone iPhone to run it (owner direction 2026-12-18; §12). This is a candidate goal, not a committed port.
 
-Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_selection` (document-capable since `DEC-RESOLVER-48`, but still out of scope), resolver admin, A/B and shadow tooling, persistence, iOS/API changes, and changing training policy. Rust consumes resolved policy and settings; it does not introduce or tune them.
+Non-goals **for the server sidecar**: database reads, history gathering, writes, web/CLI adapters, resolver admin, A/B and shadow tooling, persistence, and changing training policy. Rust consumes resolved policy and settings; it does not introduce or tune them. `apply_selection` (document-capable since `DEC-RESOLVER-48`), rule evaluation and iOS/API changes were also out of scope in the original server-only plan. The phone target reopens all three for its own host: §12 requires the decision to cover selection, rule evaluation, a phone-side adapter and a phone-side output check.
 
 ## 2. Decisions
 
@@ -25,9 +26,11 @@ Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_s
 - **Integration is a stateless sidecar, one process per call.** Python serialises the input, invokes the binary and reads the result. Python keeps the existing input-digest memoisation; Rust has no cache.
 - **Rust receives resolved configuration.** The document carries resolved policy, resolver settings, taxonomy and catalogue, so Rust does not duplicate YAML merging, defaults or env overrides. Loading from disk remains Python-owned.
 - **Python validates before returning.** No Rust result reaches a user unless the guard in §4 accepts it. Any Rust error, timeout, crash, schema mismatch or guard rejection falls back to Python and increments a metric.
-- **Selection stays in Python.** `apply_selection` and selection-confirmed builds remain on the Python build for all of v1.
+- **Selection stays in Python (server sidecar).** `apply_selection` and selection-confirmed builds remain on the Python build for all of v1 on the server. The phone host reopens this (§12).
 - **Correctness before concurrency.** Port single-threaded with `Send + Sync` types; enable parallel evaluation only after single-threaded output is valid. Parallel Rust output must match sequential Rust for the same input.
-- **Rules location is decided: Option B.** Python evaluates the five rule predicates and injects the verdicts/decisions into the ported build; Rust consumes them and enforces the supplied limits. The owner accepted this on 2026-12-18. The rule layer stays single-source in Python, and the §11 exception for the ported build is narrower.
+- **Rules location is decided: Option B (server sidecar).** Python evaluates the five rule predicates and injects the verdicts/decisions into the ported build; Rust consumes them and enforces the supplied limits. The owner accepted this on 2026-12-18. The rule layer stays single-source in Python, and the §11 exception for the ported build is narrower. The phone has no Python and reopens this (§12).
+
+**Phone target (owner direction, 2026-12-18).** The iPhone is to prescribe without the server and needs no analytics of its own. The phone is the sole writer of the training record; there is no sync and the owner will not have two writers on the same record. The phone can export its data one way, and the server uses that export for analysis and display. The server remains capable of prescribing and analyzing its own copy. The phone cannot run Python, so rule evaluation and selection cannot stay Python-only for that host.
 
 ## 3. Architecture
 
@@ -39,12 +42,16 @@ Non-goals: database reads, history gathering, writes, web/CLI adapters, `apply_s
 4. Python applies the validity guard against the original input and the returned plan. On acceptance the plan is persisted as today; otherwise Python computes the plan and records the fallback reason.
 5. Telemetry records path, versions, sidecar latency, rejection reasons and divergence categories. It does not log full health data.
 
+This flow is the server host. A phone host would replace Python's roles with a Swift adapter and a local store; that is outside this implementation and is scoped in §12.
+
 ### 3.2 Contracts
 
 - **Input:** the existing input document plus resolved configuration; an explicit schema version; a marker that this is the non-selection surface. This is an internal migration seam, not a published API, and changes are versioned.
 - **Output:** the canonical prescription shape and the metadata Python already consumes, plus diagnostics needed for validation. Start with JSON; consider MessagePack only if profiling justifies it.
 - **Errors:** stable codes mirroring the current failure categories (input validation, pool generation, assignment search, final integrity, internal). Unknown codes are treated as invalid output.
 - **Binary:** versioned with the server release and installed as an executable under the server tooling layout. No exposed port or network service. Deployment docs name the path and pinned toolchain.
+
+**Phone host.** The same document becomes a cross-host versioned contract rather than an internal server seam: the schema, engine version and config version are recorded on each result. The export format and phone local store are not defined here (§12).
 
 ### 3.3 Caching
 
@@ -56,7 +63,7 @@ The port is preceded by a short Python-only phase that shrinks the Rust surface 
 
 - **Validity guard extraction.** Implement `validate(inputs, prescription) -> violations` as an independent pure function with adversarial tests. Apply it to Python results in shadow mode before any Rust result is accepted.
 - **Plain-data document contract.** Add a versioned adapter that converts the input document to Rust-friendly typed tables and records and back, rather than exposing pandas dtypes, indexes, attrs and object cells. Add round-trip and no-loss tests. Standardise numeric encoding for the contract (f64 plus NaN/inf rules, or tagged decimals) under the accepted rounding tolerance.
-- **Rules-location decision.** M0a's recommendation was delivered and the owner accepted Option B on 2026-12-18 (details below): port the registered rule predicates as pure functions over plain data, or keep rule evaluation in Python and inject outcomes (constraint/veto decisions) into the document. Porting is a larger Rust surface and requires the §11 amendment; injection shrinks the surface and keeps policy in Python but leaves less rule evaluation to parallelise. The owner decides before M2.
+- **Rules-location decision.** M0a's recommendation was delivered and the owner accepted Option B on 2026-12-18 (details below): port the registered rule predicates as pure functions over plain data, or keep rule evaluation in Python and inject outcomes (constraint/veto decisions) into the document. Porting is a larger Rust surface and requires the §11 amendment; injection shrinks the surface and keeps policy in Python but leaves less rule evaluation to parallelise. The owner decided Option B for the server sidecar on 2026-12-18; the phone host remains unresolved (§12).
 - **Remove shared mutable state.** Candidate evaluations currently append calibration targets to a shared `pending` list; return targets per evaluation and merge them deterministically instead.
 - **Error taxonomy and entry points.** Give failures stable error codes; expose a cache-independent build entry point; add a Python CLI/API that consumes the exact JSON document Rust will consume and emits the plan plus guard diagnostics (the parity harness).
 - **Determinism pass.** Audit ordering-sensitive set/dict iteration, sort explicitly, and run the golden corpus under multiple `PYTHONHASHSEED` values.
@@ -64,7 +71,9 @@ The port is preceded by a short Python-only phase that shrinks the Rust surface 
 
 Not in scope: rewriting feature computation or the engine layout wholesale. M0a prepares the seam; it does not port logic.
 
-**M0a rules-location decision (2026-12-18): Option B — keep rule evaluation in Python and inject its results into the ported build.**
+**Phone surface (owner direction 2026-12-18).** The phone target enlarges the port candidate beyond M0a. A standalone phone must also run rule evaluation, selection, gather/feature derivation and config interpretation, and check its own output; the Python boundary work above is necessary but not sufficient for that host. Section 12 makes the full phone closure part of the decision gate. The rules-location decision below remains correct for the server sidecar, where Python is present; it does not settle the phone host.
+
+**M0a rules-location decision (2026-12-18): Option B — keep rule evaluation in Python and inject its results into the ported build (server sidecar; phone host reopened in §12).**
 
 Evidence:
 
@@ -88,6 +97,8 @@ The guard is implemented in Python, independently of Rust's self-checks, and tes
 
 Safety invariants are enforced regardless of accepting different plans: any failure means the plan is never returned.
 
+**Phone host.** The Python guard remains the server's acceptance gate. A standalone phone cannot call it, so the phone needs its own independent check of its core's output (or the guard logic on-device) tested against the same corpus. This is part of the §12 closure, not an implementation in this plan.
+
 **Parity reporting.** Shadow and canary compare guard pass/fail, session type and template, slot and exercise choices, required-pattern satisfaction, injury/veto filtering, fallback and omission notes, and numeric tolerances for loads and volumes. Divergence is categorised: acceptable valid-and-different, invalid, safety failure, Rust error, guard rejection. Only the first is ignored; the rest must be triaged before advancing a stage. Exercise selections are not required to match.
 
 ## 5. Rollout
@@ -99,11 +110,13 @@ Safety invariants are enforced regardless of accepting different plans: any fail
 
 Promotion from each stage requires: guard failures and safety divergences triaged and at zero for an agreed window and volume; divergence reviewed and accepted; latency and memory measured; owner sign-off. Rollback is the flag off, with Python deployed and tested throughout.
 
+This rollout is the server sidecar. A phone-host release has different gates (on-device parity, the phone-side output check, the export) and is not planned here; the owner decides whether to port first (§12).
+
 ## 6. Work packages
 
 | WP | Deliverable | Exit gate | Estimate | Tokens |
 |---|---|---|---|---|
-| M0 — Contract and corpus | Dependency closure from `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope; dependency closure and corpus reviewed | 1–2 weeks | 150–300k |
+| M0 — Contract and corpus | Dependency closure for the decision gate: the standalone-phone prescription surface (§12), not only `build_from_inputs`; frozen input/output schemas and error codes; sanitized synthetic corpus and captured Python results for normal, injury, fallback, error and boundary cases; validity-guard specification | Owner approves scope; dependency closure and corpus reviewed | 1–2 weeks | 150–300k |
 | M0a — Python enablement (partly done) | Done: reusable output guard; determinism pass; cache-free build entry point; guard/corpus matrix tests; rules-location decision (Option B, accepted 2026-12-18); day-index and shared rule-evaluation prerequisite. Remaining: plain-data document adapter with round-trip/no-loss tests; remaining guard coverage (template shape, required patterns, volume/time bounds); pending-sink removal; broader error taxonomy; split decisions from prose | Remaining guard coverage and plain-data round-trip pass; §11 amendment landed | 1–3 weeks | 0.2–0.5M |
 | M1 — Walking skeleton | Rust workspace and sidecar binary; Python feature flag/wrapper; schema validation; guard wiring; shadow logging; fallback tests | End-to-end call works; no behaviour change | 1–2 weeks | 200–500k |
 | M2 — Foundation | Models/enums, canonicalisation, taxonomy/catalogue, history, input/derived/settings/policy structs, result assembly | Round-trip and corpus deserialisation tests pass | 2–4 weeks | 0.5–1M |
@@ -114,6 +127,8 @@ Promotion from each stage requires: guard failures and safety divergences triage
 
 Total: roughly 15–29 weeks of engineering time (about 3.5–6.5 months) and 3–9M tokens after the landed M0a subset. Re-baseline after M0.
 
+The table above is the original server-sidecar estimate for the non-selection build. It is a floor, not the phone estimate: the phone target adds selection, rule predicate evaluation, gather/feature derivation, config interpretation, iOS bindings/packaging and a phone-side output check (§12), none of which is included. Do not commit to M1 until the §12 decision report is accepted and the estimate is re-baselined.
+
 ## 7. Testing
 
 - Sanitized corpus only; never commit real training exports or personal health data. Build it from fixtures and synthetic histories.
@@ -123,6 +138,7 @@ Total: roughly 15–29 weeks of engineering time (about 3.5–6.5 months) and 3�
 - A no-storage test proves the sidecar cannot reach a database, mirroring the `DocumentView` guarantee.
 - Parallel determinism: the same input at 1, 2 and N threads produces identical Rust output.
 - Benchmarks: Python versus single-thread Rust versus parallel Rust, including spawn, serialisation and guard cost; measure memory and concurrent calls.
+- For the phone target: the on-device engine's output must pass the phone-side check over the same corpus, and the §12 iOS toolchain spike must prove the Rust library builds, links and can be called from Swift before the decision report is written.
 - Documentation: update the manifest, docs index and operations guidance; land the §11 rule change in the portfolio rule and server docs.
 
 ## 8. Parallelism
@@ -144,14 +160,66 @@ Total: roughly 15–29 weeks of engineering time (about 3.5–6.5 months) and 3�
 | Private-data exposure | No storage access in Rust; sanitized corpus; no full health data in logs |
 | Cache ownership conflict | Rust stateless; Python owns the cache and key |
 | Toolchain/deploy fragility | Pin the Rust toolchain; ship the binary as a release artifact; no Rust needed at server runtime |
+| Phone target scope underestimated | The §12 closure covers rules, selection, derivation, config interpretation and iOS packaging before any phone estimate; the decision report also prices the Swift alternative |
+| Two implementations drift (if the phone uses Swift) | Use the same corpus and guard; record engine/config versions on every result; the decision report prices a shared Rust core against a Swift phone core |
+| Phone export mistaken for sync | The owner direction is one-way export with a single writer; no merge, global-ID or conflict design; the server validates and recomputes on import |
 
 ## 10. Definition of done
+
+**Decision gate first (2026-12-18).** This definition of done applies only if the owner accepts the port after the §12 decision report; if the owner decides not to port, the plan closes at that report.
 
 - The non-selection build can run through the Rust sidecar behind a flag, guarded by Python validation with automatic fallback.
 - Stages 0–3 completed under the rollout gates and default-on, with the Python path retained for rollback and unsupported selection.
 - Single-thread and parallel Rust pass the validity corpus; parallel output equals sequential; speedup and memory measured.
 - Deployment and operations docs, manifest/index entries, and the rule amendment are landed; no private data in tests or logs.
+- If the phone target is chosen, the plan is re-baselined to include the phone surface and acceptance: an on-device engine whose output passes an independent phone-side check over the corpus.
 
 ## 11. Required rule change
 
-`AGENTS.md` says Python remains authoritative for prescriptions, loads, sets and training decisions. This plan moves calculation for the migrated non-selection path to Rust while Python remains orchestrator and validator. Under the accepted rules-location decision (§3.4), Python keeps rule interpretation: it evaluates the five predicates and supplies their verdicts/decisions, while Rust performs the ported document build and enforces the supplied limits. Before Stage 1, the owner must amend the rule — proposed wording: "Python remains authoritative for rule definitions, rule evaluation and training policy; the Rust engine implements the ported document build using supplied rule outcomes and enforces the supplied limits; Python owns configuration, validation, persistence and fallback." — or keep the port shadow-only. The plan should not proceed to production cutover without that amendment.
+`AGENTS.md` says Python remains authoritative for prescriptions, loads, sets and training decisions. The server-sidecar port moves calculation for the migrated non-selection path to Rust while Python remains orchestrator and validator. Under Option B (§3.4), Python keeps rule interpretation for the server host: it evaluates the rule predicates and supplies their verdicts/decisions, while Rust performs the ported document build and enforces the supplied limits. Before Stage 1 on the server, the owner must either amend the rule — proposed wording: "Python remains authoritative for rule definitions, rule evaluation and training policy; the Rust engine implements the ported document build using supplied rule outcomes and enforces the supplied limits; Python owns configuration, validation, persistence and fallback." — or keep the port shadow-only. The plan must not proceed to production cutover without that amendment.
+
+**Phone target (owner direction 2026-12-18).** The phone has no Python, so the Option B wording cannot apply to it. If the phone target is chosen, the shared core must evaluate the rule documents (or an equivalent on-device evaluator must be specified), the Python adapter is no longer the sole evaluator, and the authority rule must say what the shared core is authoritative for on each host — with the engine and config version recorded on every result. The §12 decision report must include the proposed wording. This is a planning direction, not an accepted rule change.
+
+## 12. Phone target and the decision gate (owner direction, 2026-12-18)
+
+**Target.** A fully independent iPhone app that prescribes without the server and needs no analytics of its own. The server stays fully functional: it can prescribe, runs the analysis and data display, and receives phone data by one-way export. There is no sync and no two-writer merge — the owner will never have both the phone and the server writing the same record. Rust remains the intended long-term home of the core, but whether to port is **not yet decided**. The server authors the config/rules/catalogue; the phone fetches a versioned bundle read-only (bundled copy as fallback), and the existing history is seeded to the phone once. No server-created training record or prescription reaches the phone.
+
+**What the phone host needs that the sidecar does not.** The accepted Option B rules decision and the selection exclusion assume Python is present. On the phone it is not: a standalone phone must run everything the build consumes — gather/feature derivation, selection, config interpretation (or consume a server-resolved config bundle) and rule-document evaluation — plus the build, and must check its own output. The Python-side boundary work (M0a) is necessary for the phone but not sufficient. The phone-surface dependency closure is therefore the port-size estimate, not the sidecar closure.
+
+**Record ownership and export.** The phone has no training database today: it fetches history over the API and keeps offline capture and journals, so the record-of-truth work is new. In every outcome the following are needed, and none is implemented here:
+
+- a phone local store for the raw record the prescription reads;
+- a one-time seed of the current server history (decided 2026-12-18; the only server-to-phone transfer of training records);
+- a server-authored config/rules/catalogue bundle delivered to the phone by one-way, read-only versioned fetch, with a bundled copy as fallback (decided 2026-12-18; configuration, not training data);
+- a one-way export snapshot carrying raw facts (sessions/sets, form ratings, cardio, measurements, symptoms/illness, VBT calibrations, profile/settings) and prescriptions, with schema, engine and config versions;
+- a server importer that validates the snapshot, recomputes the derived/analytics tables and swaps atomically. No analytics are computed on the phone.
+
+No server-created training record or prescription reaches the phone (decided 2026-12-18). The server may still prescribe and analyze its own copy, but those records stay server-only. Ongoing training data flows only phone to server by export.
+
+These are a cross-repository data track and need their own portfolio plan and contract. They do not depend on the port decision.
+
+### 12.1 Work before deciding whether to port
+
+The decision gate is a decision report built from the following; none of it commits to Rust.
+
+1. **Dependency closure** of the full phone prescription surface, with modules, functions, line counts and tests: build, gather/derivation, selection, rule predicates, config interpretation/catalogue and the output check.
+2. **Plain-data, versioned document contract** (M0a): schemas free of pandas dtypes, indexes, attrs and object cells; round-trip/no-loss tests; stable error codes.
+3. **Corpus, guard and acceptance target**: a sanitized synthetic corpus (normal, injury, fallback, error, boundary) with Python-produced expected outputs, a complete validity guard, and a phone-side check. The acceptance target for the decision is that the phone produces a prescription from a corpus input that the server guard accepts.
+4. **Determinism and purity** (M0a): hash-seed determinism, pending-sink removal, error taxonomy, decisions split from prose.
+5. **iOS toolchain spike**, timeboxed: a trivial Rust library cross-compiled for iOS and called from Swift (UniFFI or the chosen binding), packaged into the app. It proves the toolchain and packaging, not the port.
+6. **Decision report**: price the options — a shared Rust core for server and phone; a Swift phone core with the Python server; or no port (the phone stays server-dependent for fresh prescriptions). Use the closure and corpus. The server retains its own prescription capability, and its records stay server-only (§12.2). The report gates the port; do not start M1 before the owner decides.
+
+### 12.2 Recorded decisions and remaining open questions
+
+**Recorded 2026-12-18 (owner):**
+
+- **Config ownership and delivery.** The server authors the config/rules/catalogue. The phone receives it by a one-way, read-only, versioned bundle fetch, with a bundled copy as fallback. This is configuration, not training data, and nothing is written back.
+- **Server-created data.** No server-created training record or prescription reaches the phone. The server may still prescribe and analyze its own copy; those records stay server-only. Ongoing training data flows only phone to server by export.
+- **Existing history.** The phone receives the existing server history once before cutover. The one-time seed is the only server-to-phone transfer of training records.
+
+**Still open:**
+
+- **Config bundle shape.** The fetched bundle can be pre-resolved (the phone only consumes it) or carry raw YAML for the phone to merge. The former keeps YAML merging off the phone and shrinks the phone core; decide with the dependency closure.
+- **Export contract.** Full snapshot versus incremental; stable identities for idempotent import; what happens to server rows that came from a previous export.
+- **Engine choice.** Rust shared core, Swift phone core, or no port — the §12.1 report.
+- **Authority rule wording.** The §11 amendment for the shared core and the phone host.
