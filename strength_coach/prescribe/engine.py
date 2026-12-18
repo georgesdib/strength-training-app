@@ -1498,6 +1498,7 @@ def build_from_inputs(
     *,
     store: StoreView | None = None,
     pending: list[Any] | None = None,
+    use_cache: bool = True,
 ) -> Prescription:
     """Build a prescription from the explicit input document.
 
@@ -1510,7 +1511,8 @@ def build_from_inputs(
     Every build, including a selection build, is memoised in this process by the document's
     versioned content digest plus the code version. A repeat returns the same frozen
     prescription and replays the calibration targets the miss produced; selection now reads
-    only the gathered document, so its options are part of that content digest too.
+    only the gathered document, so its options are part of that content digest too. Pass
+    `use_cache=False` for a fresh evaluation or a timing measurement.
 
     This is an internal seam, not a published contract: see `prescribe/inputs.py`.
     """
@@ -1521,11 +1523,13 @@ def build_from_inputs(
         )
     sink = [] if pending is None else pending
     before = len(sink)
-    try:
-        cache_key = _prescription_cache_key(inputs)
-    except (TypeError, ValueError):
-        # Caching is optional: an input the canonicaliser cannot describe still builds.
-        cache_key = None
+    cache_key = None
+    if use_cache:
+        try:
+            cache_key = _prescription_cache_key(inputs)
+        except (TypeError, ValueError):
+            # Caching is optional: an input the canonicaliser cannot describe still builds.
+            cache_key = None
     if cache_key is not None:
         cached = _cached_prescription(cache_key)
         if cached is not None:

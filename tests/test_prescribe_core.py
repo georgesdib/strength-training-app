@@ -37,6 +37,7 @@ from conftest import make_training
 from strength_coach.prescribe import core, document, engine
 from strength_coach.prescribe.engine import build_from_inputs, build_prescription
 from strength_coach.prescribe.inputs import PrescriptionInputsError
+from strength_coach.prescribe.validity import validate_prescription_output
 from strength_coach.store import db, importer, repositories
 
 ROWS = [
@@ -171,9 +172,16 @@ def test_two_runs_are_byte_identical(store) -> None:
         sys.executable, "-m", "strength_coach.prescribe.core",
         "--db", str(path), "--date", "2024-01-15", "--session-type", "squat",
     ]
-    first = subprocess.run(command, capture_output=True, text=True, check=True)
-    second = subprocess.run(command, capture_output=True, text=True, check=True)
-    assert first.stdout == second.stdout
+    repository = Path(__file__).resolve().parents[1]
+    outputs = []
+    for seed in ("0", "1", "2"):
+        completed = subprocess.run(
+            command, capture_output=True, text=True, check=True,
+            cwd=str(repository),
+            env={**os.environ, "PYTHONPATH": str(repository), "PYTHONHASHSEED": seed},
+        )
+        outputs.append(completed.stdout)
+    assert len(set(outputs)) == 1
 
 
 def test_the_command_matches_the_adapter_build(store) -> None:
@@ -852,6 +860,21 @@ def test_result_cache_reuses_a_document_and_replays_calibration_targets(
 
     changed = replace(source, minimum_target_minutes=30)
     assert build_from_inputs(changed, pending=[]) == "prescription"
+    assert len(calls) == 2
+
+
+def test_build_from_inputs_can_bypass_the_result_cache(store, monkeypatch) -> None:
+    """A caller that needs a fresh evaluation can opt out of the process cache."""
+    source = _gathered_document(store)
+    calls: list[dict] = []
+
+    def fake_build(view, **kwargs):
+        calls.append(kwargs)
+        return "prescription"
+
+    monkeypatch.setattr(engine, "_build_on_store", fake_build)
+    assert build_from_inputs(source, use_cache=False) == "prescription"
+    assert build_from_inputs(source, use_cache=False) == "prescription"
     assert len(calls) == 2
 
 
@@ -1537,16 +1560,25 @@ def test_a_full_document_build_calls_no_config_file_loader(store, monkeypatch) -
     }
 
     failures: list[str] = []
+    guard_failures: list[str] = []
     for session_type, gathered in documents.items():
         for label, option in options.items():
+            optioned = replace(gathered, **option)
             try:
-                build_from_inputs(replace(gathered, **option))
+                prescription = build_from_inputs(optioned)
             except AssertionError as exc:
                 failures.append(f"{session_type}/{label}: {exc}")
             except Exception:
-                pass
+                continue
+            issues = validate_prescription_output(optioned, prescription)
+            if issues != tuple(prescription.issues):
+                guard_failures.append(f"{session_type}/{label}: {issues!r}")
     assert failures == [], "document builds fell back to config files:\n" + "\n".join(
         failures
+    )
+    assert guard_failures == [], (
+        "the validity guard disagreed with document builds:\n"
+        + "\n".join(guard_failures)
     )
 
 
@@ -1559,3 +1591,62 @@ def test_the_document_view_serves_training_days(store) -> None:
     days = view.training_days()
     assert days
     assert all("occurred_on" in day for day in days)
+
+
+def test_the_validity_guard_matches_a_document_build(store) -> None:
+    """The guard is not a second opinion invented after the fact: it agrees with the build."""
+    source = _gathered_document(store)
+    prescription = build_from_inputs(source)
+    assert validate_prescription_output(source, prescription) == prescription.issues
+
+
+def test_the_validity_guard_rejects_tampered_plans(store) -> None:
+    """Each independent check catches a plan the build could not have emitted unchanged."""
+    source = _gathered_document(store)
+    prescription = build_from_inputs(source)
+    item = next(i for i in prescription.items if i.exercise_id == "ssb_squat")
+
+    def with_item(changed):
+        return replace(
+            prescription,
+            items=tuple(changed if current is item else current for current in prescription.items),
+        )
+
+    bad_load = with_item(replace(
+        item, load_kg=(item.load_kg or 0.0) + item.rounding_increment_kg / 2,
+    ))
+    issues = validate_prescription_output(source, bad_load)
+    assert any(issue.startswith("LOAD_NOT_EXECUTABLE:ssb_squat") for issue in issues), issues
+
+    unknown = with_item(replace(item, exercise_id="not_a_real_exercise"))
+    issues = validate_prescription_output(source, unknown)
+    assert any(issue.startswith("UNKNOWN_EXERCISE:not_a_real_exercise") for issue in issues), issues
+
+    bad_rir = with_item(replace(item, rir_target=9))
+    issues = validate_prescription_output(source, bad_rir)
+    assert any(issue.startswith("RIR_OUTSIDE_WINDOW:ssb_squat") for issue in issues), issues
+
+    bad_order = with_item(replace(item, order_index=99))
+    issues = validate_prescription_output(source, bad_order)
+    assert "ORDER_INDEX_NOT_POSITIONAL" in issues, issues
+
+    renamed = replace(prescription, session_type="hinge")
+    issues = validate_prescription_output(source, renamed)
+    assert "SESSION_TYPE_MISMATCH:squat->hinge" in issues, issues
+
+    wrong_date = replace(prescription, for_date="2024-01-16")
+    issues = validate_prescription_output(source, wrong_date)
+    assert "FOR_DATE_MISMATCH:2024-01-15->2024-01-16" in issues, issues
+
+
+def test_the_validity_guard_rechecks_stored_constraints(store) -> None:
+    """A constrained document rejects a plan that prescribes the vetoed exercise."""
+    prescription = build_from_inputs(_gathered_document(store))
+    instance, _path = store
+    repositories.append_athlete_constraint(
+        instance.connection, kind="contraindication", region="knee",
+        severity="hard_exclude", forbidden_exercises=["ssb_squat"], since="2024-01-01",
+    )
+    constrained = _gathered_document(store)
+    issues = validate_prescription_output(constrained, prescription)
+    assert any(issue.startswith("CONSTRAINT_VETO:ssb_squat:") for issue in issues), issues

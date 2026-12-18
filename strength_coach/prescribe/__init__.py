@@ -8,6 +8,7 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.engine import build_prescription, validate_references
 from strength_coach.prescribe.models import Prescription, PrescriptionItem
 from strength_coach.prescribe.templates import SessionTemplate, Slot, TemplateError
+from strength_coach.prescribe.validity import validate_prescription_output
 
 __all__ = [
     "SessionTemplate",
@@ -17,5 +18,6 @@ __all__ = [
     "TemplateError",
     "Thresholds",
     "build_prescription",
+    "validate_prescription_output",
     "validate_references",
 ]
