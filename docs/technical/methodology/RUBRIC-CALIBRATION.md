@@ -4,8 +4,8 @@
 retuned. **2026-11-13: the rubric is retired from the runtime (`DEC-EVAL-09`).** The loop went
 dormant first (`DEC-EVAL-08`), then the scoring engine, eval harness, mark ingestion, CLI
 commands and web endpoints were removed. No marks are requested, no B3 decision is pending, and
-the historical rows stay read-only. B2/B3 remain gated to the 2027-01-22 Phase 5A review if a
-decision is ever scheduled.
+the historical rows stay read-only. B2/B3 remain unapproved; the Phase 5A gate closed on
+2026-12-18 without Phase 5B, so any decision is a separate owner decision.
 
 **Scope:** the calibration loop around the deterministic critique rubric. It does not change a
 load, a prescription, a rule or a programme decision.
@@ -119,8 +119,8 @@ monthly marking habit described in earlier revisions of this page no longer appl
   loss.
 - **B3:** change a definition or weight only after B2 and a pre-declared review; record the
   decision in [DECISIONS.md](../decisions/DECISIONS.md).
-- **2027-01-22 Phase 5A review:** no rubric retune before it. Any change after it is a separate
-  decision, not an automatic consequence of this report.
+- **Phase 5A gate:** closed 2026-12-18 without Phase 5B; no rubric retune was made before it. Any
+  change is a separate owner decision, not an automatic consequence of this report.
 
 ## 7. References
 

@@ -1,10 +1,10 @@
 # Monitoring configuration and report-control UI plan
 
-**Status:** Steps 1–6 complete. Steps 1–5 provide the read-only inventory, relationship overlay/CRUD, revision-safe conflict recovery and LIM-27 point 3 report controls. Step 5 hardening validates volume weeks (1–52) and validation maximum dates (1–100) server-side and passes the selected coverage window through. Step 6 completed the hardening, mobile/static checks, documentation, wheel build, release-archive smoke test and `v1.1.0b2` beta release. Phase 5A remains active; no Phase 5A outcome is claimed.
+**Status:** Steps 1–6 complete. Steps 1–5 provide the read-only inventory, relationship overlay/CRUD, revision-safe conflict recovery and LIM-27 point 3 report controls. Step 5 hardening validates volume weeks (1–52) and validation maximum dates (1–100) server-side and passes the selected coverage window through. Step 6 completed the hardening, mobile/static checks, documentation, wheel build, release-archive smoke test and `v1.1.0b2` beta release. Phase 5A closed 2026-12-18 without Phase 5B (`DEC-MON-05`); this is a historical plan.
 
 **Scope:** read-only parameter inventory visible on the home LAN; loopback-only writes; relative-strength pair CRUD; LIM-27 point 3 report/window controls.
 
-**Explicitly deferred:** editable monitoring/exposure parameters and all post-Phase 5A work. Revisit at the Phase 5A review.
+**Explicitly deferred:** editable monitoring/exposure parameters and all post-Phase 5A work. The Phase 5A gate is closed; revisit only under a new owner decision.
 
 ## Decisions
 

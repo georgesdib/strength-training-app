@@ -7,9 +7,10 @@ produces an `unknown` verdict rather than a silent guess.
 > Quantitative evidence for each question is kept out of this public repository. The
 > questions themselves are methodology questions and apply to any athlete using the system.
 
-**Live register (2026-11-18):** no open question in this register; one deferred decision (Q22) and the
-Phase 5A evidence gate (Q30). Q14 (the cardio load model) closed on 2026-11-18: the corpus answered the
-data half and the model half was retired as product direction (`DEC-LONGEVITY-03`).
+**Live register (2026-12-18):** no open question in this register; one deferred decision (Q22).
+The Phase 5A evidence gate (Q30) closed on 2026-12-18 (`DEC-MON-05`). Q14 (the cardio load model)
+closed on 2026-11-18: the corpus answered the data half and the model half was retired as product
+direction (`DEC-LONGEVITY-03`).
 The 22 questions decided since the register was created were removed from the live text on
 2026-10-25; each outcome and decision record is indexed under
 [Closed](#closed--index-only). Reopening a closed question is a new decision, not an edit.
@@ -27,18 +28,6 @@ baseline win, and an opt-in N-of-1/alternating test. See
 [WEAKNESS-TARGETING-PLAN.md](../../plans/WEAKNESS-TARGETING-PLAN.md).
 
 ---
-
----
-
-## Q30. Which monitoring metrics are supported by the Phase 5A evidence?
-
-**Open; formal review due 2027-01-22.** Phase 5A is a 12-week prospective observation window
-(2026-10-30 to 2027-01-22) with no monitoring parameter, calibration, threshold or prescription
-changes. At the gate, classify each metric as supported, provisionally supported, insufficient
-evidence, not validated or not applicable, with rationale. Default until then: every metric is
-provisional and no monitoring change is approved. The gate may result in proceeding to Phase 5B,
-one ~4-week extension, or closing Phase 5A without Phase 5B. See
-[MONITORING-ANALYSIS.md](../features/MONITORING-ANALYSIS.md) and [ROADMAP.md](../../../ROADMAP.md) section 2A.
 
 ---
 
@@ -75,6 +64,7 @@ enforced; the reasoning lives in the decision record and the linked document.
 | Q27 | Should filled groups reallocate volume across groups? | strength-preserving default; main lifts stay; accessory-only compensation under `preserve`; volume-first `drop` deferred; compensation slot pool and weights agreed | `DEC-VOLUME-08/09`, VOLUME-MODULATION-PLAN §4.2 |
 | Q28 | Should a personalised volume-response model drive volume? | not now: future shadow-only model with interval/confidence and a pre-registered prospective gate; fixed budget and safety guards remain authoritative until then | `DEC-VOLUME-29`, VOLUME-MODULATION-PLAN §13 |
 | Q29 | How should the volume ledger treat a week with no working sets? | implemented 2026-10-27: calendar-window denominator; `volume.ledger.coverage=complete` zero-fills; breaks/deloads reset the under-MEV clock; under-MEV requires all eligible weeks to be training weeks. The live profile is complete | VOLUME-MODULATION-PLAN §14 |
+| Q30 | Which monitoring metrics are supported by the Phase 5A evidence? | **Closed 2026-12-18 — gate option C, close without Phase 5B.** No metric is supported; all 41 metrics are provisionally supported (descriptive only), insufficient evidence, not validated or not applicable. Monitoring remains provisional and no monitoring change is approved. | `DEC-MON-05`, [MONITORING-ANALYSIS.md](../features/MONITORING-ANALYSIS.md), ROADMAP-DONE |
 
 ---
 
