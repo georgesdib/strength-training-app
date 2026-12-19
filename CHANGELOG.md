@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Profile-backed settings defaults moved to `config/settings-defaults.v1.yaml`, and the resolver is enabled by default.** The 42 code-defined defaults now come from one committed file; a new settings profile starts with deterministic session generation on, while an explicit `resolver.enabled: false` still selects the fixed-template path. Existing profile overrides remain authoritative, and a prior profile's personal values are not promoted into the committed defaults.
+
 ## [2.2.1] — 2026-12-18
 
 Version 2.2.1 is a same-day follow-up to 2.2.0. The optional release suite's volume-budget

@@ -1327,6 +1327,7 @@ def test_drop_window_endpoint_is_explicit_when_drop_mode_is_inactive(server):
     assert data["reason"] == "drop mode is not active"
 
 
+@pytest.mark.resolver_default
 def test_resolver_panel_uses_every_registry_setting(server):
     status, body = get(server, "/api/settings")
     assert status == 200
@@ -1336,6 +1337,10 @@ def test_resolver_panel_uses_every_registry_setting(server):
     # generically, so this count is the guard that a new Resolver setting reaches the UI.
     assert len(resolver) == 30
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
+    by_key = {setting["key"]: setting for setting in registry}
+    assert by_key["resolver.enabled"]["default"] is True
+    assert by_key["resolver.enabled"]["source"] == "settings-defaults.v1.yaml"
+    assert by_key["cardio.max_hr_bpm"]["default"] == 200
     assert all(
         setting["key"] != "resolver.top_set.preserve_total_sets"
         for setting in resolver
@@ -1444,6 +1449,13 @@ def test_resolver_policy_and_preview_endpoints(server):
     })
     assert status == 400
     assert "schema" in body
+
+    # The resolver is now on by default; opt out explicitly before testing the disabled path.
+    status, body = post_status(server, "/api/settings/profile", {
+        "set": {"resolver.enabled": False},
+        "effective_from": "2024-01-01",
+    })
+    assert status == 200, body
 
     # Resolver disabled: explicit preview returns a structured dispatch failure.
     data = post(server, "/api/resolver/preview", {

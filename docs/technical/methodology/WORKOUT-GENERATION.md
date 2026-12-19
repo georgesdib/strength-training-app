@@ -204,12 +204,8 @@ Engine warnings:
 
 - broad_jump: power work — Maximal intent; full recovery; stop when distance or landing quality drops
 - trap_bar_deadlift: e1RM source has one eligible set; confidence limited
-- bench_support: chose bench_press_narrow from ['bench_press_narrow', 'bench_press_pause']
 - bench_press_narrow: e1RM source has one eligible set; confidence limited
-- accessory_pull_up: chose pull_up from ['pull_up', 'lat_pulldown']
 - pull_up: bodyweight, progress by reps or sets, not load
-- accessory_split_squat: chose split_squat from ['split_squat', 'bulgarian_split_squat']
-- accessory_knee_flexion: chose lying_leg_curls from ['lying_leg_curls', 'nordic_curl']
 - MOD-VOL-002: under-MEV accessory progression: hip_extension:hip_thrust+1, horizontal_pull:dumbbell_row+1, knee_flexion:lying_leg_curls+1, squat:split_squat+1, vertical_pull:pull_up+1
 - athlete state not recorded: constraints were not evaluated (they are unknown, not absent)
 - PRG-EREC-001 not assessable: missing symptom.flare, block.week_index

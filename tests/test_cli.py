@@ -74,14 +74,21 @@ def test_resolver_preview_enforces_the_date_rule(database, capsys):
 def test_cli_resolver_enable_requires_acknowledgement(database, capsys):
     code = cli.main([
         "--db", str(database), "settings", "profile", "set",
-        "resolver.enabled=true", "--date", "2024-01-01",
+        "resolver.enabled=false", "--date", "2024-01-01",
+    ])
+    assert code == 0
+    capsys.readouterr()
+
+    code = cli.main([
+        "--db", str(database), "settings", "profile", "set",
+        "resolver.enabled=true", "--date", "2024-01-02",
     ])
     assert code == 2
     assert "resolver.enabled requires explicit confirmation" in capsys.readouterr().out
 
     code = cli.main([
         "--db", str(database), "settings", "profile", "set",
-        "resolver.enabled=true", "--date", "2024-01-01",
+        "resolver.enabled=true", "--date", "2024-01-02",
         "--resolver-enable-confirm",
     ])
     assert code == 0

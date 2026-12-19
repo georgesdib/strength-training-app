@@ -61,6 +61,7 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
     "selection_comparability": lambda: paths.config_dir("selection-comparability.v1.yaml"),
     "selection_tax": lambda: paths.config_dir("selection-tax.v1.yaml"),
     "session_types": lambda: paths.session_types_yaml(),
+    "settings_defaults": lambda: paths.config_dir("settings-defaults.v1.yaml"),
     "shadow": lambda: paths.shadow_yaml(),
     "spinal_heavy_exposure": lambda: paths.config_dir("spinal-heavy-exposure.v1.yaml"),
     "stress": lambda: paths.stress_yaml(),

@@ -18,10 +18,6 @@ def test_registry_keys_are_unique_and_classified():
 def test_registry_sources_exist():
     base = Path("config")
     for setting in settings_registry.SETTINGS:
-        if setting.source == "settings profile (registry defaults)":
-            # Profile-backed settings are effective-dated values. The registry supplies their
-            # defaults instead of a separate YAML file, so there is no path to check.
-            continue
         assert (base / setting.source).exists(), setting.key
 
 

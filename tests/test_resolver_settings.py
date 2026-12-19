@@ -7,12 +7,23 @@ import json
 import pytest
 
 from strength_coach import settings_profile, settings_registry
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import db, repositories
+
+pytestmark = pytest.mark.resolver_default
+
+
+def test_new_profile_resolver_mode_is_enabled_by_default() -> None:
+    store = db.Store(path=":memory:")
+    try:
+        assert ResolverSettings.load(store.connection, "2024-01-01").enabled is True
+    finally:
+        store.close()
 
 
 def test_resolver_defaults_are_registered_and_neutral() -> None:
     snapshot = settings_registry.snapshot()
-    assert snapshot.get("resolver.enabled") is False
+    assert snapshot.get("resolver.enabled") is True
     assert snapshot.get("resolver.dwell.target") == 7
     assert snapshot.get("resolver.dwell.tau") == pytest.approx(0.5)
     assert snapshot.get("resolver.dwell.probability") == pytest.approx(0.1)
@@ -34,6 +45,11 @@ def test_resolver_defaults_are_registered_and_neutral() -> None:
 def test_resolver_enable_requires_shared_confirmation() -> None:
     store = db.Store(path=":memory:")
     try:
+        settings_profile.save(
+            store.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2023-12-31",
+        )
         with pytest.raises(ValueError, match="resolver.enabled requires explicit confirmation"):
             settings_profile.save(
                 store.connection,
@@ -117,7 +133,7 @@ def test_prescription_snapshot_includes_resolver_keys() -> None:
         snapshot = repositories.prescription_profile(conn, "p-resolver")
         assert snapshot is not None
         decoded = json.loads(snapshot["settings_json"])
-        assert decoded["registry"]["resolver.enabled"] is False
+        assert decoded["registry"]["resolver.enabled"] is True
         assert decoded["registry"]["resolver.top_set.mode"] == "off"
     finally:
         store.close()

@@ -145,6 +145,8 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    Keep the four session types and their essential work. Use canonical ids only.
 2. If you remove a slot that covered a required pattern, update `required_patterns` in
    `config/template-resolver.v1.yaml` (see [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md)).
+   Profile-backed scalar defaults (resolver, VBT and cardio) live in
+   `config/settings-defaults.v1.yaml`; an existing profile override still wins.
 3. If you changed the weekly dose, update `weekly_target` and `weekly_target_effective` in
    `config/volume.v1.yaml` (see [Volume budget guide](VOLUME-BUDGET.md)). The effective accounting
    is direct 1 plus configured indirect 0.25.

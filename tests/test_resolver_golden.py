@@ -1,7 +1,7 @@
 """WP1 parity baseline for the resolver build path.
 
 The golden hashes in `test_golden_prescription.py` pin the fixed-template path only:
-`resolver.enabled` defaults to false and that test never enables it. The resolver is where most
+that test explicitly disables `resolver.enabled` now that it defaults to true. The resolver is where most
 of the prescription engine's database coupling lives, so the core-boundary refactor
 (`docs/plans/PRESCRIPTION-CORE-BOUNDARY.md`, WP3) needs its own baseline before it touches
 `generator.py`, `volume_budget.py` or `resolver.py`.

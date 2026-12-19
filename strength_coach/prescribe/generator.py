@@ -2,7 +2,7 @@
 
 This module chooses exercises for the four canonical session types. It does not build a
 prescription, persist a session, choose a top set or apply the volume budget; those are later
-steps. The fixed blueprint remains the default when the resolver flag is off.
+steps. When the resolver flag is off, the fixed blueprint remains in use.
 
 The selection is deterministic: the same policy, settings, athlete state and history produce
 the same result. No LLM and no randomness participate.

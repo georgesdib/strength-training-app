@@ -1300,7 +1300,7 @@
       <div class="panel" id="settings-resolver-panel">
         <div class="panel-head"><h2>Resolver</h2>
           <span class="badge" id="resolver-status">loading…</span></div>
-        <p class="section-help"><span>Opt-in deterministic exercise generation. Settings are append-only profile versions; structural policy is a versioned local YAML file with validated backups.</span>
+        <p class="section-help"><span>Deterministic exercise generation, on by default. Settings are append-only profile versions; structural policy is a versioned local YAML file with validated backups.</span>
           <a class="doc-link" href="#docs?doc=docs/technical/methodology/RESOLVER-ALGORITHM.md">Resolver algorithm, step by step</a></p>
         <div id="settings-resolver-warning" class="warnbox" hidden>
           Resolver mode is enabled. Preview and start paths use generated exercise pools; the fixed-template path remains available when it is disabled.
@@ -1329,7 +1329,7 @@
         </div>
         <div id="settings-resolver-diff" class="muted">No changes.</div>
         <p class="muted" id="settings-resolver-msg" role="status" aria-live="polite"></p>
-        <p class="muted">Enable is off by default. Enabling requires the explicit confirmation above; guarded weights and top-set safety values also need the tick, the typed word and a reason.</p>
+        <p class="muted">Enable is on by default. Disabling it is immediate; re-enabling after an explicit off requires the confirmation above. Guarded weights and top-set safety values also need the tick, the typed word and a reason.</p>
 
         <details class="advanced" id="settings-resolver-policy-disclosure">
           <summary>Advanced structural policy YAML</summary>

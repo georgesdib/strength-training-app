@@ -50,6 +50,13 @@ def store():
             instance.connection, training,
             training_sha256=importer.sha256_frame(training),
         )
+        # These tests select their resolver mode explicitly; keep the default profile on the
+        # fixed-template path so the historical flag-off assertions remain explicit.
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2000-01-01",
+        )
         yield instance
     finally:
         instance.close()
@@ -63,6 +70,11 @@ def drop_store():
         importer.import_export(
             instance.connection, training,
             training_sha256=importer.sha256_frame(training),
+        )
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2000-01-01",
         )
         yield instance
     finally:

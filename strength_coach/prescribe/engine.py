@@ -690,7 +690,7 @@ def _apply_top_set_stage(
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Plan and apply the optional structured top set on the primary lift.
 
-    The per-request intent overrides the settings profile and the registry default. The
+    The per-request intent overrides the settings profile and its committed default. The
     resolver policy is loaded only when a structure is actually requested, so "off" keeps the
     fixed path independent of resolver configuration.
     """
@@ -699,7 +699,7 @@ def _apply_top_set_stage(
     primary_item = next(
         (item for item in items if item.exercise_id == template.primary_exercise), None
     )
-    # Per-request override, else the settings-profile value, else the registry default off.
+    # Per-request override, else the settings-profile value, else the committed default off.
     intent = top_set_intent or resolver_cfg.top_set_mode
     if primary_item is None:
         top_set_note = {

@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from strength_coach import settings_profile
+from strength_coach import settings_profile, settings_registry
 from strength_coach.store import db
 from strength_coach.store.cardio import hidden_workout_ids
 
-DEFAULT_MAX_HR_BPM = 200  # registry default; an effective-dated profile override wins at read time
+DEFAULT_MAX_HR_BPM = int(settings_registry.BY_KEY["cardio.max_hr_bpm"].default)  # settings-defaults.v1.yaml; a profile override wins at read time
 MET_BANDS = (3.0, 6.0)  # WHO: moderate 3-6 METs, vigorous above 6
 HR_BANDS = (0.64, 0.76)  # share of HRmax: light / moderate / vigorous
 ZONES = ("light", "moderate", "vigorous")

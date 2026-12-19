@@ -50,6 +50,12 @@ def store_with(rows):
             sessions_per_week_target=3,
             max_session_minutes=120,
         )
+        # These tests pin the fixed-template path; the resolver is now on by default.
+        settings_profile.save(
+            store.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2000-01-01",
+        )
         yield store
     finally:
         store.close()

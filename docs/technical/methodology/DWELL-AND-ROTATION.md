@@ -3,7 +3,7 @@
 **Status:** canonical model for resolver exercise selection: exposure-based preference with
 probabilistic exploration (DEC-RESOLVER-15).
 **Code:** strength_coach/features/dwell.py, strength_coach/prescribe/generator.py.
-**Settings:** Settings -> Resolver and Settings profile (group Resolver).
+**Settings:** Settings -> Resolver and Settings profile (group Resolver); committed defaults are in `config/settings-defaults.v1.yaml`.
 **Canonical pipeline:** [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md).
 **Supersedes:** the deterministic seven-session rotation schedule of DEC-RESOLVER-02.
 

@@ -1,9 +1,10 @@
 """7a settings registry: definitions plus a read-only config snapshot.
 
 This is the contract layer, not the profile store. Most values still come from the existing
-YAML files; profile-backed settings are defined here and their defaults are supplied by the
-registry, with user overrides held in the append-only settings profile. Typed keys, classes,
-sources and ranges let the feature loaders and the profile editor share one schema.
+YAML files; profile-backed settings are defined here and their defaults come from the committed
+`config/settings-defaults.v1.yaml`, with user overrides held in the append-only settings profile.
+Typed keys, classes, sources and ranges let the feature loaders and the profile editor share one
+schema.
 """
 
 from __future__ import annotations
@@ -22,19 +23,42 @@ from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features.deload import DeloadConfig
 from strength_coach.features.e1rm_calibration import E1RMCalibrationConfig
 from strength_coach.features.e1rm_decay import DecayConfig
-from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import warmup as warmup_feature
 from strength_coach.prescribe.config import Thresholds
-from strength_coach.utils import paths
+from strength_coach.utils import config_io, paths
 
 # Derived from the canonical landmark table so a new managed group (for example
 # hip_extension) appears in the Settings/API without a second hard-coded list.
 LANDMARK_GROUPS = tuple((VolumeConfig.load().landmarks or {}).keys())
-VBT_DEFAULTS = VbtSettings()
 CLASSES = ("prescription_policy", "guarded_safety", "display")
+PROFILE_DEFAULTS_SOURCE = "settings-defaults.v1.yaml"
+
+
+def _read_profile_defaults() -> dict[str, Any]:
+    """Read the committed defaults for profile-backed settings.
+
+    The repository intentionally keeps these defaults in YAML rather than literals in the
+    registry; a profile stores only overrides and inherits the values here.
+    """
+    raw, _source = config_io.load_yaml("settings_defaults")
+    if not isinstance(raw, Mapping):
+        raise ValueError("settings-defaults.v1.yaml must be a mapping")
+    if str(raw.get("schema_version")) != "1.0.0":
+        raise ValueError("settings-defaults.v1.yaml must declare schema_version 1.0.0")
+    defaults = raw.get("defaults")
+    if not isinstance(defaults, Mapping) or not defaults:
+        raise ValueError("settings-defaults.v1.yaml must contain a non-empty defaults mapping")
+    return dict(defaults)
+
+
+_PROFILE_DEFAULTS = _read_profile_defaults()
+
+
+def _profile_default(key: str) -> Any:
+    return _PROFILE_DEFAULTS[key]
 
 
 @dataclass(frozen=True)
@@ -117,8 +141,8 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("spinal.override", "Spinal", "Spinal cap and costs", "table", {},
            "rules/programme.v1.yaml", "guarded_safety",
            "Guarded weekly cap and per-exercise costs for PRG-SPINE-001."),
-        _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", 200,
-           "settings profile (registry defaults)", "display",
+        _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", _profile_default("cardio.max_hr_bpm"),
+           "settings-defaults.v1.yaml", "display",
            "Athlete maximum used as the denominator for percent-HRmax classification; 200 is the "
            "observed default. Changing it reclassifies existing cardio history.",
            minimum=120, maximum=250),
@@ -225,48 +249,48 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.calibration.seed", "e1RM", "Calibration seed", "int", 20261020,
            "e1rm-calibration.v1.yaml", "prescription_policy", "Deterministic seed.",
            minimum=0, maximum=2147483647),
-        _d("vbt.window_days", "VBT", "Recency window days", "int", VBT_DEFAULTS.window_days,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("vbt.window_days", "VBT", "Recency window days", "int", _profile_default("vbt.window_days"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Calibration window; a sparse lift falls back to full history.",
            minimum=7, maximum=365),
-        _d("vbt.min_sets_lift", "VBT", "Minimum lift sets", "int", VBT_DEFAULTS.min_sets_lift,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("vbt.min_sets_lift", "VBT", "Minimum lift sets", "int", _profile_default("vbt.min_sets_lift"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Clean sets required for a lift-level target.", minimum=1, maximum=100),
         _d("vbt.min_sessions_lift", "VBT", "Minimum lift sessions", "int",
-           VBT_DEFAULTS.min_sessions_lift, "settings profile (registry defaults)",
+           _profile_default("vbt.min_sessions_lift"), "settings-defaults.v1.yaml",
            "prescription_policy", "Sessions required for a lift-level target.",
            minimum=1, maximum=50),
         _d("vbt.min_sets_family", "VBT", "Minimum family sets", "int",
-           VBT_DEFAULTS.min_sets_family, "settings profile (registry defaults)",
+           _profile_default("vbt.min_sets_family"), "settings-defaults.v1.yaml",
            "prescription_policy", "Sets required for a family-level target.",
            minimum=1, maximum=200),
         _d("vbt.min_distinct_loads", "VBT", "Minimum distinct loads", "int",
-           VBT_DEFAULTS.min_distinct_loads, "settings profile (registry defaults)",
+           _profile_default("vbt.min_distinct_loads"), "settings-defaults.v1.yaml",
            "prescription_policy", "Distinct loads required for a fitted line.",
            minimum=1, maximum=20),
         _d("vbt.min_load_span", "VBT", "Minimum load span", "float",
-           VBT_DEFAULTS.min_load_span, "settings profile (registry defaults)",
+           _profile_default("vbt.min_load_span"), "settings-defaults.v1.yaml",
            "prescription_policy", "Fraction of the heaviest load the line must span.",
            minimum=0.0, maximum=1.0),
         _d("vbt.min_load_fraction", "VBT", "Minimum load fraction", "float",
-           VBT_DEFAULTS.min_load_fraction, "settings profile (registry defaults)",
+           _profile_default("vbt.min_load_fraction"), "settings-defaults.v1.yaml",
            "prescription_policy", "Set must be at least this fraction of the estimated max.",
            minimum=0.0, maximum=1.0),
         _d("vbt.load_extrapolation_fraction", "VBT", "Load extrapolation zone", "float",
-           VBT_DEFAULTS.load_extrapolation_fraction, "settings profile (registry defaults)",
+           _profile_default("vbt.load_extrapolation_fraction"), "settings-defaults.v1.yaml",
            "display", "Fraction beyond the fitted load range that stays comparable.",
            minimum=0.0, maximum=0.5),
         _d("vbt.load_median_fallback_fraction", "VBT", "Median fallback zone", "float",
-           VBT_DEFAULTS.load_median_fallback_fraction,
-           "settings profile (registry defaults)", "display",
+           _profile_default("vbt.load_median_fallback_fraction"),
+           "settings-defaults.v1.yaml", "display",
            "Fraction beyond the fitted range that uses the rep-count median band.",
            minimum=0.0, maximum=1.0),
         _d("vbt.max_extrapolated_band_mps", "VBT", "Extrapolation band cap", "float",
-           VBT_DEFAULTS.max_extrapolated_band_mps, "settings profile (registry defaults)",
+           _profile_default("vbt.max_extrapolated_band_mps"), "settings-defaults.v1.yaml",
            "display", "Maximum widened half-band for a load extrapolation.",
            minimum=0.01, maximum=1.0),
         _d("vbt.interpolated_rir_high", "VBT", "Interpolated RIR ceiling", "int",
-           VBT_DEFAULTS.interpolated_rir_high, "settings profile (registry defaults)",
+           _profile_default("vbt.interpolated_rir_high"), "settings-defaults.v1.yaml",
            "display", "Highest RIR a fitted target may interpolate.",
            minimum=0, maximum=6),
         _d("continuity.enabled", "Continuity", "Continuity calibration", "bool", True,
@@ -352,124 +376,124 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         # Resolver scalar tunables. Structural pools/patterns live in
         # config/template-resolver.v1.yaml; these values are append-only profile settings so a
         # change is effective-dated and auditable. The generator reads them when the flag is
-        # enabled; the default false preserves the fixed-template path.
-        _d("resolver.enabled", "Resolver", "Dynamic session generation", "bool", False,
-           "settings profile (registry defaults)", "prescription_policy",
+        # enabled; the flag defaults on, while false preserves the fixed-template path.
+        _d("resolver.enabled", "Resolver", "Dynamic session generation", "bool", _profile_default("resolver.enabled"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Enable the deterministic generator; off keeps the fixed templates."),
-        _d("resolver.dwell.target", "Resolver", "Dwell target (done exposures)", "int", 7,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.dwell.target", "Resolver", "Dwell target (done exposures)", "int", _profile_default("resolver.dwell.target"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Completed exposures of a lift in one cycle before its counter resets. "
            "See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=1, maximum=52),
-        _d("resolver.dwell.tau", "Resolver", "Dwell exposure scale (tau)", "float", 0.5,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.dwell.tau", "Resolver", "Dwell exposure scale (tau)", "float", _profile_default("resolver.dwell.tau"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Scale in f(c) = 1 - exp(-c / tau); larger values make the counter matter for "
            "longer. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.05, maximum=10.0),
         _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
-           0.1, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.dwell.probability"), "settings-defaults.v1.yaml", "prescription_policy",
            "Chance that a slot explores its best alternative instead of keeping its last "
            "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
-        _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", False,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", _profile_default("resolver.eligibility.auto_requires_can_do"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "true requires an explicit can_do=1 (unrated follows Unrated exercises); false "
            "(default) allows an unrated selection and start."),
         _d("resolver.eligibility.unrated_mode", "Resolver", "Unrated exercises", "str",
-           "confirm", "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.eligibility.unrated_mode"), "settings-defaults.v1.yaml", "prescription_policy",
            "confirm suggests an unrated exercise and asks for a rating; exclude hides it.",
            choices=("confirm", "exclude")),
         _d("resolver.eligibility.will_do_blocks", "Resolver", "will_do blocks auto", "bool",
-           True, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.eligibility.will_do_blocks"), "settings-defaults.v1.yaml", "prescription_policy",
            "will_do=0 is suggestion-only, not auto-selected."),
         _d("resolver.eligibility.feels_bad_blocks", "Resolver", "feels_bad blocks auto", "bool",
-           True, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.eligibility.feels_bad_blocks"), "settings-defaults.v1.yaml", "prescription_policy",
            "feels_bad=1 is suggestion-only, not auto-selected."),
         _d("resolver.injury_preference.enabled", "Resolver", "Spare active injuries", "bool",
-           True, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.injury_preference.enabled"), "settings-defaults.v1.yaml", "prescription_policy",
            "Penalise lifts that load an active region; soft only, never a hard exclusion or an "
            "injury boost. See docs/plans/INJURY-AWARE-SELECTION.md."),
-        _d("resolver.coverage.priority", "Resolver", "Coverage priority", "str", "balanced",
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.coverage.priority", "Resolver", "Coverage priority", "str", _profile_default("resolver.coverage.priority"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "balanced, under_target or strict pattern-coverage preference.",
            choices=("balanced", "under_target", "strict")),
         _d("resolver.coverage.under_target_weight", "Resolver", "Under-target weight", "float",
-           1.0, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.coverage.under_target_weight"), "settings-defaults.v1.yaml", "prescription_policy",
            "Relative weight for reducing an under-target pattern gap.",
            minimum=0.0, maximum=10.0),
         _d("resolver.coverage.over_target_weight", "Resolver", "Over-target weight", "float",
-           1.0, "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.coverage.over_target_weight"), "settings-defaults.v1.yaml", "prescription_policy",
            "Relative weight for avoiding an over-target or MRV breach.",
            minimum=0.0, maximum=10.0),
-        _d("resolver.weights.fatigue", "Resolver", "Weight: fatigue", "float", 0.10,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.weights.fatigue", "Resolver", "Weight: fatigue", "float", _profile_default("resolver.weights.fatigue"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Recent-stress penalty weight.", minimum=0.0, maximum=1.0),
-        _d("resolver.weights.spinal", "Resolver", "Weight: spinal load", "float", 0.15,
-           "settings profile (registry defaults)", "guarded_safety",
+        _d("resolver.weights.spinal", "Resolver", "Weight: spinal load", "float", _profile_default("resolver.weights.spinal"),
+           "settings-defaults.v1.yaml", "guarded_safety",
            "Guarded spinal-cost penalty weight; higher values avoid axial work.",
            minimum=0.0, maximum=1.0),
-        _d("resolver.weights.injury", "Resolver", "Weight: injury", "float", 0.15,
-           "settings profile (registry defaults)", "guarded_safety",
+        _d("resolver.weights.injury", "Resolver", "Weight: injury", "float", _profile_default("resolver.weights.injury"),
+           "settings-defaults.v1.yaml", "guarded_safety",
            "Guarded injury penalty weight; injury still excludes linked exercises.",
            minimum=0.0, maximum=1.0),
-        _d("resolver.weights.dwell", "Resolver", "Weight: dwell", "float", 0.10,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.weights.dwell", "Resolver", "Weight: dwell", "float", _profile_default("resolver.weights.dwell"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Weight of the dwell factor f(c) = 1 - exp(-c / tau). Higher values make the "
            "current lift stickier; see docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
-        _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", 4,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", _profile_default("resolver.full_evaluations"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Whole number between 1 and 4. Beam finalists that get a complete prescription before "
            "the winner is chosen. Lowering it is faster and can change which exercises are "
            "prescribed; the evaluation budget in force is recorded on every prescription.",
            minimum=1, maximum=4),
-        _d("resolver.tie_break", "Resolver", "Tie break", "str", "least_recent",
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.tie_break", "Resolver", "Tie break", "str", _profile_default("resolver.tie_break"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Deterministic final ordering after the score.",
            choices=("least_recent", "canonical", "blueprint")),
-        _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", "off",
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "off builds straight sets; preferred accepts a straight-set fallback; required marks "
            "an unexpected fallback unsatisfied on a still-startable plan.",
            choices=("off", "preferred", "required")),
         _d("resolver.top_set.eligible", "Resolver", "Top-set eligible lift", "str",
-           "session_main", "settings profile (registry defaults)", "prescription_policy",
+           _profile_default("resolver.top_set.eligible"), "settings-defaults.v1.yaml", "prescription_policy",
            "MVP eligibility is the session primary main lift only.",
            choices=("session_main",)),
-        _d("resolver.top_set.backoff_percent", "Resolver", "Back-off percent", "float", 0.85,
-           "settings profile (registry defaults)", "guarded_safety",
+        _d("resolver.top_set.backoff_percent", "Resolver", "Back-off percent", "float", _profile_default("resolver.top_set.backoff_percent"),
+           "settings-defaults.v1.yaml", "guarded_safety",
            "Back-off load as a fraction of the top-set load.",
            minimum=0.50, maximum=0.95),
-        _d("resolver.top_set.protect_top_set", "Resolver", "Protect top set", "bool", True,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.top_set.protect_top_set", "Resolver", "Protect top set", "bool", _profile_default("resolver.top_set.protect_top_set"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Volume trim removes back-off sets first."),
-        _d("resolver.top_set.fallback_above_rir", "Resolver", "Top-set RIR ceiling", "int", 2,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.top_set.fallback_above_rir", "Resolver", "Top-set RIR ceiling", "int", _profile_default("resolver.top_set.fallback_above_rir"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Ceiling for the top-set RIR. A one-step readiness drop is absorbed here and the "
            "back-offs take the raised RIR; a two-step drop still uses straight sets.",
            minimum=1, maximum=4),
         _d("resolver.top_set.rir_by_main_scheme.maximal", "Resolver",
-           "Top-set RIR: maximal", "int", 1, "settings profile (registry defaults)", "guarded_safety",
+           "Top-set RIR: maximal", "int", _profile_default("resolver.top_set.rir_by_main_scheme.maximal"), "settings-defaults.v1.yaml", "guarded_safety",
            "Top-set RIR on a DUP maximal main scheme.", minimum=1, maximum=4),
         _d("resolver.top_set.rir_by_main_scheme.strength", "Resolver",
-           "Top-set RIR: strength", "int", 2, "settings profile (registry defaults)", "guarded_safety",
+           "Top-set RIR: strength", "int", _profile_default("resolver.top_set.rir_by_main_scheme.strength"), "settings-defaults.v1.yaml", "guarded_safety",
            "Top-set RIR on a DUP strength main scheme.", minimum=1, maximum=4),
         _d("resolver.top_set.rir_by_main_scheme.off", "Resolver",
-           "Top-set RIR: DUP off", "int", 2, "settings profile (registry defaults)", "guarded_safety",
+           "Top-set RIR: DUP off", "int", _profile_default("resolver.top_set.rir_by_main_scheme.off"), "settings-defaults.v1.yaml", "guarded_safety",
            "Top-set RIR when DUP is disabled or no block anchor exists.",
            minimum=1, maximum=4),
         _d("resolver.competition.override_enabled", "Resolver",
-           "Competition RIR override", "bool", True, "settings profile (registry defaults)", "guarded_safety",
+           "Competition RIR override", "bool", _profile_default("resolver.competition.override_enabled"), "settings-defaults.v1.yaml", "guarded_safety",
            "Use competition date for the top-set RIR peak/taper override."),
-        _d("resolver.competition.peak_weeks", "Resolver", "Competition peak weeks", "int", 4,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.competition.peak_weeks", "Resolver", "Competition peak weeks", "int", _profile_default("resolver.competition.peak_weeks"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Weeks before competition when the base top-set RIR is 1.",
            minimum=0, maximum=12),
-        _d("resolver.competition.taper_days", "Resolver", "Competition taper days", "int", 7,
-           "settings profile (registry defaults)", "prescription_policy",
+        _d("resolver.competition.taper_days", "Resolver", "Competition taper days", "int", _profile_default("resolver.competition.taper_days"),
+           "settings-defaults.v1.yaml", "prescription_policy",
            "Days before competition with no top set.", minimum=0, maximum=28),
-        _d("resolver.forecast.mode", "Resolver", "Forecast mode", "str", "blueprint",
-           "settings profile (registry defaults)", "display",
+        _d("resolver.forecast.mode", "Resolver", "Forecast mode", "str", _profile_default("resolver.forecast.mode"),
+           "settings-defaults.v1.yaml", "display",
            "Option c: show the blueprint/expected pattern, not a generated future list.",
            choices=("blueprint",)),
 
@@ -488,6 +512,13 @@ def _definitions() -> tuple[SettingDefinition, ...]:
 
 SETTINGS = _definitions()
 BY_KEY = {setting.key: setting for setting in SETTINGS}
+
+
+def default_for(setting: SettingDefinition) -> Any:
+    """The current default for one definition, including the committed YAML defaults."""
+    if setting.source == PROFILE_DEFAULTS_SOURCE:
+        return _read_profile_defaults()[setting.key]
+    return setting.default
 
 
 @dataclass(frozen=True)
@@ -596,21 +627,6 @@ def _snapshot_values() -> dict[str, Any]:
         "e1rm.calibration.max_correction": float(calibration.max_correction),
         "e1rm.calibration.bootstrap_samples": int(calibration.bootstrap_samples),
         "e1rm.calibration.seed": int(calibration.seed),
-        "vbt.window_days": int(VBT_DEFAULTS.window_days),
-        "vbt.min_sets_lift": int(VBT_DEFAULTS.min_sets_lift),
-        "vbt.min_sessions_lift": int(VBT_DEFAULTS.min_sessions_lift),
-        "vbt.min_sets_family": int(VBT_DEFAULTS.min_sets_family),
-        "vbt.min_distinct_loads": int(VBT_DEFAULTS.min_distinct_loads),
-        "vbt.min_load_span": float(VBT_DEFAULTS.min_load_span),
-        "vbt.min_load_fraction": float(VBT_DEFAULTS.min_load_fraction),
-        "vbt.load_extrapolation_fraction": float(
-            VBT_DEFAULTS.load_extrapolation_fraction
-        ),
-        "vbt.load_median_fallback_fraction": float(
-            VBT_DEFAULTS.load_median_fallback_fraction
-        ),
-        "vbt.max_extrapolated_band_mps": float(VBT_DEFAULTS.max_extrapolated_band_mps),
-        "vbt.interpolated_rir_high": int(VBT_DEFAULTS.interpolated_rir_high),
         "continuity.enabled": bool(continuity.enabled),
         "continuity.apply": bool(continuity.apply),
         "continuity.min_returns_per_band": int(continuity.min_returns_per_band),
@@ -645,11 +661,19 @@ def _snapshot_values() -> dict[str, Any]:
             "windows_hours": dict(exposure.windows or {}),
         },
     }
-    # These scalar keys are defined by the registry rather than a separate YAML loader. They are
-    # deliberately profile-backed so a user override is append-only and effective-dated.
-    for key, definition in BY_KEY.items():
-        if definition.source == "settings profile (registry defaults)":
-            values[key] = definition.default
+    # Profile-backed defaults live in config/settings-defaults.v1.yaml. A user override is
+    # append-only and effective-dated; these values apply when the profile does not override them.
+    defaults = _read_profile_defaults()
+    profile_keys = {
+        key for key, definition in BY_KEY.items()
+        if definition.source == PROFILE_DEFAULTS_SOURCE
+    }
+    if set(defaults) != profile_keys:
+        raise ValueError(
+            "settings-defaults.v1.yaml mismatch: missing "
+            f"{sorted(profile_keys - set(defaults))}, extra {sorted(set(defaults) - profile_keys)}"
+        )
+    values.update({key: defaults[key] for key in profile_keys})
     for group, landmark in (volume.landmarks or {}).items():
         if group not in LANDMARK_GROUPS:
             continue

@@ -10,6 +10,7 @@ import pytest
 import yaml
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.prescribe import build_prescription, validate_references
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer
@@ -88,6 +89,13 @@ def build_store():
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
+    )
+    # These hashes pin the fixed-template path. Resolver mode is on by default now, so opt out
+    # explicitly rather than relying on the historical default.
+    settings_profile.save(
+        store.connection,
+        set_values={"resolver.enabled": False},
+        effective_from="2024-01-01",
     )
     return store
 

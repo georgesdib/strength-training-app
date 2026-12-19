@@ -2,7 +2,8 @@
 
 Structural policy (pools, patterns, top-set eligibility) lives in
 config/template-resolver.v1.yaml. The scalar values below come from the effective-dated
-settings profile, with registry defaults when no profile value exists.
+settings profile, with committed defaults in `config/settings-defaults.v1.yaml` when no profile
+value exists.
 """
 
 from __future__ import annotations

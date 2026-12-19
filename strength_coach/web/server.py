@@ -4682,7 +4682,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "key": setting.key, "group": setting.group,
                     "label": setting.label, "kind": setting.kind,
-                    "default": setting.default, "source": setting.source,
+                    "default": settings_registry.default_for(setting), "source": setting.source,
                     "classification": setting.classification,
                     "description": setting.description,
                     "minimum": setting.minimum, "maximum": setting.maximum,

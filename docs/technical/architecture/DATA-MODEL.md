@@ -428,7 +428,8 @@ a behaviour the system did not have (`DEC-STATE-02`).
 | `settings_profile` | append-only profile versions: `profile_id`, `effective_from`, `overrides_json` (complete map), `reason` (guarded changes), `created_at`; the latest effective row wins |
 | `prescription_profile` | one resolved snapshot per prescription: `prescription_id`, `profile_id`, `settings_json` (registry + budget), `config_hash`, `created_at` |
 
-Profile precedence is profile > config > registry default. Guarded-safety keys are rejected
+Profile precedence is profile override > committed config (feature YAML, or
+`config/settings-defaults.v1.yaml` for profile-backed defaults). Guarded-safety keys are rejected
 until the step-5 confirmation flow. The snapshot freezes what a prescription actually used;
 existing prescriptions without a row are not rewritten.
 
