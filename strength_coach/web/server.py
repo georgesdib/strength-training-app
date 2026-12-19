@@ -1209,7 +1209,13 @@ class Handler(BaseHTTPRequestHandler):
         token = self._ios_token()
         if token is None:
             raise ios_devices.AuthError(401, "authentication required")
-        return ios_devices.authenticate(conn, token)
+        device = ios_devices.authenticate(conn, token)
+        # Expired idempotency receipts can carry a plaintext watch token, so the bounded
+        # watch-mint receipt must not linger after its window. Every authenticated iOS
+        # request opportunistically removes expired receipts; mutations also prune before
+        # their receipt lookup so an expired key can never replay a stale response.
+        ios_workflow.prune_receipts(conn, ios_workflow.now_iso())
+        return device
 
     def _ios_get(self, path: str) -> None:
         """Serve one authenticated read-only iOS request.
@@ -1761,30 +1767,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ios_mutation(self, conn, device: dict, route: str, body: dict,
                       config: ios_config.IOSConfig, callback, *,
-                      status: int = 200, preserved: bool = True) -> None:
+                      status: int = 200, preserved: bool = True,
+                      require_key: bool = True,
+                      receipt_ttl_seconds: int | None = None) -> None:
         # Optional preserved-replay context (WP1, plan 4.3). The header is not a credential and
         # sits outside the body, so an operation's request hash stays stable across re-pairing.
         # Every route that uses this helper honours it: an unknown preserved pairing is
         # rejected rather than silently ignored, and a known one resolves receipts across the
         # old lineage so work committed before a credential wipe replays instead of
-        # re-executing. Routes that do not go through here (watch mint, device deletion) do
-        # not accept the header.
+        # re-executing. Device deletion does not go through here and does not accept the header.
         self.preserved_pairing_id = None
         self.caller_pairing_id = ios_workflow.pairing_device_id(
             conn, device["device_id"]
         )
-        raw_key = self.headers.get("Idempotency-Key")
-        if raw_key is None:
-            raise ios_workflow.IOSWorkflowError(
-                400, "idempotency_key_required",
-                "Idempotency-Key header is required",
-            )
-        try:
-            operation_id = ios_workflow.normalize_operation_id(raw_key)
-        except ValueError as exc:
-            raise ios_workflow.IOSWorkflowError(
-                400, "idempotency_key_invalid", str(exc)
-            ) from exc
         preserved_pairing = (
             ios_workflow.resolve_preserved_pairing(
                 conn, self.headers.get(ios_workflow.PRESERVED_PAIRING_HEADER)
@@ -1793,6 +1788,23 @@ class Handler(BaseHTTPRequestHandler):
             else None
         )
         self.preserved_pairing_id = preserved_pairing
+        raw_key = self.headers.get("Idempotency-Key")
+        if raw_key is None:
+            if require_key:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "idempotency_key_required",
+                    "Idempotency-Key header is required",
+                )
+            # Keyless callers keep the pre-idempotency behaviour: execute once, store no
+            # receipt. A supplied key gets the full receipt-replay contract below.
+            self._json(status, callback(conn, device, body))
+            return
+        try:
+            operation_id = ios_workflow.normalize_operation_id(raw_key)
+        except ValueError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                400, "idempotency_key_invalid", str(exc)
+            ) from exc
         # Resolve receipts across the current device and, for preserved work, the old pairing
         # lineage. Storing under the preserved pairing too is what stops a second re-pairing
         # from failing to recognise an operation committed by the first new pairing.
@@ -1811,6 +1823,9 @@ class Handler(BaseHTTPRequestHandler):
             # duplicate waits here, then sees the first request's committed receipt and
             # replays it instead of executing the callback a second time.
             with db.transaction(conn):
+                # Drop expired receipts before the lookup: a lapsed key must not replay its
+                # stored response (in particular the short-lived watch-mint token).
+                ios_workflow.prune_receipts(conn, ios_workflow.now_iso())
                 existing = ios_workflow.find_receipt(
                     conn, receipt_devices, operation_id
                 )
@@ -1827,6 +1842,11 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     created = ios_workflow.now()
                     result = callback(conn, device, body)
+                    retention = (
+                        datetime.timedelta(seconds=receipt_ttl_seconds)
+                        if receipt_ttl_seconds is not None
+                        else datetime.timedelta(days=config.receipt_retention_days)
+                    )
                     try:
                         for receipt_device in store_devices:
                             ios_workflow.store_receipt(
@@ -1838,11 +1858,7 @@ class Handler(BaseHTTPRequestHandler):
                                 status=status,
                                 payload=result,
                                 created_at=ios_workflow.iso(created),
-                                expires_at=ios_workflow.iso(
-                                    ios_workflow.add_days(
-                                        created, config.receipt_retention_days
-                                    )
-                                ),
+                                expires_at=ios_workflow.iso(created + retention),
                             )
                     except sqlite3.IntegrityError:
                         # A second process could still win the insert; roll back this
@@ -2430,15 +2446,28 @@ class Handler(BaseHTTPRequestHandler):
             )
         body = self._body()
         self._ios_closed_fields(body, {"label"})
-        try:
-            result = ios_devices.mint_watch(
-                conn,
-                parent_device_id=device["device_id"],
-                label=body.get("label"),
-            )
-        except ValueError as exc:
-            raise ios_workflow.IOSWorkflowError(400, "validation_failed", str(exc)) from exc
-        self._json(201, result)
+
+        def mint(c, _device, payload):
+            try:
+                return ios_devices.mint_watch(
+                    c,
+                    parent_device_id=device["device_id"],
+                    label=payload.get("label"),
+                )
+            except ValueError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", str(exc)
+                ) from exc
+
+        # Minting replaces (revokes) the active watch, so a lost 201 retried blindly would
+        # revoke the credential it just delivered. With an Idempotency-Key the receipt replays
+        # the original 201 instead. That receipt carries the plaintext watch token, so it gets
+        # the short watch-mint retention rather than the standard 30-day window.
+        self._ios_mutation(
+            conn, device, "/api/ios/v1/devices/watch", body, config, mint,
+            status=201, require_key=False,
+            receipt_ttl_seconds=config.watch_mint_receipt_retention_seconds,
+        )
 
     def _ios_delete(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -7819,6 +7848,7 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
     # is published before the guarded publish, so the work can simply run again.
     with db.Store(db_path) as store:
         ios_workflow.reset_interrupted(store.connection)
+        ios_workflow.prune_receipts(store.connection, ios_workflow.now_iso())
     ios_plan_worker.start_dispatcher(db_path, _CPU_JOB_SLOTS)
     return server
 

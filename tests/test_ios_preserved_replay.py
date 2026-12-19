@@ -628,6 +628,7 @@ def test_preserved_header_is_validated_on_prescription_and_illness_routes(ios, m
         ("/api/ios/v1/illness", {"action": "start", "date": "2026-12-19"}),
         ("/api/ios/v1/healthkit/samples", {"samples": []}),
         ("/api/ios/v1/deload/postpone", {}),
+        ("/api/ios/v1/devices/watch", {"label": "Watch"}),
     ):
         status, refused, _headers = _post_preserved(
             ios, path, token=token, key=uuid.uuid4().hex,
