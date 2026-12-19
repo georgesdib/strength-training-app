@@ -41,7 +41,7 @@ guidance.
 | [W3-INTERACTION-MATRIX-2026-10-31](audits/W3-INTERACTION-MATRIX-2026-10-31.md) | 768-case modifier interaction matrix | closed / triaged | [W3-MODIFIER-MATRIX](audits/W3-MODIFIER-MATRIX.md), [LIMITATIONS-REGISTER](../technical/reference/LIMITATIONS-REGISTER.md) |
 | [W3-MODIFIER-MATRIX](audits/W3-MODIFIER-MATRIX.md) | W3 modifier-order audit | closed | [WORKOUT-GENERATION](../technical/methodology/WORKOUT-GENERATION.md) |
 | [W4-PROGRAMME-EVIDENCE](audits/W4-PROGRAMME-EVIDENCE.md) | Evidence classification for the programme | closed | [METHODOLOGY](../technical/methodology/METHODOLOGY.md) |
-| [W5-PROSPECTIVE-EVALUATION](audits/W5-PROSPECTIVE-EVALUATION.md) | Prospective evaluation protocol | closed | [OUTCOMES](../technical/features/OUTCOMES.md) |
+| [W5-PROSPECTIVE-EVALUATION](audits/W5-PROSPECTIVE-EVALUATION.md) | Prospective evaluation protocol | closed 2026-12-19 (owner decision, not run) | [OUTCOMES](../technical/features/OUTCOMES.md) |
 | [W8-VOLUME-BALANCE](audits/W8-VOLUME-BALANCE.md) | Weekly set/spinal/time balance audit | closed | [VOLUME-MANAGEMENT](../technical/methodology/VOLUME-MANAGEMENT.md) |
 | [W9-SPINAL-CAP](audits/W9-SPINAL-CAP.md) | Spinal-cap audit | closed; cap 6 supersedes | [SPINAL-COST](../technical/methodology/SPINAL-COST.md) |
 | [W10-AGE](audits/W10-AGE.md) | Age-in-state audit | closed | [DATA-MODEL](../technical/architecture/DATA-MODEL.md) §11 |

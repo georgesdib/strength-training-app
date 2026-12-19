@@ -1,6 +1,6 @@
 # LIMITATIONS REGISTER
 
-**Status:** living register, updated 2026-12-16. It is the only public place accepted
+**Status:** living register, updated 2026-12-19. It is the only public place accepted
 limitations are listed; the roadmap keeps no second table. Private historical-data limitations
 are kept in the git-ignored private record only.
 **Purpose:** keep every known limitation from the audits in one place so later work can revisit
@@ -41,7 +41,7 @@ This register does not override the detailed audit reports. It indexes them.
 | LIM-28 | The engine does not enforce measured session duration; it only warns against the planned cap | accepted (design decision) | W1, DEC-W1-01 | intentional; the cap remains advisory |
 | LIM-29 | Forecast deload is now build-time, but a forecast is still not a persisted plan | documented | W1 | a persisted plan is introduced |
 | LIM-30 | W3 interaction fixes were regression-tested for the audited cases, not every imaginable combination; the 768-case invariant matrix now has zero flags after the flare, minimum/deload and readiness/technique composition fixes | closed | W3, W3-INTERACTION-MATRIX-2026-10-31, DEC-W3-03 | reopen if a new modifier or ordering change is added |
-| LIM-31 | The prospective evaluation protocol has not yet been run for a new block | open | W5 | 8–12 weeks of prospective data |
+| LIM-31 | The prospective evaluation protocol has not yet been run for a new block | closed 2026-12-19 (owner decision): no prospective block will be run; the protocol and read-only summary remain available as a Legacy diagnostic | W5; owner decision 2026-12-19 | no active plan; reopen only under a new decision |
 | LIM-32 | A stable-lift ±2.5% change threshold is a practical noise guard, not a validated minimal important difference | closed 2026-11-24 (design choice) | W5 | closed: ±2.5% is the accepted descriptive cut-off for the W5 up/down/stable label. It never changes a prescription, so a validated minimal important difference is not required; revisit only if that label ever drives a decision |
 | LIM-33 | Prospective review remains observational; it cannot establish causation | closed 2026-11-24 (design choice) | W5, W6 | closed: the review is descriptive by design and makes no causal claim, so this is not a gap to fix. A causal question would need a separate controlled or natural-experiment design, which is out of scope |
 | LIM-34 | The weekly split is bench-heavy (12 bench vs 7 squat and 6.5 hinge sets, plus 6 knee-flexion and 6 core sets); the exact ratio is a strength-priority choice, not an evidence-derived optimum | accepted (policy choice) | W8, DEC-KNEEFLEX-01 | intentional policy; revisit only for a different strength priority |

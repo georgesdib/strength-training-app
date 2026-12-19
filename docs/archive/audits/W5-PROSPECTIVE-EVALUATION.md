@@ -1,6 +1,6 @@
 # W5 — PROSPECTIVE EVALUATION PROTOCOL
 
-**Status:** protocol and read-only summary implemented 2026-10-23. No model or policy change.
+**Status:** protocol and read-only summary implemented 2026-10-23. **Closed 2026-12-19 by owner decision:** no prospective block will be run; the protocol and read-only summary remain as a Legacy diagnostic. No model or policy change; no evaluation result.
 **Purpose:** define, before looking at the next block, what “is this working?” means.
 **Scope:** one athlete, observational, descriptive. No causal claim.
 
@@ -188,13 +188,14 @@ The protocol uses existing data and functions; no new table or model:
 
 - CLI: `strength-coach prospective --weeks 4|8|12 [--date ...] [--json]`
 - API: `GET /api/prospective?weeks=8&date=...`
-- UI: **Outcomes → Prospective check**
+- UI: **Legacy → Prospective check**
 - The panel shows per-lift status, attendance, planned vs completed work, RIR adherence,
   measured duration, review flags and coverage.
 - It reads only; it does not create a snapshot, model or prescription.
 
-The protocol has not yet been run for a new prospective block. This is the output definition
-and read-only summary, not evidence that the programme works.
+The protocol was not run for a new prospective block; the owner closed the item on 2026-12-19
+without running one. This is the output definition and read-only summary, not evidence that the
+programme works.
 
 ## 11. Exit criteria
 
