@@ -181,7 +181,9 @@ independent validation. *Not applicable* means the metric is not computable from
 
 **Gate decision.** Recorded as DEC-MON-05. Monitoring remains descriptive and provisional; no
 monitoring change is approved. Reopening a validation requires a new owner decision, a
-pre-registered protocol and adequate measured tests. The app's phase inventory now carries the 2026-12-18 closure and sets the review follow-up due
+pre-registered protocol and adequate measured tests. On 2026-12-19 the owner accepted the
+provisional state and closed LIM-61: validation is not pursued, and monitoring remains descriptive
+and provisional. The app's phase inventory now carries the 2026-12-18 closure and sets the review follow-up due
 date to that day; recording the decision in the Today follow-up remains the owner's action.
 
 ## Design history and metric catalogue
