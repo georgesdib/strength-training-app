@@ -762,6 +762,7 @@ def test_form_and_complete_materialise_once(ios):
     )
     assert status == 409, body
     assert body["code"] == "workout_not_active"
+    assert body["details"]["status"] == "completed"
 
     status, history = _request(ios["base"], "/api/ios/v1/history", token=token)
     assert status == 200
