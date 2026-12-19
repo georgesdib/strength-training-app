@@ -1633,6 +1633,81 @@ def add_set(
     return get(conn, workout_id)
 
 
+def matching_set(
+    conn,
+    workout_id: str,
+    *,
+    exercise_id: str,
+    load_kg: float | None = None,
+    reps: int | None = None,
+    rir: int | None = None,
+    velocity: float | None = None,
+    source: str = "manual",
+    set_index: int | None = None,
+    plan_item_index: int | None = None,
+    substitutes_plan_item_index: int | None = None,
+    rep_velocities: list[dict] | None = None,
+    performed_at: str | None = None,
+    origin_device_id: str | None = None,
+) -> dict | None:
+    """Return the workout when this exact set is already recorded, else None.
+
+    Read-only counterpart of add_set's replay check. Preserved replay can arrive after the
+    stored receipt expired and the session has since completed; when the set is already there
+    the replay is acknowledged instead of being refused as new late work or duplicated. It
+    never appends or mutates, and a set without an explicit index cannot be identified, so it
+    returns None for the caller to apply the normal rules.
+    """
+    if not exercise_id or set_index is None:
+        return None
+    workout = get(conn, workout_id)
+    if workout is None:
+        return None
+    set_index = int(set_index)
+    if set_index < 1:
+        return None
+    if origin_device_id is not None and (
+        not isinstance(origin_device_id, str) or not origin_device_id.strip()
+    ):
+        return None
+    rep_detail = _rep_velocity_detail(reps, rep_velocities)
+    if rep_detail and velocity is None:
+        velocity = round(
+            sum(item["velocity_mps"] for item in rep_detail) / len(rep_detail), 3
+        )
+    item_index, substitutes_index = _set_attribution(
+        workout, exercise_id, plan_item_index, substitutes_plan_item_index
+    )
+    performed = _parse(performed_at) if performed_at is not None else None
+    if performed_at is not None and performed is None:
+        return None
+    existing = conn.execute(
+        "SELECT * FROM workout_set WHERE workout_id = ? AND exercise_id = ? "
+        "AND set_index = ?",
+        (workout_id, exercise_id, set_index),
+    ).fetchone()
+    if existing is None:
+        return None
+    if not _set_payload_matches(
+        conn, existing,
+        workout_id=workout_id,
+        exercise_id=exercise_id,
+        set_index=set_index,
+        load_kg=load_kg,
+        reps=reps,
+        rir=rir,
+        velocity=velocity,
+        rep_detail=rep_detail,
+        source=source,
+        item_index=item_index,
+        substitutes_index=substitutes_index,
+        performed=performed,
+        origin_device_id=origin_device_id,
+    ):
+        return None
+    return workout
+
+
 def update_set(
     conn,
     workout_id: str,

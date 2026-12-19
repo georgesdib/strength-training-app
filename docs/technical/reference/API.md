@@ -626,6 +626,27 @@ execution change, not a plan edit (`DEC-RESOLVER-23`). `plan_modified_json` rema
 historical rows, and the `409 plan_item_mismatch` guard is gone: an unannotated stale index is
 preserved as extra work rather than rejected.
 
+**Preserved replay across credential invalidation (2026-12-19).** The start and workout-mutation
+routes accept an optional `X-Preserved-Pairing: <old phone pairing device id>` header for work
+captured under a superseded pairing of the same server. It is outside the JSON body, so the
+request hash and operation id are unchanged. Without the header every strict pairing/origin
+rule is unchanged. With the header: the old pairing must be a phone device in `ios_device`
+(revoked allowed; an unknown or watch id is `400 preserved_pairing_unknown`); the usual bearer
+token and mutation capability are still required (watch read-only stays `403 watch_read_only`);
+an old plan start is accepted when the plan is not expired and is either unconsumed or adopted
+for the same execution (supersession is allowed only when caused solely by revoking that
+pairing); `origin_device_id` may come from the preserved pairing (including revoked watches)
+or the caller's current pairing for a workout whose plan belongs to the preserved pairing; and
+idempotency receipts resolve across the current device, the preserved pairing and its watches,
+with committed preserved operations stored under both lineages so repeated re-pairings cannot
+duplicate. The original plan pairing and set origin remain the provenance; the current device
+is the owner/committer and each preserved replay writes an audit line to stderr. Existing
+non-preserved requests and old clients are unaffected; migrations: none. Implementation and
+tests: `strength_coach/web/server.py`, `strength_coach/store/ios_workflow.py`,
+`strength_coach/workout.py`, `strength_coach/workout_execution.py` and
+`tests/test_ios_preserved_replay.py`; canonical shared contract is the portfolio
+`docs/contracts/IOS-WATCH-CONTRACT.md` §14.2.
+
 Workout-detail sets carry the stable plan-item identity as both `plan_item_index` (the API field)
 and `prescription_item_index` (the stored column name kept for existing web consumers). An
 unattributed set has both as null.

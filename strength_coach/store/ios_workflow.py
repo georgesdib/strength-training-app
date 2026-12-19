@@ -21,6 +21,11 @@ from typing import Any
 from strength_coach.store.db import transaction
 
 RECEIPT_REPLAY_HEADER = "Idempotent-Replay"
+# Optional preserved-replay context: the phone pairing device id that captured the work
+# before a credential wipe. It travels outside the JSON body so idempotency request hashes
+# stay stable, and it is not a credential (a revoked bearer token still cannot authenticate).
+PRESERVED_PAIRING_HEADER = "X-Preserved-Pairing"
+PRESERVED_PAIRING_MAX_LENGTH = 64
 
 STATUS_QUEUED = "queued"
 STATUS_BUILDING = "building"
@@ -111,6 +116,56 @@ def pairing_device_id(conn, device_id: str) -> str:
     return str(device_id)
 
 
+def resolve_preserved_pairing(conn, raw: object) -> str | None:
+    """Validate an optional X-Preserved-Pairing header value against this server's devices.
+
+    Absent or blank means no preserved context, so every strict rule (pairing match, live
+    origin, device-scoped receipts) keeps applying. A non-blank value must name an existing
+    phone pairing on this server; revoked pairings are allowed because replaying work preserved
+    across a credential wipe is the whole point. Unknown ids and watch ids (a watch is not a
+    pairing) are rejected with the additive `preserved_pairing_unknown` code so the client can
+    keep the work as a visible conflict instead of retrying forever.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise IOSWorkflowError(
+            400, "preserved_pairing_unknown",
+            "the preserved pairing header must name a device",
+            fields={PRESERVED_PAIRING_HEADER: "unknown pairing"},
+        )
+    value = raw.strip()
+    if not value:
+        return None
+    row = None
+    if len(value) <= PRESERVED_PAIRING_MAX_LENGTH:
+        row = conn.execute(
+            "SELECT kind FROM ios_device WHERE device_id = ?", (value,)
+        ).fetchone()
+    if row is None or row["kind"] != "phone":
+        raise IOSWorkflowError(
+            400, "preserved_pairing_unknown",
+            "the preserved pairing is not known to this server",
+            fields={PRESERVED_PAIRING_HEADER: "unknown pairing"},
+        )
+    return value
+
+
+def preserved_pairing_lineage(conn, pairing_device_id: str) -> list[str]:
+    """Every device id that belongs to one pairing: the phone first, then its watches.
+
+    Revoked devices stay in the lineage, so a receipt recorded before the wipe (or by the old
+    watch) is still found after the phone re-pairs.
+    """
+    rows = conn.execute(
+        "SELECT device_id FROM ios_device "
+        "WHERE device_id = ? OR parent_device_id = ? "
+        "ORDER BY CASE WHEN device_id = ? THEN 0 ELSE 1 END, created_at, device_id",
+        (str(pairing_device_id), str(pairing_device_id), str(pairing_device_id)),
+    ).fetchall()
+    return [str(row["device_id"]) for row in rows]
+
+
 def enqueue_plan_request(
     conn,
     *,
@@ -193,6 +248,47 @@ def get_plan(conn, issued_plan_id: str, device_id: str):
         (str(issued_plan_id),),
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+def superseded_only_by_revocation(conn, row) -> bool:
+    """True when a plan was retired only because its own pairing was revoked.
+
+    Revoking a phone supersedes its live plan (`ios_devices.revoke_device`) at the revocation
+    instant; preserved replay may still start that plan. A plan retired by a newer request may
+    not. Rowid (insertion order) tells the two apart even when timestamps share a second, and
+    the revocation timestamp is the supersession timestamp when revocation was the cause.
+    """
+    superseded_at = row["superseded_at"]
+    if not superseded_at:
+        return False
+    newer = conn.execute(
+        "SELECT 1 FROM ios_issued_plan "
+        "WHERE pairing_device_id = ? "
+        "  AND rowid > (SELECT rowid FROM ios_issued_plan WHERE issued_plan_id = ?) "
+        "LIMIT 1",
+        (row["pairing_device_id"], row["issued_plan_id"]),
+    ).fetchone()
+    if newer is not None:
+        return False
+    revoked = conn.execute(
+        "SELECT revoked_at FROM ios_device WHERE device_id = ?",
+        (row["pairing_device_id"],),
+    ).fetchone()
+    return bool(
+        revoked is not None
+        and revoked["revoked_at"] is not None
+        and str(revoked["revoked_at"]) == str(superseded_at)
+    )
+
+
+def workout_plan_pairing(conn, workout_id: str) -> str | None:
+    """The pairing that issued the plan linked to a workout, or None when there is none."""
+    row = conn.execute(
+        "SELECT pairing_device_id FROM ios_issued_plan WHERE workout_id = ? "
+        "ORDER BY created_at DESC, issued_plan_id DESC LIMIT 1",
+        (str(workout_id),),
+    ).fetchone()
+    return str(row["pairing_device_id"]) if row is not None else None
 
 
 def select_next_request(conn, at_iso: str):
@@ -339,14 +435,29 @@ def consume_plan(
     consumed_at: str,
     *,
     prescription_id: str | None = None,
+    allow_superseded_at: str | None = None,
 ) -> int:
-    """Link a started workout. `prescription_id` is written only for a post-R7 preview."""
-    cursor = conn.execute(
+    """Link a started workout. `prescription_id` is written only for a post-R7 preview.
+
+    `allow_superseded_at` is set only for preserved replay of a plan retired solely by
+    revoking its pairing: the write still requires that exact supersession timestamp, so a
+    concurrent newer plan can never be overwritten. Every ordinary start keeps the
+    superseded_at IS NULL guard.
+    """
+    sql = (
         "UPDATE ios_issued_plan SET consumed_at = ?, workout_id = ?, "
         "       prescription_id = COALESCE(?, prescription_id) "
-        "WHERE issued_plan_id = ? AND consumed_at IS NULL AND superseded_at IS NULL",
-        (consumed_at, workout_id, prescription_id, str(issued_plan_id)),
+        "WHERE issued_plan_id = ? AND consumed_at IS NULL"
     )
+    params: list[Any] = [
+        consumed_at, workout_id, prescription_id, str(issued_plan_id)
+    ]
+    if allow_superseded_at is None:
+        sql += " AND superseded_at IS NULL"
+    else:
+        sql += " AND (superseded_at IS NULL OR superseded_at = ?)"
+        params.append(str(allow_superseded_at))
+    cursor = conn.execute(sql, tuple(params))
     return int(cursor.rowcount)
 
 
@@ -376,6 +487,44 @@ def get_receipt(conn, device_id: str, operation_id: str):
         (str(device_id), str(operation_id)),
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+def receipt_devices(conn, current_device_id: str, preserved_pairing: str | None) -> list[str]:
+    """Receipt keys an operation may resolve to, highest priority first.
+
+    The current device is always first, so an ordinary request behaves exactly as before and a
+    current-device receipt wins if several exist. A preserved request also resolves the old
+    pairing phone and its watches, so a replay after one or more re-pairings finds a receipt
+    recorded under any earlier device in the preserved lineage.
+    """
+    order = [str(current_device_id)]
+    if preserved_pairing:
+        for device_id in preserved_pairing_lineage(conn, preserved_pairing):
+            if device_id not in order:
+                order.append(device_id)
+    return order
+
+
+def receipt_store_devices(current_device_id: str, preserved_pairing: str | None) -> list[str]:
+    """Where a committed response is recorded.
+
+    Always the current device (the committer), plus the preserved pairing when a preserved
+    request commits, so a later re-pairing that still names the original old pairing resolves
+    the receipt instead of executing the operation again.
+    """
+    order = [str(current_device_id)]
+    if preserved_pairing and str(preserved_pairing) not in order:
+        order.append(str(preserved_pairing))
+    return order
+
+
+def find_receipt(conn, device_ids: list[str], operation_id: str):
+    """Resolve one operation receipt across ordered device ids; the first match wins."""
+    for device_id in device_ids:
+        row = get_receipt(conn, device_id, operation_id)
+        if row is not None:
+            return row
+    return None
 
 
 def store_receipt(
