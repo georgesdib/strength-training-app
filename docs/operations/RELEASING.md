@@ -53,8 +53,9 @@ There is no separate formatter or frontend build command.
 6. extracts the source archive and runs tools/smoke_release.py against a disposable database.
 
 The smoke test starts the real HTTP server, checks the page and static assets, opens the
-WORKOUT-GENERATION document, reads the active-workout API, saves synthetic readiness, reads it
-back and builds a prescription. It does not execute JavaScript or replace a browser test.
+WORKOUT-GENERATION document, reads the active-workout API, imports a synthetic training
+history through the public import route, saves the profile limit and builds a prescription
+through the default resolver path. It does not execute JavaScript or replace a browser test.
 
 ## Versioning
 
