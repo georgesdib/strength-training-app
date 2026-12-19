@@ -360,7 +360,7 @@ def test_bootstrap_contract(ios):
         "healthkit": False,
         "healthkit_readiness": True,
         "healthkit_activity": True,
-        "offline": False,
+        "offline": True,
         "intelligence_read": True,
         "receipt_retention_days": 30,
         "reconciliation_window_days": 7,
@@ -696,4 +696,3 @@ def test_cli_pair_end_to_end_with_the_running_server(ios, capsys):
     assert status == 200, body
     assert body["device"]["label"] == "iPhone"
     assert _device_count(ios["path"]) == 1
-

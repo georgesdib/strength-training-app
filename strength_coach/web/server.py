@@ -268,7 +268,9 @@ def _ios_capabilities() -> dict[str, Any]:
 
     The capability object is additive: boolean feature flags keep their meaning, and the
     numeric retention/window limits let a client reason about receipts and late work without
-    hard-coding server configuration.
+    hard-coding server configuration. ``offline`` advertises support for the unified offline
+    execution contract (durable capture replay, merge and reconciliation), not server
+    reachability, so it follows the same write switch as the other write capabilities.
     """
     config = ios_config.load_config()
     enabled = config.mutations_enabled
@@ -277,6 +279,7 @@ def _ios_capabilities() -> dict[str, Any]:
     capabilities["workout_write"] = enabled
     capabilities["healthkit_readiness"] = enabled
     capabilities["healthkit_activity"] = enabled
+    capabilities["offline"] = enabled
     # Additive read route; advertised only because the route exists, per the contract.
     capabilities["intelligence_read"] = True
     capabilities["receipt_retention_days"] = config.receipt_retention_days
