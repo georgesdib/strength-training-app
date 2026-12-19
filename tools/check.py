@@ -102,6 +102,12 @@ def tests_for(paths: list[str]) -> list[str]:
             chosen.append(name)
 
     for path in paths:
+        if path == "tests/conftest.py":
+            # Shared fixtures affect every test; map them to the smoke set, not to
+            # a "test file" that collects nothing (pytest exits 5 on no tests).
+            for name in DEFAULT_TESTS:
+                add(name)
+            continue
         if path.startswith("tests/") and path.endswith(".py"):
             add(path)
             continue

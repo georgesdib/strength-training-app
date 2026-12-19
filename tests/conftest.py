@@ -10,8 +10,10 @@ Tests fall into two groups:
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,45 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+
+def _disk_backed_pytest_tmp() -> Path | None:
+    """Disk-backed scratch root when /tmp is a tmpfs, else None.
+
+    The external disk is exFAT (fixed modes like 0755/0644), so it cannot host tests that
+    assert POSIX permissions; the root filesystem's cache dir is a real POSIX filesystem.
+    """
+    try:
+        mounts = [line.split() for line in Path("/proc/mounts").read_text().splitlines()]
+    except OSError:
+        return None
+    if not any(len(parts) >= 3 and parts[1] == "/tmp" and parts[2] == "tmpfs" for parts in mounts):
+        return None
+    cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+    root = cache / "pytest-tmp"
+    try:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return root if os.access(root, os.W_OK) else None
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config):
+    """Keep pytest scratch off this box's 1.9G /tmp tmpfs when it is RAM-backed.
+
+    Agent shells run `bash -c` and never read ~/.bashrc, so the shell-level PYTEST_ADDOPTS
+    workaround cannot be relied on here (it filled /tmp on 2026-12-19). Redirecting the temp
+    root keeps pytest's normal numbered-directory retention; an explicit TMPDIR still wins.
+    On machines whose /tmp is a normal disk filesystem the default is unchanged.
+    """
+    if os.environ.get("TMPDIR"):
+        return
+    root = _disk_backed_pytest_tmp()
+    if root is None:
+        return
+    os.environ["TMPDIR"] = str(root)
+    tempfile.tempdir = None
 
 
 @pytest.fixture(scope="session", autouse=True)
