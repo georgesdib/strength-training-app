@@ -1096,35 +1096,36 @@ def set_form_rating(conn, workout_id: str, *, exercise_id: str, rating: int,
     finished; inside the reconciliation window it is appended to both the draft and the durable
     `session_form_rating` so reports see it too (WP2a).
     """
-    workout = get(conn, workout_id)
-    if workout is None:
-        raise ValueError("workout not found")
-    late_applied = _late_window(conn, workout, late, {
-        "exercise_id": exercise_id, "rating": rating, "note": note,
-    })
-    exercise_id = _validate_exercise(exercise_id)
-    value = int(rating)
-    if not 1 <= value <= 5:
-        raise ValueError("form rating must be between 1 and 5")
-    plan_ids = {str(item.get("exercise_id")) for item in (workout.get("plan") or {}).get("items") or []}
-    set_ids = {str(item.get("exercise_id")) for item in _sets(conn, workout_id)}
-    if exercise_id not in plan_ids and exercise_id not in set_ids:
-        raise ValueError(f"{exercise_id} is not part of this workout")
-    conn.execute(
-        "INSERT INTO workout_form_rating (workout_id, exercise_id, rating, note) "
-        "VALUES (?, ?, ?, ?)",
-        (str(workout_id), exercise_id, value, note or None),
-    )
-    _event(conn, workout_id, "form_rating",
-           {"exercise_id": exercise_id, "rating": value, "late": late_applied})
-    if late_applied:
+    with db.transaction(conn):
+        workout = get(conn, workout_id)
+        if workout is None:
+            raise ValueError("workout not found")
+        late_applied = _late_window(conn, workout, late, {
+            "exercise_id": exercise_id, "rating": rating, "note": note,
+        })
+        exercise_id = _validate_exercise(exercise_id)
+        value = int(rating)
+        if not 1 <= value <= 5:
+            raise ValueError("form rating must be between 1 and 5")
+        plan_ids = {str(item.get("exercise_id")) for item in (workout.get("plan") or {}).get("items") or []}
+        set_ids = {str(item.get("exercise_id")) for item in _sets(conn, workout_id)}
+        if exercise_id not in plan_ids and exercise_id not in set_ids:
+            raise ValueError(f"{exercise_id} is not part of this workout")
         conn.execute(
-            "INSERT INTO session_form_rating (session_id, exercise_id, rating, note) "
+            "INSERT INTO workout_form_rating (workout_id, exercise_id, rating, note) "
             "VALUES (?, ?, ?, ?)",
             (str(workout_id), exercise_id, value, note or None),
         )
-    _touch(conn, workout_id)
-    return get(conn, workout_id)
+        _event(conn, workout_id, "form_rating",
+               {"exercise_id": exercise_id, "rating": value, "late": late_applied})
+        if late_applied:
+            conn.execute(
+                "INSERT INTO session_form_rating (session_id, exercise_id, rating, note) "
+                "VALUES (?, ?, ?, ?)",
+                (str(workout_id), exercise_id, value, note or None),
+            )
+        _touch(conn, workout_id)
+        return get(conn, workout_id)
 
 
 def _sets(conn, workout_id: str) -> list[dict]:
@@ -1750,62 +1751,65 @@ def update_set(
     late: bool = False,
 ) -> dict:
     """Append a correction event for an actual set; the base row is never mutated."""
-    workout = get(conn, workout_id)
-    if workout is None:
-        raise ValueError("workout not found")
-    late_applied = _late_window(conn, workout, late, {
-        "set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
-        "velocity": velocity,
-    })
-    row = conn.execute(
-        "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
-        (workout_id, int(set_id)),
-    ).fetchone()
-    if row is None:
-        raise ValueError("set not found")
-    if not any(int(item["set_id"]) == int(set_id) for item in _sets(conn, workout_id)):
-        # The set exists but was removed; a correction must never resurrect it.
-        if not late_applied:
+    with db.transaction(conn):
+        workout = get(conn, workout_id)
+        if workout is None:
+            raise ValueError("workout not found")
+        late_applied = _late_window(conn, workout, late, {
+            "set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
+            "velocity": velocity,
+        })
+        row = conn.execute(
+            "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
+            (workout_id, int(set_id)),
+        ).fetchone()
+        if row is None:
             raise ValueError("set not found")
-        raise reconciliation.Rejected(
-            "that set was removed; a correction cannot restore it",
-            {"set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
-             "velocity": velocity},
-            reason="set_removed",
+        if not any(int(item["set_id"]) == int(set_id) for item in _sets(conn, workout_id)):
+            # The set exists but was removed; a correction must never resurrect it.
+            if not late_applied:
+                raise ValueError("set not found")
+            raise reconciliation.Rejected(
+                "that set was removed; a correction cannot restore it",
+                {"set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
+                 "velocity": velocity},
+                reason="set_removed",
+            )
+        payload = {
+            "load_kg": load_kg, "reps": reps, "rir": rir, "velocity": velocity,
+        }
+        _event(
+            conn, workout_id, "update_set",
+            {**payload, "late": late_applied}, target_set_id=int(set_id),
         )
-    payload = {
-        "load_kg": load_kg, "reps": reps, "rir": rir, "velocity": velocity,
-    }
-    _event(
-        conn, workout_id, "update_set",
-        {**payload, "late": late_applied}, target_set_id=int(set_id),
-    )
-    # A correction is a sign of life: without this, a long session whose last action was fixing
-    # a set could look idle to the warning and abandonment sweep. add_set and remove_set touch.
-    _touch(conn, workout_id)
-    if late_applied:
-        _repair_late_set(conn, workout_id, int(set_id))
-    return get(conn, workout_id)
+        # A correction is a sign of life: without this, a long session whose last action was
+        # fixing a set could look idle to the warning and abandonment sweep. add_set and
+        # remove_set touch.
+        _touch(conn, workout_id)
+        if late_applied:
+            _repair_late_set(conn, workout_id, int(set_id))
+        return get(conn, workout_id)
 
 
 def remove_set(conn, workout_id: str, set_id: int, *, late: bool = False) -> dict:
-    workout = get(conn, workout_id)
-    if workout is None:
-        raise ValueError("workout not found")
-    late_applied = _late_window(conn, workout, late, {"set_id": int(set_id)})
-    row = conn.execute(
-        "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
-        (workout_id, set_id),
-    ).fetchone()
-    if row is None:
-        raise ValueError("set not found")
-    _event(conn, workout_id, "remove_set",
-           {"set_id": int(set_id), "late": late_applied},
-           target_set_id=int(set_id))
-    if late_applied:
-        _repair_late_set(conn, workout_id, int(set_id), removed=True)
-    _touch(conn, workout_id)
-    return get(conn, workout_id)
+    with db.transaction(conn):
+        workout = get(conn, workout_id)
+        if workout is None:
+            raise ValueError("workout not found")
+        late_applied = _late_window(conn, workout, late, {"set_id": int(set_id)})
+        row = conn.execute(
+            "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
+            (workout_id, set_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("set not found")
+        _event(conn, workout_id, "remove_set",
+               {"set_id": int(set_id), "late": late_applied},
+               target_set_id=int(set_id))
+        if late_applied:
+            _repair_late_set(conn, workout_id, int(set_id), removed=True)
+        _touch(conn, workout_id)
+        return get(conn, workout_id)
 
 
 def _validate_exercise(exercise_id: str) -> str:
@@ -2558,68 +2562,70 @@ def import_csv(conn, workout_id: str, text: str, *, apply: bool = False,
     # The plan is frozen at start, so a file exercise that is not on it becomes extra work:
     # the sets are imported with no plan attribution instead of extending the prescription
     # (DEC-RESOLVER-23). The preview's `plan_new` flag labels those rows for the client.
-    batch_id = uuid.uuid4().hex
-    undo: list[dict] = []
-    for row in parsed["rows"]:
-        base = conn.execute(
-            "SELECT set_id FROM workout_set WHERE workout_id = ? AND exercise_id = ? "
-            "AND set_index = ?",
-            (workout_id, row["exercise_id"], row["set_index"]),
-        ).fetchone()
-        payload = {
-            "load_kg": row["load_kg"], "reps": row["reps"], "rir": row["rir"],
-            "velocity": row["velocity_mps"], "source": "import",
-        }
-        target_set_id: int
-        if base is None:
-            after = add_set(
-                conn, workout_id,
-                exercise_id=row["exercise_id"],
-                load_kg=row["load_kg"],
-                reps=row["reps"],
-                rir=row["rir"],
-                velocity=row["velocity_mps"],
-                source="import",
-                set_index=row["set_index"],
-            )
-            created = next(
-                item for item in after["sets"]
-                if item.get("exercise_id") == row["exercise_id"]
-                and int(item.get("set_index") or 0) == int(row["set_index"])
-            )
-            target_set_id = int(created["set_id"])
-            undo.append({"action": "remove", "set_id": target_set_id})
-        else:
-            # The base row is immutable; restore if removed, then append the corrected values.
-            current = next(
-                (item for item in _sets(conn, workout_id)
-                 if int(item["set_id"]) == int(base["set_id"])),
-                None,
-            )
-            if current is None:
-                _event(conn, workout_id, "restore_set", {},
-                       target_set_id=int(base["set_id"]))
-            before = {
-                key: (current or {}).get(key)
-                for key in ("load_kg", "reps", "rir", "velocity", "source")
+    with db.transaction(conn):
+        batch_id = uuid.uuid4().hex
+        undo: list[dict] = []
+        for row in parsed["rows"]:
+            base = conn.execute(
+                "SELECT set_id FROM workout_set WHERE workout_id = ? AND exercise_id = ? "
+                "AND set_index = ?",
+                (workout_id, row["exercise_id"], row["set_index"]),
+            ).fetchone()
+            payload = {
+                "load_kg": row["load_kg"], "reps": row["reps"], "rir": row["rir"],
+                "velocity": row["velocity_mps"], "source": "import",
             }
-            target_set_id = int(base["set_id"])
-            undo.append({"action": "update", "set_id": target_set_id,
-                         "before": before})
-            _event(conn, workout_id, "update_set", payload,
-                   target_set_id=target_set_id)
-        if row.get("rep_velocities"):
-            prior = _append_reps(
-                conn, workout_id, target_set_id, row["rep_velocities"],
-                source="import", batch_id=batch_id,
-            )
-            undo.append({
-                "action": "reps", "set_id": target_set_id,
-                "before": (prior or {}).get("reps") or [],
-            })
-    _event(conn, workout_id, "import_applied",
-           {"batch_id": batch_id, "undo": undo})
-    return {"preview": parsed, "workout": get(conn, workout_id)}
+            target_set_id: int
+            if base is None:
+                after = add_set(
+                    conn, workout_id,
+                    exercise_id=row["exercise_id"],
+                    load_kg=row["load_kg"],
+                    reps=row["reps"],
+                    rir=row["rir"],
+                    velocity=row["velocity_mps"],
+                    source="import",
+                    set_index=row["set_index"],
+                )
+                created = next(
+                    item for item in after["sets"]
+                    if item.get("exercise_id") == row["exercise_id"]
+                    and int(item.get("set_index") or 0) == int(row["set_index"])
+                )
+                target_set_id = int(created["set_id"])
+                undo.append({"action": "remove", "set_id": target_set_id})
+            else:
+                # The base row is immutable; restore if removed, then append the corrected
+                # values.
+                current = next(
+                    (item for item in _sets(conn, workout_id)
+                     if int(item["set_id"]) == int(base["set_id"])),
+                    None,
+                )
+                if current is None:
+                    _event(conn, workout_id, "restore_set", {},
+                           target_set_id=int(base["set_id"]))
+                before = {
+                    key: (current or {}).get(key)
+                    for key in ("load_kg", "reps", "rir", "velocity", "source")
+                }
+                target_set_id = int(base["set_id"])
+                undo.append({"action": "update", "set_id": target_set_id,
+                             "before": before})
+                _event(conn, workout_id, "update_set", payload,
+                       target_set_id=target_set_id)
+            if row.get("rep_velocities"):
+                prior = _append_reps(
+                    conn, workout_id, target_set_id, row["rep_velocities"],
+                    source="import", batch_id=batch_id,
+                )
+                undo.append({
+                    "action": "reps", "set_id": target_set_id,
+                    "before": (prior or {}).get("reps") or [],
+                })
+        _event(conn, workout_id, "import_applied",
+               {"batch_id": batch_id, "undo": undo})
+        return {"preview": parsed, "workout": get(conn, workout_id)}
 
 
 def undo_import(conn, workout_id: str) -> dict:
@@ -2627,40 +2633,41 @@ def undo_import(conn, workout_id: str) -> dict:
     # Symmetric with import_csv(apply=True): only an in-progress workout may change. Undoing
     # on a completed workout would diverge the draft events from the materialised clean_set
     # rows, which no later step reconciles.
-    workout = get(conn, workout_id)
-    if workout is None:
-        raise ValueError("workout not found")
-    if workout["status"] != "in_progress":
-        raise ValueError("workout is not in progress")
-    row = conn.execute(
-        "SELECT event_id, payload_json FROM workout_event WHERE workout_id = ? "
-        "AND event_type = 'import_applied' ORDER BY event_id DESC LIMIT 1",
-        (workout_id,),
-    ).fetchone()
-    if row is None:
-        raise ValueError("no import to undo")
-    payload = json.loads(row["payload_json"] or "{}")
-    undone = conn.execute(
-        "SELECT 1 FROM workout_event WHERE workout_id = ? AND event_type = 'import_undone' "
-        "AND json_extract(payload_json, '$.batch_id') = ? LIMIT 1",
-        (workout_id, payload.get("batch_id")),
-    ).fetchone()
-    if undone is not None:
-        raise ValueError("latest import is already undone")
-    for item in reversed(payload.get("undo", [])):
-        if item.get("action") == "remove":
-            _event(conn, workout_id, "remove_set", {"set_id": item["set_id"]},
-                   target_set_id=int(item["set_id"]))
-        elif item.get("action") == "update":
-            _event(conn, workout_id, "update_set", item.get("before") or {},
-                   target_set_id=int(item["set_id"]))
-        elif item.get("action") == "reps":
-            _append_reps(
-                conn, workout_id, int(item["set_id"]), item.get("before") or [],
-                source="import", batch_id=payload.get("batch_id"),
-            )
-    _event(conn, workout_id, "import_undone", {"batch_id": payload.get("batch_id")})
-    return get(conn, workout_id)
+    with db.transaction(conn):
+        workout = get(conn, workout_id)
+        if workout is None:
+            raise ValueError("workout not found")
+        if workout["status"] != "in_progress":
+            raise ValueError("workout is not in progress")
+        row = conn.execute(
+            "SELECT event_id, payload_json FROM workout_event WHERE workout_id = ? "
+            "AND event_type = 'import_applied' ORDER BY event_id DESC LIMIT 1",
+            (workout_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("no import to undo")
+        payload = json.loads(row["payload_json"] or "{}")
+        undone = conn.execute(
+            "SELECT 1 FROM workout_event WHERE workout_id = ? AND event_type = 'import_undone' "
+            "AND json_extract(payload_json, '$.batch_id') = ? LIMIT 1",
+            (workout_id, payload.get("batch_id")),
+        ).fetchone()
+        if undone is not None:
+            raise ValueError("latest import is already undone")
+        for item in reversed(payload.get("undo", [])):
+            if item.get("action") == "remove":
+                _event(conn, workout_id, "remove_set", {"set_id": item["set_id"]},
+                       target_set_id=int(item["set_id"]))
+            elif item.get("action") == "update":
+                _event(conn, workout_id, "update_set", item.get("before") or {},
+                       target_set_id=int(item["set_id"]))
+            elif item.get("action") == "reps":
+                _append_reps(
+                    conn, workout_id, int(item["set_id"]), item.get("before") or [],
+                    source="import", batch_id=payload.get("batch_id"),
+                )
+        _event(conn, workout_id, "import_undone", {"batch_id": payload.get("batch_id")})
+        return get(conn, workout_id)
 
 
 def _comparison(workout: Mapping[str, Any], *, original: bool = False) -> dict:
