@@ -10,12 +10,15 @@
 # separate so a slow build does not eat the owner's window for starting.
 #
 # receipt_retention_days bounds the idempotency receipts used for safe retries.
+# watch_mint_receipt_retention_seconds bounds only the watch-mint receipt (which carries the
+# plaintext watch token for a lost-response retry), defaulting to one hour when omitted.
 # watch_enabled gates minting a watch device; existing watch credentials are revoked explicitly.
 mutations_enabled: true
 watch_enabled: true
 issued_plan_ttl_seconds: 36000
 plan_request_ttl_seconds: 900
 receipt_retention_days: 30
+watch_mint_receipt_retention_seconds: 3600
 idle_warn_seconds: 10800
 idle_abandon_seconds: 86400
 # How long a completed session still accepts sets from a device that was unreachable when the
@@ -24,6 +27,7 @@ idle_abandon_seconds: 86400
 reconciliation_window_days: 7
 
 # Validation: issued_plan_ttl 60-86400 seconds; plan_request_ttl 60-3600 seconds; retention
-# 1-365 days; idle_warn 60-86400 seconds; idle_abandon 60-604800 seconds;
+# 1-365 days; watch_mint_receipt_retention 60-86400 seconds; idle_warn 60-86400 seconds;
+# idle_abandon 60-604800 seconds;
 # reconciliation_window_days 1-30 days. Malformed or out-of-range values fail closed with a server error rather than
 # silently enabling a mutation path. plan_request_ttl_seconds is optional; omitting it uses 900.

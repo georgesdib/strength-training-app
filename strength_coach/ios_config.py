@@ -33,6 +33,12 @@ DEFAULT_MUTATIONS_ENABLED = True
 # Phase 6 locks the ready-plan window at 4h; the plan-request build deadline is separate.
 DEFAULT_ISSUED_PLAN_TTL_SECONDS = 14400
 DEFAULT_RECEIPT_RETENTION_DAYS = 30
+# A watch-mint idempotency receipt carries the plaintext watch token so a lost 201 can be
+# replayed. Keep it much shorter than the standard mutation receipts: one hour covers the
+# interactive pairing retry while bounding the credential's at-rest exposure.
+DEFAULT_WATCH_MINT_RECEIPT_RETENTION_SECONDS = 3600
+MIN_WATCH_MINT_RECEIPT_RETENTION_SECONDS = 60
+MAX_WATCH_MINT_RECEIPT_RETENTION_SECONDS = 86400
 DEFAULT_IDLE_WARN_SECONDS = 10800
 DEFAULT_IDLE_ABANDON_SECONDS = 86400
 # The watch app ships separately; minting stays closed until the owner enables it.
@@ -44,6 +50,7 @@ FIELDS = (
     "issued_plan_ttl_seconds",
     "plan_request_ttl_seconds",
     "receipt_retention_days",
+    "watch_mint_receipt_retention_seconds",
     "idle_warn_seconds",
     "idle_abandon_seconds",
     "reconciliation_window_days",
@@ -55,6 +62,7 @@ DEFAULTS = {
     "issued_plan_ttl_seconds": DEFAULT_ISSUED_PLAN_TTL_SECONDS,
     "plan_request_ttl_seconds": DEFAULT_PLAN_REQUEST_TTL_SECONDS,
     "receipt_retention_days": DEFAULT_RECEIPT_RETENTION_DAYS,
+    "watch_mint_receipt_retention_seconds": DEFAULT_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
     "idle_warn_seconds": DEFAULT_IDLE_WARN_SECONDS,
     "idle_abandon_seconds": DEFAULT_IDLE_ABANDON_SECONDS,
     "reconciliation_window_days": 7,
@@ -73,6 +81,10 @@ RANGES = {
     "receipt_retention_days": {
         "kind": "int", "min": MIN_RETENTION_DAYS, "max": MAX_RETENTION_DAYS,
     },
+    "watch_mint_receipt_retention_seconds": {
+        "kind": "int", "min": MIN_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
+        "max": MAX_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
+    },
     "idle_warn_seconds": {"kind": "int", "min": 60, "max": 86400},
     "idle_abandon_seconds": {"kind": "int", "min": 60, "max": 604800},
     # How long a completed session still accepts events from a device that was unreachable at
@@ -87,6 +99,7 @@ LABELS = {
     "issued_plan_ttl_seconds": "Issued plan TTL (seconds)",
     "plan_request_ttl_seconds": "Plan request TTL (seconds)",
     "receipt_retention_days": "Receipt retention (days)",
+    "watch_mint_receipt_retention_seconds": "Watch mint receipt retention (seconds)",
     "idle_warn_seconds": "Idle warning (seconds)",
     "idle_abandon_seconds": "Idle abandonment (seconds)",
     "reconciliation_window_days": "Late reconciliation window (days)",
@@ -113,6 +126,11 @@ DESCRIPTIONS = {
     "receipt_retention_days": (
         "How long idempotency receipts are retained for safe retries. Older receipts are "
         "expired and removed; this does not affect training rows."
+    ),
+    "watch_mint_receipt_retention_seconds": (
+        "How long a watch-mint idempotency receipt is retained for a lost-response retry. "
+        "The receipt carries the plaintext watch token, so keep this short; expired receipts "
+        "are removed. Does not affect the watch device or its credential."
     ),
     "idle_warn_seconds": (
         "How long after the last set/form/plan edit the watch session is shown as stale. "
@@ -146,6 +164,7 @@ class IOSConfig:
     idle_warn_seconds: int = DEFAULT_IDLE_WARN_SECONDS
     idle_abandon_seconds: int = DEFAULT_IDLE_ABANDON_SECONDS
     reconciliation_window_days: int = 7
+    watch_mint_receipt_retention_seconds: int = DEFAULT_WATCH_MINT_RECEIPT_RETENTION_SECONDS
 
 
 def _boolean(value: object, name: str) -> bool:
@@ -203,6 +222,16 @@ def _parse_config(data: dict) -> IOSConfig:
             data.get("reconciliation_window_days", 7),
             "reconciliation_window_days", 1, 30,
         ),
+        # Optional so an existing ios.v1.yaml keeps loading unchanged.
+        watch_mint_receipt_retention_seconds=_bounded_int(
+            data.get(
+                "watch_mint_receipt_retention_seconds",
+                DEFAULT_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
+            ),
+            "watch_mint_receipt_retention_seconds",
+            MIN_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
+            MAX_WATCH_MINT_RECEIPT_RETENTION_SECONDS,
+        ),
     )
 
 
@@ -237,6 +266,9 @@ def describe_config(path: str | Path | None = None) -> dict:
             "issued_plan_ttl_seconds": config.issued_plan_ttl_seconds,
             "plan_request_ttl_seconds": config.plan_request_ttl_seconds,
             "receipt_retention_days": config.receipt_retention_days,
+            "watch_mint_receipt_retention_seconds": (
+                config.watch_mint_receipt_retention_seconds
+            ),
             "idle_warn_seconds": config.idle_warn_seconds,
             "idle_abandon_seconds": config.idle_abandon_seconds,
         },
@@ -278,7 +310,7 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def save_config(values: dict, path: str | Path | None = None) -> dict:
-    """Validate, update only the four known keys, and return the new effective state."""
+    """Validate, update only the known keys, and return the new effective state."""
     target = config_path(path)
     if not isinstance(values, dict):
         raise IOSConfigError("iOS settings must be an object")
@@ -298,6 +330,10 @@ def save_config(values: dict, path: str | Path | None = None) -> dict:
         ),
         "receipt_retention_days": values.get(
             "receipt_retention_days", current.receipt_retention_days
+        ),
+        "watch_mint_receipt_retention_seconds": values.get(
+            "watch_mint_receipt_retention_seconds",
+            current.watch_mint_receipt_retention_seconds,
         ),
         "idle_warn_seconds": values.get(
             "idle_warn_seconds", current.idle_warn_seconds

@@ -31,6 +31,7 @@ def test_describe_reports_effective_values_source_and_reload(tmp_path):
         "issued_plan_ttl_seconds": 3600,
         "plan_request_ttl_seconds": 900,
         "receipt_retention_days": 30,
+        "watch_mint_receipt_retention_seconds": 3600,
         "idle_warn_seconds": 10800,
         "idle_abandon_seconds": 86400,
     }
@@ -49,6 +50,7 @@ def test_save_updates_only_known_keys_and_keeps_comments(tmp_path):
             "issued_plan_ttl_seconds": 7200,
             "plan_request_ttl_seconds": 1200,
             "receipt_retention_days": 14,
+            "watch_mint_receipt_retention_seconds": 120,
         },
         path,
     )
@@ -59,6 +61,7 @@ def test_save_updates_only_known_keys_and_keeps_comments(tmp_path):
     assert "issued_plan_ttl_seconds: 7200" in text
     assert "plan_request_ttl_seconds: 1200" in text
     assert "receipt_retention_days: 14" in text
+    assert "watch_mint_receipt_retention_seconds: 120" in text
     assert data["effective"]["mutations_enabled"] is False
     assert ios_config.load_config(path).issued_plan_ttl_seconds == 7200
 
@@ -82,6 +85,14 @@ def test_save_appends_a_missing_optional_key(tmp_path):
         ({"issued_plan_ttl_seconds": 86401}, "issued_plan_ttl_seconds"),
         ({"plan_request_ttl_seconds": 3601}, "plan_request_ttl_seconds"),
         ({"receipt_retention_days": 0}, "receipt_retention_days"),
+        (
+            {"watch_mint_receipt_retention_seconds": 59},
+            "watch_mint_receipt_retention_seconds",
+        ),
+        (
+            {"watch_mint_receipt_retention_seconds": 86401},
+            "watch_mint_receipt_retention_seconds",
+        ),
         ({"mutations_enabled": "true"}, "mutations_enabled"),
         ({"issued_plan_ttl_seconds": True}, "issued_plan_ttl_seconds"),
         ({"unknown": 1}, "unknown"),
