@@ -4,7 +4,7 @@
 as a stable GitHub Release on 2026-11-06; **v2.2.1** is the current stable release (2026-12-18).
 The process below remains the release contract.
 
-The app is a local-first Python 3.11+ web application. There is no PWA, service worker, Node
+The app is a local-first Python 3.13+ web application. There is no PWA, service worker, Node
 build or compiled frontend. The deployable production artifact is a source archive containing
 the Python package, config, docs and static assets; a wheel is also built as a package
 artifact.
@@ -47,8 +47,8 @@ There is no separate formatter or frontend build command.
 1. installs requirements.lock and the project without resolving different versions;
 2. runs pip check;
 3. runs Ruff;
-4. runs the full default unit/golden suite on Python 3.12 and a smaller smoke subset on
-   Python 3.11 (optional integration, regression and slow layers excluded);
+4. runs the full default unit/golden suite on Python 3.13 (optional integration, regression
+   and slow layers excluded);
 5. builds a source archive and wheel from the checked-out commit;
 6. extracts the source archive and runs tools/smoke_release.py against a disposable database.
 
@@ -92,23 +92,27 @@ The default branch is protected with pull requests, the checks reported by the c
 run, branches up to date with main, and conversation resolution. Force pushes and deletion are
 disabled. No multiple independent reviewers are required for this solo-maintained repository.
 
-A successful CI run on commit 05f79fe (run 40881926929) reported these check-run names:
+The workflow reports these check-run names:
 
-- quality (3.11)
-- quality (3.12)
+- quality
 - package and smoke
 
-GitHub displays them under the workflow as CI / quality (3.11), CI / quality (3.12) and
-CI / package and smoke.
+GitHub displays them under the workflow as CI / quality and CI / package and smoke.
+An earlier run on commit 05f79fe (run 40881926929) reported the matrix names
+`quality (3.11)`, `quality (3.12)` and `package and smoke`.
 
 **Current status: enabled and verified 2026-10-29.** The main branch now requires:
 
 - a pull request before merging;
-- those three status checks, with strict up-to-date enforcement;
+- the two status checks above, with strict up-to-date enforcement;
 - conversation resolution;
 - no required reviewer count, appropriate for a solo maintainer;
 - no force pushes and no branch deletion;
 - admin enforcement.
+
+Branch protection names the required checks explicitly, so when the CI check names change (as
+when the Python 3.13 switch removed the version from the job name), update the required checks
+in branch protection to `quality` and `package and smoke`.
 
 Release tags matching v* are also protected by an active tag ruleset: deletion and
 non-fast-forward updates are blocked. Do not delete or re-point an existing release tag.

@@ -24,7 +24,7 @@ connection, holds no writable state, serves no UI, and is independent of
 
 ## 2. Prerequisites
 
-- Python 3.11 or newer on the host.
+- Python 3.13 or newer on the host.
 - The backend checkout and virtual environment at `/opt/strength-training-app` with the optional
   extra installed:
 

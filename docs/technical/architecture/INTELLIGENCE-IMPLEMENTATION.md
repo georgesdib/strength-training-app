@@ -548,7 +548,7 @@ context was therefore left unimplemented.
 - If clients reach the server by hostname, add the exact `Host` values to `allowed_hosts`.
 - On a single-board host set `max_concurrent_calls` to 1 or 2 so a slow overview cannot occupy
   every slot, and keep `include_ratios` false (the default).
-- The SDK and uvicorn are pure Python or shipped as aarch64 wheels; Python 3.11+ is required and
+- The SDK and uvicorn are pure Python or shipped as aarch64 wheels; Python 3.13+ is required and
   the optional extra installs without a compiler.
 
 Caveats: synthetic distribution, a warm OS page cache, one machine, one process; the numbers are a

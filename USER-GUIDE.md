@@ -10,7 +10,7 @@ The app is a local-first strength-coaching tool. It imports training logs, recor
 
 You need:
 
-- Python 3.11 or later.
+- Python 3.13 or later.
 - A copy of the repository.
 - Your training export at `data/raw/training_log.csv`.
 - A terminal for the initial installation. The browser UI can handle routine work after the app is running.

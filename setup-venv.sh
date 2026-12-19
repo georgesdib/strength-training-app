@@ -6,7 +6,7 @@
 #
 #   ./setup-venv.sh                  # reproducible requirements.lock install (default)
 #   ./setup-venv.sh --resolve        # let pip resolve from pyproject.toml instead
-#   ./setup-venv.sh --python python3.12
+#   ./setup-venv.sh --python python3.13
 #
 # The script never activates the venv in your current shell; use
 # "source .venv/bin/activate" afterwards if you want the strength-coach command on PATH.
@@ -85,8 +85,8 @@ else
   echo "Using existing .venv"
 fi
 
-if ! .venv/bin/python -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; then
-  echo "setup-venv: Python 3.11 or newer is required" >&2
+if ! .venv/bin/python -c 'import sys; raise SystemExit(sys.version_info < (3, 13))'; then
+  echo "setup-venv: Python 3.13 or newer is required" >&2
   exit 2
 fi
 
