@@ -644,6 +644,26 @@ def test_add_set_stores_manual_velocity_and_retries_without_duplicates(ios):
     assert "rir" in invalid["fields"]
 
 
+def test_set_index_conflict_uses_a_structured_error_code(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    item = _first_item(issued["plan"])
+    status, first = _add_set(ios, token, workout["workout_id"], item, set_index=1)
+    assert status == 200, first
+
+    # The same exercise/index with a different payload is the real set-identity conflict.
+    status, conflict = _add_set(
+        ios, token, workout["workout_id"], item, set_index=1, load_kg=999.0
+    )
+
+    assert status == 400, conflict
+    assert conflict["code"] == "set_index_conflict"
+    assert conflict["error"].startswith("set_index_conflict:")
+
+
 def test_ios_remove_performed_set(ios):
     token, _ = _paired(ios)
     status, issued = _issue(ios, token)

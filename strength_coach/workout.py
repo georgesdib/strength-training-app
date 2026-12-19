@@ -271,6 +271,10 @@ class WorkoutNotCompleted(ValueError):
     """A summary is available only after the workout has been materialised."""
 
 
+class SetIndexConflict(ValueError):
+    """A different set already occupies this exercise and set index."""
+
+
 def _unavailable_dict(value) -> dict[str, Any]:
     return value.as_dict() if hasattr(value, "as_dict") else {"status": "unavailable"}
 
@@ -1594,7 +1598,7 @@ def add_set(
                 origin_device_id=origin_device_id,
             ):
                 return get(conn, workout_id)
-            raise ValueError(
+            raise SetIndexConflict(
                 "set_index_conflict: a different set already uses this exercise and index"
             )
         cursor = conn.execute(

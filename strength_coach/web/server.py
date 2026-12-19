@@ -3412,6 +3412,10 @@ class Handler(BaseHTTPRequestHandler):
             # Handled above the transaction wrapper, which is where the rejected arrival can be
             # preserved after the rollback.
             raise
+        except workout.SetIndexConflict as exc:
+            raise ios_workflow.IOSWorkflowError(
+                400, "set_index_conflict", str(exc)
+            ) from exc
         except ValueError as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
