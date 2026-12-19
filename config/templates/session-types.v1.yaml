@@ -13,7 +13,6 @@ session_types:
     label: "Squat emphasis"
     primary_exercise: ssb_squat
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: box_jump
@@ -84,7 +83,6 @@ session_types:
     label: "Hinge emphasis"
     primary_exercise: trap_bar_deadlift
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: broad_jump
@@ -173,7 +171,6 @@ session_types:
     label: "Bench + squat support"
     primary_exercise: bench_press
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: medicine_ball_chest_pass
@@ -234,7 +231,6 @@ session_types:
     label: "Bench + hinge support"
     primary_exercise: bench_press
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: medicine_ball_chest_pass

@@ -41,7 +41,7 @@ def test_the_example_pins_the_current_hinge_result():
     assert normal.session_type == "hinge"
     assert normal.fallback_level == "full"
     assert normal.executable
-    assert normal.time_cap_s == 5400
+    assert normal.notes["session_time"]["planned_minutes"] == 90
     assert [
         (item.exercise_id, item.sets, item.load_kg, item.rir_target)
         for item in normal.items

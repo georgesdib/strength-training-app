@@ -347,7 +347,8 @@ document version.
 | load_kg, load_basis, rounding_increment | |
 | rir_target | |
 | velocity_target | nullable, with `vbt_basis` |
-| rest_s, time_cap_s | |
+| rest_s | |
+| time_cap_s | legacy column retained for append-only history; no longer written or read by the engine |
 | essential | 0/1 |
 | rationale_refs | JSON list of rule IDs + data-point ids |
 | e1rm_source_sets | nullable; usable sets behind a formula e1RM (NULL for overrides/fallbacks) |

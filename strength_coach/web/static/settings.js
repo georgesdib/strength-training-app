@@ -849,7 +849,7 @@ function renderResolverPreviewDiff(previous, current) {
       ["load_kg", "load"], ["load_basis", "load basis"],
       ["rir_target", "RIR"], ["rest_s", "rest"],
       ["effort_model", "effort model"], ["quality_stop", "quality stop"],
-      ["time_cap_s", "time cap"], ["essential", "essential"],
+      ["essential", "essential"],
     ];
     fieldLabels.forEach(([field, label]) => {
       const left = prior[field];
@@ -885,7 +885,7 @@ function renderResolverPreviewDiff(previous, current) {
       JSON.stringify(current.projected_week ?? null)) {
     changes.push("<div><strong>Projected volume/week</strong> changed</div>");
   }
-  ["session_type", "fallback_level", "rule_document_version", "time_cap_s",
+  ["session_type", "fallback_level", "rule_document_version",
     "executable"].forEach((field) => {
     if (JSON.stringify(before[field] ?? null) !== JSON.stringify(after[field] ?? null)) {
       changes.push("<div><strong>Session " + esc(field.replaceAll("_", " ")) +

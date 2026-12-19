@@ -28,11 +28,12 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # Regenerated 2026-11-24 for the owner's template volume reduction (DEC-PROGRAMME-11).
 # Regenerated 2026-11-30 for the squat bench_support split (narrow/pause instead of plain).
 # Regenerated 2026-12-06 for the readiness removal (resolver weights renormalised).
+# Regenerated 2026-12-19 to drop the inert time_cap_s metadata key from prescription rows.
 GOLDEN_ROWS_SHA256 = {
-    "squat": "a3d9ac49d0c1850e552da9a1852826675bfe5ce6b9ca5712fd0e64f1cb49d78e",
-    "hinge": "9acf39b72d8feda1600a06af5833a9ec7d4dbca802e8d0c57189759a8a51bfdb",
-    "bench_squat": "b734bc2193ffe1873ad1298801915cbb90eb26a213c28791e473ad760df62b5e",
-    "bench_hinge": "b4e2634d1ad1c8e4366d0771c2df7f1c15d4f2ac5c2fe206e7725fe9d2da12d3",
+    "squat": "e20e933bcce438150c86bcc736e4728cb792a1f4e134af8976a5b4d2bbfeace9",
+    "hinge": "68c7ef45eb2785e30b90b5fc67f6368d90883bb3b5b15b8474b788d455940108",
+    "bench_squat": "7fdd1f718558d164cfa17ac97c12d62f90802458fdeb8ddf0f23f10b0338014d",
+    "bench_hinge": "d366b88f3ff705874346276836fc28e0679dfc82dac02e4cd41ecc59cdc503ef",
 }
 
 

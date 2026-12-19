@@ -16,6 +16,9 @@ Verified stable across two consecutive runs. They are a new baseline, not a rege
 existing one, so no prior prescription change is implied.
 
 A hash change here means the resolver's output moved. Treat it as a bug, not a fixture update.
+
+Regenerated 2026-12-19 to drop the removed inert time_cap_s metadata key from the hashed rows;
+no resolver decision or assignment changed.
 """
 
 from __future__ import annotations
@@ -34,15 +37,15 @@ pytestmark = pytest.mark.golden
 
 # Captured 2026-12-13 on rust-port; see the module docstring for provenance.
 RESOLVER_ROWS_SHA256 = {
-    "accessory_coverage": "fb2de500f61e132a8f02d4c9e4f28dea7bafa5e01c858beb4c147357fd5e2278",
-    "accessory_stimulus": "7876f45272d1eae0cb2addb1c4a1dbc7a4cc079a2e01673b014bd97a2e200bb0",
-    "accessory_stimulus_high": "d2552cecbb52f103be5b18a07e8b84b3a379e351df7246a62326841cfe911f49",
-    "divergent": "cd5e71f38d5436455c9d1f69db373b24be81b9b28fceefb69aa4baa4a56ef363",
-    "secondary_complementarity": "fb2de500f61e132a8f02d4c9e4f28dea7bafa5e01c858beb4c147357fd5e2278",
-    "secondary_redundancy": "aff7c3892126038a2547a6a39616ab7d7582fb2dbb3a106b5c9e26e56e9f023d",
-    "straight": "5eb4ec09c3319ed59cac3ca201e8a8eadfbd63e4dfe5715f6bda8a41900d36fe",
-    "substitution": "53b5fbd057065fd244e8a87fba44eadbb27952d2da1ad34e8c206fa46ecab714",
-    "top_set": "f32bbfd895c623eca3780cb95dc168146e164e0dbb13c9a3d516503457fcbd41",
+    "accessory_coverage": "ccbf41c880bf8adb48298ec9d3414c1522a35983f9261e38b9674aab265bcb91",
+    "accessory_stimulus": "aba1e4679df2bec7fe17e7f0fa360c936c965d6fb1c4163d34e10a5181c44601",
+    "accessory_stimulus_high": "efd50b2afc98391605d2225dfd3f35e33a24d6e76eac084014b5e703f0566155",
+    "divergent": "9be1c2927269f863f6c901558f43c6fe4174949819e94c162d80419af69cf915",
+    "secondary_complementarity": "ccbf41c880bf8adb48298ec9d3414c1522a35983f9261e38b9674aab265bcb91",
+    "secondary_redundancy": "31b48d6f0371a51f5188aca28d40d1fd3bb8805e5a62c6eed442faea089c7110",
+    "straight": "d640c172236d8a0f2d487f499191d316797f303a2c3fe510fdbd8664a50b7283",
+    "substitution": "17c8e8f8d67aa72d32cd67bdb26949e6ff91e704be3b7387eaad37acc24e5eed",
+    "top_set": "e19936207d0df89bf892dedaa770e138a02ade270a1681e654178994e4467930",
 }
 
 

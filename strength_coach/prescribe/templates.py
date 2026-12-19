@@ -68,7 +68,6 @@ class SessionTemplate:
     session_type: str
     label: str
     slots: tuple[Slot, ...]
-    time_cap_s: int
     schema_version: str
     primary_exercise: str | None = None
     # SHA-256 of the shipped YAML body; provenance can identify the blueprint without a
@@ -132,7 +131,6 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
         session_type=session_type,
         label=str(types[session_type].get("label", session_type)),
         slots=slots,
-        time_cap_s=int(block.get("time_cap_s", 5400)),
         schema_version=schema_version,
         primary_exercise=(
             str(types[session_type].get("primary_exercise"))
@@ -182,12 +180,6 @@ def validate_text(body: str) -> dict[str, Any]:
         block = (types.get(session_type) or {}).get("prescription")
         if not block:
             raise TemplateError(f"{session_type}: missing prescription block")
-        try:
-            cap = int(block.get("time_cap_s", 4800))
-        except (TypeError, ValueError) as exc:
-            raise TemplateError(f"{session_type}: time_cap_s must be an integer") from exc
-        if cap <= 0:
-            raise TemplateError(f"{session_type}: time_cap_s must be positive")
         slots = block.get("slots") or []
         if not slots:
             raise TemplateError(f"{session_type}: prescription has no slots")

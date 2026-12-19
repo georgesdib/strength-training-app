@@ -379,7 +379,6 @@ def _item_dict(item) -> dict:
         "essential": item.essential,
         "refs": list(item.rationale_refs),
         "rounding_increment_kg": item.rounding_increment_kg,
-        "time_cap_s": item.time_cap_s,
         "substitution_for": item.substitution_for,
         "vbt_basis": item.vbt_basis,
         "vbt": item.vbt.as_dict() if item.vbt is not None else None,

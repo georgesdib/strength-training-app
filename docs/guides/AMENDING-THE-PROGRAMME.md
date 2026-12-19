@@ -38,7 +38,6 @@ Within a session you can change:
 - `essential` (whether the slot survives minimum-session and volume trimming);
 - power work and its `quality_stop`;
 - `load_source`;
-- the session `time_cap_s`.
 
 Outside the template, `Settings → Volume budget` controls weekly targets, session caps, floors,
 landmarks, drop and compensation. The resolver has its own candidate pools and policy in

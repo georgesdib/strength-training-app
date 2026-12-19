@@ -1571,7 +1571,6 @@ def plan_drop_from_store(
                 session_type="technique",
                 label="Technique (week complete)",
                 slots=(),
-                time_cap_s=int(cfg.drop_technique_minutes * 60),
                 schema_version=template.schema_version,
             ),
             "note": note,
@@ -1672,7 +1671,6 @@ def plan_drop_from_store(
             session_type=new_type,
             label=f"Volume fill ({session_type} omitted)",
             slots=tuple(base) + tuple(fill_slots),
-            time_cap_s=template.time_cap_s,
             schema_version=template.schema_version,
         ),
         "note": {
