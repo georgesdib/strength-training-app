@@ -2624,6 +2624,14 @@ def import_csv(conn, workout_id: str, text: str, *, apply: bool = False,
 
 def undo_import(conn, workout_id: str) -> dict:
     """Undo the latest import batch, without deleting its audit events."""
+    # Symmetric with import_csv(apply=True): only an in-progress workout may change. Undoing
+    # on a completed workout would diverge the draft events from the materialised clean_set
+    # rows, which no later step reconciles.
+    workout = get(conn, workout_id)
+    if workout is None:
+        raise ValueError("workout not found")
+    if workout["status"] != "in_progress":
+        raise ValueError("workout is not in progress")
     row = conn.execute(
         "SELECT event_id, payload_json FROM workout_event WHERE workout_id = ? "
         "AND event_type = 'import_applied' ORDER BY event_id DESC LIMIT 1",
@@ -3312,10 +3320,14 @@ def abandon(conn, workout_id: str, *, reason: str | None = None) -> dict:
         raise ValueError("workout not found")
     if workout["status"] != "in_progress":
         raise ValueError("workout is not in progress")
-    conn.execute(
+    cursor = conn.execute(
         "UPDATE workout_session SET status = 'abandoned', ended_at = ?, "
-        "duration_measured_s = ? WHERE workout_id = ?",
+        "duration_measured_s = ? WHERE workout_id = ? AND status = 'in_progress'",
         (_now(), _elapsed(workout), workout_id),
     )
+    if cursor.rowcount == 0:
+        # A concurrent finish/abandon won between the status check above and this update;
+        # never overwrite a completed workout with abandoned.
+        raise ValueError("workout is not in progress")
     _event(conn, workout_id, "abandon", {"reason": reason} if reason else {})
     return get(conn, workout_id)

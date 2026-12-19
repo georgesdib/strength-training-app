@@ -23,7 +23,6 @@ import sqlite3
 import sys
 import threading
 import time
-import traceback
 import uuid
 import webbrowser
 from collections import deque
@@ -197,6 +196,22 @@ if not any(isinstance(handler, _BufferLogHandler) for handler in logging.getLogg
     _log_handler = _BufferLogHandler()
     _log_handler.setLevel(logging.INFO)
     logging.getLogger().addHandler(_log_handler)
+
+# Tracebacks must reach stderr/journald, not only the in-memory UI buffer: without a stream
+# handler a POST 500 is undiagnosable after restart. Root level INFO so LOGGER.info is not
+# filtered before it reaches either handler. Guarded against duplicate handlers on reimport.
+if not any(
+    getattr(handler, "_strength_coach_stream", False)
+    for handler in logging.getLogger().handlers
+):
+    _stream_handler = logging.StreamHandler(sys.stderr)
+    _stream_handler._strength_coach_stream = True  # type: ignore[attr-defined]
+    _stream_handler.setLevel(logging.INFO)
+    _stream_handler.setFormatter(
+        logging.Formatter("%(levelname)s %(name)s: %(message)s")
+    )
+    logging.getLogger().addHandler(_stream_handler)
+logging.getLogger().setLevel(logging.INFO)
 
 
 class RequestError(Exception):
@@ -1143,9 +1158,8 @@ class Handler(BaseHTTPRequestHandler):
         # A 4xx is a client contract violation, and the phone cannot show us its request. Logging
         # the message is what makes a rejected sync diagnosable from the server side.
         if status >= 400:
-            # Straight to stderr: the root logger has an in-memory buffer handler for the UI and no
-            # stream handler, so LOGGER.warning never reaches the journal. Request lines are printed
-            # by log_message for the same reason.
+            # Straight to stderr as well as the log: the request line is what an operator greps
+            # the journal for, and it must not depend on logger configuration.
             print(
                 f"HTTP {status} {urlparse(self.path).path}: {message}",
                 file=sys.stderr, flush=True,
@@ -1156,6 +1170,36 @@ class Handler(BaseHTTPRequestHandler):
         if fields:
             payload["fields"] = fields
         self._json(status, payload)
+
+    @staticmethod
+    def _is_database_busy(exc: BaseException) -> bool:
+        """True for SQLite lock contention, which is retryable, unlike other faults."""
+        if not isinstance(exc, sqlite3.OperationalError):
+            return False
+        message = str(exc).lower()
+        return "locked" in message or "busy" in message
+
+    def _database_busy(self) -> None:
+        """503 for lock contention: coded and retryable, so clients back off, not fault."""
+        print(
+            f"HTTP 503 {urlparse(self.path).path}: database is busy",
+            file=sys.stderr, flush=True,
+        )
+        self._json(503, {
+            "error": "database is busy; retry shortly",
+            "code": "database_busy",
+            "retry_after_ms": 1000,
+            "details": {"retry_after_ms": 1000},
+        }, headers={"Retry-After": "1"})
+
+    def _unhandled(self, exc: Exception, where: str) -> None:
+        """Last-resort handler: busy database is a coded 503, anything else a plain 500."""
+        if self._is_database_busy(exc):
+            LOGGER.warning("database busy handling %s: %s", where, exc)
+            self._database_busy()
+            return
+        LOGGER.exception("unhandled %s", where)
+        self._error(500, "internal server error")
 
     def _body(self) -> dict:
         if self.headers.get("Transfer-Encoding"):
@@ -1455,10 +1499,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS GET %s", path)
-            traceback.print_exc()
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"iOS GET {path}")
 
     def _ios_exercise_detail(self, conn, exercise_id: str) -> dict | None:
         """Read-only exercise configuration and the existing e1RM series."""
@@ -1552,9 +1594,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, str(exc), exc.fields)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS POST /pair")
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, "iOS POST /pair")
 
     def _ios_post(self) -> None:
         """Serve one authenticated mutating iOS request.
@@ -1576,21 +1617,21 @@ class Handler(BaseHTTPRequestHandler):
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_readiness,
+                        self._ios_healthkit_readiness, preserved=True,
                     )
                 elif path == "/api/ios/v1/healthkit/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_workouts,
+                        self._ios_healthkit_workouts, preserved=True,
                     )
                 elif path == "/api/ios/v1/healthkit/samples":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_samples,
+                        self._ios_healthkit_samples, preserved=True,
                     )
                 elif path == "/api/ios/v1/prescriptions":
                     config = self._ios_require_mutations()
@@ -1599,23 +1640,24 @@ class Handler(BaseHTTPRequestHandler):
                     # sit on a socket for the length of a resolver build.
                     self._ios_mutation(
                         conn, device, path, body, config, self._ios_prescription,
-                        status=202,
+                        status=202, preserved=True,
                     )
                 elif path == "/api/ios/v1/illness":
                     config = self._ios_require_mutations()
                     body = self._body()
-                    self._ios_mutation(conn, device, path, body, config, self._ios_illness)
+                    self._ios_mutation(conn, device, path, body, config, self._ios_illness,
+                                       preserved=True)
                 elif path == "/api/ios/v1/deload/decision":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
-                        conn, device, path, body, config, self._ios_deload_decision,
+                        conn, device, path, body, config, self._ios_deload_decision, preserved=True,
                     )
                 elif path == "/api/ios/v1/deload/postpone":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
-                        conn, device, path, body, config, self._ios_postpone_deload,
+                        conn, device, path, body, config, self._ios_postpone_deload, preserved=True,
                     )
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
@@ -1712,9 +1754,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS POST %s", path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"iOS POST {path}")
 
     def _ios_workflow_error(self, exc: ios_workflow.IOSWorkflowError) -> None:
         payload: dict[str, Any] = {"error": exc.message, "code": exc.code}
@@ -1764,8 +1805,8 @@ class Handler(BaseHTTPRequestHandler):
 
         `_ios_mutation` resolves both once before idempotency lookup and leaves them on the
         handler instance, which serves one connection's requests sequentially. The preserved
-        pairing is reset to None on routes that do not honour the header, so it never leaks
-        across requests.
+        pairing is reset to None at the start of every mutation, so it never leaks across
+        requests.
         """
         return (
             getattr(self, "preserved_pairing_id", None),
@@ -1779,7 +1820,8 @@ class Handler(BaseHTTPRequestHandler):
                       receipt_ttl_seconds: int | None = None) -> None:
         # Optional preserved-replay context (WP1, plan 4.3). The header is not a credential and
         # sits outside the body, so an operation's request hash stays stable across re-pairing.
-        # Only the start and workout-mutation routes honour it; other routes ignore the header.
+        # Every authenticated mutation route honours it except watch minting, which mints a new
+        # credential rather than replaying captured work.
         self.preserved_pairing_id = None
         self.caller_pairing_id = ios_workflow.pairing_device_id(
             conn, device["device_id"]
@@ -1887,8 +1929,8 @@ class Handler(BaseHTTPRequestHandler):
         if preserved_pairing is not None:
             # Audit record: no schema row is added, so the server log names the preserved
             # pairing and the committing device for every preserved operation. Straight to
-            # stderr, like the other operational audit lines: the root logger has no stream
-            # handler, and the request journal is where an operator looks.
+            # stderr, like the other operational audit lines: the request journal is where an
+            # operator looks.
             print(
                 f"iOS preserved replay: device={device['device_id']} "
                 f"preserved_pairing={preserved_pairing} route={route} "
@@ -2003,9 +2045,8 @@ class Handler(BaseHTTPRequestHandler):
         """Record a per-item 200 rejection in the server log.
 
         The phone only receives the rejected key, so without this line the field that conflicted
-        is lost with the exception. Go straight to stderr because the root logger has no stream
-        handler (the same reason `_error` prints). Values are never included: a conflict names the
-        immutable fields, and a malformed row is reduced by the caller to the rule before any value.
+        is lost with the exception. Go straight to stderr (the same reason `_error` prints).
+        Values are never included: a conflict names the immutable fields, and a malformed row is reduced by the caller to the rule before any value.
         """
         print(
             f"HTTP 200 {urlparse(self.path).path}: rejected {kind} {key.hex()}: {reason}",
@@ -2105,12 +2146,35 @@ class Handler(BaseHTTPRequestHandler):
         heart_rate_written = False
         for item in items:
             if not isinstance(item, dict):
-                raise FieldError("each sample must be an object")
-            sample_key = self._ios_activity_key(item.get("key"))
-            workout_key = self._ios_activity_key(item.get("workout_key"))
-            workout = cardio.get_workout(conn, workout_key)
-            if workout is None:
-                raise FieldError("upload the workout before its samples")
+                # No key to return for quarantine, but one malformed row must not fail the
+                # batch (or roll back the metrics that travelled with it).
+                rejected += 1
+                print(
+                    f"HTTP 200 {urlparse(self.path).path}: rejected sample: not an object",
+                    file=sys.stderr, flush=True,
+                )
+                continue
+            try:
+                sample_key = self._ios_activity_key(item.get("key"))
+            except FieldError:
+                rejected += 1
+                print(
+                    f"HTTP 200 {urlparse(self.path).path}: rejected sample: malformed key",
+                    file=sys.stderr, flush=True,
+                )
+                continue
+            try:
+                workout_key = self._ios_activity_key(item.get("workout_key"))
+                workout = cardio.get_workout(conn, workout_key)
+                if workout is None:
+                    raise FieldError("upload the workout before its samples")
+            except FieldError as exc:
+                # Unknown workout (or malformed workout key): reject this sample by key so
+                # the phone quarantines it instead of wedging its cursor on the whole batch.
+                rejected += 1
+                rejected_keys.append(sample_key.hex())
+                self._log_activity_rejection("sample", sample_key, str(exc))
+                continue
             try:
                 _row, new = cardio.record_sample(
                     conn,
@@ -2125,13 +2189,20 @@ class Handler(BaseHTTPRequestHandler):
                     external_workout_id=workout["external_workout_id"],
                     association=str(item.get("association") or "workout"),
                 )
-            except cardio.CardioConflict as exc:
-                # One conflicting sample must not cost the rest of the batch; the same defect class
-                # as a single bad metric value rejecting a whole sync. Return the key so the phone
-                # can quarantine it rather than holding the cursor and re-sending it forever.
+            except (cardio.CardioConflict, cardio.CardioIngestError,
+                    TypeError, ValueError) as exc:
+                # One conflicting or malformed sample must not cost the rest of the batch; the
+                # same defect class as a single bad metric value rejecting a whole sync. Return
+                # the key so the phone can quarantine it rather than holding the cursor and
+                # re-sending it forever. Validation messages can quote the rejected value, so
+                # only the rule (before any colon) is logged, as on the workouts path.
                 rejected += 1
                 rejected_keys.append(sample_key.hex())
-                self._log_activity_rejection("sample", sample_key, str(exc))
+                if isinstance(exc, cardio.CardioConflict):
+                    reason = str(exc)
+                else:
+                    reason = str(exc).split(":", 1)[0] or type(exc).__name__
+                self._log_activity_rejection("sample", sample_key, reason)
                 continue
             created += int(new)
             existing += int(not new)
@@ -2504,9 +2575,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, result)
         except ios_devices.AuthError as exc:
             self._error(exc.status, exc.message, code=exc.code)
-        except Exception:
-            LOGGER.exception("unhandled iOS DELETE %s", path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"iOS DELETE {path}")
 
     def _ios_illness(self, conn, device: dict, body: dict) -> dict:
         """Start or end an illness episode; the state is a server decision, not a client one."""
@@ -4531,9 +4601,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled GET %s", self.path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"GET {self.path}")
 
     def do_DELETE(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -4836,9 +4905,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled POST %s", self.path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"POST {self.path}")
 
     def _serve_file(self, path: Path, content_type: str) -> None:
         if not path.is_file():

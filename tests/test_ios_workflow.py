@@ -2016,14 +2016,55 @@ def test_healthkit_activity_accepts_a_16_byte_uuid_key(ios):
 
 
 def test_healthkit_samples_require_their_workout_first(ios):
+    """An unknown-workout sample is rejected per item, not a whole-batch 400."""
     token, _ = _paired(ios)
+    orphan = _sample_payload(_activity_key("missing"), 0)
     status, body = _request(
         ios["base"], "/api/ios/v1/healthkit/samples", method="POST",
-        payload={"samples": [_sample_payload(_activity_key("missing"), 0)]}, token=token,
+        payload={"samples": [orphan]}, token=token,
         key=uuid.uuid4().hex,
     )
-    assert status == 400
-    assert "upload the workout" in json.dumps(body)
+    assert status == 200, body
+    assert body["created"] == 0
+    assert body["rejected"] == 1
+    assert body["rejected_keys"] == [orphan["key"]]
+
+
+def test_healthkit_sample_batch_survives_malformed_items(ios):
+    """Malformed/unknown samples reject per item; valid samples and metrics commit."""
+    token, _ = _paired(ios)
+    workout_key = _activity_key("malformed-batch-workout")
+    status, _ = _request(
+        ios["base"], "/api/ios/v1/healthkit/workouts", method="POST",
+        payload={"workouts": [_workout_payload(workout_key)]}, token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200
+    valid = _sample_payload(workout_key, 0)
+    malformed = dict(_sample_payload(workout_key, 1), value="not-a-number")
+    unknown_kind = dict(_sample_payload(workout_key, 2), kind="bogus_kind")
+    orphan = _sample_payload(_activity_key("no-such-workout"), 3)
+    metrics = [{
+        "key": uuid.uuid4().hex, "kind": "vo2max",
+        "measured_at": "2026-11-18T07:00:00+00:00", "value": 51.4,
+        "method": "Apple Watch",
+    }]
+    status, body = _request(
+        ios["base"], "/api/ios/v1/healthkit/samples", method="POST",
+        payload={
+            "samples": [malformed, valid, unknown_kind, orphan, "not-an-object"],
+            "metrics": metrics,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, body
+    assert body["created"] == 1
+    assert body["rejected"] == 4
+    assert set(body["rejected_keys"]) == {
+        malformed["key"], unknown_kind["key"], orphan["key"],
+    }
+    assert body["metrics"]["written"] == 1
+    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM health_sample")) == 1
 
 
 def test_healthkit_activity_requires_pairing(ios):

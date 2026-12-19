@@ -944,3 +944,23 @@ def test_a_plan_carrying_a_constraint_veto_cannot_start(conn):
         workout.start(
             conn, for_date="2024-01-01", plan=plan,
         )
+
+
+def test_abandon_never_overwrites_a_completed_workout(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
+                    load_kg=100, reps=5, rir=2)
+    workout.end(conn, started["workout_id"], session_rpe=7, duration_min=20)
+    with pytest.raises(ValueError, match="not in progress"):
+        workout.abandon(conn, started["workout_id"])
+    assert workout.get(conn, started["workout_id"])["status"] == "completed"
+
+
+def test_undo_import_refused_on_completed_workout(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    workout.import_csv(conn, started["workout_id"], CSV, apply=True)
+    workout.end(conn, started["workout_id"], session_rpe=7, duration_min=20)
+    with pytest.raises(ValueError, match="not in progress"):
+        workout.undo_import(conn, started["workout_id"])
+    # The imported set is untouched: draft and materialised rows still agree.
+    assert workout.get(conn, started["workout_id"])["sets"][0]["load_kg"] == 20.0
