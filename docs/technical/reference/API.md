@@ -663,10 +663,7 @@ unattributed set has both as null.
   authenticated.
 - **Pairing errors.** `400` malformed body/code/label, `401` wrong code, `410` expired or
   already used, `429` attempts exhausted. Five failed attempts exhaust one code.
-- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key, except watch
-  minting (`POST /api/ios/v1/devices/watch`), where the key is optional: with one, a retry
-  replays the original `201` instead of revoking the just-minted watch and minting another;
-  without one, each call mints (and replaces) as before. A successful response is
+- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key. A successful response is
   stored for 30 days and replayed with Idempotent-Replay: true; the same key with a different body
   or route is 409 idempotency_conflict. The receipt check and mutation run in one BEGIN IMMEDIATE
   transaction, so concurrent duplicates replay the committed response rather than executing twice;
