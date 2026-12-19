@@ -79,7 +79,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `GET /api/regime?weeks=N&date=N` | retired informational-only, read-only main-lift/substitute regime check (Legacy panel) |
 | `GET /api/settings` | masked LLM settings, drop settings, config/database paths and app version |
 | `GET /api/settings/ios` | effective `ios.v1.yaml` values, defaults, ranges, labels, descriptions, path/source and per-request reload semantics |
-| `POST /api/settings/ios` | validate and atomically update only the four known `ios.v1.yaml` keys; the next request uses the new values, no restart |
+| `POST /api/settings/ios` | validate and atomically update only the known `ios.v1.yaml` keys; the next request uses the new values, no restart |
 | `GET /api/settings/volume?date=N` | consolidated volume panel: effective budget, volume policy, landmarks, athlete-level values, profile source and local-overlay warning |
 | `POST /api/settings/volume` | validate and append a settings-profile version for volume budget/policy; requires reason and typed VOLUME for target/cap/MRV/landmark changes |
 | `GET /api/settings/drop/window?date=N` | whether per-session drop confirmation applies on that date; the Prescribe checkbox is hidden when false |
@@ -658,13 +658,22 @@ unattributed set has both as null.
   seconds and the accepted range is 60-3600. `ios devices` lists devices and `ios revoke`
   sets `revoked_at` (idempotent; an unknown id exits 2). No HTTP route issues a code.
 - **Credential model.** A successful exchange creates one device and returns a 32-byte
-  URL-safe bearer token. Only SHA-256 hex digests of the code and token are stored. A missing
-  or unknown token returns `401`; a revoked device returns `403`. Authentication runs before
+  URL-safe bearer token. Device credentials are stored as SHA-256 hex digests only; the one
+  exception is the optional watch-mint idempotency receipt, whose short-lived response body
+  carries the watch token until its bounded expiry (see below). A missing
+  or unknown token returns `401`; a revoked device returns `403` with code `device_revoked`,
+  so the client can tell credential death from a transient permission refusal. Authentication runs before
   route dispatch, so an unknown path under the namespace is `401` unauthenticated and `404`
   authenticated.
 - **Pairing errors.** `400` malformed body/code/label, `401` wrong code, `410` expired or
   already used, `429` attempts exhausted. Five failed attempts exhaust one code.
-- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key. A successful response is
+- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key, except watch
+  minting (`POST /api/ios/v1/devices/watch`), where the key is optional: with one, a retry
+  replays the original `201` (same device, epoch and token) instead of revoking the just-minted
+  watch and minting another; that receipt expires after `watch_mint_receipt_retention_seconds`
+  (default 3600) rather than the standard retention; expired receipts, including that plaintext
+  watch token, are pruned before replay and on the next authenticated request. Without a key,
+  each call mints (and replaces) as before. A successful response is
   stored for 30 days and replayed with Idempotent-Replay: true; the same key with a different body
   or route is 409 idempotency_conflict. The receipt check and mutation run in one BEGIN IMMEDIATE
   transaction, so concurrent duplicates replay the committed response rather than executing twice;
