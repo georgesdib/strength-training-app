@@ -98,5 +98,8 @@ This register does not override the detailed audit reports. It indexes them.
 ## Rules
 
 - An item moves to **closed** only when a later change removes the limitation and tests it.
+- An explicit owner decision may accept a limitation or close its planned work without a code
+  change; the row records the decision date, keeps what remains true, and names the reopen
+  condition.
 - An item marked **mitigated** still exists; the mitigation must be named.
 - Do not silently delete an item. Add a superseding row if the scope changes.
