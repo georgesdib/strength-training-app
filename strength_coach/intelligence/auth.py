@@ -31,14 +31,18 @@ INTERNAL_KIND = "internal"
 class IntelligenceAuthError(Exception):
     """An authentication or authorization failure, with the status a transport would use."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, code: str | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
 
     def as_public(self) -> dict[str, object]:
         """Return the transport-safe authentication status and message."""
-        return {"status": self.status, "message": self.message}
+        public: dict[str, object] = {"status": self.status, "message": self.message}
+        if self.code:
+            public["code"] = self.code
+        return public
 
 
 @dataclass(frozen=True)
@@ -96,5 +100,5 @@ def authenticate_bearer(conn: sqlite3.Connection, header: object) -> Principal:
     if row is None or not credentials.verify_secret(token, row["token_hash"]):
         raise IntelligenceAuthError(401, "authentication required")
     if row["revoked_at"] is not None:
-        raise IntelligenceAuthError(403, "device revoked")
+        raise IntelligenceAuthError(403, "device revoked", code="device_revoked")
     return Principal(identity=str(row["device_id"]), kind=str(row["kind"]))

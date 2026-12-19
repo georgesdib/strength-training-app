@@ -293,6 +293,7 @@ def test_authentication_missing_unknown_and_revoked(ios):
     status, body = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
     assert status == 403, body
     assert body["error"] == "device revoked"
+    assert body["code"] == "device_revoked"
 
 
 def test_last_seen_updates_at_most_once_per_60_seconds(ios):

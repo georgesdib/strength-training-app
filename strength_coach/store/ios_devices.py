@@ -36,10 +36,11 @@ class PairingError(Exception):
 class AuthError(Exception):
     """A missing, unknown or revoked bearer credential."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, code: str | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
 
 
 def _utc_now(now: dt.datetime | None = None) -> dt.datetime:
@@ -194,7 +195,7 @@ def authenticate(conn, token: object, *, now: dt.datetime | None = None) -> dict
     if row is None or not credentials.verify_secret(token, row["token_hash"]):
         raise AuthError(401, "authentication required")
     if row["revoked_at"] is not None:
-        raise AuthError(403, "device revoked")
+        raise AuthError(403, "device revoked", code="device_revoked")
     _touch_last_seen(conn, row, _utc_now(now))
     return {
         "device_id": row["device_id"],

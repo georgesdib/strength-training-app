@@ -626,8 +626,8 @@ execution change, not a plan edit (`DEC-RESOLVER-23`). `plan_modified_json` rema
 historical rows, and the `409 plan_item_mismatch` guard is gone: an unannotated stale index is
 preserved as extra work rather than rejected.
 
-**Preserved replay across credential invalidation (2026-12-19).** The start and workout-mutation
-routes accept an optional `X-Preserved-Pairing: <old phone pairing device id>` header for work
+**Preserved replay across credential invalidation (2026-12-19).** Every iOS mutation route
+(start, workout mutations, prescriptions, HealthKit, illness, deload) accepts an optional `X-Preserved-Pairing: <old phone pairing device id>` header for work
 captured under a superseded pairing of the same server. It is outside the JSON body, so the
 request hash and operation id are unchanged. Without the header every strict pairing/origin
 rule is unchanged. With the header: the old pairing must be a phone device in `ios_device`
@@ -657,12 +657,16 @@ unattributed set has both as null.
   sets `revoked_at` (idempotent; an unknown id exits 2). No HTTP route issues a code.
 - **Credential model.** A successful exchange creates one device and returns a 32-byte
   URL-safe bearer token. Only SHA-256 hex digests of the code and token are stored. A missing
-  or unknown token returns `401`; a revoked device returns `403`. Authentication runs before
+  or unknown token returns `401`; a revoked device returns `403` with code `device_revoked`,
+  so the client can tell credential death from a transient permission refusal. Authentication runs before
   route dispatch, so an unknown path under the namespace is `401` unauthenticated and `404`
   authenticated.
 - **Pairing errors.** `400` malformed body/code/label, `401` wrong code, `410` expired or
   already used, `429` attempts exhausted. Five failed attempts exhaust one code.
-- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key. A successful response is
+- **Phase 2/3A writes.** Every mutation requires a UUID Idempotency-Key, except watch
+  minting (`POST /api/ios/v1/devices/watch`), where the key is optional: with one, a retry
+  replays the original `201` instead of revoking the just-minted watch and minting another;
+  without one, each call mints (and replaces) as before. A successful response is
   stored for 30 days and replayed with Idempotent-Replay: true; the same key with a different body
   or route is 409 idempotency_conflict. The receipt check and mutation run in one BEGIN IMMEDIATE
   transaction, so concurrent duplicates replay the committed response rather than executing twice;

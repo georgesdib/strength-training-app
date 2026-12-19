@@ -618,3 +618,63 @@ def test_preserved_replay_beyond_receipt_retention_does_not_duplicate(ios):
         "SELECT COUNT(*) FROM workout_event WHERE workout_id = ? AND event_type = 'end'",
         (workout_id,),
     )) == 1
+
+
+def test_preserved_header_is_validated_on_prescription_and_illness_routes(ios, monkeypatch):
+    _enabled(monkeypatch)
+    token, _device = _paired(ios)
+    for path, payload in (
+        ("/api/ios/v1/prescriptions", {}),
+        ("/api/ios/v1/illness", {"action": "start", "date": "2026-12-19"}),
+        ("/api/ios/v1/healthkit/samples", {"samples": []}),
+        ("/api/ios/v1/deload/postpone", {}),
+    ):
+        status, refused, _headers = _post_preserved(
+            ios, path, token=token, key=uuid.uuid4().hex,
+            pairing="not-a-pairing", payload=payload,
+        )
+        assert status == 400, (path, refused)
+        assert refused["code"] == "preserved_pairing_unknown", (path, refused)
+
+
+def test_preserved_prescription_replay_does_not_issue_a_second_plan(ios, monkeypatch):
+    _enabled(monkeypatch)
+    old_token, old_device = _paired(ios)
+    key = uuid.uuid4().hex
+    status, queued = _issue(ios, old_token, key=key, wait=False)
+    assert status == 202, queued
+    plans_before = int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan"))
+
+    new_token, _new_device = _repaired(ios, old_device["device_id"])
+    # The held prescription request committed before the wipe; replaying it under the
+    # new pairing with the preserved header must return the stored receipt, not queue
+    # a second issuance that supersedes the live plan.
+    status, replay, headers = _post_preserved(
+        ios, "/api/ios/v1/prescriptions", token=new_token, key=key,
+        pairing=old_device["device_id"], payload={},
+    )
+    assert status == 202, replay
+    assert replay == queued
+    assert headers.get("Idempotent-Replay") == "true"
+    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == plans_before
+
+
+def test_preserved_illness_replay_returns_the_stored_receipt(ios, monkeypatch):
+    _enabled(monkeypatch)
+    old_token, old_device = _paired(ios)
+    key = uuid.uuid4().hex
+    payload = {"action": "start", "date": "2026-12-19", "note": "cold"}
+    status, first = _request(
+        ios["base"], "/api/ios/v1/illness", method="POST", payload=payload,
+        token=old_token, key=key,
+    )
+    assert status == 200, first
+
+    new_token, _new_device = _repaired(ios, old_device["device_id"])
+    status, replay, headers = _post_preserved(
+        ios, "/api/ios/v1/illness", token=new_token, key=key,
+        pairing=old_device["device_id"], payload=payload,
+    )
+    assert status == 200, replay
+    assert replay == first
+    assert headers.get("Idempotent-Replay") == "true"

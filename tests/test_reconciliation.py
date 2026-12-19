@@ -321,3 +321,45 @@ def test_a_later_finish_records_the_earlier_instant_without_rewriting(conn):
     )
     assert len(_events(conn, workout_id, "late_finish")) == 1
 
+
+
+def test_a_second_finish_merges_its_pending_devices_into_the_open_window(conn):
+    started = _started(conn)
+    workout_id = started["workout_id"]
+    _finish(conn, workout_id, pending=["watch-1"])
+    closes_at = reconciliation.state(conn, workout_id)["closes_at"]
+    # The concurrent/sequential loser names a device the winner did not: it must be
+    # merged into the open window, not dropped, and the deadline must not move.
+    _finish(conn, workout_id, pending=["watch-2"])
+    state = reconciliation.state(conn, workout_id)
+    assert state["state"] == "open"
+    assert state["pending_devices"] == ["watch-1", "watch-2"]
+    assert state["closes_at"] == closes_at
+    # Repeating the same finish is a no-op.
+    _finish(conn, workout_id, pending=["watch-2"])
+    assert reconciliation.state(conn, workout_id)["pending_devices"] == ["watch-1", "watch-2"]
+    assert len(_events(conn, workout_id, reconciliation.EVENT_OPEN)) == 2
+
+
+def test_a_second_finish_records_its_earlier_instant_and_window_together(conn):
+    started = workout.start(
+        conn, for_date="2026-12-19", plan=PLAN,
+        started_at="2026-12-19T09:00:00+00:00",
+    )
+    workout_id = started["workout_id"]
+    first = workout.end(
+        conn, workout_id, session_rpe=7, not_recorded=False,
+        ended_at="2026-12-19T10:00:00+00:00",
+    )
+    assert first["status"] == "completed"
+    workout.end(
+        conn, workout_id, session_rpe=7, not_recorded=False,
+        ended_at="2026-12-19T09:55:00+00:00", pending_devices=["watch-1"],
+        device_id="watch-1",
+    )
+    state = reconciliation.state(conn, workout_id)
+    assert state["state"] == "open"
+    assert state["pending_devices"] == ["watch-1"]
+    late = _events(conn, workout_id, "late_finish")
+    assert len(late) == 1
+    assert late[0]["ended_at"] == "2026-12-19T09:55:00+00:00"

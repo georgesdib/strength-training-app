@@ -3050,6 +3050,33 @@ def _materialise_late_set(conn, workout: Mapping[str, Any], row: Mapping[str, An
     _refresh_session_aggregates(conn, workout_id)
 
 
+def _completed_finish_retry(
+    conn,
+    workout: Mapping[str, Any],
+    *,
+    ended_at: str | None,
+    pending_devices: list[str] | None,
+    device_id: str | None,
+) -> None:
+    """Idempotent semantics for a finish that finds the workout already completed.
+
+    Runs inside the caller's transaction. Opens/merges the reconciliation window for
+    any pending devices this finish names, and preserves an earlier supplied finish
+    instant as a late_finish event; the recorded completion stands (D7, D8).
+    """
+    workout_id = str(workout["workout_id"])
+    if pending_devices:
+        reconciliation.open_window(
+            conn, workout_id,
+            pending_devices=list(pending_devices),
+            ended_at=str(workout.get("ended_at") or _now()),
+        )
+    recorded = _parse(workout.get("ended_at"))
+    supplied = _parse(ended_at) if ended_at is not None else None
+    if supplied is not None and recorded is not None and supplied < recorded:
+        _record_late_finish(conn, workout_id, supplied, device_id)
+
+
 def end(
     conn,
     workout_id: str,
@@ -3071,19 +3098,10 @@ def end(
         # still be the first to name the devices whose events have not arrived, so the window is
         # opened idempotently rather than ignored.
         with db.transaction(conn):
-            if pending_devices:
-                reconciliation.open_window(
-                    conn, workout_id,
-                    pending_devices=list(pending_devices),
-                    ended_at=str(workout.get("ended_at") or _now()),
-                )
-            # A second device's finish can carry an earlier instant than the completion the
-            # server already holds. The recorded completion stands; the earlier instant is
-            # preserved as an event rather than rewriting ended_at (D7, D8).
-            recorded = _parse(workout.get("ended_at"))
-            supplied = _parse(ended_at) if ended_at is not None else None
-            if supplied is not None and recorded is not None and supplied < recorded:
-                _record_late_finish(conn, workout_id, supplied, device_id)
+            _completed_finish_retry(
+                conn, workout, ended_at=ended_at,
+                pending_devices=pending_devices, device_id=device_id,
+            )
         return get(conn, workout_id)
     if workout["status"] != "in_progress":
         raise ValueError("workout is not in progress")
@@ -3126,7 +3144,16 @@ def end(
         current = get(conn, workout_id)
         if current is None:
             raise ValueError("workout not found")
-        if current["status"] != "completed":
+        if current["status"] == "completed":
+            # The concurrent loser: completion already happened, but this request may be
+            # the one naming pending devices or carrying the earlier finish instant.
+            # Apply the same retry semantics as the pre-transaction branch instead of
+            # silently dropping them.
+            _completed_finish_retry(
+                conn, current, ended_at=ended_at,
+                pending_devices=pending_devices, device_id=device_id,
+            )
+        else:
             if current["status"] != "in_progress":
                 raise ValueError("workout is not in progress")
             _complete(conn, current, ended=ended, duration=duration, source=source,

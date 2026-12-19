@@ -135,12 +135,26 @@ def open_window(
     pending_devices: list[str],
     ended_at: str,
 ) -> dict:
-    """Open the window for devices whose events have not arrived yet. Idempotent."""
+    """Open the window for devices whose events have not arrived yet. Idempotent.
+
+    A second finish naming devices the first did not merges them into the still-open
+    window (same deadline) instead of being dropped; a closed window never reopens.
+    """
     current = state(conn, workout_id)
-    if current["state"] != "none":
-        return current
     devices = sorted({str(device) for device in pending_devices if str(device).strip()})
-    if not devices:
+    if current["state"] == "open":
+        merged = sorted(set(current["pending_devices"]) | set(devices))
+        if merged == sorted(current["pending_devices"]):
+            return current
+        payload = {"pending_devices": merged, "closes_at": current["closes_at"]}
+        conn.execute(
+            "INSERT INTO workout_event (workout_id, event_type, payload_json) "
+            "VALUES (?, ?, ?)",
+            (workout_id, EVENT_OPEN, json.dumps(payload, separators=(",", ":"))),
+        )
+        return {"state": "open", "pending_devices": merged,
+                "closes_at": current["closes_at"]}
+    if current["state"] != "none" or not devices:
         return current
     deadline = _parse(ended_at)
     if deadline is None:

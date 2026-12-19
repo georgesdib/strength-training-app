@@ -1433,7 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(200, payload)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except intelligence_api.RouteError as exc:
             self._error(exc.status, exc.message)
         except FieldError as exc:
@@ -1690,7 +1690,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             self._error(exc.status, exc.message, code=exc.code)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except ios_workflow.IOSWorkflowError as exc:
             self._ios_workflow_error(exc)
         except FieldError as exc:
@@ -1761,20 +1761,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ios_mutation(self, conn, device: dict, route: str, body: dict,
                       config: ios_config.IOSConfig, callback, *,
-                      status: int = 200, preserved: bool = False) -> None:
+                      status: int = 200, preserved: bool = True,
+                      require_key: bool = True) -> None:
         # Optional preserved-replay context (WP1, plan 4.3). The header is not a credential and
         # sits outside the body, so an operation's request hash stays stable across re-pairing.
-        # Only the start and workout-mutation routes honour it; other routes ignore the header.
+        # Every mutation route honours it: an unknown preserved pairing is rejected rather
+        # than silently ignored, and a known one resolves receipts across the old lineage so
+        # work committed before a credential wipe replays instead of re-executing.
         self.preserved_pairing_id = None
         self.caller_pairing_id = ios_workflow.pairing_device_id(
             conn, device["device_id"]
         )
         raw_key = self.headers.get("Idempotency-Key")
         if raw_key is None:
-            raise ios_workflow.IOSWorkflowError(
-                400, "idempotency_key_required",
-                "Idempotency-Key header is required",
-            )
+            if require_key:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "idempotency_key_required",
+                    "Idempotency-Key header is required",
+                )
+            # Keyless callers keep the pre-idempotency behaviour: execute once, store no
+            # receipt. A supplied key gets the full receipt-replay contract below.
+            self._json(status, callback(conn, device, body))
+            return
         try:
             operation_id = ios_workflow.normalize_operation_id(raw_key)
         except ValueError as exc:
@@ -2426,15 +2434,28 @@ class Handler(BaseHTTPRequestHandler):
             )
         body = self._body()
         self._ios_closed_fields(body, {"label"})
-        try:
-            result = ios_devices.mint_watch(
-                conn,
-                parent_device_id=device["device_id"],
-                label=body.get("label"),
-            )
-        except ValueError as exc:
-            raise ios_workflow.IOSWorkflowError(400, "validation_failed", str(exc)) from exc
-        self._json(201, result)
+
+        def mint(c, _device, payload):
+            try:
+                return ios_devices.mint_watch(
+                    c,
+                    parent_device_id=device["device_id"],
+                    label=payload.get("label"),
+                )
+            except ValueError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", str(exc)
+                ) from exc
+
+        # Minting replaces (revokes) the active watch, so a lost 201 retried blindly would
+        # revoke the credential it just delivered. With an Idempotency-Key the receipt
+        # replays the original 201 instead; without one, behaviour is unchanged. Note the
+        # receipt stores the full response body, watch token included, like every other
+        # mutation receipt — it expires with the usual retention.
+        self._ios_mutation(
+            conn, device, "/api/ios/v1/devices/watch", body, config, mint,
+            status=201, require_key=False,
+        )
 
     def _ios_delete(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -2469,7 +2490,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = ios_devices.revoke_device(conn, target_id)
                 self._json(200, result)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except Exception:
             LOGGER.exception("unhandled iOS DELETE %s", path)
             self._error(500, "internal server error")
