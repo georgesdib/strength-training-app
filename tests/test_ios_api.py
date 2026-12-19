@@ -293,6 +293,7 @@ def test_authentication_missing_unknown_and_revoked(ios):
     status, body = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
     assert status == 403, body
     assert body["error"] == "device revoked"
+    assert body["code"] == "device_revoked"
 
 
 def test_last_seen_updates_at_most_once_per_60_seconds(ios):
@@ -361,6 +362,8 @@ def test_bootstrap_contract(ios):
         "healthkit_activity": True,
         "offline": False,
         "intelligence_read": True,
+        "receipt_retention_days": 30,
+        "reconciliation_window_days": 7,
     }
 
 
@@ -693,5 +696,4 @@ def test_cli_pair_end_to_end_with_the_running_server(ios, capsys):
     assert status == 200, body
     assert body["device"]["label"] == "iPhone"
     assert _device_count(ios["path"]) == 1
-
 

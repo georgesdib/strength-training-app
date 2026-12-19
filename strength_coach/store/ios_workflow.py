@@ -482,9 +482,14 @@ def load_build_inputs(row) -> dict[str, Any]:
 
 
 def get_receipt(conn, device_id: str, operation_id: str):
+    """Fetch a live receipt; an expired receipt is treated exactly as absent.
+
+    Pruning is opportunistic, so expiry must not depend on another mutation having run.
+    """
     row = conn.execute(
-        "SELECT * FROM ios_operation_receipt WHERE device_id = ? AND operation_id = ?",
-        (str(device_id), str(operation_id)),
+        "SELECT * FROM ios_operation_receipt "
+        "WHERE device_id = ? AND operation_id = ? AND expires_at > ?",
+        (str(device_id), str(operation_id), now_iso()),
     ).fetchone()
     return dict(row) if row is not None else None
 
@@ -540,6 +545,13 @@ def store_receipt(
     expires_at: str,
 ) -> None:
     """Store one successful response; callers must pass 2xx only."""
+    # An expired receipt is treated as absent by get_receipt, so re-executing the operation
+    # must replace that stale row rather than collide with its primary key.
+    conn.execute(
+        "DELETE FROM ios_operation_receipt "
+        "WHERE device_id = ? AND operation_id = ? AND expires_at <= ?",
+        (str(device_id), str(operation_id), created_at),
+    )
     conn.execute(
         "INSERT INTO ios_operation_receipt "
         "(device_id, operation_id, route, request_hash, response_status, "

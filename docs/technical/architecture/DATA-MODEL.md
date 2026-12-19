@@ -784,7 +784,9 @@ Late reconciliation adds four event types to the same stream: `late_reconciliati
 window with `pending_devices` and `closes_at`), `late_set` (a set applied after completion),
 `reconciliation_closed` and `late_rejected` (an arrival after the window, preserved with its
 payload and excluded from totals). The window length is `ios.v1.yaml: reconciliation_window_days`
-(default 7). A late set is written into `clean_set` and the `session` totals are recomputed, so
+(default 7), and its deadline runs from when the window opens on the server, not from the
+workout's `ended_at`; a late finish replay can therefore still open a live window. A late set
+is written into `clean_set` and the `session` totals are recomputed, so
 reports and analytics see it; plan-completeness flags are deliberately left unchanged.
 
 Execution changes add `substitution` and `addition` rows to the same append-only stream. Their

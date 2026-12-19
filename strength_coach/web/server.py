@@ -248,9 +248,15 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-def _ios_capabilities() -> dict[str, bool]:
-    """Phase 2 capabilities; write capabilities follow the iOS mutation switch."""
-    enabled = ios_config.load_config().mutations_enabled
+def _ios_capabilities() -> dict[str, Any]:
+    """Phase 2 capabilities; write capabilities follow the iOS mutation switch.
+
+    The capability object is additive: boolean feature flags keep their meaning, and the
+    numeric retention/window limits let a client reason about receipts and late work without
+    hard-coding server configuration.
+    """
+    config = ios_config.load_config()
+    enabled = config.mutations_enabled
     capabilities = dict(IOS_BASE_CAPABILITIES)
     capabilities["prescription"] = enabled
     capabilities["workout_write"] = enabled
@@ -258,6 +264,8 @@ def _ios_capabilities() -> dict[str, bool]:
     capabilities["healthkit_activity"] = enabled
     # Additive read route; advertised only because the route exists, per the contract.
     capabilities["intelligence_read"] = True
+    capabilities["receipt_retention_days"] = config.receipt_retention_days
+    capabilities["reconciliation_window_days"] = config.reconciliation_window_days
     return capabilities
 
 
@@ -1433,7 +1441,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(200, payload)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except intelligence_api.RouteError as exc:
             self._error(exc.status, exc.message)
         except FieldError as exc:
@@ -1690,7 +1698,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             self._error(exc.status, exc.message, code=exc.code)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except ios_workflow.IOSWorkflowError as exc:
             self._ios_workflow_error(exc)
         except FieldError as exc:
@@ -2469,7 +2477,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = ios_devices.revoke_device(conn, target_id)
                 self._json(200, result)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except Exception:
             LOGGER.exception("unhandled iOS DELETE %s", path)
             self._error(500, "internal server error")
@@ -3400,7 +3408,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
         payload = self._ios_set_payload(conn, workout_id, body)
         try:
-            return workout.add_set(
+            updated = workout.add_set(
                 conn, workout_id,
                 **payload,
                 source="manual",
@@ -3420,6 +3428,20 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
             ) from exc
+        if workout.plan_attribution_dropped(
+            conn, workout_id,
+            exercise_id=payload["exercise_id"],
+            plan_item_index=payload["plan_item_index"],
+            substitutes_plan_item_index=payload["substitutes_plan_item_index"],
+        ):
+            # Additive response signal: the set is preserved as extra work, and the athlete
+            # must be told its plan attribution was dropped rather than silently misattributed.
+            updated["attribution_dropped"] = {
+                "exercise_id": payload["exercise_id"],
+                "plan_item_index": payload["plan_item_index"],
+                "set_index": payload["set_index"],
+            }
+        return updated
 
     def _ios_preserved_set_replay(self, conn, workout_id: str, body: dict) -> dict | None:
         """Acknowledge an exact preserved set replay whose receipt has expired.
@@ -3715,24 +3737,26 @@ class Handler(BaseHTTPRequestHandler):
     def _ios_workout_complete(
         self, conn, workout_id: str, body: dict, device_id: str | None = None
     ) -> dict:
-        """Complete one session, or acknowledge a preserved replay of its finish.
+        """Complete one session, or acknowledge a later finish of its already-completed session.
 
-        A preserved finish whose receipt expired may arrive after the session completed; the
-        exact-finish path in workout.end returns the existing completion without repeating
-        materialisation, late_finish or the window. Any non-preserved completed session keeps
-        the existing 409 workout_not_active.
+        A phone-held finish can arrive after another device completed the same pairing's
+        workout. Inside the same pairing (or with a validated preserved header naming the
+        plan's old pairing), workout.end returns the existing completion without repeating
+        materialisation; it still opens the reconciliation window named by pending_devices,
+        preserves an earlier finish instant as late_finish, and fills completion feedback the
+        first finish left blank. A different pairing keeps the existing 409 workout_not_active.
         """
         self._ios_closed_fields(
             body,
             {"session_rpe", "not_recorded", "duration_min", "notes", "ended_at",
              "productivity", "pending_devices"},
         )
-        preserved_pairing, _caller_pairing = self._ios_preserved_context()
-        preserved_workout = (
-            preserved_pairing is not None
-            and ios_workflow.workout_plan_pairing(conn, workout_id) == preserved_pairing
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        plan_pairing = ios_workflow.workout_plan_pairing(conn, workout_id)
+        same_finish_pairing = plan_pairing is not None and plan_pairing in (
+            preserved_pairing, caller_pairing
         )
-        self._ios_workout(conn, workout_id, allow_completed=preserved_workout)
+        self._ios_workout(conn, workout_id, allow_completed=same_finish_pairing)
         not_recorded = body.get("not_recorded", False)
         if not isinstance(not_recorded, bool):
             raise ios_workflow.IOSWorkflowError(

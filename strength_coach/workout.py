@@ -1386,6 +1386,32 @@ def _set_attribution(
         return None, None
 
 
+def plan_attribution_dropped(
+    conn,
+    workout_id: str,
+    *,
+    exercise_id: str,
+    plan_item_index: int | None,
+    substitutes_plan_item_index: int | None = None,
+) -> bool:
+    """Whether an explicit plan item index would be stored as extra work instead.
+
+    The set is still preserved; this is the server-side signal that its plan attribution was
+    dropped because the frozen plan no longer names that exercise at the requested index.
+    An absent index (auto-attribution) or an annotated substitution is never a drop.
+    """
+    if plan_item_index is None or substitutes_plan_item_index is not None:
+        return False
+    workout = get(conn, workout_id)
+    if workout is None:
+        return False
+    try:
+        _plan_item_index(workout, exercise_id, plan_item_index)
+    except ValueError:
+        return True
+    return False
+
+
 def _same_number(left, right) -> bool:
     """Compare two optional REAL columns without treating 100 and 100.0 as different."""
     if left is None or right is None:
@@ -3067,23 +3093,21 @@ def end(
     if workout is None:
         raise ValueError("workout not found")
     if workout["status"] == "completed":
-        # A lost response to a successful end must not look like a failure on retry. A retry may
-        # still be the first to name the devices whose events have not arrived, so the window is
-        # opened idempotently rather than ignored.
+        # A lost response to a successful end, or a phone-held finish that arrives after another
+        # device completed the session, must not look like a failure. The completion is not
+        # repeated; pending devices can still open the reconciliation window, an earlier finish
+        # instant is preserved, and completion feedback the first finish left blank is filled.
         with db.transaction(conn):
-            if pending_devices:
-                reconciliation.open_window(
-                    conn, workout_id,
-                    pending_devices=list(pending_devices),
-                    ended_at=str(workout.get("ended_at") or _now()),
-                )
-            # A second device's finish can carry an earlier instant than the completion the
-            # server already holds. The recorded completion stands; the earlier instant is
-            # preserved as an event rather than rewriting ended_at (D7, D8).
-            recorded = _parse(workout.get("ended_at"))
-            supplied = _parse(ended_at) if ended_at is not None else None
-            if supplied is not None and recorded is not None and supplied < recorded:
-                _record_late_finish(conn, workout_id, supplied, device_id)
+            current = get(conn, workout_id)
+            if current is None:
+                raise ValueError("workout not found")
+            if current["status"] != "completed":
+                raise ValueError("workout is not completed")
+            _finish_already_completed(
+                conn, current, session_rpe=session_rpe, not_recorded=not_recorded,
+                productivity=productivity, notes=notes, ended_at=ended_at,
+                pending_devices=pending_devices, device_id=device_id,
+            )
         return get(conn, workout_id)
     if workout["status"] != "in_progress":
         raise ValueError("workout is not in progress")
@@ -3126,7 +3150,15 @@ def end(
         current = get(conn, workout_id)
         if current is None:
             raise ValueError("workout not found")
-        if current["status"] != "completed":
+        if current["status"] == "completed":
+            # The concurrent finisher lost the race, but its finish can still carry pending
+            # device information, an earlier instant or feedback the winner left blank.
+            _finish_already_completed(
+                conn, current, session_rpe=session_rpe, not_recorded=not_recorded,
+                productivity=productivity, notes=notes, ended_at=ended_at,
+                pending_devices=pending_devices, device_id=device_id,
+            )
+        else:
             if current["status"] != "in_progress":
                 raise ValueError("workout is not in progress")
             _complete(conn, current, ended=ended, duration=duration, source=source,
@@ -3136,9 +3168,76 @@ def end(
                 reconciliation.open_window(
                     conn, workout_id,
                     pending_devices=list(pending_devices),
-                    ended_at=ended,
                 )
     return get(conn, workout_id)
+
+
+def _finish_already_completed(
+    conn,
+    workout: Mapping[str, Any],
+    *,
+    session_rpe: float | None,
+    not_recorded: bool,
+    productivity: int | None,
+    notes: str | None,
+    ended_at: str | None,
+    pending_devices: list[str] | None,
+    device_id: str | None,
+) -> None:
+    """Apply the late parts of a finish to a session another request already completed.
+
+    The completion, materialisation and ``end`` event stand. Pending devices still open the
+    reconciliation window, an earlier finish instant is preserved as ``late_finish`` (ended_at
+    is never rewritten), and feedback the first finish left unrecorded is appended. Existing
+    feedback is never overwritten: a later finish fills gaps only.
+    """
+    workout_id = str(workout["workout_id"])
+    if pending_devices:
+        reconciliation.open_window(
+            conn, workout_id,
+            pending_devices=list(pending_devices),
+        )
+    recorded = _parse(workout.get("ended_at"))
+    supplied = _parse(ended_at) if ended_at is not None else None
+    if supplied is not None and recorded is not None and supplied < recorded:
+        _record_late_finish(conn, workout_id, supplied, device_id)
+
+    merged = session_feedback_feature.merged(conn, workout_id) or {}
+    fill: dict[str, Any] = {}
+    if (session_rpe is not None and not not_recorded
+            and merged.get("srpe") is None
+            and not int(workout.get("session_rpe_recorded") or 0)):
+        fill["srpe"] = float(session_rpe)
+    if productivity is not None and merged.get("productivity") is None:
+        fill["productivity"] = int(productivity)
+    if ((notes or "").strip() and merged.get("note") is None
+            and not str(workout.get("notes") or "").strip()):
+        fill["note"] = str(notes).strip()
+    if not fill:
+        return
+    repositories.append_session_feedback(
+        conn,
+        session_id=workout_id,
+        srpe=fill.get("srpe"),
+        productivity=fill.get("productivity"),
+        note=fill.get("note"),
+    )
+    if "srpe" in fill:
+        conn.execute(
+            "UPDATE workout_session SET session_rpe = ?, session_rpe_recorded = 1 "
+            "WHERE workout_id = ?",
+            (fill["srpe"], workout_id),
+        )
+        conn.execute(
+            "UPDATE session SET session_rpe = ?, session_rpe_recorded = 1 "
+            "WHERE session_id = ?",
+            (fill["srpe"], workout_id),
+        )
+    if "note" in fill:
+        conn.execute(
+            "UPDATE workout_session SET notes = ? WHERE workout_id = ?",
+            (fill["note"], workout_id),
+        )
 
 
 def _complete(conn, workout: Mapping[str, Any], *, ended: str, duration: float,
