@@ -618,3 +618,43 @@ def test_preserved_replay_beyond_receipt_retention_does_not_duplicate(ios):
         "SELECT COUNT(*) FROM workout_event WHERE workout_id = ? AND event_type = 'end'",
         (workout_id,),
     )) == 1
+
+
+def test_preserved_header_validated_on_non_workout_routes(ios):
+    """Unknown preserved pairing is a coded 400 on prescriptions and illness too."""
+    token, _device = _pair_phone(ios)
+    unknown = uuid.uuid4().hex
+    for path, payload in (
+        ("/api/ios/v1/prescriptions", {}),
+        ("/api/ios/v1/illness", {"date": ios["today"], "action": "start"}),
+    ):
+        status, body, _headers = _post_preserved(
+            ios, path, token=token, key=uuid.uuid4().hex,
+            pairing=unknown, payload=payload,
+        )
+        assert status == 400, body
+        assert body["code"] == "preserved_pairing_unknown", body
+    # Nothing executed behind the rejected header.
+    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 0
+
+
+def test_preserved_prescription_replay_issues_no_second_plan(ios):
+    """A held prescription replayed after re-pairing returns its original receipt."""
+    old_token, old_device = _pair_phone(ios)
+    old_pairing = old_device["device_id"]
+    key = uuid.uuid4().hex
+    status, issued, _headers = _request_full(
+        ios["base"], "/api/ios/v1/prescriptions", method="POST", payload={},
+        token=old_token, key=key,
+    )
+    assert status == 202, issued
+
+    new_token, _new_device = _repaired(ios, old_pairing)
+    status, replayed, headers = _post_preserved(
+        ios, "/api/ios/v1/prescriptions", token=new_token, key=key,
+        pairing=old_pairing, payload={},
+    )
+    assert status == 202, replayed
+    assert replayed["issued_plan_id"] == issued["issued_plan_id"]
+    assert headers.get("Idempotent-Replay") == "true"
+    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM ios_issued_plan")) == 1

@@ -597,7 +597,7 @@ in the StrengthApp repository.
 | `GET /api/ios/v1/intelligence/programme-summary?as_of=&block_weeks=` | bearer | exactly the `get_programme_block_summary` envelope; `block_weeks` is 4, 6 or 8 |
 | `GET /api/ios/v1/intelligence/adherence?as_of=&weeks=&from=&to=&group_by=&exercise_id=&session_type=` | bearer | exactly the `get_adherence_analysis` envelope; `from` and `to` travel together |
 | `POST /api/ios/v1/healthkit/workouts` | bearer + Idempotency-Key | `{workouts:[{key, activity_type, started_at, ended_at, duration_s, source_name, avg_heart_rate?, max_heart_rate?, active_energy_kj?, distance_m?, avg_mets?, srpe?, timezone?}]}` -> `{workouts, created, existing, rejected, rejected_keys}`; key is the HealthKit UUID (16 bytes) or a content digest (32); a workout starting before `history_cutoff` is rejected so history cannot be duplicated; an immutable conflict or malformed workout is rejected per item and its key is returned |
-| `POST /api/ios/v1/healthkit/samples` | bearer + Idempotency-Key | `{samples:[{key, workout_key, kind, sampled_at, value, unit, association, source_name?}], metrics?:[{key, kind, measured_at, value, method}]}` -> `{samples, created, existing, rejected, rejected_keys, metrics?}`; samples land beside their workout (uploaded first), metrics in `measurement`; `kind` is `vo2max`, `steps_per_day` or `sitting_hours_per_day`; the two windowed metrics arrive already averaged by the phone (one row per window, `measured_at` is the window's last day, key is the window digest, `source` is `device`, replay of the same key is a no-op) and an implausible value is skipped, not fatal; per-item tolerance, a bad row is counted, its key returned and skipped |
+| `POST /api/ios/v1/healthkit/samples` | bearer + Idempotency-Key | `{samples:[{key, workout_key, kind, sampled_at, value, unit, association, source_name?}], metrics?:[{key, kind, measured_at, value, method}]}` -> `{samples, created, existing, rejected, rejected_keys, metrics?}`; samples land beside their workout (uploaded first), metrics in `measurement`; `kind` is `vo2max`, `steps_per_day` or `sitting_hours_per_day`; the two windowed metrics arrive already averaged by the phone (one row per window, `measured_at` is the window's last day, key is the window digest, `source` is `device`, replay of the same key is a no-op) and an implausible value is skipped, not fatal; per-item tolerance: a conflicting, malformed or unknown-workout sample is counted, its key returned in `rejected_keys` and skipped, and the rest of the batch (including metrics) still commits |
 | `GET /api/ios/v1/healthkit/activity/summary?weeks=N` | bearer | `{summary, recent}` — the same computation the browser panel uses, authenticated for the phone |
 | `POST /api/ios/v1/healthkit/readiness` | bearer + Idempotency-Key | `{date, samples:[{field: "bodyweight_kg", value, sample_id, sample_at, source_name, source_bundle_id?, source_class, source_model?, source_manufacturer?}]}` -> `{recorded}`; bodyweight only, written to the `measurement` log (metric `bodyweight_kg`, sample id deduplicated, 30-day window); HRV and RHR are no longer accepted |
 | `POST /api/ios/v1/prescriptions` | bearer + Idempotency-Key | `{confirmations?: {drop?}, scheduled_deload_decision?: {event_id, decision: accept\|defer\|dismiss, expected_decision_id}, settings?: {session_type?, minimum_session?, minimum_target_minutes?, top_set_intent?, technique_throttle?}}`; `minimum_target_minutes` must be one of 30, 45 or 60 when `minimum_session` is true (400 `validation_failed` otherwise) and is ignored when it is false; `top_set_intent` is `off`, `preferred` or `required` (omitted follows the profile) and `technique_throttle` (boolean) applies MOD-TECH-001 to main work at build time -> `202 {issued_plan_id, execution_id, status, for_date, request_expires_at, plan_expires_at, retry_after_ms, settings}`; `execution_id` is minted at issue; scheduled-decision `operation_id` is the idempotency header; the request is built in the background (R7); a session a stored constraint forbids is never published, so the request ends `error` with `error.code = constraint_veto` naming the blocked lifts; a missing/NULL `max_session_minutes` ends `error` with `error.code = max_session_minutes_required` |
@@ -627,8 +627,9 @@ historical rows, and the `409 plan_item_mismatch` guard is gone: an unannotated 
 preserved as extra work rather than rejected, and the add-set response carries
 `attribution_dropped` so the client can tell the athlete.
 
-**Preserved replay across credential invalidation (2026-12-19).** The start and workout-mutation
-routes accept an optional `X-Preserved-Pairing: <old phone pairing device id>` header for work
+**Preserved replay across credential invalidation (2026-12-19).** Every authenticated
+mutation route except watch minting (start, workout mutations, prescriptions, HealthKit,
+illness and deload) accepts an optional `X-Preserved-Pairing: <old phone pairing device id>` header for work
 captured under a superseded pairing of the same server. It is outside the JSON body, so the
 request hash and operation id are unchanged. Without the header every strict pairing/origin
 rule is unchanged. With the header: the old pairing must be a phone device in `ios_device`
@@ -642,8 +643,11 @@ idempotency receipts resolve across the current device, the preserved pairing an
 with committed preserved operations stored under both lineages so repeated re-pairings cannot
 duplicate. The original plan pairing and set origin remain the provenance; the current device
 is the owner/committer and each preserved replay writes an audit line to stderr. Existing
-non-preserved requests and old clients are unaffected; other routes ignore the header, so
-clients send it only on the start and workout-mutation routes. Migrations: none. Implementation and
+non-preserved requests and old clients are unaffected. A held prescription/HealthKit/illness/
+deload operation therefore replays its original receipt across a re-pairing instead of
+re-executing under the new pairing, and an unknown preserved id on those routes is the same
+`400 preserved_pairing_unknown`. SQLite lock contention on any route answers a coded,
+retryable `503 database_busy` with `Retry-After: 1` and `retry_after_ms`, never a bare 500. Migrations: none. Implementation and
 tests: `strength_coach/web/server.py`, `strength_coach/store/ios_workflow.py`,
 `strength_coach/workout.py`, `strength_coach/workout_execution.py` and
 `tests/test_ios_preserved_replay.py`; canonical shared contract is the portfolio
