@@ -6,7 +6,6 @@ To run the tools locally, place your own exports here:
 
 ```
 data/raw/training_log.csv     # training log export
-data/raw/readiness.csv        # daily readiness export
 ```
 
 The schemas those files are expected to follow are documented in
