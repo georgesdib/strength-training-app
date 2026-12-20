@@ -279,6 +279,7 @@ function openExerciseDetails(row) {
     "#exercise-detail-vbt-new-wrap", props.vbt_family || "");
   $("#exercise-detail-spinal-cost").value = props.spinal_cost == null ? "" : props.spinal_cost;
   $("#exercise-detail-log-names").value = (props.log_names || []).join("\n");
+  $("#exercise-detail-note").value = (row && row.note) || "";
   setMuscleChoices("#exercise-detail-muscles", props.primary_muscles || []);
   $("#exercise-detail-compound").checked = !!props.primary_compound;
   $("#exercise-detail-loadable").checked = props.loadable !== false;
@@ -447,7 +448,10 @@ function saveExerciseDetails(event) {
   // reconstruct them here.
   delete props.day_roles;
   $("#exercise-details-msg").textContent = "Saving…";
-  api("/api/exercises", { method: "POST", body: JSON.stringify({ id, props }) })
+  api("/api/exercises", {
+    method: "POST",
+    body: JSON.stringify({ id, props, note: $("#exercise-detail-note").value }),
+  })
     .then((data) => {
       window.__exerciseCatalog = data;
       $("#exercise-details-dialog").close();
@@ -463,6 +467,7 @@ function saveExerciseDetails(event) {
       log_names: "#exercise-detail-log-names",
       vbt_family: "#exercise-detail-vbt",
       spinal_cost: "#exercise-detail-spinal-cost",
+      note: "#exercise-detail-note",
       props: "#exercise-detail-extra",
     }));
 }

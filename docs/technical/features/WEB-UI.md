@@ -175,8 +175,10 @@ ratio inherits its precision limits.
   computed Epley+RIR e1RM overlaid) for
   add/view/edit in the same dialog. Pattern, VBT family and primary muscles are constrained
   controls (VBT offers existing families plus an explicit new-family path); additional-properties
-  JSON is under an advanced disclosure. Edits are written to `config/exercises/overrides.v1.yaml`;
-  existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
+  JSON is under an advanced disclosure. The dialog also has a **Setup note** textarea: it is
+  saved in `exercise_note` through `POST /api/exercises` with the optional `note` field and shown
+  on the iPhone exercise screen during workouts; leaving it blank clears it. Configuration edits
+  are written to `config/exercises/overrides.v1.yaml`; existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
   rolling median), working-set-count-by-training-day, load-by-basis and repetitions-by-recorded-unit
   charts. Choose an inclusive date range or **All history**; summary charts and coverage use the
   complete selected range, while exact records are loaded in pages of 50 sessions until exhausted.

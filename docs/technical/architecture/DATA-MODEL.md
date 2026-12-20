@@ -542,6 +542,25 @@ by the settings reconcile pass, and can be corrected from the Settings -> Resolv
 counters panel. The resolver only reads it. Migration 0072 creates it empty, so every exercise starts at 0. Full model, formulas
 and rollback are in [DWELL-AND-ROTATION.md](../methodology/DWELL-AND-ROTATION.md).
 
+### 11.3b `exercise_note` — athlete setup note per exercise
+
+One current setup reminder per exercise (for example a rack pin, seat height or attachment). The
+note is shown on the iPhone exercise screen during workouts and edited from the web exercise
+dialog; it is athlete content, not taxonomy and not a training input.
+
+| column | notes |
+|---|---|
+| exercise_id PK | canonical taxonomy id (not a foreign key: exercises live in YAML) |
+| note | trimmed non-empty text, at most 2,000 characters; clearing deletes the row |
+| updated_at | last write, ISO UTC with milliseconds |
+| updated_by_device_id | nullable; the paired device that wrote an iOS update |
+
+Migration `0098_exercise_note.sql` creates the table. Unlike the append-only training tables it
+holds one mutable settings value; last successful write wins. The reference-bundle revision
+includes a digest of this table, and each exercise's entry fingerprint includes its own note,
+so a note edit refreshes only that exercise's cached library entry. Notes never enter the
+training-configuration digest or a prescription.
+
 ### 11.4 `metric_definition` — declared measurement direction
 
 `metric_definition` stores the metadata needed to interpret a periodic measurement:

@@ -136,6 +136,7 @@ from strength_coach.store import (
     cardio,
     db,
     exercise_admin,
+    exercise_notes,
     importer,
     ios_devices,
     ios_workflow,
@@ -575,6 +576,8 @@ def _exercise_fields(message: str) -> dict[str, str]:
         field = "vbt_family"
     elif "spinal_cost" in text:
         field = "spinal_cost"
+    elif "note" in text:
+        field = "note"
     else:
         field = "props"
     return {field: message}
@@ -1519,6 +1522,33 @@ class Handler(BaseHTTPRequestHandler):
         """Read-only exercise configuration and the existing e1RM series."""
         return exercise_reference.detail(conn, exercise_id)
 
+    def _ios_exercise_note(
+        self, conn, device: dict, exercise_id: str, body: dict
+    ) -> dict:
+        """Set or clear one exercise's setup note from the paired iPhone."""
+        self._ios_closed_fields(body, {"note"})
+        if "note" not in body:
+            raise ios_workflow.IOSWorkflowError(
+                400, "validation_failed", "note is required",
+                fields={"note": "required"},
+            )
+        try:
+            exercise_notes.normalize_note(body.get("note"))
+        except ValueError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                400, "validation_failed", str(exc),
+                fields={"note": "must be a string of at most 2000 characters"},
+            ) from exc
+        try:
+            return exercise_notes.set_note(
+                conn, exercise_id, body.get("note"),
+                device_id=device.get("device_id"),
+            )
+        except LookupError:
+            raise ios_workflow.IOSWorkflowError(
+                404, "exercise_not_found", "exercise not found"
+            ) from None
+
     def _ios_exercise_history(
         self, conn, exercise_id: str, *, limit: int, offset: int
     ) -> dict | None:
@@ -1671,6 +1701,22 @@ class Handler(BaseHTTPRequestHandler):
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config, self._ios_postpone_deload, preserved=True,
+                    )
+                elif path.startswith("/api/ios/v1/exercises/") and path.endswith("/note"):
+                    exercise_id = path[
+                        len("/api/ios/v1/exercises/"):-len("/note")
+                    ].strip("/")
+                    if not exercise_id:
+                        self._error(404, "not found")
+                        return
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(
+                        conn, device, path, body, config,
+                        lambda c, d, payload, eid=exercise_id: self._ios_exercise_note(
+                            c, d, eid, payload
+                        ),
+                        preserved=True,
                     )
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
@@ -5250,7 +5296,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/exercises/catalog":
                 catalogue = demands_feature.load()
                 payload = exercise_admin.catalog()
+                notes = self._with_conn(lambda c: exercise_notes.all_notes(c))
                 for row in payload["entities"]:
+                    row["note"] = notes.get(row["id"], "")
                     row["demands"] = {
                         "rated": catalogue.in_scope_rated(row["id"]),
                         "dimensions": catalogue.profile(row["id"]),
@@ -5596,6 +5644,16 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/exercises":
                 entity_id = str(body.get("id") or "").strip()
                 props = body.get("props") or {}
+                if isinstance(props, dict):
+                    # Notes live in exercise_note, never in the taxonomy override file.
+                    props = {key: value for key, value in props.items() if key != "note"}
+                note_present = "note" in body
+                note = None
+                if note_present:
+                    try:
+                        note = exercise_notes.normalize_note(body.get("note"))
+                    except ValueError as exc:
+                        raise FieldError(str(exc), {"note": str(exc)}) from exc
                 roles = props.get("day_roles") or []
                 invalid = sorted(set(map(str, roles)) - set(templates.SESSION_TYPES))
                 if invalid:
@@ -5607,6 +5665,16 @@ class Handler(BaseHTTPRequestHandler):
                     payload = exercise_admin.save(entity_id, props)
                 except ValueError as exc:
                     raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
+                if note_present:
+                    try:
+                        self._with_conn(lambda c: exercise_notes.set_note(
+                            c, entity_id, note
+                        ))
+                    except LookupError as exc:
+                        raise FieldError(str(exc), {"id": str(exc)}) from exc
+                    for row in payload["entities"]:
+                        if row["id"] == entity_id:
+                            row["note"] = note
                 self._json(200, payload)
             elif path == "/api/state/profile":
                 self._json(200, self._with_conn(lambda c: self._save_profile(c, body)))
@@ -8617,6 +8685,7 @@ def _reference_revision(conn) -> tuple:
         scalar("SELECT COALESCE(MAX(set_id), 0) FROM clean_set"),
         scalar("SELECT COUNT(*) FROM workout_session"),
         _session_metadata_revision(conn),
+        exercise_notes.revision(conn),
     )
 
 
@@ -8642,6 +8711,8 @@ def _reference_bundle_signal(db_path) -> tuple:
     date an entry is keyed by. [4] is the session-history digest, appended rather than
     inserted so those indices keep their meaning; it is what invalidates entries when a
     session voided flag, flags, type or date moves without a set changing.
+    [5] is the exercise-note digest: setup notes are athlete content, so editing one must
+    refresh the phone's cached library without touching the training configuration digest.
     """
     with db.Store(db_path) as store:
         conn = store.connection
@@ -8651,7 +8722,8 @@ def _reference_bundle_signal(db_path) -> tuple:
             revision,
             _reference_data_digest(),
             datetime.date.today().isoformat(),
-            revision[-1][-1],
+            revision[5][-1],
+            revision[6],
         )
 
 
