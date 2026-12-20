@@ -190,6 +190,9 @@ def record_events(
             "SELECT * FROM workout_execution_event WHERE event_id = ?", (event_id,)
         ).fetchone()
         if existing is not None:
+            # A preserved replay may arrive from a replacement device under the same event id;
+            # the stored event keeps its original committer, and the identical payload is a
+            # duplicate rather than a conflict.
             same = (
                 existing["workout_id"] == workout_id
                 and existing["event_type"] == event_type
@@ -198,7 +201,6 @@ def record_events(
                 and existing["set_id"] == set_id
                 and existing["local_set_id"] == local_set_id
                 and existing["payload_json"] == payload_json
-                and existing["device_id"] == device_id
             )
             if not same:
                 raise _error(409, "event_conflict", "event_id was already used for different data")

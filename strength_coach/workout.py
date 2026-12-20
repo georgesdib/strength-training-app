@@ -1538,6 +1538,7 @@ def add_set(
     performed_at: str | None = None,
     late: bool = False,
     origin_device_id: str | None = None,
+    operation_id: str | None = None,
 ) -> dict:
     """Append one performed set; an exact retry is idempotent, a different one is rejected.
 
@@ -1545,7 +1546,9 @@ def add_set(
     automatic set index cannot be allocated from a snapshot another writer has already moved
     past, and a concurrent execution change is serialised with the attribution decision
     (DEC-RESOLVER-23). A retry after a lost response is recognised from the complete immutable
-    payload, never from a matching index alone.
+    payload, never from a matching index alone. When the client supplies its idempotency
+    operation id, it is recorded on the set event so a replay after the finite receipt
+    retention can still reuse the originally assigned index instead of duplicating the set.
     """
     with db.transaction(conn):
         workout = get(conn, workout_id)
@@ -1575,12 +1578,28 @@ def add_set(
         ):
             raise ValueError("origin_device_id must be a non-empty string")
         if set_index is None:
-            row = conn.execute(
-                "SELECT COALESCE(MAX(set_index), 0) AS n FROM workout_set "
-                "WHERE workout_id = ? AND exercise_id = ?",
-                (workout_id, exercise_id),
-            ).fetchone()
-            set_index = int(row["n"]) + 1
+            if operation_id:
+                replay = conn.execute(
+                    "SELECT ws.set_index, ws.exercise_id FROM workout_set ws "
+                    "JOIN workout_event we ON we.target_set_id = ws.set_id "
+                    "WHERE we.workout_id = ? AND we.event_type IN ('add_set', ?) "
+                    "AND json_extract(we.payload_json, '$.operation_id') = ? "
+                    "ORDER BY we.event_id DESC LIMIT 1",
+                    (workout_id, reconciliation.EVENT_LATE_SET, operation_id),
+                ).fetchone()
+                if replay is not None:
+                    if str(replay["exercise_id"]) != exercise_id:
+                        raise SetIndexConflict(
+                            "set_index_conflict: operation id already names a different set"
+                        )
+                    set_index = int(replay["set_index"])
+            if set_index is None:
+                row = conn.execute(
+                    "SELECT COALESCE(MAX(set_index), 0) AS n FROM workout_set "
+                    "WHERE workout_id = ? AND exercise_id = ?",
+                    (workout_id, exercise_id),
+                ).fetchone()
+                set_index = int(row["n"]) + 1
         set_index = int(set_index)
         if set_index < 1:
             raise ValueError("set_index must be positive")
@@ -1647,13 +1666,18 @@ def add_set(
                 "SELECT * FROM workout_set WHERE set_id = ?", (int(cursor.lastrowid),)
             ).fetchone()
             _materialise_late_set(conn, workout, dict(stored))
+            late_payload = {"exercise_id": exercise_id, "set_index": set_index,
+                            "applied_at": _now()}
+            if operation_id:
+                late_payload["operation_id"] = operation_id
             _event(conn, workout_id, reconciliation.EVENT_LATE_SET,
-                   {"exercise_id": exercise_id, "set_index": set_index,
-                    "applied_at": _now()},
+                   late_payload,
                    target_set_id=int(cursor.lastrowid))
         else:
-            _event(conn, workout_id, "add_set", {"exercise_id": exercise_id,
-                                                  "set_index": set_index},
+            add_payload = {"exercise_id": exercise_id, "set_index": set_index}
+            if operation_id:
+                add_payload["operation_id"] = operation_id
+            _event(conn, workout_id, "add_set", add_payload,
                    target_set_id=int(cursor.lastrowid))
         _touch(conn, workout_id)
         if rep_detail:
@@ -1735,6 +1759,28 @@ def matching_set(
         performed=performed,
         origin_device_id=origin_device_id,
     ):
+        return None
+    return workout
+
+
+def removed_set(conn, workout_id: str, set_id: int) -> dict | None:
+    """Return the workout when the set exists but is currently removed, else None.
+
+    Read-only backstop for a remove replay whose receipt has expired: repeating an already
+    applied removal must not append another remove_set event, and a preserved replay on a
+    completed session is acknowledged instead of refused. A set that was restored after its
+    removal is visible again, so a new removal is still a real change.
+    """
+    workout = get(conn, workout_id)
+    if workout is None:
+        return None
+    row = conn.execute(
+        "SELECT 1 FROM workout_set WHERE workout_id = ? AND set_id = ?",
+        (workout_id, int(set_id)),
+    ).fetchone()
+    if row is None:
+        return None
+    if any(int(item["set_id"]) == int(set_id) for item in _sets(conn, workout_id)):
         return None
     return workout
 

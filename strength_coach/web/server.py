@@ -1740,6 +1740,9 @@ class Handler(BaseHTTPRequestHandler):
                                 "sets", "remove-set", "update-set", "reconciliation",
                                 "form", "execution-events",
                             },
+                            # Abandon is a terminal safety valve: an expired-receipt replay
+                            # against an already-abandoned session succeeds with its state.
+                            allow_abandoned=action == "abandon",
                         )
                     else:
                         self._error(404, "not found")
@@ -1826,6 +1829,9 @@ class Handler(BaseHTTPRequestHandler):
         # Every authenticated mutation route honours it except watch minting, which mints a new
         # credential rather than replaying captured work.
         self.preserved_pairing_id = None
+        # The normalized Idempotency-Key is exposed to handlers that keep a durable backstop
+        # beyond the finite receipt table (indexless sets reuse their original set index).
+        self._ios_operation_id = None
         self.caller_pairing_id = ios_workflow.pairing_device_id(
             conn, device["device_id"]
         )
@@ -1846,6 +1852,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 400, "idempotency_key_invalid", str(exc)
             ) from exc
+        self._ios_operation_id = operation_id
         preserved_pairing = (
             ios_workflow.resolve_preserved_pairing(
                 conn, self.headers.get(ios_workflow.PRESERVED_PAIRING_HEADER)
@@ -1969,11 +1976,16 @@ class Handler(BaseHTTPRequestHandler):
     def _ios_workout_mutation(self, conn, device: dict, route: str, body: dict,
                               config: ios_config.IOSConfig, workout_id: str,
                               handler, *, access: str = "owner",
-                              allow_completed: bool = False) -> None:
+                              allow_completed: bool = False,
+                              allow_abandoned: bool = False) -> None:
         def callback(c, _device, payload):
             # A retry whose response was lost must replay its stored receipt before the
             # workout state (possibly completed/abandoned) is re-checked.
-            _ = self._ios_workout(c, workout_id, allow_completed=allow_completed)
+            _ = self._ios_workout(
+                c, workout_id,
+                allow_completed=allow_completed,
+                allow_abandoned=allow_abandoned,
+            )
             # owner_device_id is provenance only. Any non-revoked device of the pairing may
             # write; the route-level phone check below is about plan edits, not ownership.
             if access == "phone" and device["kind"] != "phone":
@@ -3274,7 +3286,8 @@ class Handler(BaseHTTPRequestHandler):
                 ) from exc
             raise
 
-    def _ios_workout(self, conn, workout_id: str, *, allow_completed: bool = False) -> dict:
+    def _ios_workout(self, conn, workout_id: str, *, allow_completed: bool = False,
+                     allow_abandoned: bool = False) -> dict:
         data = workout.get(conn, workout_id)
         if data is None:
             raise ios_workflow.IOSWorkflowError(
@@ -3282,6 +3295,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if allow_completed and data["status"] == "completed":
             # A late set is judged by the reconciliation window, not by the status guard.
+            return data
+        if allow_abandoned and data["status"] == "abandoned":
             return data
         if data["status"] != "in_progress":
             raise ios_workflow.IOSWorkflowError(
@@ -3514,6 +3529,7 @@ class Handler(BaseHTTPRequestHandler):
                 # The model decides: in-progress is normal, completed is late (D8), and an
                 # abandoned session is still refused.
                 late=True,
+                operation_id=getattr(self, "_ios_operation_id", None),
             )
         except reconciliation.WindowClosed:
             # Handled above the transaction wrapper, which is where the rejected arrival can be
@@ -3709,16 +3725,41 @@ class Handler(BaseHTTPRequestHandler):
             )
         }
 
+    def _ios_preserved_remove_replay(self, conn, workout_id: str, body: dict) -> dict | None:
+        """Acknowledge a preserved remove replay whose set is already removed.
+
+        Mirrors `_ios_preserved_set_replay`: only a validated preserved pairing whose plan
+        owns the workout may read this acknowledgement on a completed session.
+        """
+        preserved_pairing, _caller_pairing = self._ios_preserved_context()
+        if preserved_pairing is None:
+            return None
+        if ios_workflow.workout_plan_pairing(conn, workout_id) != preserved_pairing:
+            return None
+        try:
+            set_id = _integer(body.get("set_id"))
+        except (TypeError, ValueError):
+            return None
+        if set_id is None or set_id < 1:
+            return None
+        return workout.removed_set(conn, workout_id, set_id)
+
     def _ios_workout_remove_set(self, conn, workout_id: str, body: dict) -> dict:
         self._ios_closed_fields(body, {"set_id"})
         data = self._ios_workout(conn, workout_id, allow_completed=True)
-        if data["status"] == "completed" and reconciliation.state(
-            conn, workout_id
-        )["state"] == "none":
-            raise ios_workflow.IOSWorkflowError(
-                409, "workout_not_active", "workout is not in progress",
-                details={"status": data["status"]},
-            )
+        if data["status"] == "completed":
+            window_state = reconciliation.state(conn, workout_id)["state"]
+            if window_state != "open":
+                # Preserved work kept beyond the receipt window may replay an already-applied
+                # removal after the session completed.
+                replayed = self._ios_preserved_remove_replay(conn, workout_id, body)
+                if replayed is not None:
+                    return replayed
+            if window_state == "none":
+                raise ios_workflow.IOSWorkflowError(
+                    409, "workout_not_active", "workout is not in progress",
+                    details={"status": data["status"]},
+                )
         try:
             set_id = _integer(body.get("set_id"))
         except (TypeError, ValueError) as exc:
@@ -3730,6 +3771,9 @@ class Handler(BaseHTTPRequestHandler):
                 400, "validation_failed", "set_id must be a positive integer",
                 fields={"set_id": "must be a positive integer"},
             )
+        already_removed = workout.removed_set(conn, workout_id, set_id)
+        if already_removed is not None:
+            return already_removed
         try:
             return workout.remove_set(conn, workout_id, set_id, late=True)
         except reconciliation.WindowClosed:
@@ -3934,7 +3978,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ios_workout_abandon(self, conn, workout_id: str, body: dict) -> dict:
         self._ios_closed_fields(body, set())
-        self._ios_workout(conn, workout_id)
+        data = self._ios_workout(conn, workout_id, allow_abandoned=True)
+        if data["status"] == "abandoned":
+            # Expired-receipt replay of a committed abandon is a no-op acknowledgement.
+            return data
         return workout.abandon(conn, workout_id)
 
     def _monitoring_analysis(self, as_of: str) -> dict:
