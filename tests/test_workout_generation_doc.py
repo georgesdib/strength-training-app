@@ -47,8 +47,8 @@ def test_the_example_pins_the_current_hinge_result():
         for item in normal.items
     ] == [
         ("broad_jump", 3, 0.0, None),
-        ("trap_bar_deadlift", 4, 158.5, 2),
-        ("bench_press_narrow", 4, 95.0, 2),
+        ("trap_bar_deadlift", 3, 158.5, 2),
+        ("bench_press_narrow", 3, 95.0, 2),
         ("pull_up", 4, 0.0, 2),
         ("dumbbell_row", 4, 30.0, 2),
         ("single_leg_db_rdl", 3, 20.0, 2),

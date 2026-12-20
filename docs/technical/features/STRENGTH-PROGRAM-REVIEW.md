@@ -32,23 +32,23 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:0c0d90e3bcd2c678 -->
+<!-- source:sha256:598bf7a330caf9df -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|
-| **squat** | Box Jump 3×3–5 @ quality stop; SSB Squat 4×3–5 @ RIR 2–3; Bench Press (narrow grip) / Bench Press (pause) 4×3–5 @ RIR 2–3; Back Extension 3×10–12 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Lying Leg Curls / Nordic Curl 3×8–12 @ RIR 2–3; Ab Wheel 3×6–10 @ RIR 2–3 | 23 | 1 |
-| **hinge** | Broad Jump 3×3–5 @ quality stop; Trap-Bar Deadlift 4×3–5 @ RIR 2–3; Bench Press (narrow grip) / Bench Press (pause) 4×3–5 @ RIR 2–3; Pull-up / Lat Pulldown 3×6–10 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Single Leg DB RDL 3×8–10 @ RIR 2–3; Hip Thrust 3×8–12 @ RIR 2–3; Split Squat / Bulgarian Split Squat 3×8–10 @ RIR 2–3; Lying Leg Curls / Nordic Curl 3×8–12 @ RIR 2–3 | 29 | 2 |
-| **bench_squat** | Medicine-Ball Chest Pass 3×3–5 @ quality stop; Bench Press 4×3–5 @ RIR 2–3; Competition Squat 3×3–5 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Overhead Press (seated) 3×6–10 @ RIR 2–3; Ab Wheel 3×6–10 @ RIR 2–3 | 19 | 1 |
-| **bench_hinge** | Medicine-Ball Chest Pass 3×3–5 @ quality stop; Bench Press 4×3–5 @ RIR 2–3; Sumo Deadlift 3×3–5 @ RIR 2–3; Pull-up / Lat Pulldown 3×6–10 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Overhead Press (seated) 3×6–10 @ RIR 2–3; Hanging Leg Raise 3×8–12 @ RIR 2–3 | 22 | 2.5 |
+| **squat** | Box Jump 3×3–5 @ quality stop; SSB Squat 3×3–5 @ RIR 2–3; Bench Press (narrow grip) / Bench Press (pause) 3×3–5 @ RIR 2–3; Back Extension 3×10–12 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Lying Leg Curls / Nordic Curl 3×8–12 @ RIR 2–3; Ab Wheel 3×6–10 @ RIR 2–3 | 21 | 1 |
+| **hinge** | Broad Jump 3×3–5 @ quality stop; Trap-Bar Deadlift 3×3–5 @ RIR 2–3; Bench Press (narrow grip) / Bench Press (pause) 3×3–5 @ RIR 2–3; Pull-up / Lat Pulldown 3×6–10 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Single Leg DB RDL 3×8–10 @ RIR 2–3; Hip Thrust 3×8–12 @ RIR 2–3; Split Squat / Bulgarian Split Squat 3×8–10 @ RIR 2–3; Lying Leg Curls / Nordic Curl 3×8–12 @ RIR 2–3 | 27 | 2 |
+| **bench_squat** | Medicine-Ball Chest Pass 3×3–5 @ quality stop; Bench Press 3×3–5 @ RIR 2–3; Competition Squat 3×3–5 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Overhead Press (seated) 3×6–10 @ RIR 2–3; Ab Wheel 3×6–10 @ RIR 2–3 | 18 | 1 |
+| **bench_hinge** | Medicine-Ball Chest Pass 3×3–5 @ quality stop; Bench Press 3×3–5 @ RIR 2–3; Sumo Deadlift 3×3–5 @ RIR 2–3; Pull-up / Lat Pulldown 3×6–10 @ RIR 2–3; Dumbbell Row 3×8–12 @ RIR 2–3; Overhead Press (seated) 3×6–10 @ RIR 2–3; Hanging Leg Raise 3×8–12 @ RIR 2–3 | 21 | 2.5 |
 
 Over six sessions (two weeks): squat, hinge, bench+squat, squat, hinge, bench+hinge.
-Planned average is **72.5 working sets/week** across three sessions.
+Planned average is **67.5 working sets/week** across three sessions.
 
 | lift group | sets/week |
 |---|---:|
-| squat (SSB main + competition support) | 5.5 |
-| bench (main + support) | 12 |
-| trap-bar deadlift | 4 |
+| squat (SSB main + competition support) | 4.5 |
+| bench (main + support) | 9 |
+| trap-bar deadlift | 3 |
 | sumo deadlift | 1.5 |
 | back extension | 3 |
 | horizontal row | 9 |
@@ -60,7 +60,7 @@ Planned average is **72.5 working sets/week** across three sessions.
 | knee-flexion hamstrings | 6 |
 | core | 6 |
 | power | 9 |
-| **total** | **72.5** |
+| **total** | **67.5** |
 
 Counted spinal cost: **4** for the first week (squat, hinge, bench+squat) and **5.5** for the second (squat, hinge, bench+hinge), against a cap of **6**.
 <!-- END GENERATED PROGRAMME SUMMARY -->

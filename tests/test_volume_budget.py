@@ -58,9 +58,9 @@ def test_weekly_target_matches_the_six_session_template_sum():
     assert {key: totals[key] / 2 for key in totals} == pytest.approx(
         dict(config.weekly_target)
     )
-    # 72.5 = 51.5 targeted + 6 knee-flexion + 9 power + 3 hip-extension + 3 unilateral
+    # 67.5 = 46.5 targeted + 6 knee-flexion + 9 power + 3 hip-extension + 3 unilateral
     # hinge sets (DEC-KNEEFLEX-01, DEC-POWER-04/05, DEC-PROGRAMME-12).
-    assert config.total_target() == 72.5
+    assert config.total_target() == 67.5
 
 
 def test_explicit_totals_are_ignored_and_always_derived(tmp_path):
@@ -229,12 +229,12 @@ def test_feasibility_flags_a_frequency_below_the_minimum():
     effective = dict(config.weekly_target)
     reachable = volume_budget.feasibility(effective, config, current_frequency=3)
     unreachable = volume_budget.feasibility(effective, config, current_frequency=1)
-    # 72.5 sets against the 30-set session cap needs three sessions, so a two-session week
+    # 67.5 sets against the 30-set session cap needs three sessions, so a two-session week
     # is correctly flagged instead of silently overloaded.
     assert reachable["min_sessions"] == 3
     assert reachable["reachable"] is True
     assert unreachable["reachable"] is False
-    assert unreachable["unreachable_sets"] == 42.5
+    assert unreachable["unreachable_sets"] == 37.5
 
 
 def _rows():
@@ -424,7 +424,7 @@ def test_report_includes_the_per_pattern_diagnosis():
         store.close()
     assert set(report["per_pattern"]) == set(volume_budget.MANAGED_KEYS)
     hinge = report["per_pattern"]["hinge"]
-    assert hinge["target"] == 5.5
+    assert hinge["target"] == 4.5
     assert "top_up_capacity" in hinge
     assert "persistent" in hinge
 
@@ -499,7 +499,7 @@ def test_record_exemptions_writes_the_safety_cut():
         volume_budget.record_exemptions(
             conn, prescription_id="p1", effective_on=TODAY, session_type="squat",
             items=[
-                {"exercise_id": "ssb_squat", "sets": 3,
+                {"exercise_id": "ssb_squat", "sets": 2,
                  "rationale_refs": ["MOD-FAT-001"]},
                 {"exercise_id": "bench_press", "sets": 4,
                  "rationale_refs": ["MOD-VOL-003"]},
@@ -678,7 +678,7 @@ def test_reduce_engine_slice_honours_the_profile():
     preserved_ssb = next(i for i in preserved.items if i.exercise_id == "ssb_squat")
     assert reduced_ssb.sets == 2
     assert "MOD-VOL-003" in reduced_ssb.rationale_refs
-    assert preserved_ssb.sets == 4
+    assert preserved_ssb.sets == 3
     assert reduced.notes["volume_budget"]["weekly_cap"]["changed"]
 
 

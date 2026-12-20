@@ -213,7 +213,7 @@ def test_budget_total_is_derived_from_canonical_targets(tmp_path, monkeypatch):
     rows = _budget_rows(tmp_path, monkeypatch)
     _assert_budget(
         rows["volume.budget.weekly_total"],
-        72.5,
+        67.5,
         "config/volume.v1.yaml",
         "canonical_config",
         True,
@@ -228,7 +228,7 @@ def test_budget_total_is_derived_from_merged_local_targets(tmp_path, monkeypatch
     )
     _assert_budget(
         rows["volume.budget.weekly_total"],
-        75.0,
+        71.0,
         "merged config: config/volume.v1.yaml + config/volume.local.yaml",
         "local_override",
         True,
@@ -243,7 +243,7 @@ def test_local_total_override_is_ignored(tmp_path, monkeypatch):
     )
     _assert_budget(
         rows["volume.budget.weekly_total"],
-        75.0,
+        71.0,
         "merged config: config/volume.v1.yaml + config/volume.local.yaml",
         "local_override",
         True,
@@ -254,7 +254,7 @@ def test_effective_total_is_derived_from_canonical_targets(tmp_path, monkeypatch
     rows = _budget_rows(tmp_path, monkeypatch)
     _assert_budget(
         rows["volume.budget.weekly_total_effective"],
-        83.875,
+        77.625,
         "config/volume.v1.yaml",
         "canonical_config",
         True,
@@ -269,7 +269,7 @@ def test_effective_total_is_derived_from_merged_effective_targets(tmp_path, monk
     )
     _assert_budget(
         rows["volume.budget.weekly_total_effective"],
-        86.375,
+        81.125,
         "merged config: config/volume.v1.yaml + config/volume.local.yaml",
         "local_override",
         True,
@@ -288,7 +288,7 @@ def test_effective_total_falls_back_to_merged_weekly_targets(tmp_path, monkeypat
     )
     _assert_budget(
         rows["volume.budget.weekly_total_effective"],
-        75.0,
+        71.0,
         "merged config: config/volume.v1.yaml + config/volume.local.yaml",
         "local_override",
         True,
@@ -303,14 +303,14 @@ def test_budget_totals_use_python_defaults_when_targets_absent(tmp_path, monkeyp
     )
     _assert_budget(
         rows["volume.budget.weekly_total"],
-        72.5,
+        67.5,
         "python-default: strength_coach/prescribe/volume_budget.py",
         "python_default",
         False,
     )
     _assert_budget(
         rows["volume.budget.weekly_total_effective"],
-        72.5,
+        67.5,
         "python-default: strength_coach/prescribe/volume_budget.py",
         "python_default",
         False,

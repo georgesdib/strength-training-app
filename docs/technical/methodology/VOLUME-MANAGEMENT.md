@@ -104,8 +104,16 @@ configured MEV at that point; that was the owner's chosen dose, not a landmark c
 **Hinge accessories (2026-11-24, `DEC-PROGRAMME-12`):** the hinge day gains a 3×8–10
 single-leg DB RDL under the existing `hinge_unilateral` group (target 0→3) and a 3×8–12 hip
 thrust under a new managed `hip_extension` group (target 3, MEV 3 / MAV 3–8 / MRV 10, session
-cap 4). The canonical hard target is 72.5 and the effective target 83.875. Chinese plank is not
-added; barbell RDL and its spellings stay main/secondary hinge work, not accessories.
+cap 4). At that point the canonical hard target was 72.5 and the effective target 83.875.
+Chinese plank is not added; barbell RDL and its spellings stay main/secondary hinge work, not
+accessories.
+
+**Three-set main/support reduction (2026-12-20, `DEC-PROGRAMME-22`):** every heavy
+main/support slot is 3×3–5: squat-session SSB and bench support, hinge-session trap-bar
+deadlift and bench support, and both bench-session bench mains. The canonical hard target is
+67.5 and the effective target 77.625. Reps, RIR, rest, caps and landmarks are unchanged; the
+3-set exposures now fall in `PRG-SPINE-001`'s ≤3-set band (factor 0.85), so their weighted
+spinal exposure is lower while the cap stays 6.
 
 ## 3. Implemented behaviour
 
