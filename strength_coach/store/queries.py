@@ -798,11 +798,17 @@ def latest_illness_event(conn, on_date: str) -> dict | None:
 
 
 def last_completed_workout(conn, *, session_type: str, before_date: str) -> dict | None:
-    """The most recent completed workout of one type strictly before `before_date`."""
+    """The most recent completed workout of one type strictly before `before_date`.
+
+    Manually recovered workouts are excluded: their empty plan snapshot is not a
+    previous prescription, so role-quality must not read it as one. The recovered
+    training still counts through the materialised session/clean_set history.
+    """
     row = conn.execute(
         """
         SELECT workout_id, plan_json FROM workout_session
          WHERE session_type = ? AND for_date < ? AND status = 'completed'
+           AND provenance <> 'manual_recovery'
          ORDER BY for_date DESC, started_at DESC LIMIT 1
         """,
         (str(session_type), str(before_date)),
@@ -812,11 +818,16 @@ def last_completed_workout(conn, *, session_type: str, before_date: str) -> dict
 
 def completed_workout_plans(conn, *, session_type: str, before_date: str,
                             limit: int = 52) -> list[dict]:
-    """Completed workouts of one type before a date, newest first."""
+    """Completed workouts of one type before a date, newest first.
+
+    Manually recovered workouts are excluded for the same reason as
+    `last_completed_workout`: an empty recovery snapshot is not a previous plan.
+    """
     rows = conn.execute(
         """
         SELECT for_date, plan_json FROM workout_session
          WHERE session_type = ? AND for_date < ? AND status = 'completed'
+           AND provenance <> 'manual_recovery'
          ORDER BY for_date DESC, started_at DESC
          LIMIT ?
         """,

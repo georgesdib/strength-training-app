@@ -208,6 +208,92 @@ def start(
     return get(conn, workout_id)
 
 
+# Session types a manually recovered workout may carry: every type an issued plan can
+# resolve to, plus "unknown" when the plan row is gone and the client never captured
+# one. "unknown" counts as performed training but has no rotation family, so it never
+# steers the next session type.
+MANUAL_RECOVERY_SESSION_TYPES = frozenset({
+    *session_identity.ORIGINAL_TYPES,
+    *(f"{session_identity.VOLUME_FILL_PREFIX}{name}"
+      for name in session_identity.ORIGINAL_TYPES),
+    session_identity.TECHNIQUE,
+    session_identity.ACCESSORY,
+    "unknown",
+})
+
+
+def start_manual_recovery(
+    conn,
+    *,
+    for_date: str,
+    session_type: str,
+    started_at: str,
+    owner_device_id: str,
+    recovered_from_issued_plan_id: str,
+    recovered_execution_id: str,
+    recovery_payload_hash: str,
+) -> dict:
+    """Insert the in-progress shell a manual recovery is then filled into.
+
+    The refused plan is never consumed, bound or mutated: the recovered session gets a
+    fresh workout_id (never the refused execution_id, so a landed start can never be
+    duplicated), an empty plan snapshot (no prescription claim survives recovery),
+    no prescription row, and the committing phone as owner. Readiness is the same
+    bodyweight-only server-side snapshot an ordinary start records. The caller adds
+    the performed sets, form ratings and finish inside the same transaction, so a
+    failure anywhere leaves no partial session. No constraint veto runs here: the
+    work already happened, and refusing to record it would lose training.
+    """
+    if session_type not in MANUAL_RECOVERY_SESSION_TYPES:
+        raise ValueError("session_type is not a recoverable session type")
+    workout_id = str(uuid.uuid4())
+    started = _normalise_started_at(started_at)
+    readiness_data: dict[str, float] = {}
+    bodyweight = measurements_feature.latest_value(
+        conn, metric_key="bodyweight_kg", on_or_before=for_date
+    )
+    if bodyweight is not None:
+        readiness_data["bodyweight_kg"] = bodyweight
+    conn.execute(
+        """
+        INSERT INTO workout_session
+            (workout_id, prescription_id, for_date, session_type, status,
+             plan_json, readiness_json, started_at, notes, owner_device_id,
+             plan_revision, last_activity_at, provenance,
+             recovered_from_issued_plan_id, recovered_execution_id,
+             recovery_payload_hash)
+        VALUES (?, NULL, ?, ?, 'in_progress', ?, ?, ?, NULL, ?, 0, ?,
+                'manual_recovery', ?, ?, ?)
+        """,
+        (
+            workout_id, for_date, session_type,
+            json.dumps({"items": []}, separators=(",", ":")),
+            json.dumps(readiness_data, separators=(",", ":")),
+            started, owner_device_id, started,
+            recovered_from_issued_plan_id, recovered_execution_id,
+            recovery_payload_hash,
+        ),
+    )
+    _event(conn, workout_id, "start", {
+        "readiness": readiness_data,
+        "provenance": "manual_recovery",
+        "recovered_from_issued_plan_id": recovered_from_issued_plan_id,
+        "recovered_execution_id": recovered_execution_id,
+    })
+    return get(conn, workout_id)
+
+
+def record_manual_recovery_audit(conn, workout_id: str, payload: dict) -> None:
+    """Append the manual_recovery audit event naming the refused plan and provenance.
+
+    The event is the durable record of why this session exists without a consumed
+    plan: claimed refusal, server-recomputed reasons, preserved pairing, origin
+    devices, source operation ids, stripped plan attributions and the audit-only
+    execution changes the client captured.
+    """
+    _event(conn, workout_id, "manual_recovery", payload)
+
+
 def active_workout(conn) -> dict | None:
     row = conn.execute(
         "SELECT workout_id FROM workout_session WHERE status = 'in_progress' "
@@ -223,6 +309,8 @@ def get(conn, workout_id: str) -> dict | None:
     if row is None:
         return None
     data = dict(row)
+    # The recovery payload hash is a duplicate-detection record, not API surface.
+    data.pop("recovery_payload_hash", None)
     original = json.loads(data.pop("plan_json"))
     modified_raw = data.pop("plan_modified_json", None)
     modified = json.loads(modified_raw) if modified_raw else original
@@ -1089,12 +1177,17 @@ def _form_ratings(conn, workout_id: str) -> list[dict]:
 
 
 def set_form_rating(conn, workout_id: str, *, exercise_id: str, rating: int,
-                    note: str | None = None, late: bool = False) -> dict:
+                    note: str | None = None, late: bool = False,
+                    allow_unplanned: bool = False,
+                    operation_id: str | None = None) -> dict:
     """Record/amend one optional 1-5 post-lift form rating while the workout is open.
 
     A rating captured on the watch while it was disconnected may arrive after the phone
     finished; inside the reconciliation window it is appended to both the draft and the durable
-    `session_form_rating` so reports see it too (WP2a).
+    `session_form_rating` so reports see it too (WP2a). `allow_unplanned` is the manual
+    recovery path: its plan snapshot is empty by design, so a rating for a performed (or
+    even zero-set) exercise must not be refused for not being in a plan that was never
+    started; taxonomy validation still applies.
     """
     with db.transaction(conn):
         workout = get(conn, workout_id)
@@ -1109,15 +1202,19 @@ def set_form_rating(conn, workout_id: str, *, exercise_id: str, rating: int,
             raise ValueError("form rating must be between 1 and 5")
         plan_ids = {str(item.get("exercise_id")) for item in (workout.get("plan") or {}).get("items") or []}
         set_ids = {str(item.get("exercise_id")) for item in _sets(conn, workout_id)}
-        if exercise_id not in plan_ids and exercise_id not in set_ids:
+        if not allow_unplanned and exercise_id not in plan_ids and exercise_id not in set_ids:
             raise ValueError(f"{exercise_id} is not part of this workout")
         conn.execute(
             "INSERT INTO workout_form_rating (workout_id, exercise_id, rating, note) "
             "VALUES (?, ?, ?, ?)",
             (str(workout_id), exercise_id, value, note or None),
         )
-        _event(conn, workout_id, "form_rating",
-               {"exercise_id": exercise_id, "rating": value, "late": late_applied})
+        form_payload: dict[str, Any] = {
+            "exercise_id": exercise_id, "rating": value, "late": late_applied,
+        }
+        if operation_id:
+            form_payload["operation_id"] = operation_id
+        _event(conn, workout_id, "form_rating", form_payload)
         if late_applied:
             conn.execute(
                 "INSERT INTO session_form_rating (session_id, exercise_id, rating, note) "
@@ -1539,6 +1636,7 @@ def add_set(
     late: bool = False,
     origin_device_id: str | None = None,
     operation_id: str | None = None,
+    performed_future_tolerance_minutes: float = 1,
 ) -> dict:
     """Append one performed set; an exact retry is idempotent, a different one is rejected.
 
@@ -1619,7 +1717,9 @@ def add_set(
                 raise ValueError("performed_at must be an ISO-8601 timestamp")
             if start is not None and performed < start:
                 raise ValueError("performed_at must not be before the workout start")
-            if performed > now + dt.timedelta(minutes=1):
+            if performed > now + dt.timedelta(
+                minutes=performed_future_tolerance_minutes
+            ):
                 raise ValueError("performed_at must not be in the future")
         existing = conn.execute(
             "SELECT * FROM workout_set WHERE workout_id = ? AND exercise_id = ? "
@@ -2828,7 +2928,13 @@ def _materialise(conn, workout: Mapping[str, Any], *, ended: str, duration: floa
         item.get("status") in {"missing", "under"}
         for item in (comparison.get("items") or [])
     )
+    # A manually recovered session is real training with no prescription claim: the
+    # materialised row names its provenance in source and flags so history shows why
+    # adherence is unavailable, while volume/e1RM/fatigue read it like any session.
+    manual_recovery = workout.get("provenance") == "manual_recovery"
     flags = ["incomplete"] if incomplete else []
+    if manual_recovery:
+        flags.append("manual_recovery")
     working = [row for row in sets if row.get("rir") != 6]
     bodyweight_kg = (workout.get("readiness") or {}).get("bodyweight_kg")
     tonnage = 0.0
@@ -2854,13 +2960,15 @@ def _materialise(conn, workout: Mapping[str, Any], *, ended: str, duration: floa
              tonnage_kg, duration_min, duration_basis, flags, prescription_id, source,
              workout_id, session_rpe, session_rpe_recorded)
         VALUES (?, ?, 'workout mode', ?, ?, ?, ?, ?,
-                ?, ?, 'measured', ?, ?, 'workout', ?, ?, ?)
+                ?, ?, 'measured', ?, ?, ?, ?, ?, ?)
         """,
         (
             workout_id, workout["for_date"], len(sets), len(working),
             len({row["exercise_id"] for row in sets}), json.dumps(main_lifts),
             workout["session_type"], tonnage if tonnage_present else None, duration,
-            json.dumps(flags), workout.get("prescription_id"), workout_id, session_rpe,
+            json.dumps(flags), workout.get("prescription_id"),
+            "manual_recovery" if manual_recovery else "workout",
+            workout_id, session_rpe,
             1 if session_rpe_recorded else 0,
         ),
     )
@@ -3149,6 +3257,7 @@ def end(
     ended_at: str | None = None,
     pending_devices: list[str] | None = None,
     device_id: str | None = None,
+    ended_future_tolerance_minutes: float = 1,
 ) -> dict:
     workout = get(conn, workout_id)
     if workout is None:
@@ -3179,7 +3288,9 @@ def end(
     if ended_dt is not None:
         if start is not None and ended_dt < start:
             raise ValueError("ended_at must not be before the workout start")
-        if ended_dt > dt.datetime.now(dt.UTC) + dt.timedelta(minutes=1):
+        if ended_dt > dt.datetime.now(dt.UTC) + dt.timedelta(
+            minutes=ended_future_tolerance_minutes
+        ):
             raise ValueError("ended_at must not be in the future")
     measured_seconds = (
         max(0, int((ended_dt - start).total_seconds()))

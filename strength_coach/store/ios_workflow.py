@@ -315,10 +315,25 @@ def superseded_only_by_revocation(conn, row) -> bool:
 
 
 def workout_plan_pairing(conn, workout_id: str) -> str | None:
-    """The pairing that issued the plan linked to a workout, or None when there is none."""
+    """The pairing that issued the plan linked to a workout, or None when there is none.
+
+    A manually recovered workout is never linked from its plan row (recovery must not
+    consume or mutate the refused plan), so it resolves through
+    `recovered_from_issued_plan_id` when that plan row still exists. The
+    plan_not_found recovery has no row to resolve and returns None.
+    """
     row = conn.execute(
         "SELECT pairing_device_id FROM ios_issued_plan WHERE workout_id = ? "
         "ORDER BY created_at DESC, issued_plan_id DESC LIMIT 1",
+        (str(workout_id),),
+    ).fetchone()
+    if row is not None:
+        return str(row["pairing_device_id"])
+    row = conn.execute(
+        "SELECT p.pairing_device_id FROM workout_session w "
+        "JOIN ios_issued_plan p "
+        "  ON p.issued_plan_id = w.recovered_from_issued_plan_id "
+        "WHERE w.workout_id = ? AND w.provenance = 'manual_recovery' LIMIT 1",
         (str(workout_id),),
     ).fetchone()
     return str(row["pairing_device_id"]) if row is not None else None
