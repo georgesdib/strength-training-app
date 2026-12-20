@@ -903,7 +903,11 @@ decisions:
   DEC-VBT-10:
     status: active
   DEC-VBT-11:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VBT-16
+      clause: "primary target at the first prescribed rep count"
   DEC-VBT-12:
     status: active
   DEC-VBT-13:
@@ -911,6 +915,8 @@ decisions:
   DEC-VBT-14:
     status: active
   DEC-VBT-15:
+    status: active
+  DEC-VBT-16:
     status: active
   DEC-VELOCITY-01:
     status: active

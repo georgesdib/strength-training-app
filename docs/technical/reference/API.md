@@ -495,7 +495,8 @@ unattributed, attributed to another exercise, missing/invalid velocity, at a rep
 target or outside the prescribed rep range, in a set group the target does not cover, has
 unknown/incompatible load basis, is time-based, carries a data-quality flag, or has
 missing/out-of-band actual RIR. A prescription with a rep range freezes one target per allowed
-rep count in `vbt.per_rep`, and a set is compared with the entry for the reps it used; the
+rep count that resolves in `vbt.per_rep` (the primary target is the lowest resolved count), and
+a set is compared with the entry for the reps it used; the
 per-set `target_rep_count` is the rep count of that entry, while the frozen vector itself stays
 plan provenance and is not repeated per set. The delta may still be present as
 context, but it is not a valid target observation. Imported sessions report
