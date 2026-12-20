@@ -25,6 +25,8 @@ data/*.log
 data/knowledge-index.sqlite*
 # Resolver policy backups are local machine state; the policy file itself is tracked.
 data/resolver-policy-backups/
+# Template-editor backups are local machine state; the committed template is tracked.
+data/template-backups/
 
 # ---------------------------------------------------------------------------
 # LLM credentials. config/llm.example.toml is the committed template; the local

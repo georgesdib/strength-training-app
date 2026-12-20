@@ -10,6 +10,7 @@ import pytest
 import yaml
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.prescribe import build_prescription, validate_references
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer
@@ -27,11 +28,13 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # Regenerated 2026-11-24 for the owner's template volume reduction (DEC-PROGRAMME-11).
 # Regenerated 2026-11-30 for the squat bench_support split (narrow/pause instead of plain).
 # Regenerated 2026-12-06 for the readiness removal (resolver weights renormalised).
+# Regenerated 2026-12-19 to drop the inert time_cap_s metadata key from prescription rows.
+# Regenerated 2026-12-20 for the owner's 3-set main/support lift reduction (DEC-PROGRAMME-22).
 GOLDEN_ROWS_SHA256 = {
-    "squat": "a3d9ac49d0c1850e552da9a1852826675bfe5ce6b9ca5712fd0e64f1cb49d78e",
-    "hinge": "9acf39b72d8feda1600a06af5833a9ec7d4dbca802e8d0c57189759a8a51bfdb",
-    "bench_squat": "b734bc2193ffe1873ad1298801915cbb90eb26a213c28791e473ad760df62b5e",
-    "bench_hinge": "b4e2634d1ad1c8e4366d0771c2df7f1c15d4f2ac5c2fe206e7725fe9d2da12d3",
+    "squat": "895c301f254733bba0f86449f123708c4d19b8bfdcf972ae248ae7e0d58e79dc",
+    "hinge": "dfeb9414c8ca64c83eb556846da7c21ba1fc5b325286b0bdcfa7c918ff116238",
+    "bench_squat": "d57e88b8f5fa494a72d769e70c4a87e2cbc94f92b5a72fa4d0f36fbce65c5620",
+    "bench_hinge": "9ed80323ce68f038287effe8aa97a5868d2aee369ceba2b6d3c921d6a5c7c5b4",
 }
 
 
@@ -88,6 +91,13 @@ def build_store():
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
+    )
+    # These hashes pin the fixed-template path. Resolver mode is on by default now, so opt out
+    # explicitly rather than relying on the historical default.
+    settings_profile.save(
+        store.connection,
+        set_values={"resolver.enabled": False},
+        effective_from="2024-01-01",
     )
     return store
 

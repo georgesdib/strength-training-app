@@ -23,7 +23,6 @@ import sqlite3
 import sys
 import threading
 import time
-import traceback
 import uuid
 import webbrowser
 from collections import deque
@@ -40,6 +39,7 @@ from strength_coach import (
     history,
     ios_config,
     modalities,
+    plan_validity,
     reconciliation,
     settings_profile,
     settings_registry,
@@ -144,7 +144,13 @@ from strength_coach.store import (
     symptom_attribution,
 )
 from strength_coach.utils import docs_manifest, exercises, io_utils, paths
-from strength_coach.web import exercise_reference, ios_plan_worker, markdown, validation
+from strength_coach.web import (
+    exercise_reference,
+    ios_plan_worker,
+    markdown,
+    plan_requests,
+    validation,
+)
 from strength_coach.web import options as options_mod
 from strength_coach.web import reference_bundle as reference_bundle_service
 
@@ -198,6 +204,22 @@ if not any(isinstance(handler, _BufferLogHandler) for handler in logging.getLogg
     _log_handler.setLevel(logging.INFO)
     logging.getLogger().addHandler(_log_handler)
 
+# Tracebacks must reach stderr/journald, not only the in-memory UI buffer: without a stream
+# handler a POST 500 is undiagnosable after restart. Root level INFO so LOGGER.info is not
+# filtered before it reaches either handler. Guarded against duplicate handlers on reimport.
+if not any(
+    getattr(handler, "_strength_coach_stream", False)
+    for handler in logging.getLogger().handlers
+):
+    _stream_handler = logging.StreamHandler(sys.stderr)
+    _stream_handler._strength_coach_stream = True  # type: ignore[attr-defined]
+    _stream_handler.setLevel(logging.INFO)
+    _stream_handler.setFormatter(
+        logging.Formatter("%(levelname)s %(name)s: %(message)s")
+    )
+    logging.getLogger().addHandler(_stream_handler)
+logging.getLogger().setLevel(logging.INFO)
+
 
 class RequestError(Exception):
     """A client error raised before the route; close the socket for framing faults."""
@@ -248,16 +270,27 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-def _ios_capabilities() -> dict[str, bool]:
-    """Phase 2 capabilities; write capabilities follow the iOS mutation switch."""
-    enabled = ios_config.load_config().mutations_enabled
+def _ios_capabilities() -> dict[str, Any]:
+    """Phase 2 capabilities; write capabilities follow the iOS mutation switch.
+
+    The capability object is additive: boolean feature flags keep their meaning, and the
+    numeric retention/window limits let a client reason about receipts and late work without
+    hard-coding server configuration. ``offline`` advertises support for the unified offline
+    execution contract (durable capture replay, merge and reconciliation), not server
+    reachability, so it follows the same write switch as the other write capabilities.
+    """
+    config = ios_config.load_config()
+    enabled = config.mutations_enabled
     capabilities = dict(IOS_BASE_CAPABILITIES)
     capabilities["prescription"] = enabled
     capabilities["workout_write"] = enabled
     capabilities["healthkit_readiness"] = enabled
     capabilities["healthkit_activity"] = enabled
+    capabilities["offline"] = enabled
     # Additive read route; advertised only because the route exists, per the contract.
     capabilities["intelligence_read"] = True
+    capabilities["receipt_retention_days"] = config.receipt_retention_days
+    capabilities["reconciliation_window_days"] = config.reconciliation_window_days
     return capabilities
 
 
@@ -379,7 +412,6 @@ def _item_dict(item) -> dict:
         "essential": item.essential,
         "refs": list(item.rationale_refs),
         "rounding_increment_kg": item.rounding_increment_kg,
-        "time_cap_s": item.time_cap_s,
         "substitution_for": item.substitution_for,
         "vbt_basis": item.vbt_basis,
         "vbt": item.vbt.as_dict() if item.vbt is not None else None,
@@ -1136,9 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
         # A 4xx is a client contract violation, and the phone cannot show us its request. Logging
         # the message is what makes a rejected sync diagnosable from the server side.
         if status >= 400:
-            # Straight to stderr: the root logger has an in-memory buffer handler for the UI and no
-            # stream handler, so LOGGER.warning never reaches the journal. Request lines are printed
-            # by log_message for the same reason.
+            # Straight to stderr as well as the log: the request line is what an operator greps
+            # the journal for, and it must not depend on logger configuration.
             print(
                 f"HTTP {status} {urlparse(self.path).path}: {message}",
                 file=sys.stderr, flush=True,
@@ -1149,6 +1180,36 @@ class Handler(BaseHTTPRequestHandler):
         if fields:
             payload["fields"] = fields
         self._json(status, payload)
+
+    @staticmethod
+    def _is_database_busy(exc: BaseException) -> bool:
+        """True for SQLite lock contention, which is retryable, unlike other faults."""
+        if not isinstance(exc, sqlite3.OperationalError):
+            return False
+        message = str(exc).lower()
+        return "locked" in message or "busy" in message
+
+    def _database_busy(self) -> None:
+        """503 for lock contention: coded and retryable, so clients back off, not fault."""
+        print(
+            f"HTTP 503 {urlparse(self.path).path}: database is busy",
+            file=sys.stderr, flush=True,
+        )
+        self._json(503, {
+            "error": "database is busy; retry shortly",
+            "code": "database_busy",
+            "retry_after_ms": 1000,
+            "details": {"retry_after_ms": 1000},
+        }, headers={"Retry-After": "1"})
+
+    def _unhandled(self, exc: Exception, where: str) -> None:
+        """Last-resort handler: busy database is a coded 503, anything else a plain 500."""
+        if self._is_database_busy(exc):
+            LOGGER.warning("database busy handling %s: %s", where, exc)
+            self._database_busy()
+            return
+        LOGGER.exception("unhandled %s", where)
+        self._error(500, "internal server error")
 
     def _body(self) -> dict:
         if self.headers.get("Transfer-Encoding"):
@@ -1210,7 +1271,12 @@ class Handler(BaseHTTPRequestHandler):
         token = self._ios_token()
         if token is None:
             raise ios_devices.AuthError(401, "authentication required")
-        return ios_devices.authenticate(conn, token)
+        device = ios_devices.authenticate(conn, token)
+        # Expired idempotency receipts can carry a plaintext watch token, so the bounded
+        # watch-mint receipt must not linger after its window. Every authenticated iOS
+        # request opportunistically removes expired receipts.
+        ios_workflow.prune_receipts(conn, ios_workflow.now_iso())
+        return device
 
     def _ios_get(self, path: str) -> None:
         """Serve one authenticated read-only iOS request.
@@ -1434,7 +1500,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._json(200, payload)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except intelligence_api.RouteError as exc:
             self._error(exc.status, exc.message)
         except FieldError as exc:
@@ -1443,10 +1509,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS GET %s", path)
-            traceback.print_exc()
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"iOS GET {path}")
 
     def _ios_exercise_detail(self, conn, exercise_id: str) -> dict | None:
         """Read-only exercise configuration and the existing e1RM series."""
@@ -1540,9 +1604,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, str(exc), exc.fields)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS POST /pair")
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, "iOS POST /pair")
 
     def _ios_post(self) -> None:
         """Serve one authenticated mutating iOS request.
@@ -1564,21 +1627,21 @@ class Handler(BaseHTTPRequestHandler):
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_readiness,
+                        self._ios_healthkit_readiness, preserved=True,
                     )
                 elif path == "/api/ios/v1/healthkit/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_workouts,
+                        self._ios_healthkit_workouts, preserved=True,
                     )
                 elif path == "/api/ios/v1/healthkit/samples":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config,
-                        self._ios_healthkit_samples,
+                        self._ios_healthkit_samples, preserved=True,
                     )
                 elif path == "/api/ios/v1/prescriptions":
                     config = self._ios_require_mutations()
@@ -1587,29 +1650,31 @@ class Handler(BaseHTTPRequestHandler):
                     # sit on a socket for the length of a resolver build.
                     self._ios_mutation(
                         conn, device, path, body, config, self._ios_prescription,
-                        status=202,
+                        status=202, preserved=True,
                     )
                 elif path == "/api/ios/v1/illness":
                     config = self._ios_require_mutations()
                     body = self._body()
-                    self._ios_mutation(conn, device, path, body, config, self._ios_illness)
+                    self._ios_mutation(conn, device, path, body, config, self._ios_illness,
+                                       preserved=True)
                 elif path == "/api/ios/v1/deload/decision":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
-                        conn, device, path, body, config, self._ios_deload_decision,
+                        conn, device, path, body, config, self._ios_deload_decision, preserved=True,
                     )
                 elif path == "/api/ios/v1/deload/postpone":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
-                        conn, device, path, body, config, self._ios_postpone_deload,
+                        conn, device, path, body, config, self._ios_postpone_deload, preserved=True,
                     )
                 elif path == "/api/ios/v1/workouts":
                     config = self._ios_require_mutations()
                     body = self._body()
                     self._ios_mutation(
                         conn, device, path, body, config, self._ios_start,
+                        preserved=True,
                     )
                 else:
                     parts = [part for part in path.split("/") if part]
@@ -1660,6 +1725,9 @@ class Handler(BaseHTTPRequestHandler):
                             return
                         if action == "complete":
                             # The completing device is recorded with a late finish instant.
+                            # Preserved replay may replay a finish whose receipt expired after
+                            # the session completed; the handler acknowledges that case and
+                            # keeps the ordinary 409 for a non-preserved completed session.
                             self._ios_workout_mutation(
                                 conn, device, path, body, config, workout_id,
                                 lambda c, wid, payload, did=device["device_id"]:
@@ -1667,6 +1735,7 @@ class Handler(BaseHTTPRequestHandler):
                                         c, wid, payload, device_id=did
                                     ),
                                 access="phone",
+                                allow_completed=True,
                             )
                             return
                         self._ios_workout_mutation(
@@ -1678,6 +1747,9 @@ class Handler(BaseHTTPRequestHandler):
                                 "sets", "remove-set", "update-set", "reconciliation",
                                 "form", "execution-events",
                             },
+                            # Abandon is a terminal safety valve: an expired-receipt replay
+                            # against an already-abandoned session succeeds with its state.
+                            allow_abandoned=action == "abandon",
                         )
                     else:
                         self._error(404, "not found")
@@ -1686,7 +1758,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             self._error(exc.status, exc.message, code=exc.code)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
+            self._error(exc.status, exc.message, code=exc.code)
         except ios_workflow.IOSWorkflowError as exc:
             self._ios_workflow_error(exc)
         except FieldError as exc:
@@ -1695,9 +1767,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled iOS POST %s", path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"iOS POST {path}")
 
     def _ios_workflow_error(self, exc: ios_workflow.IOSWorkflowError) -> None:
         payload: dict[str, Any] = {"error": exc.message, "code": exc.code}
@@ -1705,8 +1776,13 @@ class Handler(BaseHTTPRequestHandler):
             payload["fields"] = exc.fields
         if exc.details:
             payload["details"] = exc.details
+        preserved_pairing = getattr(self, "preserved_pairing_id", None)
+        suffix = (
+            f" preserved_pairing={preserved_pairing}" if preserved_pairing else ""
+        )
         print(
-            f"HTTP {exc.status} {urlparse(self.path).path}: {exc.message} ({exc.code})",
+            f"HTTP {exc.status} {urlparse(self.path).path}: {exc.message} "
+            f"({exc.code}){suffix}",
             file=sys.stderr, flush=True,
         )
         self._json(exc.status, payload)
@@ -1737,21 +1813,70 @@ class Handler(BaseHTTPRequestHandler):
                 fields={key: "not accepted" for key in unknown},
             )
 
+    def _ios_preserved_context(self) -> tuple[str | None, str | None]:
+        """(validated preserved pairing, caller pairing) for the current mutation request.
+
+        `_ios_mutation` resolves both once before idempotency lookup and leaves them on the
+        handler instance, which serves one connection's requests sequentially. The preserved
+        pairing is reset to None at the start of every mutation, so it never leaks across
+        requests.
+        """
+        return (
+            getattr(self, "preserved_pairing_id", None),
+            getattr(self, "caller_pairing_id", None),
+        )
+
     def _ios_mutation(self, conn, device: dict, route: str, body: dict,
                       config: ios_config.IOSConfig, callback, *,
-                      status: int = 200) -> None:
+                      status: int = 200, preserved: bool = False,
+                      require_key: bool = True,
+                      receipt_ttl_seconds: int | None = None) -> None:
+        # Optional preserved-replay context (WP1, plan 4.3). The header is not a credential and
+        # sits outside the body, so an operation's request hash stays stable across re-pairing.
+        # Every authenticated mutation route honours it except watch minting, which mints a new
+        # credential rather than replaying captured work.
+        self.preserved_pairing_id = None
+        # The normalized Idempotency-Key is exposed to handlers that keep a durable backstop
+        # beyond the finite receipt table (indexless sets reuse their original set index).
+        self._ios_operation_id = None
+        self.caller_pairing_id = ios_workflow.pairing_device_id(
+            conn, device["device_id"]
+        )
         raw_key = self.headers.get("Idempotency-Key")
         if raw_key is None:
-            raise ios_workflow.IOSWorkflowError(
-                400, "idempotency_key_required",
-                "Idempotency-Key header is required",
-            )
+            if require_key:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "idempotency_key_required",
+                    "Idempotency-Key header is required",
+                )
+            # Keyless callers keep the pre-idempotency behaviour: execute once, store no
+            # receipt. A supplied key gets the full receipt-replay contract below.
+            self._json(status, callback(conn, device, body))
+            return
         try:
             operation_id = ios_workflow.normalize_operation_id(raw_key)
         except ValueError as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "idempotency_key_invalid", str(exc)
             ) from exc
+        self._ios_operation_id = operation_id
+        preserved_pairing = (
+            ios_workflow.resolve_preserved_pairing(
+                conn, self.headers.get(ios_workflow.PRESERVED_PAIRING_HEADER)
+            )
+            if preserved
+            else None
+        )
+        self.preserved_pairing_id = preserved_pairing
+        # Resolve receipts across the current device and, for preserved work, the old pairing
+        # lineage. Storing under the preserved pairing too is what stops a second re-pairing
+        # from failing to recognise an operation committed by the first new pairing.
+        receipt_devices = ios_workflow.receipt_devices(
+            conn, device["device_id"], preserved_pairing
+        )
+        store_devices = ios_workflow.receipt_store_devices(
+            device["device_id"], preserved_pairing
+        )
         digest = ios_workflow.request_hash(body)
         replay = None
         result = None
@@ -1761,8 +1886,8 @@ class Handler(BaseHTTPRequestHandler):
             # duplicate waits here, then sees the first request's committed receipt and
             # replays it instead of executing the callback a second time.
             with db.transaction(conn):
-                existing = ios_workflow.get_receipt(
-                    conn, device["device_id"], operation_id
+                existing = ios_workflow.find_receipt(
+                    conn, receipt_devices, operation_id
                 )
                 if existing is not None:
                     if existing["route"] != route or existing["request_hash"] != digest:
@@ -1777,22 +1902,24 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     created = ios_workflow.now()
                     result = callback(conn, device, body)
+                    retention = (
+                        datetime.timedelta(seconds=receipt_ttl_seconds)
+                        if receipt_ttl_seconds is not None
+                        else datetime.timedelta(days=config.receipt_retention_days)
+                    )
                     try:
-                        ios_workflow.store_receipt(
-                            conn,
-                            device_id=device["device_id"],
-                            operation_id=operation_id,
-                            route=route,
-                            digest=digest,
-                            status=status,
-                            payload=result,
-                            created_at=ios_workflow.iso(created),
-                            expires_at=ios_workflow.iso(
-                                ios_workflow.add_days(
-                                    created, config.receipt_retention_days
-                                )
-                            ),
-                        )
+                        for receipt_device in store_devices:
+                            ios_workflow.store_receipt(
+                                conn,
+                                device_id=receipt_device,
+                                operation_id=operation_id,
+                                route=route,
+                                digest=digest,
+                                status=status,
+                                payload=result,
+                                created_at=ios_workflow.iso(created),
+                                expires_at=ios_workflow.iso(created + retention),
+                            )
                     except sqlite3.IntegrityError:
                         # A second process could still win the insert; roll back this
                         # transaction and replay the winner's committed receipt.
@@ -1802,8 +1929,8 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.IntegrityError:
             if not receipt_race:
                 raise
-            existing = ios_workflow.get_receipt(
-                conn, device["device_id"], operation_id
+            existing = ios_workflow.find_receipt(
+                conn, receipt_devices, operation_id
             )
             if existing is None:
                 raise
@@ -1815,6 +1942,18 @@ class Handler(BaseHTTPRequestHandler):
             replay = (
                 int(existing["response_status"]),
                 json.loads(existing["response_json"]),
+            )
+        if preserved_pairing is not None:
+            # Audit record: no schema row is added, so the server log names the preserved
+            # pairing and the committing device for every preserved operation. Straight to
+            # stderr, like the other operational audit lines: the request journal is where an
+            # operator looks.
+            print(
+                f"iOS preserved replay: device={device['device_id']} "
+                f"preserved_pairing={preserved_pairing} route={route} "
+                f"operation_id={operation_id} "
+                f"outcome={'replayed' if replay is not None else 'committed'}",
+                file=sys.stderr, flush=True,
             )
         if replay is not None:
             status, payload = replay
@@ -1844,11 +1983,16 @@ class Handler(BaseHTTPRequestHandler):
     def _ios_workout_mutation(self, conn, device: dict, route: str, body: dict,
                               config: ios_config.IOSConfig, workout_id: str,
                               handler, *, access: str = "owner",
-                              allow_completed: bool = False) -> None:
+                              allow_completed: bool = False,
+                              allow_abandoned: bool = False) -> None:
         def callback(c, _device, payload):
             # A retry whose response was lost must replay its stored receipt before the
             # workout state (possibly completed/abandoned) is re-checked.
-            _ = self._ios_workout(c, workout_id, allow_completed=allow_completed)
+            _ = self._ios_workout(
+                c, workout_id,
+                allow_completed=allow_completed,
+                allow_abandoned=allow_abandoned,
+            )
             # owner_device_id is provenance only. Any non-revoked device of the pairing may
             # write; the route-level phone check below is about plan edits, not ownership.
             if access == "phone" and device["kind"] != "phone":
@@ -1858,7 +2002,9 @@ class Handler(BaseHTTPRequestHandler):
             return handler(c, workout_id, payload)
 
         try:
-            self._ios_mutation(conn, device, route, body, config, callback)
+            self._ios_mutation(
+                conn, device, route, body, config, callback, preserved=True,
+            )
         except reconciliation.Rejected as exc:
             # Applicable window, inapplicable event: preserve it and say why, without pretending
             # it was a closed window.
@@ -1921,9 +2067,8 @@ class Handler(BaseHTTPRequestHandler):
         """Record a per-item 200 rejection in the server log.
 
         The phone only receives the rejected key, so without this line the field that conflicted
-        is lost with the exception. Go straight to stderr because the root logger has no stream
-        handler (the same reason `_error` prints). Values are never included: a conflict names the
-        immutable fields, and a malformed row is reduced by the caller to the rule before any value.
+        is lost with the exception. Go straight to stderr (the same reason `_error` prints).
+        Values are never included: a conflict names the immutable fields, and a malformed row is reduced by the caller to the rule before any value.
         """
         print(
             f"HTTP 200 {urlparse(self.path).path}: rejected {kind} {key.hex()}: {reason}",
@@ -2023,12 +2168,35 @@ class Handler(BaseHTTPRequestHandler):
         heart_rate_written = False
         for item in items:
             if not isinstance(item, dict):
-                raise FieldError("each sample must be an object")
-            sample_key = self._ios_activity_key(item.get("key"))
-            workout_key = self._ios_activity_key(item.get("workout_key"))
-            workout = cardio.get_workout(conn, workout_key)
-            if workout is None:
-                raise FieldError("upload the workout before its samples")
+                # No key to return for quarantine, but one malformed row must not fail the
+                # batch (or roll back the metrics that travelled with it).
+                rejected += 1
+                print(
+                    f"HTTP 200 {urlparse(self.path).path}: rejected sample: not an object",
+                    file=sys.stderr, flush=True,
+                )
+                continue
+            try:
+                sample_key = self._ios_activity_key(item.get("key"))
+            except FieldError:
+                rejected += 1
+                print(
+                    f"HTTP 200 {urlparse(self.path).path}: rejected sample: malformed key",
+                    file=sys.stderr, flush=True,
+                )
+                continue
+            try:
+                workout_key = self._ios_activity_key(item.get("workout_key"))
+                workout = cardio.get_workout(conn, workout_key)
+                if workout is None:
+                    raise FieldError("upload the workout before its samples")
+            except FieldError as exc:
+                # Unknown workout (or malformed workout key): reject this sample by key so
+                # the phone quarantines it instead of wedging its cursor on the whole batch.
+                rejected += 1
+                rejected_keys.append(sample_key.hex())
+                self._log_activity_rejection("sample", sample_key, str(exc))
+                continue
             try:
                 _row, new = cardio.record_sample(
                     conn,
@@ -2043,13 +2211,20 @@ class Handler(BaseHTTPRequestHandler):
                     external_workout_id=workout["external_workout_id"],
                     association=str(item.get("association") or "workout"),
                 )
-            except cardio.CardioConflict as exc:
-                # One conflicting sample must not cost the rest of the batch; the same defect class
-                # as a single bad metric value rejecting a whole sync. Return the key so the phone
-                # can quarantine it rather than holding the cursor and re-sending it forever.
+            except (cardio.CardioConflict, cardio.CardioIngestError,
+                    TypeError, ValueError) as exc:
+                # One conflicting or malformed sample must not cost the rest of the batch; the
+                # same defect class as a single bad metric value rejecting a whole sync. Return
+                # the key so the phone can quarantine it rather than holding the cursor and
+                # re-sending it forever. Validation messages can quote the rejected value, so
+                # only the rule (before any colon) is logged, as on the workouts path.
                 rejected += 1
                 rejected_keys.append(sample_key.hex())
-                self._log_activity_rejection("sample", sample_key, str(exc))
+                if isinstance(exc, cardio.CardioConflict):
+                    reason = str(exc)
+                else:
+                    reason = str(exc).split(":", 1)[0] or type(exc).__name__
+                self._log_activity_rejection("sample", sample_key, reason)
                 continue
             created += int(new)
             existing += int(not new)
@@ -2278,7 +2453,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         raw = body.get("settings")
         if raw is None:
-            return {"session_type": "auto", "minimum_session": False}
+            return plan_requests.default_settings()
         if not isinstance(raw, dict):
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", "settings must be an object",
@@ -2365,15 +2540,28 @@ class Handler(BaseHTTPRequestHandler):
             )
         body = self._body()
         self._ios_closed_fields(body, {"label"})
-        try:
-            result = ios_devices.mint_watch(
-                conn,
-                parent_device_id=device["device_id"],
-                label=body.get("label"),
-            )
-        except ValueError as exc:
-            raise ios_workflow.IOSWorkflowError(400, "validation_failed", str(exc)) from exc
-        self._json(201, result)
+
+        def mint(c, _device, payload):
+            try:
+                return ios_devices.mint_watch(
+                    c,
+                    parent_device_id=device["device_id"],
+                    label=payload.get("label"),
+                )
+            except ValueError as exc:
+                raise ios_workflow.IOSWorkflowError(
+                    400, "validation_failed", str(exc)
+                ) from exc
+
+        # Minting replaces (revokes) the active watch, so a lost 201 retried blindly would
+        # revoke the credential it just delivered. With an Idempotency-Key the receipt replays
+        # the original 201 instead. That receipt carries the plaintext watch token, so it gets
+        # the short watch-mint retention rather than the standard 30-day window.
+        self._ios_mutation(
+            conn, device, "/api/ios/v1/devices/watch", body, config, mint,
+            status=201, require_key=False,
+            receipt_ttl_seconds=config.watch_mint_receipt_retention_seconds,
+        )
 
     def _ios_delete(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -2408,10 +2596,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = ios_devices.revoke_device(conn, target_id)
                 self._json(200, result)
         except ios_devices.AuthError as exc:
-            self._error(exc.status, exc.message)
-        except Exception:
-            LOGGER.exception("unhandled iOS DELETE %s", path)
-            self._error(500, "internal server error")
+            self._error(exc.status, exc.message, code=exc.code)
+        except Exception as exc:
+            self._unhandled(exc, f"iOS DELETE {path}")
 
     def _ios_illness(self, conn, device: dict, body: dict) -> dict:
         """Start or end an illness episode; the state is a server decision, not a client one."""
@@ -2549,73 +2736,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
         return decision_request
 
-    def _scheduled_decision_snapshot(
-        self, conn, scheduled, decision_request, operation_id: str, issued_plan_id: str,
-    ):
-        """Record an owner's scheduled-deload decision and freeze what the build must see.
-
-        A decision is recorded once, keyed by the operation and issuance, and the snapshot
-        keeps the resulting owner decision even if the event changes later. With no decision
-        the current event state is frozen instead, so the background build cannot observe a
-        later edit.
-        """
-        if scheduled is not None and decision_request is not None:
-            try:
-                decision_id = deload_feature.record_scheduled_decision(
-                    conn,
-                    event=scheduled,
-                    decision=decision_request.get("decision"),
-                    expected_decision_id=decision_request.get(
-                        "expected_decision_id"
-                    ),
-                    operation_id=operation_id,
-                    issuance_id=issued_plan_id,
-                    decided_at=ios_workflow.iso(ios_workflow.now()),
-                )
-            except deload_feature.ScheduledDeloadDecisionError as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    exc.status, exc.code, str(exc)
-                ) from exc
-            selected_decision = str(decision_request.get("decision") or "")
-            owner_decision = {
-                "accept": "accepted",
-                "defer": "deferred",
-                "dismiss": "dismissed",
-            }.get(selected_decision)
-            return {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": owner_decision,
-                "owner_decision_id": decision_id,
-            }
-        if scheduled is not None:
-            return {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": scheduled.owner_decision,
-                "owner_decision_id": scheduled.owner_decision_id,
-                "decision_label": deload_feature.owner_decision_label(
-                    scheduled.owner_decision
-                ),
-            }
-        return None
-
     def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
         """Queue one plan request for background construction and return 202.
 
-        The handler validates the request, resolves illness and scheduled-deload decisions, and
-        freezes the build inputs before enqueueing. It never builds inline: the worker builds from
+        The handler validates the request shape, then delegates to the shared
+        ``plan_requests.queue_plan_request`` path — the same one daily pre-generation
+        uses — which resolves the illness and scheduled-deload gates and freezes the
+        build inputs before enqueueing. It never builds inline: the worker builds from
         the persisted request, and the phone polls ``/plans/current`` for the result.
+        A POST is always a request for a new plan; it never returns a cached or
+        pre-generated plan instead.
         """
         config = self._ios_require_mutations()
 
@@ -2631,129 +2761,35 @@ class Handler(BaseHTTPRequestHandler):
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
         confirmations = self._ios_confirmations(body)
 
-        today = datetime.date.today().isoformat()
+        # Plan dates are Europe/London dates, matching the 02:00 pre-generation and the
+        # 22:00 expiry floor, not whatever timezone the host happens to run in.
+        today = plan_validity.london_today().isoformat()
 
         illness_state, recovery, illness_ack = self._ios_illness_decision(
             conn, body, today
         )
-
         decision_request = self._ios_scheduled_decision(
             body.get("scheduled_deload_decision")
         )
-        resolved = settings_profile.feature_settings(conn, today)
-        reactive = deload_feature.reactive_decision(
-            conn, today, config=resolved.deload
-        )
-        scheduled = deload_feature.scheduled_decision(
-            conn, today, config=resolved.deload, include_deferred=True
-        )
-        pending: dict[str, Any] = {}
-        if scheduled is None and decision_request is not None:
-            raise ios_workflow.IOSWorkflowError(
-                409, "deload_event_changed",
-                "there is no scheduled deload event to decide",
-            )
-        if scheduled is not None and decision_request is not None \
-                and scheduled.owner_decision in {"accepted", "dismissed"}:
-            raise ios_workflow.IOSWorkflowError(
-                409, "decision_already_final",
-                "this scheduled deload already has a final decision",
-            )
-        issued_plan_id = uuid.uuid4().hex
-        # This request is a new issuance, so a deferral from an earlier one asks again; the
-        # deferring issuance itself already answered. Same rule as the header and the nudge.
-        ask_again = (
-            scheduled is not None
-            and (
-                scheduled.owner_decision is None
-                or deload_feature.deferral_reconsiderable(
-                    scheduled, issuance_id=issued_plan_id
-                )
-            )
-        )
-        if scheduled is not None and ask_again:
-            if decision_request is None:
-                # A reactive local deload is narrower, not stricter: it reduces one region's
-                # lifts at the same depth while the scheduled decision reduces every item.
-                # Suppressing the question here silently skipped the block's deload.
-                pending["scheduled_deload"] = {
-                    "reason": deload_feature.suggestion_copy(
-                        scheduled, reactive, config=resolved.deload
-                    ),
-                    "event_id": scheduled.event_id,
-                    "decision_id": scheduled.owner_decision_id,
-                    "window_starts_on": scheduled.window_starts_on,
-                    "window_ends_on": scheduled.window_ends_on,
-                    "scheduled": True,
-                }
-            elif decision_request.get("event_id") != scheduled.event_id:
-                raise ios_workflow.IOSWorkflowError(
-                    409, "deload_event_changed",
-                    "the scheduled deload event changed; refresh and try again",
-                    details={"event_id": scheduled.event_id},
-                )
-            elif decision_request.get("expected_decision_id") != scheduled.owner_decision_id:
-                raise ios_workflow.IOSWorkflowError(
-                    409, "decision_changed",
-                    "the scheduled-deload decision changed; refresh and try again",
-                    details={"decision_id": scheduled.owner_decision_id},
-                )
-        drop_window = self._drop_confirmation_window(conn, today)
-        if drop_window["applies"] and "drop" not in confirmations:
-            pending["drop"] = drop_window
-        if pending:
-            raise ios_workflow.IOSWorkflowError(
-                409, "confirmation_required",
-                "a training decision needs confirmation",
-                details=pending,
-            )
-
-        operation_id = ios_workflow.normalize_operation_id(
-            self.headers.get("Idempotency-Key", "")
-        )
-        scheduled_snapshot = self._scheduled_decision_snapshot(
-            conn, scheduled, decision_request, operation_id, issued_plan_id
-        )
-
-        created = ios_workflow.now()
-        created_iso = ios_workflow.iso(created)
-        request_expires_at = ios_workflow.iso(
-            created + datetime.timedelta(seconds=config.plan_request_ttl_seconds)
-        )
-        # The execution the athlete will start offline. Minted here, not at start, so both
-        # devices can name it before either of them reaches the server (D1, WP0 section 5).
-        execution_id = str(uuid.uuid4())
-        ios_workflow.enqueue_plan_request(
+        operation_id = getattr(self, "_ios_operation_id", None)
+        queued = plan_requests.queue_plan_request(
             conn,
-            issued_plan_id=issued_plan_id,
-            execution_id=execution_id,
             device_id=device["device_id"],
             pairing_device_id=pairing,
-            for_date=today,
-            requested_session_type=str(settings["session_type"]),
+            config=config,
+            today=today,
             settings=settings,
-            build_inputs={
-                "scheduled_deload": scheduled_snapshot,
-                "drop_confirmed": confirmations.get("drop") is True,
-                "illness_recovery": bool(recovery),
-                "illness_started_on": illness_state.get("started_on"),
-            },
-            readiness_json="{}",
-            created_at=created_iso,
-            request_expires_at=request_expires_at,
+            confirmations=confirmations,
+            illness_state=illness_state,
+            recovery=recovery,
+            illness_ack=illness_ack,
+            decision_request=decision_request,
+            operation_id=operation_id,
+            origin="requested",
         )
         # The queue is the table; this only tells the dispatcher there is something to look at.
         ios_plan_worker.start_dispatcher(self.db_path, _CPU_JOB_SLOTS)
-        return {
-            "issued_plan_id": issued_plan_id,
-            "execution_id": execution_id,
-            "status": "queued",
-            "for_date": today,
-            "request_expires_at": request_expires_at,
-            "plan_expires_at": None,
-            "retry_after_ms": self._ios_retry_after("queued"),
-            "settings": settings,
-        }
+        return {**queued, "retry_after_ms": self._ios_retry_after("queued")}
 
     @staticmethod
     def _ios_retry_after(status: str) -> int:
@@ -2858,7 +2894,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
             ) from exc
-        today = datetime.date.today()
+        # Plan dates are Europe/London dates; a late-evening plan may still be startable
+        # past midnight inside its one-hour floor, which is yesterday's for_date.
+        today = plan_validity.london_today()
         allowed_dates = {
             today.isoformat(), (today - datetime.timedelta(days=1)).isoformat(),
         }
@@ -2887,9 +2925,24 @@ class Handler(BaseHTTPRequestHandler):
         before it could be built or started. Expired rows are not deleted; they are simply no
         longer live.
         """
+        # Reap a stuck queued/building request even when the dispatcher is blocked; the read
+        # still answers `none` for an expired row, and the sweep keeps its stored state honest.
+        ios_workflow.terminalise_stale(conn, ios_workflow.now_iso())
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
         row = ios_workflow.current_plan(conn, pairing)
         if row is None:
+            return {"status": "none"}
+        if str(row["status"]) in {"queued", "building", "ready"} and \
+                plan_validity.supersede_if_invalid(
+                    conn, row,
+                    # A queued legacy row (no fingerprint) still builds from current
+                    # inputs and is stamped at publish; a ready one cannot prove its
+                    # inputs and is superseded here.
+                    allow_missing=str(row["status"]) != "ready",
+                ):
+            # A plan-affecting settings/config/generator change invalidated this plan.
+            # It is superseded, never deleted and never regenerated here: `none` sends
+            # the app back to its ordinary request flow.
             return {"status": "none"}
         status = str(row["status"])
         now = ios_workflow.now_iso()
@@ -2959,6 +3012,10 @@ class Handler(BaseHTTPRequestHandler):
 
         The plan's execution identity is bound here; a completed plan is never reopened, and a
         different execution id is a conflict. Identity and state decide a start, never elapsed time.
+        With a validated X-Preserved-Pairing header naming the plan's old pairing, the plan stays
+        startable after a credential wipe even though that pairing was revoked (its plan is
+        superseded by the revocation): a plan retired only by revocation remains eligible, while
+        an expired plan or one superseded by a newer request keeps its existing error.
         """
         # Either device of the pairing may start (S5); the watch's execution writes are the
         # read-only surface, not the start.
@@ -2974,14 +3031,23 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 404, "plan_not_found", "issued plan not found"
             )
-        if row["pairing_device_id"] != ios_workflow.pairing_device_id(
-            conn, device["device_id"]
-        ):
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        preserved_plan = (
+            preserved_pairing is not None
+            and row["pairing_device_id"] == preserved_pairing
+        )
+        if row["pairing_device_id"] != caller_pairing and not preserved_plan:
             raise ios_workflow.IOSWorkflowError(
                 404, "plan_not_found", "issued plan not found"
             )
         plan_status = str(row["status"])
         if plan_status in {"queued", "building"}:
+            if preserved_plan and row["superseded_at"] is not None:
+                # A revoked queued plan was never built and will never be selected again;
+                # answer with the terminal error instead of inviting an endless poll.
+                raise ios_workflow.IOSWorkflowError(
+                    410, "plan_superseded", "a newer issued plan replaced this one"
+                )
             raise ios_workflow.IOSWorkflowError(
                 409, "plan_not_ready", "the plan is still being generated",
                 details={
@@ -3006,7 +3072,10 @@ class Handler(BaseHTTPRequestHandler):
                 "this plan is no longer available",
                 details={"code": row["error_code"]},
             )
-        if row["superseded_at"] is not None:
+        if row["superseded_at"] is not None and not (
+            preserved_plan
+            and ios_workflow.superseded_only_by_revocation(conn, row)
+        ):
             raise ios_workflow.IOSWorkflowError(
                 410, "plan_superseded", "a newer issued plan replaced this one"
             )
@@ -3032,6 +3101,27 @@ class Handler(BaseHTTPRequestHandler):
                     "workout_id": row["workout_id"],
                     "status": existing["status"] if existing else None,
                 },
+            )
+        # Validity fingerprint: a live start of a plan whose settings/config/generator
+        # inputs changed since issue is refused as superseded (and the row is superseded,
+        # never deleted). Two starts are exempt because the work is already captured:
+        # preserved replay after a credential wipe, and an offline start recorded well
+        # before this sync. Orphaning captured training over a later settings change
+        # would lose sets; the offline-conflict policy is Phase 2 (strength-app#5).
+        captured_offline = False
+        if body.get("started_at"):
+            try:
+                captured_offline = _parse_iso_utc(body["started_at"]) < (
+                    ios_workflow.now() - datetime.timedelta(minutes=5)
+                )
+            except ValueError:
+                captured_offline = False
+        if not preserved_plan and not captured_offline and \
+                plan_validity.supersede_if_invalid(conn, row):
+            raise ios_workflow.IOSWorkflowError(
+                410, "plan_superseded",
+                "settings changed since this plan was issued; request a new one",
+                details={"reason": "plan_invalidated"},
             )
         execution_id = self._ios_bind_execution_id(conn, row, body)
         recorded_start = self._ios_check_bind_window(row, body.get("started_at"))
@@ -3070,6 +3160,9 @@ class Handler(BaseHTTPRequestHandler):
                     conn, issued_plan_id, result["workout_id"],
                     ios_workflow.now_iso(),
                     prescription_id=written_prescription,
+                    # Only a revocation-superseded plan reaches here; the exact timestamp
+                    # guard keeps ordinary starts and concurrent supersessions strict.
+                    allow_superseded_at=row["superseded_at"],
                 )
                 if consumed != 1:
                     raise ios_workflow.IOSWorkflowError(
@@ -3087,7 +3180,8 @@ class Handler(BaseHTTPRequestHandler):
                 ) from exc
             raise
 
-    def _ios_workout(self, conn, workout_id: str, *, allow_completed: bool = False) -> dict:
+    def _ios_workout(self, conn, workout_id: str, *, allow_completed: bool = False,
+                     allow_abandoned: bool = False) -> dict:
         data = workout.get(conn, workout_id)
         if data is None:
             raise ios_workflow.IOSWorkflowError(
@@ -3095,6 +3189,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if allow_completed and data["status"] == "completed":
             # A late set is judged by the reconciliation window, not by the status guard.
+            return data
+        if allow_abandoned and data["status"] == "abandoned":
             return data
         if data["status"] != "in_progress":
             raise ios_workflow.IOSWorkflowError(
@@ -3107,8 +3203,11 @@ class Handler(BaseHTTPRequestHandler):
         """Validate one iOS set payload and return the values ``workout.add_set`` accepts.
 
         Ranges are checked here rather than in the model so a malformed request is a 400 with
-        field details. An origin device must still be live and belong to the workout's pairing;
-        per-rep velocities must map onto real reps without duplicates. ``performed_at`` is the
+        field details. An origin device must be live and belong to the workout's pairing, except
+        under a validated preserved-replay header for a workout whose plan belongs to that old
+        pairing: then the old pairing (including a revoked watch) and the current pairing are
+        both valid origins, so preserved work can bind to the workout it was captured on.
+        Per-rep velocities must map onto real reps without duplicates. ``performed_at`` is the
         device's timestamp and is validated by the model against the session bounds.
         """
         exercise_id = body.get("exercise_id")
@@ -3182,25 +3281,39 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT parent_device_id, revoked_at FROM ios_device WHERE device_id = ?",
                 (origin_device_id,),
             ).fetchone()
-            if origin is None or origin["revoked_at"] is not None:
-                raise ios_workflow.IOSWorkflowError(
-                    400, "origin_device_unknown",
-                    "origin_device_id is not a live device",
-                    fields={"origin_device_id": "unknown or revoked"},
-                )
             issued = conn.execute(
                 "SELECT pairing_device_id FROM ios_issued_plan WHERE workout_id = ?",
                 (workout_id,),
             ).fetchone()
-            if issued is not None and (
+            preserved_pairing, caller_pairing = self._ios_preserved_context()
+            preserved_workout = (
+                preserved_pairing is not None
+                and issued is not None
+                and issued["pairing_device_id"] == preserved_pairing
+            )
+            origin_pairing = (
                 ios_workflow.pairing_device_id(conn, origin_device_id)
-                != issued["pairing_device_id"]
-            ):
-                raise ios_workflow.IOSWorkflowError(
-                    403, "origin_not_in_pairing",
-                    "origin_device_id does not belong to this workout's pairing",
-                    fields={"origin_device_id": "not in pairing"},
-                )
+                if origin is not None else None
+            )
+            if preserved_workout and origin_pairing in {
+                preserved_pairing, caller_pairing,
+            }:
+                # Preserved record captured on the old pairing (possibly by its now-revoked
+                # watch) or new work recorded on the preserved workout by the current pairing.
+                pass
+            else:
+                if origin is None or origin["revoked_at"] is not None:
+                    raise ios_workflow.IOSWorkflowError(
+                        400, "origin_device_unknown",
+                        "origin_device_id is not a live device",
+                        fields={"origin_device_id": "unknown or revoked"},
+                    )
+                if issued is not None and origin_pairing != issued["pairing_device_id"]:
+                    raise ios_workflow.IOSWorkflowError(
+                        403, "origin_not_in_pairing",
+                        "origin_device_id does not belong to this workout's pairing",
+                        fields={"origin_device_id": "not in pairing"},
+                    )
         performed_at = body.get("performed_at")
         if performed_at is not None and not isinstance(performed_at, str):
             raise ios_workflow.IOSWorkflowError(
@@ -3284,30 +3397,76 @@ class Handler(BaseHTTPRequestHandler):
             "rep_velocities", "performed_at", "origin_device_id",
         })
         data = self._ios_workout(conn, workout_id, allow_completed=True)
-        if data["status"] == "completed" and reconciliation.state(
-            conn, workout_id
-        )["state"] == "none":
-            # A session that never expected another device keeps the old contract exactly:
-            # a set against a completed workout is 409 workout_not_active, not a validation
-            # error. Only a session with an open reconciliation window accepts late work.
-            raise ios_workflow.IOSWorkflowError(
-                409, "workout_not_active", "workout is not in progress",
-                details={"status": data["status"]},
-            )
+        if data["status"] == "completed":
+            window_state = reconciliation.state(conn, workout_id)["state"]
+            if window_state != "open":
+                # Preserved work kept beyond the receipt window may replay an already-applied
+                # set after the session completed. Acknowledging the exact set keeps that
+                # replay idempotent; anything else keeps the existing refusal or preservation.
+                replayed = self._ios_preserved_set_replay(conn, workout_id, body)
+                if replayed is not None:
+                    return replayed
+            if window_state == "none":
+                # A session that never expected another device keeps the old contract exactly:
+                # a set against a completed workout is 409 workout_not_active, not a validation
+                # error. Only a session with an open reconciliation window accepts late work.
+                raise ios_workflow.IOSWorkflowError(
+                    409, "workout_not_active", "workout is not in progress",
+                    details={"status": data["status"]},
+                )
         payload = self._ios_set_payload(conn, workout_id, body)
         try:
-            return workout.add_set(
+            updated = workout.add_set(
                 conn, workout_id,
                 **payload,
                 source="manual",
                 # The model decides: in-progress is normal, completed is late (D8), and an
                 # abandoned session is still refused.
                 late=True,
+                operation_id=getattr(self, "_ios_operation_id", None),
             )
         except reconciliation.WindowClosed:
             # Handled above the transaction wrapper, which is where the rejected arrival can be
             # preserved after the rollback.
             raise
+        except workout.SetIndexConflict as exc:
+            raise ios_workflow.IOSWorkflowError(
+                400, "set_index_conflict", str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                400, "validation_failed", str(exc)
+            ) from exc
+        if workout.plan_attribution_dropped(
+            conn, workout_id,
+            exercise_id=payload["exercise_id"],
+            plan_item_index=payload["plan_item_index"],
+            substitutes_plan_item_index=payload["substitutes_plan_item_index"],
+        ):
+            # Additive response signal: the set is preserved as extra work, and the athlete
+            # must be told its plan attribution was dropped rather than silently misattributed.
+            updated["attribution_dropped"] = {
+                "exercise_id": payload["exercise_id"],
+                "plan_item_index": payload["plan_item_index"],
+                "set_index": payload["set_index"],
+            }
+        return updated
+
+    def _ios_preserved_set_replay(self, conn, workout_id: str, body: dict) -> dict | None:
+        """Acknowledge an exact preserved set replay whose receipt has expired.
+
+        Only applies to a workout whose plan belongs to the validated preserved pairing, and
+        only when the identical set is already stored. New work on a completed session keeps
+        the existing no-window refusal and closed-window preservation.
+        """
+        preserved_pairing, _caller_pairing = self._ios_preserved_context()
+        if preserved_pairing is None:
+            return None
+        if ios_workflow.workout_plan_pairing(conn, workout_id) != preserved_pairing:
+            return None
+        payload = self._ios_set_payload(conn, workout_id, body)
+        try:
+            return workout.matching_set(conn, workout_id, **payload, source="manual")
         except ValueError as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
@@ -3317,11 +3476,13 @@ class Handler(BaseHTTPRequestHandler):
         self, conn, workout_id: str, body: dict, device_id: str
     ) -> dict:
         self._ios_closed_fields(body, {"events"})
+        preserved_pairing, _caller_pairing = self._ios_preserved_context()
         return workout_execution.record_events(
             conn,
             workout_id=workout_id,
             device_id=device_id,
             events=body.get("events"),
+            preserved_pairing=preserved_pairing,
         )
 
     def _ios_workout_execution_change(
@@ -3458,16 +3619,41 @@ class Handler(BaseHTTPRequestHandler):
             )
         }
 
+    def _ios_preserved_remove_replay(self, conn, workout_id: str, body: dict) -> dict | None:
+        """Acknowledge a preserved remove replay whose set is already removed.
+
+        Mirrors `_ios_preserved_set_replay`: only a validated preserved pairing whose plan
+        owns the workout may read this acknowledgement on a completed session.
+        """
+        preserved_pairing, _caller_pairing = self._ios_preserved_context()
+        if preserved_pairing is None:
+            return None
+        if ios_workflow.workout_plan_pairing(conn, workout_id) != preserved_pairing:
+            return None
+        try:
+            set_id = _integer(body.get("set_id"))
+        except (TypeError, ValueError):
+            return None
+        if set_id is None or set_id < 1:
+            return None
+        return workout.removed_set(conn, workout_id, set_id)
+
     def _ios_workout_remove_set(self, conn, workout_id: str, body: dict) -> dict:
         self._ios_closed_fields(body, {"set_id"})
         data = self._ios_workout(conn, workout_id, allow_completed=True)
-        if data["status"] == "completed" and reconciliation.state(
-            conn, workout_id
-        )["state"] == "none":
-            raise ios_workflow.IOSWorkflowError(
-                409, "workout_not_active", "workout is not in progress",
-                details={"status": data["status"]},
-            )
+        if data["status"] == "completed":
+            window_state = reconciliation.state(conn, workout_id)["state"]
+            if window_state != "open":
+                # Preserved work kept beyond the receipt window may replay an already-applied
+                # removal after the session completed.
+                replayed = self._ios_preserved_remove_replay(conn, workout_id, body)
+                if replayed is not None:
+                    return replayed
+            if window_state == "none":
+                raise ios_workflow.IOSWorkflowError(
+                    409, "workout_not_active", "workout is not in progress",
+                    details={"status": data["status"]},
+                )
         try:
             set_id = _integer(body.get("set_id"))
         except (TypeError, ValueError) as exc:
@@ -3479,6 +3665,9 @@ class Handler(BaseHTTPRequestHandler):
                 400, "validation_failed", "set_id must be a positive integer",
                 fields={"set_id": "must be a positive integer"},
             )
+        already_removed = workout.removed_set(conn, workout_id, set_id)
+        if already_removed is not None:
+            return already_removed
         try:
             return workout.remove_set(conn, workout_id, set_id, late=True)
         except reconciliation.WindowClosed:
@@ -3585,12 +3774,26 @@ class Handler(BaseHTTPRequestHandler):
     def _ios_workout_complete(
         self, conn, workout_id: str, body: dict, device_id: str | None = None
     ) -> dict:
+        """Complete one session, or acknowledge a later finish of its already-completed session.
+
+        A phone-held finish can arrive after another device completed the same pairing's
+        workout. Inside the same pairing (or with a validated preserved header naming the
+        plan's old pairing), workout.end returns the existing completion without repeating
+        materialisation; it still opens the reconciliation window named by pending_devices,
+        preserves an earlier finish instant as late_finish, and fills completion feedback the
+        first finish left blank. A different pairing keeps the existing 409 workout_not_active.
+        """
         self._ios_closed_fields(
             body,
             {"session_rpe", "not_recorded", "duration_min", "notes", "ended_at",
              "productivity", "pending_devices"},
         )
-        self._ios_workout(conn, workout_id)
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        plan_pairing = ios_workflow.workout_plan_pairing(conn, workout_id)
+        same_finish_pairing = plan_pairing is not None and plan_pairing in (
+            preserved_pairing, caller_pairing
+        )
+        self._ios_workout(conn, workout_id, allow_completed=same_finish_pairing)
         not_recorded = body.get("not_recorded", False)
         if not isinstance(not_recorded, bool):
             raise ios_workflow.IOSWorkflowError(
@@ -3669,7 +3872,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ios_workout_abandon(self, conn, workout_id: str, body: dict) -> dict:
         self._ios_closed_fields(body, set())
-        self._ios_workout(conn, workout_id)
+        data = self._ios_workout(conn, workout_id, allow_abandoned=True)
+        if data["status"] == "abandoned":
+            # Expired-receipt replay of a committed abandon is a no-op acknowledgement.
+            return data
         return workout.abandon(conn, workout_id)
 
     def _monitoring_analysis(self, as_of: str) -> dict:
@@ -4119,6 +4325,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: reviews_feature.status(c, day or datetime.date.today().isoformat())
                 ))
+            elif path == "/api/hr-recovery":
+                self._json(200, self._with_conn(lambda c: hr_recovery.report(c)))
             elif path == "/api/prospective":
                 query = parse_qs(urlparse(self.path).query)
                 weeks = int(query.get("weeks", ["8"])[0])
@@ -4158,6 +4366,10 @@ class Handler(BaseHTTPRequestHandler):
                     weeks=int(query.get("weeks", ["12"])[0]),
                     on_date=query.get("date", [None])[0],
                 )))
+            elif path == "/api/form-evaluation":
+                self._json(200, self._with_conn(
+                    lambda c: form_assessment_feature.followup(c)
+                ))
             elif path == "/api/outcomes":
                 query = parse_qs(urlparse(self.path).query)
                 weeks = int(query.get("weeks", ["8"])[0])
@@ -4333,9 +4545,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled GET %s", self.path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"GET {self.path}")
 
     def do_DELETE(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -4638,9 +4849,8 @@ class Handler(BaseHTTPRequestHandler):
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
-        except Exception:
-            LOGGER.exception("unhandled POST %s", self.path)
-            self._error(500, "internal server error")
+        except Exception as exc:
+            self._unhandled(exc, f"POST {self.path}")
 
     def _serve_file(self, path: Path, content_type: str) -> None:
         if not path.is_file():
@@ -4676,7 +4886,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "key": setting.key, "group": setting.group,
                     "label": setting.label, "kind": setting.kind,
-                    "default": setting.default, "source": setting.source,
+                    "default": settings_registry.default_for(setting), "source": setting.source,
                     "classification": setting.classification,
                     "description": setting.description,
                     "minimum": setting.minimum, "maximum": setting.maximum,
@@ -4689,28 +4899,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drop_confirmation_window(self, conn, day: str) -> dict:
         """The single server-side answer for whether the Prescribe checkbox applies."""
-        profile = dict(queries.athlete_profile(conn, as_of=day) or {})
-        cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)
-        active = volume_budget_mod.drop_mode_active(profile, cfg)
-        window = volume_budget_mod.drop_competition_window(
-            profile, day, cfg.drop_competition_confirm_days
-        )
-        applies = bool(active and window["in_window"])
-        reason = (
-            "confirmation required" if applies
-            else "drop mode is not active" if not active
-            else window["reason"]
-        )
-        return {
-            "date": day,
-            "applies": applies,
-            "drop_mode_active": active,
-            "in_window": window["in_window"],
-            "days_until": window["days_until"],
-            "window_days": window["window_days"],
-            "competition_date": window["competition_date"],
-            "reason": reason,
-        }
+        return plan_requests.drop_confirmation_window(conn, day)
 
     def _volume_settings(self, conn, day: str) -> dict:
         cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)
@@ -5558,7 +5747,6 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "local_deload_evaluation": local_deload_diagnostics,
             "sessions": _session_rows(conn, 12),
-            "form_evaluation": form_assessment_feature.followup(conn, as_of=today),
         }
 
     def _import(self, conn, body: dict) -> dict:
@@ -6016,7 +6204,6 @@ class Handler(BaseHTTPRequestHandler):
         if task_key not in {
             "readiness_thresholds", "exercise_substitution", "fatigue_signals",
             "phase5a_review", "afc_device_acceptance", "afc_5a_historical",
-            "hr_recovery_probe",
         }:
             raise ValueError("unknown periodic review task")
         action = str(body.get("action") or "completed").strip().lower()
@@ -7669,6 +7856,7 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
     # is published before the guarded publish, so the work can simply run again.
     with db.Store(db_path) as store:
         ios_workflow.reset_interrupted(store.connection)
+        ios_workflow.prune_receipts(store.connection, ios_workflow.now_iso())
     ios_plan_worker.start_dispatcher(db_path, _CPU_JOB_SLOTS)
     return server
 

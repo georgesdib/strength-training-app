@@ -48,14 +48,31 @@ def _workout_row(conn, workout_id: str):
     ).fetchone()
 
 
-def _owns_workout(conn, workout_id: str, device_id: str) -> bool:
+def _owns_workout(
+    conn, workout_id: str, device_id: str, *,
+    preserved_pairing: str | None = None,
+) -> bool:
+    """Whether `device_id` may write this workout's execution events.
+
+    The recording owner (or a legacy ownerless session) always may. Preserved replay adds the
+    current device of a new pairing when the header names the pairing whose plan this workout
+    belongs to, so work recorded before a credential wipe can still be committed afterwards.
+    """
     row = conn.execute(
         "SELECT 1 FROM workout_session "
         "WHERE workout_id = ? AND (owner_device_id = ? OR owner_device_id IS NULL) "
         "LIMIT 1",
         (workout_id, device_id),
     ).fetchone()
-    return row is not None
+    if row is not None:
+        return True
+    if not preserved_pairing:
+        return False
+    return conn.execute(
+        "SELECT 1 FROM ios_issued_plan "
+        "WHERE workout_id = ? AND pairing_device_id = ? LIMIT 1",
+        (workout_id, str(preserved_pairing)),
+    ).fetchone() is not None
 
 
 def _validate_payload(event_type: str, raw: Any) -> dict[str, Any]:
@@ -89,11 +106,17 @@ def _validate_payload(event_type: str, raw: Any) -> dict[str, Any]:
     return raw
 
 
-def record_events(conn, *, workout_id: str, device_id: str, events: Any) -> dict[str, Any]:
+def record_events(
+    conn, *, workout_id: str, device_id: str, events: Any,
+    preserved_pairing: str | None = None,
+) -> dict[str, Any]:
+    """Append telemetry events; `preserved_pairing` is the validated X-Preserved-Pairing id."""
     if not isinstance(events, list) or not 1 <= len(events) <= MAX_EVENTS:
         raise _error(400, "validation_failed", f"events must contain 1-{MAX_EVENTS} items")
     workout = _workout_row(conn, workout_id)
-    if workout is None or not _owns_workout(conn, workout_id, device_id):
+    if workout is None or not _owns_workout(
+        conn, workout_id, device_id, preserved_pairing=preserved_pairing
+    ):
         raise _error(404, "workout_not_found", "workout not found")
     started = _parse_timestamp(str(workout["started_at"]), "workout.started_at")
     ended = (
@@ -167,6 +190,9 @@ def record_events(conn, *, workout_id: str, device_id: str, events: Any) -> dict
             "SELECT * FROM workout_execution_event WHERE event_id = ?", (event_id,)
         ).fetchone()
         if existing is not None:
+            # A preserved replay may arrive from a replacement device under the same event id;
+            # the stored event keeps its original committer, and the identical payload is a
+            # duplicate rather than a conflict.
             same = (
                 existing["workout_id"] == workout_id
                 and existing["event_type"] == event_type
@@ -175,7 +201,6 @@ def record_events(conn, *, workout_id: str, device_id: str, events: Any) -> dict
                 and existing["set_id"] == set_id
                 and existing["local_set_id"] == local_set_id
                 and existing["payload_json"] == payload_json
-                and existing["device_id"] == device_id
             )
             if not same:
                 raise _error(409, "event_conflict", "event_id was already used for different data")

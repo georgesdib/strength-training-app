@@ -28,7 +28,7 @@ implementation separates three responsibilities:
 | Candidate eligibility | generator | Which exercises may fill each slot? |
 | Joint selection | beam and evaluator | Which complete combination makes the best executable prescription? |
 
-The resolver is optional and off by default. When it is disabled, the fixed-template
+The resolver is enabled by default. It can be disabled per settings profile; while it is disabled the fixed-template
 prescription path is unchanged. The resolver selects exercises only; loads, reps, RIR, top sets
 and volume modifiers remain the prescription engine's job.
 
@@ -45,7 +45,7 @@ complete assignment plus provenance and diagnostics.
 | `session_type` | caller; one of `squat`, `hinge`, `bench_squat`, `bench_hinge` |
 | Session blueprint and slot requirements | `config/templates/session-types.v1.yaml` |
 | Structural policy and candidate pools | `config/template-resolver.v1.yaml`, `config/variants.v1.yaml` |
-| Scalar settings | effective-dated settings profile plus registry defaults |
+| Scalar settings | effective-dated settings profile plus committed defaults in `config/settings-defaults.v1.yaml` |
 | Readiness, injury signal and recent stress | features layer |
 | Exercise suitability | `exercise_suitability`, latest row per exercise |
 | Dwell counters | `exercise_dwell_state` |

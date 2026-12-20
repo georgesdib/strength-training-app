@@ -142,6 +142,8 @@ def test_the_page_and_overview_are_served(server):
     assert "A/B/C remains" not in page
     assert "Language model" in page
     assert "Regime change" in page
+    assert "Form evaluation follow-up" in page
+    assert "Heart-rate recovery probe" in page
     assert "rejected as predictor" in page
     assert 'id="toast"' in page
     assert 'id="settings-theme"' in page
@@ -191,7 +193,7 @@ def test_the_page_and_overview_are_served(server):
     assert status == 200
     data = json.loads(body)
     assert data["sessions"][0]["session_id"] == "2024-01-01"
-    assert data["form_evaluation"]["target_events"] == 10
+    assert "form_evaluation" not in data
     # The Today card reads these compact fields; the raw summary does not carry them.
     cardio = data["cardio"]
     assert cardio["average_weekly_minutes"] is not None
@@ -255,6 +257,15 @@ def test_form_trend_endpoint_is_read_only(server):
     assert "forms" in data
 
 
+def test_form_evaluation_endpoint_reports_the_retired_status(server):
+    status, body = get(server, "/api/form-evaluation")
+    assert status == 200
+    data = json.loads(body)
+    assert data["status"] == "retired"
+    assert data["retired_on"] == "2026-12-18"
+    assert data["target_events"] == 10
+
+
 def test_outcomes_loads_the_form_trend_panel(server):
     # The panel starts as static markup; the outcomes review must fetch it like its neighbours.
     _status, js = get(server, "/static/app.js")
@@ -268,6 +279,19 @@ def test_regime_endpoint_is_read_only(server):
     assert data["window"]["weeks"] == 8
     assert "findings" in data and "coverage" in data
 
+def test_hr_recovery_endpoint_reports_the_retired_probe(server):
+    status, body = get(server, "/api/hr-recovery")
+    assert status == 200
+    data = json.loads(body)
+    assert "verdict" in data and "coverage" in data
+    assert data["caveat"] == "tracks set duration and load; not a recovery measure"
+
+
+def test_today_reviews_do_not_list_the_retired_hr_probe(server):
+    status, body = get(server, "/api/reviews?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    assert all(task["key"] != "hr_recovery_probe" for task in data["tasks"])
 
 def test_settings_endpoint_masks_the_key(server):
     status, body = get(server, "/api/settings")
@@ -1236,7 +1260,7 @@ def test_volume_settings_endpoint_reads_effective_budget_and_policy(server):
     assert status == 200
     data = json.loads(body)
     assert data["date"] == "2024-01-01"
-    assert data["budget"]["weekly_target"]["squat"] == 8.5
+    assert data["budget"]["weekly_target"]["squat"] == 7.5
     assert data["budget"]["session_cap"]["total"] == 30
     assert data["policy"]["volume.ledger.coverage"] == "unknown"
     assert data["athlete"]["main_lift_policy"] == "preserve"
@@ -1303,6 +1327,7 @@ def test_drop_window_endpoint_is_explicit_when_drop_mode_is_inactive(server):
     assert data["reason"] == "drop mode is not active"
 
 
+@pytest.mark.resolver_default
 def test_resolver_panel_uses_every_registry_setting(server):
     status, body = get(server, "/api/settings")
     assert status == 200
@@ -1312,6 +1337,10 @@ def test_resolver_panel_uses_every_registry_setting(server):
     # generically, so this count is the guard that a new Resolver setting reaches the UI.
     assert len(resolver) == 30
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
+    by_key = {setting["key"]: setting for setting in registry}
+    assert by_key["resolver.enabled"]["default"] is True
+    assert by_key["resolver.enabled"]["source"] == "settings-defaults.v1.yaml"
+    assert by_key["cardio.max_hr_bpm"]["default"] == 200
     assert all(
         setting["key"] != "resolver.top_set.preserve_total_sets"
         for setting in resolver
@@ -1421,6 +1450,13 @@ def test_resolver_policy_and_preview_endpoints(server):
     assert status == 400
     assert "schema" in body
 
+    # The resolver is now on by default; opt out explicitly before testing the disabled path.
+    status, body = post_status(server, "/api/settings/profile", {
+        "set": {"resolver.enabled": False},
+        "effective_from": "2024-01-01",
+    })
+    assert status == 200, body
+
     # Resolver disabled: explicit preview returns a structured dispatch failure.
     data = post(server, "/api/resolver/preview", {
         "date": "2024-01-31", "session_type": "squat",
@@ -1515,7 +1551,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     suggested_squat = next(
         item for item in suggested["items"] if item["exercise_id"] == "ssb_squat"
     )
-    assert suggested_squat["sets"] == 4
+    assert suggested_squat["sets"] == 3
 
     deferred = post(server, "/api/prescribe", {
         "date": "2024-02-05",
@@ -1549,7 +1585,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     assert applied["notes"]["deload"]["trigger"] == "scheduled"
     assert applied["fallback_level"] == "fatigue_reduced"
     squat = next(item for item in applied["items"] if item["exercise_id"] == "ssb_squat")
-    assert squat["sets"] == 3
+    assert squat["sets"] == 2
 
     # The event's window ended on 2024-02-11, so it is no longer surfaced after acceptance.
     subsequent = post(server, "/api/prescribe", {
@@ -3182,28 +3218,28 @@ def test_ios_settings_api_round_trip_and_validation(server, tmp_path, monkeypatc
     status, body = get(server, "/api/settings/ios")
     assert status == 200
     data = json.loads(body)
-    assert data["effective"]["issued_plan_ttl_seconds"] == 3600
+    assert "issued_plan_ttl_seconds" not in data["effective"]
     assert data["source"] == str(config)
     assert data["restart_required"] is False
 
     saved = post(server, "/api/settings/ios", {
         "values": {
             "mutations_enabled": False,
-            "issued_plan_ttl_seconds": 7200,
             "plan_request_ttl_seconds": 1200,
             "receipt_retention_days": 14,
+            "watch_mint_receipt_retention_seconds": 120,
         },
     })
     assert saved["effective"] == {
         "mutations_enabled": False,
-        "issued_plan_ttl_seconds": 7200,
         "plan_request_ttl_seconds": 1200,
         "receipt_retention_days": 14,
+        "watch_mint_receipt_retention_seconds": 120,
         "watch_enabled": False,
         "idle_warn_seconds": 10800,
         "idle_abandon_seconds": 86400,
     }
-    assert "issued_plan_ttl_seconds: 7200" in config.read_text(encoding="utf-8")
+    assert "watch_mint_receipt_retention_seconds: 120" in config.read_text(encoding="utf-8")
 
     before = config.read_text(encoding="utf-8")
     with pytest.raises(urllib.error.HTTPError) as excinfo:

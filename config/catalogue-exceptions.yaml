@@ -1,9 +1,11 @@
 # Known catalogue gaps, so tools/catalogue.py fails on new drift only. Every entry needs a
 # reason, and an entry that no longer describes a gap fails the check, so this file cannot rot.
-reviewed_on: "2026-11-22"
+reviewed_on: "2026-12-18"
 
 # Rated demand claims for ids the programme cannot select today.
 unreachable_rated:
+  carry: "taxonomy exercise only; no template slot, candidate pool or resolver pool selects it"
+  conventional_deadlift: "resolver-mode hinge pool only; not a shipped-template or variants candidate"
   rdl: "prescribable only through the compensation slot, never a template or candidate id"
 
 # Reachable ids with no selection-tax ordinal. Absence is legal (it only blocks a

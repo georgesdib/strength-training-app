@@ -56,7 +56,7 @@
       "basis": "derived",
       "comparability": null,
       "evidence_ids": [
-        "ev:0d971856b43636d2fb5b2146"
+        "ev:5d9a73d8089a9a7b3b630d71"
       ],
       "gate": null,
       "method": "strength_coach.features.programme.header",
@@ -74,9 +74,6 @@
         "deload_status": "none",
         "deload_trigger": null,
         "dup": null,
-        "regime_findings": 0,
-        "regime_findings_detail": [],
-        "regime_review": "stable",
         "trained_week": null
       }
     },

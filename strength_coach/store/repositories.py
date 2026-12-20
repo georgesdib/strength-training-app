@@ -984,9 +984,9 @@ def append_prescription(
                 prescription_id, order_index, exercise_id, sets, reps_low, reps_high,
                 load_kg, load_basis, rounding_increment, rir_target, effort_model,
                 quality_stop, velocity_target, vbt_basis, e1rm_source_sets, rest_s,
-                time_cap_s, essential, rationale_refs, substitution_for, warmup_json,
+                essential, rationale_refs, substitution_for, warmup_json,
                 set_groups_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 prescription_id,
@@ -1005,7 +1005,6 @@ def append_prescription(
                 item.get("vbt_basis"),
                 item.get("e1rm_source_sets"),
                 item.get("rest_s"),
-                item.get("time_cap_s"),
                 1 if item["essential"] else 0,
                 _json(list(item.get("rationale_refs") or [])),
                 item.get("substitution_for"),

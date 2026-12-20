@@ -43,8 +43,8 @@ MANAGED_KEYS = (
 )
 
 DEFAULT_TARGET = {
-    "squat": 8.5, "hinge": 5.5, "hinge_unilateral": 3.0, "hip_extension": 3.0,
-    "knee_flexion": 6.0, "horizontal_push": 12.0, "horizontal_pull": 9.0,
+    "squat": 7.5, "hinge": 4.5, "hinge_unilateral": 3.0, "hip_extension": 3.0,
+    "knee_flexion": 6.0, "horizontal_push": 9.0, "horizontal_pull": 9.0,
     "vertical_push": 3.0, "vertical_pull": 4.5, "core": 6.0,
     "erector_extension": 3.0, "power_jump": 9.0,
 }
@@ -1571,7 +1571,6 @@ def plan_drop_from_store(
                 session_type="technique",
                 label="Technique (week complete)",
                 slots=(),
-                time_cap_s=int(cfg.drop_technique_minutes * 60),
                 schema_version=template.schema_version,
             ),
             "note": note,
@@ -1672,7 +1671,6 @@ def plan_drop_from_store(
             session_type=new_type,
             label=f"Volume fill ({session_type} omitted)",
             slots=tuple(base) + tuple(fill_slots),
-            time_cap_s=template.time_cap_s,
             schema_version=template.schema_version,
         ),
         "note": {

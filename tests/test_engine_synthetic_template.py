@@ -19,7 +19,6 @@ SYNTHETIC = {
         "squat": {
             "label": "Squat",
             "prescription": {
-                "time_cap_s": 3600,
                 "slots": [
                     {"id": "main", "exercise": "ssb_squat", "sets": 3,
                      "reps": {"low": 5, "high": 5}, "rir": {"low": 2, "high": 2},
@@ -33,7 +32,6 @@ SYNTHETIC = {
         "hinge": {
             "label": "Hinge",
             "prescription": {
-                "time_cap_s": 3600,
                 "slots": [
                     {"id": "main", "exercise": "trap_bar_deadlift", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},
@@ -44,7 +42,6 @@ SYNTHETIC = {
         "bench_squat": {
             "label": "Bench squat",
             "prescription": {
-                "time_cap_s": 3600,
                 "slots": [
                     {"id": "main", "exercise": "ssb_squat", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},
@@ -55,7 +52,6 @@ SYNTHETIC = {
         "bench_hinge": {
             "label": "Bench hinge",
             "prescription": {
-                "time_cap_s": 3600,
                 "slots": [
                     {"id": "main", "exercise": "trap_bar_deadlift", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},

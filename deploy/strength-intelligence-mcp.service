@@ -26,8 +26,8 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=TZ=Europe/London
 # --db is a global CLI option: it must precede the subcommand or argparse rejects the unit.
 ExecStart=/opt/strength-training-app/.venv/bin/strength-coach --db /var/lib/strength-coach/coach.db intelligence serve --config /etc/strength-coach/intelligence.v1.yaml --tokens /etc/strength-coach/intelligence.local.yaml
-Restart=on-failure
-RestartSec=5
+# No automatic restart: a deterministic startup failure must surface to an operator instead of
+# looping every few seconds; start the unit explicitly after fixing the cause.
 TimeoutStopSec=20
 
 # Hardening. The service needs no write access: the database is opened mode=ro, tokens are read

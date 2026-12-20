@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import datetime
+import uuid
+
 import pytest
 from test_ios_api import _one, _paired, _request, ios  # noqa: F401
 
@@ -21,15 +24,16 @@ def _phone(conn, device_id="phone-1"):
     conn.commit()
 
 
-def _enabled(monkeypatch):
+def _enabled(monkeypatch, **overrides):
+    values = {
+        "mutations_enabled": True,
+        "receipt_retention_days": 30,
+        "watch_enabled": True,
+    }
+    values.update(overrides)
     monkeypatch.setattr(
         "strength_coach.web.server.ios_config.load_config",
-        lambda: ios_config.IOSConfig(
-            mutations_enabled=True,
-            issued_plan_ttl_seconds=14400,
-            receipt_retention_days=30,
-            watch_enabled=True,
-        ),
+        lambda: ios_config.IOSConfig(**values),
     )
 
 
@@ -245,3 +249,97 @@ def test_a_watch_cannot_mint_or_revoke_the_phone(ios, monkeypatch):
         method="DELETE", token=watch_token,
     )
     assert status == 403
+
+
+def test_mint_watch_with_idempotency_key_replays_instead_of_reminting(ios, monkeypatch):
+    _enabled(monkeypatch)
+    token, _ = _paired(ios)
+    key = "0123456789abcdef0123456789abcdef"
+    headers = {"Idempotency-Key": key}
+    status, first = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Watch"}, token=token, headers=headers,
+    )
+    assert status == 201, first
+    # A lost 201 retried with the same key replays the original credential instead of
+    # revoking it and minting a replacement.
+    status, replay = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Watch"}, token=token, headers=headers,
+    )
+    assert status == 201, replay
+    assert replay == first
+    assert replay["device"]["credential_epoch"] == first["device"]["credential_epoch"]
+    assert _one(
+        ios["path"],
+        "SELECT revoked_at FROM ios_device WHERE device_id = ?",
+        (first["device"]["device_id"],),
+    )["revoked_at"] is None
+    # Same key, different body is the usual idempotency conflict.
+    status, conflict = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Other"}, token=token, headers=headers,
+    )
+    assert status == 409, conflict
+    assert conflict["code"] == "idempotency_conflict"
+    # A different key is a deliberate re-mint: new watch, epoch advances.
+    status, second = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Watch"}, token=token,
+        headers={"Idempotency-Key": "fedcba9876543210fedcba9876543210"},
+    )
+    assert status == 201, second
+    assert second["device"]["device_id"] != first["device"]["device_id"]
+    assert second["device"]["credential_epoch"] == first["device"]["credential_epoch"] + 1
+    assert second["replaced_device_id"] == first["device"]["device_id"]
+
+
+def test_mint_watch_receipt_uses_short_retention_and_is_pruned(ios, monkeypatch):
+    _enabled(monkeypatch, watch_mint_receipt_retention_seconds=60)
+    token, _ = _paired(ios)
+    key = "0123456789abcdef0123456789abcdef"
+    normalized = str(uuid.UUID(key))
+    status, first = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Watch"}, token=token,
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 201, first
+    row = _one(
+        ios["path"],
+        "SELECT operation_id, created_at, expires_at FROM ios_operation_receipt "
+        "WHERE operation_id = ?",
+        (normalized,),
+    )
+    assert row is not None
+    assert row["operation_id"] == normalized
+    created = datetime.datetime.fromisoformat(row["created_at"])
+    expires = datetime.datetime.fromisoformat(row["expires_at"])
+    assert expires - created == datetime.timedelta(seconds=60)
+
+    # Simulate the short window lapsing. The next authenticated read prunes the expired
+    # receipt, and the same key then mints a fresh watch instead of replaying the stale token.
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_operation_receipt SET expires_at = ? WHERE operation_id = ?",
+            ("2000-01-01T00:00:00+00:00", normalized),
+        )
+        store.connection.commit()
+    finally:
+        store.close()
+    status, _ = _request(ios["base"], "/api/ios/v1/devices", token=token)
+    assert status == 200
+    assert _one(
+        ios["path"],
+        "SELECT COUNT(*) AS n FROM ios_operation_receipt WHERE operation_id = ?",
+        (normalized,),
+    )["n"] == 0
+    status, again = _request(
+        ios["base"], "/api/ios/v1/devices/watch", method="POST",
+        payload={"label": "Watch"}, token=token,
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 201, again
+    assert again["device"]["device_id"] != first["device"]["device_id"]
+    assert again["device"]["credential_epoch"] == first["device"]["credential_epoch"] + 1

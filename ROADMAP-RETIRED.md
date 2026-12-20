@@ -52,6 +52,20 @@ Section numbers are preserved so older references still resolve.
   the minimal selector was retired in Phase 1b; the deterministic selector remains. See
   `ROADMAP-DONE.md` §4.11.
 
+- **Regime-change detection in active analysis** — retired 2026-12-18 (`DEC-REGIME-02`).
+  The read-only main-lift/substitute check remains under Legacy plus the CLI and `/api/regime`;
+  no active analysis reads it. See `docs/technical/features/REGIME-CHANGE.md`.
+- **Prospective form evaluation follow-up** — retired 2026-12-18 (`DEC-FORM-06`). The status
+  moved to **Legacy → Form evaluation follow-up**, frozen at retirement; post-lift form ratings
+  and the descriptive Outcomes Form trend remain. No analysis will be run. See
+  `docs/technical/readiness/FORM-PROSPECTIVE.md`.
+
+- **Per-set heart-rate recovery probe review prompt** — retired 2026-12-18 (`DEC-HR-01`). The
+  Today `hr_recovery_probe` review card is gone; the read-only corpus report moved to
+  **Legacy → Heart-rate recovery probe**, and per-set/final-set recovery values remain
+  display-only on session detail. No active review cadence. See
+  `docs/technical/features/HR-RECOVERY-PROBE.md`.
+
 ## 2. Moved from ROADMAP-DONE.md
 
 The sections below were retired items that had been archived with completed work. Their

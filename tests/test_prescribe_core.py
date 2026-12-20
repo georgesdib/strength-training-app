@@ -34,6 +34,7 @@ import pandas as pd
 import pytest
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.prescribe import core, document, engine
 from strength_coach.prescribe.engine import build_from_inputs, build_prescription
 from strength_coach.prescribe.inputs import PrescriptionInputsError
@@ -97,6 +98,13 @@ def store(tmp_path):
         effective_from="2000-01-01",
         sessions_per_week_target=3,
         max_session_minutes=120,
+    )
+    # These tests pin the fixed-template path; the resolver is now on by default. A resolver
+    # test turns it back on explicitly through _resolver_document.
+    settings_profile.save(
+        instance.connection,
+        set_values={"resolver.enabled": False},
+        effective_from="2000-01-01",
     )
     # Populate the dated reads too, so "every field is gathered" is tested against a document
     # with something in it rather than an empty one.
@@ -512,6 +520,12 @@ def _store_with_substitution():
             effective_from="2000-01-01",
             sessions_per_week_target=3,
             max_session_minutes=120,
+        )
+        # This parity test is on the fixed-template path; resolver mode is now on by default.
+        settings_profile.save(
+            instance.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2000-01-01",
         )
         for exercise_id in exercises.taxonomy().entities:
             repositories.append_exercise_suitability(

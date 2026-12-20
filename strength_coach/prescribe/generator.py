@@ -2,7 +2,7 @@
 
 This module chooses exercises for the four canonical session types. It does not build a
 prescription, persist a session, choose a top set or apply the volume budget; those are later
-steps. The fixed blueprint remains the default when the resolver flag is off.
+steps. When the resolver flag is off, the fixed blueprint remains in use.
 
 The selection is deterministic: the same policy, settings, athlete state and history produce
 the same result. No LLM and no randomness participate.
@@ -41,10 +41,6 @@ from strength_coach.utils import exercises
 # scores the best fatigue value rather than a neutral-worse 0.5: scoring "unknown" below a
 # small real exposure let a recently trained lift outrank an idle one (DEC-RESOLVER-10 note).
 STRESS_MISSING = 1.0
-# The selector no longer scores preparedness; injury is a separate component, not a
-# neutral-worse value. Only reached when the caller has acknowledged an unknown score, and a
-# per-exercise load ceiling. The ceiling still caps the load elsewhere.
-READINESS_MISSING = 1.0
 COVERAGE_FACTORS = {"balanced": 0.15, "under_target": 0.25, "strict": 0.35}
 
 

@@ -171,7 +171,7 @@ exports, private data and all local overlays. Run it from the portfolio checkout
 ## CI and releases
 
 CI installs the pinned [`requirements.lock`](requirements.lock), runs Ruff, the public
-unit/golden suite on Python 3.11 and 3.12, builds a source archive and wheel, and starts the
+unit/golden suite on Python 3.13, builds a source archive and wheel, and starts the
 real web server against a disposable database for a smoke test. Release tags matching `v*`
 re-run those gates and publish only after they pass. See
 [`docs/operations/RELEASING.md`](docs/operations/RELEASING.md) for local commands, tag/version rules, branch

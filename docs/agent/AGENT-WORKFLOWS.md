@@ -72,7 +72,7 @@ utils ← domain ← ingest/store ← features ← rules/prescribe/critique ← 
 - Config, not code: taxonomy, templates, rules, thresholds, rep ranges, load increments.
 - Prefer small pure functions with explicit inputs; no global mutable state.
 - Type-hint public functions; docstrings explain why.
-- Python 3.11+; use from __future__ import annotations.
+- Python 3.13+; use from __future__ import annotations.
 - No new dependency without a reason.
 
 ## 4. Tests and definition of done

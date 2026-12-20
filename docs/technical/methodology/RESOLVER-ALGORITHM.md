@@ -524,9 +524,12 @@ message; use the stage and fields.
 
 ## 17. Settings and config map
 
+Profile-backed scalar defaults live in `config/settings-defaults.v1.yaml`; an effective-dated
+settings-profile override wins. The resolver is enabled by default.
+
 | Setting/config | Default | Owner |
 |---|---|---|
-| resolver.enabled | off | settings registry |
+| resolver.enabled | on | settings-defaults.v1.yaml |
 | resolver.dwell.target | 7 | dwell cap |
 | resolver.dwell.tau | 0.5 | factor |
 | resolver.dwell.probability | 0.10 | draw |

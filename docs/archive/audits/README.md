@@ -16,7 +16,7 @@ canonical document or the limitations register, not here.
 | [W3-MODIFIER-MATRIX](W3-MODIFIER-MATRIX.md) | W3 modifier order | six confirmed deload/order/floor/RIR defects, fixed and tested | [WORKOUT-GENERATION](../../technical/methodology/WORKOUT-GENERATION.md) |
 | [W3-INTERACTION-MATRIX-2026-10-31](W3-INTERACTION-MATRIX-2026-10-31.md) | W3 interaction matrix | 768-case matrix, triage; LIM-30 closed 2026-10-31 (DEC-W3-03) | [LIMITATIONS-REGISTER](../../technical/reference/LIMITATIONS-REGISTER.md) |
 | [W4-PROGRAMME-EVIDENCE](W4-PROGRAMME-EVIDENCE.md) | W4 evidence classification | evidence labels and programme claims | [METHODOLOGY](../../technical/methodology/METHODOLOGY.md) |
-| [W5-PROSPECTIVE-EVALUATION](W5-PROSPECTIVE-EVALUATION.md) | W5 prospective evaluation | protocol and implemented read-only summary | [OUTCOMES](../../technical/features/OUTCOMES.md) |
+| [W5-PROSPECTIVE-EVALUATION](W5-PROSPECTIVE-EVALUATION.md) | W5 prospective evaluation | protocol and implemented read-only summary; closed 2026-12-19 (owner decision, not run) | [OUTCOMES](../../technical/features/OUTCOMES.md) |
 | [W8-VOLUME-BALANCE](W8-VOLUME-BALANCE.md) | W8 set/spinal/time balance | four options; no change | [VOLUME-MANAGEMENT](../../technical/methodology/VOLUME-MANAGEMENT.md) |
 | [W9-SPINAL-CAP](W9-SPINAL-CAP.md) | W9 spinal cap | explicit high-fatigue costs; cap 6 supersedes the closing cap 3 | [SPINAL-COST](../../technical/methodology/SPINAL-COST.md) |
 | [W10-AGE](W10-AGE.md) | W10 age in state | optional birth-year, wording, no age-based load rule | [DATA-MODEL](../../technical/architecture/DATA-MODEL.md) §11 |

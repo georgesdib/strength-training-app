@@ -5,8 +5,8 @@
 
 Why this exists
 ---------------
-It decides with measurement whether per-set heart-rate recovery deserves product work, and it is
-the command the Today review card points at. The metric itself lives in one place,
+It decides with measurement whether per-set heart-rate recovery deserves product work; the
+Legacy panel shows the same report through `GET /api/hr-recovery`. The metric itself lives in one place,
 `strength_coach.features.hr_recovery`, so this CLI and the card cannot disagree; the module also
 owns the derivation the History screen displays per set.
 
@@ -32,7 +32,7 @@ Decision rule (fixed before the first run, so a re-run cannot be reinterpreted a
 
 Baseline, 2026-11-22 (4 sessions, 71 set completions, 64 matched): coverage 0.901,
 within-SD 12.8 bpm vs between-SD 7.1 bpm, corr(delta, load) +0.283. Verdict: not worth pursuing.
-Re-run once the review card has 15 watch sessions to read from.
+The Today review prompt was retired 2026-12-18; the report remains under Legacy.
 """
 
 from __future__ import annotations

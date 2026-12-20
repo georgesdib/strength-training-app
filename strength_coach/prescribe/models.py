@@ -238,7 +238,6 @@ class PrescriptionItem:
     reps_unit: str = "reps"
     rationale_refs: tuple[str, ...] = ()
     substitution_for: str | None = None
-    time_cap_s: int | None = None
     # Set when the engine refused to invent a load. The prescription is then not executable.
     unknown_load_reason: str | None = None
     # VBT target from the per-lift calibration, when one is trustworthy enough to cite.
@@ -281,7 +280,6 @@ class Prescription:
     fallback_level: str
     rule_document_version: str
     items: tuple[PrescriptionItem, ...]
-    time_cap_s: int | None = None
     warnings: tuple[str, ...] = ()
     issues: tuple[str, ...] = ()
     calibration_ids: tuple[str, ...] = ()
@@ -335,7 +333,6 @@ class Prescription:
                 "effort_model": item.effort_model,
                 "quality_stop": item.quality_stop,
                 "rest_s": item.rest_s,
-                "time_cap_s": item.time_cap_s,
                 "essential": item.essential,
                 "rationale_refs": list(item.rationale_refs),
                 "substitution_for": item.substitution_for,

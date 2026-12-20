@@ -61,7 +61,6 @@
               <button data-view="prescribe">Continuity</button>
               <button data-view="prescribe-volume">Volume</button>
               <button data-view="prescribe-fatigue">Fatigue &amp; load</button>
-              <button data-view="prescribe-validation">Regime</button>
             </div>
           </details>
           <button data-view="programme">Programme</button>
@@ -140,7 +139,7 @@
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Today’s priorities</h2><span class="muted">actions and review status</span></div>
-        <p class="section-help"><span>Quick paths to the workout, session review, form follow-up, and detailed analytics.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/UI-MAP.md">Today and navigation map</a></p>
+        <p class="section-help"><span>Quick paths to the workout, session review and detailed analytics.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/UI-MAP.md">Today and navigation map</a></p>
         <div id="today-priorities" class="today-priorities" aria-live="polite"></div>
         <div class="panel">
           <div class="panel-head"><h2>Illness</h2></div>
@@ -163,11 +162,6 @@
         <p class="section-help"><span>Shows configured review prompts; they never apply automatic changes.</span> <a class="doc-link" href="#docs?doc=ROADMAP.md">Roadmap and review prompts</a></p>
         <div id="reviews"></div>
       </div>
-      <details class="panel">
-        <summary>Form evaluation follow-up details</summary>
-        <p class="section-help"><span>Manual review; it never changes a load or prescription.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
-        <div id="form-followup"></div>
-      </details>
     </section>
 
     <section id="view-history" class="view">
@@ -345,7 +339,7 @@
         <div id="outcomes-bodyweight"></div>
         <div class="panel">
           <div class="panel-head"><h2>Form trend</h2><span class="muted">descriptive; no prescription change</span></div>
-        <p class="section-help"><span>Descriptive form observations; no prescription change.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
+        <p class="section-help"><span>Descriptive form observations; no prescription change.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-USE-EVIDENCE.md">Form ratings evidence</a></p>
           <div id="form-trend-result"><p class="empty">No form review loaded.</p></div>
         </div>
       </div>
@@ -430,7 +424,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel" id="continuity-panel">
         <div class="panel-head"><h2>Continuity calibration</h2>
@@ -454,7 +447,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Weekly volume</h2>
@@ -485,7 +477,6 @@
         <a href="#prescribe" data-view-link="prescribe">Continuity</a>
         <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
         <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exposure ratio</h2>
@@ -502,28 +493,6 @@
         <p class="muted">Shadow only; it never changes a prescription. Lift-scoped calibration only, at least
           5 comparable sets for a signal and 20 over 8 weeks on two lifts before any evaluation.</p>
         <div id="residual-report"></div>
-      </div>
-
-    </section>
-
-    <section id="view-prescribe-validation" class="view">
-      <nav class="subnav" aria-label="Prescribe sections">
-        <a href="#prescribe" data-view-link="prescribe">Continuity</a>
-        <a href="#prescribe-volume" data-view-link="prescribe-volume">Volume</a>
-        <a href="#prescribe-fatigue" data-view-link="prescribe-fatigue">Fatigue &amp; load</a>
-        <a href="#prescribe-validation" data-view-link="prescribe-validation">Regime</a>
-      </nav>
-      <div class="panel">
-        <div class="panel-head"><h2>Regime change</h2><span class="muted">review question; no action</span></div>
-        <p class="section-help"><span>Checks whether a main lift fell while a substitute rose; a review question, not an action.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/REGIME-CHANGE.md">Regime change</a></p>
-        <p class="muted">Checks whether a main lift's working volume fell sharply while a
-          same-category substitute rose. This is a prompt to ask what changed, not proof of
-          avoidance and not a prescription change.</p>
-        <div class="form-row">
-          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
-          <span class="muted" id="regime-msg"></span>
-        </div>
-        <div id="regime-result"><p class="empty">No regime check run.</p></div>
       </div>
 
     </section>
@@ -1250,11 +1219,10 @@
           <label><input type="checkbox" id="settings-ios-mutations"> Enable iOS mutations</label>
           <p class="muted">Master write switch for the iOS facade. Off returns every iOS mutation as 503 while bootstrap, today, history and progress stay available.</p>
           <div class="form-row">
-            <label>Issued plan TTL (seconds, 60–86400) <input type="number" id="settings-ios-issued-ttl" min="60" max="86400" step="1" required></label>
             <label>Plan request TTL (seconds, 60–3600) <input type="number" id="settings-ios-request-ttl" min="60" max="3600" step="1" required></label>
             <label>Receipt retention (days, 1–365) <input type="number" id="settings-ios-receipt-days" min="1" max="365" step="1" required></label>
           </div>
-          <p class="muted">Issued plan TTL bounds how long a ready plan can be started. Plan request TTL bounds queued/building time before a failed build; it is not the plan lifetime. Receipt retention bounds idempotency records used for safe retries.</p>
+          <p class="muted">A ready plan stays startable until the later of ready_at + 1h and 22:00 Europe/London on its date. Plan request TTL bounds queued/building time before a failed build; it is not the plan lifetime. Receipt retention bounds idempotency records used for safe retries.</p>
           <div class="form-row">
             <button class="primary" type="submit">Save iOS settings</button>
             <span class="muted" id="settings-ios-msg" role="status" aria-live="polite"></span>
@@ -1331,7 +1299,7 @@
       <div class="panel" id="settings-resolver-panel">
         <div class="panel-head"><h2>Resolver</h2>
           <span class="badge" id="resolver-status">loading…</span></div>
-        <p class="section-help"><span>Opt-in deterministic exercise generation. Settings are append-only profile versions; structural policy is a versioned local YAML file with validated backups.</span>
+        <p class="section-help"><span>Deterministic exercise generation, on by default. Settings are append-only profile versions; structural policy is a versioned local YAML file with validated backups.</span>
           <a class="doc-link" href="#docs?doc=docs/technical/methodology/RESOLVER-ALGORITHM.md">Resolver algorithm, step by step</a></p>
         <div id="settings-resolver-warning" class="warnbox" hidden>
           Resolver mode is enabled. Preview and start paths use generated exercise pools; the fixed-template path remains available when it is disabled.
@@ -1360,7 +1328,7 @@
         </div>
         <div id="settings-resolver-diff" class="muted">No changes.</div>
         <p class="muted" id="settings-resolver-msg" role="status" aria-live="polite"></p>
-        <p class="muted">Enable is off by default. Enabling requires the explicit confirmation above; guarded weights and top-set safety values also need the tick, the typed word and a reason.</p>
+        <p class="muted">Enable is on by default. Disabling it is immediate; re-enabling after an explicit off requires the confirmation above. Guarded weights and top-set safety values also need the tick, the typed word and a reason.</p>
 
         <details class="advanced" id="settings-resolver-policy-disclosure">
           <summary>Advanced structural policy YAML</summary>
@@ -1710,7 +1678,38 @@
           <button class="ghost" id="validation-run">Run retrospective check</button>
         </div>
         <div id="validation-result"></div>
-      </div>    </section>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Regime change</h2><span class="muted">retired; review question; no action</span></div>
+        <p class="section-help"><span>Retired main-lift/substitute check, kept for historical review only; no active analysis reads it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/REGIME-CHANGE.md">Regime change</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> The check is no longer part of the
+          weekly review, programme summary or assistant facts. This panel is read-only and changes
+          nothing.</div>
+        <div class="form-row">
+          <label>As of <input type="date" id="regime-date"></label>
+          <button class="ghost" type="button" id="regime-run">Check 8-week regime</button>
+          <span class="muted" id="regime-msg"></span>
+        </div>
+        <div id="regime-result"><p class="empty">No regime check run.</p></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Form evaluation follow-up</h2>
+          <span class="badge bad">retired</span></div>
+        <p class="section-help"><span>Retired prospective form evaluation; historical status only, with no active analysis reading it.</span> <a class="doc-link" href="#docs?doc=docs/technical/readiness/FORM-PROSPECTIVE.md">Form evaluation protocol</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> No analysis will be run. Form
+          ratings and the descriptive Form trend remain available; nothing here changes a load,
+          set or prescription.</div>
+        <div id="form-followup"><p class="empty">No form evaluation recorded.</p></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Heart-rate recovery probe</h2>
+          <span class="badge bad">retired probe</span></div>
+        <p class="section-help"><span>Retired probe; read-only corpus report kept for historical context. Per-set and final-set recovery values remain display-only in session detail.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/HR-RECOVERY-PROBE.md">HR recovery probe</a></p>
+        <div class="warnbox"><strong>Retired 2026-12-18.</strong> The Today review prompt was removed;
+          nothing here changes a load, set or prescription.</div>
+        <div id="hr-recovery"><p class="empty">No probe report loaded.</p></div>
+      </div>
+    </section>
   </main>
 
   <dialog id="search-palette" class="search-palette" aria-label="Search the interface">

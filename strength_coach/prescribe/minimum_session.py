@@ -197,7 +197,6 @@ def build_accessory_template(
         session_type=ACCESSORY_SESSION_TYPE,
         label="Accessory only",
         slots=tuple(slots),
-        time_cap_s=5400,
         schema_version="1.0.0",
         primary_exercise=None,
         digest=digest,

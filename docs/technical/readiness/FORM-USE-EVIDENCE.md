@@ -1,6 +1,7 @@
 # FORM RATINGS — WHAT THEY CAN AND CANNOT BE USED FOR
 
-**Status:** evidence review and retrospective association complete 2026-10-25.
+**Status:** evidence review and retrospective association complete 2026-10-25. The
+prospective evaluation opened then was **retired 2026-12-18 (`DEC-FORM-06`)** before analysis.
 **Decision:** form remains a monitoring/rubric input. It does not change loads, sets or
 exercise selection.
 

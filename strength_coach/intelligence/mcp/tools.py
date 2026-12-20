@@ -319,7 +319,7 @@ def register_tools(
         name="get_programme_block_summary",
         description=(
             "Read-only summary of a derived 4, 6 or 8 week reporting window ending on a training "
-            "date: settings and volume budget, deload state, regime findings, declared breaks and "
+            "date: settings and volume budget, deload state, declared breaks and "
             "target-based attendance. No stored training block and no planned-session calendar "
             "exist, so this is a reporting window, not a block entity."
             + latency.description("get_programme_block_summary")

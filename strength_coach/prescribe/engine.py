@@ -690,7 +690,7 @@ def _apply_top_set_stage(
 ) -> tuple[list[PrescriptionItem], dict[str, Any] | None, list[str]]:
     """Plan and apply the optional structured top set on the primary lift.
 
-    The per-request intent overrides the settings profile and the registry default. The
+    The per-request intent overrides the settings profile and its committed default. The
     resolver policy is loaded only when a structure is actually requested, so "off" keeps the
     fixed path independent of resolver configuration.
     """
@@ -699,7 +699,7 @@ def _apply_top_set_stage(
     primary_item = next(
         (item for item in items if item.exercise_id == template.primary_exercise), None
     )
-    # Per-request override, else the settings-profile value, else the registry default off.
+    # Per-request override, else the settings-profile value, else the committed default off.
     intent = top_set_intent or resolver_cfg.top_set_mode
     if primary_item is None:
         top_set_note = {
@@ -1095,7 +1095,7 @@ def _apply_time_fit_stage(
     constraint_report,
     *,
     config: ConfigBundle | None = None,
-) -> tuple[list[PrescriptionItem], int, dict[str, Any], list[str]]:
+) -> tuple[list[PrescriptionItem], dict[str, Any], list[str]]:
     """Fit the session to the athlete's maximum time and describe what was removed."""
     minimum_document = config.minimum_session if config is not None else None
     minimum_cfg = (
@@ -1105,7 +1105,6 @@ def _apply_time_fit_stage(
     )
     time_fit_warnings: list[str] = []
     planned_minutes = required_minutes
-    time_cap_s = planned_minutes * 60
     if constraint_report.vetoes:
         time_fit_note = {
             "target_minutes": planned_minutes,
@@ -1160,7 +1159,7 @@ def _apply_time_fit_stage(
         elif fit["status"] == "unavailable":
             time_fit_warnings.append(f"MOD-TIME-001 not applied: {fit['reason']}")
 
-    return items, time_cap_s, time_fit_note, time_fit_warnings
+    return items, time_fit_note, time_fit_warnings
 
 
 def _finalize_prescription(
@@ -1923,7 +1922,7 @@ def _build_on_store(
         context, items, deload_decision, resolved, fallback_level,
     )
     warnings.extend(deload_warnings)
-    items, time_cap_s, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
+    items, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
         items, required_minutes, constraint_report, config=config,
     )
     warnings.extend(time_fit_warnings)
@@ -1943,7 +1942,6 @@ def _build_on_store(
         fallback_level=fallback_level,
         rule_document_version=document.version,
         items=tuple(items),
-        time_cap_s=time_cap_s,
         warnings=tuple(warnings),
         issues=tuple(issues),
         calibration_ids=tuple(calibration_ids),
@@ -3724,7 +3722,6 @@ def build_item_from_store(
         effort_model=effort_model,
         quality_stop=quality_stop,
         rationale_refs=refs,
-        time_cap_s=template.time_cap_s if slot.essential else None,
         unknown_load_reason=unknown_reason,
         e1rm_source_sets=e1rm_source_sets,
         e1rm_kg=e1rm_for_intensity,

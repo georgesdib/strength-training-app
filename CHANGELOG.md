@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Daily 02:00 workout pre-generation and plan invalidation (strength-app#5, Phase 1).** A
+  systemd timer (`deploy/strength-plan-pregeneration.*`, explicit Europe/London, persistent
+  catch-up) runs `ios pregenerate`, ensuring a valid plan for today per active phone pairing
+  through the same server-owned default request path the app uses; illness, scheduled-deload and
+  drop confirmations are never answered for the athlete. Ready plans now stay startable until the
+  later of `ready_at + 1h` and 22:00 Europe/London on `for_date` (the fixed
+  `issued_plan_ttl_seconds` is retired), and each plan carries a validity fingerprint
+  (migration `0096`): a plan-affecting settings/config/generator change supersedes the live plan
+  without regenerating it, while history, readiness and logging today's workout do not
+  invalidate.
+
+### Changed
+
+- **Profile-backed settings defaults moved to `config/settings-defaults.v1.yaml`, and the resolver is enabled by default.** The 42 code-defined defaults now come from one committed file; a new settings profile starts with deterministic session generation on, while an explicit `resolver.enabled: false` still selects the fixed-template path. Existing profile overrides remain authoritative, and a prior profile's personal values are not promoted into the committed defaults.
+
 ## [2.2.1] — 2026-12-18
 
 Version 2.2.1 is a same-day follow-up to 2.2.0. The optional release suite's volume-budget

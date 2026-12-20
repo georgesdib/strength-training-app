@@ -25,7 +25,7 @@ from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
 from strength_coach.utils import exercises, paths
-from strength_coach.web import ios_plan_worker
+from strength_coach.web import ios_plan_worker, plan_requests
 from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
 
@@ -480,9 +480,9 @@ def test_drop_confirmation_is_independent_of_deload_confirmation(ios, monkeypatc
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        web_server.Handler,
-        "_drop_confirmation_window",
-        lambda self, conn, day: {
+        plan_requests,
+        "drop_confirmation_window",
+        lambda conn, day: {
             "date": day, "applies": True, "reason": "test drop window",
         },
     )
@@ -644,6 +644,26 @@ def test_add_set_stores_manual_velocity_and_retries_without_duplicates(ios):
     assert "rir" in invalid["fields"]
 
 
+def test_set_index_conflict_uses_a_structured_error_code(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    item = _first_item(issued["plan"])
+    status, first = _add_set(ios, token, workout["workout_id"], item, set_index=1)
+    assert status == 200, first
+
+    # The same exercise/index with a different payload is the real set-identity conflict.
+    status, conflict = _add_set(
+        ios, token, workout["workout_id"], item, set_index=1, load_kg=999.0
+    )
+
+    assert status == 400, conflict
+    assert conflict["code"] == "set_index_conflict"
+    assert conflict["error"].startswith("set_index_conflict:")
+
+
 def test_ios_remove_performed_set(ios):
     token, _ = _paired(ios)
     status, issued = _issue(ios, token)
@@ -740,12 +760,156 @@ def test_form_and_complete_materialise_once(ios):
         method="POST", payload={"not_recorded": True}, token=token,
         key=uuid.uuid4().hex,
     )
-    assert status == 409, body
-    assert body["code"] == "workout_not_active"
+    # A later same-pairing finish of an already-completed session is accepted as an
+    # idempotent completion: it adds no materialisation and does not overwrite recorded RPE.
+    assert status == 200, body
+    assert body["status"] == "completed"
+    assert body["session_rpe"] == 7.0
+    assert int(_scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event WHERE workout_id = ? AND event_type = 'end'",
+        (workout["workout_id"],),
+    )) == 1
 
     status, history = _request(ios["base"], "/api/ios/v1/history", token=token)
     assert status == 200
     assert any(s["session_id"] == workout["workout_id"] for s in history["sessions"])
+
+
+def test_a_later_same_pairing_finish_opens_the_window_and_fills_missing_feedback(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    workout_id = workout["workout_id"]
+
+    status, first = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete",
+        method="POST", payload={"session_rpe": 6, "duration_min": 30},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, first
+    assert first["session_rpe"] == 6.0
+
+    # A phone-held finish arrives after the first completion: it opens the reconciliation
+    # window for the watch's pending work and fills only the feedback still blank.
+    status, second = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/complete",
+        method="POST", payload={
+            "session_rpe": 8, "duration_min": 40, "notes": "phone finish",
+            "productivity": 5, "pending_devices": ["watch-1"],
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, second
+    assert second["session_rpe"] == 6.0
+    status, summary = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/summary", token=token,
+    )
+    assert status == 200, summary
+    assert summary["summary"]["reconciliation"]["state"] == "open"
+    assert summary["summary"]["reconciliation"]["pending_devices"] == ["watch-1"]
+    assert _scalar(
+        ios["path"], "SELECT notes FROM workout_session WHERE workout_id = ?",
+        (workout_id,),
+    ) == "phone finish"
+    assert _scalar(
+        ios["path"],
+        "SELECT productivity FROM session_feedback WHERE session_id = ? "
+        "ORDER BY rowid DESC LIMIT 1",
+        (workout_id,),
+    ) == 5
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM session_feedback WHERE session_id = ? AND srpe IS NOT NULL",
+        (workout_id,),
+    ) == 1
+    assert _scalar(
+        ios["path"],
+        "SELECT srpe FROM session_feedback WHERE session_id = ? "
+        "AND srpe IS NOT NULL",
+        (workout_id,),
+    ) == 6.0
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_event WHERE workout_id = ? AND event_type = 'end'",
+        (workout_id,),
+    ) == 1
+    assert _scalar(
+        ios["path"], "SELECT COUNT(*) FROM session WHERE session_id = ?",
+        (workout_id,),
+    ) == 1
+
+
+def test_a_stale_plan_index_is_kept_as_extra_work_and_signalled(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    item = _first_item(issued["plan"])
+
+    status, added = _add_set(
+        ios, token, workout["workout_id"], item, plan_item_index=999,
+    )
+    assert status == 200, added
+    assert added["attribution_dropped"] == {
+        "exercise_id": item["exercise_id"], "plan_item_index": 999, "set_index": 1,
+    }
+    assert added["sets"][0]["plan_item_index"] is None
+
+    status, matched = _add_set(
+        ios, token, workout["workout_id"], item,
+        set_index=2, plan_item_index=item.get("order_index") or 0,
+    )
+    assert status == 200, matched
+    assert "attribution_dropped" not in matched
+    assert any(
+        row["set_index"] == 2 and row["plan_item_index"] is not None
+        for row in matched["sets"]
+    )
+
+
+def test_an_expired_receipt_falls_back_to_domain_idempotency(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, workout = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, workout
+    item = _first_item(issued["plan"])
+    workout_id = workout["workout_id"]
+    key = uuid.uuid4().hex
+    payload = {
+        "exercise_id": item["exercise_id"], "load_kg": item.get("load_kg"),
+        "reps": 3, "rir": 2, "velocity_mps": 0.62, "set_index": 1,
+    }
+
+    status, first = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/sets", method="POST",
+        payload=payload, token=token, key=key,
+    )
+    assert status == 200, first
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_operation_receipt SET expires_at = ?",
+            ("2000-01-01T00:00:00+00:00",),
+        )
+        store.connection.commit()
+    finally:
+        store.close()
+    status, replayed, headers = _request_full(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/sets", method="POST",
+        payload=payload, token=token, key=key,
+    )
+    assert status == 200, replayed
+    assert headers.get("Idempotent-Replay") is None
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM workout_set WHERE workout_id = ?",
+        (workout_id,),
+    ) == 1
 
 
 # --- concurrency, lost responses, recovery -------------------------------
@@ -1852,14 +2016,55 @@ def test_healthkit_activity_accepts_a_16_byte_uuid_key(ios):
 
 
 def test_healthkit_samples_require_their_workout_first(ios):
+    """An unknown-workout sample is rejected per item, not a whole-batch 400."""
     token, _ = _paired(ios)
+    orphan = _sample_payload(_activity_key("missing"), 0)
     status, body = _request(
         ios["base"], "/api/ios/v1/healthkit/samples", method="POST",
-        payload={"samples": [_sample_payload(_activity_key("missing"), 0)]}, token=token,
+        payload={"samples": [orphan]}, token=token,
         key=uuid.uuid4().hex,
     )
-    assert status == 400
-    assert "upload the workout" in json.dumps(body)
+    assert status == 200, body
+    assert body["created"] == 0
+    assert body["rejected"] == 1
+    assert body["rejected_keys"] == [orphan["key"]]
+
+
+def test_healthkit_sample_batch_survives_malformed_items(ios):
+    """Malformed/unknown samples reject per item; valid samples and metrics commit."""
+    token, _ = _paired(ios)
+    workout_key = _activity_key("malformed-batch-workout")
+    status, _ = _request(
+        ios["base"], "/api/ios/v1/healthkit/workouts", method="POST",
+        payload={"workouts": [_workout_payload(workout_key)]}, token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200
+    valid = _sample_payload(workout_key, 0)
+    malformed = dict(_sample_payload(workout_key, 1), value="not-a-number")
+    unknown_kind = dict(_sample_payload(workout_key, 2), kind="bogus_kind")
+    orphan = _sample_payload(_activity_key("no-such-workout"), 3)
+    metrics = [{
+        "key": uuid.uuid4().hex, "kind": "vo2max",
+        "measured_at": "2026-11-18T07:00:00+00:00", "value": 51.4,
+        "method": "Apple Watch",
+    }]
+    status, body = _request(
+        ios["base"], "/api/ios/v1/healthkit/samples", method="POST",
+        payload={
+            "samples": [malformed, valid, unknown_kind, orphan, "not-an-object"],
+            "metrics": metrics,
+        },
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, body
+    assert body["created"] == 1
+    assert body["rejected"] == 4
+    assert set(body["rejected_keys"]) == {
+        malformed["key"], unknown_kind["key"], orphan["key"],
+    }
+    assert body["metrics"]["written"] == 1
+    assert int(_scalar(ios["path"], "SELECT COUNT(*) FROM health_sample")) == 1
 
 
 def test_healthkit_activity_requires_pairing(ios):

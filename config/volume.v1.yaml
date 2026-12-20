@@ -52,16 +52,16 @@ budget:
   # indirect 0.25; this preserves the current direct dose and is NOT applied while accounting
   # remains hard.
   weekly_target_effective:
-    squat: 8.5
-    hinge: 6.25
+    squat: 7.5
+    hinge: 5.25
     hinge_unilateral: 3
     hip_extension: 3
     knee_flexion: 6
-    horizontal_push: 12.75
+    horizontal_push: 9.75
     horizontal_pull: 10.125
-    vertical_push: 6
+    vertical_push: 5.25
     vertical_pull: 6.75
-    core: 9.5
+    core: 9
     erector_extension: 3
     power_jump: 9
   # Opt-in reduce/drop weekly cap: the minimum sets the cap keeps for a main lift or a primary
@@ -72,12 +72,12 @@ budget:
   trim_enabled: true
   top_up_enabled: true
   weekly_target:
-    squat: 8.5
-    hinge: 5.5
+    squat: 7.5
+    hinge: 4.5
     hinge_unilateral: 3
     hip_extension: 3
     knee_flexion: 6
-    horizontal_push: 12
+    horizontal_push: 9
     horizontal_pull: 9
     vertical_push: 3
     vertical_pull: 4.5

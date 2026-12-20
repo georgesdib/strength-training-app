@@ -277,8 +277,8 @@ documents:
   nav: true
 - id: form-prospective
   path: docs/technical/readiness/FORM-PROSPECTIVE.md
-  title: FORM RATING — PROSPECTIVE EVALUATION
-  description: 'open prospective form evaluation: anchors, sampling, outcomes and limits'
+  title: FORM RATING — PROSPECTIVE EVALUATION — retired
+  description: 'retired prospective form evaluation: historical anchors, sampling, outcomes and limits'
   category: technical-readiness
   status: canonical
   audience: public
@@ -405,16 +405,16 @@ documents:
   nav: true
 - id: hr-recovery-probe
   path: docs/technical/features/HR-RECOVERY-PROBE.md
-  title: Per-set heart-rate recovery — probe and decision
-  description: why per-set HR recovery is displayed but never decided on, the probe behind it, and when to re-run it
+  title: Per-set heart-rate recovery — retired probe
+  description: display-only per-set and final-set HR recovery; the retired probe report lives under Legacy and never decides anything
   category: technical-features
   status: evidence
   audience: public
   nav: true
 - id: regime-change
   path: docs/technical/features/REGIME-CHANGE.md
-  title: REGIME-CHANGE DETECTION
-  description: read-only main-lift/substitute regime check; thresholds and limits
+  title: REGIME-CHANGE DETECTION — retired
+  description: retired read-only main-lift/substitute regime check; thresholds and limits
   category: technical-features
   status: canonical
   audience: public

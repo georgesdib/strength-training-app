@@ -115,6 +115,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "build", help="backfill/refresh the core derived family"
     )
     analytics_build.add_argument("--batch-size", type=int, default=200)
+    analytics_build.add_argument(
+        "--retry", action="store_true",
+        help="clear an analytics family's backoff/quarantine and retry now",
+    )
 
     run = sub.add_parser("run", help="prescribe a date from the latest session")
     run.add_argument("--date", required=True, help="date to prescribe, YYYY-MM-DD")
@@ -455,7 +459,7 @@ def _build_parser() -> argparse.ArgumentParser:
     observe.add_argument("--weeks", type=int, default=None, help="window in weeks (default 8)")
     observe.add_argument("--json", action="store_true")
 
-    regime = sub.add_parser("regime", help="read-only regime-change review")
+    regime = sub.add_parser("regime", help="legacy read-only regime-change review")
     regime.add_argument("--weeks", type=int, choices=(8, 12), default=8)
     regime.add_argument("--date", default=None)
     regime.add_argument("--json", action="store_true")
@@ -492,6 +496,10 @@ def _build_parser() -> argparse.ArgumentParser:
     ios_pair.add_argument("--ttl", type=int, default=ios_credentials.DEFAULT_TTL_SECONDS,
                           help="code lifetime in seconds (60-3600; default 300)")
     ios_sub.add_parser("devices", help="list paired devices")
+    ios_sub.add_parser(
+        "pregenerate",
+        help="ensure today's plan exists for each active phone pairing (02:00 job)",
+    )
     ios_revoke = ios_sub.add_parser("revoke", help="revoke one device")
     ios_revoke.add_argument("device_id", help="device id shown by 'ios devices'")
 
@@ -1159,6 +1167,42 @@ def _cmd_programme(args) -> int:
         store.close()
 
 
+def _cmd_ios_pregenerate(args, conn) -> int:
+    """Ensure today's plan per active phone pairing, then build what was queued.
+
+    This is the daily 02:00 Europe/London job (deploy/strength-plan-pregeneration.*);
+    a missed run catches up later the same London day because ensuring is idempotent
+    and only ever targets the current date. Host/scheduler operation only — there is
+    deliberately no web-UI equivalent, and no confirmation is answered here: a pairing
+    that needs the athlete's decision is skipped and reported.
+    """
+    from strength_coach.web import ios_plan_worker, plan_requests
+
+    results = plan_requests.ensure_todays_plans(conn)
+    if not results:
+        print("pregenerate: no active phone pairings")
+        return 0
+    for result in results:
+        line = (
+            f"pregenerate: pairing={result['pairing_device_id']} "
+            f"for_date={result['for_date']} action={result['action']} "
+            f"reason={result['reason']}"
+        )
+        if result.get("issued_plan_id"):
+            line += f" issued_plan_id={result['issued_plan_id']}"
+        if result.get("pending"):
+            line += f" pending={','.join(result['pending'])}"
+        print(line)
+    if any(result["action"] == "created" for result in results):
+        # Build now rather than depending on the web process noticing: the queue row is
+        # the same one the dispatcher drains, and guarded claim/publish make the two
+        # safe to race. Bounded so a poison row cannot loop the timer forever.
+        for _ in range(10):
+            if not ios_plan_worker.drain_once(args.db):
+                break
+    return 0
+
+
 def _cmd_ios(args) -> int:
     store = db.Store(args.db)
     try:
@@ -1208,6 +1252,8 @@ def _cmd_ios(args) -> int:
             if revoked_watches:
                 print("revoked watches: " + ", ".join(revoked_watches))
             return 0
+        if args.ios_action == "pregenerate":
+            return _cmd_ios_pregenerate(args, conn)
         print("unknown ios action")
         return 2
     finally:
@@ -1445,7 +1491,9 @@ def _cmd_intelligence_narrate(args) -> int:
 def _cmd_analytics(args) -> int:
     store = db.Store(args.db)
     try:
-        state = derived_core.build(store.connection, batch_size=args.batch_size)
+        state = derived_core.build(
+            store.connection, batch_size=args.batch_size, retry=args.retry
+        )
     finally:
         store.close()
     print(json.dumps(state, indent=2, default=str))

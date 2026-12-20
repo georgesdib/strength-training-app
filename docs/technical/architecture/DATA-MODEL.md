@@ -347,7 +347,8 @@ document version.
 | load_kg, load_basis, rounding_increment | |
 | rir_target | |
 | velocity_target | nullable, with `vbt_basis` |
-| rest_s, time_cap_s | |
+| rest_s | |
+| time_cap_s | legacy column retained for append-only history; no longer written or read by the engine |
 | essential | 0/1 |
 | rationale_refs | JSON list of rule IDs + data-point ids |
 | e1rm_source_sets | nullable; usable sets behind a formula e1RM (NULL for overrides/fallbacks) |
@@ -428,7 +429,8 @@ a behaviour the system did not have (`DEC-STATE-02`).
 | `settings_profile` | append-only profile versions: `profile_id`, `effective_from`, `overrides_json` (complete map), `reason` (guarded changes), `created_at`; the latest effective row wins |
 | `prescription_profile` | one resolved snapshot per prescription: `prescription_id`, `profile_id`, `settings_json` (registry + budget), `config_hash`, `created_at` |
 
-Profile precedence is profile > config > registry default. Guarded-safety keys are rejected
+Profile precedence is profile override > committed config (feature YAML, or
+`config/settings-defaults.v1.yaml` for profile-backed defaults). Guarded-safety keys are rejected
 until the step-5 confirmation flow. The snapshot freezes what a prescription actually used;
 existing prescriptions without a row are not rewritten.
 
@@ -782,7 +784,9 @@ Late reconciliation adds four event types to the same stream: `late_reconciliati
 window with `pending_devices` and `closes_at`), `late_set` (a set applied after completion),
 `reconciliation_closed` and `late_rejected` (an arrival after the window, preserved with its
 payload and excluded from totals). The window length is `ios.v1.yaml: reconciliation_window_days`
-(default 7). A late set is written into `clean_set` and the `session` totals are recomputed, so
+(default 7), and its deadline runs from when the window opens on the server, not from the
+workout's `ended_at`; a late finish replay can therefore still open a live window. A late set
+is written into `clean_set` and the `session` totals are recomputed, so
 reports and analytics see it; plan-completeness flags are deliberately left unchanged.
 
 Execution changes add `substitution` and `addition` rows to the same append-only stream. Their
@@ -1019,19 +1023,21 @@ ios_issued_plan:
 | issued_plan_id | uuid4 hex, primary key |
 | device_id | references ios_device; device-scoped |
 | prescription_id | references the normal prescription; NULL for a post-R7 preview until start |
-| for_date | server-local YYYY-MM-DD; start is today-only |
+| for_date | Europe/London YYYY-MM-DD the plan is for |
 | session_type | resolved session type |
 | plan_json | exact plan shown to the client; never supplied by the phone |
 | readiness_json | **legacy**: always `{}`; readiness no longer gates or is stored at start |
 | readiness_ack | *(removed by migration `0092`)*: the retired acknowledgement. The plan request now rejects it as an unknown field |
 | created_at | UTC ISO-8601 |
-| request_expires_at / plan_expires_at | build deadline (default 15 min) and startable deadline (default 60 min, from `ready_at`) |
+| request_expires_at / plan_expires_at | build deadline (`plan_request_ttl_seconds`, default 15 min) and startable deadline: the later of `ready_at + 1h` and 22:00 Europe/London on `for_date`, stored UTC (strength-app#5; the fixed issued-plan TTL is retired) |
 | consumed_at | set atomically with workout creation |
-| superseded_at | set when a newer issue replaces this live plan |
+| superseded_at | set when a newer issue replaces this live plan, the pairing is revoked, or a settings/config/generator change invalidates it; the row is never deleted |
 | workout_id | references workout_session after start |
 | execution_id | uuid4; the workout the plan will become, minted at issue (migration 0076) so an offline start can name it before it reaches the server |
 | load_catalogue_json | the resolver's own load output for every taxonomy exercise (migration 0077), shipped so an offline substitution applies a server decision; null on older rows |
 | error_details_json | structured recovery facts for a failed build (per-session `reasons` and `suggestions`), written by the worker (migration 0090) and returned inside the plan-state `error`; null when the failure has none |
+| validity_fingerprint | SHA-256 of the effective plan-affecting settings/config/generator inputs for `for_date` at issue (migration 0096); a later mismatch supersedes the live row without regenerating. NULL on pre-0096 rows, which are superseded on first comparison |
+| plan_origin | `requested` (athlete asked) or `pregenerated` (daily 02:00 Europe/London ensure job, migration 0096) |
 
 A partial unique index permits one live, unstarted plan per device, and a unique index on
 `execution_id` permits one plan per execution. `for_date` may now be today or yesterday at start,

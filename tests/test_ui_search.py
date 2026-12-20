@@ -265,7 +265,7 @@ def test_prescribe_is_split_into_wired_subsections():
     text = INDEX_HTML.read_text(encoding="utf-8")
     views = re.findall(r'<section id="view-(prescribe[a-z-]*)"', text)
     assert views == [
-        "prescribe", "prescribe-volume", "prescribe-fatigue", "prescribe-validation",
+        "prescribe", "prescribe-volume", "prescribe-fatigue",
     ]
     # The former overview panel was redundant with Workflow; it is gone, not moved.
     assert "Prescription analysis" not in text
@@ -283,7 +283,7 @@ def test_prescribe_is_split_into_wired_subsections():
     )
     for heading in (
         "Continuity calibration", "Weekly volume", "Volume budget", "Exposure ratio",
-        "Performance residual", "Regime change",
+        "Performance residual",
     ):
         assert joined.count(f"<h2>{heading}</h2>") == 1, heading
 
@@ -293,22 +293,23 @@ def test_prescribe_is_split_into_wired_subsections():
     assert '"prescribe-fatigue": () => {' in script
     assert "loadExposure(); loadResidual();" in script
     assert '"prescribe-selection": () => {}' not in script
-    assert '"prescribe-validation": () => {}' in script
+    assert '"prescribe-validation"' not in script
 
     # Historical/diagnostic reports live together under Legacy.
     assert '<section id="view-legacy" class="view">' in text
     legacy = text.split('<section id="view-legacy"', 1)[1].split("</section>", 1)[0]
     for heading in (
         "Prospective check", "Shadow review", "Strength fatigue diagnostic",
-        "Retrospective validation",
+        "Retrospective validation", "Regime change", "Form evaluation follow-up",
+        "Heart-rate recovery probe",
     ):
         assert legacy.count(f"<h2>{heading}</h2>") == 1, heading
     assert '<button data-view="legacy">Historical reports</button>' in text
     assert (
-        "legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); }"
+        "legacy: () => { loadProspective(8, null); loadShadowReview(); loadFatigue(); loadRegime(); loadFormEvaluation(); loadHrRecovery(); }"
         in script
     )
-    # The left menu carries the same four sub-pages as the top sub-navigation.
+    # The left menu carries the same three sub-pages as the top sub-navigation.
     nav = re.search(r"<summary>Prescribe</summary>(.*?)</details>", text, re.S)
     assert nav is not None
     assert re.findall(r'data-view="([a-z-]+)"', nav.group(1)) == views

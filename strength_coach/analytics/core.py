@@ -348,7 +348,7 @@ def apply_revision(conn: sqlite3.Connection, revision: sqlite3.Row) -> None:
         materialise_session(conn, str(revision["session_id"]))
 
 
-def build(conn: sqlite3.Connection, *, batch_size: int = 200) -> dict:
+def build(conn: sqlite3.Connection, *, batch_size: int = 200, retry: bool = False) -> dict:
     """Explicit build/rebuild entry point (also used lazily by the owners)."""
     return run_build(
         conn,
@@ -356,6 +356,7 @@ def build(conn: sqlite3.Connection, *, batch_size: int = 200) -> dict:
         apply_revision,
         backfill=backfill_batch,
         batch_size=batch_size,
+        retry=retry,
     )
 
 
@@ -391,7 +392,8 @@ def refresh_sessions(
             current = family_revision(conn, CORE_SPEC.family)
             conn.execute(
                 "UPDATE analytics_build SET status = 'ready', processed_revision = ?, "
-                "source_revision = ?, last_error = NULL WHERE family = ?",
+                "source_revision = ?, last_error = NULL, attempt_count = 0, "
+                "next_retry_at = NULL, quarantine = 0 WHERE family = ?",
                 (current, current, CORE_SPEC.family),
             )
     except Exception:

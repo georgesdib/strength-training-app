@@ -30,7 +30,6 @@ session_types:
 squat:
   label: "Squat emphasis"
   prescription:
-    time_cap_s: 5400
     slots:
       - id: main_squat
         exercise: ssb_squat
@@ -42,7 +41,6 @@ squat:
         load_source: e1rm
 ```
 
-- **`time_cap_s`** — target session budget in seconds; used by the time estimate.
 - **`slots`** — ordered list of work items. Order is the session order.
 
 ## Slot fields

@@ -1,7 +1,7 @@
 """WP1 parity baseline for the resolver build path.
 
 The golden hashes in `test_golden_prescription.py` pin the fixed-template path only:
-`resolver.enabled` defaults to false and that test never enables it. The resolver is where most
+that test explicitly disables `resolver.enabled` now that it defaults to true. The resolver is where most
 of the prescription engine's database coupling lives, so the core-boundary refactor
 (`docs/plans/PRESCRIPTION-CORE-BOUNDARY.md`, WP3) needs its own baseline before it touches
 `generator.py`, `volume_budget.py` or `resolver.py`.
@@ -16,6 +16,12 @@ Verified stable across two consecutive runs. They are a new baseline, not a rege
 existing one, so no prior prescription change is implied.
 
 A hash change here means the resolver's output moved. Treat it as a bug, not a fixture update.
+
+Regenerated 2026-12-19 to drop the removed inert time_cap_s metadata key from the hashed rows;
+no resolver decision or assignment changed.
+
+Regenerated 2026-12-20 for the intended programme change reducing heavy main/support lifts from
+four to three sets and lowering the default weekly volume targets; assignments are unchanged.
 """
 
 from __future__ import annotations
@@ -34,15 +40,15 @@ pytestmark = pytest.mark.golden
 
 # Captured 2026-12-13 on rust-port; see the module docstring for provenance.
 RESOLVER_ROWS_SHA256 = {
-    "accessory_coverage": "fb2de500f61e132a8f02d4c9e4f28dea7bafa5e01c858beb4c147357fd5e2278",
-    "accessory_stimulus": "7876f45272d1eae0cb2addb1c4a1dbc7a4cc079a2e01673b014bd97a2e200bb0",
-    "accessory_stimulus_high": "d2552cecbb52f103be5b18a07e8b84b3a379e351df7246a62326841cfe911f49",
-    "divergent": "cd5e71f38d5436455c9d1f69db373b24be81b9b28fceefb69aa4baa4a56ef363",
-    "secondary_complementarity": "fb2de500f61e132a8f02d4c9e4f28dea7bafa5e01c858beb4c147357fd5e2278",
-    "secondary_redundancy": "aff7c3892126038a2547a6a39616ab7d7582fb2dbb3a106b5c9e26e56e9f023d",
-    "straight": "5eb4ec09c3319ed59cac3ca201e8a8eadfbd63e4dfe5715f6bda8a41900d36fe",
-    "substitution": "53b5fbd057065fd244e8a87fba44eadbb27952d2da1ad34e8c206fa46ecab714",
-    "top_set": "f32bbfd895c623eca3780cb95dc168146e164e0dbb13c9a3d516503457fcbd41",
+    "accessory_coverage": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
+    "accessory_stimulus": "8c789f853ad88fd83b6d5dc91b98814a90808cb0046fedfcc46b5b56ab00d58e",
+    "accessory_stimulus_high": "13b0cef13066cd42e692453befca14dbf0b2fcfd78c4af952a9556bc114444a4",
+    "divergent": "abb91841a03ed15b00e370bbd2bacebe296d0de2b392a1fe0d900f3453c88d83",
+    "secondary_complementarity": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
+    "secondary_redundancy": "2e20dbb965e22dcfdd491a1e5209abfdcc3175955c3245c2b278d745d3b0542f",
+    "straight": "692f0cc0828de54e76950fa008fda08646317368c0b5ecb86d2ea6b2fe41d1bd",
+    "substitution": "2c65c8a074febab44ac3c11afc7eec54139e7621c4cb5189aacfb0e38592ad6c",
+    "top_set": "dd2ad6949610c3e1340b4a2a87ab94a6f86067c7c6907bf0e4eed69eb38503ab",
 }
 
 

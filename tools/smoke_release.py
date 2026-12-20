@@ -10,6 +10,8 @@ successful responses. It does not execute JavaScript or replace a browser test.
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import sys
 import tarfile
@@ -17,7 +19,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 REQUIRED = (
@@ -30,6 +32,35 @@ REQUIRED = (
     "strength_coach/web/static/index.html",
     "strength_coach/web/static/app.js",
 )
+
+_TRAINING_COLUMNS = (
+    "Date", "Workout", "Exercise", "Weight_Used", "Weight_Units", "Reps_Done",
+    "RIR", "ExertionLoad", "Main_Muscle", "Mechanics", "Force", "Avg_velocity",
+    "Avg_power", "Avg_rom", "TUT", "Form", "Video",
+)
+
+
+def _synthetic_training_csv(catalog: dict, day: str) -> str:
+    """Return one recent working set for every catalog exercise with a log name.
+
+    A fresh smoke database has no training history, so the shipped default resolver
+    (enabled) has no usable load for any candidate it may select. Importing one synthetic
+    set per exercise through the public import route keeps this smoke test on the default
+    resolver path instead of opting out of the resolver; the unit suite covers the
+    resolver's deeper selection and evaluation behaviour.
+    """
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(_TRAINING_COLUMNS)
+    for entity in catalog.get("entities", []):
+        log_names = (entity.get("props") or {}).get("log_names") or []
+        if not log_names:
+            continue
+        writer.writerow([
+            day, "Smoke", str(log_names[0]), "100", "kg", "5", "2", "0.0",
+            "", "", "", "0", "0", "0", "0", "0", "",
+        ])
+    return output.getvalue()
 
 
 def _extract(archive: Path, destination: Path) -> Path:
@@ -108,6 +139,26 @@ def main() -> int:
             status, active = _request(base, "/api/workout/active")
             _assert(status == 200 and "workout" in json.loads(active),
                     "active-workout response invalid")
+
+            status, catalog_body = _request(base, "/api/exercises/catalog")
+            _assert(status == 200, f"exercise catalogue -> {status}")
+            history_day = (date.today() - timedelta(days=7)).isoformat()
+            status, imported = _request(
+                base,
+                "/api/import",
+                method="POST",
+                body={
+                    "training": {
+                        "name": "smoke-training.csv",
+                        "text": _synthetic_training_csv(json.loads(catalog_body), history_day),
+                    },
+                },
+            )
+            _assert(status == 200, f"training import -> {status}")
+            _assert(
+                json.loads(imported)["clean_sets_inserted"] > 0,
+                "training import wrote no clean sets",
+            )
 
             # DEC-TIME-01 makes the session limit required before any time-dependent build.
             status, _ = _request(

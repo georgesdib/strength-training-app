@@ -227,9 +227,9 @@ The `schedule.py` path is reachable from `build_prescription`:
 
 ### 3.5 What the existing tests actually pin
 
-**The golden hashes cover the fixed-template path only.** `resolver.enabled` defaults to `False`
-(`settings_registry.py:356`) and `tests/test_golden_prescription.py` never enables it, so the four
-`GOLDEN_ROWS_SHA256` values pin the fixed-template build. `tests/test_resolver_wiring.py` enables
+**The golden hashes cover the fixed-template path only.** `resolver.enabled` now defaults to
+`True` (`settings_registry.py`); `tests/test_golden_prescription.py` explicitly disables it, so the
+four `GOLDEN_ROWS_SHA256` values pin the fixed-template build. `tests/test_resolver_wiring.py` enables
 the resolver but pins no hashes.
 
 This is the single largest gap in the parity harness. The resolver is where most of the `conn`

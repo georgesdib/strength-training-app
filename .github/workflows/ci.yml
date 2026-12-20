@@ -17,13 +17,9 @@ concurrency:
 
 jobs:
   quality:
-    name: quality (${{ matrix.python-version }})
+    name: quality
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12"]
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -31,7 +27,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements.lock
 
@@ -50,15 +46,10 @@ jobs:
         run: ruff check .
 
       - name: Unit and golden tests
-        if: matrix.python-version == '3.12'
         # test_ios_workflow.py starts real servers and polls async plan requests;
         # under xdist it times out different tests on different runs. It is kept
         # for serial/manual runs but excluded from the blocking lane.
         run: pytest -m "not integration and not slow" --ignore=tests/test_ios_workflow.py
-
-      - name: Unit smoke tests
-        if: matrix.python-version == '3.11'
-        run: pytest tests/test_prescribe.py tests/test_rules_policy.py tests/test_store.py -m "not integration and not slow"
 
   package:
     name: package and smoke
@@ -72,7 +63,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements.lock
 

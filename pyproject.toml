@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "strength-coach"
 version = "2.2.1"
 description = "Evidence-based, rules-driven strength coaching: deterministic Python core with a small, auditable LLM layer"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = [
     # Bounded to what the lock and both deployment hosts actually run (pandas 3.0.6 on the
     # ODROID, 3.1.1 on the MacBook). The spinal-exposure grouping relies on explicit
@@ -52,6 +52,7 @@ markers = [
     "regression: non-obvious invariant that caught a real bug (cheap; runs in the default lane since 2026-11-22)",
     "slow: expensive core forecast/web/portability test (optional; release/on request only)",
     "real_session_target: use the real required max_session_minutes guard instead of the test default",
+    "resolver_default: assert the shipped resolver default (on) rather than the legacy test default (off)",
 ]
 filterwarnings = [
     "error::FutureWarning",
@@ -59,7 +60,7 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 110
-target-version = "py311"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

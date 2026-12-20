@@ -35,7 +35,7 @@ MODULES = ("strength_coach.store.queries.prescription_detail",)
 ITEM_FIELDS = (
     "order_index", "exercise_id", "sets", "reps_low", "reps_high", "load_kg",
     "load_basis", "rounding_increment", "rir_target", "velocity_target", "vbt_basis",
-    "rest_s", "time_cap_s", "essential", "substitution_for",
+    "rest_s", "essential", "substitution_for",
 )
 
 LIMITATIONS = (

@@ -116,14 +116,14 @@ if [ -z "$PYTHON" ]; then
   done
 fi
 if [ -z "$PYTHON" ]; then
-  echo "run-web: no Python found; install Python 3.11+ (or create .venv)" >&2
+  echo "run-web: no Python found; install Python 3.13+ (or create .venv)" >&2
   exit 1
 fi
 
 # Import the CLI, not just the package: the check must catch missing runtime dependencies
 # (pandas, numpy, PyYAML) before the server fails with a traceback.
-if ! "$PYTHON" -c 'import sys, strength_coach.cli; assert sys.version_info >= (3, 11)' 2>/dev/null; then
-  echo "run-web: $PYTHON cannot import strength_coach (needs Python 3.11+ and the project's dependencies)." >&2
+if ! "$PYTHON" -c 'import sys, strength_coach.cli; assert sys.version_info >= (3, 13)' 2>/dev/null; then
+  echo "run-web: $PYTHON cannot import strength_coach (needs Python 3.13+ and the project's dependencies)." >&2
   echo "         from this directory: $PYTHON -m pip install -e ." >&2
   exit 1
 fi

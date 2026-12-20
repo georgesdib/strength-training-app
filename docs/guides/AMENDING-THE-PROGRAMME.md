@@ -38,7 +38,6 @@ Within a session you can change:
 - `essential` (whether the slot survives minimum-session and volume trimming);
 - power work and its `quality_stop`;
 - `load_source`;
-- the session `time_cap_s`.
 
 Outside the template, `Settings → Volume budget` controls weekly targets, session caps, floors,
 landmarks, drop and compensation. The resolver has its own candidate pools and policy in
@@ -145,6 +144,8 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    Keep the four session types and their essential work. Use canonical ids only.
 2. If you remove a slot that covered a required pattern, update `required_patterns` in
    `config/template-resolver.v1.yaml` (see [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md)).
+   Profile-backed scalar defaults (resolver, VBT and cardio) live in
+   `config/settings-defaults.v1.yaml`; an existing profile override still wins.
 3. If you changed the weekly dose, update `weekly_target` and `weekly_target_effective` in
    `config/volume.v1.yaml` (see [Volume budget guide](VOLUME-BUDGET.md)). The effective accounting
    is direct 1 plus configured indirect 0.25.

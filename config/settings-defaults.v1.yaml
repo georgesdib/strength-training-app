@@ -1,0 +1,54 @@
+# Committed defaults for profile-backed settings.
+#
+# The effective-dated settings profile stores overrides; any key not overridden uses the
+# value below. Resolver and VBT values follow the active policy on 2026-12-18, including
+# resolver.enabled true by default. The personal cardio max-HR profile override is deliberately
+# not promoted into this committed file; cardio keeps its neutral 200 bpm default. Profile
+# overrides still win over these defaults.
+schema_version: "1.0.0"
+defaults:
+  # Cardio
+  cardio.max_hr_bpm: 200
+  # VBT
+  vbt.window_days: 84
+  vbt.min_sets_lift: 12
+  vbt.min_sessions_lift: 3
+  vbt.min_sets_family: 24
+  vbt.min_distinct_loads: 3
+  vbt.min_load_span: 0.1
+  vbt.min_load_fraction: 0.6
+  vbt.load_extrapolation_fraction: 0.1
+  vbt.load_median_fallback_fraction: 0.25
+  vbt.max_extrapolated_band_mps: 0.15
+  vbt.interpolated_rir_high: 4
+  # Resolver
+  resolver.enabled: true
+  resolver.dwell.target: 7
+  resolver.dwell.tau: 0.5
+  resolver.dwell.probability: 0.1
+  resolver.eligibility.auto_requires_can_do: false
+  resolver.eligibility.unrated_mode: 'confirm'
+  resolver.eligibility.will_do_blocks: true
+  resolver.eligibility.feels_bad_blocks: true
+  resolver.injury_preference.enabled: true
+  resolver.coverage.priority: 'balanced'
+  resolver.coverage.under_target_weight: 1.0
+  resolver.coverage.over_target_weight: 1.0
+  resolver.weights.fatigue: 0.1
+  resolver.weights.spinal: 0.15
+  resolver.weights.injury: 0.15
+  resolver.weights.dwell: 0.1
+  resolver.full_evaluations: 4
+  resolver.tie_break: 'least_recent'
+  resolver.top_set.mode: 'off'
+  resolver.top_set.eligible: 'session_main'
+  resolver.top_set.backoff_percent: 0.85
+  resolver.top_set.protect_top_set: true
+  resolver.top_set.fallback_above_rir: 2
+  resolver.top_set.rir_by_main_scheme.maximal: 1
+  resolver.top_set.rir_by_main_scheme.strength: 2
+  resolver.top_set.rir_by_main_scheme.off: 2
+  resolver.competition.override_enabled: true
+  resolver.competition.peak_weeks: 4
+  resolver.competition.taper_days: 7
+  resolver.forecast.mode: 'blueprint'

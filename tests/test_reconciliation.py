@@ -143,6 +143,23 @@ def test_the_finish_is_idempotent_and_can_still_name_pending_devices(conn):
     assert state["pending_devices"] == ["watch-1"]
 
 
+def test_a_window_replayed_long_after_ended_at_is_still_live_from_when_it_opens(conn):
+    """A phone-held finish may replay days later; the deadline cannot predate its arrival."""
+    started = workout.start(
+        conn, for_date="2026-11-01", plan=PLAN,
+        started_at="2026-11-01T10:00:00+00:00",
+    )
+    workout_id = started["workout_id"]
+    workout.end(
+        conn, workout_id, session_rpe=7, not_recorded=False,
+        ended_at="2026-11-01T10:30:00+00:00",
+        pending_devices=["watch-1"],
+    )
+    state = reconciliation.state(conn, workout_id)
+    assert state["state"] == "open"
+    assert state["pending_devices"] == ["watch-1"]
+
+
 def test_resolving_the_last_device_closes_the_window(conn):
     started = _started(conn)
     workout_id = started["workout_id"]
@@ -320,4 +337,3 @@ def test_a_later_finish_records_the_earlier_instant_without_rewriting(conn):
         ended_at="2026-11-01T10:20:00+00:00", device_id="phone-1",
     )
     assert len(_events(conn, workout_id, "late_finish")) == 1
-

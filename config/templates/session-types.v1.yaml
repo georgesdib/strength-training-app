@@ -13,7 +13,6 @@ session_types:
     label: "Squat emphasis"
     primary_exercise: ssb_squat
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: box_jump
@@ -29,7 +28,7 @@ session_types:
           load_source: bodyweight
         - id: squat_main
           exercise: ssb_squat
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180
@@ -37,7 +36,7 @@ session_types:
           load_source: e1rm
         - id: bench_support
           exercise_variants: [bench_press_narrow, bench_press_pause]
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180
@@ -84,7 +83,6 @@ session_types:
     label: "Hinge emphasis"
     primary_exercise: trap_bar_deadlift
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: broad_jump
@@ -98,7 +96,7 @@ session_types:
           load_source: bodyweight
         - id: hinge_main
           exercise: trap_bar_deadlift
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180
@@ -106,7 +104,7 @@ session_types:
           load_source: e1rm
         - id: bench_support
           exercise_variants: [bench_press_narrow, bench_press_pause]
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180
@@ -173,7 +171,6 @@ session_types:
     label: "Bench + squat support"
     primary_exercise: bench_press
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: medicine_ball_chest_pass
@@ -187,7 +184,7 @@ session_types:
           load_source: bodyweight
         - id: bench_main
           exercise: bench_press
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180
@@ -234,7 +231,6 @@ session_types:
     label: "Bench + hinge support"
     primary_exercise: bench_press
     prescription:
-      time_cap_s: 5400
       slots:
         - id: power
           exercise: medicine_ball_chest_pass
@@ -248,7 +244,7 @@ session_types:
           load_source: bodyweight
         - id: bench_main
           exercise: bench_press
-          sets: 4
+          sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
           rest_s: 180

@@ -11,7 +11,9 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import datetime as dt
+import os
 import sqlite3
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 
 from strength_coach.analytics.families import FamilySpec, spec_for
@@ -38,9 +40,29 @@ def ready_cache() -> Iterator[None]:
 Handler = Callable[[sqlite3.Connection, sqlite3.Row], None]
 Backfill = Callable[[sqlite3.Connection, str | None, int], tuple[str | None, bool]]
 
+#: A run keeps a lease while it works; an abandoned lease is reclaimable after this many
+#: seconds, and the timer's own retry loop is bounded by the attempt schedule below.
+BUILD_LEASE_SECONDS = 300
+#: Failed builds back off (60s, 5m, 30m, 2h) and quarantine on the fifth consecutive failure.
+BUILD_MAX_ATTEMPTS = 5
+_BUILD_BACKOFF_SECONDS = (60, 300, 1800, 7200)
+
 
 def _now() -> str:
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+
+
+def _iso_after(seconds: int) -> str:
+    return (
+        dt.datetime.now(dt.UTC) + dt.timedelta(seconds=seconds)
+    ).isoformat(timespec="seconds")
+
+
+def _retry_delay(attempt: int) -> str | None:
+    """ISO time of the next automatic attempt, or None once quarantined."""
+    if attempt >= BUILD_MAX_ATTEMPTS:
+        return None
+    return _iso_after(_BUILD_BACKOFF_SECONDS[min(attempt - 1, len(_BUILD_BACKOFF_SECONDS) - 1)])
 
 
 def _row(conn: sqlite3.Connection, family: str) -> sqlite3.Row | None:
@@ -73,7 +95,9 @@ def ensure_build(conn: sqlite3.Connection, spec: FamilySpec) -> sqlite3.Row:
         conn.execute(
             "UPDATE analytics_build SET method_version = ?, dependency_fingerprint = ?, "
             "status = 'pending', processed_revision = 0, source_revision = 0, cursor = NULL, "
-            "started_at = NULL, finished_at = NULL, last_error = NULL WHERE family = ?",
+            "started_at = NULL, finished_at = NULL, last_error = NULL, attempt_count = 0, "
+            "next_retry_at = NULL, quarantine = 0, lease_owner = NULL, lease_expires_at = NULL "
+            "WHERE family = ?",
             (spec.method_version, fingerprint, spec.family),
         )
     return _row(conn, spec.family)  # type: ignore[return-value]
@@ -144,6 +168,10 @@ def _state(conn: sqlite3.Connection, row: sqlite3.Row, spec: FamilySpec | None) 
         "finished_at": row["finished_at"],
         "last_published_at": row["last_published_at"],
         "last_error": row["last_error"],
+        "attempt_count": int(row["attempt_count"] or 0),
+        "next_retry_at": row["next_retry_at"],
+        "quarantined": bool(row["quarantine"]),
+        "lease_expires_at": row["lease_expires_at"],
     }
 
 
@@ -184,7 +212,11 @@ def _process_batch(
             (family, int(row["processed_revision"]), int(batch_size)),
         ).fetchall()
         for revision in revisions:
-            handler(conn, revision)
+            try:
+                handler(conn, revision)
+            except Exception as exc:
+                exc.add_note(f"analytics revision {int(revision['revision_id'])}")
+                raise
         if revisions:
             conn.execute(
                 "UPDATE analytics_build SET processed_revision = ? WHERE family = ?",
@@ -229,7 +261,9 @@ def publish(
         timestamp = _now()
         conn.execute(
             "UPDATE analytics_build SET status = 'ready', source_revision = ?, "
-            "finished_at = ?, last_published_at = ?, last_error = NULL WHERE family = ?",
+            "finished_at = ?, last_published_at = ?, last_error = NULL, attempt_count = 0, "
+            "next_retry_at = NULL, quarantine = 0, lease_owner = NULL, lease_expires_at = NULL "
+            "WHERE family = ?",
             (current, timestamp, timestamp, spec.family),
         )
         return True
@@ -237,6 +271,21 @@ def publish(
 
 def _noop_handler(conn: sqlite3.Connection, revision: sqlite3.Row) -> None:
     """Phase 1 has no materialisation; the coordinator still exercises real revision batches."""
+
+
+def _renew_lease(conn, family: str, owner: str, lease_seconds: float) -> None:
+    """Refresh this run's lease inside the caller's transaction; losing it is an error."""
+    _require_transaction(conn)
+    until = (
+        dt.datetime.now(dt.UTC) + dt.timedelta(seconds=lease_seconds)
+    ).isoformat(timespec="seconds")
+    cursor = conn.execute(
+        "UPDATE analytics_build SET lease_expires_at = ? "
+        "WHERE family = ? AND lease_owner = ?",
+        (until, family, owner),
+    )
+    if cursor.rowcount != 1:
+        raise RuntimeError("analytics build lease was lost")
 
 
 def run_build(
@@ -248,12 +297,17 @@ def run_build(
     batch_size: int = 100,
     max_batches: int | None = None,
     before_publish: Callable[[sqlite3.Connection], None] | None = None,
+    retry: bool = False,
+    lease_seconds: float = BUILD_LEASE_SECONDS,
 ) -> dict:
     """Start or resume a build and return its state.
 
     `max_batches` bounds the work for interruption tests: the family is left `running` with its
     checkpoint, and a later call resumes. A handler failure records `failed` and re-raises; the
     batch transaction rolls back so `processed_revision` does not advance past the failed work.
+    Failed families back off and quarantine after a bounded number of attempts; `retry=True`
+    clears that state for an explicit operator retry. A run holds a lease so an abandoned
+    process cannot block the next timer invocation forever once the lease expires.
     """
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
@@ -261,6 +315,7 @@ def run_build(
         raise ValueError("max_batches must not be negative")
     handler = handler or _noop_handler
     family = spec.family
+    owner = f"{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
     try:
         with db.transaction(conn):
@@ -269,11 +324,36 @@ def run_build(
             assert row is not None
             if _state(conn, row, spec)["ready"]:
                 return _state(conn, row, spec)
+            now_iso = _now()
+            if retry:
+                conn.execute(
+                    "UPDATE analytics_build SET quarantine = 0, next_retry_at = NULL, "
+                    "attempt_count = 0 WHERE family = ?",
+                    (family,),
+                )
+                row = _row(conn, family)
+                assert row is not None
+            if int(row["quarantine"] or 0):
+                return _state(conn, row, spec)
+            if row["next_retry_at"] and str(row["next_retry_at"]) > now_iso:
+                return _state(conn, row, spec)
+            if (
+                row["status"] == "running"
+                and row["lease_owner"]
+                and row["lease_owner"] != owner
+                and row["lease_expires_at"]
+                and str(row["lease_expires_at"]) > now_iso
+            ):
+                return _state(conn, row, spec)
+            lease_until = (
+                dt.datetime.now(dt.UTC) + dt.timedelta(seconds=lease_seconds)
+            ).isoformat(timespec="seconds")
             conn.execute(
                 "UPDATE analytics_build SET status = 'running', "
                 "started_at = COALESCE(started_at, ?), finished_at = NULL, last_error = NULL, "
-                "source_revision = MAX(source_revision, ?) WHERE family = ?",
-                (_now(), family_revision(conn, family), family),
+                "source_revision = MAX(source_revision, ?), lease_owner = ?, "
+                "lease_expires_at = ? WHERE family = ?",
+                (now_iso, family_revision(conn, family), owner, lease_until, family),
             )
 
         if backfill is not None:
@@ -283,6 +363,7 @@ def run_build(
                     assert row is not None
                     if row["cursor"] == "backfill-done":
                         break
+                    _renew_lease(conn, family, owner, lease_seconds)
                     next_cursor, done = backfill(conn, row["cursor"], batch_size)
                     conn.execute(
                         "UPDATE analytics_build SET cursor = ? WHERE family = ?",
@@ -298,6 +379,8 @@ def run_build(
             if max_batches is not None and batches >= max_batches:
                 return _state(conn, row, spec)
             if int(row["processed_revision"]) < family_revision(conn, family):
+                with db.transaction(conn):
+                    _renew_lease(conn, family, owner, lease_seconds)
                 progressed = _process_batch(conn, family, handler, batch_size)
                 if progressed == 0:
                     return _state(conn, row, spec)
@@ -315,13 +398,31 @@ def run_build(
             if family_revision(conn, family) <= int(row["processed_revision"]):
                 return _state(conn, row, spec)
     except Exception as exc:
+        message = str(exc)
+        notes = getattr(exc, "__notes__", None)
+        if notes:
+            message = f"{message} ({'; '.join(notes)})"
         with db.transaction(conn):
+            current = _row(conn, family)
+            attempts = int((current["attempt_count"] if current else 0) or 0) + 1
+            next_retry = _retry_delay(attempts)
             conn.execute(
                 "UPDATE analytics_build SET status = 'failed', finished_at = ?, "
-                "last_error = ? WHERE family = ?",
-                (_now(), str(exc)[:500], family),
+                "last_error = ?, attempt_count = ?, next_retry_at = ?, quarantine = ?, "
+                "lease_owner = NULL, lease_expires_at = NULL WHERE family = ?",
+                (
+                    _now(), message[:500], attempts, next_retry,
+                    1 if next_retry is None else 0, family,
+                ),
             )
         raise
+    finally:
+        with db.transaction(conn):
+            conn.execute(
+                "UPDATE analytics_build SET lease_owner = NULL, lease_expires_at = NULL "
+                "WHERE family = ? AND lease_owner = ?",
+                (family, owner),
+            )
 
 
 def status_snapshot(

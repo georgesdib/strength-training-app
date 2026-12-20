@@ -50,6 +50,12 @@ def store_with(rows):
             sessions_per_week_target=3,
             max_session_minutes=120,
         )
+        # These tests pin the fixed-template path; the resolver is now on by default.
+        settings_profile.save(
+            store.connection,
+            set_values={"resolver.enabled": False},
+            effective_from="2000-01-01",
+        )
         yield store
     finally:
         store.close()
@@ -128,7 +134,6 @@ def test_day_b_template_has_no_erector_work():
         "single_leg_db_rdl", "hip_thrust",
     }
     assert template.rep_ranges()["split_squat"] == (8, 10)
-    assert template.time_cap_s == 5400
 
 
 def test_template_without_prescription_block_is_rejected(tmp_path):
@@ -752,7 +757,7 @@ def test_profile_session_minutes_is_required_and_fits_the_session():
         raised = build_prescription(
             store.connection, for_date="2024-01-16", session_type="hinge",
         )
-    assert lowered.time_cap_s == 45 * 60
+    assert lowered.notes["time_fit"]["target_minutes"] == 45
     assert lowered.notes["session_time"]["planned_minutes"] == 45
     assert "default_minutes" not in lowered.notes["session_time"]
     assert lowered.notes["time_fit"]["status"] in {"applied", "partial"}
@@ -762,7 +767,7 @@ def test_profile_session_minutes_is_required_and_fits_the_session():
     else:
         assert lowered.notes["session_time"]["estimated_minutes"] > 45
 
-    assert raised.time_cap_s == 120 * 60
+    assert raised.notes["time_fit"]["target_minutes"] == 120
     assert raised.notes["session_time"]["planned_minutes"] == 120
     assert raised.notes["time_fit"]["status"] == "already_within"
     assert not any("MOD-TIME-001" in warning for warning in raised.warnings)

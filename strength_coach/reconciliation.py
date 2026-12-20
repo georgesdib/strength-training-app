@@ -133,19 +133,26 @@ def open_window(
     workout_id: str,
     *,
     pending_devices: list[str],
-    ended_at: str,
+    opened_at: str | None = None,
 ) -> dict:
-    """Open the window for devices whose events have not arrived yet. Idempotent."""
+    """Open the window for devices whose events have not arrived yet. Idempotent.
+
+    The deadline runs from when the window opens on this server, not from the workout's
+    ``ended_at``. A phone-held finish may replay days after the session was recorded; anchoring
+    to the recorded instant would open an already-expired window and reject the watch's pending
+    sets exactly when reconciliation is needed. ``opened_at`` lets a caller (or test) pin that
+    instant; otherwise it is the current UTC time.
+    """
     current = state(conn, workout_id)
     if current["state"] != "none":
         return current
     devices = sorted({str(device) for device in pending_devices if str(device).strip()})
     if not devices:
         return current
-    deadline = _parse(ended_at)
-    if deadline is None:
-        deadline = dt.datetime.now(dt.UTC)
-    closes_at = (deadline + dt.timedelta(days=window_days(conn))).isoformat(
+    opened = _parse(opened_at) if opened_at is not None else None
+    if opened is None:
+        opened = dt.datetime.now(dt.UTC)
+    closes_at = (opened + dt.timedelta(days=window_days(conn))).isoformat(
         timespec="seconds"
     )
     payload = {"pending_devices": devices, "closes_at": closes_at}

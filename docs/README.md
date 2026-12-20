@@ -103,9 +103,9 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [RETROSPECTIVE-VALIDATION.md](technical/features/RETROSPECTIVE-VALIDATION.md) — retrospective walk-forward method and result
 - [LONGEVITY-REVIEW.md](technical/features/LONGEVITY-REVIEW.md) — do the training modalities match the goal?
 - [VBT-EVIDENCE.md](technical/features/VBT-EVIDENCE.md), [VBT-CALIBRATION.md](technical/features/VBT-CALIBRATION.md), [VBT-LOAD-VELOCITY.md](technical/features/VBT-LOAD-VELOCITY.md), [VBT-REP-LEVEL.md](technical/features/VBT-REP-LEVEL.md), [REP-VELOCITY.md](technical/features/REP-VELOCITY.md)
-- [HR-RECOVERY-PROBE.md](technical/features/HR-RECOVERY-PROBE.md) — per-set heart-rate recovery
+- [HR-RECOVERY-PROBE.md](technical/features/HR-RECOVERY-PROBE.md) — per-set heart-rate recovery display and retired probe
 - [EXERCISE-DEMANDS.md](technical/features/EXERCISE-DEMANDS.md), [EXERCISE-VARIANTS.md](technical/features/EXERCISE-VARIANTS.md), [JUMP-VARIANTS.md](technical/features/JUMP-VARIANTS.md), [THROW-VARIANTS.md](technical/features/THROW-VARIANTS.md)
-- [REGIME-CHANGE.md](technical/features/REGIME-CHANGE.md), [SELECTION-COMPARABILITY.md](technical/features/SELECTION-COMPARABILITY.md)
+- [REGIME-CHANGE.md](technical/features/REGIME-CHANGE.md) — retired main-lift/substitute check, [SELECTION-COMPARABILITY.md](technical/features/SELECTION-COMPARABILITY.md)
 
 ## Technical — reference, decisions and registers
 

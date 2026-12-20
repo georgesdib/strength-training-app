@@ -49,10 +49,11 @@ prescription
 The order matters. A later convenience cannot silently undo an earlier safety rule. The most
 restrictive applicable rule wins.
 
-An optional deterministic resolver may choose exercises for a slot before the load/RIR/modifier
-steps when `resolver.enabled` is explicitly enabled. It uses the same safety, volume and
-validation pipeline; the blueprint remains the fallback and the flag remains off by default.
-The forecast is always the blueprint/expected pattern (option c), never a generated future list.
+A deterministic resolver chooses exercises for a slot before the load/RIR/modifier steps by
+default. It uses the same safety, volume and validation pipeline; the blueprint is the fallback
+when `resolver.enabled` is disabled in the effective profile. The flag is on by default and an
+explicit false-to-true transition requires confirmation. The forecast is always the
+blueprint/expected pattern (option c), never a generated future list.
 
 ## 3. Non-negotiables
 
@@ -139,6 +140,7 @@ partial if the target cannot be met. See [`SESSION-TIME.md`](SESSION-TIME.md).
 | 1.1.0 | 2026-11-03 | Deterministic optional resolver: generated-session snapshot provenance, top-set role handling, fixed forecast boundary and default-off rollout controls |
 | 1.2.0 | 2026-11-28 | Required Max session minutes, no fallbacks, and automatic MOD-TIME-001 fitting (accessories first, then main-lift sets to floor 2; partial if unreachable) |
 | 1.3.0 | 2026-12-06 | Readiness retired from the decision path (`DEC-READINESS-25`): the score, gate, set valve and readiness weight removed; injury ceiling and per-lift adjustment remain |
+| 1.4.0 | 2026-12-18 | Profile-backed defaults moved to `config/settings-defaults.v1.yaml`; `resolver.enabled` is on by default; resolver and VBT effective values promoted, with profile overrides still winning |
 
 ## Related
 

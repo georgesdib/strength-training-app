@@ -548,7 +548,7 @@ context was therefore left unimplemented.
 - If clients reach the server by hostname, add the exact `Host` values to `allowed_hosts`.
 - On a single-board host set `max_concurrent_calls` to 1 or 2 so a slow overview cannot occupy
   every slot, and keep `include_ratios` false (the default).
-- The SDK and uvicorn are pure Python or shipped as aarch64 wheels; Python 3.11+ is required and
+- The SDK and uvicorn are pure Python or shipped as aarch64 wheels; Python 3.13+ is required and
   the optional extra installs without a compiler.
 
 Caveats: synthetic distribution, a warm OS page cache, one machine, one process; the numbers are a
@@ -672,11 +672,11 @@ the method allow-list; the only arithmetic added is the delta between two owner 
 | `get_adherence_analysis` | `weeks?` or `start`/`end`, `as_of?`, `group_by`, `exercise_id?`, `session_type?` | `adherence_analytics.analytics` | Completed app workouts only; no block dimension. Lists capped and truncation reported. |
 | `get_prescription` | `prescription_id?`, `for_date?`, `include_provenance?` | `queries.prescription_detail` | Persisted artifact only; an unstarted issued plan is a preview. Items/modifiers capped. |
 | `get_vbt_analysis` | `start`/`end` or `window_days`, `exercise_id?` | `vbt_performance.analyse` | Per-set rows summarised; every abstention reason returned. Sparse by nature. |
-| `get_programme_block_summary` | `as_of?`, `block_weeks` 4/6/8 | `settings_profile`, `deload`, `regime_change`, `breaks`, `attendance` | Derived window; no stored block (DEC-PROGRAMME-01) or calendar (DEC-W7-01). |
+| `get_programme_block_summary` | `as_of?`, `block_weeks` 4/6/8 | `settings_profile`, `deload`, `breaks`, `attendance` | Derived window; no stored block (DEC-PROGRAMME-01) or calendar (DEC-W7-01). |
 | `compare_training_periods` | `period_a`, `period_b`, `metric`, `exercise_id?` | attendance / adherence / volume / strength trend | Metric decides the owner; delta is arithmetic between the two outputs. |
 
 Resources: `strength://athlete/profile` (taken), `strength://programme/current` (settings,
-budget, deload, regime count, active breaks) and `strength://overview/current` (the four-week
+budget, deload, active breaks) and `strength://overview/current` (the four-week
 overview fact set projected as a resource envelope). All three validate against the same envelope
 and go through the same audit, timeout and size guards as a tool.
 
@@ -716,7 +716,7 @@ the plan §8.2 from their owners and adds no calculation beyond presentation lab
 | progression | `strength_trend.observations` + `summarize` over 84 days for main lifts, ordered by recency then evidence; at most eight, with omissions counted |
 | volume | `volume.compute` over the configured rolling window, with declared-break weeks excluded and reported in coverage |
 | readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a second metric's average or an invented threshold) |
-| programme | `deload.decision`, `regime_change.detect`, `breaks.active_on`; the top two regime findings keep lift, drop and substitutes, and the deload label is the policy state on the Sunday |
+| programme | `deload.decision`, `breaks.active_on`; the deload label is the policy state on the Sunday (regime findings were retired 2026-12-18, `DEC-REGIME-02`) |
 | observations | `observations.analyse(..., persist=False)`, at most two |
 
 An empty week is `no_data` with the expected inputs listed, never zeros. An imported-only week keeps
@@ -1291,7 +1291,7 @@ changed.
 
 **Gates and limits.** An owner's existing gate is reused where it exists; otherwise the item is
 `signal` above one observation and `insufficient` at zero, per the agreed policy. Policy-only
-facts (deload, settings, programme header/regime/breaks) emit no item. The evidence is
+facts (deload, settings, programme header/breaks) emit no item. The evidence is
 claim-level: it cites the owner's returned source ids, not a row-by-row audit, and the
 limitations repeat the fact's existing caveats.
 

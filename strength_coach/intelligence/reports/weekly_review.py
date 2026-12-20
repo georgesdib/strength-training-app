@@ -18,7 +18,6 @@ from strength_coach.features import (
     breaks,
     deload,
     programme,
-    regime_change,
     strength_trend,
     volume,
 )
@@ -33,7 +32,6 @@ MAX_TRACKED_LIFTS = 8
 MAX_SESSIONS = 20
 MAX_PATTERNS = 12
 MAX_BREAKS = 5
-MAX_FINDINGS = 2
 
 LIMITATIONS = (
     "Attendance is target-based; no planned-session calendar exists (DEC-W7-01).",
@@ -207,30 +205,7 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
     deload_diagnostics: dict[str, object] = {}
     decision = deload.decision(conn, end, diagnostics=deload_diagnostics)
     header = programme.header(conn, end)
-    regime = regime_change.detect(conn, on_date=end)
-    findings = list(regime.get("findings") or [])
     active = breaks.as_dict(breaks.active_on(conn, end))[:MAX_BREAKS]
-    regime_label = "stable" if not findings else (
-        "review" if len(findings) >= 2 else "one_finding"
-    )
-    detail = [
-        {
-            "main_lift": row.get("main_lift"),
-            "pattern": row.get("pattern"),
-            "kind": row.get("kind"),
-            "drop_pct": row.get("drop_pct"),
-            "baseline_sets": row.get("baseline_sets"),
-            "current_sets": row.get("current_sets"),
-            "substitutes": [
-                {
-                    "exercise_id": substitute.get("exercise_id"),
-                    "increase": substitute.get("increase"),
-                }
-                for substitute in (row.get("substitutes") or [])[:2]
-            ],
-        }
-        for row in findings[:MAX_FINDINGS]
-    ]
     evaluation_status = str(deload_diagnostics.get("status") or "")
     deload_label = (
         "evaluation_failed"
@@ -248,15 +223,12 @@ def _programme_section(conn, end: str) -> tuple[Section, dict]:
         "trained_week": header.get("trained_week"),
         "dup": header.get("dup"),
         "competition": header.get("competition"),
-        "regime_review": regime_label,
-        "regime_findings": len(findings),
-        "regime_findings_detail": detail,
         "breaks": active,
     }
     if evaluation_status == "failed":
         value["deload_evaluation"] = deload_diagnostics
     return Section(value=value, method="strength_coach.features.programme.header",
-                   n=len(findings)), {"findings": len(findings)}
+                   n=len(active)), {"breaks": len(active)}
 
 
 def build(

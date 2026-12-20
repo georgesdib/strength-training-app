@@ -239,7 +239,7 @@ def render(fixture: dict | None = None) -> str:
     session_time = normal.notes.get("session_time") or {}
     spinal = normal.notes.get("spinal_cap") or {}
     lines.append("")
-    if normal.time_cap_s is not None:
+    if session_time.get("planned_minutes") is not None:
         fit = normal.notes.get("time_fit") or {}
         status = fit.get("status")
         if status == "already_within":
@@ -254,7 +254,8 @@ def render(fixture: dict | None = None) -> str:
         else:
             outcome = "the target could not be applied."
         lines.append(
-            f"Required target: **{normal.time_cap_s // 60} min** from Athlete → Profile. "
+            f"Required target: **{int(session_time['planned_minutes'])} min** from "
+            "Athlete → Profile. "
             f"Engine estimate: **{session_time.get('estimated_minutes', 'unknown')} min**; "
             f"{outcome} The target is a planning ceiling, not a measured duration."
         )

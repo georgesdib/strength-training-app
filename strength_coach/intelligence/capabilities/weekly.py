@@ -35,7 +35,6 @@ MODULES = (
     "strength_coach.features.strength_trend.summarize",
     "strength_coach.features.volume.compute",
     "strength_coach.features.deload.decision",
-    "strength_coach.features.regime_change.detect",
     "strength_coach.features.breaks.active_on",
     "strength_coach.features.observations.analyse",
 )
