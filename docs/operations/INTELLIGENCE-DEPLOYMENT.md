@@ -26,9 +26,11 @@ connection, holds no writable state, serves no UI, and is independent of
 
 - Python 3.13 or newer on the host.
 - The backend checkout and virtual environment at `/opt/strength-training-app` with the optional
-  extra installed:
+  extra installed from the pinned lock:
 
-      /opt/strength-training-app/.venv/bin/pip install ".[intelligence]"
+      cd /opt/strength-training-app
+      .venv/bin/python -m pip install -r requirements.lock
+      .venv/bin/python -m pip install --no-deps -e ".[intelligence]"
 
 - The trained database readable by the service user, for example
   `/var/lib/strength-coach/coach.db`. Do not copy it into a second writable location: point

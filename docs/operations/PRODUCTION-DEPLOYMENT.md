@@ -26,7 +26,8 @@ Read them from the private backend quirks on the deployment host and export `APP
 - Optional intelligence dependencies in the release venv:
 
     cd "$APP_ROOT"
-    .venv/bin/pip install -e ".[intelligence]"
+    .venv/bin/python -m pip install -r requirements.lock
+    .venv/bin/python -m pip install --no-deps -e ".[intelligence]"
 
 ## 3. Backup (required)
 
@@ -49,7 +50,8 @@ Keep it until the build and a few reads are verified.
     git fetch --prune
     git checkout <release-branch>
     git pull --ff-only
-    .venv/bin/python -m pip install -e ".[intelligence]"
+    .venv/bin/python -m pip install -r requirements.lock
+    .venv/bin/python -m pip install --no-deps -e ".[intelligence]"
     git log --oneline -1
 
 If merging into development, do and push that merge from a development checkout first, then deploy
@@ -197,7 +199,8 @@ The intelligence workstream ships as v1.5.0 from `main`. The host checkout moves
     git fetch --prune
     git switch main
     git pull --ff-only
-    .venv/bin/python -m pip install -e ".[intelligence]"
+    .venv/bin/python -m pip install -r requirements.lock
+    .venv/bin/python -m pip install --no-deps -e ".[intelligence]"
     git describe --tags --exact-match   # must print v1.5.0
 
     sudo systemctl restart strength-coach-web.service strength-intelligence-mcp.service

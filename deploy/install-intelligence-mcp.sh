@@ -85,8 +85,8 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=TZ=$TZ_VALUE
 # --db is a global CLI option: it must precede the subcommand or argparse rejects the unit.
 ExecStart=$ROOT/.venv/bin/strength-coach --db $DB intelligence serve --config $CONFIG --tokens $TOKENS
-Restart=on-failure
-RestartSec=5
+# No automatic restart: a deterministic startup failure must surface to an operator instead of
+# looping every few seconds; start the unit explicitly after fixing the cause.
 TimeoutStopSec=20
 
 # The service needs read access only. ProtectHome=read-only keeps the /home checkout readable
@@ -144,7 +144,8 @@ fi
 }
 "$ROOT/.venv/bin/python" -c 'import mcp' 2>/dev/null || {
   echo "the optional transport dependency is missing; run:" >&2
-  echo "  $ROOT/.venv/bin/pip install -e '$ROOT[intelligence]'" >&2
+  echo "  $ROOT/.venv/bin/python -m pip install -r '$ROOT/requirements.lock'" >&2
+  echo "  $ROOT/.venv/bin/python -m pip install --no-deps -e '$ROOT[intelligence]'" >&2
   exit 1
 }
 [ -r "$CONFIG" ] || { echo "config not found: $CONFIG" >&2; exit 1; }

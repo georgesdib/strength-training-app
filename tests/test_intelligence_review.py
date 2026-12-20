@@ -143,9 +143,8 @@ def test_review_facts_capability_is_registered_but_not_narratable(conn):
 
 
 def test_review_facts_has_no_mcp_tool():
-    # The tool-argument table lives in the optional MCP transport package, so the base install
-    # (requirements.lock without the "intelligence" extra) cannot import it. The claim under
-    # test is about that table only.
+    # The tool-argument table lives in the optional MCP transport package; an environment
+    # without that package cannot import it. The claim under test is about that table only.
     pytest.importorskip("mcp")
     from strength_coach.intelligence.mcp import validation
 
