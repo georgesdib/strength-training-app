@@ -1,0 +1,18 @@
+# Daily 02:00 Europe/London workout pre-generation (strength-app#5).
+#
+# The timezone is explicit in OnCalendar so the trigger follows London wall-clock time
+# across BST/GMT regardless of the host timezone. Persistent=true is the missed-run
+# catch-up: if the machine was off at 02:00 the job runs at boot, and the ensure
+# operation only creates a plan while today (Europe/London) is still the current date
+# and no valid plan exists — it never regenerates a plan invalidated later in the day,
+# because the timer does not refire after its daily elapse.
+
+[Unit]
+Description=Daily 02:00 Europe/London workout pre-generation
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Europe/London
+Persistent=true
+
+[Install]
+WantedBy=timers.target

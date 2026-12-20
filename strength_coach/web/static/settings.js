@@ -102,11 +102,9 @@ function renderIosSettings(data) {
   const effective = data.effective || {};
   const ranges = data.ranges || {};
   $("#settings-ios-mutations").checked = !!effective.mutations_enabled;
-  $("#settings-ios-issued-ttl").value = effective.issued_plan_ttl_seconds ?? "";
   $("#settings-ios-request-ttl").value = effective.plan_request_ttl_seconds ?? "";
   $("#settings-ios-receipt-days").value = effective.receipt_retention_days ?? "";
-  [["#settings-ios-issued-ttl", "issued_plan_ttl_seconds"],
-   ["#settings-ios-request-ttl", "plan_request_ttl_seconds"],
+  [["#settings-ios-request-ttl", "plan_request_ttl_seconds"],
    ["#settings-ios-receipt-days", "receipt_retention_days"]].forEach(([selector, key]) => {
     const node = $(selector);
     const range = ranges[key] || {};
@@ -126,13 +124,11 @@ async function saveIosSettings(event) {
   const msg = $("#settings-ios-msg");
   const values = {
     mutations_enabled: $("#settings-ios-mutations").checked,
-    issued_plan_ttl_seconds: Number($("#settings-ios-issued-ttl").value),
     plan_request_ttl_seconds: Number($("#settings-ios-request-ttl").value),
     receipt_retention_days: Number($("#settings-ios-receipt-days").value),
   };
   const ranges = window.__iosSettings?.ranges || {};
   for (const [key, selector] of [
-    ["issued_plan_ttl_seconds", "#settings-ios-issued-ttl"],
     ["plan_request_ttl_seconds", "#settings-ios-request-ttl"],
     ["receipt_retention_days", "#settings-ios-receipt-days"],
   ]) {
@@ -158,7 +154,6 @@ async function saveIosSettings(event) {
   } catch (error) {
     applyFieldErrors(error, msg, {
       mutations_enabled: "#settings-ios-mutations",
-      issued_plan_ttl_seconds: "#settings-ios-issued-ttl",
       plan_request_ttl_seconds: "#settings-ios-request-ttl",
       receipt_retention_days: "#settings-ios-receipt-days",
       settings: "#settings-ios-form",

@@ -244,6 +244,14 @@ def save(
     repositories.append_settings_profile(
         conn, effective_from=day, overrides=merged, reason=(reason or None),
     )
+    # A save effective for a live plan's date supersedes that plan when the effective
+    # plan-affecting inputs changed (strength-app#5). Comparison is per plan for_date,
+    # so a future-effective save leaves today's plan alone, and a no-op save changes no
+    # fingerprint. Nothing is regenerated; the athlete requests a new plan explicitly.
+    # Imported lazily: plan_validity reads settings through this module.
+    from strength_coach import plan_validity
+
+    plan_validity.invalidate_live_plans(conn)
     # A lowered dwell target must not strand every over-cap lift outside automatic selection;
     # the pass is part of the same effective-dated save. See docs/technical/methodology/DWELL-AND-ROTATION.md.
     before_target = int(before.get("resolver.dwell.target", 0) or 0)

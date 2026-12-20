@@ -25,7 +25,7 @@ from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
 from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
 from strength_coach.utils import exercises, paths
-from strength_coach.web import ios_plan_worker
+from strength_coach.web import ios_plan_worker, plan_requests
 from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
 
@@ -480,9 +480,9 @@ def test_drop_confirmation_is_independent_of_deload_confirmation(ios, monkeypatc
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        web_server.Handler,
-        "_drop_confirmation_window",
-        lambda self, conn, day: {
+        plan_requests,
+        "drop_confirmation_window",
+        lambda conn, day: {
             "date": day, "applies": True, "reason": "test drop window",
         },
     )

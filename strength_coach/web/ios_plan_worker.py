@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Any
 
-from strength_coach import ios_config, settings_profile
+from strength_coach import plan_validity, settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import build_prescription, catalogue
@@ -304,15 +304,27 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
             current = ios_workflow.get_plan(conn, issued_plan_id, row["device_id"])
             if current is None:
                 return True
-            if str(current["for_date"]) != datetime.date.today().isoformat():
+            if str(current["for_date"]) != plan_validity.london_today().isoformat():
                 # Crossing midnight would build "today's" plan against yesterday's date.
+                # Plan dates are Europe/London dates, as at request and expiry time.
                 ios_workflow.fail_request(
                     conn, issued_plan_id, at_iso=at, error_code="stale_date",
                     error_message="the request was made on an earlier server date",
                 )
                 return True
+            if plan_validity.supersede_if_invalid(
+                conn, current, at_iso=at, allow_missing=True
+            ):
+                # Inputs changed while queued: do not build a plan the read path would
+                # immediately invalidate, and do not regenerate under the new inputs —
+                # the athlete's next request does that explicitly.
+                _terminalise(conn, issued_plan_id, "superseded", at)
+                return True
             if ios_workflow.claim_request(conn, issued_plan_id, at) != 1:
                 return True
+            fingerprint_before = plan_validity.fingerprint(
+                conn, str(current["for_date"])
+            )
             build_started = time.perf_counter()
             try:
                 plan_json, resolved_type, load_catalogue = build_plan(conn, current)
@@ -333,9 +345,21 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
 
             ready = ios_workflow.now()
             ready_iso = ios_workflow.iso(ready)
-            config = ios_config.load_config()
+            if plan_validity.fingerprint(conn, str(current["for_date"])) \
+                    != fingerprint_before:
+                # Settings/config changed mid-build, so the plan may mix inputs. Discard
+                # and supersede rather than publish; nothing is regenerated here.
+                conn.execute(
+                    "UPDATE ios_issued_plan SET superseded_at = ? "
+                    "WHERE issued_plan_id = ? AND consumed_at IS NULL "
+                    "  AND superseded_at IS NULL",
+                    (ready_iso, issued_plan_id),
+                )
+                _terminalise(conn, issued_plan_id, "superseded", ready_iso)
+                return True
+            # Later of ready_at + 1h and 22:00 Europe/London on for_date, stored UTC.
             plan_expires_at = ios_workflow.iso(
-                ready + datetime.timedelta(seconds=config.issued_plan_ttl_seconds)
+                plan_validity.plan_expires_at(ready, str(current["for_date"]))
             )
             published = ios_workflow.publish_plan(
                 conn,
@@ -345,6 +369,7 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
                 ready_at=ready_iso,
                 plan_expires_at=plan_expires_at,
                 load_catalogue_json=load_catalogue,
+                validity_fingerprint=fingerprint_before,
             )
             if published != 1:
                 # Superseded or expired while building: the plan is discarded, never published.

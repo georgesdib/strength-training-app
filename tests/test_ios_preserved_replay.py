@@ -39,7 +39,6 @@ def _enabled(monkeypatch):
         "strength_coach.web.server.ios_config.load_config",
         lambda: ios_config.IOSConfig(
             mutations_enabled=True,
-            issued_plan_ttl_seconds=14400,
             receipt_retention_days=30,
             watch_enabled=True,
         ),
