@@ -269,9 +269,7 @@ lift from a session. The default (`preserve`) keeps the main lift and moves only
 - When a group is filled, its accessory slot is withheld. The compensation slot may be filled
   from a group below quota, chosen by the weights below. If the session has no free non-essential
   slot or no executable candidate, warn; do not inflate a main lift.
-- Adding sets to an essential main lift is a separate, opt-in `main_lift_topup` (default false),
-  never automatic compensation. It adds to the receiver's main lift, never trims the filled
-  group's main lift.
+- Main lifts are never topped up: the budget and compensation add non-essential accessories only.
 
 **Weights**
 - `similarity[a][b]` is config: squat↔hinge 0.7, squat↔bench 0.2, hinge↔bench 0.2, push↔pull
@@ -933,7 +931,7 @@ profile is `effective`; rollback is one profile change.
 | 11 | Spinal load in Settings | **guarded**: warning + double confirmation + reason + append-only profile; `PRG-SPINE-001` stays in force and is parameterised, not disabled |
 | 12 | Cross-group compensation | confirmed as a later **volume-first mode**: per-group quotas, inverse-similarity weights, `main_lift_policy` preserve by default, `drop` opt-in; parameters and evidence still open |
 | 13 | Strength-preserving default | main lifts stay at template sets even when the group quota is full; `main_lift_policy` is an append-only `athlete_profile` field (`preserve` default, `reduce`/`drop` opt-in); compensation is accessory-only under `preserve`; "no squats" is `drop` |
-| 14 | Compensation parameters | one optional non-essential compensation slot per session type; candidates `dumbbell_bench_press` (push) and `rdl` (hinge), executable load only; weights squat↔hinge 0.7, squat↔bench 0.2, hinge↔bench 0.2, push↔pull 0.3, floor 0.1; all sets count; main lifts stay in `preserve`; main-lift top-up opt-in; `MOD-VOL-004` for slot replacement |
+| 14 | Compensation parameters | one optional non-essential compensation slot per session type; candidates `dumbbell_bench_press` (push) and `rdl` (hinge), executable load only; weights squat↔hinge 0.7, squat↔bench 0.2, hinge↔bench 0.2, push↔pull 0.3, floor 0.1; all sets count; main lifts stay in `preserve`; `MOD-VOL-004` for slot replacement |
 | 15 | Frequency above three | the budget supports 4/5 by spreading the same 63-set target (57 when this was decided), or an explicit higher target; the programme forecast now supports 1–5 (4 = Mon/Wed/Fri/Sun, 5 = Mon/Tue/Thu/Fri/Sun). The extra full-body sessions add real volume and remain bounded by the budget, MRV/spinal caps and time |
 | 16 | Reduce/drop timing | `reduce` is **step 2b, implemented 2026-10-26**: it trims a filled group's main lift to the configured floor, keeps the session type, and disables top-up; `drop` is **step 9c, implemented 2026-10-27**, after the 9a compensation slot pool, because it removes and relabels a main lift; both are opt-in via `main_lift_policy` |
 | 17 | All parameters config-backed | total/per-group targets, daily/session total and per-group caps, tolerance/band minimum, trim/top-up switches, accessory floor and per-item top-up ceiling, set seconds/warm-up/time cap, and the reduce floor all live in `config/volume.v1.yaml`; the profile adds on/off, policy and a session target that may raise or lower the budget fallback (`DEC-VOLUME-12`, `DEC-W1-02`) |
@@ -971,7 +969,7 @@ alternatives are in §3–§7; the decision records are `DEC-VOLUME-06`, `DEC-VO
 - **ASSUMPTION-42** — safety and recovery removals lower the effective weekly target; they do
   not lower the session cap or the MRV ceiling. Only scheduling shortfalls are reallocated.
 - **ASSUMPTION-43** — the budget uses the ISO week and creates no cross-week debt.
-- **ASSUMPTION-44** — automatic top-ups are accessory-only; main-lift top-ups are opt-in.
+- **ASSUMPTION-44** — automatic top-ups are accessory-only.
 - **ASSUMPTION-45** — future sessions are projected at template sets; the projection is
   recomputed on every build and is not a stored plan.
 - **ASSUMPTION-46** — the Settings range for the spinal cap (0–12) and costs (0–5) is a
