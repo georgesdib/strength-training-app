@@ -73,7 +73,7 @@ The exact formulas, selection windows, thresholds and rounding rules are impleme
 The daily readiness score was removed from the decision path on 2026-12-06 (`DEC-READINESS-25`)
 and its capture was removed afterwards. No daily form, score, gate, set valve or readiness
 weight remains, so this pipeline has no readiness step. The reasoning is recorded in
-[`docs/READINESS.md`](../../READINESS.md).
+[`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 What still moves a load is independent of that score: the **injury ceiling** (a flaring region
 caps the lifts that load it), the **one-step per-lift performance adjustment** from the lift's
@@ -236,7 +236,7 @@ reads a wellness score.
 
 - **Methodology:** [METHODOLOGY.md](METHODOLOGY.md)
 - **Template structure:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md)
-- **Readiness (retired):** [READINESS.md](../../READINESS.md)
+- **Readiness (retired):** [READINESS.md](../../archive/readiness/READINESS.md)
 - **Injury signal:** [INJURY-SIGNAL.md](../readiness/INJURY-SIGNAL.md)
 - **Volume:** [VOLUME-MANAGEMENT.md](VOLUME-MANAGEMENT.md)
 - **Minimum session:** [MINIMUM-SESSION.md](MINIMUM-SESSION.md)

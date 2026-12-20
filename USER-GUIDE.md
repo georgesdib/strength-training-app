@@ -93,7 +93,7 @@ Do not remove a hard constraint to make a session easier. Constraints and exerci
 
 Finish the workout without a separate review step. The end screen shows the session and its descriptive summary: prescription adherence (including RIR attainment), VBT results with their quality limits, session feedback and data-quality flags. The server calculates those numbers; the app only displays them.
 
-Rubric marks are no longer requested. The calibration loop is dormant ([`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/technical/methodology/RUBRIC-CALIBRATION.md)) and AFC is the canonical post-workout evaluation; the **Review** view still shows historical marks if you open it.
+Rubric marks are no longer requested. The calibration loop is dormant ([`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/archive/RUBRIC-CALIBRATION.md)) and AFC is the canonical post-workout evaluation; the **Review** view still shows historical marks if you open it.
 
 ## 4. Your normal workout workflow
 
@@ -148,7 +148,7 @@ record rather than erasing the earlier one.
 
 Once a week, or after a meaningful change:
 
-- No rubric marks are requested; the calibration loop is dormant and AFC carries the post-workout evaluation. The B1 review closed on 2026-11-07 with no rubric change; see [`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/technical/methodology/RUBRIC-CALIBRATION.md).
+- No rubric marks are requested; the calibration loop is dormant and AFC carries the post-workout evaluation. The B1 review closed on 2026-11-07 with no rubric change; see [`docs/technical/methodology/RUBRIC-CALIBRATION.md`](docs/archive/RUBRIC-CALIBRATION.md).
 - Inspect the **Weekly volume** panel and any MRV/volume warnings.
 - Check athlete state, exercise suitability, constraints and block dates if they have changed.
 - Review symptoms and injury-signal information where relevant.
@@ -193,7 +193,7 @@ The symptom/injury signal summarises recorded symptoms and loading history. It i
 
 ### Dynamic template resolver (optional)
 
-The resolver is **off by default**. When enabled in **Settings → Resolver**, Python chooses exercises for the existing four session identities from the candidate pool and policy. The fixed template remains the blueprint and fallback. Enabling requires an explicit confirmation; disabling it restores the fixed path without changing already stored prescriptions. The generation preview is read-only until **Start** hands the displayed prescription to the workout workflow. Rating a suggested exercise in the preview records suitability immediately, but the preview itself is rebuilt only when you press **Build preview**. A generated prescription stores its assignment, original slot specifications and policy/template digests, so later critique and volume accounting explain the session from that snapshot rather than today's policy. Older prescriptions without a snapshot continue to use the blueprint. Top sets are graded against their own 1–2 RIR role, not the normal working-set window. The programme forecast remains the blueprint/expected pattern (option c); it does not run the generator.
+The resolver is **on by default**. **Settings → Resolver** can disable it; when enabled, Python chooses exercises for the existing four session identities from the candidate pool and policy. The fixed template remains the blueprint and fallback. Re-enabling it after disabling requires an explicit confirmation; disabling it restores the fixed path without changing already stored prescriptions. The generation preview is read-only until **Start** hands the displayed prescription to the workout workflow. Rating a suggested exercise in the preview records suitability immediately, but the preview itself is rebuilt only when you press **Build preview**. A generated prescription stores its assignment, original slot specifications and policy/template digests, so later critique and volume accounting explain the session from that snapshot rather than today's policy. Older prescriptions without a snapshot continue to use the blueprint. Top sets are graded against their own 1–2 RIR role, not the normal working-set window. The programme forecast remains the blueprint/expected pattern (option c); it does not run the generator.
 
 > **2026-11-19 target amendment (not yet implemented).** Top-set intent is one tri-state —
 > `off` (default), `preferred` (use it when eligible, with a straight-set fallback) and
@@ -269,7 +269,7 @@ personal training values from screenshots or pasted logs before sharing.
 - [Web UI](docs/technical/features/WEB-UI.md) — UI behaviour, pages and deployment details.
 - [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md) — how to change session templates, exercises, accessory dose and volume targets safely.
 - [Session templates](docs/guides/SESSION-TEMPLATES.md) — template configuration and validation.
-- [Readiness (retired)](docs/READINESS.md) — why the daily score was removed and what replaced it.
+- [Readiness (retired)](docs/archive/readiness/READINESS.md) — why the daily score was removed and what replaced it.
 - [Injury signal](docs/technical/readiness/INJURY-SIGNAL.md) — symptom signal design and caveats.
 - [Volume management](docs/technical/methodology/VOLUME-MANAGEMENT.md) — volume landmarks, MRV cap and limitations.
 - [Volume budget guide](docs/guides/VOLUME-BUDGET.md) — how to use the consolidated Volume budget settings panel.

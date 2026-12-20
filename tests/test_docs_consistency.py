@@ -198,16 +198,23 @@ def test_superseded_decisions_are_recorded() -> None:
             )
 
 
-def test_decision_manifest_matches_register() -> None:
-    from tools import build_decisions_index as decisions_index
+def test_register_manifests_match_sources() -> None:
+    from tools import build_register_indexes as registers
 
-    assert decisions_index.validate() == []
+    assert registers.validate() == []
+    assert registers.validate_open_questions() == []
+    assert registers.validate_limitations() == []
 
 
-def test_current_decisions_index_is_current() -> None:
-    from tools import build_decisions_index as decisions_index
+def test_generated_current_registers_are_current() -> None:
+    from tools import build_register_indexes as registers
 
-    assert decisions_index.CURRENT.read_text(encoding="utf-8") == decisions_index.render()
+    for doc, renderer in (
+        (registers.CURRENT, registers.render),
+        (registers.OPEN_QUESTIONS_CURRENT, registers.render_open_questions),
+        (registers.LIMITATIONS_CURRENT, registers.render_limitations),
+    ):
+        assert doc.read_text(encoding="utf-8") == renderer()
 
 
 def test_audit_closeout_has_no_undated_register_count() -> None:

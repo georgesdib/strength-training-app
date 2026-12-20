@@ -165,7 +165,7 @@ trap bar.
 > **Retired 2026-12-06** (`DEC-READINESS-25`). The daily readiness subsystem was removed from
 > the training decision path and then from capture: no form, route, importer, query or rule
 > reads it. The tables in §5–§5.3a remain read-only so historical rows stay readable; nothing
-> writes or deletes them. The live statement is [`docs/READINESS.md`](../../READINESS.md).
+> writes or deletes them. The live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 | column | notes |
 |---|---|
@@ -250,7 +250,7 @@ override. **Nothing reads this table now** (`DEC-READINESS-25`). The legacy
 manual inputs.
 
 The retired derivation — sentinels, merge, storage and what moved a load — is
-[`docs/READINESS.md`](../../READINESS.md). The overlay no longer replaces anything: no score is
+[`docs/READINESS.md`](../../archive/readiness/READINESS.md). The overlay no longer replaces anything: no score is
 computed and nothing reads this table. `config/readiness.v1.yaml` and `MOD-FAT-001` were removed
 with `DEC-READINESS-25`.
 

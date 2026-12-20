@@ -86,7 +86,7 @@ The **Legacy** page holds reports kept for audit and historical context: **Prosp
   drives the coaching cue and a normal plan request needs an explicit recovery choice
   (`MOD-ILL-001`). The readiness surfaces that formerly sat here — the inputs registry, the
   volume valve, the calibration report and the daily log — were removed with the subsystem on
-  2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../READINESS.md).
+  2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 - **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav submenu; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
   rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence

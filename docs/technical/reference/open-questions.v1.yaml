@@ -1,0 +1,35 @@
+# Current-status manifest for docs/technical/reference/OPEN-QUESTIONS.md.
+# One entry per question. Status is open | deferred | closed.
+# Render with: python tools/build_register_indexes.py --write
+schema_version: "1.0.0"
+questions:
+  Q1: closed
+  Q2: closed
+  Q3: closed
+  Q4: closed
+  Q5: closed
+  Q6: closed
+  Q7: closed
+  Q8: closed
+  Q9: closed
+  Q10: closed
+  Q11: closed
+  Q12: closed
+  Q13: closed
+  Q14: closed
+  Q15: closed
+  Q16: closed
+  Q17: closed
+  Q18: closed
+  Q19: closed
+  Q20: closed
+  Q21: closed
+  Q22: deferred
+  Q23: closed
+  Q24: closed
+  Q25: closed
+  Q26: closed
+  Q27: closed
+  Q28: closed
+  Q29: closed
+  Q30: closed

@@ -1713,7 +1713,7 @@ Resolved decisions D1–D3 are recorded in §0.3. They must not remain as open q
 
 **Plan status: historical record.** Phases 0–4 were implemented and reviewed. Phase 5A was the
 prospective-validation stage and closed on 2026-12-18 without Phase 5B (`DEC-MON-05`). See
-[ROADMAP-DONE.md](../../ROADMAP-DONE.md) and
+[ROADMAP-DONE.md](../archive/ROADMAP-DONE.md) and
 [MONITORING-ANALYSIS.md](../technical/features/MONITORING-ANALYSIS.md).
 
 ### 21.1 Closed items

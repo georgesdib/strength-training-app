@@ -2,7 +2,7 @@
 
 > **Readiness retired 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`). Statements below that treat readiness as a live input are historical; the
-> live statement is [`docs/READINESS.md`](../../READINESS.md).
+> live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 **Status: research note (2026-10-20; shadow prototype 2026-10-20).** A per-lift fitness–fatigue
 shadow model is implemented and displayed, but **no prescription reads it**; the retrospective

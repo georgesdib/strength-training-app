@@ -1,13 +1,14 @@
 #!/usr/bin/env python
-"""Check or refresh the generated current-decision registry.
+"""Check or refresh the generated current-register views.
 
-    python tools/build_decisions_index.py           # print the rendered index
-    python tools/build_decisions_index.py --check   # exit 1 when stale
-    python tools/build_decisions_index.py --write   # regenerate the document
+    python tools/build_register_indexes.py           # print the rendered views
+    python tools/build_register_indexes.py --check   # exit 1 when a view is stale
+    python tools/build_register_indexes.py --write   # regenerate every view
 
-The append-only register (docs/technical/decisions/DECISIONS.md) remains the historical
-record; decisions.v1.yaml carries the current status and supersession links. This tool
-validates the manifest against the register and renders only the current decisions.
+The full registers remain the historical record; the status manifests in
+docs/technical/ carry current status and supersession links. This tool validates each
+manifest against its register and renders only the current decisions, open questions
+and limitations.
 """
 
 from __future__ import annotations
@@ -25,9 +26,21 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / "docs" / "technical" / "decisions" / "DECISIONS.md"
 MANIFEST = ROOT / "docs" / "technical" / "decisions" / "decisions.v1.yaml"
 CURRENT = ROOT / "docs" / "technical" / "decisions" / "DECISIONS-CURRENT.md"
-STALE_HINT = "run: python tools/build_decisions_index.py --write"
+OPEN_QUESTIONS = ROOT / "docs" / "technical" / "reference" / "OPEN-QUESTIONS.md"
+OPEN_QUESTIONS_MANIFEST = ROOT / "docs" / "technical" / "reference" / "open-questions.v1.yaml"
+OPEN_QUESTIONS_CURRENT = ROOT / "docs" / "technical" / "reference" / "OPEN-QUESTIONS-CURRENT.md"
+LIMITATIONS = ROOT / "docs" / "technical" / "reference" / "LIMITATIONS-REGISTER.md"
+LIMITATIONS_MANIFEST = ROOT / "docs" / "technical" / "reference" / "limitations.v1.yaml"
+LIMITATIONS_CURRENT = ROOT / "docs" / "technical" / "reference" / "LIMITATIONS-CURRENT.md"
+STALE_HINT = "run: python tools/build_register_indexes.py --write"
 SCHEMA_VERSION = "1.0.0"
 STATUSES = {"active", "partial", "superseded", "withdrawn"}
+QUESTION_STATUSES = {"open", "deferred", "closed"}
+CURRENT_QUESTION_STATUSES = {"open", "deferred"}
+LIMITATION_STATUSES = {
+    "open", "accepted", "documented", "mitigated", "closed", "retired",
+}
+CURRENT_LIMITATION_STATUSES = {"open", "accepted", "documented", "mitigated"}
 CHANGE_KINDS = {"superseded", "withdrawn"}
 SUPERSEDED_HEADING = "## Superseded"
 DECISION_RE = re.compile(r"DEC-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d{2}")
@@ -305,6 +318,247 @@ def validate() -> list[str]:
     return problems
 
 
+def open_question_sections() -> dict[str, tuple[str, str]]:
+    """Return live question sections keyed by Q ID as (title, body)."""
+    lines = OPEN_QUESTIONS.read_text(encoding="utf-8").splitlines()
+    sections: dict[str, tuple[str, str]] = {}
+    index = 0
+    while index < len(lines):
+        match = re.match(r"^## (Q\d+)\.\s*(.*)$", lines[index])
+        if not match:
+            index += 1
+            continue
+        question_id, title = match.group(1), match.group(2).strip()
+        body: list[str] = []
+        cursor = index + 1
+        while (
+            cursor < len(lines)
+            and not lines[cursor].startswith("## ")
+            and lines[cursor].strip() != "---"
+        ):
+            body.append(lines[cursor])
+            cursor += 1
+        while body and not body[-1].strip():
+            body.pop()
+        if question_id in sections:
+            raise ValueError(f"duplicate live question: {question_id}")
+        sections[question_id] = (title, "\n".join(body).strip())
+        index = cursor
+    return sections
+
+
+def closed_question_ids() -> list[str]:
+    """Return question IDs listed in the closed-question table."""
+    ids: list[str] = []
+    for line in OPEN_QUESTIONS.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("| Q"):
+            continue
+        cells = _table_cells(line)
+        if len(cells) != 4:
+            continue
+        ids.extend(re.findall(r"Q\d+", cells[0]))
+    return ids
+
+
+def load_open_questions_manifest() -> dict[str, str]:
+    """Load the open-questions manifest and return its status mapping."""
+    data = yaml.safe_load(OPEN_QUESTIONS_MANIFEST.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("open-questions manifest must be a mapping")
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("open-questions manifest schema_version is wrong")
+    questions = data.get("questions")
+    if not isinstance(questions, dict):
+        raise ValueError("open-questions manifest needs a questions mapping")
+    return {str(key): str(value) for key, value in questions.items()}
+
+
+def validate_open_questions() -> list[str]:
+    """Return open-questions manifest and register consistency problems."""
+    try:
+        sections = open_question_sections()
+        closed = closed_question_ids()
+        manifest = load_open_questions_manifest()
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        return [str(exc)]
+
+    problems: list[str] = []
+    duplicates = sorted({qid for qid in closed if closed.count(qid) > 1})
+    if duplicates:
+        problems.append("duplicate closed question ids: " + ", ".join(duplicates))
+    closed_ids = set(closed)
+    overlap = sorted(set(sections) & closed_ids)
+    if overlap:
+        problems.append("questions both live and closed: " + ", ".join(overlap))
+    known = set(sections) | closed_ids
+    missing = sorted(known - set(manifest))
+    extra = sorted(set(manifest) - known)
+    if missing:
+        problems.append("missing question manifest entries: " + ", ".join(missing))
+    if extra:
+        problems.append("question manifest entries not in register: " + ", ".join(extra))
+    for qid, status in manifest.items():
+        if status not in QUESTION_STATUSES:
+            problems.append(f"{qid}: unknown question status {status!r}")
+        if qid in sections and status not in CURRENT_QUESTION_STATUSES:
+            problems.append(f"{qid}: live question has status {status!r}")
+        if qid in closed_ids and status != "closed":
+            problems.append(f"{qid}: closed table question has status {status!r}")
+    return problems
+
+
+def limitation_rows() -> dict[str, list[str]]:
+    """Return limitation table rows keyed by LIM ID."""
+    rows: dict[str, list[str]] = {}
+    for line in LIMITATIONS.read_text(encoding="utf-8").splitlines():
+        cells = _table_cells(line)
+        if len(cells) != 5 or not re.fullmatch(r"LIM-\d+", cells[0]):
+            continue
+        if cells[0] in rows:
+            raise ValueError(f"duplicate limitation id: {cells[0]}")
+        rows[cells[0]] = cells
+    return rows
+
+
+def _limitation_status(cell: str) -> str:
+    """Return the normalized leading status word of a limitation status cell."""
+    stripped = cell.lstrip("*_` ").strip()
+    match = re.match(r"[A-Za-z]+", stripped)
+    if not match:
+        raise ValueError(f"limitation status has no leading word: {cell!r}")
+    return match.group(0).lower()
+
+
+def load_limitations_manifest() -> dict[str, str]:
+    """Load the limitations manifest and return its status mapping."""
+    data = yaml.safe_load(LIMITATIONS_MANIFEST.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("limitations manifest must be a mapping")
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("limitations manifest schema_version is wrong")
+    limitations = data.get("limitations")
+    if not isinstance(limitations, dict):
+        raise ValueError("limitations manifest needs a limitations mapping")
+    return {str(key): str(value) for key, value in limitations.items()}
+
+
+def validate_limitations() -> list[str]:
+    """Return limitations manifest and register consistency problems."""
+    try:
+        rows = limitation_rows()
+        manifest = load_limitations_manifest()
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        return [str(exc)]
+
+    problems: list[str] = []
+    known = set(rows)
+    missing = sorted(known - set(manifest))
+    extra = sorted(set(manifest) - known)
+    if missing:
+        problems.append("missing limitation manifest entries: " + ", ".join(missing))
+    if extra:
+        problems.append("limitation manifest entries not in register: " + ", ".join(extra))
+    for lim_id, status in manifest.items():
+        if status not in LIMITATION_STATUSES:
+            problems.append(f"{lim_id}: unknown limitation status {status!r}")
+            continue
+        if lim_id in rows:
+            table_status = _limitation_status(rows[lim_id][2])
+            if table_status != status:
+                problems.append(
+                    f"{lim_id}: manifest status {status!r} does not match table {table_status!r}"
+                )
+    return problems
+
+
+def render_open_questions() -> str:
+    """Render the current open/deferred questions from the validated manifest."""
+    problems = validate_open_questions()
+    if problems:
+        raise ValueError("invalid open-questions manifest:\n" + "\n".join(problems))
+    sections = open_question_sections()
+    manifest = load_open_questions_manifest()
+    counts = {status: 0 for status in QUESTION_STATUSES}
+    for status in manifest.values():
+        counts[status] += 1
+    current_ids = sorted(
+        (qid for qid, status in manifest.items() if status in CURRENT_QUESTION_STATUSES),
+        key=lambda qid: int(qid[1:]),
+    )
+    lines = [
+        "<!-- Generated by tools/build_register_indexes.py; do not edit by hand. -->",
+        "",
+        "# CURRENT OPEN QUESTIONS",
+        "",
+        "Generated from [open-questions.v1.yaml](open-questions.v1.yaml) and the full [open questions register](OPEN-QUESTIONS.md). It lists open and deferred questions; closed questions remain in the full register.",
+        "",
+        f"**{len(current_ids)} current question"
+        f"{'s' if len(current_ids) != 1 else ''}** — {counts['open']} open, "
+        f"{counts['deferred']} deferred; **{counts['closed']} closed** remain in the full register.",
+        "",
+    ]
+    for qid in current_ids:
+        title, body = sections[qid]
+        lines.append(f"## {qid}. {title}")
+        lines.append("")
+        lines.append(f"**Status:** {manifest[qid]}")
+        lines.append("")
+        if body:
+            lines.append(body)
+            lines.append("")
+    if not current_ids:
+        lines.append("No open or deferred questions.")
+        lines.append("")
+    lines.extend([
+        "## History",
+        "",
+        "Closed questions are kept in the [open questions register](OPEN-QUESTIONS.md). Check it before reopening one; reopening is a new decision, not an edit.",
+    ])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_limitations() -> str:
+    """Render the current limitations from the validated manifest."""
+    problems = validate_limitations()
+    if problems:
+        raise ValueError("invalid limitations manifest:\n" + "\n".join(problems))
+    rows = limitation_rows()
+    manifest = load_limitations_manifest()
+    counts = {status: 0 for status in LIMITATION_STATUSES}
+    for status in manifest.values():
+        counts[status] += 1
+    current_ids = sorted(
+        (lim_id for lim_id, status in manifest.items() if status in CURRENT_LIMITATION_STATUSES),
+        key=lambda lim_id: int(lim_id.split("-")[1]),
+    )
+    historical = counts["closed"] + counts["retired"]
+    lines = [
+        "<!-- Generated by tools/build_register_indexes.py; do not edit by hand. -->",
+        "",
+        "# CURRENT LIMITATIONS",
+        "",
+        "Generated from [limitations.v1.yaml](limitations.v1.yaml) and the full [limitations register](LIMITATIONS-REGISTER.md). It lists limitations whose status is open, accepted, documented or mitigated; closed and retired limitations remain in the full register.",
+        "",
+        f"**{len(current_ids)} current limitations** — {counts['open']} open, "
+        f"{counts['accepted']} accepted, {counts['documented']} documented, "
+        f"{counts['mitigated']} mitigated; **{historical} closed or retired** "
+        "remain in the full register only.",
+        "",
+        "| ID | limitation | status | source | revisit when |",
+        "|---|---|---|---|---|",
+    ]
+    for lim_id in current_ids:
+        cells = [cell.replace("|", "\\|") for cell in rows[lim_id]]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines.extend([
+        "",
+        "## History",
+        "",
+        "Closed and retired limitations are kept in the [limitations register](LIMITATIONS-REGISTER.md). Do not silently delete one; add a superseding row if its scope changes.",
+    ])
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render() -> str:
     """Render the current-decision registry from the validated manifest."""
     problems = validate()
@@ -326,7 +580,7 @@ def render() -> str:
         groups[prefix].append(decision_id)
     historical = counts["superseded"] + counts["withdrawn"]
     lines = [
-        "<!-- Generated by tools/build_decisions_index.py; do not edit by hand. -->",
+        "<!-- Generated by tools/build_register_indexes.py; do not edit by hand. -->",
         "",
         "# CURRENT DECISIONS",
         "",
@@ -364,61 +618,82 @@ def render() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _targets():
+    """Return the label, path and renderer for every generated current view."""
+    return (
+        ("current decision registry", CURRENT, render),
+        ("current open questions", OPEN_QUESTIONS_CURRENT, render_open_questions),
+        ("current limitations", LIMITATIONS_CURRENT, render_limitations),
+    )
+
+
 def check() -> int:
-    """Exit nonzero when the generated document differs from the manifest."""
-    try:
-        rendered = render()
-    except ValueError as exc:
-        print(exc)
-        return 1
-    text = CURRENT.read_text(encoding="utf-8") if CURRENT.exists() else ""
-    if text == rendered:
-        print("current decision registry is current")
-        return 0
-    print(
-        "\n".join(
-            difflib.unified_diff(
-                text.splitlines(), rendered.splitlines(), fromfile=str(CURRENT), tofile="generated",
-                lineterm="",
+    """Exit nonzero when any generated current view differs from its manifest."""
+    failed = False
+    for label, path, renderer in _targets():
+        try:
+            rendered = renderer()
+        except ValueError as exc:
+            print(exc)
+            failed = True
+            continue
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        if text == rendered:
+            print(f"{label} is current")
+            continue
+        failed = True
+        print(
+            "\n".join(
+                difflib.unified_diff(
+                    text.splitlines(), rendered.splitlines(), fromfile=str(path),
+                    tofile="generated", lineterm="",
+                )
             )
         )
-    )
-    print(STALE_HINT)
-    return 1
+        print(STALE_HINT)
+    return 1 if failed else 0
 
 
 def write() -> int:
-    """Regenerate the current-decision document from the manifest."""
-    try:
-        rendered = render()
-    except ValueError as exc:
-        print(exc)
-        return 1
-    if CURRENT.exists() and CURRENT.read_text(encoding="utf-8") == rendered:
-        print("current decision registry is already current")
-        return 0
-    CURRENT.write_text(rendered, encoding="utf-8")
-    print(f"updated {CURRENT.relative_to(ROOT)}")
-    return 0
+    """Regenerate every current register view from its manifest."""
+    failed = False
+    for label, path, renderer in _targets():
+        try:
+            rendered = renderer()
+        except ValueError as exc:
+            print(exc)
+            failed = True
+            continue
+        if path.exists() and path.read_text(encoding="utf-8") == rendered:
+            print(f"{label} is already current")
+            continue
+        path.write_text(rendered, encoding="utf-8")
+        print(f"updated {path.relative_to(ROOT)}")
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the generator, check or write mode and return the process status."""
+    """Run the generator, check or write mode for all current views."""
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--check", action="store_true", help="fail when the document is stale")
-    group.add_argument("--write", action="store_true", help="regenerate the document")
+    group.add_argument("--check", action="store_true", help="fail when a view is stale")
+    group.add_argument("--write", action="store_true", help="regenerate every view")
     args = parser.parse_args(argv)
     if args.check:
         return check()
     if args.write:
         return write()
-    try:
-        print(render(), end="")
-    except ValueError as exc:
-        print(exc)
-        return 1
-    return 0
+    failed = False
+    for label, path, renderer in _targets():
+        try:
+            rendered = renderer()
+        except ValueError as exc:
+            print(exc)
+            failed = True
+            continue
+        print(f"<!-- {label}: {path.relative_to(ROOT)} -->")
+        print(rendered, end="")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

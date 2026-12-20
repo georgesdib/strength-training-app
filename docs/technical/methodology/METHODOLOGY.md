@@ -77,7 +77,7 @@ its capture was removed afterwards: there is no daily form, score, gate, set val
 weight, so no modifier reads compiled preparedness. Preparedness is expressed through the
 injury signal (a flare caps the lifts that load the region) and the one-step per-lift performance
 adjustment. The retirement rationale — no validated relationship, the 0.95 factor inside
-rounding noise — is in [`docs/READINESS.md`](../../READINESS.md).
+rounding noise — is in [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 ## 5. Volume and minimum sessions
 

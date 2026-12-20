@@ -3,7 +3,7 @@
 # Each change is superseded (by the new ID, with source: portfolio when it lives
 # outside this register) or withdrawn. A clause marks a specific part; a
 # clause-less change supersedes or withdraws the whole decision.
-# Render with: python tools/build_decisions_index.py --write
+# Render with: python tools/build_register_indexes.py --write
 schema_version: "1.0.0"
 decisions:
   DEC-ACWR-01:

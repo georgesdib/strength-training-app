@@ -3,7 +3,7 @@
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
 > exists. Statements in this document that treat readiness as a live prescription input are
-> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+> historical; the live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 **Status:** INT-1 foundation, INT-1b MCP transport, the audit remediation, INT-2 catalogue, INT-3
 weekly review (closed 2026-11-15), INT-4 native model surface, INT-5 server narration and INT-6
@@ -611,7 +611,7 @@ blocker for the full catalogue.
 remeasured over real MCP HTTP and reflected in the latency metadata. Follow-up **T-3a** (reduce
 session details below the slow band by profiling the remaining `workout.summary` load-base path)
 was **closed as not needed on 2026-11-29**; the 5,684 ms p95 stands and is accepted inside the
-7 s budget, and no remeasurement is planned (see [`ROADMAP-RETIRED.md`](../../../ROADMAP-RETIRED.md)
+7 s budget, and no remeasurement is planned (see [`ROADMAP-RETIRED.md`](../../archive/ROADMAP-RETIRED.md)
 §4.34a).
 
 ## 19. Structured audit record (remediation)

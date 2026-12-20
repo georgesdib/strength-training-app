@@ -15,6 +15,10 @@ The 22 questions decided since the register was created were removed from the li
 2026-10-25; each outcome and decision record is indexed under
 [Closed](#closed--index-only). Reopening a closed question is a new decision, not an edit.
 
+For the current open/deferred questions, see [OPEN-QUESTIONS-CURRENT.md](OPEN-QUESTIONS-CURRENT.md),
+generated from [open-questions.v1.yaml](open-questions.v1.yaml). This register remains the full
+record, including closed questions.
+
 ---
 
 ## Q22. Should selection target weakness or injury?
