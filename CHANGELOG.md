@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Manual workout recovery (strength-app#6).** A session performed after its issued plan
+  was refused at start (expired, superseded/invalidated, consumed by another workout, not
+  executable, not bindable, or the plan row gone) can be committed by the phone to
+  `POST /api/ios/v1/workouts/manual-recovery` (phone-only, preserved-pairing aware,
+  `manual_recovery` capability following the mutation switch) instead of being lost. The
+  server recomputes eligibility, never mutates the original plan row, and creates the
+  completed session atomically under a fresh workout id (migration `0097`:
+  `workout_session.provenance` plus recovered-from/execution/payload-hash columns with a
+  unique partial index on the recovered execution). Recovered training counts in history,
+  volume, fatigue, progression/e1RM, rotation, dwell and derived analytics, but makes no
+  adherence claim: adherence is unavailable with reason `manual_recovery` and recovered
+  sessions are excluded from adherence analytics, observations comparable sessions and the
+  role-quality previous-plan reads.
+
 - **Daily 02:00 workout pre-generation and plan invalidation (strength-app#5, Phase 1).** A
   systemd timer (`deploy/strength-plan-pregeneration.*`, explicit Europe/London, persistent
   catch-up) runs `ios pregenerate`, ensuring a valid plan for today per active phone pairing

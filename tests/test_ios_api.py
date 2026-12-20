@@ -361,6 +361,7 @@ def test_bootstrap_contract(ios):
         "healthkit_readiness": True,
         "healthkit_activity": True,
         "offline": True,
+        "manual_recovery": True,
         "intelligence_read": True,
         "receipt_retention_days": 30,
         "reconciliation_window_days": 7,

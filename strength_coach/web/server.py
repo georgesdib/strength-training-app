@@ -36,6 +36,7 @@ import pandas as pd
 
 from strength_coach import (
     __version__,
+    adherence,
     history,
     ios_config,
     modalities,
@@ -173,6 +174,7 @@ IOS_BASE_CAPABILITIES = {
     "healthkit_readiness": False,
     "healthkit_activity": False,
     "offline": False,
+    "manual_recovery": False,
 }
 IOS_HISTORY_DEFAULT_LIMIT = 50
 IOS_HISTORY_MAX_LIMIT = 100
@@ -287,6 +289,7 @@ def _ios_capabilities() -> dict[str, Any]:
     capabilities["healthkit_readiness"] = enabled
     capabilities["healthkit_activity"] = enabled
     capabilities["offline"] = enabled
+    capabilities["manual_recovery"] = enabled
     # Additive read route; advertised only because the route exists, per the contract.
     capabilities["intelligence_read"] = True
     capabilities["receipt_retention_days"] = config.receipt_retention_days
@@ -1676,6 +1679,23 @@ class Handler(BaseHTTPRequestHandler):
                         conn, device, path, body, config, self._ios_start,
                         preserved=True,
                     )
+                elif path == "/api/ios/v1/workouts/manual-recovery":
+                    # Phone bearer only: the watch commits execution through the phone,
+                    # and a whole recovered session is execution. Same 403 contract as
+                    # the watch read-only workout actions.
+                    if device["kind"] != "phone":
+                        raise ios_workflow.IOSWorkflowError(
+                            403, "watch_read_only",
+                            "the watch commits execution through the phone",
+                            details={"action": "manual-recovery"},
+                        )
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(
+                        conn, device, path, body, config,
+                        self._ios_manual_recovery,
+                        status=201, preserved=True,
+                    )
                 else:
                     parts = [part for part in path.split("/") if part]
                     if len(parts) == 6 and parts[:4] == ["api", "ios", "v1", "workouts"]:
@@ -1851,7 +1871,10 @@ class Handler(BaseHTTPRequestHandler):
                 )
             # Keyless callers keep the pre-idempotency behaviour: execute once, store no
             # receipt. A supplied key gets the full receipt-replay contract below.
-            self._json(status, callback(conn, device, body))
+            result = callback(conn, device, body)
+            if isinstance(result, tuple):
+                status, result = result
+            self._json(status, result)
             return
         try:
             operation_id = ios_workflow.normalize_operation_id(raw_key)
@@ -1902,6 +1925,12 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     created = ios_workflow.now()
                     result = callback(conn, device, body)
+                    # A handler may answer a different success status than the route
+                    # default (manual recovery: 201 created, 200 already recovered);
+                    # the receipt stores the status actually returned so a replay
+                    # reproduces it exactly.
+                    if isinstance(result, tuple):
+                        status, result = result
                     retention = (
                         datetime.timedelta(seconds=receipt_ttl_seconds)
                         if receipt_ttl_seconds is not None
@@ -3180,6 +3209,749 @@ class Handler(BaseHTTPRequestHandler):
                 ) from exc
             raise
 
+    # --- manual recovery (strength-app#6) ------------------------------------
+    #
+    # The athlete trained from a plan the server refused to start (expired,
+    # superseded/invalidated, consumed by another workout, not executable, not
+    # bindable, or the plan row is gone). Recovery records that performed work as a
+    # real completed session under a fresh workout_id; the original plan row is
+    # never consumed, bound or mutated. It counts as training everywhere except
+    # adherence, which makes no claim against a prescription that was never started.
+
+    MANUAL_RECOVERY_REFUSALS = frozenset({
+        "plan_expired", "plan_superseded", "plan_not_found",
+        "plan_not_executable", "plan_not_bindable", "plan_consumed",
+    })
+    MANUAL_RECOVERY_MAX_SETS = 200
+    MANUAL_RECOVERY_MAX_FORM_RATINGS = 200
+    MANUAL_RECOVERY_MAX_EXECUTION_EVENTS = 2000
+    MANUAL_RECOVERY_MAX_EXECUTION_CHANGES = 500
+    MANUAL_RECOVERY_WINDOW_DAYS = 28
+
+    @staticmethod
+    def _ios_recovery_error(status: int, code: str, message: str, **kwargs):
+        return ios_workflow.IOSWorkflowError(status, code, message, **kwargs)
+
+    def _ios_recovery_list(self, body: dict, field: str, cap: int) -> list:
+        raw = body.get(field)
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise self._ios_recovery_error(
+                400, "validation_failed", f"{field} must be a list",
+                fields={field: "must be a list"},
+            )
+        if len(raw) > cap:
+            raise self._ios_recovery_error(
+                400, "validation_failed", f"at most {cap} {field} per recovery",
+                fields={field: f"at most {cap}"},
+            )
+        return raw
+
+    @staticmethod
+    def _ios_recovery_operation_id(raw, field: str) -> str | None:
+        if raw is None:
+            return None
+        if not isinstance(raw, str) or not raw.strip() or len(raw.strip()) > 64:
+            raise ios_workflow.IOSWorkflowError(
+                400, "validation_failed",
+                f"{field} must be a non-empty string",
+                fields={field: "must be a non-empty string"},
+            )
+        return raw.strip()
+
+    def _ios_recovery_sets(self, conn, raw_sets: list) -> list[dict]:
+        """Validate recovered sets; plan attribution is audit-only and stripped."""
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        pairings = {pairing for pairing in (caller_pairing, preserved_pairing)
+                    if pairing}
+        entities = exercises.taxonomy().entities
+        validated: list[dict] = []
+        seen_identities: set[tuple[str, int]] = set()
+        for index, raw in enumerate(raw_sets):
+            if not isinstance(raw, dict):
+                raise self._ios_recovery_error(
+                    400, "validation_failed", f"sets[{index}] must be an object",
+                    fields={f"sets[{index}]": "must be an object"},
+                )
+            self._ios_closed_fields(raw, {
+                "exercise_id", "load_kg", "reps", "rir", "velocity_mps",
+                "set_index", "performed_at", "origin_device_id",
+                "source_operation_id", "rep_velocities",
+                "plan_item_index", "substitutes_plan_item_index",
+            })
+            payload = self._ios_set_payload(
+                conn, "", raw, recovery_pairings=pairings,
+            )
+            if payload["exercise_id"] not in entities:
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    f"unknown exercise: {payload['exercise_id']}",
+                    fields={f"sets[{index}].exercise_id": "unknown exercise"},
+                )
+            if payload["set_index"] is None:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "set_index is required",
+                    fields={f"sets[{index}].set_index": "required"},
+                )
+            identity = (payload["exercise_id"], int(payload["set_index"]))
+            if identity in seen_identities:
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    "duplicate set identity in recovery payload",
+                    fields={f"sets[{index}].set_index": "duplicate set identity"},
+                )
+            seen_identities.add(identity)
+            if payload["performed_at"] is not None:
+                try:
+                    _parse_iso_utc(payload["performed_at"])
+                except ValueError as exc:
+                    raise self._ios_recovery_error(
+                        400, "validation_failed", str(exc),
+                        fields={f"sets[{index}].performed_at": "must be ISO-8601"},
+                    ) from exc
+            validated.append({
+                **payload,
+                "source_operation_id": self._ios_recovery_operation_id(
+                    raw.get("source_operation_id"),
+                    f"sets[{index}].source_operation_id",
+                ),
+            })
+        return validated
+
+    def _ios_recovery_forms(self, conn, raw_forms: list) -> list[dict]:
+        entities = exercises.taxonomy().entities
+        validated: list[dict] = []
+        for index, raw in enumerate(raw_forms):
+            if not isinstance(raw, dict):
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    f"form_ratings[{index}] must be an object",
+                    fields={f"form_ratings[{index}]": "must be an object"},
+                )
+            self._ios_closed_fields(raw, {
+                "exercise_id", "rating", "note", "origin_device_id",
+                "source_operation_id",
+            })
+            exercise_id = raw.get("exercise_id")
+            if not isinstance(exercise_id, str) or not exercise_id.strip():
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "exercise_id is required",
+                    fields={f"form_ratings[{index}].exercise_id": "required"},
+                )
+            exercise_id = exercise_id.strip()
+            if exercise_id not in entities:
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    f"unknown exercise: {exercise_id}",
+                    fields={f"form_ratings[{index}].exercise_id": "unknown exercise"},
+                )
+            try:
+                rating = _integer(raw.get("rating"))
+            except (TypeError, ValueError) as exc:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "rating must be an integer",
+                    fields={f"form_ratings[{index}].rating": "must be an integer"},
+                ) from exc
+            if rating is None or not 1 <= rating <= 5:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "rating must be 1-5",
+                    fields={f"form_ratings[{index}].rating": "must be 1-5"},
+                )
+            note = raw.get("note")
+            if note is not None and not isinstance(note, str):
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "note must be a string",
+                    fields={f"form_ratings[{index}].note": "must be a string"},
+                )
+            origin_device_id = raw.get("origin_device_id")
+            if origin_device_id is not None:
+                if not isinstance(origin_device_id, str) \
+                        or not origin_device_id.strip():
+                    raise self._ios_recovery_error(
+                        400, "validation_failed",
+                        "origin_device_id must be a non-empty string",
+                        fields={
+                            f"form_ratings[{index}].origin_device_id":
+                                "must be a non-empty string",
+                        },
+                    )
+                origin_device_id = origin_device_id.strip()
+                self._ios_recovery_origin(conn, origin_device_id)
+            validated.append({
+                "exercise_id": exercise_id,
+                "rating": rating,
+                "note": note or None,
+                "origin_device_id": origin_device_id,
+                "source_operation_id": self._ios_recovery_operation_id(
+                    raw.get("source_operation_id"),
+                    f"form_ratings[{index}].source_operation_id",
+                ),
+            })
+        return validated
+
+    def _ios_recovery_veto_issues(self, conn, row) -> list[str]:
+        """Constraint-veto issues for the refused plan, recomputed read-only."""
+        try:
+            plan = json.loads(row["plan_json"]) if row["plan_json"] else {}
+        except (TypeError, ValueError):
+            plan = {}
+        if not isinstance(plan, dict):
+            plan = {}
+        issues = [str(issue) for issue in plan.get("issues") or []]
+        blockers = [issue for issue in issues
+                    if issue.startswith("CONSTRAINT_VETO:")]
+        exercise_ids = [
+            str(item["exercise_id"])
+            for item in plan.get("items") or []
+            if isinstance(item, dict) and item.get("exercise_id")
+        ]
+        from strength_coach.prescribe import constraints as constraints_mod
+
+        report = constraints_mod.evaluate(
+            conn, exercise_ids, as_of=str(row["for_date"])
+        )
+        blockers.extend(
+            f"CONSTRAINT_VETO:{exercise_id}:{reason}"
+            for exercise_id, reason in report.vetoes
+        )
+        return list(dict.fromkeys(blockers))
+
+    def _ios_recovery_eligibility(self, conn, row, *, preserved_plan: bool,
+                                  started_at: datetime.datetime,
+                                  refusal_code: str,
+                                  execution_id: str) -> tuple[list[str], list[str]]:
+        """Server-recomputed eligibility for a found plan row of this pairing.
+
+        Returns (server_reasons, constraint_veto_issues); a non-empty reasons list
+        means eligible. Raises the terminal refusals: plan_failed, plan_not_ready
+        and plan_still_startable. The claimed refusal_code is audit, not authority:
+        several reasons can co-occur (expired and superseded), so eligibility is
+        any server-verified refusal, never an exact string match. The plan row is
+        only read — fingerprint comparison here never supersedes it.
+        """
+        status = str(row["status"])
+        if status == "error":
+            raise self._ios_recovery_error(
+                410, "plan_failed", "the plan could not be generated",
+                details={
+                    **self._ios_failure_details(row),
+                    "code": row["error_code"],
+                    "message": row["error_message"],
+                },
+            )
+        if row["consumed_at"] is not None:
+            if row["workout_id"] and str(row["workout_id"]) == execution_id:
+                raise self._ios_recovery_error(
+                    409, "manual_recovery_already_recorded",
+                    "this execution already landed as a workout",
+                    details={"workout_id": row["workout_id"]},
+                )
+            return ["plan_consumed"], []
+        if status == "skipped":
+            reason = ("plan_superseded" if row["error_code"] == "superseded"
+                      else "plan_expired")
+            return [reason], []
+        if status in {"queued", "building"}:
+            if row["superseded_at"] is not None:
+                # A superseded request will never publish (guarded publish), so it
+                # is terminal even though its status never left queued/building.
+                return ["plan_superseded"], []
+            raise self._ios_recovery_error(
+                409, "plan_not_ready", "the plan is still being generated",
+                details={
+                    "status": status,
+                    "retry_after_ms": self._ios_retry_after(status),
+                },
+            )
+        reasons: list[str] = []
+        if row["superseded_at"] is not None and not (
+            preserved_plan
+            and ios_workflow.superseded_only_by_revocation(conn, row)
+        ):
+            reasons.append("plan_superseded")
+        if not row["execution_id"]:
+            reasons.append("plan_not_bindable")
+        # Expired bind window/date, judged by the recorded start exactly as the
+        # start route judges it: for_date today/yesterday (Europe/London) and the
+        # start inside [created_at - 60s, closes_at].
+        try:
+            created_at = _parse_iso_utc(row["created_at"])
+            closes_at = _parse_iso_utc(
+                row["plan_expires_at"] or row["request_expires_at"]
+            )
+        except ValueError:
+            created_at = closes_at = None
+        today = plan_validity.london_today()
+        allowed_dates = {
+            today.isoformat(), (today - datetime.timedelta(days=1)).isoformat(),
+        }
+        if str(row["for_date"]) not in allowed_dates or created_at is None \
+                or started_at < created_at - datetime.timedelta(seconds=60) \
+                or started_at > closes_at:
+            reasons.append("plan_expired")
+        veto_issues: list[str] = []
+        if not reasons and not preserved_plan:
+            # Invalidated: read-only fingerprint compare. Preserved replay is
+            # exempt from invalidation on the start route, so a preserved plan
+            # that would still start is still startable, not recoverable. A
+            # fingerprint that cannot be computed cannot prove validity; the
+            # performed work is not lost over a config-read failure.
+            try:
+                valid = plan_validity.row_is_valid(conn, row)
+            except Exception:
+                valid = False
+            if not valid:
+                reasons.append("plan_superseded")
+        if not reasons or refusal_code == "plan_not_executable":
+            # The veto is recomputed for eligibility and audit. It is never a
+            # blocker on recovery itself: when the refusal was not_executable the
+            # work already happened under that constraint.
+            veto_issues = self._ios_recovery_veto_issues(conn, row)
+            if veto_issues and "plan_not_executable" not in reasons:
+                reasons.append("plan_not_executable")
+        if not reasons:
+            raise self._ios_recovery_error(
+                409, "plan_still_startable",
+                "this plan can still be started normally",
+                details={"issued_plan_id": row["issued_plan_id"]},
+            )
+        return reasons, veto_issues
+
+    def _ios_recovery_response(self, conn, workout_id: str, *,
+                               already_recovered: bool) -> dict:
+        """Workout detail plus the manual-recovery provenance block."""
+        data = workout.get(conn, workout_id)
+        if data is None:
+            raise self._ios_recovery_error(
+                404, "workout_not_found", "workout not found"
+            )
+        audit: dict[str, Any] = {}
+        event = conn.execute(
+            "SELECT payload_json FROM workout_event WHERE workout_id = ? "
+            "AND event_type = 'manual_recovery' ORDER BY event_id DESC LIMIT 1",
+            (workout_id,),
+        ).fetchone()
+        if event is not None:
+            try:
+                parsed = json.loads(event["payload_json"] or "{}")
+            except (TypeError, ValueError):
+                parsed = {}
+            if isinstance(parsed, dict):
+                audit = parsed
+        data["provenance"] = "manual_recovery"
+        data["recovered_from"] = {
+            "issued_plan_id": data.get("recovered_from_issued_plan_id"),
+            "execution_id": data.get("recovered_execution_id"),
+            "refusal_code": audit.get("refusal_code"),
+            "plan_row_found": bool(audit.get("plan_row_found")),
+        }
+        data["already_recovered"] = already_recovered
+        data["adherence"] = adherence.unavailable("manual_recovery")
+        return data
+
+    def _ios_manual_recovery(self, conn, device: dict, body: dict) -> tuple[int, dict]:
+        """Recover a performed session whose issued plan was refused at start.
+
+        Phone-only (enforced at dispatch), preserved-pairing header honoured, and
+        the whole creation runs inside the `_ios_mutation` transaction: insert the
+        in-progress shell, add every set, form ratings, finish (materialise, dwell,
+        analytics, reconciliation window), then execution events and the audit
+        event. Any failure rolls the whole recovery back. Zero sets is a valid
+        recovery — the session is never lost for being empty.
+        """
+        self._ios_closed_fields(body, {
+            "issued_plan_id", "execution_id", "refusal_code", "started_at",
+            "ended_at", "session_type", "for_date", "duration_min",
+            "session_rpe", "not_recorded", "notes", "productivity",
+            "pending_devices", "source_operation_ids", "sets", "form_ratings",
+            "execution_events", "execution_changes",
+        })
+        issued_plan_id = body.get("issued_plan_id")
+        execution_id = body.get("execution_id")
+        refusal_code = body.get("refusal_code")
+        for field, value in (("issued_plan_id", issued_plan_id),
+                             ("execution_id", execution_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise self._ios_recovery_error(
+                    400, "validation_failed", f"{field} is required",
+                    fields={field: "required"},
+                )
+        issued_plan_id = issued_plan_id.strip()
+        execution_id = execution_id.strip()
+        if refusal_code not in self.MANUAL_RECOVERY_REFUSALS:
+            raise self._ios_recovery_error(
+                400, "validation_failed", "refusal_code is not a refusal class",
+                fields={"refusal_code": "must be a refusal class"},
+            )
+        payload_hash = ios_workflow.request_hash(body)
+
+        # Duplicate first: an existing recovery for this execution decides before
+        # any other validation, so a retry after the 28-day window still resolves.
+        existing_recovery = conn.execute(
+            "SELECT workout_id, recovery_payload_hash FROM workout_session "
+            "WHERE recovered_execution_id = ?",
+            (execution_id,),
+        ).fetchone()
+        if existing_recovery is not None:
+            if existing_recovery["recovery_payload_hash"] != payload_hash:
+                raise self._ios_recovery_error(
+                    409, "manual_recovery_conflict",
+                    "this execution was already recovered with different content",
+                    details={"workout_id": existing_recovery["workout_id"]},
+                )
+            return 200, self._ios_recovery_response(
+                conn, str(existing_recovery["workout_id"]),
+                already_recovered=True,
+            )
+        landed = conn.execute(
+            "SELECT workout_id FROM workout_session WHERE workout_id = ?",
+            (execution_id,),
+        ).fetchone()
+        if landed is not None:
+            raise self._ios_recovery_error(
+                409, "manual_recovery_already_recorded",
+                "this execution already landed as a workout",
+                details={"workout_id": execution_id},
+            )
+
+        # Bounds and completion fields, mirroring the complete route.
+        now = ios_workflow.now()
+        started_raw, ended_raw = body.get("started_at"), body.get("ended_at")
+        for field, value in (("started_at", started_raw),
+                             ("ended_at", ended_raw)):
+            if not isinstance(value, str) or not value.strip():
+                raise self._ios_recovery_error(
+                    400, "validation_failed", f"{field} is required",
+                    fields={field: "required"},
+                )
+        try:
+            started_at = _parse_iso_utc(started_raw)
+            ended_at = _parse_iso_utc(ended_raw)
+        except ValueError as exc:
+            raise self._ios_recovery_error(
+                400, "validation_failed", str(exc),
+                fields={"started_at": "must be ISO-8601"},
+            ) from exc
+        if started_at < now - datetime.timedelta(
+            days=self.MANUAL_RECOVERY_WINDOW_DAYS
+        ):
+            raise self._ios_recovery_error(
+                400, "validation_failed",
+                "started_at is outside the 28-day recovery window",
+                fields={"started_at": "outside the 28-day recovery window"},
+            )
+        if ended_at < started_at or ended_at > now + datetime.timedelta(minutes=5):
+            raise self._ios_recovery_error(
+                400, "validation_failed",
+                "ended_at must fall between started_at and five minutes from now",
+                fields={"ended_at": "outside the session bounds"},
+            )
+        not_recorded = body.get("not_recorded", False)
+        if not isinstance(not_recorded, bool):
+            raise self._ios_recovery_error(
+                400, "validation_failed", "not_recorded must be true or false",
+                fields={"not_recorded": "must be true or false"},
+            )
+        try:
+            rpe = _number(body.get("session_rpe"))
+            duration = _number(body.get("duration_min"))
+        except (TypeError, ValueError) as exc:
+            raise self._ios_recovery_error(
+                400, "validation_failed", str(exc)
+            ) from exc
+        if (rpe is None) == (not not_recorded):
+            raise self._ios_recovery_error(
+                400, "session_rpe_required",
+                "session_rpe is required, or mark it not recorded",
+                fields={"session_rpe": "required unless not_recorded is true"},
+            )
+        if rpe is not None and not 1 <= rpe <= 10:
+            raise self._ios_recovery_error(
+                400, "validation_failed", "session_rpe must be between 1 and 10",
+                fields={"session_rpe": "must be 1-10"},
+            )
+        if duration is not None and duration <= 0:
+            raise self._ios_recovery_error(
+                400, "validation_failed", "duration_min must be positive",
+                fields={"duration_min": "must be positive"},
+            )
+        productivity = body.get("productivity")
+        if productivity not in (None, "") and (
+            isinstance(productivity, bool)
+            or not isinstance(productivity, int)
+            or not 1 <= productivity <= 5
+        ):
+            raise self._ios_recovery_error(
+                400, "validation_failed",
+                "productivity must be an integer from 1 to 5",
+                fields={"productivity": "must be an integer from 1 to 5"},
+            )
+        notes = body.get("notes")
+        if notes is not None and not isinstance(notes, str):
+            raise self._ios_recovery_error(
+                400, "validation_failed", "notes must be a string",
+                fields={"notes": "must be a string"},
+            )
+        raw_pending = body.get("pending_devices")
+        pending_devices: list[str] | None = None
+        if raw_pending is not None:
+            if not isinstance(raw_pending, list) or any(
+                not isinstance(item, str) or not item.strip() or len(item) > 64
+                for item in raw_pending
+            ):
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    "pending_devices must be a list of device ids",
+                    fields={"pending_devices": "must be a list of device ids"},
+                )
+            pending_devices = sorted({item.strip() for item in raw_pending})
+        captured_session_type = body.get("session_type")
+        if captured_session_type is not None and (
+            captured_session_type not in workout.MANUAL_RECOVERY_SESSION_TYPES
+        ):
+            raise self._ios_recovery_error(
+                400, "validation_failed", "session_type is not a session type",
+                fields={"session_type": "must be a session type"},
+            )
+        captured_for_date = body.get("for_date")
+        if captured_for_date is not None:
+            try:
+                captured_for_date = datetime.date.fromisoformat(
+                    str(captured_for_date)
+                ).isoformat()
+            except ValueError as exc:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", "for_date must be YYYY-MM-DD",
+                    fields={"for_date": "must be YYYY-MM-DD"},
+                ) from exc
+        raw_source_ids = self._ios_recovery_list(
+            body, "source_operation_ids", 1000
+        )
+        source_operation_ids = [
+            self._ios_recovery_operation_id(item, "source_operation_ids")
+            for item in raw_source_ids
+        ]
+        sets = self._ios_recovery_sets(
+            conn,
+            self._ios_recovery_list(body, "sets", self.MANUAL_RECOVERY_MAX_SETS),
+        )
+        forms = self._ios_recovery_forms(
+            conn,
+            self._ios_recovery_list(
+                body, "form_ratings", self.MANUAL_RECOVERY_MAX_FORM_RATINGS
+            ),
+        )
+        execution_events = self._ios_recovery_list(
+            body, "execution_events", self.MANUAL_RECOVERY_MAX_EXECUTION_EVENTS
+        )
+        seen_event_ids: set[str] = set()
+        for event in execution_events:
+            if isinstance(event, dict) and isinstance(event.get("event_id"), str):
+                event_id = event["event_id"].strip().lower()
+                if event_id in seen_event_ids:
+                    raise self._ios_recovery_error(
+                        409, "event_conflict",
+                        "duplicate event_id in recovery payload",
+                    )
+                seen_event_ids.add(event_id)
+        execution_changes = self._ios_recovery_list(
+            body, "execution_changes", self.MANUAL_RECOVERY_MAX_EXECUTION_CHANGES
+        )
+        for index, change in enumerate(execution_changes):
+            if not isinstance(change, dict):
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    f"execution_changes[{index}] must be an object",
+                    fields={f"execution_changes[{index}]": "must be an object"},
+                )
+
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        row = ios_workflow.get_plan(conn, issued_plan_id, device["device_id"])
+        plan_row_found = row is not None and row["pairing_device_id"] in {
+            caller_pairing, preserved_pairing,
+        }
+        server_reasons: list[str] = []
+        veto_issues: list[str] = []
+        if plan_row_found:
+            preserved_plan = (
+                preserved_pairing is not None
+                and row["pairing_device_id"] == preserved_pairing
+            )
+            if row["execution_id"] and str(row["execution_id"]) != execution_id:
+                raise self._ios_recovery_error(
+                    409, "execution_id_mismatch",
+                    "this recovery names a different execution than the plan",
+                    details={"execution_id": row["execution_id"]},
+                )
+            server_reasons, veto_issues = self._ios_recovery_eligibility(
+                conn, row,
+                preserved_plan=preserved_plan,
+                started_at=started_at,
+                refusal_code=str(refusal_code),
+                execution_id=execution_id,
+            )
+            session_type = (
+                row["session_type"]
+                if row["session_type"] in workout.MANUAL_RECOVERY_SESSION_TYPES
+                else captured_session_type or "unknown"
+            )
+            for_date = str(row["for_date"])
+        else:
+            # Absent row or another pairing's row: indistinguishable to the caller,
+            # and eligible only as plan_not_found with the captured identity. An
+            # execution that belongs to a different plan of this pairing is a
+            # mismatch, never a second session for the same execution.
+            by_execution = conn.execute(
+                "SELECT issued_plan_id, pairing_device_id FROM ios_issued_plan "
+                "WHERE execution_id = ?",
+                (execution_id,),
+            ).fetchone()
+            if by_execution is not None and by_execution["pairing_device_id"] in {
+                caller_pairing, preserved_pairing,
+            }:
+                raise self._ios_recovery_error(
+                    409, "execution_id_mismatch",
+                    "this execution belongs to a different issued plan",
+                    details={"issued_plan_id": by_execution["issued_plan_id"]},
+                )
+            if refusal_code != "plan_not_found":
+                raise self._ios_recovery_error(
+                    404, "plan_not_found", "issued plan not found"
+                )
+            if captured_session_type is None:
+                raise self._ios_recovery_error(
+                    400, "validation_failed",
+                    "session_type is required when the plan row is not found",
+                    fields={"session_type": "required"},
+                )
+            server_reasons = ["plan_not_found"]
+            session_type = captured_session_type
+            for_date = captured_for_date or started_at.astimezone(
+                plan_validity.LONDON
+            ).date().isoformat()
+
+        created = workout.start_manual_recovery(
+            conn,
+            for_date=for_date,
+            session_type=str(session_type),
+            started_at=started_at.isoformat(),
+            owner_device_id=device["device_id"],
+            recovered_from_issued_plan_id=issued_plan_id,
+            recovered_execution_id=execution_id,
+            recovery_payload_hash=payload_hash,
+        )
+        workout_id = str(created["workout_id"])
+        stripped_attributions = []
+        origin_device_ids: list[str] = []
+        for payload in sets:
+            if payload["plan_item_index"] is not None or \
+                    payload["substitutes_plan_item_index"] is not None:
+                stripped_attributions.append({
+                    "exercise_id": payload["exercise_id"],
+                    "set_index": payload["set_index"],
+                    "plan_item_index": payload["plan_item_index"],
+                    "substitutes_plan_item_index":
+                        payload["substitutes_plan_item_index"],
+                    "source_operation_id": payload["source_operation_id"],
+                })
+            if payload["origin_device_id"] \
+                    and payload["origin_device_id"] not in origin_device_ids:
+                origin_device_ids.append(payload["origin_device_id"])
+            try:
+                workout.add_set(
+                    conn, workout_id,
+                    exercise_id=payload["exercise_id"],
+                    load_kg=payload["load_kg"],
+                    reps=payload["reps"],
+                    rir=payload["rir"],
+                    velocity=payload["velocity"],
+                    source="manual",
+                    set_index=payload["set_index"],
+                    # Plan attribution is audit-only in recovery: stored sets are
+                    # unattributed extra work, never matched to the refused plan.
+                    plan_item_index=None,
+                    substitutes_plan_item_index=None,
+                    rep_velocities=payload["rep_velocities"],
+                    performed_at=payload["performed_at"],
+                    origin_device_id=payload["origin_device_id"],
+                    operation_id=payload["source_operation_id"],
+                    performed_future_tolerance_minutes=5,
+                )
+            except workout.SetIndexConflict as exc:
+                raise self._ios_recovery_error(
+                    400, "set_index_conflict", str(exc)
+                ) from exc
+            except ValueError as exc:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", str(exc)
+                ) from exc
+        for form in forms:
+            if form["origin_device_id"] \
+                    and form["origin_device_id"] not in origin_device_ids:
+                origin_device_ids.append(form["origin_device_id"])
+            try:
+                workout.set_form_rating(
+                    conn, workout_id,
+                    exercise_id=form["exercise_id"],
+                    rating=form["rating"],
+                    note=form["note"],
+                    allow_unplanned=True,
+                    operation_id=form["source_operation_id"],
+                )
+            except ValueError as exc:
+                raise self._ios_recovery_error(
+                    400, "validation_failed", str(exc)
+                ) from exc
+        try:
+            workout.end(
+                conn, workout_id,
+                session_rpe=rpe,
+                not_recorded=not_recorded,
+                duration_min=duration,
+                productivity=productivity,
+                notes=notes or None,
+                ended_at=ended_at.isoformat(),
+                pending_devices=pending_devices,
+                device_id=device["device_id"],
+                ended_future_tolerance_minutes=5,
+            )
+        except ValueError as exc:
+            raise self._ios_recovery_error(
+                400, "validation_failed", str(exc)
+            ) from exc
+        # Execution telemetry through the existing path, chunked at its batch cap;
+        # event_id dedupe/conflict semantics are that path's own.
+        for offset in range(0, len(execution_events), workout_execution.MAX_EVENTS):
+            workout_execution.record_events(
+                conn,
+                workout_id=workout_id,
+                device_id=device["device_id"],
+                events=execution_events[offset:offset + workout_execution.MAX_EVENTS],
+                preserved_pairing=preserved_pairing,
+            )
+        workout.record_manual_recovery_audit(conn, workout_id, {
+            "issued_plan_id": issued_plan_id,
+            "execution_id": execution_id,
+            "refusal_code": refusal_code,
+            "server_reasons": server_reasons,
+            "plan_row_found": plan_row_found,
+            "preserved_pairing": preserved_pairing,
+            "caller_pairing": caller_pairing,
+            "committing_device_id": device["device_id"],
+            "origin_device_ids": origin_device_ids,
+            "source_operation_ids": source_operation_ids,
+            "stripped_plan_attributions": stripped_attributions,
+            "execution_changes": execution_changes,
+            "constraint_veto_issues": veto_issues,
+            "captured_session_type": captured_session_type,
+            "captured_for_date": captured_for_date,
+            "recovery_payload_hash": payload_hash,
+        })
+        return 201, self._ios_recovery_response(
+            conn, workout_id, already_recovered=False
+        )
+
     def _ios_workout(self, conn, workout_id: str, *, allow_completed: bool = False,
                      allow_abandoned: bool = False) -> dict:
         data = workout.get(conn, workout_id)
@@ -3199,7 +3971,41 @@ class Handler(BaseHTTPRequestHandler):
             )
         return data
 
-    def _ios_set_payload(self, conn, workout_id: str, body: dict) -> dict:
+    def _ios_recovery_origin(self, conn, origin_device_id: str) -> None:
+        """Validate a manual-recovery origin device against caller/preserved pairing.
+
+        The origin must be a known device of the caller's pairing or the validated
+        preserved pairing. A revoked origin is accepted only under the preserved
+        pairing — that is the credential-wipe case the header exists for; a revoked
+        watch of the live pairing is unknown work, exactly as on the set route.
+        """
+        preserved_pairing, caller_pairing = self._ios_preserved_context()
+        origin = conn.execute(
+            "SELECT revoked_at FROM ios_device WHERE device_id = ?",
+            (origin_device_id,),
+        ).fetchone()
+        if origin is None:
+            raise ios_workflow.IOSWorkflowError(
+                400, "origin_device_unknown",
+                "origin_device_id is not a known device",
+                fields={"origin_device_id": "unknown"},
+            )
+        origin_pairing = ios_workflow.pairing_device_id(conn, origin_device_id)
+        if origin_pairing not in {caller_pairing, preserved_pairing}:
+            raise ios_workflow.IOSWorkflowError(
+                403, "origin_not_in_pairing",
+                "origin_device_id does not belong to the caller or preserved pairing",
+                fields={"origin_device_id": "not in pairing"},
+            )
+        if origin["revoked_at"] is not None and origin_pairing != preserved_pairing:
+            raise ios_workflow.IOSWorkflowError(
+                400, "origin_device_unknown",
+                "origin_device_id is not a live device",
+                fields={"origin_device_id": "unknown or revoked"},
+            )
+
+    def _ios_set_payload(self, conn, workout_id: str, body: dict, *,
+                         recovery_pairings: set[str] | None = None) -> dict:
         """Validate one iOS set payload and return the values ``workout.add_set`` accepts.
 
         Ranges are checked here rather than in the model so a malformed request is a 400 with
@@ -3209,6 +4015,10 @@ class Handler(BaseHTTPRequestHandler):
         both valid origins, so preserved work can bind to the workout it was captured on.
         Per-rep velocities must map onto real reps without duplicates. ``performed_at`` is the
         device's timestamp and is validated by the model against the session bounds.
+
+        `recovery_pairings` is the manual-recovery path, where no workout exists yet to
+        resolve a pairing from: the origin must belong to the caller or preserved
+        pairing, and a revoked origin is accepted only under the preserved pairing.
         """
         exercise_id = body.get("exercise_id")
         if not isinstance(exercise_id, str) or not exercise_id.strip():
@@ -3295,7 +4105,9 @@ class Handler(BaseHTTPRequestHandler):
                 ios_workflow.pairing_device_id(conn, origin_device_id)
                 if origin is not None else None
             )
-            if preserved_workout and origin_pairing in {
+            if recovery_pairings is not None:
+                self._ios_recovery_origin(conn, origin_device_id)
+            elif preserved_workout and origin_pairing in {
                 preserved_pairing, caller_pairing,
             }:
                 # Preserved record captured on the old pairing (possibly by its now-revoked

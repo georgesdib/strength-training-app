@@ -745,6 +745,31 @@ until completion.
 | notes | |
 | critique_id | deterministic rubric persisted at End workout |
 | reviewed_at | set when human review marks are saved |
+| provenance | `issued_plan` \| `manual_recovery` (migration `0097`, default `issued_plan`) |
+| recovered_from_issued_plan_id | the refused plan a manual recovery came from; no FK, because the `plan_not_found` case has no plan row |
+| recovered_execution_id | the refused execution's identity; unique partial index, so one execution recovers at most once |
+| recovery_payload_hash | canonical hash of the recovery request; a duplicate with different content is an explicit conflict |
+
+**Manual recovery (migration `0097`, strength-app#6).** A session performed after its
+issued plan was refused at start (expired, superseded/invalidated, consumed by another
+workout, not executable, not bindable, or the plan row gone) is recovered as a completed
+`workout_session` with `provenance = 'manual_recovery'`, a fresh `workout_id` (never the
+refused `execution_id`), `plan_json = {"items": []}`, `prescription_id` NULL,
+`session_type`/`for_date` from the plan row else the client's captured values (including
+`unknown`, which has no rotation family), the committing phone as `owner_device_id`, and
+the bodyweight-only readiness snapshot an ordinary start records. The original
+`ios_issued_plan` row is never mutated — not consumed, `workout_id` not set,
+`execution_id` not bound — and pairing resolution for the recovered workout follows
+`recovered_from_issued_plan_id` when that row exists. Stored sets carry no plan
+attribution; the captured attributions, refusal, server-recomputed reasons, preserved
+pairing, origin devices, source operation ids and audit-only execution changes live in
+the append-only `manual_recovery` `workout_event`. The materialised `session` row carries
+`source = 'manual_recovery'` and a `manual_recovery` flag. Policy: the training counts in
+history, volume, fatigue, progression/e1RM, rotation, dwell and derived analytics, but
+makes no adherence claim — adherence is unavailable with reason `manual_recovery`, and
+recovered sessions are excluded from adherence analytics, observations comparable
+sessions and the role-quality previous-plan reads (`queries.last_completed_workout` /
+`completed_workout_plans`), whose empty snapshot is not a previous prescription.
 
 `workout_set` is append-only. A removed set is an event, not a DELETE. Migration `0049` also
 adds `clean_set.set_role`, copied on materialisation; it is nullable so imported and historical
@@ -774,7 +799,8 @@ values stay read-only provenance and are not used for matching or decisions (pla
 | substitutes_plan_item_index | nullable; the frozen plan slot a performed set replaced, also stored in `prescription_item_index`; null for ordinary and extra work (migration 0073) |
 
 `workout_event` records `start`, `add_set`, `update_set`, `remove_set`, `restore_set`, `end`,
-`abandon`, `reviewed`, `import_applied` and `import_undone` with an optional `target_set_id`;
+`abandon`, `reviewed`, `import_applied`, `import_undone` and `manual_recovery` (the
+recovery audit event above) with an optional `target_set_id`;
 it is append-only. Actual-set corrections and imports replay these events rather than mutating
 `workout_set`. A retried set is recognised only by the complete immutable payload, and both the
 automatic `set_index` allocation and the attribution check run inside the same write transaction
@@ -805,8 +831,9 @@ remains `clean_set.velocity_mps`.
 
 On completion, `workout.py` materialises the workout into the normal pipeline once:
 
-- a `session` row with `session_id = workout_id`, `source = 'workout'`, `prescription_id`,
-  `workout_id`, measured duration and sRPE;
+- a `session` row with `session_id = workout_id`, `source = 'workout'`
+  (`'manual_recovery'` for a recovered session, with a `manual_recovery` flag),
+  `prescription_id`, `workout_id`, measured duration and sRPE;
 - one `raw_row` + `clean_set` row per actual set, preserving `prescription_item_index` and
   `substitutes_plan_item_index`;
 - optional `session_feedback`.

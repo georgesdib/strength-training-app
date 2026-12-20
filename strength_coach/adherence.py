@@ -896,7 +896,15 @@ def analyse(workout: Mapping[str, Any]) -> dict[str, Any]:
     The caller supplies the payload already returned by workout.get(): original_plan is the
     frozen issued snapshot, plan is the final in-workout plan, sets are the replayed actual
     sets, and readiness carries the bodyweight used for load-basis resolution.
+
+    A manually recovered workout (provenance manual_recovery) makes no adherence
+    claim: its plan was refused and never started, so comparing the performed work
+    against that prescription would invent a compliance record. It is unavailable
+    with reason manual_recovery everywhere adherence is read (summary, history,
+    observations), while the training itself still counts in history and volume.
     """
+    if workout.get("provenance") == "manual_recovery":
+        return unavailable("manual_recovery")
     original = _items(workout.get("original_plan") or {})
     final = _items(workout.get("plan") or {})
     modified = bool(workout.get("plan_modified"))
