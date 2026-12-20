@@ -39,6 +39,7 @@ from strength_coach import (
     history,
     ios_config,
     modalities,
+    plan_validity,
     reconciliation,
     settings_profile,
     settings_registry,
@@ -143,7 +144,13 @@ from strength_coach.store import (
     symptom_attribution,
 )
 from strength_coach.utils import docs_manifest, exercises, io_utils, paths
-from strength_coach.web import exercise_reference, ios_plan_worker, markdown, validation
+from strength_coach.web import (
+    exercise_reference,
+    ios_plan_worker,
+    markdown,
+    plan_requests,
+    validation,
+)
 from strength_coach.web import options as options_mod
 from strength_coach.web import reference_bundle as reference_bundle_service
 
@@ -2446,7 +2453,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         raw = body.get("settings")
         if raw is None:
-            return {"session_type": "auto", "minimum_session": False}
+            return plan_requests.default_settings()
         if not isinstance(raw, dict):
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", "settings must be an object",
@@ -2729,73 +2736,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
         return decision_request
 
-    def _scheduled_decision_snapshot(
-        self, conn, scheduled, decision_request, operation_id: str, issued_plan_id: str,
-    ):
-        """Record an owner's scheduled-deload decision and freeze what the build must see.
-
-        A decision is recorded once, keyed by the operation and issuance, and the snapshot
-        keeps the resulting owner decision even if the event changes later. With no decision
-        the current event state is frozen instead, so the background build cannot observe a
-        later edit.
-        """
-        if scheduled is not None and decision_request is not None:
-            try:
-                decision_id = deload_feature.record_scheduled_decision(
-                    conn,
-                    event=scheduled,
-                    decision=decision_request.get("decision"),
-                    expected_decision_id=decision_request.get(
-                        "expected_decision_id"
-                    ),
-                    operation_id=operation_id,
-                    issuance_id=issued_plan_id,
-                    decided_at=ios_workflow.iso(ios_workflow.now()),
-                )
-            except deload_feature.ScheduledDeloadDecisionError as exc:
-                raise ios_workflow.IOSWorkflowError(
-                    exc.status, exc.code, str(exc)
-                ) from exc
-            selected_decision = str(decision_request.get("decision") or "")
-            owner_decision = {
-                "accept": "accepted",
-                "defer": "deferred",
-                "dismiss": "dismissed",
-            }.get(selected_decision)
-            return {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": owner_decision,
-                "owner_decision_id": decision_id,
-            }
-        if scheduled is not None:
-            return {
-                "reason": scheduled.reason,
-                "trigger": scheduled.trigger,
-                "block_week": scheduled.block_week,
-                "event_id": scheduled.event_id,
-                "schedule_anchor": scheduled.schedule_anchor,
-                "window_starts_on": scheduled.window_starts_on,
-                "window_ends_on": scheduled.window_ends_on,
-                "owner_decision": scheduled.owner_decision,
-                "owner_decision_id": scheduled.owner_decision_id,
-                "decision_label": deload_feature.owner_decision_label(
-                    scheduled.owner_decision
-                ),
-            }
-        return None
-
     def _ios_prescription(self, conn, device: dict, body: dict) -> dict:
         """Queue one plan request for background construction and return 202.
 
-        The handler validates the request, resolves illness and scheduled-deload decisions, and
-        freezes the build inputs before enqueueing. It never builds inline: the worker builds from
+        The handler validates the request shape, then delegates to the shared
+        ``plan_requests.queue_plan_request`` path — the same one daily pre-generation
+        uses — which resolves the illness and scheduled-deload gates and freezes the
+        build inputs before enqueueing. It never builds inline: the worker builds from
         the persisted request, and the phone polls ``/plans/current`` for the result.
+        A POST is always a request for a new plan; it never returns a cached or
+        pre-generated plan instead.
         """
         config = self._ios_require_mutations()
 
@@ -2811,129 +2761,35 @@ class Handler(BaseHTTPRequestHandler):
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
         confirmations = self._ios_confirmations(body)
 
-        today = datetime.date.today().isoformat()
+        # Plan dates are Europe/London dates, matching the 02:00 pre-generation and the
+        # 22:00 expiry floor, not whatever timezone the host happens to run in.
+        today = plan_validity.london_today().isoformat()
 
         illness_state, recovery, illness_ack = self._ios_illness_decision(
             conn, body, today
         )
-
         decision_request = self._ios_scheduled_decision(
             body.get("scheduled_deload_decision")
         )
-        resolved = settings_profile.feature_settings(conn, today)
-        reactive = deload_feature.reactive_decision(
-            conn, today, config=resolved.deload
-        )
-        scheduled = deload_feature.scheduled_decision(
-            conn, today, config=resolved.deload, include_deferred=True
-        )
-        pending: dict[str, Any] = {}
-        if scheduled is None and decision_request is not None:
-            raise ios_workflow.IOSWorkflowError(
-                409, "deload_event_changed",
-                "there is no scheduled deload event to decide",
-            )
-        if scheduled is not None and decision_request is not None \
-                and scheduled.owner_decision in {"accepted", "dismissed"}:
-            raise ios_workflow.IOSWorkflowError(
-                409, "decision_already_final",
-                "this scheduled deload already has a final decision",
-            )
-        issued_plan_id = uuid.uuid4().hex
-        # This request is a new issuance, so a deferral from an earlier one asks again; the
-        # deferring issuance itself already answered. Same rule as the header and the nudge.
-        ask_again = (
-            scheduled is not None
-            and (
-                scheduled.owner_decision is None
-                or deload_feature.deferral_reconsiderable(
-                    scheduled, issuance_id=issued_plan_id
-                )
-            )
-        )
-        if scheduled is not None and ask_again:
-            if decision_request is None:
-                # A reactive local deload is narrower, not stricter: it reduces one region's
-                # lifts at the same depth while the scheduled decision reduces every item.
-                # Suppressing the question here silently skipped the block's deload.
-                pending["scheduled_deload"] = {
-                    "reason": deload_feature.suggestion_copy(
-                        scheduled, reactive, config=resolved.deload
-                    ),
-                    "event_id": scheduled.event_id,
-                    "decision_id": scheduled.owner_decision_id,
-                    "window_starts_on": scheduled.window_starts_on,
-                    "window_ends_on": scheduled.window_ends_on,
-                    "scheduled": True,
-                }
-            elif decision_request.get("event_id") != scheduled.event_id:
-                raise ios_workflow.IOSWorkflowError(
-                    409, "deload_event_changed",
-                    "the scheduled deload event changed; refresh and try again",
-                    details={"event_id": scheduled.event_id},
-                )
-            elif decision_request.get("expected_decision_id") != scheduled.owner_decision_id:
-                raise ios_workflow.IOSWorkflowError(
-                    409, "decision_changed",
-                    "the scheduled-deload decision changed; refresh and try again",
-                    details={"decision_id": scheduled.owner_decision_id},
-                )
-        drop_window = self._drop_confirmation_window(conn, today)
-        if drop_window["applies"] and "drop" not in confirmations:
-            pending["drop"] = drop_window
-        if pending:
-            raise ios_workflow.IOSWorkflowError(
-                409, "confirmation_required",
-                "a training decision needs confirmation",
-                details=pending,
-            )
-
-        operation_id = ios_workflow.normalize_operation_id(
-            self.headers.get("Idempotency-Key", "")
-        )
-        scheduled_snapshot = self._scheduled_decision_snapshot(
-            conn, scheduled, decision_request, operation_id, issued_plan_id
-        )
-
-        created = ios_workflow.now()
-        created_iso = ios_workflow.iso(created)
-        request_expires_at = ios_workflow.iso(
-            created + datetime.timedelta(seconds=config.plan_request_ttl_seconds)
-        )
-        # The execution the athlete will start offline. Minted here, not at start, so both
-        # devices can name it before either of them reaches the server (D1, WP0 section 5).
-        execution_id = str(uuid.uuid4())
-        ios_workflow.enqueue_plan_request(
+        operation_id = getattr(self, "_ios_operation_id", None)
+        queued = plan_requests.queue_plan_request(
             conn,
-            issued_plan_id=issued_plan_id,
-            execution_id=execution_id,
             device_id=device["device_id"],
             pairing_device_id=pairing,
-            for_date=today,
-            requested_session_type=str(settings["session_type"]),
+            config=config,
+            today=today,
             settings=settings,
-            build_inputs={
-                "scheduled_deload": scheduled_snapshot,
-                "drop_confirmed": confirmations.get("drop") is True,
-                "illness_recovery": bool(recovery),
-                "illness_started_on": illness_state.get("started_on"),
-            },
-            readiness_json="{}",
-            created_at=created_iso,
-            request_expires_at=request_expires_at,
+            confirmations=confirmations,
+            illness_state=illness_state,
+            recovery=recovery,
+            illness_ack=illness_ack,
+            decision_request=decision_request,
+            operation_id=operation_id,
+            origin="requested",
         )
         # The queue is the table; this only tells the dispatcher there is something to look at.
         ios_plan_worker.start_dispatcher(self.db_path, _CPU_JOB_SLOTS)
-        return {
-            "issued_plan_id": issued_plan_id,
-            "execution_id": execution_id,
-            "status": "queued",
-            "for_date": today,
-            "request_expires_at": request_expires_at,
-            "plan_expires_at": None,
-            "retry_after_ms": self._ios_retry_after("queued"),
-            "settings": settings,
-        }
+        return {**queued, "retry_after_ms": self._ios_retry_after("queued")}
 
     @staticmethod
     def _ios_retry_after(status: str) -> int:
@@ -3038,7 +2894,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
             ) from exc
-        today = datetime.date.today()
+        # Plan dates are Europe/London dates; a late-evening plan may still be startable
+        # past midnight inside its one-hour floor, which is yesterday's for_date.
+        today = plan_validity.london_today()
         allowed_dates = {
             today.isoformat(), (today - datetime.timedelta(days=1)).isoformat(),
         }
@@ -3073,6 +2931,18 @@ class Handler(BaseHTTPRequestHandler):
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
         row = ios_workflow.current_plan(conn, pairing)
         if row is None:
+            return {"status": "none"}
+        if str(row["status"]) in {"queued", "building", "ready"} and \
+                plan_validity.supersede_if_invalid(
+                    conn, row,
+                    # A queued legacy row (no fingerprint) still builds from current
+                    # inputs and is stamped at publish; a ready one cannot prove its
+                    # inputs and is superseded here.
+                    allow_missing=str(row["status"]) != "ready",
+                ):
+            # A plan-affecting settings/config/generator change invalidated this plan.
+            # It is superseded, never deleted and never regenerated here: `none` sends
+            # the app back to its ordinary request flow.
             return {"status": "none"}
         status = str(row["status"])
         now = ios_workflow.now_iso()
@@ -3231,6 +3101,27 @@ class Handler(BaseHTTPRequestHandler):
                     "workout_id": row["workout_id"],
                     "status": existing["status"] if existing else None,
                 },
+            )
+        # Validity fingerprint: a live start of a plan whose settings/config/generator
+        # inputs changed since issue is refused as superseded (and the row is superseded,
+        # never deleted). Two starts are exempt because the work is already captured:
+        # preserved replay after a credential wipe, and an offline start recorded well
+        # before this sync. Orphaning captured training over a later settings change
+        # would lose sets; the offline-conflict policy is Phase 2 (strength-app#5).
+        captured_offline = False
+        if body.get("started_at"):
+            try:
+                captured_offline = _parse_iso_utc(body["started_at"]) < (
+                    ios_workflow.now() - datetime.timedelta(minutes=5)
+                )
+            except ValueError:
+                captured_offline = False
+        if not preserved_plan and not captured_offline and \
+                plan_validity.supersede_if_invalid(conn, row):
+            raise ios_workflow.IOSWorkflowError(
+                410, "plan_superseded",
+                "settings changed since this plan was issued; request a new one",
+                details={"reason": "plan_invalidated"},
             )
         execution_id = self._ios_bind_execution_id(conn, row, body)
         recorded_start = self._ios_check_bind_window(row, body.get("started_at"))
@@ -5008,28 +4899,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drop_confirmation_window(self, conn, day: str) -> dict:
         """The single server-side answer for whether the Prescribe checkbox applies."""
-        profile = dict(queries.athlete_profile(conn, as_of=day) or {})
-        cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)
-        active = volume_budget_mod.drop_mode_active(profile, cfg)
-        window = volume_budget_mod.drop_competition_window(
-            profile, day, cfg.drop_competition_confirm_days
-        )
-        applies = bool(active and window["in_window"])
-        reason = (
-            "confirmation required" if applies
-            else "drop mode is not active" if not active
-            else window["reason"]
-        )
-        return {
-            "date": day,
-            "applies": applies,
-            "drop_mode_active": active,
-            "in_window": window["in_window"],
-            "days_until": window["days_until"],
-            "window_days": window["window_days"],
-            "competition_date": window["competition_date"],
-            "reason": reason,
-        }
+        return plan_requests.drop_confirmation_window(conn, day)
 
     def _volume_settings(self, conn, day: str) -> dict:
         cfg = volume_budget_mod.BudgetConfig.load(conn=conn, on_date=day)

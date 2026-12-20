@@ -180,6 +180,8 @@ def enqueue_plan_request(
     readiness_json: str,
     created_at: str,
     request_expires_at: str,
+    validity_fingerprint: str | None = None,
+    plan_origin: str = "requested",
 ) -> None:
     """Supersede the device's live row and insert this request atomically.
 
@@ -202,13 +204,15 @@ def enqueue_plan_request(
             " session_type, settings_json, build_inputs_json, prescription_id, for_date, "
             " plan_json, readiness_json, created_at, building_started_at, "
             " ready_at, finished_at, error_code, error_message, request_expires_at, "
-            " plan_expires_at, consumed_at, superseded_at, workout_id, pairing_device_id) "
+            " plan_expires_at, consumed_at, superseded_at, workout_id, pairing_device_id, "
+            " validity_fingerprint, plan_origin) "
             "VALUES (?, ?, ?, 'queued', ?, NULL, ?, ?, NULL, ?, NULL, ?, ?, NULL, NULL, "
-            "        NULL, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?)",
+            "        NULL, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, ?)",
             (
                 issued_plan_id, execution_id, device_id, requested_session_type,
                 _json(settings), _json(build_inputs), for_date, readiness_json,
                 created_at, request_expires_at, pairing_device_id,
+                validity_fingerprint, plan_origin,
             ),
         )
 
@@ -223,6 +227,35 @@ def current_plan(conn, pairing_device_id: str):
         (str(pairing_device_id),),
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+def active_phone_pairings(conn) -> list[str]:
+    """Device ids of every non-revoked phone pairing, oldest first.
+
+    Pre-generation ensures a plan per active pairing; watches share their phone's plan
+    and revoked pairings must never receive a new one.
+    """
+    rows = conn.execute(
+        "SELECT device_id FROM ios_device "
+        "WHERE kind = 'phone' AND revoked_at IS NULL "
+        "ORDER BY created_at, device_id"
+    ).fetchall()
+    return [str(row["device_id"]) for row in rows]
+
+
+def consumed_plan_for_date(conn, pairing_device_id: str, for_date: str) -> bool:
+    """True when the pairing already started a plan for ``for_date``.
+
+    Pre-generation must not issue a second plan for a day whose plan was consumed;
+    ``current_plan`` alone cannot see that because consumed rows are not live.
+    """
+    row = conn.execute(
+        "SELECT 1 FROM ios_issued_plan "
+        "WHERE pairing_device_id = ? AND for_date = ? AND consumed_at IS NOT NULL "
+        "LIMIT 1",
+        (str(pairing_device_id), str(for_date)),
+    ).fetchone()
+    return row is not None
 
 
 def supersede_plans_for_pairing(conn, pairing_device_id: str, at_iso: str) -> int:
@@ -348,6 +381,7 @@ def publish_plan(
     ready_at: str,
     plan_expires_at: str,
     load_catalogue_json: str | None = None,
+    validity_fingerprint: str | None = None,
 ) -> int:
     """building -> ready, only while the request is still live.
 
@@ -357,11 +391,12 @@ def publish_plan(
     """
     cursor = conn.execute(
         "UPDATE ios_issued_plan SET status = 'ready', plan_json = ?, session_type = ?, "
-        "       ready_at = ?, plan_expires_at = ?, finished_at = ?, load_catalogue_json = ? "
+        "       ready_at = ?, plan_expires_at = ?, finished_at = ?, load_catalogue_json = ?, "
+        "       validity_fingerprint = COALESCE(?, validity_fingerprint) "
         "WHERE issued_plan_id = ? AND status = 'building' AND superseded_at IS NULL "
         "  AND consumed_at IS NULL AND request_expires_at > ?",
         (plan_json, resolved_session_type, ready_at, plan_expires_at, ready_at,
-         load_catalogue_json, str(issued_plan_id), ready_at),
+         load_catalogue_json, validity_fingerprint, str(issued_plan_id), ready_at),
     )
     return int(cursor.rowcount)
 

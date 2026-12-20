@@ -27,7 +27,6 @@ def _phone(conn, device_id="phone-1"):
 def _enabled(monkeypatch, **overrides):
     values = {
         "mutations_enabled": True,
-        "issued_plan_ttl_seconds": 14400,
         "receipt_retention_days": 30,
         "watch_enabled": True,
     }

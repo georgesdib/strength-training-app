@@ -54,6 +54,18 @@ def test_worker_and_web_share_the_same_deployment_root():
     assert service["User"] == web["User"]
 
 
+def test_plan_pregeneration_timer_is_0200_europe_london_with_catch_up():
+    timer = _unit("strength-plan-pregeneration.timer")["Timer"]
+    # Explicit timezone: 02:00 London wall-clock across BST/GMT, host timezone aside.
+    assert timer["OnCalendar"] == "*-*-* 02:00:00 Europe/London"
+    # Missed-run catch-up after downtime; ensure itself refuses a past date.
+    assert timer["Persistent"] == "true"
+    service = _unit("strength-plan-pregeneration.service")["Service"]
+    assert service["Type"] == "oneshot"
+    assert service["WorkingDirectory"] == "/home/dsh/strength-app/strength-training-app"
+    assert service["ExecStart"].endswith("--db data/coach.db ios pregenerate")
+
+
 def test_mcp_unit_passes_the_database_before_the_subcommand():
     service = _unit("strength-intelligence-mcp.service")["Service"]
     start = service["ExecStart"]

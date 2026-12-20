@@ -696,17 +696,42 @@ unattributed set has both as null.
   server validates indexes/values, derives `velocity_mps` from the reps when the mean is omitted,
   and returns `reps_detail`/`rep_summary`. This is descriptive detail; it does not change load,
   RIR, prescriptions or scoring. The existing web import/API contract remains authoritative.
-- **Issued plans.** POST /api/ios/v1/prescriptions persists the normal prescription and returns a
-  single-use issued plan with a configured TTL (`issued_plan_ttl_seconds`, default 14 400 s = 4 h).
-  Either device of the pairing starts it by id only; plan content never comes from the phone. One
-  live plan is allowed per pairing; a newer issue supersedes the older one. A watch resolves the
-  plan through its parent phone.
+- **Issued plans.** POST /api/ios/v1/prescriptions queues a single-use issued plan (see
+  asynchronous issue below). A ready plan stays startable until the later of `ready_at + 1h` and
+  22:00 Europe/London on its `for_date`, stored as UTC in `plan_expires_at`; the fixed
+  `issued_plan_ttl_seconds` lifetime is retired and a stale key in `config/ios.v1.yaml` is ignored
+  on load and rejected on save. Either device of the pairing starts it by id only; plan content
+  never comes from the phone. One live plan is allowed per pairing; a newer issue supersedes the
+  older one. A watch resolves the plan through its parent phone.
+- **Daily pre-generation (strength-app#5).** A systemd timer runs `ios pregenerate` at 02:00
+  Europe/London (explicit timezone; `Persistent=true` catch-up later the same London day). For
+  each active phone pairing it ensures a valid plan for today through the same server-owned
+  default request path the app uses (`session_type=auto`, `minimum_session=false`), stored as a
+  normal issued plan (`plan_origin='pregenerated'`) and served by `GET /api/ios/v1/plans/current`
+  with no POST. A valid live plan — including one requested before 02:00 — is kept, never
+  duplicated or overwritten; a consumed plan for today is not replaced. When illness, a scheduled
+  deload or a drop confirmation needs the athlete's decision, pre-generation skips that pairing
+  and the ordinary request flow presents the question; it never answers on the athlete's behalf.
+  POST remains a request for a new plan and has no cache-hit semantics.
+- **Plan validity invalidation.** Each issued plan carries a `validity_fingerprint` of the
+  effective plan-affecting inputs for its `for_date`: the resolved settings registry (except
+  `cardio.*`), the volume budget, the athlete-profile plan fields, the parsed config/catalogue
+  documents and `PLAN_GENERATOR_VERSION` (bumped when generator/rules code changes output in a
+  way the documents cannot express). A settings save effective for a live plan's date, and every
+  `plans/current` read and live start, compare the fingerprint; a mismatch supersedes the row
+  (never deletes it) and nothing is regenerated — GET returns `none` and a live start returns
+  `410 plan_superseded` with `details.reason='plan_invalidated'` until the athlete requests a new
+  plan. History, readiness and logging today's workout do not invalidate; the start-time
+  constraint veto (`409 plan_not_executable`) is unchanged. Preserved replay and an offline start
+  recorded well before sync are exempt, so captured training is not orphaned by a later settings
+  change. Ready rows issued before migration `0096` have no fingerprint and are superseded on first
+  comparison; a queued legacy row still builds from current inputs and is stamped at publish.
 - **Asynchronous issue (R7).** The resolver build outlives the client's 10-second timeout, so the
   request is queued and built by one bounded dispatcher: `202` plus a database-backed request row,
   and `GET /api/ios/v1/plans/current` as the authoritative read for launch, foreground and polling.
   Two deadlines are separate: `request_expires_at` (`plan_request_ttl_seconds`, default 900)
-  bounds the build, and `plan_expires_at` (`issued_plan_ttl_seconds`, default 14400) bounds starting
-  a ready plan. Prescription rows are written in the start transaction, so an unstarted ready plan
+  bounds the build, and `plan_expires_at` (the Europe/London rule above) bounds starting a ready
+  plan. Plan dates (`for_date`) are Europe/London dates. Prescription rows are written in the start transaction, so an unstarted ready plan
   is a preview and not a prescription. Starting a `queued`/`building` plan is `409 plan_not_ready`;
   a failed build is `410 plan_failed`, and a session a stored constraint refuses is recorded as
   `error_code = constraint_veto` and never published. Starting also re-evaluates constraints as of
@@ -717,7 +742,8 @@ unattributed set has both as null.
 - **Mutation switch.** Set mutations_enabled: false in config/ios.v1.yaml to return every Phase 2
   mutation as 503 ios_mutations_disabled while bootstrap/today/history/progress remain available.
   The bootstrap capabilities report the writes as disabled. Settings → iOS settings edits this
-  switch and the two TTLs without restart; the save validates and rewrites only those keys.
+  switch and the plan-request TTL without restart; the save validates and rewrites only those keys.
+  Pre-generation also respects the switch and skips while mutations are disabled.
 - **Errors.** Phase 2 conflicts use {"error", "code", "fields", "details"} with codes such as confirmation_required, workout_active, plan_expired, plan_superseded, plan_consumed,
   workout_not_active, session_rpe_required and idempotency_conflict. Validation failures remain 400.
 - **Execution telemetry.** `workout_execution_event` is append-only and separate from

@@ -1023,19 +1023,21 @@ ios_issued_plan:
 | issued_plan_id | uuid4 hex, primary key |
 | device_id | references ios_device; device-scoped |
 | prescription_id | references the normal prescription; NULL for a post-R7 preview until start |
-| for_date | server-local YYYY-MM-DD; start is today-only |
+| for_date | Europe/London YYYY-MM-DD the plan is for |
 | session_type | resolved session type |
 | plan_json | exact plan shown to the client; never supplied by the phone |
 | readiness_json | **legacy**: always `{}`; readiness no longer gates or is stored at start |
 | readiness_ack | *(removed by migration `0092`)*: the retired acknowledgement. The plan request now rejects it as an unknown field |
 | created_at | UTC ISO-8601 |
-| request_expires_at / plan_expires_at | build deadline (default 15 min) and startable deadline (default 60 min, from `ready_at`) |
+| request_expires_at / plan_expires_at | build deadline (`plan_request_ttl_seconds`, default 15 min) and startable deadline: the later of `ready_at + 1h` and 22:00 Europe/London on `for_date`, stored UTC (strength-app#5; the fixed issued-plan TTL is retired) |
 | consumed_at | set atomically with workout creation |
-| superseded_at | set when a newer issue replaces this live plan |
+| superseded_at | set when a newer issue replaces this live plan, the pairing is revoked, or a settings/config/generator change invalidates it; the row is never deleted |
 | workout_id | references workout_session after start |
 | execution_id | uuid4; the workout the plan will become, minted at issue (migration 0076) so an offline start can name it before it reaches the server |
 | load_catalogue_json | the resolver's own load output for every taxonomy exercise (migration 0077), shipped so an offline substitution applies a server decision; null on older rows |
 | error_details_json | structured recovery facts for a failed build (per-session `reasons` and `suggestions`), written by the worker (migration 0090) and returned inside the plan-state `error`; null when the failure has none |
+| validity_fingerprint | SHA-256 of the effective plan-affecting settings/config/generator inputs for `for_date` at issue (migration 0096); a later mismatch supersedes the live row without regenerating. NULL on pre-0096 rows, which are superseded on first comparison |
+| plan_origin | `requested` (athlete asked) or `pregenerated` (daily 02:00 Europe/London ensure job, migration 0096) |
 
 A partial unique index permits one live, unstarted plan per device, and a unique index on
 `execution_id` permits one plan per execution. `for_date` may now be today or yesterday at start,

@@ -496,6 +496,10 @@ def _build_parser() -> argparse.ArgumentParser:
     ios_pair.add_argument("--ttl", type=int, default=ios_credentials.DEFAULT_TTL_SECONDS,
                           help="code lifetime in seconds (60-3600; default 300)")
     ios_sub.add_parser("devices", help="list paired devices")
+    ios_sub.add_parser(
+        "pregenerate",
+        help="ensure today's plan exists for each active phone pairing (02:00 job)",
+    )
     ios_revoke = ios_sub.add_parser("revoke", help="revoke one device")
     ios_revoke.add_argument("device_id", help="device id shown by 'ios devices'")
 
@@ -1163,6 +1167,42 @@ def _cmd_programme(args) -> int:
         store.close()
 
 
+def _cmd_ios_pregenerate(args, conn) -> int:
+    """Ensure today's plan per active phone pairing, then build what was queued.
+
+    This is the daily 02:00 Europe/London job (deploy/strength-plan-pregeneration.*);
+    a missed run catches up later the same London day because ensuring is idempotent
+    and only ever targets the current date. Host/scheduler operation only — there is
+    deliberately no web-UI equivalent, and no confirmation is answered here: a pairing
+    that needs the athlete's decision is skipped and reported.
+    """
+    from strength_coach.web import ios_plan_worker, plan_requests
+
+    results = plan_requests.ensure_todays_plans(conn)
+    if not results:
+        print("pregenerate: no active phone pairings")
+        return 0
+    for result in results:
+        line = (
+            f"pregenerate: pairing={result['pairing_device_id']} "
+            f"for_date={result['for_date']} action={result['action']} "
+            f"reason={result['reason']}"
+        )
+        if result.get("issued_plan_id"):
+            line += f" issued_plan_id={result['issued_plan_id']}"
+        if result.get("pending"):
+            line += f" pending={','.join(result['pending'])}"
+        print(line)
+    if any(result["action"] == "created" for result in results):
+        # Build now rather than depending on the web process noticing: the queue row is
+        # the same one the dispatcher drains, and guarded claim/publish make the two
+        # safe to race. Bounded so a poison row cannot loop the timer forever.
+        for _ in range(10):
+            if not ios_plan_worker.drain_once(args.db):
+                break
+    return 0
+
+
 def _cmd_ios(args) -> int:
     store = db.Store(args.db)
     try:
@@ -1212,6 +1252,8 @@ def _cmd_ios(args) -> int:
             if revoked_watches:
                 print("revoked watches: " + ", ".join(revoked_watches))
             return 0
+        if args.ios_action == "pregenerate":
+            return _cmd_ios_pregenerate(args, conn)
         print("unknown ios action")
         return 2
     finally:
