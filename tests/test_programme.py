@@ -264,7 +264,7 @@ def test_scheduled_deload_can_be_applied_after_confirmation():
     assert applied.notes["deload_suggestion"]["applied"] is False
     assert any("MOD-DELOAD-001" in warning for warning in applied.warnings)
     squat = next(item for item in applied.items if item.exercise_id == "ssb_squat")
-    assert squat.sets == 3
+    assert squat.sets == 2
 
 
 def test_legacy_postponement_records_keep_the_historical_schedule_anchor():

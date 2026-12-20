@@ -162,15 +162,15 @@ def test_volume_class_uses_the_candidates_marginal_contribution(scale_name: str)
 
 
 def test_secondary_volume_usefulness_can_decide_the_winner() -> None:
-    # Both support candidates are complementary and non-redundant. The first adds volume to a
-    # pattern that is already over target; the second fills a genuine deficit.
+    # Both support candidates are complementary and non-redundant. The first pushes a pattern
+    # with a smaller gap past target; the second fills a genuine deficit.
     base, assignment_a = _secondary_assignment("bench_press", "ab_wheel")
     assignment_b = {**assignment_a, "bench_support": "dumbbell_row"}
     panel = {
         "band": {"low": 0.0, "high": 999.0},
         "after": 0.0,
         "groups": {
-            "horizontal_push": {"target": 12.0, "after": 15.0},
+            "horizontal_push": {"target": 9.0, "after": 11.0},
             "horizontal_pull": {"target": 9.0, "after": 9.0},
         },
     }

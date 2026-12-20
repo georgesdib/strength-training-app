@@ -1260,7 +1260,7 @@ def test_volume_settings_endpoint_reads_effective_budget_and_policy(server):
     assert status == 200
     data = json.loads(body)
     assert data["date"] == "2024-01-01"
-    assert data["budget"]["weekly_target"]["squat"] == 8.5
+    assert data["budget"]["weekly_target"]["squat"] == 7.5
     assert data["budget"]["session_cap"]["total"] == 30
     assert data["policy"]["volume.ledger.coverage"] == "unknown"
     assert data["athlete"]["main_lift_policy"] == "preserve"
@@ -1551,7 +1551,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     suggested_squat = next(
         item for item in suggested["items"] if item["exercise_id"] == "ssb_squat"
     )
-    assert suggested_squat["sets"] == 4
+    assert suggested_squat["sets"] == 3
 
     deferred = post(server, "/api/prescribe", {
         "date": "2024-02-05",
@@ -1585,7 +1585,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     assert applied["notes"]["deload"]["trigger"] == "scheduled"
     assert applied["fallback_level"] == "fatigue_reduced"
     squat = next(item for item in applied["items"] if item["exercise_id"] == "ssb_squat")
-    assert squat["sets"] == 3
+    assert squat["sets"] == 2
 
     # The event's window ended on 2024-02-11, so it is no longer surfaced after acceptance.
     subsequent = post(server, "/api/prescribe", {

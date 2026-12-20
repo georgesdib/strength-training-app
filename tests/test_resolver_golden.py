@@ -19,6 +19,9 @@ A hash change here means the resolver's output moved. Treat it as a bug, not a f
 
 Regenerated 2026-12-19 to drop the removed inert time_cap_s metadata key from the hashed rows;
 no resolver decision or assignment changed.
+
+Regenerated 2026-12-20 for the intended programme change reducing heavy main/support lifts from
+four to three sets and lowering the default weekly volume targets; assignments are unchanged.
 """
 
 from __future__ import annotations
@@ -37,15 +40,15 @@ pytestmark = pytest.mark.golden
 
 # Captured 2026-12-13 on rust-port; see the module docstring for provenance.
 RESOLVER_ROWS_SHA256 = {
-    "accessory_coverage": "ccbf41c880bf8adb48298ec9d3414c1522a35983f9261e38b9674aab265bcb91",
-    "accessory_stimulus": "aba1e4679df2bec7fe17e7f0fa360c936c965d6fb1c4163d34e10a5181c44601",
-    "accessory_stimulus_high": "efd50b2afc98391605d2225dfd3f35e33a24d6e76eac084014b5e703f0566155",
-    "divergent": "9be1c2927269f863f6c901558f43c6fe4174949819e94c162d80419af69cf915",
-    "secondary_complementarity": "ccbf41c880bf8adb48298ec9d3414c1522a35983f9261e38b9674aab265bcb91",
-    "secondary_redundancy": "31b48d6f0371a51f5188aca28d40d1fd3bb8805e5a62c6eed442faea089c7110",
-    "straight": "d640c172236d8a0f2d487f499191d316797f303a2c3fe510fdbd8664a50b7283",
-    "substitution": "17c8e8f8d67aa72d32cd67bdb26949e6ff91e704be3b7387eaad37acc24e5eed",
-    "top_set": "e19936207d0df89bf892dedaa770e138a02ade270a1681e654178994e4467930",
+    "accessory_coverage": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
+    "accessory_stimulus": "8c789f853ad88fd83b6d5dc91b98814a90808cb0046fedfcc46b5b56ab00d58e",
+    "accessory_stimulus_high": "13b0cef13066cd42e692453befca14dbf0b2fcfd78c4af952a9556bc114444a4",
+    "divergent": "abb91841a03ed15b00e370bbd2bacebe296d0de2b392a1fe0d900f3453c88d83",
+    "secondary_complementarity": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
+    "secondary_redundancy": "2e20dbb965e22dcfdd491a1e5209abfdcc3175955c3245c2b278d745d3b0542f",
+    "straight": "692f0cc0828de54e76950fa008fda08646317368c0b5ecb86d2ea6b2fe41d1bd",
+    "substitution": "2c65c8a074febab44ac3c11afc7eec54139e7621c4cb5189aacfb0e38592ad6c",
+    "top_set": "dd2ad6949610c3e1340b4a2a87ab94a6f86067c7c6907bf0e4eed69eb38503ab",
 }
 
 
