@@ -198,6 +198,18 @@ def test_superseded_decisions_are_recorded() -> None:
             )
 
 
+def test_decision_manifest_matches_register() -> None:
+    from tools import build_decisions_index as decisions_index
+
+    assert decisions_index.validate() == []
+
+
+def test_current_decisions_index_is_current() -> None:
+    from tools import build_decisions_index as decisions_index
+
+    assert decisions_index.CURRENT.read_text(encoding="utf-8") == decisions_index.render()
+
+
 def test_audit_closeout_has_no_undated_register_count() -> None:
     text = _read("docs", "archive", "AUDIT-CLOSEOUT.md")
     assert not re.search(r"register has \*\*\d+ entries\*\*", text, re.IGNORECASE)

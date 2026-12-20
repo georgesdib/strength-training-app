@@ -280,7 +280,7 @@ The logs are messy in ways that are not obvious: `0` means five different things
 2. [`ROADMAP.md`](ROADMAP.md) — where the project is right now, and what is next
 3. [`docs/technical/methodology/METHODOLOGY.md`](docs/technical/methodology/METHODOLOGY.md) — canonical decision flow, limitations and
    what the app will never do; [`docs/technical/reference/PRIVACY.md`](docs/technical/reference/PRIVACY.md) — public/private boundary
-4. [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md) — decisions that are expensive to reverse
+4. [`docs/technical/decisions/DECISIONS-CURRENT.md`](docs/technical/decisions/DECISIONS-CURRENT.md) — current decisions that are expensive to reverse; [`DECISIONS.md`](docs/technical/decisions/DECISIONS.md) is the append-only full log
 5. [`docs/technical/architecture/ARCHITECTURE.md`](docs/technical/architecture/ARCHITECTURE.md) — layers, data flow, where the LLM sits
 6. [`docs/technical/architecture/DATA-MODEL.md`](docs/technical/architecture/DATA-MODEL.md) — schemas, append-only records
 7. [`docs/technical/architecture/DATA-QUALITY.md`](docs/technical/architecture/DATA-QUALITY.md) — the data-quality ledger (`DQ-*`)

@@ -163,6 +163,7 @@ def lane_docs() -> int:
         ["tools/programme_summary.py", "--write"],
         ["tools/workout_generation_example.py", "--write"],
         ["tools/build_catalogue.py", "--write"],
+        ["tools/build_decisions_index.py", "--write"],
     )
     for generator in generators:
         if not _exists(generator[0]):

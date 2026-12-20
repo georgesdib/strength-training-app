@@ -1,0 +1,1064 @@
+# Current-status manifest for the append-only decision register (DECISIONS.md).
+# One entry per primary DEC-* row. Status is active | partial | superseded | withdrawn.
+# Each change is superseded (by the new ID, with source: portfolio when it lives
+# outside this register) or withdrawn. A clause marks a specific part; a
+# clause-less change supersedes or withdraws the whole decision.
+# Render with: python tools/build_decisions_index.py --write
+schema_version: "1.0.0"
+decisions:
+  DEC-ACWR-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-EXPOSURE-02
+      clause: "never-veto clause"
+  DEC-AFC-01:
+    status: active
+  DEC-AFC-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-AFC-12
+      clause: "configuration-revision clause"
+  DEC-AFC-03:
+    status: active
+  DEC-AFC-04:
+    status: active
+  DEC-AFC-05:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-26
+      clause: "nudge source clause only"
+    - kind: superseded
+      by: DEC-AFC-11
+      clause: "one-nudge-per-surface clause only"
+  DEC-AFC-06:
+    status: active
+  DEC-AFC-07:
+    status: active
+  DEC-AFC-08:
+    status: active
+  DEC-AFC-09:
+    status: active
+  DEC-AFC-10:
+    status: active
+  DEC-AFC-11:
+    status: active
+  DEC-AFC-12:
+    status: active
+  DEC-BACK-03:
+    status: active
+  DEC-BACKEXT-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-BACKEXT-02
+      clause: "historical-rows clause"
+  DEC-BACKEXT-02:
+    status: active
+  DEC-BACKSIGNAL-01:
+    status: active
+  DEC-CARDIO-01:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-CARDIO-19
+      external: portfolio
+  DEC-CATALOGUE-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-CATALOGUE-02
+      clause: "generated-artifact scope only"
+  DEC-CATALOGUE-02:
+    status: active
+  DEC-CONTINUITY-01:
+    status: active
+  DEC-CONTINUITY-02:
+    status: active
+  DEC-CONTINUITY-03:
+    status: active
+  DEC-CONTINUITY-04:
+    status: active
+  DEC-CONTINUITY-05:
+    status: active
+  DEC-CONTINUITY-06:
+    status: active
+  DEC-CORE-01:
+    status: active
+  DEC-CRITIQUE-01:
+    status: active
+  DEC-CRITIQUE-02:
+    status: active
+  DEC-DELOAD-01:
+    status: active
+  DEC-DELOAD-02:
+    status: active
+  DEC-DEMAND-01:
+    status: active
+  DEC-DUP-01:
+    status: active
+  DEC-DURATION-01:
+    status: active
+  DEC-E1RM-01:
+    status: active
+  DEC-E1RM-02:
+    status: active
+  DEC-E1RM-CAL-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-E1RM-CAL-02
+      clause: "report-only calibration"
+  DEC-E1RM-CAL-02:
+    status: active
+  DEC-E1RM-COVERAGE-01:
+    status: active
+  DEC-E1RM-DECAY-01:
+    status: active
+  DEC-E1RM-PLAUS-01:
+    status: active
+  DEC-E1RM-PLAUS-02:
+    status: active
+  DEC-E1RM-SOURCE-01:
+    status: active
+  DEC-EVAL-01:
+    status: active
+  DEC-EVAL-02:
+    status: active
+  DEC-EVAL-03:
+    status: active
+  DEC-EVAL-04:
+    status: active
+  DEC-EVAL-05:
+    status: active
+  DEC-EVAL-06:
+    status: active
+  DEC-EVAL-07:
+    status: active
+  DEC-EVAL-08:
+    status: active
+  DEC-EVAL-09:
+    status: active
+  DEC-EXPOSURE-01:
+    status: active
+  DEC-EXPOSURE-02:
+    status: active
+  DEC-FFM-01:
+    status: active
+  DEC-FFM-02:
+    status: active
+  DEC-FFM-03:
+    status: active
+  DEC-FFM-04:
+    status: active
+  DEC-FORM-01:
+    status: active
+  DEC-FORM-02:
+    status: active
+  DEC-FORM-03:
+    status: active
+  DEC-FORM-04:
+    status: active
+  DEC-FORM-05:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-FORM-06
+      clause: "active prospective follow-up clause only"
+  DEC-FORM-06:
+    status: active
+  DEC-GRIP-01:
+    status: active
+  DEC-GRIP-02:
+    status: active
+  DEC-HR-01:
+    status: active
+  DEC-IMPORT-01:
+    status: active
+  DEC-INJURY-01:
+    status: active
+  DEC-INJURY-02:
+    status: active
+  DEC-INJURY-03:
+    status: active
+  DEC-INJURY-04:
+    status: active
+  DEC-INJURY-05:
+    status: active
+  DEC-INJURY-06:
+    status: active
+  DEC-INJURY-07:
+    status: active
+  DEC-INJURY-08:
+    status: active
+  DEC-INJURY-09:
+    status: active
+  DEC-INJURY-10:
+    status: active
+  DEC-INJURY-11:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-INJURY-12
+  DEC-INJURY-12:
+    status: active
+  DEC-INJURY-13:
+    status: active
+  DEC-INJURY-14:
+    status: active
+  DEC-IOS-01:
+    status: active
+  DEC-IOS-02:
+    status: active
+  DEC-IOS-03:
+    status: active
+  DEC-IOS-04:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-IOS-08
+      clause: "load clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-17
+      clause: "plan-edit clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-23
+  DEC-IOS-05:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-23
+  DEC-IOS-06:
+    status: active
+  DEC-IOS-07:
+    status: active
+  DEC-IOS-08:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-17
+      clause: "plan-edit surface only"
+    - kind: superseded
+      by: DEC-RESOLVER-23
+  DEC-IOS-09:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-17
+      clause: "plan-edit surface only"
+    - kind: superseded
+      by: DEC-RESOLVER-23
+  DEC-KNEEFLEX-01:
+    status: active
+  DEC-LIFT-READY-01:
+    status: active
+  DEC-LIFT-READY-02:
+    status: active
+  DEC-LLM-01:
+    status: active
+  DEC-LLM-02:
+    status: active
+  DEC-LLM-03:
+    status: active
+  DEC-LLM-04:
+    status: withdrawn
+    changes:
+    - kind: withdrawn
+  DEC-LLM-05:
+    status: withdrawn
+    changes:
+    - kind: withdrawn
+  DEC-LLM-06:
+    status: withdrawn
+    changes:
+    - kind: withdrawn
+  DEC-LLM-07:
+    status: active
+  DEC-LLM-08:
+    status: active
+  DEC-LLM-09:
+    status: withdrawn
+    changes:
+    - kind: withdrawn
+  DEC-LLM-10:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-LLM-14
+  DEC-LLM-11:
+    status: active
+  DEC-LLM-12:
+    status: partial
+    changes:
+    - kind: superseded
+      by: ADR-INT-003
+      external: portfolio
+      clause: "read-only capability and MCP scheduling clauses only"
+  DEC-LLM-13:
+    status: partial
+    changes:
+    - kind: superseded
+      by: ADR-INT-003
+      external: portfolio
+      clause: "item 7 only: MCP server over Tailscale as an Iteration 2 candidate"
+    - kind: superseded
+      by: ADR-INT-004
+      external: portfolio
+      clause: "item 7 only: MCP server over Tailscale as an Iteration 2 candidate"
+  DEC-LLM-14:
+    status: active
+  DEC-LLM-15:
+    status: active
+  DEC-LLM-16:
+    status: partial
+    changes:
+    - kind: withdrawn
+      clause: "proposal-preservation clause"
+  DEC-LLM-17:
+    status: active
+  DEC-LOAD-02:
+    status: active
+  DEC-LOG-01:
+    status: active
+  DEC-LONGEVITY-01:
+    status: active
+  DEC-LONGEVITY-02:
+    status: active
+  DEC-LONGEVITY-03:
+    status: active
+  DEC-LONGEVITY-04:
+    status: active
+  DEC-LONGEVITY-05:
+    status: active
+  DEC-MEASURE-01:
+    status: active
+  DEC-MEASURE-02:
+    status: active
+  DEC-MEASURE-03:
+    status: active
+  DEC-MIN-01:
+    status: active
+  DEC-MIN-02:
+    status: active
+  DEC-MON-01:
+    status: active
+  DEC-MON-02:
+    status: active
+  DEC-MON-03:
+    status: active
+  DEC-MON-04:
+    status: active
+  DEC-MON-05:
+    status: active
+  DEC-NULLDATE-01:
+    status: active
+  DEC-OUTCOME-01:
+    status: active
+  DEC-PORT-01:
+    status: active
+  DEC-POWER-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-POWER-02
+      clause: "RIR 4-5 clause"
+  DEC-POWER-02:
+    status: active
+  DEC-POWER-03:
+    status: active
+  DEC-POWER-04:
+    status: active
+  DEC-POWER-05:
+    status: active
+  DEC-PRESCRIBE-01:
+    status: active
+  DEC-PRESCRIBE-02:
+    status: active
+  DEC-PRIVACY-01:
+    status: active
+  DEC-PROGRAMME-01:
+    status: active
+  DEC-PROGRAMME-02:
+    status: active
+  DEC-PROGRAMME-03:
+    status: active
+  DEC-PROGRAMME-04:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-PROGRAMME-08
+      clause: "bench+squat SSB-support clause"
+  DEC-PROGRAMME-05:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-PROGRAMME-17
+      clause: "reactive-override clause only"
+  DEC-PROGRAMME-06:
+    status: active
+  DEC-PROGRAMME-07:
+    status: active
+  DEC-PROGRAMME-08:
+    status: active
+  DEC-PROGRAMME-09:
+    status: active
+  DEC-PROGRAMME-10:
+    status: active
+  DEC-PROGRAMME-11:
+    status: active
+  DEC-PROGRAMME-12:
+    status: active
+  DEC-PROGRAMME-13:
+    status: active
+  DEC-PROGRAMME-14:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-PROGRAMME-16
+      clause: "full-session precedence and whole-session-unchanged clauses"
+  DEC-PROGRAMME-15:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-PROGRAMME-16
+      clause: "full-session precedence and whole-session-unchanged clauses"
+  DEC-PROGRAMME-16:
+    status: active
+  DEC-PROGRAMME-17:
+    status: active
+  DEC-PROGRAMME-18:
+    status: active
+  DEC-PROGRAMME-19:
+    status: active
+  DEC-PROGRAMME-20:
+    status: active
+  DEC-PROGRAMME-21:
+    status: active
+  DEC-PROGRAMME-22:
+    status: active
+  DEC-PULL-01:
+    status: active
+  DEC-PULL-02:
+    status: active
+  DEC-RAMP-01:
+    status: active
+  DEC-RAMP-02:
+    status: active
+  DEC-READINESS-01:
+    status: active
+  DEC-READINESS-02:
+    status: active
+  DEC-READINESS-03:
+    status: active
+  DEC-READINESS-04:
+    status: active
+  DEC-READINESS-05:
+    status: active
+  DEC-READINESS-06:
+    status: active
+  DEC-READINESS-07:
+    status: active
+  DEC-READINESS-08:
+    status: active
+  DEC-READINESS-10:
+    status: active
+  DEC-READINESS-12:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-READINESS-22
+  DEC-READINESS-13:
+    status: active
+  DEC-READINESS-14:
+    status: active
+  DEC-READINESS-15:
+    status: active
+  DEC-READINESS-16:
+    status: active
+  DEC-READINESS-17:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-READINESS-23
+      clause: "category-scope clause only"
+  DEC-READINESS-18:
+    status: active
+  DEC-READINESS-19:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-READINESS-21
+      clause: "readiness_setting clause only"
+  DEC-READINESS-20:
+    status: active
+  DEC-READINESS-21:
+    status: active
+  DEC-READINESS-22:
+    status: active
+  DEC-READINESS-23:
+    status: active
+  DEC-READINESS-24:
+    status: active
+  DEC-READINESS-25:
+    status: active
+  DEC-REGIME-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-REGIME-02
+      clause: "active-analysis status only (thresholds and informational nature unchanged)"
+  DEC-REGIME-02:
+    status: active
+  DEC-REPS-01:
+    status: active
+  DEC-REPS-02:
+    status: active
+  DEC-RESIDUAL-01:
+    status: active
+  DEC-RESOLVER-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-07
+      clause: "implementation-status clause only"
+  DEC-RESOLVER-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-09
+      clause: "no-eligibility fallback clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-10
+      clause: "rotation score clause and retired rotation/preference weight entries"
+    - kind: superseded
+      by: DEC-RESOLVER-15
+      clause: "deterministic dwell and rotation-setting clauses only"
+  DEC-RESOLVER-03:
+    status: active
+  DEC-RESOLVER-04:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-08
+      clause: "conventional top-set eligibility clause only"
+  DEC-RESOLVER-05:
+    status: active
+  DEC-RESOLVER-06:
+    status: active
+  DEC-RESOLVER-07:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SETTINGS-02
+      clause: "resolver default-off clause only"
+  DEC-RESOLVER-08:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-13
+      clause: "conventional_deadlift classification clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-39
+      clause: "conventional exclusion clause only"
+  DEC-RESOLVER-09:
+    status: active
+  DEC-RESOLVER-10:
+    status: active
+  DEC-RESOLVER-11:
+    status: active
+  DEC-RESOLVER-12:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SETTINGS-02
+      clause: "flag stays off by default clause only"
+  DEC-RESOLVER-13:
+    status: active
+  DEC-RESOLVER-14:
+    status: active
+  DEC-RESOLVER-15:
+    status: active
+  DEC-RESOLVER-16:
+    status: active
+  DEC-RESOLVER-17:
+    status: active
+  DEC-RESOLVER-18:
+    status: active
+  DEC-RESOLVER-19:
+    status: active
+  DEC-RESOLVER-20:
+    status: active
+  DEC-RESOLVER-21:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-22
+      clause: "continuity clause only"
+  DEC-RESOLVER-22:
+    status: active
+  DEC-RESOLVER-23:
+    status: active
+  DEC-RESOLVER-24:
+    status: active
+  DEC-RESOLVER-25:
+    status: active
+  DEC-RESOLVER-26:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-AFC-11
+      clause: "fall-through clause only"
+  DEC-RESOLVER-27:
+    status: active
+  DEC-RESOLVER-28:
+    status: active
+  DEC-RESOLVER-29:
+    status: active
+  DEC-RESOLVER-30:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-31
+      clause: "class-semantics clause only"
+  DEC-RESOLVER-31:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-32
+      clause: "stimulus cost-only clause only"
+  DEC-RESOLVER-32:
+    status: active
+  DEC-RESOLVER-33:
+    status: active
+  DEC-RESOLVER-34:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-35
+      clause: "unrated-pending consequence only"
+  DEC-RESOLVER-35:
+    status: active
+  DEC-RESOLVER-36:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-38
+      clause: "attribution/label clause only"
+  DEC-RESOLVER-37:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-38
+      clause: "attribution/label clause only"
+  DEC-RESOLVER-38:
+    status: active
+  DEC-RESOLVER-39:
+    status: active
+  DEC-RESOLVER-40:
+    status: active
+  DEC-RESOLVER-41:
+    status: active
+  DEC-RESOLVER-42:
+    status: active
+  DEC-RESOLVER-43:
+    status: active
+  DEC-RESOLVER-44:
+    status: active
+  DEC-RESOLVER-45:
+    status: active
+  DEC-RESOLVER-46:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-48
+      clause: "selection-exclusion clause only"
+  DEC-RESOLVER-47:
+    status: active
+  DEC-RESOLVER-48:
+    status: active
+  DEC-REVIEW-01:
+    status: active
+  DEC-RIR-01:
+    status: active
+  DEC-RIR-02:
+    status: active
+  DEC-RIR-03:
+    status: active
+  DEC-RIR-04:
+    status: active
+  DEC-RIR-05:
+    status: active
+  DEC-RIR-06:
+    status: active
+  DEC-RUBRIC-01:
+    status: active
+  DEC-RULES-01:
+    status: active
+  DEC-RULES-02:
+    status: active
+  DEC-SCHEDULE-01:
+    status: active
+  DEC-SELECT-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-LLM-14
+      clause: "optional LLM chooser clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-01
+      clause: "automatic-selection clauses only"
+  DEC-SELECT-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-01
+      clause: "automatic-selection clauses only"
+  DEC-SELECT-03:
+    status: active
+  DEC-SELECT-04:
+    status: active
+  DEC-SELECT-05:
+    status: active
+  DEC-SELECT-06:
+    status: active
+  DEC-SELECT-07:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-01
+      clause: "automatic-selection clauses only"
+  DEC-SELECT-08:
+    status: active
+  DEC-SELECT-09:
+    status: active
+  DEC-SELECT-10:
+    status: active
+  DEC-SELECT-11:
+    status: active
+  DEC-SELECT-12:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-01
+      clause: "automatic-selection clauses only"
+  DEC-SESSION-01:
+    status: active
+  DEC-SESSION-02:
+    status: active
+  DEC-SESSION-03:
+    status: active
+  DEC-SETTINGS-01:
+    status: active
+  DEC-SETTINGS-02:
+    status: active
+  DEC-SHADOW-01:
+    status: active
+  DEC-SPINE-01:
+    status: active
+  DEC-SPINE-02:
+    status: active
+  DEC-SPINE-03:
+    status: active
+  DEC-SPINE-04:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SPINE-05
+      clause: "hinge-only cap scope"
+  DEC-SPINE-05:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SPINE-09
+      clause: "bench+hinge support-lift clause only"
+  DEC-SPINE-06:
+    status: active
+  DEC-SPINE-07:
+    status: active
+  DEC-SPINE-08:
+    status: active
+  DEC-SPINE-09:
+    status: active
+  DEC-SPINE-10:
+    status: active
+  DEC-SRPE-01:
+    status: active
+  DEC-STATE-01:
+    status: active
+  DEC-STATE-02:
+    status: active
+  DEC-STATE-03:
+    status: active
+  DEC-STATE-04:
+    status: active
+  DEC-STATE-05:
+    status: active
+  DEC-STATE-06:
+    status: active
+  DEC-STORE-01:
+    status: active
+  DEC-STORE-02:
+    status: active
+  DEC-STORE-03:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-READINESS-01
+  DEC-STRESS-01:
+    status: active
+  DEC-SYMPTOM-01:
+    status: active
+  DEC-SYMPTOM-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SYMPTOM-08
+      clause: "level-1 settlement clause"
+  DEC-SYMPTOM-03:
+    status: active
+  DEC-SYMPTOM-04:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-SYMPTOM-08
+  DEC-SYMPTOM-05:
+    status: active
+  DEC-SYMPTOM-06:
+    status: active
+  DEC-SYMPTOM-07:
+    status: active
+  DEC-SYMPTOM-08:
+    status: active
+  DEC-SYMPTOM-09:
+    status: active
+  DEC-TECH-01:
+    status: active
+  DEC-TEST-01:
+    status: active
+  DEC-TIME-01:
+    status: active
+  DEC-TRAPBAR-01:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-TRAPBAR-02
+  DEC-TRAPBAR-02:
+    status: active
+  DEC-TRAPBAR-03:
+    status: active
+  DEC-UI-01:
+    status: active
+  DEC-UNDUL-01:
+    status: active
+  DEC-VALIDATION-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-CONTINUITY-06
+      clause: "continuity clause"
+  DEC-VARIANT-01:
+    status: active
+  DEC-VARIANT-02:
+    status: active
+  DEC-VARIANT-03:
+    status: active
+  DEC-VARIANT-04:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VARIANT-05
+      clause: "pattern/muscle clause only"
+  DEC-VARIANT-05:
+    status: active
+  DEC-VARIANT-06:
+    status: active
+  DEC-VBT-01:
+    status: active
+  DEC-VBT-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VBT-06
+      clause: "hex-bar withholding clause only"
+  DEC-VBT-03:
+    status: active
+  DEC-VBT-04:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VBT-09
+      clause: "per-rep clause"
+  DEC-VBT-05:
+    status: active
+  DEC-VBT-06:
+    status: active
+  DEC-VBT-07:
+    status: active
+  DEC-VBT-08:
+    status: active
+  DEC-VBT-09:
+    status: active
+  DEC-VBT-10:
+    status: active
+  DEC-VBT-11:
+    status: active
+  DEC-VBT-12:
+    status: active
+  DEC-VBT-13:
+    status: active
+  DEC-VBT-14:
+    status: active
+  DEC-VBT-15:
+    status: active
+  DEC-VELOCITY-01:
+    status: active
+  DEC-VOLUME-01:
+    status: active
+  DEC-VOLUME-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VOLUME-03
+      clause: "under-MEV report-only clause"
+  DEC-VOLUME-03:
+    status: active
+  DEC-VOLUME-04:
+    status: active
+  DEC-VOLUME-05:
+    status: active
+  DEC-VOLUME-06:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VOLUME-36
+      clause: "main-lift top-up opt-in clauses only"
+  DEC-VOLUME-07:
+    status: active
+  DEC-VOLUME-08:
+    status: active
+  DEC-VOLUME-09:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VOLUME-36
+      clause: "main-lift top-up opt-in clauses only"
+  DEC-VOLUME-10:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VOLUME-34
+      clause: "explicit `budget.weekly_total` clause only"
+  DEC-VOLUME-11:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-VOLUME-35
+      clause: "floor default and main-lift-only trim clause only"
+  DEC-VOLUME-12:
+    status: active
+  DEC-VOLUME-13:
+    status: active
+  DEC-VOLUME-14:
+    status: active
+  DEC-VOLUME-15:
+    status: active
+  DEC-VOLUME-16:
+    status: active
+  DEC-VOLUME-17:
+    status: active
+  DEC-VOLUME-18:
+    status: active
+  DEC-VOLUME-19:
+    status: active
+  DEC-VOLUME-20:
+    status: active
+  DEC-VOLUME-21:
+    status: active
+  DEC-VOLUME-22:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SETTINGS-02
+      clause: "registry-default clause only"
+  DEC-VOLUME-23:
+    status: active
+  DEC-VOLUME-24:
+    status: active
+  DEC-VOLUME-25:
+    status: active
+  DEC-VOLUME-26:
+    status: active
+  DEC-VOLUME-27:
+    status: active
+  DEC-VOLUME-28:
+    status: active
+  DEC-VOLUME-29:
+    status: active
+  DEC-VOLUME-30:
+    status: active
+  DEC-VOLUME-31:
+    status: active
+  DEC-VOLUME-32:
+    status: active
+  DEC-VOLUME-33:
+    status: active
+  DEC-VOLUME-34:
+    status: active
+  DEC-VOLUME-35:
+    status: active
+  DEC-VOLUME-36:
+    status: active
+  DEC-W1-01:
+    status: active
+  DEC-W1-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-TIME-01
+      clause: "fallback/no-automatic-cut clauses"
+  DEC-W1-03:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-TIME-01
+      clause: "fallback/no-automatic-cut clauses"
+  DEC-W12-01:
+    status: active
+  DEC-W2-01:
+    status: active
+  DEC-W3-01:
+    status: active
+  DEC-W3-02:
+    status: active
+  DEC-W3-03:
+    status: active
+  DEC-W4-01:
+    status: active
+  DEC-W5-01:
+    status: active
+  DEC-W7-01:
+    status: active
+  DEC-W8-01:
+    status: active
+  DEC-W9-01:
+    status: active
+  DEC-WEB-01:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-WEB-03
+      clause: "loopback/origin guard"
+  DEC-WEB-02:
+    status: active
+  DEC-WEB-03:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-WEB-04
+      clause: "planned-auth clause only"
+  DEC-WEB-04:
+    status: active
+  DEC-WINDOW-01:
+    status: active

@@ -619,6 +619,14 @@ documents:
   status: reference
   audience: public
   nav: true
+- id: decisions-current
+  path: docs/technical/decisions/DECISIONS-CURRENT.md
+  title: CURRENT DECISION REGISTRY
+  description: generated current decisions (active and partially superseded); the append-only log holds the full history
+  category: technical-decisions
+  status: canonical
+  audience: public
+  nav: true
 - id: decisions
   path: docs/technical/decisions/DECISIONS.md
   title: DECISION LOG

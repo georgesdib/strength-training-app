@@ -12,7 +12,7 @@ progression and scoring.
 
 Read only what the task needs:
 - `ROADMAP.md` — open work and next actions only. Completed history is in ROADMAP-DONE.md and retired/decided-against work is in ROADMAP-RETIRED.md; read the archives only for an audit or a past-deliverable question.
-- `docs/technical/decisions/DECISIONS.md` — expensive-to-reverse decisions.
+- `docs/technical/decisions/DECISIONS-CURRENT.md` — current expensive-to-reverse decisions (generated). `DECISIONS.md` is the append-only full record, including superseded and withdrawn decisions.
 - `docs/technical/architecture/DATA-MODEL.md` — canonical schema.
 - `docs/technical/reference/API.md` — HTTP contracts.
 - `docs/README.md` and `docs/manifest.yaml` — public documentation index and metadata.

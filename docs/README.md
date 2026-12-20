@@ -110,7 +110,8 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 ## Technical — reference, decisions and registers
 
 - [API.md](technical/reference/API.md) — HTTP API routes, security, limits and errors
-- [DECISIONS.md](technical/decisions/DECISIONS.md) — append-only decision log (`DEC-*`)
+- [DECISIONS-CURRENT.md](technical/decisions/DECISIONS-CURRENT.md) — generated current decision registry (active and partially superseded decisions)
+- [DECISIONS.md](technical/decisions/DECISIONS.md) — append-only decision log (`DEC-*`) with the full history
 - [REFERENCES.md](technical/reference/REFERENCES.md) — bibliography with DOIs and usage
 - [LIMITATIONS-REGISTER.md](technical/reference/LIMITATIONS-REGISTER.md) — living limitation index
 - [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md) — live ambiguities and defaults

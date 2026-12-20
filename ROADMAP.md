@@ -25,7 +25,7 @@ Then read, in order:
 
 1. [`USER-GUIDE.md`](USER-GUIDE.md) — how to use what exists
 2. **this file** — what is open and what is next
-3. [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md) — decisions that are expensive to reverse
+3. [`docs/technical/decisions/DECISIONS-CURRENT.md`](docs/technical/decisions/DECISIONS-CURRENT.md) — current decisions that are expensive to reverse; [`DECISIONS.md`](docs/technical/decisions/DECISIONS.md) is the append-only full log
 4. [`docs/technical/reference/OPEN-QUESTIONS.md`](docs/technical/reference/OPEN-QUESTIONS.md) — what is still ambiguous, with defaults
 5. [`ROADMAP-DONE.md`](ROADMAP-DONE.md) — delivered history (audit only, not a default read)
 6. [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) — retired/decided-against work (audit only)
@@ -143,5 +143,5 @@ a backlog item.
 - **Retired work:** [ROADMAP-RETIRED.md](ROADMAP-RETIRED.md)
 - **UI surface:** [docs/technical/reference/UI-MAP.md](docs/technical/reference/UI-MAP.md)
 - **Evidence:** [docs/technical/reference/REFERENCES.md](docs/technical/reference/REFERENCES.md)
-- **Decisions:** [docs/technical/decisions/DECISIONS.md](docs/technical/decisions/DECISIONS.md)
+- **Decisions:** [docs/technical/decisions/DECISIONS-CURRENT.md](docs/technical/decisions/DECISIONS-CURRENT.md) (full log: [DECISIONS.md](docs/technical/decisions/DECISIONS.md))
 - **Open questions:** [docs/technical/reference/OPEN-QUESTIONS.md](docs/technical/reference/OPEN-QUESTIONS.md)
