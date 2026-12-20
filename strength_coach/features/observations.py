@@ -147,7 +147,7 @@ def _comparable_sessions(conn, start: str, end: str) -> tuple[list[dict[str, Any
     """
     rows = conn.execute(
         """
-        SELECT w.workout_id, w.for_date, w.session_type, w.status,
+        SELECT w.workout_id, w.for_date, w.session_type, w.status, w.provenance,
                COALESCE(s.voided, 0) AS voided, s.session_id
           FROM workout_session w
           LEFT JOIN session s ON s.session_id = w.workout_id
@@ -169,6 +169,10 @@ def _comparable_sessions(conn, start: str, end: str) -> tuple[list[dict[str, Any
             continue
         if session_identity.is_technique(row["session_type"]):
             excluded["technique"] = excluded.get("technique", 0) + 1
+            continue
+        if row["provenance"] == "manual_recovery":
+            # No adherence claim for a refused plan that was never started.
+            excluded["manual_recovery"] = excluded.get("manual_recovery", 0) + 1
             continue
         workout_id = str(row["workout_id"])
         data = workout.get(conn, workout_id)

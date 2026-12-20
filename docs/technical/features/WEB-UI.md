@@ -334,6 +334,10 @@ behaviour still require a physical-device pass.
 - iPhone pairing and device revocation are CLI-only (`strength-coach ios ...`); managing phone
   credentials is a host-level security action, so the web UI does not expose it.
 - No delete/void action for a completed workout; only active-workout abandon and set removal/edit. See DATA-MODEL §17 for the recommended void design.
+- Manual workout recovery (`POST /api/ios/v1/workouts/manual-recovery`, strength-app#6)
+  is native-client only: the refused-plan session, its sets and its execution capture
+  exist on the phone, so there is nothing for the web UI to recover. Recovered sessions
+  appear in History like any other, with adherence unavailable (`manual_recovery`).
 - Execution telemetry (set/rest/exercise timing) is captured by the native iPhone client.
   Completed-workout **Details** in this web UI also shows a read-only graphical timeline, set
   timing and prescribed-versus-actual rest via `/api/history/<id>/execution`. It is descriptive,

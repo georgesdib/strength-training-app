@@ -314,7 +314,8 @@ def _session_types(conn, start: str, end: str) -> list[str]:
     rows = conn.execute(
         "SELECT DISTINCT session_type FROM workout_session "
         "WHERE status = 'completed' AND for_date >= ? AND for_date <= ? "
-        "AND session_type IS NOT NULL ORDER BY session_type",
+        "AND session_type IS NOT NULL AND provenance <> 'manual_recovery' "
+        "ORDER BY session_type",
         (start, end),
     ).fetchall()
     return [str(row["session_type"]) for row in rows]
@@ -387,10 +388,11 @@ def analytics(conn, query: Mapping[str, Any]) -> dict[str, Any]:
         "workouts_without_session": 0,
         "invalid_plan_rows": 0,
         "workouts_filtered_out": 0,
+        "workouts_manual_recovery": 0,
     }
 
     sql = (
-        "SELECT w.workout_id, w.for_date, w.session_type, w.plan_json,"
+        "SELECT w.workout_id, w.for_date, w.session_type, w.plan_json, w.provenance,"
         " w.plan_modified_json, w.readiness_json, s.session_id AS materialised_session_id,"
         " s.voided AS session_voided"
         " FROM workout_session w LEFT JOIN session s ON s.session_id = w.workout_id"
@@ -408,6 +410,13 @@ def analytics(conn, query: Mapping[str, Any]) -> dict[str, Any]:
     for row in rows:
         workout_id = str(row["workout_id"])
         for_date = str(row["for_date"])
+        if row["provenance"] == "manual_recovery":
+            # Recovered training counts in history/volume, never in adherence: the
+            # refused plan was not started, so there is no prescription to comply with.
+            coverage["workouts_manual_recovery"] += 1
+            excluded.append({"workout_id": workout_id, "for_date": for_date,
+                             "reason": "manual_recovery"})
+            continue
         if row["materialised_session_id"] is None:
             coverage["workouts_without_session"] += 1
             excluded.append({"workout_id": workout_id, "for_date": for_date,
