@@ -115,6 +115,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "build", help="backfill/refresh the core derived family"
     )
     analytics_build.add_argument("--batch-size", type=int, default=200)
+    analytics_build.add_argument(
+        "--retry", action="store_true",
+        help="clear an analytics family's backoff/quarantine and retry now",
+    )
 
     run = sub.add_parser("run", help="prescribe a date from the latest session")
     run.add_argument("--date", required=True, help="date to prescribe, YYYY-MM-DD")
@@ -1445,7 +1449,9 @@ def _cmd_intelligence_narrate(args) -> int:
 def _cmd_analytics(args) -> int:
     store = db.Store(args.db)
     try:
-        state = derived_core.build(store.connection, batch_size=args.batch_size)
+        state = derived_core.build(
+            store.connection, batch_size=args.batch_size, retry=args.retry
+        )
     finally:
         store.close()
     print(json.dumps(state, indent=2, default=str))

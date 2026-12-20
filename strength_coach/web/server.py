@@ -3067,6 +3067,9 @@ class Handler(BaseHTTPRequestHandler):
         before it could be built or started. Expired rows are not deleted; they are simply no
         longer live.
         """
+        # Reap a stuck queued/building request even when the dispatcher is blocked; the read
+        # still answers `none` for an expired row, and the sweep keeps its stored state honest.
+        ios_workflow.terminalise_stale(conn, ios_workflow.now_iso())
         pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
         row = ios_workflow.current_plan(conn, pairing)
         if row is None:

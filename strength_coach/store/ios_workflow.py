@@ -351,16 +351,17 @@ def publish_plan(
 ) -> int:
     """building -> ready, only while the request is still live.
 
-    Zero rows means it was superseded or terminalised while building: the caller must discard
-    the plan. This is the generation check expressed as a conditional write.
+    Zero rows means it was superseded, expired before the build finished, or terminalised while
+    building: the caller must discard the plan. Expiry is part of the publish condition so a slow
+    build can never publish a plan whose request deadline has already passed.
     """
     cursor = conn.execute(
         "UPDATE ios_issued_plan SET status = 'ready', plan_json = ?, session_type = ?, "
         "       ready_at = ?, plan_expires_at = ?, finished_at = ?, load_catalogue_json = ? "
         "WHERE issued_plan_id = ? AND status = 'building' AND superseded_at IS NULL "
-        "  AND consumed_at IS NULL",
+        "  AND consumed_at IS NULL AND request_expires_at > ?",
         (plan_json, resolved_session_type, ready_at, plan_expires_at, ready_at,
-         load_catalogue_json, str(issued_plan_id)),
+         load_catalogue_json, str(issued_plan_id), ready_at),
     )
     return int(cursor.rowcount)
 
@@ -394,10 +395,11 @@ def fail_request(
 
 
 def terminalise_stale(conn, at_iso: str) -> int:
-    """Queue hygiene: a queued row that is superseded or past its build deadline is skipped.
+    """Lifecycle hygiene: a queued or building row past its deadline is skipped.
 
     These rows are invisible to the selection query, so without this sweep they would sit at
-    `queued` forever and look like work in progress in the database.
+    `queued`/`building` forever and look like work in progress in the database. A building row
+    past its deadline is a stuck or expired build; publishing re-checks the deadline too.
     """
     cursor = conn.execute(
         "UPDATE ios_issued_plan "
@@ -407,7 +409,7 @@ def terminalise_stale(conn, at_iso: str) -> int:
         "    error_message = CASE WHEN superseded_at IS NOT NULL "
         "                         THEN 'a newer request replaced this one' "
         "                         ELSE 'the request was not built before its deadline' END "
-        "WHERE status = 'queued' "
+        "WHERE status IN ('queued', 'building') "
         "  AND (superseded_at IS NOT NULL OR request_expires_at <= ?)",
         (at_iso, at_iso),
     )

@@ -347,8 +347,13 @@ def drain_once(db_path=None, slot: threading.Semaphore | None = None) -> bool:
                 load_catalogue_json=load_catalogue,
             )
             if published != 1:
-                # Superseded while building: the plan is discarded, never published.
-                _terminalise(conn, issued_plan_id, "superseded", ready_iso)
+                # Superseded or expired while building: the plan is discarded, never published.
+                current = ios_workflow.get_plan(conn, issued_plan_id, row["device_id"])
+                if current is not None:
+                    if current["superseded_at"] is not None:
+                        _terminalise(conn, issued_plan_id, "superseded", ready_iso)
+                    elif str(current["request_expires_at"]) <= ready_iso:
+                        _terminalise(conn, issued_plan_id, "expired", ready_iso)
             _log_phase(issued_plan_id, "total", time.perf_counter() - build_started)
             return True
         finally:
