@@ -18,11 +18,14 @@ where it came from, and leaves an audit trail.
 
 All of the following must hold:
 
-- the workout is completed and its plan carries the structured `vbt` object (not a legacy
-  `velocity_target`);
+- the workout is completed and the item carries the structured `vbt` object (not a legacy
+  `velocity_target`), or it is a rep-range item frozen before `DEC-VBT-16` that received no
+  target at all because its lowest prescribed rep count had none;
 - the item has a rep range (`reps_high > reps_low`) and is missing a `per_rep` entry for a
-  rep count the prescription allowed;
-- the calibration **as of the plan date** resolves a target at that rep count;
+  rep count the prescription allowed, or (for a pre-`DEC-VBT-16` plan) is missing the whole
+  `vbt` object;
+- the calibration **as of the plan date** resolves a target at that rep count or, for the
+  missing primary, at the lowest allowed rep count that resolves;
 - the owner has asked for the repair.
 
 Do not repair a plan to change a prescription, a load, a set count or a target that was
@@ -54,10 +57,13 @@ delete one.
    target value/band/provenance. Save the preview. Confirm the gaps are only the intended
    ones.
 3. **Apply in one transaction.** Open with `isolation_level=None`, run
-   `BEGIN IMMEDIATE`, load `plan_json`, recompute the pre-workout calibration, call
-   `_rep_targets` for each gapped item (it persists the append-only calibration rows and
-   returns the entries), merge the entries into `vbt.per_rep`, add `notes.vbt_backfill`, and
-   update `plan_json`. Commit once. Roll back on any error.
+   `BEGIN IMMEDIATE`, load `plan_json`, recompute the pre-workout calibration, and call the
+   attachment ladder for each gapped item. For an item that already has a target, merge the
+   missing entries into `vbt.per_rep`; for a pre-`DEC-VBT-16` item with no target at all,
+   freeze the lowest resolved target as the primary and set `velocity_target`, `vbt_basis` and
+   `vbt` as the corrected code would (`DEC-VBT-16`). Persist the append-only calibration rows
+   for every added target, add `notes.vbt_backfill`, and update `plan_json`. Commit once. Roll
+   back on any error.
 4. **Backfill the median band when the plan predates DEC-VBT-13.** Copy `median_mps`,
    `median_low_mps` and `median_high_mps` from the `vbt_calibration` row named by each
    target's `calibration_id`, and record `notes.vbt_median_backfill` with the timestamp and
@@ -69,15 +75,17 @@ delete one.
    - The new `per_rep` entries are present with their calibration ids.
    - Re-running the analysis resolves the set at the new rep count and reports the expected
      new reasons.
-   - Strip `per_rep`, the median fields and the backfill notes from the updated plan and
-     compare it to the backup: it must be byte-identical. Nothing else changed.
+   - Strip `per_rep`, the median fields, any added primary `vbt`/`velocity_target`/`vbt_basis`
+     and the backfill notes from the updated plan and compare it to the backup: it must be
+     byte-identical. Nothing else changed.
    - Run the VBT tests.
 
 ## 4. Audit record
 
 The plan's `notes.vbt_backfill` block records: `performed_at`, `workout_id`, the
-pre-workout `cutoff`, the rule (`DEC-VBT-11`), the reason, the affected items and rep
-counts, the appended calibration ids, the tool/operator label and the pre-repair plan hash.
+pre-workout `cutoff`, the rule (`DEC-VBT-11`, or `DEC-VBT-16` when the missing target was the
+range's primary), the reason, the affected items and rep counts, the appended calibration ids,
+the tool/operator label and the pre-repair plan hash.
 A median-field backfill records `notes.vbt_median_backfill` with the same timestamp, the
 calibration ids it read and the pre-repair plan hash. Keep the full backup, the dry-run
 preview and the result summary under `backups/` (ignored) for the life of the database.
