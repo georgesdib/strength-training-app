@@ -824,3 +824,52 @@ def test_pairing_idempotency_requires_uuid_key(ios):
     assert status == 400
     assert "UUID" in body["error"]
     assert _device_count(ios["path"]) == 0
+
+
+def test_pairing_idempotency_key_is_global_across_pairing_codes(ios):
+    first_code = _mint(ios["path"])
+    second_code = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": first_code["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+
+    status, conflict = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": second_code["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 409
+    assert "idempotency" in conflict["error"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_receipt_expiry_returns_to_one_use_code_semantics(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_pairing_receipt SET expires_at = '2000-01-01T00:00:00+00:00' "
+            "WHERE operation_id = ?", (key,),
+        )
+    finally:
+        store.close()
+
+    status, expired = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 410
+    assert expired["error"] == "pairing code already used"
+    assert _device_count(ios["path"]) == 1
