@@ -1646,6 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             pairing = self._with_conn(lambda c: ios_devices.pair(
                 c, code=body.get("code"), label=body.get("label"),
+                idempotency_key=self.headers.get("Idempotency-Key"),
             ))
             self._json(200, {
                 "api_version": IOS_API_VERSION,
