@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import os
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -96,6 +97,24 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     if str(target) != _SQLITE_IN_MEMORY:
         # WAL keeps a reader (the CLI) from blocking the writer (an import).
         conn.execute("PRAGMA journal_mode = WAL")
+        # FULL makes a committed transaction durable across power loss. Set it on
+        # every connection because synchronous is connection-local in SQLite.
+        conn.execute("PRAGMA synchronous = FULL")
+        # Keep SQLite's normal bounded auto-checkpoint policy explicit.
+        conn.execute("PRAGMA wal_autocheckpoint = 1000")
+        # The database contains personal training and device-token digests. Tighten
+        # the main file and any sidecars already created by SQLite.
+        db_path = Path(target)
+        for candidate in (
+            db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm")
+        ):
+            try:
+                if candidate.exists():
+                    candidate.chmod(0o600)
+            except OSError:
+                # Permission hardening must not make an otherwise readable DB unusable;
+                # deployment diagnostics can report an unexpected filesystem policy.
+                pass
     return conn
 
 
@@ -308,8 +327,16 @@ class Store:
                 raise
 
     def close(self) -> None:
-        """Close the underlying SQLite connection."""
-        self.connection.close()
+        """Checkpoint committed WAL pages opportunistically, then close the connection."""
+        try:
+            if not self.connection.in_transaction:
+                filename = _database_file(self.connection)
+                if filename is not None:
+                    # PASSIVE never waits for readers/writers and is safe on request
+                    # teardown; SQLite's auto-checkpoint remains the primary bound.
+                    self.connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        finally:
+            self.connection.close()
 
     def __enter__(self) -> Store:
         return self
