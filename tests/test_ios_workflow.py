@@ -3439,7 +3439,6 @@ def test_execution_event_dedup_uses_instants_and_timeline_orders_offsets(ios):
         store.close()
 
     event_id = str(uuid.uuid4())
-    earlier = base - datetime.timedelta(minutes=30)
     later = base - datetime.timedelta(minutes=20)
     event = {
         "event_id": event_id,
