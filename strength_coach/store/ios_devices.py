@@ -65,6 +65,36 @@ def _parse_iso(value: str) -> dt.datetime | None:
     return parsed
 
 
+PAIRING_CODE_RETENTION = dt.timedelta(days=1)
+
+
+def prune_pairing_codes(conn, *, now: dt.datetime | None = None) -> int:
+    """Delete consumed/expired pairing codes after a short replay-diagnostic window."""
+    cutoff = _iso(_utc_now(now) - PAIRING_CODE_RETENTION)
+    now_iso = _iso(_utc_now(now))
+    with transaction(conn):
+        cursor = conn.execute(
+            "DELETE FROM ios_pairing_code WHERE "
+            "(used_at IS NOT NULL AND used_at < ?) OR "
+            "(used_at IS NULL AND expires_at < ?)",
+            (cutoff, cutoff),
+        )
+        newest = conn.execute(
+            "SELECT code_hash FROM ios_pairing_code "
+            "WHERE used_at IS NULL AND expires_at > ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (now_iso,),
+        ).fetchone()
+        if newest is not None:
+            # Repair legacy databases that already contain multiple live codes.
+            conn.execute(
+                "UPDATE ios_pairing_code SET used_at = ? "
+                "WHERE used_at IS NULL AND code_hash != ?",
+                (now_iso, newest["code_hash"]),
+            )
+    return int(cursor.rowcount)
+
+
 def mint_pairing_code(conn, *, ttl_seconds: int = credentials.DEFAULT_TTL_SECONDS,
                       now: dt.datetime | None = None) -> dict[str, Any]:
     """Write one code hash and return the plaintext code once.
@@ -76,9 +106,20 @@ def mint_pairing_code(conn, *, ttl_seconds: int = credentials.DEFAULT_TTL_SECOND
     created = _utc_now(now)
     expires = created + dt.timedelta(seconds=ttl)
     code = credentials.generate_pairing_code()
+    # Keep used/expired codes briefly so the client receives the documented 410 for
+    # stale codes, then garbage-collect them on the next mint or pair attempt.
+    # Pruning deliberately never runs on the authenticated read path.
+    prune_pairing_codes(conn, now=created)
     with transaction(conn):
+        # There is exactly one outstanding pairing code. Retire any previous live
+        # code before publishing the new one. INSERT OR REPLACE also makes a
+        # same-code re-mint safe instead of leaking an IntegrityError.
         conn.execute(
-            "INSERT INTO ios_pairing_code "
+            "UPDATE ios_pairing_code SET used_at = ? WHERE used_at IS NULL",
+            (_iso(created),),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO ios_pairing_code "
             "(code_hash, created_at, expires_at, attempts, used_at) "
             "VALUES (?, ?, ?, 0, NULL)",
             (credentials.hash_code(code), _iso(created), _iso(expires)),
@@ -136,6 +177,7 @@ def pair(conn, *, code: object, label: object = None,
 
     created = _utc_now(now)
     now_iso = _iso(created)
+    prune_pairing_codes(conn, now=created)
     digest = credentials.hash_code(clean_code)
     row = conn.execute(
         "SELECT * FROM ios_pairing_code WHERE code_hash = ?", (digest,)
