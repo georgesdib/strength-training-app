@@ -11,7 +11,7 @@ CREATE TABLE ios_pairing_receipt (
     response_json TEXT NOT NULL,
     created_at    TEXT NOT NULL,
     expires_at    TEXT NOT NULL,
-    PRIMARY KEY (code_hash, operation_id)
+    PRIMARY KEY (operation_id)
 );
 
 CREATE INDEX idx_ios_pairing_receipt_expiry
