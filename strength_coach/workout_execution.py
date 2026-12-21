@@ -196,7 +196,9 @@ def record_events(
             same = (
                 existing["workout_id"] == workout_id
                 and existing["event_type"] == event_type
-                and existing["occurred_at"] == str(raw.get("occurred_at"))
+                and _parse_timestamp(
+                    str(existing["occurred_at"]), "stored occurred_at"
+                ) == occurred
                 and existing["plan_item_index"] == plan_item_index
                 and existing["set_id"] == set_id
                 and existing["local_set_id"] == local_set_id
@@ -213,7 +215,8 @@ def record_events(
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ios', ?)",
             (
                 event_id, workout_id, event_type, plan_item_index, set_id, local_set_id,
-                str(raw.get("occurred_at")), now.isoformat(), device_id, payload_json,
+                occurred.isoformat(timespec="microseconds"),
+                now.isoformat(), device_id, payload_json,
             ),
         )
         accepted.append(event_id)
@@ -314,7 +317,9 @@ def _load_execution_events(conn, workout_id: str) -> list[dict[str, Any]]:
     events = []
     for row in conn.execute(
         "SELECT * FROM workout_execution_event WHERE workout_id = ? "
-        "ORDER BY occurred_at, received_at, event_id",
+        # ISO-8601 strings with different UTC offsets do not sort lexically by
+        # instant. julianday() normalises offsets before ordering the event stream.
+        "ORDER BY julianday(occurred_at), received_at, event_id",
         (workout_id,),
     ):
         item = dict(row)
