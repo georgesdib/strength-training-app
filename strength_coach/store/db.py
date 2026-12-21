@@ -107,13 +107,9 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
         for candidate in (
             db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm")
         ):
-            try:
-                if candidate.exists():
-                    candidate.chmod(0o600)
-            except OSError:
-                # Permission hardening must not make an otherwise readable DB unusable;
-                # deployment diagnostics can report an unexpected filesystem policy.
-                pass
+            if candidate.exists():
+                # Fail closed if the filesystem cannot enforce the private mode.
+                candidate.chmod(0o600)
     return conn
 
 
