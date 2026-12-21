@@ -1026,3 +1026,22 @@ def test_undo_import_refused_on_completed_workout(conn):
         workout.undo_import(conn, started["workout_id"])
     # The imported set is untouched: draft and materialised rows still agree.
     assert workout.get(conn, started["workout_id"])["sets"][0]["load_kg"] == 20.0
+
+
+def test_replaying_remove_set_is_idempotent(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    added = workout.add_set(
+        conn, started["workout_id"], exercise_id="trap_bar_deadlift",
+        load_kg=100, reps=5, rir=2,
+    )
+    set_id = added["sets"][0]["set_id"]
+
+    first = workout.remove_set(conn, started["workout_id"], set_id)
+    second = workout.remove_set(conn, started["workout_id"], set_id)
+
+    assert first["sets"] == second["sets"] == []
+    assert conn.execute(
+        "SELECT COUNT(*) FROM workout_event WHERE workout_id = ? "
+        "AND event_type = 'remove_set' AND target_set_id = ?",
+        (started["workout_id"], set_id),
+    ).fetchone()[0] == 1

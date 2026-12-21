@@ -697,3 +697,76 @@ def test_cli_pair_end_to_end_with_the_running_server(ios, capsys):
     assert status == 200, body
     assert body["device"]["label"] == "iPhone"
     assert _device_count(ios["path"]) == 1
+
+
+def test_minting_a_new_pairing_code_retires_the_previous_code(ios):
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    status, rejected = _pair(ios["base"], first["code"])
+    assert status == 410, rejected
+
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NULL",
+    ) == 0
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NOT NULL",
+    ) >= 1
+
+
+def test_pairing_code_remint_with_same_digest_replaces_instead_of_integrity_error(
+    ios, monkeypatch,
+):
+    monkeypatch.setattr(ios_credentials, "generate_pairing_code", lambda: "12345678")
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    assert first["code"] == second["code"] == "12345678"
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
+
+
+def test_authenticated_get_does_not_prune_pairing_codes(ios):
+    token, _ = _paired(ios)
+    # Backdate the consumed code beyond the retention window.
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_pairing_code SET used_at = ?",
+            ((datetime.datetime.now(datetime.UTC)
+              - datetime.timedelta(days=2)).isoformat(),),
+        )
+        store.connection.commit()
+    finally:
+        store.close()
+
+    status, _ = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
+    assert status == 200
+    # Reads must not write: the retired row survives an authenticated GET and is
+    # only collected on the next mint (a mutation path).
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    _mint(ios["path"])
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NOT NULL",
+    ) == 0
+
+
+def test_pairing_code_pruning_removes_retired_rows_after_retention(ios):
+    now = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    store = db.Store(ios["path"])
+    try:
+        ios_devices.mint_pairing_code(store.connection, now=now)
+        ios_devices.prune_pairing_codes(
+            store.connection, now=now + datetime.timedelta(days=2)
+        )
+        assert store.connection.execute(
+            "SELECT COUNT(*) FROM ios_pairing_code"
+        ).fetchone()[0] == 0
+    finally:
+        store.close()

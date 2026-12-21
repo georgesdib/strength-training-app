@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import datetime
-import json
+import uuid
 
 from test_ios_workflow import _issue, _paired, _request, _start, ios
 
@@ -36,7 +36,7 @@ def _activity(path, workout_id):
         store.close()
 
 
-def test_stale_warning_then_lazy_abandonment(ios):
+def test_today_and_execution_gets_never_abandon_stale_workouts(ios):
     token, _ = _paired(ios)
     status, issue = _issue(ios, token)
     assert status == 200, issue
@@ -56,27 +56,19 @@ def test_stale_warning_then_lazy_abandonment(ios):
     _set_activity(ios["path"], workout_id, now - datetime.timedelta(days=2))
     status, today = _request(ios["base"], "/api/ios/v1/today", token=token)
     assert status == 200
-    assert today["active_workout"] is None
+    assert today["active_workout"]["workout_id"] == workout_id
+    assert _activity(ios["path"], workout_id)["status"] == "in_progress"
 
-    row = _activity(ios["path"], workout_id)
-    assert row["status"] == "abandoned"
-
-    store = db.Store(ios["path"])
-    try:
-        event = store.connection.execute(
-            "SELECT payload_json FROM workout_event WHERE workout_id = ? "
-            "AND event_type = 'abandon' ORDER BY event_id DESC LIMIT 1",
-            (workout_id,),
-        ).fetchone()
-        assert event is not None
-        assert json.loads(event["payload_json"])["reason"] == "idle"
-    finally:
-        store.close()
+    # The explicit abandon mutation remains available as the safety valve.
+    status, abandoned = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/abandon",
+        method="POST", payload={}, token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200, abandoned
+    assert _activity(ios["path"], workout_id)["status"] == "abandoned"
 
 def test_a_correction_counts_as_activity(ios):
     """A fix is a sign of life: it must move last_activity_at like a new set does."""
-    import uuid
-
     token, _ = _paired(ios)
     status, issue = _issue(ios, token)
     assert status == 200, issue

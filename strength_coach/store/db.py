@@ -96,6 +96,20 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     if str(target) != _SQLITE_IN_MEMORY:
         # WAL keeps a reader (the CLI) from blocking the writer (an import).
         conn.execute("PRAGMA journal_mode = WAL")
+        # FULL makes a committed transaction durable across power loss. Set it on
+        # every connection because synchronous is connection-local in SQLite.
+        conn.execute("PRAGMA synchronous = FULL")
+        # Keep SQLite's normal bounded auto-checkpoint policy explicit.
+        conn.execute("PRAGMA wal_autocheckpoint = 1000")
+        # The database contains personal training and device-token digests. Tighten
+        # the main file and any sidecars already created by SQLite.
+        db_path = Path(target)
+        for candidate in (
+            db_path, Path(str(db_path) + "-wal"), Path(str(db_path) + "-shm")
+        ):
+            if candidate.exists():
+                # Fail closed if the filesystem cannot enforce the private mode.
+                candidate.chmod(0o600)
     return conn
 
 
