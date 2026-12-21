@@ -697,3 +697,28 @@ def test_cli_pair_end_to_end_with_the_running_server(ios, capsys):
     assert status == 200, body
     assert body["device"]["label"] == "iPhone"
     assert _device_count(ios["path"]) == 1
+
+
+def test_minting_a_new_pairing_code_retires_the_previous_code(ios):
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    status, rejected = _pair(ios["base"], first["code"])
+    assert status == 410, rejected
+
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+
+
+def test_pairing_code_remint_with_same_digest_replaces_instead_of_integrity_error(
+    ios, monkeypatch,
+):
+    monkeypatch.setattr(ios_credentials, "generate_pairing_code", lambda: "12345678")
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    assert first["code"] == second["code"] == "12345678"
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
