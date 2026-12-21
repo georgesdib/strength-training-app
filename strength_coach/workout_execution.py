@@ -316,15 +316,19 @@ def _load_execution_events(conn, workout_id: str) -> list[dict[str, Any]]:
     """
     events = []
     for row in conn.execute(
-        "SELECT * FROM workout_execution_event WHERE workout_id = ? "
-        # ISO-8601 strings with different UTC offsets do not sort lexically by
-        # instant. julianday() normalises offsets before ordering the event stream.
-        "ORDER BY julianday(occurred_at), received_at, event_id",
+        "SELECT * FROM workout_execution_event WHERE workout_id = ?",
         (workout_id,),
     ):
         item = dict(row)
         item["payload"] = json.loads(item.pop("payload_json") or "{}")
         events.append(item)
+    # Compare parsed UTC datetimes in Python rather than lexical ISO strings or
+    # SQLite julianday floats (whose precision is coarser than event timestamps).
+    events.sort(key=lambda item: (
+        _parse_timestamp(str(item["occurred_at"]), "stored occurred_at"),
+        str(item["received_at"]),
+        str(item["event_id"]),
+    ))
     return events
 
 
