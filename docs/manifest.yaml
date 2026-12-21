@@ -203,12 +203,12 @@ documents:
   status: evidence
   audience: public
   nav: true
-- id: rubric-calibration
+- id: rubric-calibration-pointer
   path: docs/technical/methodology/RUBRIC-CALIBRATION.md
-  title: Rubric calibration — B1 review
-  description: dormant calibration loop (retired review prompt), B1 review outcome and historical-data policy
+  title: Rubric calibration — B1 review (compatibility pointer)
+  description: compatibility pointer; the archived B1 review is docs/archive/RUBRIC-CALIBRATION.md
   category: technical-methodology
-  status: canonical
+  status: reference
   audience: public
   nav: true
 - id: session-time
@@ -531,6 +531,22 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: limitations-current
+  path: docs/technical/reference/LIMITATIONS-CURRENT.md
+  title: CURRENT LIMITATIONS
+  description: generated current limitations (open, accepted, documented, mitigated); the full register holds closed and retired history
+  category: technical-reference
+  status: canonical
+  audience: public
+  nav: true
+- id: open-questions-current
+  path: docs/technical/reference/OPEN-QUESTIONS-CURRENT.md
+  title: CURRENT OPEN QUESTIONS
+  description: generated current open and deferred questions; the full register holds closed history
+  category: technical-reference
+  status: canonical
+  audience: public
+  nav: true
 - id: api
   path: docs/technical/reference/API.md
   title: HTTP API
@@ -542,7 +558,7 @@ documents:
 - id: limitations-register
   path: docs/technical/reference/LIMITATIONS-REGISTER.md
   title: LIMITATIONS REGISTER
-  description: living index of known limitations from all audits
+  description: full index of known limitations from all audits, including closed and retired history
   category: technical-reference
   status: reference
   audience: public
@@ -550,7 +566,7 @@ documents:
 - id: open-questions
   path: docs/technical/reference/OPEN-QUESTIONS.md
   title: OPEN QUESTIONS — ranked by how much they change the design
-  description: ranked design questions blocking the build
+  description: full ranked design questions, including closed history
   category: technical-reference
   status: reference
   audience: public
@@ -617,6 +633,14 @@ documents:
   description: smallest end-to-end slice and its exclusions
   category: technical-reference
   status: reference
+  audience: public
+  nav: true
+- id: decisions-current
+  path: docs/technical/decisions/DECISIONS-CURRENT.md
+  title: CURRENT DECISION REGISTRY
+  description: generated current decisions (active and partially superseded); the append-only log holds the full history
+  category: technical-decisions
+  status: canonical
   audience: public
   nav: true
 - id: decisions
@@ -940,11 +964,19 @@ documents:
   audience: public
   nav: true
 - id: readiness
-  path: docs/READINESS.md
+  path: docs/archive/readiness/READINESS.md
   title: READINESS — retired
-  description: how readiness is derived, merged and used; what is config vs rule
+  description: retirement notice and what remains (per-lift adjustment, illness)
   category: history
-  status: canonical
+  status: archived
+  audience: public
+  nav: true
+- id: readiness-pointer
+  path: docs/READINESS.md
+  title: READINESS — retired (compatibility pointer)
+  description: compatibility pointer; the archived readiness notice is docs/archive/readiness/READINESS.md
+  category: history
+  status: reference
   audience: public
   nav: true
 - id: workout-type-readiness-evidence
@@ -972,7 +1004,7 @@ documents:
   audience: public
   nav: true
 - id: roadmap-done
-  path: ROADMAP-DONE.md
+  path: docs/archive/ROADMAP-DONE.md
   title: ROADMAP — completed work
   description: completed v0.1-v1.x roadmap sections split out of ROADMAP.md for audits and past-deliverable questions; not a default read
   category: history
@@ -980,13 +1012,21 @@ documents:
   audience: maintainer
   nav: false
 - id: roadmap-retired
-  path: ROADMAP-RETIRED.md
+  path: docs/archive/ROADMAP-RETIRED.md
   title: ROADMAP — retired work
   description: retired, withdrawn and decided-against roadmap items, with their decisions; audit only, not a default read or a to-do list
   category: history
   status: archived
   audience: maintainer
   nav: false
+- id: rubric-calibration
+  path: docs/archive/RUBRIC-CALIBRATION.md
+  title: Rubric calibration — B1 review
+  description: dormant calibration loop (retired review prompt), B1 review outcome and historical-data policy
+  category: history
+  status: archived
+  audience: public
+  nav: true
 - id: archive-ui-design-implementation-plan
   path: docs/archive/UI-DESIGN-IMPLEMENTATION-PLAN.md
   title: Strength Training App UI Design — audit and implementation plan

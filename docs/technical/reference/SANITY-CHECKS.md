@@ -183,7 +183,7 @@ without conditioning on provenance penalises the athlete for following the presc
 - **ASSUMPTION-41** — the 30-set total cap and the per-pattern caps are fatigue-management choices, not measured maxima; the existing time estimate remains the practical limit.
 - **ASSUMPTION-42** — safety and recovery removals (deload, spinal trim, constraints, injury ceiling) lower the effective weekly target; they do not lower the session cap or the MRV ceiling. Only scheduling shortfalls are reallocated.
 - **ASSUMPTION-43** — the budget uses the ISO week and creates no cross-week debt.
-- **ASSUMPTION-44** — automatic top-ups are accessory-only; main-lift top-ups are opt-in.
+- **ASSUMPTION-44** — automatic top-ups are accessory-only.
 - **ASSUMPTION-45** — the proposed volume budget projects future sessions at template sets; the projection is recomputed on every build and is not a stored plan (`docs/archive/VOLUME-MODULATION-PLAN.md`).
 - **ASSUMPTION-46** — the Settings range for the spinal cap (0–12) and per-exercise costs (0–5) is a guardrail, not a measured bound; values outside it require a config edit (`DEC-SPINE-06`, `docs/archive/VOLUME-MODULATION-PLAN.md`).
 - **ASSUMPTION-47** — cross-group compensation weights are inverse-similarity heuristics (squat and hinge similar, squat and bench less so) with a floor, not measured set equivalence; the mode is opt-in and `preserve` is the default (`docs/archive/VOLUME-MODULATION-PLAN.md`).

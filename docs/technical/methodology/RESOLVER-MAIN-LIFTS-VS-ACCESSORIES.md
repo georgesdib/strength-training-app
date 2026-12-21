@@ -521,8 +521,8 @@ Known limits:
 - The evaluator and beam weights are heuristic ordering weights, not calibrated utility
   estimates.
 - Candidate-pool order and the dwell cap affect which combinations reach the evaluator.
-- The resolver is disabled by default; enabling it changes exercise selection but not the
-  authority of the prescription engine.
+- The resolver is enabled by default; disabling it returns exercise selection to the fixed
+  template but does not change the authority of the prescription engine.
 
 ## Related
 

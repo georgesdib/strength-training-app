@@ -15,7 +15,7 @@ document's status is separate and is never a shelf.
 | Technical | `technical-architecture`, `technical-methodology`, `technical-readiness`, `technical-features`, `technical-reference`, `technical-decisions` | [`technical/`](technical/) |
 | Operations | `operations` | [`operations/`](operations/) |
 | Plans and follow-ups | `plans` | [`plans/`](plans/), plus `ROADMAP.md` |
-| Historical work | `history` | [`archive/`](archive/), `ROADMAP-DONE.md`, `ROADMAP-RETIRED.md` |
+| Historical work | `history` | [`archive/`](archive/) |
 | Agent instructions | `agent` | [`agent/`](agent/), plus `AGENTS.md` |
 | Internal design | `design` | [`design/`](design/), maintainer-only, not shown in the viewer |
 
@@ -33,8 +33,10 @@ document's status is separate and is never a shelf.
 ## Start here
 
 Start with [`USER-GUIDE.md`](../USER-GUIDE.md) to use the app, and [`ROADMAP.md`](../ROADMAP.md)
-for open work and next actions; completed history is in ROADMAP-DONE.md and retired work in
-ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
+for open work and next actions; the archived roadmap history is in
+[docs/archive/ROADMAP-DONE.md](archive/ROADMAP-DONE.md) and
+[docs/archive/ROADMAP-RETIRED.md](archive/ROADMAP-RETIRED.md). [`AGENTS.md`](../AGENTS.md) holds
+the engineering rules.
 
 ## User guides
 
@@ -74,14 +76,13 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [TRAINING-DYNAMICS.md](technical/methodology/TRAINING-DYNAMICS.md) — testing, rep ranges and undulation
 - [TRAINING-GUIDELINES.md](technical/methodology/TRAINING-GUIDELINES.md) — external evidence check on the programme
 - [TOP-SET-BACKOFF-EVIDENCE.md](technical/features/TOP-SET-BACKOFF-EVIDENCE.md) — top set plus back-off sets
-- [RUBRIC-CALIBRATION.md](technical/methodology/RUBRIC-CALIBRATION.md) — dormant calibration loop, B1 outcome and historical-data policy
 
 ## Technical — readiness, injury and selection
 
-> **Readiness was retired on 2026-12-06** (`DEC-READINESS-25`). The live statement is
-> [`READINESS.md`](READINESS.md); the superseded design and evidence are kept as historical records.
+> **Readiness was retired on 2026-12-06** (`DEC-READINESS-25`). The archived retirement notice is
+> [`READINESS.md`](archive/readiness/READINESS.md); what remains is the per-lift adjustment and
+> symptom logging below. The superseded design and evidence are kept as historical records.
 
-- [READINESS.md](READINESS.md) — retirement notice and what remains (per-lift adjustment, illness)
 - [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md) — the retired composite score (historical)
 - [READINESS-WEIGHT-EVIDENCE.md](archive/readiness/READINESS-WEIGHT-EVIDENCE.md) — why the weights were what they were (historical)
 - [READINESS-EXERCISE-SELECTION-PLAN.md](archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md) — retired selection plan (historical)
@@ -110,10 +111,13 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 ## Technical — reference, decisions and registers
 
 - [API.md](technical/reference/API.md) — HTTP API routes, security, limits and errors
-- [DECISIONS.md](technical/decisions/DECISIONS.md) — append-only decision log (`DEC-*`)
+- [DECISIONS-CURRENT.md](technical/decisions/DECISIONS-CURRENT.md) — generated current decision registry (active and partially superseded decisions)
+- [DECISIONS.md](technical/decisions/DECISIONS.md) — append-only decision log (`DEC-*`) with the full history
+- [LIMITATIONS-CURRENT.md](technical/reference/LIMITATIONS-CURRENT.md) — generated current limitations (open, accepted, documented, mitigated)
+- [LIMITATIONS-REGISTER.md](technical/reference/LIMITATIONS-REGISTER.md) — full limitations register, including closed/retired history
+- [OPEN-QUESTIONS-CURRENT.md](technical/reference/OPEN-QUESTIONS-CURRENT.md) — generated current open/deferred questions
+- [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md) — full open-questions register, including closed history
 - [REFERENCES.md](technical/reference/REFERENCES.md) — bibliography with DOIs and usage
-- [LIMITATIONS-REGISTER.md](technical/reference/LIMITATIONS-REGISTER.md) — living limitation index
-- [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md) — live ambiguities and defaults
 - [SANITY-CHECKS.md](technical/reference/SANITY-CHECKS.md) — external verification of classification and formulas
 - [V0-SCOPE.md](technical/reference/V0-SCOPE.md) — the smallest end-to-end slice
 
@@ -142,13 +146,15 @@ ROADMAP-RETIRED.md. [`AGENTS.md`](../AGENTS.md) holds the engineering rules.
 - [archive/](archive/README.md) — closed audits, completed plans and superseded proposals. Do not
   treat archived text as current guidance; each entry names its current canonical source. The
   W0–W12 working reports are grouped in the [audit appendix](archive/audits/README.md).
-- [ROADMAP-DONE.md](../ROADMAP-DONE.md) — completed roadmap history.
-- [ROADMAP-RETIRED.md](../ROADMAP-RETIRED.md) — retired or decided-against work.
+- [ROADMAP-DONE.md](archive/ROADMAP-DONE.md) — completed roadmap history.
+- [ROADMAP-RETIRED.md](archive/ROADMAP-RETIRED.md) — retired or decided-against work.
 - [CHANGELOG.md](../CHANGELOG.md) — dated release and change records.
-- Retired readiness documents: [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md),
+- Retired readiness documents: [READINESS.md](archive/readiness/READINESS.md) — retirement notice;
+  [READINESS-SCORE.md](archive/readiness/READINESS-SCORE.md),
   [READINESS-WEIGHT-EVIDENCE.md](archive/readiness/READINESS-WEIGHT-EVIDENCE.md),
   [READINESS-EXERCISE-SELECTION-PLAN.md](archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md),
   [WORKOUT-TYPE-READINESS-EVIDENCE.md](archive/readiness/WORKOUT-TYPE-READINESS-EVIDENCE.md).
+- [RUBRIC-CALIBRATION.md](archive/RUBRIC-CALIBRATION.md) — dormant calibration loop, B1 outcome and historical-data policy.
 
 ## Agent instructions
 

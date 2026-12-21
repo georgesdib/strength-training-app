@@ -198,6 +198,25 @@ def test_superseded_decisions_are_recorded() -> None:
             )
 
 
+def test_register_manifests_match_sources() -> None:
+    from tools import build_register_indexes as registers
+
+    assert registers.validate() == []
+    assert registers.validate_open_questions() == []
+    assert registers.validate_limitations() == []
+
+
+def test_generated_current_registers_are_current() -> None:
+    from tools import build_register_indexes as registers
+
+    for doc, renderer in (
+        (registers.CURRENT, registers.render),
+        (registers.OPEN_QUESTIONS_CURRENT, registers.render_open_questions),
+        (registers.LIMITATIONS_CURRENT, registers.render_limitations),
+    ):
+        assert doc.read_text(encoding="utf-8") == renderer()
+
+
 def test_audit_closeout_has_no_undated_register_count() -> None:
     text = _read("docs", "archive", "AUDIT-CLOSEOUT.md")
     assert not re.search(r"register has \*\*\d+ entries\*\*", text, re.IGNORECASE)

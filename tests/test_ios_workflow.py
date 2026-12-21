@@ -3340,3 +3340,77 @@ def test_the_batched_e1rm_series_matches_the_single_route(ios):
             assert batched == plain, "a preloaded session list gives the same series"
     finally:
         store.close()
+
+
+def test_exercise_setup_note_round_trip_and_replay(ios):
+    """A setup note is shared through the detail route and idempotent on replay."""
+    token, _ = _paired(ios)
+    path = "/api/ios/v1/exercises/competition_squat/note"
+    key = uuid.uuid4().hex
+    payload = {"note": "  rack pin 7, seat height 3  "}
+    status, saved, _ = _request_full(
+        ios["base"], path, method="POST", payload=payload, token=token, key=key
+    )
+    assert status == 200, saved
+    assert saved["exercise_id"] == "competition_squat"
+    assert saved["note"] == "rack pin 7, seat height 3"
+    assert saved["updated_at"]
+
+    status, detail = _request(
+        ios["base"], "/api/ios/v1/exercises/competition_squat", token=token
+    )
+    assert status == 200
+    assert detail["note"] == "rack pin 7, seat height 3"
+
+    status, replayed, headers = _request_full(
+        ios["base"], path, method="POST", payload=payload, token=token, key=key
+    )
+    assert status == 200
+    assert replayed == saved
+    assert headers.get(ios_workflow.RECEIPT_REPLAY_HEADER) == "true"
+
+    status, cleared, _ = _request_full(
+        ios["base"], path, method="POST", payload={"note": ""},
+        token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 200
+    assert cleared["note"] == ""
+    assert cleared["updated_at"] is None
+    status, detail = _request(
+        ios["base"], "/api/ios/v1/exercises/competition_squat", token=token
+    )
+    assert status == 200
+    assert detail["note"] == ""
+
+
+def test_exercise_note_route_validates_and_requires_auth(ios):
+    token, _ = _paired(ios)
+    path = "/api/ios/v1/exercises/competition_squat/note"
+    status, body = _request(
+        ios["base"], path, method="POST", payload={"note": "x"},
+        key=uuid.uuid4().hex,
+    )
+    assert status == 401
+
+    cases = [
+        ({}, "note is required", "required"),
+        ({"note": 4}, "note must be a string", None),
+        ({"note": "x" * 2001}, "at most 2000", None),
+        ({"note": "x", "extra": 1}, "unknown field", None),
+    ]
+    for payload, message, field_value in cases:
+        status, body = _request(
+            ios["base"], path, method="POST", payload=payload,
+            token=token, key=uuid.uuid4().hex,
+        )
+        assert status == 400, (payload, body)
+        assert message in body["error"], body
+        if field_value is not None:
+            assert body["fields"]["note"] == field_value
+
+    status, body = _request(
+        ios["base"], "/api/ios/v1/exercises/not_an_exercise/note", method="POST",
+        payload={"note": "x"}, token=token, key=uuid.uuid4().hex,
+    )
+    assert status == 404
+    assert body["code"] == "exercise_not_found"

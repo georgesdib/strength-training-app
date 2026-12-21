@@ -2839,13 +2839,13 @@ def _rep_targets(
 ):
     """Freeze the calibration target for every other rep count the prescription allows.
 
-    Targets are issued at the item's first prescribed rep count, so a 3-5 prescription used
-    to carry only the rep-3 target and every 4- or 5-rep set was excluded as a rep mismatch
-    even where the calibration had measured that rep count directly (DEC-VBT-11). Each rep
-    count is resolved through the same ladder as the primary target, so nothing is
-    extrapolated here: a rep count with no target of its own has no entry, and the
-    comparison reports that rather than inventing a number. A pooled model already covers
-    the range through its rep term and needs no vector.
+    The primary target is the lowest allowed rep count the calibration resolves (DEC-VBT-16),
+    so a 3-5 prescription carries targets at 3 and 5 instead of only at its first rep count and
+    a 5-rep set is not excluded as a rep mismatch even where the calibration measured rep 5
+    directly (DEC-VBT-11). Each rep count is resolved through the same ladder as the primary
+    target, so nothing is extrapolated here: a rep count with no target of its own has no entry,
+    and the comparison reports that rather than inventing a number. A pooled model already
+    covers the range through its rep term and needs no vector.
     """
     low, high = int(item.reps_low), int(item.reps_high)
     reasons = getattr(result, "notes", None) or {}
@@ -2917,6 +2917,21 @@ def _calibration_for(context: RuleContext, for_date: str, settings: VbtSettings)
     )
 
 
+def _lowest_resolved_target(result, item):
+    """The lowest allowed rep count with a calibrated target.
+
+    The lowest rep count is preferred so the common case at ``reps_low`` is unchanged. When
+    that bucket has no target yet, a target at a higher allowed rep count still belongs in the
+    plan (DEC-VBT-16); returning None only when the whole range is unresolved keeps the engine
+    from dropping a usable target because the bottom of the range is sparse.
+    """
+    for reps in range(int(item.reps_low), int(item.reps_high) + 1):
+        target = result.lookup(item.exercise_id, reps)
+        if target is not None:
+            return target
+    return None
+
+
 def _attach_vbt_targets(
     context: RuleContext,
     items: tuple[PrescriptionItem, ...],
@@ -2946,6 +2961,9 @@ def _attach_vbt_targets(
     A prescription with a rep range freezes one target per rep count in that range, so a 5-rep
     set is compared with the rep-5 target instead of being discarded against the rep-3 one
     (DEC-VBT-11). The frozen plan therefore records every target it can be judged against.
+    The primary target is the lowest allowed rep count the calibration resolves, so a missing
+    target at the bottom of the range does not hide targets the range has higher up
+    (DEC-VBT-16).
     """
     modified = bool(fallback_level != "full" or context.symptom_flare)
     if context.sets.empty:
@@ -2977,7 +2995,7 @@ def _attach_vbt_targets(
             withheld.append(item.exercise_id)
             out.append(item)
             continue
-        target = result.lookup(item.exercise_id, item.reps_low)
+        target = _lowest_resolved_target(result, item)
         if target is None:
             out.append(item)
             continue

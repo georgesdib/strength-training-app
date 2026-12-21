@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 from conftest import make_training
@@ -10,6 +11,7 @@ from conftest import make_training
 from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
 from strength_coach.prescribe import build_prescription, engine
+from strength_coach.prescribe.models import PrescriptionItem
 from strength_coach.store import db, importer
 from strength_coach.web.server import prescription_dict
 
@@ -207,6 +209,73 @@ def test_a_rep_range_prescription_freezes_a_target_for_each_rep_count():
     assert entries[5]["target_mps"] == pytest.approx(0.375, abs=0.02)
     assert entries[5]["calibration_id"] in prescription.calibration_ids
     assert stored == 2
+
+
+def _calibration_target(rep_count: int) -> vbt_calibration.CalibrationTarget:
+    return vbt_calibration.CalibrationTarget(
+        exercise_id="competition_squat",
+        scope="lift",
+        rep_count=rep_count,
+        rir_band=(2, 3),
+        velocity_median=0.40,
+        velocity_low=0.36,
+        velocity_high=0.44,
+        n_sets=12,
+        n_sessions=5,
+        vbt_family="squat",
+        fit_method="line",
+        velocity_slope=-0.0005,
+        velocity_intercept=0.50,
+        velocity_rir_coef=0.0,
+        velocity_residual_mad=0.02,
+        load_min=100.0,
+        load_max=200.0,
+    )
+
+
+def test_a_range_keeps_resolved_targets_when_its_lowest_rep_count_has_none():
+    # A 1-3 prescription with no rep-1 target still has the athlete's rep-2 and rep-3
+    # calibrations; the old primary lookup at reps_low dropped the entire range (DEC-VBT-16).
+    item = PrescriptionItem(
+        order_index=0,
+        exercise_id="competition_squat",
+        sets=3,
+        reps_low=1,
+        reps_high=3,
+        load_kg=156.0,
+        load_basis="external",
+        rounding_increment_kg=2.5,
+        rir_target=2,
+        rest_s=180,
+        essential=True,
+    )
+    calibration = vbt_calibration.CalibrationResult(
+        targets=[_calibration_target(2), _calibration_target(3)],
+        excluded={},
+        params={},
+        notes={
+            ("competition_squat", 1): {
+                "sets": 8, "sessions": 4, "needs_sets": 12, "needs_sessions": 3,
+                "reason": "too_few_sets",
+            },
+        },
+    )
+    context = SimpleNamespace(sets=SimpleNamespace(empty=False), symptom_flare=False)
+    pending = []
+    items, ids, note = engine._attach_vbt_targets(
+        context, (item,), "2026-12-20", "full",
+        calibration=calibration, pending=pending,
+    )
+    out = items[0]
+    assert out.vbt is not None
+    assert out.vbt.rep_count == 2
+    entries = {entry["rep_count"]: entry for entry in out.vbt.per_rep}
+    assert sorted(entries) == [3]
+    assert out.velocity_target == pytest.approx(out.vbt.target_mps)
+    assert note["targets"] == 2
+    assert len(pending) == 2
+    assert [entry["rep_count"] for entry in out.vbt.unavailable] == [1]
+    assert out.vbt.unavailable[0]["reason"] == "too_few_sets"
 
 
 def test_without_enough_velocity_data_no_target_is_invented():

@@ -17,7 +17,7 @@ import threading
 import time
 
 from strength_coach.features import strength_trend
-from strength_coach.store import db, exercise_admin
+from strength_coach.store import db, exercise_admin, exercise_notes
 from strength_coach.utils import exercises
 from strength_coach.web import exercise_reference
 
@@ -276,6 +276,10 @@ def _entry_fingerprint(conn, exercise_id: str, signal: tuple) -> tuple:
     history drops or gains sets even though no workout_set row was added. That rebuild is the
     whole bundle, which is correct — a session change can affect every exercise trained in it —
     and rare enough not to matter.
+
+    The exercise's own note is included here, not as a global signal component, so editing one
+    setup note rebuilds only that exercise's entry. The global note digest in the signal starts
+    the rebuild pass; this key decides which entries actually move.
     """
     row = conn.execute(
         "SELECT COUNT(*) AS n, MAX(created_at) AS newest, MAX(set_id) AS last_id "
@@ -294,4 +298,5 @@ def _entry_fingerprint(conn, exercise_id: str, signal: tuple) -> tuple:
         int(row["n"] or 0),
         row["newest"],
         int(row["last_id"] or 0),
+        exercise_notes.entry_key(conn, exercise_id),
     )

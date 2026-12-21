@@ -12,7 +12,7 @@ import datetime
 from strength_coach.features import derived as derived_feature
 from strength_coach.features import exercise_history as exercise_history_feature
 from strength_coach.features import strength_trend as strength_trend_feature
-from strength_coach.store import exercise_admin
+from strength_coach.store import exercise_admin, exercise_notes
 from strength_coach.utils import exercises
 
 
@@ -126,6 +126,9 @@ def detail(
             "pattern": row.get("pattern"),
             "source": row.get("source"),
         },
+        # The athlete's setup note travels with the detail and the reference bundle so the
+        # phone can show it offline. It is not exercise taxonomy, so it is not in properties.
+        "note": exercise_notes.get(conn, exercise_id),
         "properties": properties,
         "e1rm_applicable": applicable,
         "e1rm": e1rm,

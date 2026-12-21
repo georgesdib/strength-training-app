@@ -86,7 +86,7 @@ The **Legacy** page holds reports kept for audit and historical context: **Prosp
   drives the coaching cue and a normal plan request needs an explicit recovery choice
   (`MOD-ILL-001`). The readiness surfaces that formerly sat here — the inputs registry, the
   volume valve, the calibration report and the daily log — were removed with the subsystem on
-  2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../READINESS.md).
+  2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 - **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav submenu; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
   rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence
@@ -175,8 +175,10 @@ ratio inherits its precision limits.
   computed Epley+RIR e1RM overlaid) for
   add/view/edit in the same dialog. Pattern, VBT family and primary muscles are constrained
   controls (VBT offers existing families plus an explicit new-family path); additional-properties
-  JSON is under an advanced disclosure. Edits are written to `config/exercises/overrides.v1.yaml`;
-  existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
+  JSON is under an advanced disclosure. The dialog also has a **Setup note** textarea: it is
+  saved in `exercise_note` through `POST /api/exercises` with the optional `note` field and shown
+  on the iPhone exercise screen during workouts; leaving it blank clears it. Configuration edits
+  are written to `config/exercises/overrides.v1.yaml`; existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
   rolling median), working-set-count-by-training-day, load-by-basis and repetitions-by-recorded-unit
   charts. Choose an inclusive date range or **All history**; summary charts and coverage use the
   complete selected range, while exact records are loaded in pages of 50 sessions until exhausted.

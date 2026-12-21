@@ -4,13 +4,13 @@ The resume point for this project. If you are picking this up cold — human or 
 this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 
 **This file is forward-looking only.** Completed work lives in
-[`ROADMAP-DONE.md`](ROADMAP-DONE.md); work that was retired or decided against lives in
-[`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Do not add completed or retired material here.
+[`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); work that was retired or decided against lives in
+[`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
 Last updated: 2026-12-18 · forward work only. The v1.x releases, the resolver structure
 WP0–WP9, the read-only Training Intelligence layer, AFC-2–AFC-4 and the closed Phase 5A
-validation are recorded in [`ROADMAP-DONE.md`](ROADMAP-DONE.md); withdrawn or retired work,
-including Phase 5B, is in [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md).
+validation are recorded in [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); withdrawn or retired work,
+including Phase 5B, is in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md).
 
 ---
 
@@ -25,10 +25,10 @@ Then read, in order:
 
 1. [`USER-GUIDE.md`](USER-GUIDE.md) — how to use what exists
 2. **this file** — what is open and what is next
-3. [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md) — decisions that are expensive to reverse
-4. [`docs/technical/reference/OPEN-QUESTIONS.md`](docs/technical/reference/OPEN-QUESTIONS.md) — what is still ambiguous, with defaults
-5. [`ROADMAP-DONE.md`](ROADMAP-DONE.md) — delivered history (audit only, not a default read)
-6. [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md) — retired/decided-against work (audit only)
+3. [`docs/technical/decisions/DECISIONS-CURRENT.md`](docs/technical/decisions/DECISIONS-CURRENT.md) — current decisions that are expensive to reverse; [`DECISIONS.md`](docs/technical/decisions/DECISIONS.md) is the append-only full log
+4. [`docs/technical/reference/OPEN-QUESTIONS-CURRENT.md`](docs/technical/reference/OPEN-QUESTIONS-CURRENT.md) — current ambiguities and defaults; [`OPEN-QUESTIONS.md`](docs/technical/reference/OPEN-QUESTIONS.md) is the full register
+5. [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md) — delivered history (audit only, not a default read)
+6. [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md) — retired/decided-against work (audit only)
 7. [`docs/technical/reference/V0-SCOPE.md`](docs/technical/reference/V0-SCOPE.md) — the agreed scope and its exclusions
 8. [`AGENTS.md`](AGENTS.md) — invariants, layering, definition of done
 
@@ -40,7 +40,7 @@ table is wrong — fix it before adding features.
 ## 2. Status
 
 Only open and future work is listed. Released versions and completed phases are in
-[`ROADMAP-DONE.md`](ROADMAP-DONE.md).
+[`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md).
 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
@@ -51,9 +51,9 @@ Only open and future work is listed. Released versions and completed phases are 
 
 Completed v0.1–v1.x work — including every released version, the resolver structure WP0–WP9,
 the read-only Training Intelligence layer, AFC-2–AFC-4, the closed Phase 5A validation and the
-delivered cardio/longevity work — is recorded in [`ROADMAP-DONE.md`](ROADMAP-DONE.md). Work that
+delivered cardio/longevity work — is recorded in [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md). Work that
 was retired, withdrawn or explicitly decided against, including Phase 5B, is recorded with its
-reason in [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). Both are audit records, not a default read.
+reason in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Both are audit records, not a default read.
 
 ## 4. Forward work (open items)
 
@@ -70,7 +70,7 @@ candidates failed and remain fixed or shadow-only. A prospective run is 8–12 w
 sessions with no retuning and no load effect.
 
 Completed actions that used to sit in this table are recorded in
-[`ROADMAP-DONE.md`](ROADMAP-DONE.md) under §4.19.
+[`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md) under §4.19.
 
 ### 4.20 Weakness/injury targeting — open item
 
@@ -101,7 +101,7 @@ does not block or reopen AFC-2 to AFC-4. The second cut of AFC-3 — stagnation 
 performance with stable effort" — is deferred into AFC-5 (`DEC-AFC-07`).
 
 The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
-[`ROADMAP-DONE.md`](ROADMAP-DONE.md) §4.33; the canonical plan is the
+[`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md) §4.33; the canonical plan is the
 [AFC plan](https://github.com/georgesdib/strength-app/blob/main/docs/plans/AFC.md).
 
 ## 5. Known gaps and risks
@@ -121,15 +121,15 @@ Recorded so genuinely open ideas are not lost; these are explicitly **not** comm
 Delivered and rejected ideas are recorded in `ROADMAP-DONE.md` and `ROADMAP-RETIRED.md`.
 
 No idea is currently recorded. The personalised volume-response model was closed as a controller
-and moved to [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md); AFC-5 is a gated phase in §4.33a, not
+and moved to [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md); AFC-5 is a gated phase in §4.33a, not
 a backlog item.
 
 ## 7. How to change this roadmap
 
 - Phase status changes go in the table, in the same commit as the work.
 - New phases get a number and an acceptance criterion before any code is written.
-- **Completed work moves to [`ROADMAP-DONE.md`](ROADMAP-DONE.md); retired or
-  decided-against work moves to [`ROADMAP-RETIRED.md`](ROADMAP-RETIRED.md). This file must
+- **Completed work moves to [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); retired or
+  decided-against work moves to [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). This file must
   stay forward-looking.**
 - Anything that changes a rule, a threshold that affects a load, or a recorded decision must
   also append to [`docs/technical/decisions/DECISIONS.md`](docs/technical/decisions/DECISIONS.md).
@@ -139,9 +139,9 @@ a backlog item.
 ## Related
 
 - **Roadmap:** this file
-- **Completed work:** [ROADMAP-DONE.md](ROADMAP-DONE.md)
-- **Retired work:** [ROADMAP-RETIRED.md](ROADMAP-RETIRED.md)
+- **Completed work:** [ROADMAP-DONE.md](docs/archive/ROADMAP-DONE.md)
+- **Retired work:** [ROADMAP-RETIRED.md](docs/archive/ROADMAP-RETIRED.md)
 - **UI surface:** [docs/technical/reference/UI-MAP.md](docs/technical/reference/UI-MAP.md)
 - **Evidence:** [docs/technical/reference/REFERENCES.md](docs/technical/reference/REFERENCES.md)
-- **Decisions:** [docs/technical/decisions/DECISIONS.md](docs/technical/decisions/DECISIONS.md)
-- **Open questions:** [docs/technical/reference/OPEN-QUESTIONS.md](docs/technical/reference/OPEN-QUESTIONS.md)
+- **Decisions:** [docs/technical/decisions/DECISIONS-CURRENT.md](docs/technical/decisions/DECISIONS-CURRENT.md) (full log: [DECISIONS.md](docs/technical/decisions/DECISIONS.md))
+- **Open questions:** [docs/technical/reference/OPEN-QUESTIONS-CURRENT.md](docs/technical/reference/OPEN-QUESTIONS-CURRENT.md) (full register: [OPEN-QUESTIONS.md](docs/technical/reference/OPEN-QUESTIONS.md))

@@ -3,7 +3,7 @@
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
 > exists. Statements in this document that treat readiness as a live prescription input are
-> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+> historical; the live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 **Status:** Phase 0 design and Phase 2 (Part A read-only) implemented, 2026-10-28.
 `features/exposure.py` computes the ratio with windows, coverage, dedup and abstention;
@@ -260,6 +260,6 @@ changes no threshold and enables no behaviour.
 - **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md) (`DEC-EXPOSURE-02`, `DEC-DEMAND-01`, `DEC-RESIDUAL-01`, `DEC-SELECT-12`, `DEC-SHADOW-01`)
 - **Open questions:** [OPEN-QUESTIONS.md](../reference/OPEN-QUESTIONS.md)
 - **Catalogue:** [EXERCISE-DEMANDS.md](EXERCISE-DEMANDS.md)
-- **Existing load logic:** [VOLUME-MANAGEMENT.md](../methodology/VOLUME-MANAGEMENT.md), [CONTINUITY.md](../readiness/CONTINUITY.md), [READINESS.md](../../READINESS.md)
+- **Existing load logic:** [VOLUME-MANAGEMENT.md](../methodology/VOLUME-MANAGEMENT.md), [CONTINUITY.md](../readiness/CONTINUITY.md), [READINESS.md](../../archive/readiness/READINESS.md)
 - **Limitations:** [LIMITATIONS-REGISTER.md](../reference/LIMITATIONS-REGISTER.md) (`LIM-56`)
 - **Roadmap:** [ROADMAP.md](../../../ROADMAP.md) §4.19

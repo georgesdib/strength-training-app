@@ -9,11 +9,12 @@ reports are grouped in the [audit appendix](audits/README.md).
 The authoritative list of every documentation file, its category and its status is
 `docs/manifest.yaml`. Current documents stay in [`docs/`](../README.md).
 
-Retired subsystems are grouped by name: [`readiness/`](readiness/) holds the readiness score, weight
-evidence, exercise-selection plan and workout-type evidence, all retired on 2026-12-06 by
-`DEC-READINESS-25`. The live statement of what replaced readiness is
-[`READINESS.md`](../READINESS.md), which stays outside the archive because it is still current
-guidance.
+Retired subsystems are grouped by name: [`readiness/`](readiness/) holds the readiness retirement
+notice, score, weight evidence, exercise-selection plan and workout-type evidence, all retired
+on 2026-12-06 by `DEC-READINESS-25`. What replaced readiness is the per-lift adjustment and
+symptom logging; the current statements are
+[LIFT-ADJUSTMENT](../technical/readiness/LIFT-ADJUSTMENT.md) and
+[SYMPTOM-LOGGING](../technical/readiness/SYMPTOM-LOGGING.md).
 
 | document | what it records | status | current canonical source |
 |---|---|---|---|
@@ -27,8 +28,12 @@ guidance.
 | [PERFORMANCE-CARRYOVER-PHASE0](PERFORMANCE-CARRYOVER-PHASE0.md) | Pre-registered mechanism analysis for performance-informed volume, with its result | closed 2026-11-24 — verdict `stop` | [VOLUME-MANAGEMENT](../technical/methodology/VOLUME-MANAGEMENT.md) |
 | [PERFORMANCE-PERSISTENCE-PLAN](PERFORMANCE-PERSISTENCE-PLAN.md) | Continuous next-exposure persistence follow-up, pre-registered and run | closed 2026-11-24 — label `carry-over`; descriptive use only | [SANITY-CHECKS](../technical/reference/SANITY-CHECKS.md) |
 | [PROGRAMME-BUILDER-PLAN](PROGRAMME-BUILDER-PLAN.md) | Deterministic template-resolver design and steps 0–6 | closed 2026-11-03 | [ROADMAP](../../ROADMAP.md) §4.25 |
-| [READINESS-AUDIT](READINESS-AUDIT.md) | W6 readiness audit | closed | [READINESS](../READINESS.md), [READINESS-SCORE](readiness/READINESS-SCORE.md) |
+| [READINESS](readiness/READINESS.md) | Readiness retirement notice and what remains | retired 2026-12-06 | [LIFT-ADJUSTMENT](../technical/readiness/LIFT-ADJUSTMENT.md), [SYMPTOM-LOGGING](../technical/readiness/SYMPTOM-LOGGING.md) |
+| [READINESS-AUDIT](READINESS-AUDIT.md) | W6 readiness audit | closed | [LIFT-ADJUSTMENT](../technical/readiness/LIFT-ADJUSTMENT.md), [READINESS-SCORE](readiness/READINESS-SCORE.md) |
 | [RESOLVER-ACCEPTANCE-AUDIT](RESOLVER-ACCEPTANCE-AUDIT.md) | Resolver acceptance audit | closed 2026-11-03 | [ROADMAP](../../ROADMAP.md) §4.25 |
+| [ROADMAP-DONE](ROADMAP-DONE.md) | Completed roadmap history | archived | [ROADMAP](../../ROADMAP.md) |
+| [ROADMAP-RETIRED](ROADMAP-RETIRED.md) | Retired or decided-against roadmap work | archived | [ROADMAP](../../ROADMAP.md) |
+| [RUBRIC-CALIBRATION](RUBRIC-CALIBRATION.md) | Dormant rubric calibration loop and B1 review | retired 2026-11-18 | [DECISIONS](../technical/decisions/DECISIONS.md), [STRENGTH-PROGRAM-REVIEW](../technical/features/STRENGTH-PROGRAM-REVIEW.md) |
 | [TEST-FATIGUE-PLAN](TEST-FATIGUE-PLAN.md) | Narrow test-fatigue proposal | superseded | [HIGH-INTENSITY-EXPOSURE-PLAN](../plans/HIGH-INTENSITY-EXPOSURE-PLAN.md) |
 | [UI-DESIGN-IMPLEMENTATION-PLAN](UI-DESIGN-IMPLEMENTATION-PLAN.md) | Six-area UI audit and milestones | closed 2026-10-27 | [WEB-UI](../technical/features/WEB-UI.md), [UI-MAP](../technical/reference/UI-MAP.md) |
 | [UI-IMPROVEMENT-PLAN](UI-IMPROVEMENT-PLAN.md) | UI-04/UI-08 and functionality audit | closed 2026-10-27 | [WEB-UI](../technical/features/WEB-UI.md), [UI-MAP](../technical/reference/UI-MAP.md) |

@@ -83,7 +83,7 @@ rather than judging one. Modifiers live in the same document under `modifiers:` 
 applied in order by the prescription engine before the policy engine evaluates the result.
 `MOD-FAT-001` was retired from rule document 1.25.0 along with readiness (`DEC-READINESS-25`):
 no preparedness modifier runs, and its citations resolve only for historical prescriptions (the
-retirement is recorded in [`docs/READINESS.md`](../../READINESS.md)). Two declared modifiers are **user requests**
+retirement is recorded in [`docs/READINESS.md`](../../archive/readiness/READINESS.md)). Two declared modifiers are **user requests**
 rather than automatic transformations: `MOD-TECH-001` (one-session load cap and RIR floor) and
 `MOD-MIN-001` (volume-only shorter session). They are declared here so their citations
 resolve, but they run only when the athlete asks and store no state.

@@ -7,12 +7,14 @@ Detailed procedures for working in the Python server. The lean entry point is
 
 This is a local-first strength-coaching tool with a fixed methodology. Python computes;
 the LLM explains. If the LLM is unavailable, the system still emits a safe, valid
-prescription. The server is authoritative for readiness, prescriptions, loads, sets,
+prescription. The server is authoritative for prescriptions, loads, sets,
 progression and scoring.
 
 Read only what the task needs:
-- `ROADMAP.md` — open work and next actions only. Completed history is in ROADMAP-DONE.md and retired/decided-against work is in ROADMAP-RETIRED.md; read the archives only for an audit or a past-deliverable question.
-- `docs/technical/decisions/DECISIONS.md` — expensive-to-reverse decisions.
+- `ROADMAP.md` — open work and next actions only. Completed history is in `docs/archive/ROADMAP-DONE.md` and retired/decided-against work is in `docs/archive/ROADMAP-RETIRED.md`; read the archives only for an audit or a past-deliverable question.
+- `docs/technical/decisions/DECISIONS-CURRENT.md` — current expensive-to-reverse decisions (generated). `DECISIONS.md` is the append-only full record, including superseded and withdrawn decisions.
+- `docs/technical/reference/OPEN-QUESTIONS-CURRENT.md` — current ambiguities and defaults; `OPEN-QUESTIONS.md` is the full register including closed questions.
+- `docs/technical/reference/LIMITATIONS-CURRENT.md` — current limitations; `LIMITATIONS-REGISTER.md` is the full register including closed and retired items.
 - `docs/technical/architecture/DATA-MODEL.md` — canonical schema.
 - `docs/technical/reference/API.md` — HTTP contracts.
 - `docs/README.md` and `docs/manifest.yaml` — public documentation index and metadata.
@@ -27,16 +29,15 @@ happens.
 1. The constitution (docs/technical/reference/RULES-FORMAT.md, config/rules/) is the source of truth.
 2. The LLM never does arithmetic; every prescription number comes from Python.
 3. The policy engine may veto/downgrade the LLM; the reverse is forbidden.
-4. Readiness is 1–5, higher is better. Stress = 5 means no stress.
-5. 0 is column-specific; never apply a global sentinel rule.
-6. Unknown thresholds go in config as an ASSUMPTION, never invented science.
-7. Prescriptions, critiques, calibrations and rule versions are append-only.
-8. Never deduplicate repeated training rows.
-9. Unknown exercise names are resolved or reported, never silently dropped.
-10. Non-obvious decisions get a one-line domain-reason comment.
-11. Goals, injuries and preferences are stored athlete state, not prompt text.
-12. Empty/incomplete input produces unknown, never pass.
-13. Never commit personal data; data/ and private/ are git-ignored.
+4. 0 is column-specific; never apply a global sentinel rule.
+5. Unknown thresholds go in config as an ASSUMPTION, never invented science.
+6. Prescriptions, critiques, calibrations and rule versions are append-only.
+7. Never deduplicate repeated training rows.
+8. Unknown exercise names are resolved or reported, never silently dropped.
+9. Non-obvious decisions get a one-line domain-reason comment.
+10. Goals, injuries and preferences are stored athlete state, not prompt text.
+11. Empty/incomplete input produces unknown, never pass.
+12. Never commit personal data; data/ and private/ are git-ignored.
 
 ### Sentinel rules
 
@@ -45,9 +46,6 @@ happens.
 | Avg_velocity, Avg_power, Avg_rom, TUT | device not used | sentinel to NaN |
 | Weight_Used | unweighted bodyweight | valid; preserve |
 | RIR | true failure | valid; preserve; RIR 6 = warm-up |
-| readiness Weight/HRV/RHR | missing | sentinel to NaN |
-| readiness *_Readiness | missing | sentinel to NaN |
-| readiness Sleep/Energy/Mood/Soreness/Stress | impossible | no sentinel |
 
 Never reuse dates.NULL_DATE_TOKENS for numeric columns; it contains 0 and would erase
 genuine RIR 0 observations.
@@ -60,7 +58,7 @@ genuine RIR 0 observations.
 - RIR 6 is a warm-up, excluded from working volume/e1RM adjustment but preserved.
 - Bodyweight progression acts on added load; total mass is used only for e1RM.
 - Trap-bar RIR uses the default window; the empty override map is intentional.
-- Effort window is RIR 1–4 with a 2–3 target; RIR 0 is forbidden.
+- Effort window is RIR 0–4 with a 2–3 target; RIR 0 is legal but discouraged and never targeted (`DEC-RIR-06`).
 - Adding an exercise is YAML, not Python. New properties need schema/docs updates.
 
 ## 3. Code layout
@@ -206,7 +204,7 @@ Config-only edits do not need a restart; any change under strength_coach/ does.
 - Adding a hard rule.
 - Changing a threshold that affects a prescription.
 - Interpreting an ambiguous rule; add it to `OPEN-QUESTIONS.md`.
-- Phase status changes; update `ROADMAP.md` in the same commit, and move completed or retired items to `ROADMAP-DONE.md` or `ROADMAP-RETIRED.md`.
+- Phase status changes; update `ROADMAP.md` in the same commit, and move completed or retired items to `docs/archive/ROADMAP-DONE.md` or `docs/archive/ROADMAP-RETIRED.md`.
 - Fixing data that looks wrong: flag/quarantine, never silently delete.
 
 State the ambiguity, options and recommendation, then wait.

@@ -3,7 +3,7 @@
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
 > exists. Statements in this document that treat readiness as a live prescription input are
-> historical; the live statement is [`docs/READINESS.md`](../../READINESS.md).
+> historical; the live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
 This note collects the evidence behind three questions the athlete asked: whether occasional
 1RM testing is worth it, whether rep counts should be adjustable, and whether daily undulating

@@ -80,7 +80,7 @@ modules:
       - readiness.set_reduction.score_below
       - readiness.set_reduction.sets
       - readiness.set_reduction.include_essential
-    doc: docs/READINESS.md
+    doc: docs/archive/readiness/READINESS.md
 
   - id: e1rm_decay
     label: e1RM age decay
