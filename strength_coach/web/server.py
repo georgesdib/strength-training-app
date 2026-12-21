@@ -1309,6 +1309,7 @@ class Handler(BaseHTTPRequestHandler):
         # watch-mint receipt must not linger after its window. Every authenticated iOS
         # request opportunistically removes expired receipts.
         ios_workflow.prune_receipts(conn, ios_workflow.now_iso())
+        ios_devices.prune_pairing_codes(conn)
         return device
 
     def _ios_get(self, path: str) -> None:
