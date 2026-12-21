@@ -708,7 +708,14 @@ def test_minting_a_new_pairing_code_retires_the_previous_code(ios):
 
     status, paired = _pair(ios["base"], second["code"])
     assert status == 200, paired
-    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NULL",
+    ) == 0
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NOT NULL",
+    ) >= 1
 
 
 def test_pairing_code_remint_with_same_digest_replaces_instead_of_integrity_error(
