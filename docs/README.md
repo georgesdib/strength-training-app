@@ -41,6 +41,7 @@ the engineering rules.
 ## User guides
 
 - [USER-GUIDE.md](../USER-GUIDE.md) — install, run and read the app output.
+- [FAQ.md](guides/FAQ.md) — maintained answers to the owner's behaviour questions.
 - [AMENDING-THE-PROGRAMME.md](guides/AMENDING-THE-PROGRAMME.md) — changing session templates, accessories,
   volume targets and resolver policy safely.
 - [VOLUME-BUDGET.md](guides/VOLUME-BUDGET.md) — the volume landmark operator guide.
