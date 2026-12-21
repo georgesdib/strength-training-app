@@ -45,7 +45,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
-| — | AFC-5 evidence-gated prescription adaptation | **scoped, docs only; gated** | separate decision and evidence | §4.33a |
+| — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration approved 2026-12-21, not run; 5b/5c gated** | §11 H0 check not met; new window/pre-registration needed for 5a; separate decision and evidence for 5b/5c | §4.33a |
 
 ## 3. Completed and retired archives
 
@@ -93,12 +93,15 @@ ROADMAP-RETIRED.md §4.20. The only live piece is the test plan below.
 
 No implementation, no automatic substitution and no load effect follows from this plan.
 
-### 4.33a AFC-5 — evidence-gated prescription adaptation  (scoped 2026-11-13; docs only; gated)
+### 4.33a AFC-5 — evidence-gated prescription adaptation  (scoped 2026-11-13; docs only; 5a pre-registration approved 2026-12-21, not run; 5b/5c gated)
 
 AFC-5 is the only remaining AFC phase: it would adapt prescriptions from AFC evidence, only
-after a separate decision and a prospective result. It has no code, schema or approval, and it
-does not block or reopen AFC-2 to AFC-4. The second cut of AFC-3 — stagnation and "improving
-performance with stable effort" — is deferred into AFC-5 (`DEC-AFC-07`).
+after a separate decision and a prospective result. It has no code or schema; the AFC-5a
+pre-registration was owner-approved on 2026-12-21 but has not been run. Its §11 pre-run check
+found the H0 yield gate not met for the fixed window, so that run would be `inconclusive`; 5b/5c
+still require separate approval and evidence. It does not block or reopen AFC-2 to AFC-4. The
+second cut of AFC-3 — stagnation and "improving performance with stable effort" — is deferred
+into AFC-5 (`DEC-AFC-07`).
 
 The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md) §4.33; the canonical plan is the
