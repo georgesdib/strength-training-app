@@ -20,14 +20,7 @@ def test_file_database_uses_full_sync_wal_and_private_permissions(tmp_path):
 def test_store_close_runs_nonblocking_wal_checkpoint(tmp_path, monkeypatch):
     path = tmp_path / "coach.db"
     store = db.Store(path)
-    calls = []
-    original = store.connection.execute
-
-    def recording_execute(sql, *args):
-        if "wal_checkpoint(PASSIVE)" in sql:
-            calls.append(sql)
-        return original(sql, *args)
-
-    monkeypatch.setattr(store.connection, "execute", recording_execute)
+    statements = []
+    store.connection.set_trace_callback(statements.append)
     store.close()
-    assert calls == ["PRAGMA wal_checkpoint(PASSIVE)"]
+    assert any("wal_checkpoint(PASSIVE)" in sql for sql in statements)
