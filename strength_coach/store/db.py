@@ -118,6 +118,25 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def maintain(conn: sqlite3.Connection) -> dict[str, object]:
+    """Run bounded SQLite maintenance and fail loudly on detected corruption.
+
+    The passive checkpoint never waits for active readers or writers. quick_check(1)
+    performs the lightweight integrity scan intended for a scheduled maintenance run.
+    """
+    checkpoint = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+    checks = [str(row[0]) for row in conn.execute("PRAGMA quick_check(1)").fetchall()]
+    failures = [result for result in checks if result.lower() != "ok"]
+    if failures:
+        raise sqlite3.DatabaseError(
+            "SQLite quick_check detected integrity errors: " + "; ".join(failures)
+        )
+    return {
+        "checkpoint": tuple(checkpoint) if checkpoint is not None else None,
+        "integrity": "ok",
+    }
+
+
 def applied_migrations(conn: sqlite3.Connection) -> dict[str, str]:
     """Mapping of applied version -> recorded checksum."""
     conn.execute(_BOOKKEEPING_DDL)
