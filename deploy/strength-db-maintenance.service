@@ -1,0 +1,21 @@
+# Daily, bounded SQLite WAL and integrity maintenance.
+# Install alongside the analytics maintenance units and enable its timer.
+
+[Unit]
+Description=Strength Coach SQLite durability maintenance
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dsh
+Group=dsh
+WorkingDirectory=/home/dsh/strength-app/strength-training-app
+Environment=HOME=/home/dsh
+Environment=PATH=/home/dsh/strength-app/strength-training-app/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Europe/London
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=300
+ExecStart=/home/dsh/strength-app/strength-training-app/.venv/bin/python tools/db_maintenance.py
