@@ -24,3 +24,14 @@ def test_store_close_runs_nonblocking_wal_checkpoint(tmp_path, monkeypatch):
     store.connection.set_trace_callback(statements.append)
     store.close()
     assert any("wal_checkpoint(PASSIVE)" in sql for sql in statements)
+
+
+def test_scheduled_maintenance_checks_integrity_and_checkpoints(tmp_path):
+    path = tmp_path / "coach.db"
+    conn = db.connect(path)
+    try:
+        result = db.maintain(conn)
+        assert result["integrity"] == "ok"
+        assert result["checkpoint"] is not None
+    finally:
+        conn.close()
