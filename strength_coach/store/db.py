@@ -15,7 +15,9 @@ Two rules live here:
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -104,6 +106,121 @@ def applied_migrations(conn: sqlite3.Connection) -> dict[str, str]:
     return {row["version"]: row["checksum"] for row in rows}
 
 
+def _split_statements(sql: str) -> list[str]:
+    """Split a migration script into complete statements.
+
+    `executescript` cannot be used for an atomic migration: it implicitly commits any
+    pending transaction first, so wrapping it in BEGIN/COMMIT does not make the script
+    plus its checksum row one unit. `sqlite3.complete_statement` knows about trigger
+    bodies and string literals, so accumulate until it reports a complete statement.
+    """
+    statements: list[str] = []
+    buffer = ""
+    for line in sql.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            if buffer.strip():
+                statements.append(buffer)
+            buffer = ""
+    if buffer.strip():
+        statements.append(buffer)
+    return statements
+
+
+_TRANSACTION_CONTROL = re.compile(
+    r"^\s*(?:--[^\n]*\n\s*)*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?"
+    r"(?:\s+TRANSACTION)?|COMMIT|END(?:\s+TRANSACTION)?)\s*;?\s*$",
+    re.IGNORECASE,
+)
+
+_FOREIGN_KEYS_PRAGMA = re.compile(
+    r"^\s*(?:--[^\n]*\n\s*)*PRAGMA\s+foreign_keys\s*=\s*(ON|OFF)\s*;?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _database_file(conn: sqlite3.Connection) -> Path | None:
+    """The on-disk file behind the main database, or None for in-memory/temporary."""
+    for row in conn.execute("PRAGMA database_list"):
+        if row[1] == "main" and row[2]:
+            return Path(row[2])
+    return None
+
+
+def _snapshot_before_migration(
+    conn: sqlite3.Connection, pending: list[Migration]
+) -> Path | None:
+    """Copy the database beside itself before pending migrations touch it.
+
+    Only for an existing, non-empty file database that already has migrations applied:
+    a fresh database has no history to protect, and an in-memory one has no file. The
+    SQLite backup API is used rather than a file copy so WAL content is included and a
+    concurrent reader cannot produce a torn snapshot. Existing snapshots are never
+    overwritten; a numeric suffix disambiguates same-second runs.
+    """
+    path = _database_file(conn)
+    if path is None or not path.is_file() or path.stat().st_size == 0:
+        return None
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    span = pending[0].version if len(pending) == 1 else (
+        f"{pending[0].version}-to-{pending[-1].version}"
+    )
+    candidate = path.with_name(f"{path.stem}.pre-migration-{span}-{stamp}{path.suffix}")
+    suffix = 2
+    while candidate.exists():
+        candidate = path.with_name(
+            f"{path.stem}.pre-migration-{span}-{stamp}-{suffix}{path.suffix}"
+        )
+        suffix += 1
+    destination = sqlite3.connect(str(candidate))
+    try:
+        conn.backup(destination)
+    finally:
+        destination.close()
+    return candidate
+
+
+def _apply_migration(conn: sqlite3.Connection, migration: Migration) -> None:
+    """Apply one migration and record its checksum in the same transaction.
+
+    A failure anywhere in the script rolls the whole migration back, including the
+    version row, so the database is never left half-migrated claiming the new version.
+    `PRAGMA foreign_keys` is a no-op inside a transaction, so a migration that toggles
+    it for a table rebuild (0038) has those statements run outside the transaction and
+    the connection's setting restored afterwards.
+    """
+    statements = _split_statements(migration.sql)
+    pragmas = [st for st in statements if _FOREIGN_KEYS_PRAGMA.match(st)]
+    # Some migrations carry their own BEGIN IMMEDIATE/COMMIT pair; the runner's
+    # transaction supersedes it, and the checksum row must land inside the same unit,
+    # so embedded transaction control is dropped rather than nested.
+    body = [
+        st for st in statements
+        if not _FOREIGN_KEYS_PRAGMA.match(st) and not _TRANSACTION_CONTROL.match(st)
+    ]
+    foreign_keys_was_on = bool(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+    try:
+        for statement in pragmas:
+            if _FOREIGN_KEYS_PRAGMA.match(statement).group(1).upper() == "OFF":
+                conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in body:
+                conn.execute(statement)
+            conn.execute(
+                "INSERT INTO schema_migration (version, checksum) VALUES (?, ?)",
+                (migration.version, migration.checksum),
+            )
+        except BaseException:
+            conn.rollback()
+            raise
+        conn.commit()
+    finally:
+        conn.execute(
+            f"PRAGMA foreign_keys = {'ON' if foreign_keys_was_on else 'OFF'}"
+        )
+
+
 def migrate(
     conn: sqlite3.Connection,
     migrations_dir: str | Path | None = None,
@@ -112,30 +229,40 @@ def migrate(
 
     Re-running is a no-op. An already-applied migration whose file has changed raises
     `MigrationError` instead of being skipped: otherwise two machines could run against
-    different schemas while both reporting the same version.
+    different schemas while both reporting the same version. A database that has applied
+    versions this code does not know is newer than the running code and is refused
+    outright, rather than being opened and written to under an older schema. Before any
+    pending migration runs against an existing file database, a snapshot is taken beside
+    it; each migration then applies atomically with its checksum row.
     """
     migrations = discover_migrations(migrations_dir)
     applied = applied_migrations(conn)
-    newly_applied: list[str] = []
+    known = {migration.version for migration in migrations}
 
+    unknown = sorted(set(applied) - known)
+    if unknown:
+        raise MigrationError(
+            "database has applied migration version(s) unknown to this code: "
+            f"{', '.join(unknown)}; the database is newer than the running code, "
+            "refusing to open it"
+        )
     for migration in migrations:
         recorded = applied.get(migration.version)
-        if recorded is not None:
-            if recorded != migration.checksum:
-                raise MigrationError(
-                    f"migration {migration.path.name} was edited after being applied "
-                    f"(recorded {recorded[:12]}, now {migration.checksum[:12]})"
-                )
-            continue
-        try:
-            conn.executescript(migration.sql)
-            conn.execute(
-                "INSERT INTO schema_migration (version, checksum) VALUES (?, ?)",
-                (migration.version, migration.checksum),
+        if recorded is not None and recorded != migration.checksum:
+            raise MigrationError(
+                f"migration {migration.path.name} was edited after being applied "
+                f"(recorded {recorded[:12]}, now {migration.checksum[:12]})"
             )
-        except sqlite3.Error as exc:  # pragma: no cover - surfaced, never swallowed
-            if conn.in_transaction:
-                conn.rollback()
+
+    pending = [m for m in migrations if m.version not in applied]
+    if pending and applied:
+        _snapshot_before_migration(conn, pending)
+
+    newly_applied: list[str] = []
+    for migration in pending:
+        try:
+            _apply_migration(conn, migration)
+        except sqlite3.Error as exc:
             raise MigrationError(f"failed to apply {migration.path.name}: {exc}") from exc
         newly_applied.append(migration.version)
 
@@ -174,7 +301,11 @@ class Store:
         self.path = path if path is not None else default_db_path()
         self.connection = connect(self.path)
         if auto_migrate:
-            migrate(self.connection)
+            try:
+                migrate(self.connection)
+            except BaseException:
+                self.connection.close()
+                raise
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
