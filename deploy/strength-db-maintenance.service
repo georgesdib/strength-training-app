@@ -10,6 +10,7 @@ Wants=network-online.target
 Type=oneshot
 User=dsh
 Group=dsh
+UMask=0077
 WorkingDirectory=/home/dsh/strength-app/strength-training-app
 Environment=HOME=/home/dsh
 Environment=PATH=/home/dsh/strength-app/strength-training-app/.venv/bin:/usr/local/bin:/usr/bin:/bin
