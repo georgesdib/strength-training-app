@@ -3465,14 +3465,17 @@ def test_execution_event_dedup_uses_instants_and_timeline_orders_offsets(ios):
     assert status == 200, duplicate
     assert duplicate["duplicates"] == [event_id]
 
-    # Lexical order would put 08:00+01:00 before 07:30Z; instant order is
-    # 07:30Z then 08:00Z.
+    # Lexical order can disagree with instant order when offsets differ: the
+    # earlier instant has the larger wall-clock hour because it is expressed at +01.
     ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    earlier_instant = base - datetime.timedelta(minutes=30)
+    later_instant = base - datetime.timedelta(minutes=25)
+    plus_one = datetime.timezone(datetime.timedelta(hours=1))
     events = [
         {"event_id": ids[0], "event_type": "workout_resumed",
-         "occurred_at": "2026-12-21T08:00:00+01:00"},
+         "occurred_at": earlier_instant.astimezone(plus_one).isoformat()},
         {"event_id": ids[1], "event_type": "workout_paused",
-         "occurred_at": "2026-12-21T07:30:00+00:00"},
+         "occurred_at": later_instant.isoformat()},
     ]
     status, inserted = _request(
         ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution-events",
