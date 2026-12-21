@@ -729,3 +729,18 @@ def test_pairing_code_remint_with_same_digest_replaces_instead_of_integrity_erro
     assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
     status, paired = _pair(ios["base"], second["code"])
     assert status == 200, paired
+
+
+def test_pairing_code_pruning_removes_retired_rows_after_retention(ios):
+    now = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    store = db.Store(ios["path"])
+    try:
+        ios_devices.mint_pairing_code(store.connection, now=now)
+        ios_devices.prune_pairing_codes(
+            store.connection, now=now + datetime.timedelta(days=2)
+        )
+        assert store.connection.execute(
+            "SELECT COUNT(*) FROM ios_pairing_code"
+        ).fetchone()[0] == 0
+    finally:
+        store.close()
