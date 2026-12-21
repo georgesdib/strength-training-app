@@ -71,6 +71,7 @@ PAIRING_CODE_RETENTION = dt.timedelta(days=1)
 def prune_pairing_codes(conn, *, now: dt.datetime | None = None) -> int:
     """Delete consumed/expired pairing codes after a short replay-diagnostic window."""
     cutoff = _iso(_utc_now(now) - PAIRING_CODE_RETENTION)
+    now_iso = _iso(_utc_now(now))
     with transaction(conn):
         cursor = conn.execute(
             "DELETE FROM ios_pairing_code WHERE "
@@ -78,6 +79,19 @@ def prune_pairing_codes(conn, *, now: dt.datetime | None = None) -> int:
             "(used_at IS NULL AND expires_at < ?)",
             (cutoff, cutoff),
         )
+        newest = conn.execute(
+            "SELECT code_hash FROM ios_pairing_code "
+            "WHERE used_at IS NULL AND expires_at > ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (now_iso,),
+        ).fetchone()
+        if newest is not None:
+            # Repair legacy databases that already contain multiple live codes.
+            conn.execute(
+                "UPDATE ios_pairing_code SET used_at = ? "
+                "WHERE used_at IS NULL AND code_hash != ?",
+                (now_iso, newest["code_hash"]),
+            )
     return int(cursor.rowcount)
 
 
@@ -162,6 +176,7 @@ def pair(conn, *, code: object, label: object = None,
 
     created = _utc_now(now)
     now_iso = _iso(created)
+    prune_pairing_codes(conn, now=created)
     digest = credentials.hash_code(clean_code)
     row = conn.execute(
         "SELECT * FROM ios_pairing_code WHERE code_hash = ?", (digest,)
