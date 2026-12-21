@@ -1376,7 +1376,8 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     )
                 elif path == "/api/ios/v1/today":
-                    self._ios_idle_sweep(conn)
+                    # GET is observational: idle abandonment is performed by explicit
+                    # mutation/start paths, never as a side effect of reading Today.
                     clock = _ios_clock()
                     plan_payload = self._ios_plan_payload(conn, device)
                     live_plan = None
@@ -1489,7 +1490,7 @@ class Handler(BaseHTTPRequestHandler):
                     workout_id = unquote(
                         path[len("/api/ios/v1/workouts/"):-len("/execution")]
                     ).strip("/")
-                    self._ios_idle_sweep(conn)
+                    # Do not mutate workout state while serving an execution GET.
                     payload = workout_execution.analytics(
                         conn, workout_id, device["device_id"], require_owner=False
                     )
