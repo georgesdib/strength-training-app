@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=dsh
 Group=dsh
+UMask=0077
 WorkingDirectory=/home/dsh/strength-app/strength-training-app
 Environment=HOME=/home/dsh
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
