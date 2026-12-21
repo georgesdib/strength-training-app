@@ -441,6 +441,68 @@ def test_update_actual_set_appends_correction(conn):
     ).fetchone()["c"] == 1
 
 
+def _started_set(conn):
+    started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
+    added = workout.add_set(conn, started["workout_id"], exercise_id="trap_bar_deadlift",
+                            load_kg=100, reps=5, rir=2, velocity=0.5)
+    return started["workout_id"], added["sets"][0]["set_id"]
+
+
+def test_update_set_is_partial_and_omitted_fields_keep_values(conn):
+    workout_id, set_id = _started_set(conn)
+    updated = workout.update_set(conn, workout_id, set_id, load_kg=105)
+    row = updated["sets"][0]
+    assert (row["load_kg"], row["reps"], row["rir"], row["velocity"]) == (105, 5, 2, 0.5)
+    payload = conn.execute(
+        "SELECT payload_json FROM workout_event WHERE event_type = 'update_set'"
+    ).fetchone()["payload_json"]
+    assert '"reps"' not in payload and '"rir"' not in payload
+
+
+def test_update_set_explicit_null_clears_only_nullable_measurements(conn):
+    workout_id, set_id = _started_set(conn)
+    updated = workout.update_set(conn, workout_id, set_id, rir=None, velocity=None)
+    row = updated["sets"][0]
+    assert row["rir"] is None and row["velocity"] is None
+    assert (row["load_kg"], row["reps"]) == (100, 5)
+    with pytest.raises(ValueError, match="reps cannot be cleared"):
+        workout.update_set(conn, workout_id, set_id, reps=None)
+    with pytest.raises(ValueError, match="no correction fields"):
+        workout.update_set(conn, workout_id, set_id)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("load_kg", True), ("load_kg", float("nan")), ("load_kg", float("inf")),
+    ("load_kg", -1), ("reps", True), ("reps", -1), ("reps", 2.5),
+    ("rir", 7), ("rir", float("nan")), ("velocity", float("-inf")),
+    ("velocity", -0.1), ("velocity", "fast"),
+])
+def test_update_set_rejects_invalid_values(conn, field, value):
+    workout_id, set_id = _started_set(conn)
+    with pytest.raises(ValueError):
+        workout.update_set(conn, workout_id, set_id, **{field: value})
+    # Nothing was written for the rejected correction.
+    assert conn.execute(
+        "SELECT COUNT(*) AS c FROM workout_event WHERE event_type = 'update_set'"
+    ).fetchone()["c"] == 0
+
+
+def test_update_set_zero_reps_is_valid(conn):
+    workout_id, set_id = _started_set(conn)
+    updated = workout.update_set(conn, workout_id, set_id, reps=0)
+    assert updated["sets"][0]["reps"] == 0
+
+
+def test_update_set_exercise_must_resolve(conn):
+    workout_id, set_id = _started_set(conn)
+    with pytest.raises(ValueError, match="unknown exercise"):
+        workout.update_set(conn, workout_id, set_id, exercise_id="not_a_lift")
+    updated = workout.update_set(
+        conn, workout_id, set_id, exercise_id="bench_press")
+    assert updated["sets"][0]["exercise_id"] == "bench_press"
+    assert updated["sets"][0]["load_kg"] == 100
+
+
 def test_import_preview_reports_conflicts_and_undo_restores(conn):
     started = workout.start(conn, for_date="2024-01-01", plan=PLAN)
     first = workout.import_csv(conn, started["workout_id"], CSV, apply=True)

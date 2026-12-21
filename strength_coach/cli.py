@@ -351,6 +351,8 @@ def _build_parser() -> argparse.ArgumentParser:
     wu.add_argument("--reps", type=int, default=None)
     wu.add_argument("--rir", type=int, default=None)
     wu.add_argument("--velocity", type=float, default=None)
+    wu.add_argument("--exercise", default=None,
+                    help="correct the set's exercise id")
     wr = workout_sub.add_parser("remove-set", help="remove an actual set")
     wr.add_argument("--set-id", type=int, required=True)
     we = workout_sub.add_parser("end", help="end the active workout")
@@ -2048,9 +2050,17 @@ def _cmd_workout(args) -> int:
                 reps=args.reps, rir=args.rir, velocity=args.velocity,
             )
         elif args.action == "update-set":
+            # Partial correction: only options actually given change the set.
+            correction = {
+                key: value
+                for key, value in {
+                    "exercise_id": args.exercise, "load_kg": args.load,
+                    "reps": args.reps, "rir": args.rir, "velocity": args.velocity,
+                }.items()
+                if value is not None
+            }
             result = workout.update_set(
-                conn, identifier, args.set_id, load_kg=args.load, reps=args.reps,
-                rir=args.rir, velocity=args.velocity,
+                conn, identifier, args.set_id, **correction,
             )
         elif args.action == "remove-set":
             result = workout.remove_set(conn, identifier, args.set_id)
