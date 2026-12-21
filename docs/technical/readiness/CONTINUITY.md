@@ -55,6 +55,9 @@ so declaring a holiday changes the record and the display, not the arithmetic.
 - **Deload clock reset:** a declared break also resets the **scheduled-deload clock** after
   the break ends. A break that is still active does not also trigger a scheduled deload.
   Decision record: `DEC-CONTINUITY-04`, amended by `DEC-CONTINUITY-05`.
+- **Pre-generation skip:** while an active declared break covers today, the daily 02:00 iOS
+  plan pre-generation skips that pairing and queues no workout. An explicit athlete request
+  is still available.
 
 ### Retrospective walk-forward (2026-10-20)
 

@@ -715,6 +715,8 @@ unattributed set has both as null.
   duplicated or overwritten; a consumed plan for today is not replaced. When illness, a scheduled
   deload or a drop confirmation needs the athlete's decision, pre-generation skips that pairing
   and the ordinary request flow presents the question; it never answers on the athlete's behalf.
+  When today is inside an active declared break, pre-generation skips that pairing and queues no
+  plan; an explicit athlete request remains available.
   POST remains a request for a new plan and has no cache-hit semantics.
 - **Plan validity invalidation.** Each issued plan carries a `validity_fingerprint` of the
   effective plan-affecting inputs for its `for_date`: the resolved settings registry (except

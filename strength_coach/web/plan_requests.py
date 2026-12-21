@@ -15,6 +15,7 @@ import uuid
 from typing import Any
 
 from strength_coach import ios_config, plan_validity, settings_profile
+from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import illness as illness_feature
 from strength_coach.prescribe import volume_budget as volume_budget_mod
@@ -306,7 +307,8 @@ def ensure_todays_plans(
 
     Idempotent: a valid live plan — including one the athlete requested before 02:00 —
     is kept and never duplicated or overwritten. A plan is queued only when none valid
-    exists, through the same default request path the app uses; when illness, a
+    exists, through the same default request path the app uses; when today is inside an
+    active declared break the pairing is skipped without queueing, and when illness, a
     scheduled deload or a drop confirmation needs the athlete's decision the pairing is
     skipped and the ordinary request flow presents the question. Missed-run catch-up is
     the same operation later in the day: it creates today's plan only while today is
@@ -329,6 +331,13 @@ def ensure_todays_plans(
             continue
         if not cfg.mutations_enabled:
             result.update(action="skipped", reason="mutations_disabled")
+            results.append(result)
+            continue
+        if breaks_feature.active_on(conn, target):
+            # Planned time off: do not generate a workout the athlete has declared away
+            # from. An existing live plan is left untouched and an explicit request still
+            # works; only the automatic 02:00 ensure is suppressed.
+            result.update(action="skipped", reason="declared_break")
             results.append(result)
             continue
         now_iso = ios_workflow.iso(instant)
