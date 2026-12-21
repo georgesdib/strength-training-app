@@ -168,13 +168,13 @@ def _pair_receipt(conn, code_hash: str, operation_id: str, request_digest: str,
         "DELETE FROM ios_pairing_receipt WHERE expires_at <= ?", (now_iso,)
     )
     row = conn.execute(
-        "SELECT request_hash, response_json FROM ios_pairing_receipt "
-        "WHERE code_hash = ? AND operation_id = ?",
-        (code_hash, operation_id),
+        "SELECT code_hash, request_hash, response_json FROM ios_pairing_receipt "
+        "WHERE operation_id = ?",
+        (operation_id,),
     ).fetchone()
     if row is None:
         return None
-    if row["request_hash"] != request_digest:
+    if row["code_hash"] != code_hash or row["request_hash"] != request_digest:
         raise PairingError(
             409, "idempotency key was already used for a different pairing request"
         )
