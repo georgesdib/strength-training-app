@@ -77,8 +77,20 @@ def mint_pairing_code(conn, *, ttl_seconds: int = credentials.DEFAULT_TTL_SECOND
     expires = created + dt.timedelta(seconds=ttl)
     code = credentials.generate_pairing_code()
     with transaction(conn):
+        # There is exactly one outstanding pairing code. Retire any previous live
+        # code before publishing the new one, and garbage-collect consumed/expired
+        # rows. INSERT OR REPLACE also makes a deterministic code generator (or a
+        # same-code re-mint) safe instead of leaking an IntegrityError.
         conn.execute(
-            "INSERT INTO ios_pairing_code "
+            "DELETE FROM ios_pairing_code WHERE used_at IS NOT NULL OR expires_at <= ?",
+            (_iso(created),),
+        )
+        conn.execute(
+            "UPDATE ios_pairing_code SET used_at = ? WHERE used_at IS NULL",
+            (_iso(created),),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO ios_pairing_code "
             "(code_hash, created_at, expires_at, attempts, used_at) "
             "VALUES (?, ?, ?, 0, NULL)",
             (credentials.hash_code(code), _iso(created), _iso(expires)),
