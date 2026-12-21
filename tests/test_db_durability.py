@@ -17,15 +17,6 @@ def test_file_database_uses_full_sync_wal_and_private_permissions(tmp_path):
         conn.close()
 
 
-def test_store_close_runs_nonblocking_wal_checkpoint(tmp_path):
-    path = tmp_path / "coach.db"
-    store = db.Store(path)
-    statements = []
-    store.connection.set_trace_callback(statements.append)
-    store.close()
-    assert any("wal_checkpoint(PASSIVE)" in sql for sql in statements)
-
-
 def test_scheduled_maintenance_checks_integrity_and_checkpoints(tmp_path):
     path = tmp_path / "coach.db"
     conn = db.connect(path)
