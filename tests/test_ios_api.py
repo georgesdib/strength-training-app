@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import threading
+import uuid
 import urllib.error
 import urllib.request
 
@@ -770,3 +771,56 @@ def test_pairing_code_pruning_removes_retired_rows_after_retention(ios):
         ).fetchone()[0] == 0
     finally:
         store.close()
+
+
+def test_pairing_idempotency_replays_lost_success_without_minting_another_device(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    payload = {"code": minted["code"], "label": "My iPhone"}
+    headers = {"Idempotency-Key": key}
+
+    first_status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload=payload, headers=headers,
+    )
+    retry_status, retry = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload=payload, headers=headers,
+    )
+
+    assert first_status == retry_status == 200
+    assert retry["device"] == first["device"]
+    assert retry["token"] == first["token"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_idempotency_key_cannot_be_reused_for_different_request(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"], "label": "My iPhone"},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+
+    status, conflict = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"], "label": "Different device"},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 409
+    assert "idempotency" in conflict["error"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_idempotency_requires_uuid_key(ios):
+    minted = _mint(ios["path"])
+    status, body = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": "not-a-uuid"},
+    )
+    assert status == 400
+    assert "UUID" in body["error"]
+    assert _device_count(ios["path"]) == 0
