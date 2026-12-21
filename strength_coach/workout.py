@@ -2011,6 +2011,11 @@ def remove_set(conn, workout_id: str, set_id: int, *, late: bool = False) -> dic
         workout = get(conn, workout_id)
         if workout is None:
             raise ValueError("workout not found")
+        # A remove is an idempotent state transition. In particular, an expired
+        # idempotency receipt must not append a second remove_set audit event.
+        replay = removed_set(conn, workout_id, set_id)
+        if replay is not None:
+            return replay
         late_applied = _late_window(conn, workout, late, {"set_id": int(set_id)})
         row = conn.execute(
             "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
