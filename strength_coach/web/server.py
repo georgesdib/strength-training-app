@@ -1646,6 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             pairing = self._with_conn(lambda c: ios_devices.pair(
                 c, code=body.get("code"), label=body.get("label"),
+                idempotency_key=self.headers.get("Idempotency-Key"),
             ))
             self._json(200, {
                 "api_version": IOS_API_VERSION,
@@ -1660,7 +1661,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             self._error(exc.status, exc.message, code=exc.code)
         except ios_devices.PairingError as exc:
-            self._error(exc.status, exc.message, exc.fields)
+            self._error(exc.status, exc.message, exc.fields, code=exc.code)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
         except (ValueError, KeyError) as exc:
