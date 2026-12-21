@@ -14,6 +14,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
+import uuid
 
 import pytest
 from conftest import make_training
@@ -696,4 +697,182 @@ def test_cli_pair_end_to_end_with_the_running_server(ios, capsys):
     status, body = _pair(ios["base"], code)
     assert status == 200, body
     assert body["device"]["label"] == "iPhone"
+    assert _device_count(ios["path"]) == 1
+
+
+def test_minting_a_new_pairing_code_retires_the_previous_code(ios):
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    status, rejected = _pair(ios["base"], first["code"])
+    assert status == 410, rejected
+
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NULL",
+    ) == 0
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NOT NULL",
+    ) >= 1
+
+
+def test_pairing_code_remint_with_same_digest_replaces_instead_of_integrity_error(
+    ios, monkeypatch,
+):
+    monkeypatch.setattr(ios_credentials, "generate_pairing_code", lambda: "12345678")
+    first = _mint(ios["path"])
+    second = _mint(ios["path"])
+
+    assert first["code"] == second["code"] == "12345678"
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    status, paired = _pair(ios["base"], second["code"])
+    assert status == 200, paired
+
+
+def test_authenticated_get_does_not_prune_pairing_codes(ios):
+    token, _ = _paired(ios)
+    # Backdate the consumed code beyond the retention window.
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_pairing_code SET used_at = ?",
+            ((datetime.datetime.now(datetime.UTC)
+              - datetime.timedelta(days=2)).isoformat(),),
+        )
+        store.connection.commit()
+    finally:
+        store.close()
+
+    status, _ = _request(ios["base"], "/api/ios/v1/bootstrap", token=token)
+    assert status == 200
+    # Reads must not write: the retired row survives an authenticated GET and is
+    # only collected on the next mint (a mutation path).
+    assert _scalar(ios["path"], "SELECT COUNT(*) FROM ios_pairing_code") == 1
+    _mint(ios["path"])
+    assert _scalar(
+        ios["path"],
+        "SELECT COUNT(*) FROM ios_pairing_code WHERE used_at IS NOT NULL",
+    ) == 0
+
+
+def test_pairing_code_pruning_removes_retired_rows_after_retention(ios):
+    now = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    store = db.Store(ios["path"])
+    try:
+        ios_devices.mint_pairing_code(store.connection, now=now)
+        ios_devices.prune_pairing_codes(
+            store.connection, now=now + datetime.timedelta(days=2)
+        )
+        assert store.connection.execute(
+            "SELECT COUNT(*) FROM ios_pairing_code"
+        ).fetchone()[0] == 0
+    finally:
+        store.close()
+
+
+def test_pairing_idempotency_replays_lost_success_without_minting_another_device(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    payload = {"code": minted["code"], "label": "My iPhone"}
+    headers = {"Idempotency-Key": key}
+
+    first_status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload=payload, headers=headers,
+    )
+    retry_status, retry = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload=payload, headers=headers,
+    )
+
+    assert first_status == retry_status == 200
+    assert retry["device"] == first["device"]
+    assert retry["token"] == first["token"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_idempotency_key_cannot_be_reused_for_different_request(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"], "label": "My iPhone"},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+
+    status, conflict = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"], "label": "Different device"},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 409
+    assert "idempotency" in conflict["error"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_idempotency_requires_uuid_key(ios):
+    minted = _mint(ios["path"])
+    status, body = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": "not-a-uuid"},
+    )
+    assert status == 400
+    assert "UUID" in body["error"]
+    assert _device_count(ios["path"]) == 0
+
+
+def test_pairing_idempotency_key_is_global_across_pairing_codes(ios):
+    # Minting a code retires the previous one, so pair with the first code before
+    # minting the second; the key must still conflict across the two codes.
+    first_code = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": first_code["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+
+    second_code = _mint(ios["path"])
+    status, conflict = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": second_code["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 409
+    assert conflict["code"] == "idempotency_conflict"
+    assert "idempotency" in conflict["error"]
+    assert _device_count(ios["path"]) == 1
+
+
+def test_pairing_receipt_expiry_returns_to_one_use_code_semantics(ios):
+    minted = _mint(ios["path"])
+    key = str(uuid.uuid4())
+    status, first = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 200, first
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE ios_pairing_receipt SET expires_at = '2000-01-01T00:00:00+00:00' "
+            "WHERE operation_id = ?", (key,),
+        )
+    finally:
+        store.close()
+
+    status, expired = _request(
+        ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": minted["code"]},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 410
+    assert expired["error"] == "pairing code already used"
     assert _device_count(ios["path"]) == 1

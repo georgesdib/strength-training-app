@@ -3414,3 +3414,77 @@ def test_exercise_note_route_validates_and_requires_auth(ios):
     )
     assert status == 404
     assert body["code"] == "exercise_not_found"
+
+
+def test_execution_event_dedup_uses_instants_and_timeline_orders_offsets(ios):
+    token, _ = _paired(ios)
+    status, issued = _issue(ios, token)
+    assert status == 200, issued
+    status, started = _start(ios, token, issued["issued_plan_id"])
+    assert status == 200, started
+    workout_id = started["workout_id"]
+
+    # Keep the test timestamps inside the workout and far enough in the past to
+    # avoid depending on test-runner scheduling.
+    base = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    workout_start = base - datetime.timedelta(hours=3)
+    store = db.Store(ios["path"])
+    try:
+        store.connection.execute(
+            "UPDATE workout_session SET started_at = ? WHERE workout_id = ?",
+            (workout_start.isoformat(), workout_id),
+        )
+        store.connection.commit()
+    finally:
+        store.close()
+
+    event_id = str(uuid.uuid4())
+    later = base - datetime.timedelta(minutes=20)
+    event = {
+        "event_id": event_id,
+        "event_type": "workout_paused",
+        "occurred_at": later.isoformat(),
+        "payload": {"reason": "test"},
+    }
+    status, accepted = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution-events",
+        method="POST", payload={"events": [event]}, token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200, accepted
+
+    # Same instant, different ISO-8601 representation: it is a duplicate, not a
+    # conflicting event identity.
+    replay = {**event, "occurred_at": later.isoformat().replace("+00:00", "Z")}
+    status, duplicate = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution-events",
+        method="POST", payload={"events": [replay]}, token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200, duplicate
+    assert duplicate["duplicates"] == [event_id]
+
+    # Lexical order can disagree with instant order when offsets differ: the
+    # earlier instant has the larger wall-clock hour because it is expressed at +01.
+    ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    earlier_instant = base - datetime.timedelta(minutes=30)
+    later_instant = base - datetime.timedelta(minutes=25)
+    plus_one = datetime.timezone(datetime.timedelta(hours=1))
+    events = [
+        {"event_id": ids[0], "event_type": "workout_resumed",
+         "occurred_at": earlier_instant.astimezone(plus_one).isoformat()},
+        {"event_id": ids[1], "event_type": "workout_paused",
+         "occurred_at": later_instant.isoformat()},
+    ]
+    status, inserted = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution-events",
+        method="POST", payload={"events": events}, token=token,
+        key=uuid.uuid4().hex,
+    )
+    assert status == 200, inserted
+    status, analytics = _request(
+        ios["base"], f"/api/ios/v1/workouts/{workout_id}/execution", token=token,
+    )
+    assert status == 200, analytics
+    ordered_ids = [item["event_id"] for item in analytics["events"]]
+    assert ordered_ids.index(ids[0]) < ordered_ids.index(ids[1])

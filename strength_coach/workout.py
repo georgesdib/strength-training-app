@@ -1249,7 +1249,7 @@ def _sets(conn, workout_id: str) -> list[dict]:
             payload = json.loads(event["payload_json"] or "{}")
             state[int(target)].update({
                 key: payload[key]
-                for key in ("load_kg", "reps", "rir", "velocity", "source", "set_role")
+                for key in ("exercise_id", "load_kg", "reps", "rir", "velocity", "source", "set_role")
                 if key in payload
             })
     return [row for key, row in sorted(state.items()) if key not in removed]
@@ -1333,7 +1333,7 @@ def _event(conn, workout_id: str, event_type: str, payload: dict,
         "INSERT INTO workout_event (workout_id, event_type, target_set_id, payload_json) "
         "VALUES (?, ?, ?, ?)",
         (workout_id, event_type, target_set_id,
-         json.dumps(payload, separators=(",", ":"))),
+         json.dumps(payload, separators=(",", ":"), allow_nan=False)),
     )
 
 
@@ -1885,25 +1885,85 @@ def removed_set(conn, workout_id: str, set_id: int) -> dict | None:
     return workout
 
 
+class _Unset:
+    """Sentinel distinguishing an omitted correction field from an explicit null."""
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return "UNSET"
+
+
+UNSET = _Unset()
+
+
+def _validate_correction_number(label: str, value, *, integer: bool,
+                                minimum: float, maximum: float | None = None):
+    """Validate one supplied correction value, mirroring manual set entry bounds.
+
+    Booleans are not numbers here (``True`` is not a 1 kg load), NaN/Infinity are
+    rejected so they can never be stored or emitted as invalid JSON, and there is no
+    upper bound beyond the RIR scale, matching the rest of the server. Zero reps is
+    deliberate and valid.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a number")
+    if not math.isfinite(value):
+        raise ValueError(f"{label} must be finite")
+    if integer and int(value) != value:
+        raise ValueError(f"{label} must be an integer")
+    if value < minimum:
+        raise ValueError(f"{label} cannot be negative")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{label} must be {int(minimum)}-{int(maximum)}")
+    return int(value) if integer else float(value)
+
+
 def update_set(
     conn,
     workout_id: str,
     set_id: int,
     *,
-    load_kg: float | None = None,
-    reps: int | None = None,
-    rir: int | None = None,
-    velocity: float | None = None,
+    exercise_id: str | _Unset = UNSET,
+    load_kg: float | None | _Unset = UNSET,
+    reps: int | _Unset = UNSET,
+    rir: int | None | _Unset = UNSET,
+    velocity: float | None | _Unset = UNSET,
     late: bool = False,
 ) -> dict:
-    """Append a correction event for an actual set; the base row is never mutated."""
+    """Append a correction event for an actual set; the base row is never mutated.
+
+    Partial by construction: an omitted field keeps its current value and is absent
+    from the event payload. An explicit ``None`` clears only the nullable measurements
+    (``load_kg``, ``rir``, ``velocity``); ``reps`` and ``exercise_id`` cannot be
+    cleared, only replaced. Supplied values are validated before anything is written,
+    and a supplied ``exercise_id`` must resolve against the taxonomy.
+    """
+    supplied: dict[str, object] = {}
+    if exercise_id is not UNSET:
+        if not isinstance(exercise_id, str):
+            raise ValueError("exercise_id is required")
+        supplied["exercise_id"] = _validate_exercise(exercise_id)
+    if load_kg is not UNSET:
+        supplied["load_kg"] = None if load_kg is None else _validate_correction_number(
+            "load_kg", load_kg, integer=False, minimum=0)
+    if reps is not UNSET:
+        if reps is None:
+            raise ValueError("reps cannot be cleared; omit it to keep the current value")
+        supplied["reps"] = _validate_correction_number(
+            "reps", reps, integer=True, minimum=0)
+    if rir is not UNSET:
+        supplied["rir"] = None if rir is None else _validate_correction_number(
+            "rir", rir, integer=True, minimum=0, maximum=6)
+    if velocity is not UNSET:
+        supplied["velocity"] = None if velocity is None else _validate_correction_number(
+            "velocity", velocity, integer=False, minimum=0)
+    if not supplied:
+        raise ValueError("no correction fields supplied")
     with db.transaction(conn):
         workout = get(conn, workout_id)
         if workout is None:
             raise ValueError("workout not found")
         late_applied = _late_window(conn, workout, late, {
-            "set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
-            "velocity": velocity,
+            "set_id": int(set_id), **supplied,
         })
         row = conn.execute(
             "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",
@@ -1911,22 +1971,31 @@ def update_set(
         ).fetchone()
         if row is None:
             raise ValueError("set not found")
-        if not any(int(item["set_id"]) == int(set_id) for item in _sets(conn, workout_id)):
+        visible = _sets(conn, workout_id)
+        current = next(
+            (item for item in visible if int(item["set_id"]) == int(set_id)), None)
+        if current is None:
             # The set exists but was removed; a correction must never resurrect it.
             if not late_applied:
                 raise ValueError("set not found")
             raise reconciliation.Rejected(
                 "that set was removed; a correction cannot restore it",
-                {"set_id": int(set_id), "load_kg": load_kg, "reps": reps, "rir": rir,
-                 "velocity": velocity},
+                {"set_id": int(set_id), **supplied},
                 reason="set_removed",
             )
-        payload = {
-            "load_kg": load_kg, "reps": reps, "rir": rir, "velocity": velocity,
-        }
+        if "exercise_id" in supplied and supplied["exercise_id"] != current["exercise_id"]:
+            clash = any(
+                int(item["set_id"]) != int(set_id)
+                and item["exercise_id"] == supplied["exercise_id"]
+                and int(item["set_index"]) == int(current["set_index"])
+                for item in visible
+            )
+            if clash:
+                raise ValueError(
+                    "another set already holds that exercise and set index")
         _event(
             conn, workout_id, "update_set",
-            {**payload, "late": late_applied}, target_set_id=int(set_id),
+            {**supplied, "late": late_applied}, target_set_id=int(set_id),
         )
         # A correction is a sign of life: without this, a long session whose last action was
         # fixing a set could look idle to the warning and abandonment sweep. add_set and
@@ -1942,6 +2011,11 @@ def remove_set(conn, workout_id: str, set_id: int, *, late: bool = False) -> dic
         workout = get(conn, workout_id)
         if workout is None:
             raise ValueError("workout not found")
+        # A remove is an idempotent state transition. In particular, an expired
+        # idempotency receipt must not append a second remove_set audit event.
+        replay = removed_set(conn, workout_id, set_id)
+        if replay is not None:
+            return replay
         late_applied = _late_window(conn, workout, late, {"set_id": int(set_id)})
         row = conn.execute(
             "SELECT set_id FROM workout_set WHERE workout_id = ? AND set_id = ?",

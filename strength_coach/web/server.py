@@ -547,16 +547,43 @@ def _docs() -> list[dict]:
 def _number(value):
     if value in (None, ""):
         return None
-    return float(value)
+    if isinstance(value, bool):
+        raise ValueError("number expected")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("number must be finite")
+    return number
 
 
 def _integer(value):
     if value in (None, ""):
         return None
+    if isinstance(value, bool):
+        raise ValueError("integer value expected")
     number = float(value)
-    if number != int(number):
+    if not math.isfinite(number) or number != int(number):
         raise ValueError("integer value expected")
     return int(number)
+
+
+def _correction_values(body: dict, *, velocity_key: str) -> dict:
+    """Only the correction fields actually present in the body.
+
+    An omitted field must keep its current value; an explicit null clears a nullable
+    measurement. Passing every field unconditionally turned omission into null.
+    """
+    values: dict = {}
+    if "exercise_id" in body:
+        values["exercise_id"] = body.get("exercise_id")
+    if "load_kg" in body:
+        values["load_kg"] = _number(body.get("load_kg"))
+    if "reps" in body:
+        values["reps"] = _integer(body.get("reps"))
+    if "rir" in body:
+        values["rir"] = _integer(body.get("rir"))
+    if velocity_key in body:
+        values["velocity"] = _number(body.get(velocity_key))
+    return values
 
 
 def _exercise_fields(message: str) -> dict[str, str]:
@@ -1349,7 +1376,8 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     )
                 elif path == "/api/ios/v1/today":
-                    self._ios_idle_sweep(conn)
+                    # GET is observational: idle abandonment is performed by explicit
+                    # mutation/start paths, never as a side effect of reading Today.
                     clock = _ios_clock()
                     plan_payload = self._ios_plan_payload(conn, device)
                     live_plan = None
@@ -1462,7 +1490,7 @@ class Handler(BaseHTTPRequestHandler):
                     workout_id = unquote(
                         path[len("/api/ios/v1/workouts/"):-len("/execution")]
                     ).strip("/")
-                    self._ios_idle_sweep(conn)
+                    # Do not mutate workout state while serving an execution GET.
                     payload = workout_execution.analytics(
                         conn, workout_id, device["device_id"], require_owner=False
                     )
@@ -1618,6 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             pairing = self._with_conn(lambda c: ios_devices.pair(
                 c, code=body.get("code"), label=body.get("label"),
+                idempotency_key=self.headers.get("Idempotency-Key"),
             ))
             self._json(200, {
                 "api_version": IOS_API_VERSION,
@@ -1632,7 +1661,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
             self._error(exc.status, exc.message, code=exc.code)
         except ios_devices.PairingError as exc:
-            self._error(exc.status, exc.message, exc.fields)
+            self._error(exc.status, exc.message, exc.fields, code=exc.code)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
         except (ValueError, KeyError) as exc:
@@ -4542,7 +4571,7 @@ class Handler(BaseHTTPRequestHandler):
         breaks any telemetry or per-rep link, and leaves a deletion behind if the re-add fails.
         """
         self._ios_closed_fields(
-            body, {"set_id", "load_kg", "reps", "rir", "velocity_mps"}
+            body, {"set_id", "exercise_id", "load_kg", "reps", "rir", "velocity_mps"}
         )
         data = self._ios_workout(conn, workout_id, allow_completed=True)
         if data["status"] == "completed" and reconciliation.state(
@@ -4554,10 +4583,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         try:
             set_id = _integer(body.get("set_id"))
-            load = _number(body.get("load_kg"))
-            reps = _integer(body.get("reps"))
-            rir = _integer(body.get("rir"))
-            velocity = _number(body.get("velocity_mps"))
+            correction = _correction_values(body, velocity_key="velocity_mps")
         except (TypeError, ValueError) as exc:
             raise ios_workflow.IOSWorkflowError(
                 400, "validation_failed", str(exc)
@@ -4569,8 +4595,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         try:
             return workout.update_set(
-                conn, workout_id, set_id,
-                load_kg=load, reps=reps, rir=rir, velocity=velocity, late=True,
+                conn, workout_id, set_id, late=True, **correction,
             )
         except reconciliation.Rejected:
             raise
@@ -7052,15 +7077,12 @@ class Handler(BaseHTTPRequestHandler):
                 rep_velocities=body.get("rep_velocities"),
             )
         elif action == "update-set":
-            reps, rir, load, velocity = _manual_set_values(body)
-            # A correction after completion is a late event like any other.
+            # A correction after completion is a late event like any other. Partial:
+            # only fields present in the body change; reps is not required.
             result = workout.update_set(
                 conn, workout_id, _integer(body.get("set_id")),
-                load_kg=load,
-                reps=reps,
-                rir=rir,
-                velocity=velocity,
                 late=True,
+                **_correction_values(body, velocity_key="velocity"),
             )
         elif action == "remove-set":
             result = workout.remove_set(conn, workout_id, _integer(body.get("set_id")))
