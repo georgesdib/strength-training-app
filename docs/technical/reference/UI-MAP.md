@@ -127,7 +127,7 @@ The **Regime** sub-page was retired on 2026-12-18 (`DEC-REGIME-02`) and moved to
 | After the import | Counts, warnings and next step | [DATA-QUALITY.md](../architecture/DATA-QUALITY.md) |
 | Exercise catalogue | Taxonomy plus local overrides; one Open action launches the unified add/view/edit dialog | [EXERCISE-VARIANTS.md](../features/EXERCISE-VARIANTS.md) |
 | Exercise details and trends | Local display/property overrides, the persistent setup note shown on the iPhone workout screen, plus complete-range descriptive e1RM, working-set-count, load and reps charts; units/bases are separate, same-day fragments are combined; exact records page at 50 per request with no total-history cap; no history rewrite | [WEB-UI.md](../features/WEB-UI.md), [DATA-MODEL.md](../architecture/DATA-MODEL.md) |
-| Athlete state | Goals, constraints, suitability and symptoms as state, not prompt text | [DATA-MODEL.md](../architecture/DATA-MODEL.md) |
+| Athlete state | Profile settings, constraints, exercise suitability, e1RMs/overrides and symptoms as state, not prompt text | [DATA-MODEL.md](../architecture/DATA-MODEL.md) |
 | Measured tests needed | P1 coverage: counted tests per main lift against the `MOD-E1RM-001` gate | [ROADMAP.md](../../../ROADMAP.md) |
 | Declared break | Append-only holiday/deload/test-week range; freezes the DUP week and the erector ramp | [CONTINUITY.md](../readiness/CONTINUITY.md) |
 | Log symptom | Pre-session 0-3 reading per region; what to log when it settles | [SYMPTOM-LOGGING.md](../readiness/SYMPTOM-LOGGING.md) |
