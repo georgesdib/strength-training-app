@@ -341,16 +341,8 @@ class Store:
                 raise
 
     def close(self) -> None:
-        """Checkpoint committed WAL pages opportunistically, then close the connection."""
-        try:
-            if not self.connection.in_transaction:
-                filename = _database_file(self.connection)
-                if filename is not None:
-                    # PASSIVE never waits for readers/writers and is safe on request
-                    # teardown; SQLite's auto-checkpoint remains the primary bound.
-                    self.connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        finally:
-            self.connection.close()
+        """Close the underlying SQLite connection; scheduled maintenance checkpoints WAL."""
+        self.connection.close()
 
     def __enter__(self) -> Store:
         return self
