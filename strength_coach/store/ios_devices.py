@@ -12,6 +12,7 @@ pairing, 401/403 for authentication) so the web handler only has to serialise th
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from typing import Any
 
@@ -20,6 +21,7 @@ from strength_coach.store.db import transaction
 from strength_coach.utils import ios_credentials as credentials
 
 LAST_SEEN_THROTTLE_SECONDS = 60
+PAIRING_RECEIPT_RETENTION = dt.timedelta(hours=1)
 
 
 class PairingError(Exception):
@@ -159,7 +161,28 @@ def _charge_newest_active_code(conn, now_iso: str) -> None:
         _charge_failed_attempt(conn, row["code_hash"])
 
 
+def _pair_receipt(conn, code_hash: str, operation_id: str, request_digest: str,
+                  now_iso: str) -> dict[str, Any] | None:
+    """Return a live pairing receipt, rejecting reuse of its key for other input."""
+    conn.execute(
+        "DELETE FROM ios_pairing_receipt WHERE expires_at <= ?", (now_iso,)
+    )
+    row = conn.execute(
+        "SELECT request_hash, response_json FROM ios_pairing_receipt "
+        "WHERE code_hash = ? AND operation_id = ?",
+        (code_hash, operation_id),
+    ).fetchone()
+    if row is None:
+        return None
+    if row["request_hash"] != request_digest:
+        raise PairingError(
+            409, "idempotency key was already used for a different pairing request"
+        )
+    return json.loads(row["response_json"])
+
+
 def pair(conn, *, code: object, label: object = None,
+         idempotency_key: object = None,
          now: dt.datetime | None = None) -> dict[str, Any]:
     """Exchange a live code for one device token, or raise PairingError.
 
@@ -177,8 +200,24 @@ def pair(conn, *, code: object, label: object = None,
 
     created = _utc_now(now)
     now_iso = _iso(created)
-    prune_pairing_codes(conn, now=created)
     digest = credentials.hash_code(clean_code)
+    operation_id = None
+    request_digest = None
+    if idempotency_key is not None:
+        try:
+            operation_id = ios_workflow.normalize_operation_id(idempotency_key)
+        except ValueError as exc:
+            raise PairingError(400, str(exc), {"Idempotency-Key": str(exc)}) from None
+        request_digest = ios_workflow.request_hash(
+            {"code": clean_code, "label": clean_label}
+        )
+        with transaction(conn):
+            replay = _pair_receipt(
+                conn, digest, operation_id, request_digest, now_iso
+            )
+        if replay is not None:
+            return replay
+    prune_pairing_codes(conn, now=created)
     row = conn.execute(
         "SELECT * FROM ios_pairing_code WHERE code_hash = ?", (digest,)
     ).fetchone()
@@ -198,15 +237,32 @@ def pair(conn, *, code: object, label: object = None,
 
     token = credentials.generate_token()
     device_id = uuid.uuid4().hex
+    result = {
+        "device": {"device_id": device_id, "label": clean_label},
+        "token": token,
+        "created_at": now_iso,
+    }
     with transaction(conn):
-        # Marking the code used and creating the device are one unit: a concurrent second
-        # exchange must either see used_at set or roll back with no device.
+        # Recheck under the write lock: concurrent retries with the same key replay the
+        # winner's response rather than consuming the one-use code twice.
+        if operation_id is not None:
+            replay = _pair_receipt(
+                conn, digest, operation_id, request_digest, now_iso
+            )
+            if replay is not None:
+                return replay
         marked = conn.execute(
             "UPDATE ios_pairing_code SET used_at = ? "
             "WHERE code_hash = ? AND used_at IS NULL",
             (now_iso, digest),
         )
         if marked.rowcount != 1:
+            if operation_id is not None:
+                replay = _pair_receipt(
+                    conn, digest, operation_id, request_digest, now_iso
+                )
+                if replay is not None:
+                    return replay
             raise PairingError(410, "pairing code already used")
         conn.execute(
             "INSERT INTO ios_device "
@@ -214,11 +270,16 @@ def pair(conn, *, code: object, label: object = None,
             "VALUES (?, ?, ?, ?, NULL, NULL)",
             (device_id, clean_label, credentials.hash_token(token), now_iso),
         )
-    return {
-        "device": {"device_id": device_id, "label": clean_label},
-        "token": token,
-        "created_at": now_iso,
-    }
+        if operation_id is not None:
+            conn.execute(
+                "INSERT INTO ios_pairing_receipt "
+                "(code_hash, operation_id, request_hash, response_json, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (digest, operation_id, request_digest,
+                 json.dumps(result, separators=(",", ":")), now_iso,
+                 _iso(created + PAIRING_RECEIPT_RETENTION)),
+            )
+    return result
 
 
 def authenticate(conn, token: object, *, now: dt.datetime | None = None) -> dict[str, Any]:
