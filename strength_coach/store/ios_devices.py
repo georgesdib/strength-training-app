@@ -227,6 +227,13 @@ def pair(conn, *, code: object, label: object = None,
     if not credentials.verify_secret(clean_code, row["code_hash"]):
         raise PairingError(401, "wrong pairing code")
     if row["used_at"] is not None:
+        if operation_id is not None:
+            with transaction(conn):
+                replay = _pair_receipt(
+                    conn, digest, operation_id, request_digest, now_iso
+                )
+            if replay is not None:
+                return replay
         _charge_failed_attempt(conn, digest)
         raise PairingError(410, "pairing code already used")
     if row["expires_at"] <= now_iso:
