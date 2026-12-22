@@ -64,48 +64,8 @@ fatigue_signals:
   - Do not treat the ratio as an injury-risk rule (LIM-56).
   - Do not edit the reviewed demand file; the local overlay is for your own ratings.
 
-phase5a_review:
-  label: Phase 5A — Prospective validation review
-  start_date: "2026-10-30"
-  due_date: "2026-12-18"
-  snooze_days: 14
-  doc: docs/technical/features/MONITORING-ANALYSIS.md
-  why: >
-    The Phase 5A prospective observation window closed on 2026-12-18 without Phase 5B.
-    Record the gate decision here; this review does not change monitoring automatically.
-  steps:
-  - Review data quality, completeness, missingness and provenance across the observation window.
-  - Assess measurement reliability, metric distributions, variability and responsiveness.
-  - Review the existing calibration evidence and current-as-of factor/CI transparency.
-  - Compare monitoring changes with training performance and exposure without claiming causality.
-  - Classify every metric as supported, provisionally supported, insufficient evidence,
-    not validated or not applicable, and record the rationale.
-  - Decide whether to proceed to Phase 5B, extend Phase 5A once by about four weeks, or close Phase 5A without Phase 5B.
-  dont:
-  - Do not change monitoring parameters, calibration, thresholds or prescriptions as part of this review.
-  - Do not treat an observed correlation as causal or as a validated predictor.
-  - Do not begin Phase 5B before an explicit review decision.
-
-# AFC follow-ups. These are visible reminders, not programme changes; the phase-5A gate does
-# not start any of them. DEC-AFC-09.
-afc_device_acceptance:
-  label: AFC-2i report — physical iPhone acceptance
-  status: attention
-  doc: docs/plans/AFC.md
-  why: >
-    The session report and its per-workout observation are implemented but have not been
-    exercised on the physical iPhone. Unit tests are not device proof, and the offline/retry
-    path especially is only proven on hardware.
-  steps:
-  - Open a completed workout on the iPhone and confirm the report appears after an acknowledged
-    completion.
-  - Confirm the report shows adherence, VBT, feedback, quality flags and evidence, and the
-    "What stood out" section only when the server sends one.
-  - Stop the server or corrupt the read and confirm "Report unavailable" retries the read only.
-  - Reopen the same report from History; confirm an imported session explains why none exists.
-  dont:
-  - Do not treat a simulator run as physical-device acceptance.
-  - Do not change the report or the server contract while recording acceptance.
+# AFC-5a follow-up. A visible reminder, not a programme change; the phase-5A gate does
+# not start it. DEC-AFC-09.
 afc_5a_historical:
   label: AFC-5a — rolling gate
   doc: docs/plans/AFC.md

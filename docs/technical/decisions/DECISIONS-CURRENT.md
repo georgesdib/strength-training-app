@@ -4,7 +4,7 @@
 
 This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.
 
-**373 current decisions** — 319 active, 54 partially superseded or withdrawn; **15 historical** (superseded or withdrawn) remain in the log only.
+**374 current decisions** — 320 active, 54 partially superseded or withdrawn; **15 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -429,6 +429,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 
 - **`DEC-REVIEW-01`** (2026-10-20) — Add a local Periodic reviews panel with an append-only `maintenance_review` record. Reviews are prompts; the only write is a human completed/snoozed decision, never an automatic threshold or prescription change
 - **`DEC-REVIEW-02`** (2026-12-22) — Withdraw the readiness-threshold periodic review (the Today card "Review readiness thresholds") and its `readiness_thresholds` task. It is deleted from `config/reviews.v1.yaml`, the review status/snooze lists and the `/api/reviews` task allow-list; existing `maintenance_review` rows are preserved. The Periodic reviews panel itself (`DEC-REVIEW-01`) stands. The readiness score, registry, config and associations it asked to review were deleted on 2026-12-06 (81b1363, following `DEC-READINESS-25`)
+- **`DEC-REVIEW-03`** (2026-12-22) — Withdraw the two completed review tasks, `phase5a_review` (Phase 5A — Prospective validation review) and `afc_device_acceptance` (AFC-2i report — physical iPhone acceptance), from `config/reviews.v1.yaml`, the review status/snooze lists, the `/api/reviews` allow-list and the Phase 5A-specific decision options in the review panel; their append-only `maintenance_review` records and the `afc_5a_historical` rolling-gate monitor stay.
 
 ## DEC-RIR
 

@@ -682,6 +682,8 @@ decisions:
     status: active
   DEC-REVIEW-02:
     status: active
+  DEC-REVIEW-03:
+    status: active
   DEC-RIR-01:
     status: active
   DEC-RIR-02:

@@ -62,7 +62,6 @@ def _latest(conn, task_key: str) -> dict | None:
 #: Tasks whose snooze is a human decision; every other review is state-driven and not snoozable.
 SNOOZE_KEYS = (
     "fatigue_signals",
-    "phase5a_review", "afc_device_acceptance",
 )
 
 
@@ -83,12 +82,8 @@ def _task(conn, key: str, on_date: str, config: dict) -> ReviewTask:
         return _srpe_task(conn, on_date, cfg)
     if key == "back_pattern":
         return _back_task(conn, on_date, cfg)
-    if key == "phase5a_review":
-        return _phase5a_task(conn, on_date, cfg)
     if key == "afc_5a_historical":
         return _afc5a_task(conn, on_date, cfg)
-    if key == "afc_device_acceptance":
-        return _followup_task(conn, on_date, key, cfg)
     raise ValueError(f"unknown review task {key!r}")
 
 
@@ -133,37 +128,6 @@ def _periodic_task(
     )
 
 
-def _followup_task(conn, on_date: str, key: str, cfg: dict) -> ReviewTask:
-    """A dated follow-up that never starts work by itself.
-
-    It is a reminder with a precondition date: before that date it waits, after it it is due,
-    and a recorded completion hides it. It never changes a prescription or a configuration.
-    """
-    label = str(cfg.get("label", key.replace("_", " ").title()))
-    last = _latest(conn, key)
-    if last and last["action"] == "completed":
-        return ReviewTask(
-            key, label, "followup", "done", None,
-            f"Completed {last['reviewed_on']}.", str(cfg.get("why", "")),
-            tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
-            str(cfg.get("doc", "")),
-        )
-    not_before = cfg.get("not_before")
-    if not_before and on_date < str(not_before):
-        return ReviewTask(
-            key, label, "followup", "waiting", str(not_before),
-            f"Waits until {not_before}.", str(cfg.get("why", "")),
-            tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
-            str(cfg.get("doc", "")),
-        )
-    return ReviewTask(
-        key, label, "followup", str(cfg.get("status", "due")), on_date,
-        "Ready; this follow-up does not start any work by itself.", str(cfg.get("why", "")),
-        tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
-        str(cfg.get("doc", "")), True,
-    )
-
-
 def _afc5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     """Read-only rolling count-only gate for the AFC-5a pre-registration."""
     gate = afc_gate.status(conn, on_date=on_date)
@@ -195,48 +159,6 @@ def _afc5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
         str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
         tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), False,
         {"gate": gate},
-    )
-
-
-def _phase5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
-    """Explicit Phase 5A gate; never starts Phase 5B or changes monitoring."""
-    start = str(cfg.get("start_date", "2026-10-30"))
-    due = str(cfg.get("due_date", "2026-12-18"))
-    last = _latest(conn, "phase5a_review")
-    if last and last["action"] == "completed":
-        return ReviewTask(
-            "phase5a_review", str(cfg.get("label", "Phase 5A — Prospective validation review")),
-            "roadmap", "completed", due,
-            f"Completed {last['reviewed_on']}; decision {last.get('decision')}.",
-            str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
-            tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), True,
-            {"start_date": start, "due_date": due, "last_completed": last.get("reviewed_on"),
-             "decision": last.get("decision")},
-        )
-    if last and last["action"] == "snoozed" and str(last["snoozed_until"]) >= on_date:
-        return ReviewTask(
-            "phase5a_review", str(cfg.get("label", "Phase 5A — Prospective validation review")),
-            "roadmap", "snoozed", str(last["snoozed_until"]),
-            f"Snoozed until {last['snoozed_until']}.",
-            str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
-            tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), True,
-            {"start_date": start, "due_date": due, "last_completed": None},
-        )
-    if on_date < start:
-        status = "planned"
-        summary = f"Planned to start {start}; due {due}."
-    elif on_date >= due:
-        status = "attention"
-        summary = f"Phase 5A review is due (window ended {due})."
-    else:
-        status = "due"
-        summary = f"Phase 5A observation window is active until {due}; review remains pending."
-    return ReviewTask(
-        "phase5a_review", str(cfg.get("label", "Phase 5A — Prospective validation review")),
-        "roadmap", status, due, summary, str(cfg.get("why", "")),
-        tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
-        str(cfg.get("doc", "")), True,
-        {"start_date": start, "due_date": due, "last_completed": None},
     )
 
 
@@ -361,8 +283,7 @@ def status(conn, on_date: str) -> dict:
     for key in (
         "fatigue_signals",
         "strength_test", "srpe_coverage",
-        "back_pattern", "phase5a_review",
-        "afc_device_acceptance", "afc_5a_historical",
+        "back_pattern", "afc_5a_historical",
     ):
         task = _task(conn, key, on_date, config).as_dict()
         # The UI labels its snooze button from this, so the button cannot promise two weeks

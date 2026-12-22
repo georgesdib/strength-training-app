@@ -43,6 +43,10 @@ def test_review_status_reports_data_gaps_without_writing():
     # The readiness-threshold review was withdrawn on 2026-12-22 (DEC-REVIEW-02); the
     # readiness score, config and gates it reviewed were deleted on 2026-12-06.
     assert "readiness_thresholds" not in tasks
+    # The completed Phase 5A and AFC-2i review tasks were removed on 2026-12-22
+    # (DEC-REVIEW-03); their acceptance records remain.
+    assert "phase5a_review" not in tasks
+    assert "afc_device_acceptance" not in tasks
     assert tasks["srpe_coverage"]["status"] == "attention"
     assert tasks["back_pattern"]["status"] == "ok"
 
@@ -100,15 +104,11 @@ def test_the_fatigue_signal_review_is_periodic_and_points_at_the_adr():
         store.close()
 
 
-def test_afc_followups_are_tracked_and_afc5a_waits_for_its_gate():
-    from strength_coach.store import repositories
-
+def test_afc5a_waits_for_its_gate():
     store = db.Store(":memory:")
     try:
         conn = store.connection
         tasks = {task["key"]: task for task in reviews.status(conn, "2026-11-13")["tasks"]}
-        assert tasks["afc_device_acceptance"]["status"] == "attention"
-        assert tasks["afc_device_acceptance"]["periodic"] is True
         assert tasks["afc_5a_historical"]["status"] == "waiting"
         assert tasks["afc_5a_historical"]["due_on"] is None
         assert tasks["afc_5a_historical"]["periodic"] is False
@@ -117,15 +117,6 @@ def test_afc_followups_are_tracked_and_afc5a_waits_for_its_gate():
         assert gate["eligible_sessions"] == 0
         assert gate["required_sessions"] == 20
         assert gate["best_lift"] is None
-
-        repositories.append_maintenance_review(
-            conn, task_key="afc_device_acceptance", action="completed",
-            reviewed_on="2026-11-13", decision="not_applicable",
-        )
-        done = {
-            task["key"]: task for task in reviews.status(conn, "2026-11-14")["tasks"]
-        }
-        assert done["afc_device_acceptance"]["status"] == "done"
     finally:
         store.close()
 

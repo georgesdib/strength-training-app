@@ -718,11 +718,7 @@ async function loadReviews() {
       const doc = task.doc
         ? `<a href="#docs?doc=${encodeURIComponent(task.doc)}">${esc(task.doc)}</a>`
         : "";
-      const decisions = task.key === "phase5a_review"
-        ? `<option value="changed">Proceed to Phase 5B</option>
-           <option value="insufficient">Extend Phase 5A once</option>
-           <option value="not_applicable">Close Phase 5A without Phase 5B</option>`
-        : `<option value="kept">kept</option><option value="changed">changed</option>
+      const decisions = `<option value="kept">kept</option><option value="changed">changed</option>
            <option value="insufficient">insufficient</option>
            <option value="not_applicable">not applicable</option>`;
       const gateHtml = task.key === "afc_5a_historical" ? afcGateHtml(task) : "";
