@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-22
+
+Version 2.3.0 aligns the portfolio, backend and iOS repositories on one release line: the same
+code is tagged `v2.3` in the portfolio and the client, and `v2.3.0` here to match
+`pyproject.toml`. Alongside the entries below, this release adds pause/resume-aware execution
+analytics, the read-only AFC-5a rolling gate monitor, per-exercise setup notes for the iPhone
+workout screen, atomic migration safety and partial-set validation, idempotent pairing and watch
+mint retries, preserved offline replay across re-pairing, and transactional web/CLI write paths.
+
 ### Added
 
 - **Manual workout recovery (strength-app#6).** A session performed after its issued plan
