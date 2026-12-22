@@ -796,7 +796,17 @@ unattributed set has both as null.
   new batch with an existing event ID is a duplicate or a 409 conflict. Execution events never
   create or modify sets. The read endpoint derives set durations only when both `set_started` and
   `set_completed` exist, rest durations only from explicit start/end events, and reports missing
-  coverage rather than inferring it.
+  coverage rather than inferring it. `workout_paused`/`workout_resumed` bound paused intervals
+  that are excluded from set, rest, exercise and transition durations and from the timing split:
+  `total_elapsed_s` remains the wall-clock span, and when a pause or resume event exists the
+  response also carries `paused_s` and `active_elapsed_s` (total less paused, at the top level
+  and in `summary`), with the timing categories summing to `active_elapsed_s`. Pause is a state,
+  not a counter: a repeated pause while already paused and a resume with no open pause are
+  ignored for arithmetic and counted in `data_quality.malformed_pause_resume_events`; a pause
+  left open at the workout end extends to `ended_at` (or to now while in progress) and sets
+  `data_quality.unclosed_pause`, alongside `workout_paused_events`/`workout_resumed_events`
+  counts. A workout with no pause or resume event returns exactly the pre-pause payload, with
+  none of the new fields.
 - **Offline timestamp preservation.** `performed_at` is optional on a set and must be an
   ISO-8601 timestamp no earlier than the workout start and not in the future; it is retained as
   the set's audit timestamp. `ended_at` is optional on completion and must fall between the start
