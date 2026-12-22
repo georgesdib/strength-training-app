@@ -1,25 +1,6 @@
 # Periodic review reminders. These are prompts, not automatic programme changes.
 schema_version: "1.0.0"
 schema_version: 1.0.0
-readiness_thresholds:
-  label: Review readiness thresholds
-  interval_weeks: 12
-  interval_sessions: 40
-  snooze_days: 14
-  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
-  why: 'Readiness associations and the absolute/relative gates are policy choices.
-    Review them against held-out data; do not change a threshold because one week
-    looked unusual.
-
-    '
-  steps:
-  - Re-run the readiness-performance and readiness-sRPE associations.
-  - Compare the current absolute threshold with the absolute-plus-relative gate.
-  - Check how many sessions would trigger each rule.
-  - Keep the current threshold unless the alternative wins out of sample.
-  dont:
-  - Do not change thresholds automatically.
-  - Do not choose and validate a cutoff on the same data.
 strength_test:
   label: 3RM/5RM strength test
   every_weeks: 10

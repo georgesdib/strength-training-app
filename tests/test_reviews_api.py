@@ -44,13 +44,13 @@ def test_reviews_endpoint_completes_a_periodic_task(tmp_path):
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         before = _get(base, "/api/reviews?date=2024-01-15")
-        task = next(t for t in before["tasks"] if t["key"] == "readiness_thresholds")
+        task = next(t for t in before["tasks"] if t["key"] == "fatigue_signals")
         assert task["status"] == "due"
         after = _post(base, "/api/reviews", {
-            "task_key": "readiness_thresholds", "action": "completed",
+            "task_key": "fatigue_signals", "action": "completed",
             "date": "2024-01-15", "decision": "kept", "note": "test",
         })
-        task = next(t for t in after["tasks"] if t["key"] == "readiness_thresholds")
+        task = next(t for t in after["tasks"] if t["key"] == "fatigue_signals")
         assert task["status"] == "not_due"
     finally:
         httpd.shutdown()

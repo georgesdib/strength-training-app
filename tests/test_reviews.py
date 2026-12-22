@@ -8,39 +8,6 @@ from strength_coach.features import reviews
 from strength_coach.store import db, repositories
 
 
-def test_readiness_review_is_due_then_completed_and_snoozed():
-    store = db.Store(":memory:")
-    try:
-        conn = store.connection
-        initial = reviews.status(conn, "2024-01-01")
-        readiness = next(t for t in initial["tasks"] if t["key"] == "readiness_thresholds")
-        assert readiness["status"] == "due"
-        assert readiness["periodic"] is True
-
-        repositories.append_maintenance_review(
-            conn, task_key="readiness_thresholds", action="completed",
-            reviewed_on="2024-01-01", decision="kept", note="no change",
-        )
-        after = next(
-            t for t in reviews.status(conn, "2024-01-02")["tasks"]
-            if t["key"] == "readiness_thresholds"
-        )
-        assert after["status"] == "not_due"
-        assert after["due_on"] == (dt.date(2024, 1, 1) + dt.timedelta(weeks=12)).isoformat()
-
-        repositories.append_maintenance_review(
-            conn, task_key="readiness_thresholds", action="snoozed",
-            reviewed_on="2024-01-02", snoozed_until="2024-01-16",
-        )
-        snoozed = next(
-            t for t in reviews.status(conn, "2024-01-10")["tasks"]
-            if t["key"] == "readiness_thresholds"
-        )
-        assert snoozed["status"] == "snoozed"
-    finally:
-        store.close()
-
-
 def test_enabling_the_volume_budget_adds_no_standing_review_reminder():
     # The "Volume review (standing)" card was removed from Today on 2026-11-22: it had no clock
     # and no acknowledgement, so it read as a permanent warning. The budget is inspected in the
@@ -73,6 +40,9 @@ def test_review_status_reports_data_gaps_without_writing():
     assert "hr_recovery_probe" not in tasks
     # The exercise-substitution review was removed on 2026-12-22 (DEC-SELECT-13).
     assert "exercise_substitution" not in tasks
+    # The readiness-threshold review was withdrawn on 2026-12-22 (DEC-REVIEW-02); the
+    # readiness score, config and gates it reviewed were deleted on 2026-12-06.
+    assert "readiness_thresholds" not in tasks
     assert tasks["srpe_coverage"]["status"] == "attention"
     assert tasks["back_pattern"]["status"] == "ok"
 
