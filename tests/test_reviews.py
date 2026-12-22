@@ -149,7 +149,7 @@ def test_the_fatigue_signal_review_is_periodic_and_points_at_the_adr():
         store.close()
 
 
-def test_afc_followups_are_tracked_and_wait_for_the_gate():
+def test_afc_followups_are_tracked_and_afc5a_waits_for_its_gate():
     from strength_coach.store import repositories
 
     store = db.Store(":memory:")
@@ -159,12 +159,13 @@ def test_afc_followups_are_tracked_and_wait_for_the_gate():
         assert tasks["afc_device_acceptance"]["status"] == "attention"
         assert tasks["afc_device_acceptance"]["periodic"] is True
         assert tasks["afc_5a_historical"]["status"] == "waiting"
-        assert tasks["afc_5a_historical"]["due_on"] == "2027-01-23"
-
-        after_gate = {
-            task["key"]: task for task in reviews.status(conn, "2027-02-01")["tasks"]
-        }
-        assert after_gate["afc_5a_historical"]["status"] == "due"
+        assert tasks["afc_5a_historical"]["due_on"] is None
+        assert tasks["afc_5a_historical"]["periodic"] is False
+        gate = tasks["afc_5a_historical"]["details"]["gate"]
+        assert gate["met"] is False
+        assert gate["eligible_sessions"] == 0
+        assert gate["required_sessions"] == 20
+        assert gate["best_lift"] is None
 
         repositories.append_maintenance_review(
             conn, task_key="afc_device_acceptance", action="completed",

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from strength_coach.domain.symptoms import flare_from
-from strength_coach.features import injury_signal, test_cadence
+from strength_coach.features import afc_gate, injury_signal, test_cadence
 from strength_coach.store import queries
 from strength_coach.utils import config_io
 
@@ -62,7 +62,7 @@ def _latest(conn, task_key: str) -> dict | None:
 #: Tasks whose snooze is a human decision; every other review is state-driven and not snoozable.
 SNOOZE_KEYS = (
     "readiness_thresholds", "exercise_substitution", "fatigue_signals",
-    "phase5a_review", "afc_device_acceptance", "afc_5a_historical",
+    "phase5a_review", "afc_device_acceptance",
 )
 
 
@@ -89,7 +89,9 @@ def _task(conn, key: str, on_date: str, config: dict) -> ReviewTask:
         return _back_task(conn, on_date, cfg)
     if key == "phase5a_review":
         return _phase5a_task(conn, on_date, cfg)
-    if key in {"afc_device_acceptance", "afc_5a_historical"}:
+    if key == "afc_5a_historical":
+        return _afc5a_task(conn, on_date, cfg)
+    if key == "afc_device_acceptance":
         return _followup_task(conn, on_date, key, cfg)
     raise ValueError(f"unknown review task {key!r}")
 
@@ -163,6 +165,40 @@ def _followup_task(conn, on_date: str, key: str, cfg: dict) -> ReviewTask:
         "Ready; this follow-up does not start any work by itself.", str(cfg.get("why", "")),
         tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
         str(cfg.get("doc", "")), True,
+    )
+
+
+def _afc5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
+    """Read-only rolling count-only gate for the AFC-5a pre-registration."""
+    gate = afc_gate.status(conn, on_date=on_date)
+    label = str(cfg.get("label", "AFC-5a — rolling gate"))
+    if gate["met"]:
+        status = "attention"
+        summary = (
+            "Gate met — freeze this 12-week window and record owner approval in the "
+            "pre-registration."
+        )
+    else:
+        status = "waiting"
+        best = gate.get("best_lift")
+        if best:
+            lift = (
+                f"best main lift {best['display']} has {best['sessions']}/"
+                f"{gate['required_lift_sessions']} sessions"
+            )
+        else:
+            lift = (
+                f"no main lift has {gate['required_lift_sessions']} sessions yet"
+            )
+        summary = (
+            f"Rolling 12-week gate not met: {gate['eligible_sessions']}/"
+            f"{gate['required_sessions']} gate-eligible sessions; {lift}."
+        )
+    return ReviewTask(
+        "afc_5a_historical", label, "followup", status, None, summary,
+        str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
+        tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), False,
+        {"gate": gate},
     )
 
 

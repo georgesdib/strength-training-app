@@ -137,6 +137,17 @@ def _extend(observations, abstain, row, reason) -> None:
         abstain.append(reason)
 
 
+def comparable_sessions(
+    conn, start: str, end: str
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Public read-only wrapper for the AFC-3 comparable-session selection.
+
+    The AFC-5a gate monitor and the observations service must use one definition of a
+    comparable session. This wrapper exposes that selection without changing its rules.
+    """
+    return _comparable_sessions(conn, start, end)
+
+
 def _comparable_sessions(conn, start: str, end: str) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Completed app-tracked workouts in the window, newest first, plus exclusion counts.
 

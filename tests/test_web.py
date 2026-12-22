@@ -293,6 +293,23 @@ def test_today_reviews_do_not_list_the_retired_hr_probe(server):
     data = json.loads(body)
     assert all(task["key"] != "hr_recovery_probe" for task in data["tasks"])
 
+
+def test_today_reviews_surface_the_afc5a_gate_monitor(server):
+    status, body = get(server, "/api/reviews?date=2024-01-01")
+    assert status == 200
+    data = json.loads(body)
+    task = next(
+        item for item in data["tasks"] if item["key"] == "afc_5a_historical"
+    )
+    gate = task["details"]["gate"]
+    assert gate["met"] is False
+    assert gate["required_sessions"] == 20
+    assert gate["required_lift_sessions"] == 8
+    _status, js = get(server, "/static/app.js")
+    assert "afcGateHtml" in js
+    assert "Rolling 12-week gate" in js
+
+
 def test_settings_endpoint_masks_the_key(server):
     status, body = get(server, "/api/settings")
     assert status == 200

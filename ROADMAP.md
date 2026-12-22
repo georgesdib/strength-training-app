@@ -45,7 +45,7 @@ Only open and future work is listed. Released versions and completed phases are 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
-| — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration draft; rolling-gate approval pending; not run; 5b/5c gated** | read-only rolling gate monitor in Today web UI; owner approval at first trigger; separate decision and evidence for 5b/5c | §4.33a |
+| — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration draft; rolling-gate monitor implemented; approval pending; not run; 5b/5c gated** | owner approval at first trigger; separate decision and evidence for 5b/5c | §4.33a |
 
 ## 3. Completed and retired archives
 
@@ -98,11 +98,12 @@ No implementation, no automatic substitution and no load effect follows from thi
 AFC-5 is the only remaining AFC phase: it would adapt prescriptions from AFC evidence, only
 after a separate decision and a prospective result. It has no code or schema. The AFC-5a
 pre-registration is a draft that defines a read-only rolling 12-week count-only gate, surfaced in
-the Today page web UI follow-up section; owner approval is deferred until that gate is first met,
-and the analysis has not been run. The earlier fixed-window check remains historical. 5b/5c still
-require separate approval and evidence. It does not block or reopen AFC-2 to AFC-4. The second cut
-of AFC-3 — stagnation and "improving performance with stable effort" — is deferred into AFC-5
-(`DEC-AFC-07`).
+the Today page web UI follow-up section. The monitor is implemented in the server and Today web
+UI; it shows only gate counts and exclusions. Owner approval is deferred until that gate is first
+met, and the analysis has not been run. The earlier fixed-window check remains historical. 5b/5c
+still require separate approval and evidence. It does not block or reopen AFC-2 to AFC-4. The
+second cut of AFC-3 — stagnation and "improving performance with stable effort" — is deferred
+into AFC-5 (`DEC-AFC-07`).
 
 The delivered AFC-2, AFC-2i, AFC-3 and AFC-4 record is in
 [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md) §4.33; the canonical plan is the
