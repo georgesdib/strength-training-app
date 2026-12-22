@@ -921,7 +921,7 @@ def test_only_one_programme_job_runs(monkeypatch, server):
 def test_a_same_origin_post_is_accepted(server):
     status, body = post_with_headers(
         server, "/api/reviews",
-        {"task_key": "exercise_substitution", "action": "snoozed", "date": "2024-01-01"},
+        {"task_key": "fatigue_signals", "action": "snoozed", "date": "2024-01-01"},
         {"Content-Type": "application/json", "Origin": server},
     )
     assert status == 200, body

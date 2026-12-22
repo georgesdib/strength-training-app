@@ -71,6 +71,8 @@ def test_review_status_reports_data_gaps_without_writing():
     assert "rubric_labels" not in tasks
     # The HR recovery probe was retired to Legacy (DEC-HR-01); no Today card remains.
     assert "hr_recovery_probe" not in tasks
+    # The exercise-substitution review was removed on 2026-12-22 (DEC-SELECT-13).
+    assert "exercise_substitution" not in tasks
     assert tasks["srpe_coverage"]["status"] == "attention"
     assert tasks["back_pattern"]["status"] == "ok"
 
@@ -98,27 +100,6 @@ def test_back_pattern_review_only_fires_on_an_actual_flare():
         )
         assert task["status"] == "attention"
         assert "flare" in task["summary"].lower()
-    finally:
-        store.close()
-
-
-def test_substitution_review_is_a_periodic_task():
-    store = db.Store(":memory:")
-    try:
-        conn = store.connection
-        report = reviews.status(conn, "2024-01-01")
-        task = next(t for t in report["tasks"] if t["key"] == "exercise_substitution")
-        assert task["status"] == "due"
-        assert task["periodic"] is True
-        repositories.append_maintenance_review(
-            conn, task_key="exercise_substitution", action="completed",
-            reviewed_on="2024-01-01", decision="kept", note="suggestions still useful",
-        )
-        after = next(
-            t for t in reviews.status(conn, "2024-01-02")["tasks"]
-            if t["key"] == "exercise_substitution"
-        )
-        assert after["status"] == "not_due"
     finally:
         store.close()
 

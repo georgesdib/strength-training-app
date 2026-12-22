@@ -7104,7 +7104,7 @@ class Handler(BaseHTTPRequestHandler):
     def _save_review_task(self, conn, body: dict) -> dict:
         task_key = str(body.get("task_key") or "").strip()
         if task_key not in {
-            "readiness_thresholds", "exercise_substitution", "fatigue_signals",
+            "readiness_thresholds", "fatigue_signals",
             "phase5a_review", "afc_device_acceptance",
         }:
             raise ValueError("unknown periodic review task")

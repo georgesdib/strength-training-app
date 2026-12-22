@@ -61,7 +61,7 @@ def _latest(conn, task_key: str) -> dict | None:
 
 #: Tasks whose snooze is a human decision; every other review is state-driven and not snoozable.
 SNOOZE_KEYS = (
-    "readiness_thresholds", "exercise_substitution", "fatigue_signals",
+    "readiness_thresholds", "fatigue_signals",
     "phase5a_review", "afc_device_acceptance",
 )
 
@@ -77,8 +77,6 @@ def _task(conn, key: str, on_date: str, config: dict) -> ReviewTask:
     cfg = config.get(key) or {}
     if key == "readiness_thresholds":
         return _readiness_task(conn, on_date, cfg)
-    if key == "exercise_substitution":
-        return _substitution_task(conn, on_date, cfg)
     if key == "fatigue_signals":
         return _periodic_task(conn, on_date, "fatigue_signals", cfg, "Fatigue signals")
     if key == "strength_test":
@@ -249,11 +247,6 @@ def _readiness_task(conn, on_date: str, cfg: dict) -> ReviewTask:
                           "Readiness thresholds")
 
 
-def _substitution_task(conn, on_date: str, cfg: dict) -> ReviewTask:
-    return _periodic_task(conn, on_date, "exercise_substitution", cfg,
-                          "Substitution suggestions")
-
-
 def _test_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     report = test_cadence.status(conn, on_date)
     status = "due" if report.get("due") else "not_due"
@@ -373,7 +366,7 @@ def status(conn, on_date: str) -> dict:
     config = _config()
     tasks = []
     for key in (
-        "readiness_thresholds", "exercise_substitution", "fatigue_signals",
+        "readiness_thresholds", "fatigue_signals",
         "strength_test", "srpe_coverage",
         "back_pattern", "phase5a_review",
         "afc_device_acceptance", "afc_5a_historical",

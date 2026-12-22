@@ -59,23 +59,6 @@ injury_region:
   - Check which prescribed lifts load the region (the task lists them).
   - Re-rate suitability only if the evidence is clear.
   - Do not change the training rules from one episode.
-exercise_substitution:
-  label: Review substitution suggestions
-  interval_weeks: 8
-  interval_sessions: 30
-  snooze_days: 14
-  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
-  why: The suggestion-only slice needs real usage before automatic withholding is
-    considered; check acceptance, friction, symptoms and session completion.
-  steps:
-  - Review how often symptom and stress/readiness suggestions appeared.
-  - Check whether suggestions were accepted, ignored or blocked.
-  - Check back symptoms, session completion and main-lift performance.
-  - Decide whether to keep suggestions-only, adjust tax values, or revisit automatic
-    withholding.
-  dont:
-  - Do not enable automatic withholding from this review alone.
-  - Do not change tax values without recording the reason.
 fatigue_signals:
   label: Fatigue-signal review
   interval_weeks: 8
