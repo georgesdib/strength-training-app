@@ -20,7 +20,7 @@ LLM call fails entirely.
 
 ## Status
 
-**v2.3.0 is released.** The full slice runs:
+**v2.3.1 is released.** The full slice runs:
 import → prescribe a day → run it → read the session report. Days
 are prescribable through rolling session types (squat, hinge, bench+squat, bench+hinge); athlete
 state, constraints, suitability, e1RM overrides, symptoms and the exercise catalogue are editable
@@ -37,7 +37,7 @@ workable app and guided Workflow UI for user testing. **v1.1 beta** adds the raw
 view, configured relative-strength ratios, read-only monitoring analysis and the Phase 5A
 review follow-up. **v1.2.0** removed the beta label and shipped the deterministic template resolver as an
 opt-in feature behind `resolver.enabled` (default false). **v1.3.0** closed the UI redesign,
-measurement/readiness cleanup and documentation infrastructure. **v2.3.0 is the current stable
+measurement/readiness cleanup and documentation infrastructure. **v2.3.1 is the current stable
 release** (2026-12-22): manual workout recovery, daily plan pre-generation with validity
 fingerprinting, profile-backed settings defaults with the resolver enabled by default,
 pause/resume-aware execution analytics, and the read-only AFC-5a rolling gate monitor, as listed

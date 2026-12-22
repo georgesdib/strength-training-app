@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [2.3.1] — 2026-12-22
+
+Version 2.3.1 is a same-day follow-up to 2.3.0. The optional release suite's slow
+`test_scheduled_deload_is_suggested_not_applied` now expects the three-set main lift introduced
+by the three-set programme change, so the release gate passes. The v2.3.0 tag exists but its
+release workflow failed before publishing a GitHub Release, and protected release tags are not
+moved; 2.3.1 is the published release for the v2.3 line. No schema migration or training-policy
+decision changes.
+
 ## [2.3.0] — 2026-12-22
 
 Version 2.3.0 aligns the portfolio, backend and iOS repositories on one release line: the same
