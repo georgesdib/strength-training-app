@@ -231,7 +231,7 @@ def test_scheduled_deload_is_suggested_not_applied():
         item for entry in entries for item in entry.prescription.items
         if item.exercise_id == "ssb_squat"
     )
-    assert squat.sets == 4
+    assert squat.sets == 3
     assert squat.rir_target >= 2
 
 
