@@ -41,8 +41,9 @@ measurement/readiness cleanup and documentation infrastructure. **v2.3.0 is the 
 release** (2026-12-22): manual workout recovery, daily plan pre-generation with validity
 fingerprinting, profile-backed settings defaults with the resolver enabled by default,
 pause/resume-aware execution analytics, and the read-only AFC-5a rolling gate monitor, as listed
-in `CHANGELOG.md`. Migrations 0096–0097 add plan validity fingerprints and recovered-session
-provenance. The cardio impulse/shadow load was retired in 2026 (`DEC-LONGEVITY-03`,
+in `CHANGELOG.md`. Migrations 0095–0099 add stuck-job recovery, plan validity fingerprints,
+recovered-session provenance, per-exercise setup notes and iOS pairing receipts. The cardio
+impulse/shadow load was retired in 2026 (`DEC-LONGEVITY-03`,
 ROADMAP-RETIRED.md §4.13a); the deeper labelled calibration set is retired
 (`DEC-EVAL-09`, §4.14). Prospective validation remains a future gate, not an active candidate;
 review follow-ups are in ROADMAP §4.19 and §4.20.3.

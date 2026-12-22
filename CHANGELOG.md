@@ -10,6 +10,8 @@ code is tagged `v2.3` in the portfolio and the client, and `v2.3.0` here to matc
 analytics, the read-only AFC-5a rolling gate monitor, per-exercise setup notes for the iPhone
 workout screen, atomic migration safety and partial-set validation, idempotent pairing and watch
 mint retries, preserved offline replay across re-pairing, and transactional web/CLI write paths.
+Migrations 0095–0099 add stuck-job recovery, plan validity fingerprints, recovered-session
+provenance, per-exercise setup notes and iOS pairing receipts.
 
 ### Added
 
