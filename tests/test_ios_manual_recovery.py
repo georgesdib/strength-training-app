@@ -281,7 +281,13 @@ def test_recovery_plan_not_found_with_captured_identity(ios):
         ios, body, issued_plan_id=issued, execution_id=execution,
         refusal_code="plan_not_found", plan_row_found=False,
     )
-    assert body["for_date"] == _today()
+    expected_for_date = (
+        datetime.datetime.fromisoformat(payload["started_at"])
+        .astimezone(plan_validity.LONDON)
+        .date()
+        .isoformat()
+    )
+    assert body["for_date"] == expected_for_date
     assert body["session_type"] == "squat"
 
     # Unknown captured type is valid and counts as training with no rotation family.
