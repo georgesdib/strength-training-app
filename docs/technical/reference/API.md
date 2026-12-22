@@ -109,12 +109,12 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `GET /api/selection?date=N&session_type=X&llm=0\|1&include_different=0\|1` | exercise-selection rankings with A/B/C comparability classes, evaluated as of `date`: history, dated suitability ratings and the profile version after that date never affect the result |
 | `GET /api/substitution?date=N&session_type=X` | Part C fatigue-informed suggestion (at most one, suggest-only) plus abstention reasons |
 | `POST /api/exercises/demands` | `{exercise_id, dimension, level, confidence?, reason?, evidence?, clear?}` -> writes the git-ignored demand overlay and returns the merged profile; `supported` needs an existing evidence id |
-| `GET /api/options` | canonical goal, constraint, severity, region, pattern, VBT-family, muscle and exercise choices |
+| `GET /api/options` | canonical constraint, severity, region, pattern, VBT-family, muscle and exercise choices |
 | `GET /api/exercises/catalog` | full exercise catalogue with source/properties, patterns, VBT families and muscles; each entity also carries its setup `note` (empty when none) |
 | `POST /api/exercises` | create/update an entity in `config/exercises/overrides.v1.yaml`; unknown new patterns/muscles are rejected, legacy values are preserved. An optional `note` string (trimmed, at most 2,000 characters; empty clears) updates the athlete's setup note in `exercise_note`; omitting `note` preserves it |
 | `GET /api/measurements?metric_key=&from=&to=&limit=&offset=` | metric catalogue, summary and newest-first exact-record pages; offset walks older, entries stay date-ascending, date bounds are inclusive |
 | `POST /api/measurements` | `{metric, value, date, method, note}` -> summary |
-| `POST /api/state/profile` / `constraint` / `suitability` / `e1rm` / `test` / `symptom` / `block` | append-only state writes; profile requires a positive `max_session_minutes` (a missing/NULL value is a 400; omitting it preserves a valid current value) and includes `volume_budget_enabled` and `main_lift_policy`; `constraint` accepts `supersedes_constraint_id` to append a replacement instead of editing history (a row is current on a day when the day is inside its declared interval and no successor had yet taken effect, `DEC-STATE-04`/`DEC-STATE-05`); goals, constraint kinds/regions, forbidden patterns/exercises and exercise ids are validated against the canonical vocabulary; `symptom` accepts optional `timing`, `side`, `characters` (JSON array or comma string, validated against `config/symptoms.v1.yaml`), `attributed_session_id`, `attributed_exercise_id`, `onset_on` and `attribution_confidence`, plus the short aliases the UI uses |
+| `POST /api/state/profile` / `constraint` / `suitability` / `e1rm` / `test` / `symptom` / `block` | append-only state writes; profile requires a positive `max_session_minutes` (a missing/NULL value is a 400; omitting it preserves a valid current value) and includes `volume_budget_enabled` and `main_lift_policy`; `constraint` accepts `supersedes_constraint_id` to append a replacement instead of editing history (a row is current on a day when the day is inside its declared interval and no successor had yet taken effect, `DEC-STATE-04`/`DEC-STATE-05`); constraint kinds/regions, forbidden patterns/exercises and exercise ids are validated against the canonical vocabulary; `symptom` accepts optional `timing`, `side`, `characters` (JSON array or comma string, validated against `config/symptoms.v1.yaml`), `attributed_session_id`, `attributed_exercise_id`, `onset_on` and `attribution_confidence`, plus the short aliases the UI uses |
 | `POST /api/state/constraint/retire` | `{constraint_id, evidence?}` -> refreshed state; appends a retired tombstone (`retired = 1`) for that constraint instead of editing or deleting it, so the chain ends and contributes no rule; unknown or already-retired id is a `400` |
 | `GET /api/state/e1rm?exercise_id=X` | that lift's override/withdrawal ledger rows with status, not the full athlete state; the Exercises override dialog reads this instead of the calibration build |
 | `POST /api/state/e1rm/withdraw` | `{exercise_id, effective_from?, reason}` -> appended withdrawal tombstone and refreshed state; `reason` is required and the override row is never deleted |
@@ -715,6 +715,8 @@ unattributed set has both as null.
   duplicated or overwritten; a consumed plan for today is not replaced. When illness, a scheduled
   deload or a drop confirmation needs the athlete's decision, pre-generation skips that pairing
   and the ordinary request flow presents the question; it never answers on the athlete's behalf.
+  When today is inside an active declared break, pre-generation skips that pairing and queues no
+  plan; an explicit athlete request remains available.
   POST remains a request for a new plan and has no cache-hit semantics.
 - **Plan validity invalidation.** Each issued plan carries a `validity_fingerprint` of the
   effective plan-affecting inputs for its `for_date`: the resolved settings registry (except
@@ -794,7 +796,17 @@ unattributed set has both as null.
   new batch with an existing event ID is a duplicate or a 409 conflict. Execution events never
   create or modify sets. The read endpoint derives set durations only when both `set_started` and
   `set_completed` exist, rest durations only from explicit start/end events, and reports missing
-  coverage rather than inferring it.
+  coverage rather than inferring it. `workout_paused`/`workout_resumed` bound paused intervals
+  that are excluded from set, rest, exercise and transition durations and from the timing split:
+  `total_elapsed_s` remains the wall-clock span, and when a pause or resume event exists the
+  response also carries `paused_s` and `active_elapsed_s` (total less paused, at the top level
+  and in `summary`), with the timing categories summing to `active_elapsed_s`. Pause is a state,
+  not a counter: a repeated pause while already paused and a resume with no open pause are
+  ignored for arithmetic and counted in `data_quality.malformed_pause_resume_events`; a pause
+  left open at the workout end extends to `ended_at` (or to now while in progress) and sets
+  `data_quality.unclosed_pause`, alongside `workout_paused_events`/`workout_resumed_events`
+  counts. A workout with no pause or resume event returns exactly the pre-pause payload, with
+  none of the new fields.
 - **Offline timestamp preservation.** `performed_at` is optional on a set and must be an
   ISO-8601 timestamp no earlier than the workout start and not in the future; it is retained as
   the set's audit timestamp. `ended_at` is optional on completion and must fall between the start

@@ -59,6 +59,14 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: faq
+  path: docs/guides/FAQ.md
+  title: FAQ — owner behaviour questions
+  description: maintained answers to the owner's questions about how the app behaves, with code and documentation evidence
+  category: guides
+  status: canonical
+  audience: public
+  nav: true
 - id: injury-config
   path: docs/guides/INJURY-CONFIG.md
   title: INJURY CONFIG — changing which lifts load a region

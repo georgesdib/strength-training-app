@@ -668,6 +668,30 @@ function hrReportHtml(m) {
     `<p class="muted">${esc(m.caveat || "")}.</p>`;
 }
 
+function afcGateHtml(task) {
+  const gate = task.details && task.details.gate;
+  if (!gate) return "";
+  const excluded = Object.entries(gate.excluded || {})
+    .filter(([, value]) => Number(value) > 0)
+    .map(([key, value]) => key.replace(/_/g, " ") + ": " + value)
+    .join(" · ");
+  const best = gate.best_lift
+    ? `${esc(gate.best_lift.display || gate.best_lift.exercise_id)} ` +
+      `(${esc(String(gate.best_lift.sessions))} session(s))`
+    : "none yet";
+  return `<div class="panel" style="margin:8px 0">
+    <div class="panel-head"><h3>Rolling 12-week gate</h3>
+      <span class="badge ${gate.met ? "warn" : ""}">${gate.met ? "criteria met" : "not met"}</span></div>
+    <p class="muted">Window ${esc(gate.window_start)} to ${esc(gate.window_end)} (as of ${esc(gate.as_of)}).</p>
+    <ul class="list">
+      <li>Gate-eligible sessions: ${esc(String(gate.eligible_sessions))} of ${esc(String(gate.required_sessions))}</li>
+      <li>Best main lift: ${best} (target ${esc(String(gate.required_lift_sessions))} sessions)</li>
+      <li>Excluded: ${excluded ? esc(excluded) : "none"}</li>
+    </ul>
+    <p class="muted">Counts only. No e1RM, RIR median, trend or stagnation is shown or computed.</p>
+  </div>`;
+}
+
 async function loadReviews() {
   try {
     const data = await api("/api/reviews");
@@ -701,7 +725,12 @@ async function loadReviews() {
         : `<option value="kept">kept</option><option value="changed">changed</option>
            <option value="insufficient">insufficient</option>
            <option value="not_applicable">not applicable</option>`;
-      const actions = task.status === "waiting"
+      const gateHtml = task.key === "afc_5a_historical" ? afcGateHtml(task) : "";
+      const actions = task.key === "afc_5a_historical"
+        ? `<p class="muted">${task.details?.gate?.met
+            ? "Freeze this window and record owner approval in the pre-registration. This monitor does not run the analysis."
+            : "The rolling gate is not met yet. Counts only; no outcome data is inspected."}</p>`
+        : task.status === "waiting"
         ? `<p class="muted">Nothing to review yet; the counter has to reach the threshold.</p>`
         : task.periodic
         ? `<details><summary>Mark reviewed</summary>
@@ -718,6 +747,7 @@ async function loadReviews() {
         <div class="panel-head"><h3>${esc(task.label)}</h3>
           <span class="badge ${task.status === "ok" ? "" : "warn"}">${esc(task.status)}</span></div>
         <p><strong>${esc(task.summary)}</strong></p>
+        ${gateHtml}
         ${linkedNote}
         <p class="muted">${esc(task.why)}</p>
         <ul class="list">${details}</ul>

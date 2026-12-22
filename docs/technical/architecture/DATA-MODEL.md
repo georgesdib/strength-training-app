@@ -900,6 +900,12 @@ Derived execution analytics are computed on read from this stream plus `workout_
 is no materialised analytics table. `set_started`/`set_completed` pairing produces a duration
 only when both timestamps exist. Rest intervals require explicit `rest_started` and
 `rest_completed` or `rest_skipped` events. Overlapping intervals are unioned before summing.
+`workout_paused`/`workout_resumed` intervals are likewise unioned and subtracted from set, rest,
+exercise and transition durations and from the timing split: `total_elapsed_s` stays wall-clock,
+`paused_s`/`active_elapsed_s` are reported when a pause or resume event exists, and the timing
+categories sum to `active_elapsed_s`. A repeated pause or unmatched resume is malformed sequence
+(counted in data quality, ignored for arithmetic); an unclosed pause extends to the workout end
+and is flagged. Workouts with no pause/resume events produce the unchanged legacy payload.
 Historical workouts with no events report missing coverage rather than fabricated metrics.
 
 ---

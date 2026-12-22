@@ -15,6 +15,7 @@ import pytest
 from conftest import make_training
 
 from strength_coach import ios_config, plan_validity, settings_profile
+from strength_coach.features import breaks
 from strength_coach.features import deload as deload_feature
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker, plan_requests
@@ -194,6 +195,31 @@ def test_ensure_skips_illness_without_answering_for_the_athlete(store):
         ("skipped", "illness_decision_required")
     ]
     assert _plans(conn) == []
+
+
+@pytest.mark.parametrize("reason", ("holiday", "deload", "test", "other"))
+def test_ensure_skips_declared_break_without_generating(store, reason):
+    conn = store.connection
+    _phone(conn)
+    breaks.record(conn, starts_on=TODAY, ends_on=TODAY, reason=reason)
+    results = plan_requests.ensure_todays_plans(conn, now=NOW_0200)
+    assert [(r["action"], r["reason"]) for r in results] == [
+        ("skipped", "declared_break")
+    ]
+    assert _plans(conn) == []
+
+
+def test_ensure_generates_outside_or_after_a_cancelled_break(store):
+    conn = store.connection
+    _phone(conn)
+    breaks.record(conn, starts_on="2026-12-21", ends_on="2026-12-22", reason="holiday")
+    cancelled = breaks.record(conn, starts_on=TODAY, ends_on=TODAY, reason="holiday")
+    breaks.cancel(conn, cancelled)
+    results = plan_requests.ensure_todays_plans(conn, now=NOW_0200)
+    assert [(r["action"], r["reason"]) for r in results] == [
+        ("created", "no_valid_plan")
+    ]
+    assert len(_plans(conn)) == 1
 
 
 def test_ensure_skips_drop_confirmation(store, monkeypatch):
@@ -435,8 +461,13 @@ def test_pregenerated_plan_is_served_by_get_and_invalidated_by_settings(http_ios
     assert state["status"] == "ready", state
     assert state["for_date"] == http_ios["today"].isoformat()
     # Expiry is the London rule, not a fixed TTL from ready time.
+    with db.Store(http_ios["path"]) as opened:
+        row = opened.connection.execute(
+            "SELECT ready_at FROM ios_issued_plan WHERE issued_plan_id = ?",
+            (state["issued_plan_id"],),
+        ).fetchone()
     expected = plan_validity.plan_expires_at(
-        dt.datetime.now(dt.UTC), http_ios["today"]
+        dt.datetime.fromisoformat(str(row["ready_at"])), http_ios["today"]
     )
     assert state["plan_expires_at"] == ios_workflow.iso(expected)
 

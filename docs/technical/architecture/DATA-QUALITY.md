@@ -214,8 +214,13 @@ never converted into a duration. Rest duration exists only from explicit `rest_s
 `rest_completed`/`rest_skipped` events. Workouts without events remain valid but are explicitly
 shown as having no execution timeline; they are never backfilled with estimated starts or rests.
 Overlapping intervals are unioned, not summed twice. Prescribed rest comes from the captured
-event payload; actual rest is always measured from timestamps. These metrics describe execution
-and are not muscular fatigue, readiness or compliance verdicts.
+event payload; actual rest is always measured from timestamps. Paused intervals
+(`workout_paused` to the next `workout_resumed`) are excluded from every derived duration and
+from the timing split, with `paused_s`/`active_elapsed_s` reported beside the wall-clock
+`total_elapsed_s`; a repeated pause or unmatched resume is counted as malformed sequence in
+data quality and ignored for arithmetic, and a pause left open at the workout end extends to
+`ended_at` and is flagged `unclosed_pause` rather than discarded. These metrics describe
+execution and are not muscular fatigue, readiness or compliance verdicts.
 
 ## 6. Flags that must not be resolved silently
 

@@ -78,7 +78,7 @@ Quarantined rows are retained and reported rather than silently discarded. A rep
 
 ### Step 2 — Set up athlete state
 
-Open **Athlete** and review the athlete's goal, constraints, exercise suitability, and estimated one-repetition maximums (e1RMs) or overrides. Set a block start date if the current block's week should drive the programme's undulating scheme.
+Open **Athlete** and review the athlete's constraints, exercise suitability, profile settings (competition date, sessions per week, max session minutes, volume budget and main-lift policy), and estimated one-repetition maximums (e1RMs) or overrides. Set a block start date if the current block's week should drive the programme's undulating scheme.
 
 Use the CLI when needed:
 

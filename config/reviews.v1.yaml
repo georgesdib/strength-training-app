@@ -143,20 +143,18 @@ afc_device_acceptance:
   - Do not treat a simulator run as physical-device acceptance.
   - Do not change the report or the server contract while recording acceptance.
 afc_5a_historical:
-  label: AFC-5a — historical adaptation analysis
-  not_before: "2027-01-23"
+  label: AFC-5a — rolling gate
   doc: docs/plans/AFC.md
   why: >
-    AFC-5a is a pre-registered historical counterfactual. It may start only after the Phase 5A
-    gate, which closed on 2026-12-18 without Phase 5B; AFC-5 remains separately gated and its
-    criteria are written before any number is inspected.
+    AFC-5a is a pre-registered historical counterfactual. Its window is the first rolling
+    12-week period that meets the count-only H0 yield gate. This monitor is read-only: it never
+    inspects e1RM outcomes, approves the pre-registration or runs the analysis.
   steps:
-  - Confirm the Phase 5A review decision is recorded.
-  - Write the 12-week window, the 20-session minimum and the success/failure criteria before
-    looking at any result.
-  - Evaluate only load and set count, against the e1RM trend at stable effort.
-  - Record the outcome as a report; generate no proposal.
+  - Read the rolling window and gate counts below.
+  - If the gate is met, freeze the window start and end and record owner approval in the
+    pre-registration before running the analysis.
+  - Only after that approval run the single pre-registered analysis once.
   dont:
-  - Do not start before the Phase 5A review.
-  - Do not inspect outcomes before the criteria are written.
-  - Do not propose or apply a prescription change from this analysis.
+  - Do not inspect e1RM trends, RIR medians or stagnation before the gate is met.
+  - Do not retune thresholds or search later windows after a trigger.
+  - Do not treat this monitor as approval or as an analysis run.

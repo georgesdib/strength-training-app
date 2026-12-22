@@ -20,7 +20,7 @@ LLM call fails entirely.
 
 ## Status
 
-**v2.2.1 is released.** The full slice runs:
+**v2.3.0 is released.** The full slice runs:
 import → prescribe a day → run it → read the session report. Days
 are prescribable through rolling session types (squat, hinge, bench+squat, bench+hinge); athlete
 state, constraints, suitability, e1RM overrides, symptoms and the exercise catalogue are editable
@@ -37,13 +37,12 @@ workable app and guided Workflow UI for user testing. **v1.1 beta** adds the raw
 view, configured relative-strength ratios, read-only monitoring analysis and the Phase 5A
 review follow-up. **v1.2.0** removed the beta label and shipped the deterministic template resolver as an
 opt-in feature behind `resolver.enabled` (default false). **v1.3.0** closed the UI redesign,
-measurement/readiness cleanup and documentation infrastructure. **v2.2.1 is the current stable
-release** (2026-12-18): the prescription core builds from a versioned input document with replay,
-frozen documents and a standalone CLI; injury, deload and weekly-volume decisions are refined;
-illness episodes replace the retired readiness model; and the iOS reference bundle and
-reconciliation-window behaviour are extended, as listed in `CHANGELOG.md`. Migrations 0091–0094
-add the illness-episode model and server identity and remove the retired readiness and
-symptom-settled columns. The cardio impulse/shadow load was retired in 2026 (`DEC-LONGEVITY-03`,
+measurement/readiness cleanup and documentation infrastructure. **v2.3.0 is the current stable
+release** (2026-12-22): manual workout recovery, daily plan pre-generation with validity
+fingerprinting, profile-backed settings defaults with the resolver enabled by default,
+pause/resume-aware execution analytics, and the read-only AFC-5a rolling gate monitor, as listed
+in `CHANGELOG.md`. Migrations 0096–0097 add plan validity fingerprints and recovered-session
+provenance. The cardio impulse/shadow load was retired in 2026 (`DEC-LONGEVITY-03`,
 ROADMAP-RETIRED.md §4.13a); the deeper labelled calibration set is retired
 (`DEC-EVAL-09`, §4.14). Prospective validation remains a future gate, not an active candidate;
 review follow-ups are in ROADMAP §4.19 and §4.20.3.
