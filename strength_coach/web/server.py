@@ -26,10 +26,11 @@ import time
 import uuid
 import webbrowser
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pandas as pd
@@ -215,7 +216,7 @@ if not any(
     for handler in logging.getLogger().handlers
 ):
     _stream_handler = logging.StreamHandler(sys.stderr)
-    _stream_handler._strength_coach_stream = True
+    cast(Any, _stream_handler)._strength_coach_stream = True
     _stream_handler.setLevel(logging.INFO)
     _stream_handler.setFormatter(
         logging.Formatter("%(levelname)s %(name)s: %(message)s")
@@ -284,7 +285,7 @@ def _ios_capabilities() -> dict[str, Any]:
     """
     config = ios_config.load_config()
     enabled = config.mutations_enabled
-    capabilities = dict(IOS_BASE_CAPABILITIES)
+    capabilities: dict[str, Any] = dict(IOS_BASE_CAPABILITIES)
     capabilities["prescription"] = enabled
     capabilities["workout_write"] = enabled
     capabilities["healthkit_readiness"] = enabled
@@ -930,7 +931,7 @@ def _run_resolver_preview_job(job_id: str, db_path, body: dict) -> None:
         with db.Store(db_path) as store:
             # The synchronous endpoint is intentionally kept for API/tests. The preview
             # implementation has no handler state, so the same method can serve the job.
-            result = Handler._resolver_preview(None, store.connection, body)
+            result = Handler._resolver_preview(store.connection, body)
         with _RESOLVER_PREVIEW_JOBS_LOCK:
             if job_id in _RESOLVER_PREVIEW_JOBS:
                 _RESOLVER_PREVIEW_JOBS[job_id].update(status="done", result=result)
@@ -1075,7 +1076,7 @@ def _web_scheduled_decision(
 def _run_prescribe_job(job_id: str, db_path, body: dict) -> None:
     try:
         with db.Store(db_path) as store:
-            result = Handler._prescribe(None, store.connection, body)
+            result = Handler._prescribe(store.connection, body)
         with _PRESCRIBE_JOBS_LOCK:
             if job_id in _PRESCRIBE_JOBS:
                 _PRESCRIBE_JOBS[job_id].update(status="done", result=result)
@@ -1151,15 +1152,15 @@ class Handler(BaseHTTPRequestHandler):
 
     """HTTP request handler that delegates operations to the shared server services."""
 
-    db_path: str | Path | None = None
+    db_path: str | Path = db.default_db_path()
     server_version = "strength-coach-web"
 
     # --- plumbing ---------------------------------------------------------
-    def log_message(self, fmt: str, *args) -> None:
+    def log_message(self, format: str, *args) -> None:
         elapsed = time.monotonic() - getattr(
             self, "_request_started_at", time.monotonic()
         )
-        message = f"{self.address_string()} - {fmt % args} ({elapsed:.2f}s)"
+        message = f"{self.address_string()} - {format % args} ({elapsed:.2f}s)"
         LOGGER.info(message)
         print(message, flush=True)
 
@@ -2208,8 +2209,8 @@ class Handler(BaseHTTPRequestHandler):
                     external_key=key,
                     origin="healthkit",
                     activity_type=str(item.get("activity_type") or ""),
-                    started_at=item.get("started_at"),
-                    ended_at=item.get("ended_at"),
+                    started_at=cast(str, item.get("started_at")),
+                    ended_at=cast(str, item.get("ended_at")),
                     duration_s=int(item.get("duration_s") or 0),
                     source_name=str(item.get("source_name") or "HealthKit"),
                     source_bundle_id=item.get("source_bundle_id"),
@@ -2306,8 +2307,8 @@ class Handler(BaseHTTPRequestHandler):
                     conn,
                     sample_key=sample_key,
                     kind=str(item.get("kind") or ""),
-                    sampled_at=item.get("sampled_at"),
-                    value=float(item.get("value")),
+                    sampled_at=cast(str, item.get("sampled_at")),
+                    value=float(cast(Any, item.get("value"))),
                     unit=str(item.get("unit") or ""),
                     source_name=str(item.get("source_name") or "HealthKit"),
                     source_bundle_id=item.get("source_bundle_id"),
@@ -2379,8 +2380,8 @@ class Handler(BaseHTTPRequestHandler):
                     created = cardio.record_vo2max(
                         conn,
                         external_id=self._ios_activity_key(item.get("key")).hex(),
-                        measured_at=item.get("measured_at"),
-                        value=float(item.get("value")),
+                        measured_at=cast(str, item.get("measured_at")),
+                        value=float(cast(Any, item.get("value"))),
                         method=str(item.get("method") or "HealthKit"),
                         noted_at=datetime.datetime.now(datetime.UTC).isoformat(),
                     )
@@ -2399,7 +2400,7 @@ class Handler(BaseHTTPRequestHandler):
                 created = measurements_feature.record_once(
                     conn,
                     metric_key=kind,
-                    value=float(item.get("value")),
+                    value=float(cast(Any, item.get("value"))),
                     measured_on=day,
                     method=str(item.get("method") or "HealthKit"),
                     source="device",
@@ -3562,6 +3563,7 @@ class Handler(BaseHTTPRequestHandler):
             today.isoformat(), (today - datetime.timedelta(days=1)).isoformat(),
         }
         if str(row["for_date"]) not in allowed_dates or created_at is None \
+                or closes_at is None \
                 or started_at < created_at - datetime.timedelta(seconds=60) \
                 or started_at > closes_at:
             reasons.append("plan_expired")
@@ -3652,6 +3654,7 @@ class Handler(BaseHTTPRequestHandler):
                     400, "validation_failed", f"{field} is required",
                     fields={field: "required"},
                 )
+        assert isinstance(issued_plan_id, str) and isinstance(execution_id, str)
         issued_plan_id = issued_plan_id.strip()
         execution_id = execution_id.strip()
         if refusal_code not in self.MANUAL_RECOVERY_REFUSALS:
@@ -3700,6 +3703,7 @@ class Handler(BaseHTTPRequestHandler):
                     400, "validation_failed", f"{field} is required",
                     fields={field: "required"},
                 )
+        assert isinstance(started_raw, str) and isinstance(ended_raw, str)
         try:
             started_at = _parse_iso_utc(started_raw)
             ended_at = _parse_iso_utc(ended_raw)
@@ -3762,6 +3766,9 @@ class Handler(BaseHTTPRequestHandler):
                 "productivity must be an integer from 1 to 5",
                 fields={"productivity": "must be an integer from 1 to 5"},
             )
+        productivity_value: int | None = (
+            productivity if isinstance(productivity, int) else None
+        )
         notes = body.get("notes")
         if notes is not None and not isinstance(notes, str):
             raise self._ios_recovery_error(
@@ -3849,6 +3856,7 @@ class Handler(BaseHTTPRequestHandler):
         server_reasons: list[str] = []
         veto_issues: list[str] = []
         if plan_row_found:
+            assert row is not None
             preserved_plan = (
                 preserved_pairing is not None
                 and row["pairing_device_id"] == preserved_pairing
@@ -3984,7 +3992,7 @@ class Handler(BaseHTTPRequestHandler):
                 session_rpe=rpe,
                 not_recorded=not_recorded,
                 duration_min=duration,
-                productivity=productivity,
+                productivity=productivity_value,
                 notes=notes or None,
                 ended_at=ended_at.isoformat(),
                 pending_devices=pending_devices,
@@ -4716,6 +4724,9 @@ class Handler(BaseHTTPRequestHandler):
                 400, "validation_failed", "productivity must be an integer from 1 to 5",
                 fields={"productivity": "must be an integer from 1 to 5"},
             )
+        productivity_value: int | None = (
+            productivity if isinstance(productivity, int) else None
+        )
         notes = body.get("notes")
         if notes is not None and not isinstance(notes, str):
             raise ios_workflow.IOSWorkflowError(
@@ -4746,7 +4757,7 @@ class Handler(BaseHTTPRequestHandler):
             session_rpe=rpe,
             not_recorded=not_recorded,
             duration_min=duration,
-            productivity=productivity,
+            productivity=productivity_value,
             notes=notes or None,
             ended_at=ended_at,
             pending_devices=pending_devices,
@@ -4810,616 +4821,19 @@ class Handler(BaseHTTPRequestHandler):
             self._ios_get(path)
             return
         try:
-            if path == "/":
-                self._serve_file(STATIC / "index.html", "text/html; charset=utf-8")
-            elif path.startswith("/static/"):
-                self._serve_file(STATIC / Path(path).name,
-                                 mimetypes.guess_type(path)[0] or "application/octet-stream")
-            elif path == "/api/settings":
-                self._json(200, self._with_conn(lambda c: self._settings(c)))
-            # --- settings, resolver policy and prescription jobs ---
-            elif path == "/api/settings/ios":
-                self._json(200, ios_config.describe_config())
-            elif path == "/api/settings/monitoring":
-                self._json(200, config_inventory.build_inventory())
-            elif path == "/api/settings/drop/window":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(
-                    lambda c: self._drop_confirmation_window(c, day)
-                ))
-            elif path == "/api/modalities":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(lambda c: modalities.state(c, day)))
-            elif path.startswith("/api/modalities/"):
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                module_id = path.rsplit("/", 1)[-1]
-                self._json(200, self._with_conn(
-                    lambda c: modalities.show(c, module_id, day)
-                ))
-            elif path == "/api/settings/volume":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(lambda c: self._volume_settings(c, day)))
-            elif path == "/api/settings/profile":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(lambda c: settings_profile.state(c, day)))
-            elif path == "/api/resolver/policy":
-                try:
-                    self._json(200, resolver_admin.policy_state())
-                except resolver_policy.ResolverPolicyError as exc:
-                    raise FieldError(str(exc), {"policy": str(exc)}) from exc
-            elif path == "/api/resolver/dwell":
-                self._json(200, self._with_conn(self._resolver_dwell))
-            elif path == "/api/regime":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(lambda c: regime_feature.detect(
-                    c,
-                    weeks=int(query.get("weeks", ["8"])[0]),
-                    on_date=query.get("date", [None])[0],
-                )))
-            elif path == "/api/overview":
-                self._json(200, self._with_conn(self._overview))
-            # --- active workout, performance and monitoring ---
-            elif path == "/api/workout/active":
-                self._json(200, self._with_conn(
-                    lambda c: {"workout": workout.active_workout(c)}
-                ))
-            elif path.startswith("/api/workout/") and path.endswith("/summary"):
-                workout_id = path[len("/api/workout/"):-len("/summary")].strip("/")
-                self._json(200, self._with_conn(
-                    lambda c: {"summary": self._summary_or_error(c, workout_id)}
-                ))
-            elif path.startswith("/api/workout/"):
-                workout_id = path.rsplit("/", 1)[-1]
-                self._json(200, self._with_conn(
-                    lambda c: {"workout": self._workout_or_404(c, workout_id)}
-                ))
-            elif path == "/api/performance/e1rm":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(
-                    lambda c: self._performance_e1rm(c, query)
-                ))
-            elif path == "/api/performance/dose":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(
-                    lambda c: self._performance_dose(c, query)
-                ))
-            elif path == "/api/performance/ratios":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._performance_ratios_cached(query))
-            elif path == "/api/performance/vbt":
-                query = parse_qs(urlparse(self.path).query)
-                to_date = query.get("to", [datetime.date.today().isoformat()])[0]
-                try:
-                    end = datetime.date.fromisoformat(to_date)
-                except ValueError as exc:
-                    raise ValueError("from and to must be YYYY-MM-DD") from exc
-                from_date = query.get(
-                    "from", [(end - datetime.timedelta(days=83)).isoformat()]
-                )[0]
-                try:
-                    start = datetime.date.fromisoformat(from_date)
-                except ValueError as exc:
-                    raise ValueError("from and to must be YYYY-MM-DD") from exc
-                if start > end:
-                    raise ValueError("from must not be after to")
-                exercise_id = query.get("exercise_id", [None])[0] or None
-                self._json(200, self._with_conn(lambda c: vbt_performance_feature.analyse(
-                    c, start=start.isoformat(), end=end.isoformat(),
-                    exercise_id=exercise_id,
-                )))
-            elif path == "/api/performance/relationship-options":
-                self._json(200, self._relationship_options())
-            # --- performance relationships ---
-            elif path == "/api/performance/relationships":
-                self._json(200, self._relationship_list())
-            elif path == "/api/monitoring-analysis":
-                query = parse_qs(urlparse(self.path).query)
-                as_of = query.get("as_of", [datetime.date.today().isoformat()])[0]
-                try:
-                    datetime.date.fromisoformat(as_of)
-                except ValueError as exc:
-                    raise ValueError("as_of must be YYYY-MM-DD") from exc
-                self._json(200, self._monitoring_analysis(as_of))
-            # --- history, execution timing and exercise history ---
-            elif path == "/api/sessions":
-                self._json(200, self._with_conn(lambda c: _session_rows(c, 40)))
-            elif path == "/api/history":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(lambda c: history.list_sessions(
-                    c, limit=int(query.get("limit", ["50"])[0]),
-                    offset=int(query.get("offset", ["0"])[0]),
-                    start=query.get("start", [None])[0],
-                    end=query.get("end", [None])[0],
-                )))
-            elif path == "/api/history/days":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(lambda c: history.list_training_days(
-                    c,
-                    limit=int(query.get("limit", ["50"])[0]),
-                    offset=int(query.get("offset", ["0"])[0]),
-                    start=query.get("start", [None])[0],
-                    end=query.get("end", [None])[0],
-                )))
-            elif path.startswith("/api/history/") and path.endswith("/hr"):
-                session_id = path[len("/api/history/"):-len("/hr")].strip("/")
-                if not session_id:
-                    self._error(404, "not found")
-                    return
-                payload = self._with_conn(
-                    lambda c: hr_recovery.history_heart_rate(c, session_id)
-                )
-                if payload is None:
-                    self._error(404, "not found")
-                else:
-                    self._json(200, payload)
-            elif path.startswith("/api/history/") and path.endswith("/execution"):
-                session_id = path[len("/api/history/"):-len("/execution")].strip("/")
-                if not session_id:
-                    self._error(404, "not found")
-                    return
-                workout_id = session_id
-                try:
-                    session_detail = self._with_conn(
-                        lambda c: history.detail(c, session_id)
-                    )
-                except ValueError:
-                    session_detail = None
-                if session_detail is not None and session_detail.get("workout_id"):
-                    workout_id = str(session_detail["workout_id"])
-                payload = self._with_conn(
-                    lambda c: workout_execution.analytics(
-                        c, workout_id, require_owner=False
-                    )
-                )
-                if payload is None:
-                    self._error(404, "execution not available")
-                else:
-                    payload["execution"] = self._with_conn(
-                        lambda c: workout.execution_view(c, workout_id)
-                    )
-                    self._json(200, payload)
-            elif path.startswith("/api/history/"):
-                session_id = path.rsplit("/", 1)[-1]
-                self._json(200, self._with_conn(
-                    lambda c: history.detail(c, session_id)
-                ))
-            elif path == "/api/exercise-history":
-                query = parse_qs(urlparse(self.path).query)
-                exercise_id = query.get("exercise_id", [""])[0]
-                if not exercise_id:
-                    raise ValueError("exercise_id is required")
-                self._json(200, self._with_conn(
-                    lambda c: exercise_history_feature.history(
-                        c,
-                        exercise_id,
-                        limit=int(query.get("limit", ["5"])[0]),
-                        offset=int(query.get("offset", ["0"])[0]),
-                        on_or_before=query.get("on_or_before", [None])[0],
-                        start=query.get("start", [None])[0],
-                        end=query.get("end", [None])[0],
-                        include_analytics=str(query.get("include_analytics", ["false"])[0]).lower()
-                        in {"1", "true", "yes", "on"},
-                    )
-                ))
-            elif path == "/api/vbt/status":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                try:
-                    datetime.date.fromisoformat(day)
-                except ValueError as exc:
-                    raise ValueError("date must be YYYY-MM-DD") from exc
-                self._json(200, self._with_conn(lambda c: self._vbt_status(c, day)))
-            # --- derived state, cardio and body measurements ---
-            elif path == "/api/state":
-                self._json(200, self._with_conn(self._state))
-            elif path == "/api/state/e1rm":
-                # One lift's override ledger only; the Exercises dialog does not need the
-                # calibration report that makes /api/state slow.
-                query = parse_qs(urlparse(self.path).query)
-                exercise_id = validation.exercise_id(
-                    (query.get("exercise_id") or [""])[0]
-                )
-                self._json(200, self._with_conn(
-                    lambda c: self._e1rm_overrides(c, exercise_id)
-                ))
-            elif path == "/api/cardio":
-                self._error(410, "manual cardio logging was retired; use /api/cardio/summary")
-            elif path == "/api/cardio/workouts":
-                query = parse_qs(urlparse(self.path).query)
-                limit = min(int(query.get("limit", ["50"])[0]), 200)
-                self._json(200, self._with_conn(
-                    lambda c: self._recorded_workouts(c, limit)
-                ))
-            elif path == "/api/cardio/summary":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["12"])[0])
-                as_of = query.get("as_of", [None])[0]
-                include_tiz = query.get("tiz", ["0"])[0] not in ("0", "", "false")
-                include_patterns = query.get("patterns", ["0"])[0] not in ("0", "", "false")
-
-                def _cardio_summary(c):
-                    payload = cardio_metrics.activity_summary(c, weeks=weeks, as_of=as_of)
-                    payload["assessment"] = self._longevity_assessment(
-                        c, as_of,
-                        include_tiz=include_tiz,
-                        include_patterns=include_patterns,
-                    )
-                    return payload
-
-                self._json(200, self._with_conn(_cardio_summary))
-            elif path == "/api/breaks":
-                self._json(200, self._with_conn(self._breaks))
-            elif path == "/api/measurements":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(
-                    lambda c: self._measurements(c, query)
-                ))
-            # --- volume, fatigue, exposure and adherence analytics ---
-            elif path == "/api/fatigue":
-                day = parse_qs(urlparse(self.path).query).get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: self._fatigue(c, day)
-                ))
-            elif path == "/api/continuity":
-                day = parse_qs(urlparse(self.path).query).get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: self._continuity(c, day)
-                ))
-            elif path == "/api/volume":
-                query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                day = query.get("date", [None])[0]
-                raw_weeks = query.get("weeks", ["4"])[0]
-                if not raw_weeks.isdigit():
-                    raise ValueError("weeks must be an integer from 1 to 52")
-                weeks = int(raw_weeks)
-                if not 1 <= weeks <= 52:
-                    raise ValueError("weeks must be an integer from 1 to 52")
-                accounting = query.get("accounting", [None])[0] or None
-                self._json(200, self._with_conn(
-                    lambda c: self._volume(c, day, weeks, accounting)
-                ))
-            elif path == "/api/exposure":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(
-                    lambda c: exposure_ratio_feature.compute(c, day).as_dict()
-                ))
-            elif path == "/api/shadow":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                window = query.get("window_days", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: shadow_report_feature.report(
-                        c, day, window_days=None if window in (None, "") else int(window)
-                    ).as_dict()
-                ))
-            elif path == "/api/residual":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                window = int(query.get("window_days", ["84"])[0])
-                self._json(200, self._with_conn(
-                    lambda c: residual_feature.compute(
-                        c, day, window_days=window
-                    ).as_dict()
-                ))
-            elif path == "/api/volume/budget":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(
-                    lambda c: volume_budget_mod.report(c, day)
-                ))
-            elif path == "/api/rep-velocity":
-                query = parse_qs(urlparse(self.path).query)
-                session_id = query.get("session", [None])[0]
-                if not session_id:
-                    raise ValueError("session is required")
-                self._json(200, self._with_conn(
-                    lambda c: rep_velocity.session_report(c, session_id)
-                ))
-            elif path == "/api/rep-velocity/analysis":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["12"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: rep_velocity.analysis_report(c, on_date=day, weeks=weeks)
-                ))
-            elif path == "/api/adherence/analytics":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(
-                    lambda c: adherence_analytics.analytics(c, query)
-                ))
-            elif path == "/api/progress":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0]
-                try:
-                    weeks = int(query.get("weeks", ["8"])[0])
-                except (TypeError, ValueError) as exc:
-                    raise FieldError("weeks must be an integer from 1 to 52", {
-                        "weeks": "must be an integer from 1 to 52",
-                    }) from exc
-                if not 1 <= weeks <= 52:
-                    raise FieldError("weeks must be an integer from 1 to 52", {
-                        "weeks": "must be an integer from 1 to 52",
-                    })
-                def progress_payload(c):
-                    payload = progress_feature.dashboard(c, day, weeks=weeks)
-                    payload["weekly"] = weekly_feature.history(c, day or datetime.date.today().isoformat(), weeks=weeks)
-                    return payload
-                self._json(200, self._with_conn(progress_payload))
-            elif path == "/api/validation":
-                query = parse_qs(urlparse(self.path).query)
-                max_dates = int(query.get("max_dates", ["12"])[0])
-                if not 1 <= max_dates <= 100:
-                    raise ValueError("max_dates must be between 1 and 100")
-                self._json(200, self._with_conn(
-                    lambda c: {"text": retrospective_validation.report(c, max_dates=max_dates)}
-                ))
-            elif path == "/api/e1rm/calibration":
-                query = parse_qs(urlparse(self.path).query)
-                window = int(query.get("window_days", ["84"])[0])
-                if not 7 <= window <= 365:
-                    raise ValueError("window_days must be between 7 and 365")
-                self._json(200, self._with_conn(
-                    lambda c: self._e1rm_calibration_response(c, window)
-                ))
-            elif path == "/api/e1rm/tests-needed":
-                query = parse_qs(urlparse(self.path).query)
-                window = int(query.get("window_days", ["84"])[0])
-                if not 7 <= window <= 365:
-                    raise ValueError("window_days must be between 7 and 365")
-                self._json(200, self._with_conn(
-                    lambda c: self._e1rm_tests_needed_response(c, window)
-                ))
-            elif path == "/api/symptoms/attribution-options":
-                query = parse_qs(urlparse(self.path).query)
-                onset = query.get("onset", [None])[0]
-                if not onset:
-                    raise ValueError("onset is required")
-                timing = query.get("timing", ["pre_session"])[0]
-                self._json(200, self._with_conn(
-                    lambda c: {"sessions": symptom_attribution.candidates(
-                        c, onset_on=onset, timing=timing
-                    )}
-                ))
-            elif path == "/api/symptoms/history":
-                query = parse_qs(urlparse(self.path).query)
-                limit = int(query.get("limit", ["10"])[0])
-                all_rows = query.get("all", ["0"])[0] in {"1", "true", "yes"}
-                if limit < 1:
-                    raise ValueError("limit must be positive")
-                self._json(200, self._with_conn(
-                    lambda c: self._symptom_history(c, limit=limit, all_rows=all_rows)
-                ))
-            elif path == "/api/test-cadence":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                self._json(200, self._with_conn(
-                    lambda c: test_cadence_feature.status(c, day)
-                ))
-            # --- reviews, nudge and analysis status ---
-            elif path == "/api/reviews":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: reviews_feature.status(c, day or datetime.date.today().isoformat())
-                ))
-            elif path == "/api/hr-recovery":
-                self._json(200, self._with_conn(lambda c: hr_recovery.report(c)))
-            elif path == "/api/prospective":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["8"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: prospective_feature.report(c, weeks=weeks, on_date=day)
-                ))
-            elif path == "/api/nudge":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                rows = self._with_conn(lambda c: nudges_feature.visible(c, on_date=day))
-                # The array is the contract; the scalar stays for clients that predate it.
-                self._json(200, {
-                    "on_date": day,
-                    "nudge": rows[0] if rows else None,
-                    "nudges": rows,
-                })
-            elif path == "/api/analytics/status":
-                self._json(200, self._with_conn(
-                    lambda c: analytics_status_snapshot(
-                        c, {derived_core.CORE_SPEC.family: derived_core.spec()}
-                    )
-                ))
-            elif path == "/api/observations":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["8"])[0])
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                if not 1 <= weeks <= 52:
-                    raise ValueError("weeks must be between 1 and 52")
-                self._json(200, self._with_conn(
-                    lambda c: observations_feature.analyse(c, as_of=day, weeks=weeks)
-                ))
-            elif path == "/api/form-trend":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(lambda c: form_assessment_feature.report(
-                    c,
-                    weeks=int(query.get("weeks", ["12"])[0]),
-                    on_date=query.get("date", [None])[0],
-                )))
-            elif path == "/api/form-evaluation":
-                self._json(200, self._with_conn(
-                    lambda c: form_assessment_feature.followup(c)
-                ))
-            elif path == "/api/outcomes":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["8"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
-                ))
-            elif path == "/api/exposures":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-                self._json(200, self._with_conn(
-                    lambda c: exposure_feature.status(c, day).as_dict()
-                ))
-            elif path == "/api/substitution":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                session_type = query.get("session_type", ["squat"])[0]
-                if session_type not in templates.SESSION_TYPES:
-                    self._json(400, {"error": f"unknown session type {session_type!r}"})
-                else:
-                    self._json(200, self._with_conn(
-                        lambda c: fatigue_selection.suggest(c, day, session_type).as_dict()
-                    ))
-            elif path == "/api/selection":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                session_type = query.get("session_type", [None])[0]
-                include_different = query.get("include_different", ["0"])[0] == "1"
-                self._json(200, self._with_conn(
-                    lambda c: self._selection(c, day, session_type, include_different)
-                ))
-            # --- background job status, logs and options ---
-            elif path.startswith("/api/programme/jobs/"):
-                job_id = path.rsplit("/", 1)[-1]
-                try:
-                    job = programme_job(job_id)
-                except KeyError as exc:
-                    self._error(404, str(exc.args[0]))
-                else:
-                    self._json(200, job)
-            elif path.startswith("/api/resolver/preview/jobs/"):
-                job_id = path.rsplit("/", 1)[-1]
-                try:
-                    job = resolver_preview_job(job_id)
-                except KeyError as exc:
-                    self._error(404, str(exc.args[0]))
-                else:
-                    self._json(200, job)
-            elif path.startswith("/api/prescribe/jobs/"):
-                job_id = path.rsplit("/", 1)[-1]
-                try:
-                    job = prescribe_job(job_id)
-                except KeyError as exc:
-                    self._error(404, str(exc.args[0]))
-                else:
-                    self._json(200, job)
-            elif path == "/api/logs":
-                query = parse_qs(urlparse(self.path).query)
-                limit = max(1, min(500, int(query.get("limit", ["200"])[0])))
-                with _LOG_LOCK:
-                    records = list(_LOG_BUFFER)[-limit:]
-                self._json(200, {"logs": records})
-            elif path == "/api/options":
-                self._json(200, options_mod.canonical_options())
-            # --- exercise catalogue, templates and docs ---
-            elif path == "/api/exercises/catalog":
-                catalogue = demands_feature.load()
-                payload = exercise_admin.catalog()
-                notes = self._with_conn(lambda c: exercise_notes.all_notes(c))
-                for row in payload["entities"]:
-                    row["note"] = notes.get(row["id"], "")
-                    row["demands"] = {
-                        "rated": catalogue.in_scope_rated(row["id"]),
-                        "dimensions": catalogue.profile(row["id"]),
-                    }
-                payload["demand_catalogue"] = {
-                    "digest": catalogue.digest,
-                    "reviewed_on": catalogue.reviewed_on,
-                    "overlay": catalogue.overlay_path is not None,
-                    "in_scope": list(demands_feature.IN_SCOPE),
-                    # The browser can only cite an evidence id that already exists; sending the
-                    # inventory makes that constraint a dropdown instead of a blind text field.
-                    "evidence": [
-                        {
-                            "id": entry.evidence_id,
-                            "citation": entry.citation,
-                            "study_type": entry.study_type,
-                            "confidence": entry.confidence,
-                        }
-                        for entry in sorted(
-                            catalogue.evidence.values(), key=lambda item: item.evidence_id
-                        )
-                    ],
-                }
-                self._json(200, payload)
-            elif path.startswith("/api/exercises/") and path.endswith("/vbt-profile"):
-                exercise_id = path[len("/api/exercises/"):-len("/vbt-profile")].strip("/")
-                if not exercise_id:
-                    raise ValueError("exercise id is required")
-                query = parse_qs(urlparse(self.path).query)
-                rep_raw = (query.get("rep", [""])[0] or "").strip()
-                rep_count = None
-                if rep_raw:
-                    try:
-                        rep_count = int(rep_raw)
-                    except ValueError as exc:
-                        raise ValueError("rep must be an integer") from exc
-                    if not 1 <= rep_count <= 8:
-                        raise ValueError("rep must be between 1 and 8")
-                self._json(200, self._with_conn(
-                    lambda c: vbt_profile_feature.build_for(
-                        c, exercise_id, rep_count=rep_count
-                    ).as_dict()
-                ))
-            elif path == "/api/exercises":
-                self._json(200, [
-                    {"id": key, "display": str(value.get("display") or key),
-                     "pattern": value.get("pattern"),
-                     "time_based": bool(value.get("time_based", False))}
-                    for key, value in exercises.taxonomy().entities.items()
-                ])
-            elif path == "/api/templates":
-                source = paths.session_types_yaml()
-                doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
-                current = programme_summary.extract(doc.read_text(encoding="utf-8"))
-                self._json(200, {
-                    "yaml": source.read_text(encoding="utf-8"),
-                    "path": str(source.relative_to(ROOT)),
-                    "docs": "docs/guides/SESSION-TEMPLATES.md",
-                    "summary_stale": current != programme_summary.render(),
-                })
-            # --- intelligence knowledge and narrative ---
-            elif path == "/api/intelligence/knowledge/status":
-                from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
-                from strength_coach.intelligence.knowledge.index import status as knowledge_status
-                config = load_knowledge()
-                self._json(200, knowledge_status(config.index_path, config))
-            elif path == "/api/intelligence/knowledge/settings":
-                from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
-                config = load_knowledge()
-                self._json(200, self._retrieval_settings(config))
-            elif path == "/api/docs":
-                self._json(200, _docs())
-            elif path.startswith("/api/docs/"):
-                self._json(200, self._doc(path[len("/api/docs/"):]))
-            elif path == "/api/panels":
-                from strength_coach.web import search as ui_search
-                self._json(200, ui_search.panels_index())
-            elif path == "/api/search":
-                query = parse_qs(urlparse(self.path).query)
-                limit = max(1, min(50, int(query.get("limit", ["20"])[0] or 20)))
-                from strength_coach.web import search as ui_search
-                self._json(200, ui_search.search(query.get("q", [""])[0], limit=limit))
-            elif path.startswith("/docs/"):
-                self._doc_page(path[len("/docs/"):])
-            elif path.startswith("/api/review/"):
-                session = path[len("/api/review/"):]
-                self._json(200, self._with_conn(lambda c: self._review_sheet(c, session)))
-            elif path == "/api/illness":
-                query = parse_qs(urlparse(self.path).query)
-                day = query.get("date", [datetime.date.today().isoformat()])[0]
-                self._json(200, self._with_conn(lambda c: {
-                    "state": illness_feature.state(c, day),
-                    "events": illness_feature.history(c, end=day),
-                }))
-            else:
-                self._error(404, "not found")
+            if self._dispatch_get_0(path):
+                return
+            if self._dispatch_get_1(path):
+                return
+            if self._dispatch_get_2(path):
+                return
+            if self._dispatch_get_3(path):
+                return
+            if self._dispatch_get_4(path):
+                return
+            if self._dispatch_get_5(path):
+                return
+            self._error(404, "not found")
         except workout.WorkoutNotCompleted as exc:
             self._error(409, str(exc))
         except UnknownSessionError as exc:
@@ -5458,288 +4872,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
             # --- import, deload and workout mutations ---
-            if path == "/api/import":
-                self._json(200, self._with_conn(lambda c: self._import(c, body)))
-            elif path == "/api/deload/decision":
-                try:
-                    result = self._with_conn(
-                        lambda c: self._record_deload_decision(c, body)
-                    )
-                except deload_feature.ScheduledDeloadDecisionError as exc:
-                    self._json(exc.status, {
-                        "ok": False, "code": exc.code, "message": str(exc),
-                    })
-                else:
-                    self._json(200, result)
-            elif path == "/api/deload/postpone":
-                try:
-                    result = self._with_conn(
-                        lambda c: self._postpone_deload(c, body)
-                    )
-                except deload_feature.ScheduledDeloadDecisionError as exc:
-                    self._json(exc.status, {
-                        "ok": False, "code": exc.code, "message": str(exc),
-                    })
-                else:
-                    self._json(200, result)
-            elif path == "/api/workout/start":
-                self._json(200, self._with_conn(lambda c: self._workout_start(c, body)))
-            elif path.startswith("/api/workout/"):
-                self._json(200, self._with_conn(lambda c: self._workout_action(c, path, body)))
-            elif path.startswith("/api/history/") and path.endswith("/edit"):
-                session_id = path[len("/api/history/"):-len("/edit")].strip("/")
-                self._json(200, self._with_conn(
-                    lambda c: self._edit_history(c, session_id, body)
-                ))
-            elif path.startswith("/api/history/") and path.endswith("/void"):
-                session_id = path[len("/api/history/"):-len("/void")].strip("/")
-                self._json(200, self._with_conn(lambda c: history.void_session(
-                    c, session_id, reason=body.get("reason"),
-                    unvoid=bool(body.get("unvoid", False)),
-                )))
-            elif path.startswith("/api/history/") and path.endswith("/vbt"):
-                session_id = path[len("/api/history/"):-len("/vbt")].strip("/")
-                self._json(200, self._with_conn(lambda c: history.apply_vbt(
-                    c, session_id, body.get("sets") or [], reason=body.get("reason"),
-                )))
-            elif path == "/api/performance/relationships":
-                self._json(200, self._add_relationship(body))
-            elif path.startswith("/api/performance/relationships/"):
-                parts = path.strip("/").split("/")
-                if len(parts) != 5:
-                    raise ValueError("unknown relationship action")
-                relationship_id, action = parts[3], parts[4]
-                self._json(200, self._relationship_action(relationship_id, action, body))
-            elif path == "/api/reviews":
-                self._json(200, self._with_conn(lambda c: self._save_review_task(c, body)))
-            elif path == "/api/prospective":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["8"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: prospective_feature.report(c, weeks=weeks, on_date=day)
-                ))
-            elif path == "/api/form-trend":
-                query = parse_qs(urlparse(self.path).query)
-                self._json(200, self._with_conn(lambda c: form_assessment_feature.report(
-                    c,
-                    weeks=int(query.get("weeks", ["12"])[0]),
-                    on_date=query.get("date", [None])[0],
-                )))
-            elif path == "/api/outcomes":
-                query = parse_qs(urlparse(self.path).query)
-                weeks = int(query.get("weeks", ["8"])[0])
-                day = query.get("date", [None])[0]
-                self._json(200, self._with_conn(
-                    lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
-                ))
-            elif path == "/api/exposures":
-                self._json(200, self._with_conn(lambda c: self._save_exposure(c, body)))
-            elif path == "/api/settings/ios":
-                self._json(200, self._save_ios_settings(body))
-            elif path == "/api/settings/llm":
-                self._json(200, self._save_llm_settings(body))
-            elif path == "/api/settings/drop":
-                self._json(200, self._with_conn(lambda c: self._save_drop_settings(c, body)))
-            elif path == "/api/settings/volume":
-                self._json(200, self._with_conn(lambda c: self._save_volume_settings(c, body)))
-            elif path == "/api/settings/profile":
-                self._json(200, self._with_conn(lambda c: self._save_settings_profile(c, body)))
-            elif path == "/api/resolver/policy":
-                try:
-                    self._json(200, resolver_admin.save_policy(str(body.get("yaml") or "")))
-                except resolver_policy.ResolverPolicyError as exc:
-                    raise FieldError(str(exc), {"policy": str(exc)}) from exc
-            elif path == "/api/resolver/policy/restore":
-                try:
-                    self._json(200, resolver_admin.restore_latest())
-                except resolver_policy.ResolverPolicyError as exc:
-                    raise FieldError(str(exc), {"policy": str(exc)}) from exc
-            elif path == "/api/resolver/dwell":
-                self._json(200, self._with_conn(lambda c: self._save_resolver_dwell(c, body)))
-            elif path == "/api/resolver/preview/jobs":
-                job = start_resolver_preview_job(self.db_path, body)
-                self._json(202, job)
-            elif path == "/api/prescribe/jobs":
-                job = start_prescribe_job(self.db_path, body)
-                self._json(202, job)
-            elif path == "/api/resolver/preview":
-                self._json(200, self._with_conn(lambda c: self._resolver_preview(c, body)))
-            elif path.startswith("/api/modalities/"):
-                module_id = path.rsplit("/", 1)[-1]
-                self._json(200, self._with_conn(
-                    lambda c: self._save_modality(c, module_id, body)
-                ))
-            elif path == "/api/settings/llm/test":
-                self._json(200, self._test_llm())
-            # --- intelligence narration, review and chat ---
-            elif path == "/api/intelligence/narrate":
-                self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
-            elif path == "/api/intelligence/review":
-                self._json(200, self._with_conn(lambda c: self._review(c, body)))
-            elif path == "/api/intelligence/review/chat":
-                self._json(200, self._with_conn(lambda c: self._review_chat(c, body)))
-            elif path == "/api/intelligence/chat":
-                self._json(200, self._with_conn(lambda c: self._chat(c, body)))
-            elif path == "/api/intelligence/locate":
-                self._json(200, self._with_conn(lambda c: self._locate(c, body)))
-            elif path == "/api/intelligence/explain":
-                self._json(200, self._with_conn(lambda c: self._explain(c, body)))
-            elif path == "/api/intelligence/knowledge/settings":
-                from strength_coach.intelligence.knowledge.allowlist import (
-                    KnowledgeConfigError,
-                    save_retrieval_settings,
-                )
-                try:
-                    config = save_retrieval_settings(
-                        body.get("top_k"),
-                        body.get("max_context_chars"),
-                        body.get("max_answer_words"),
-                    )
-                except (TypeError, ValueError, KnowledgeConfigError) as exc:
-                    raise FieldError(str(exc), {"settings": str(exc)}) from exc
-                self._json(200, self._retrieval_settings(config))
-            # --- programme, illness, cardio and measurements ---
-            elif path == "/api/prescribe":
-                self._json(200, self._with_conn(lambda c: self._prescribe(c, body)))
-            elif path == "/api/illness":
-                self._json(200, self._with_conn(lambda c: self._set_illness(c, body)))
-            elif path == "/api/programme/key":
-                self._json(200, {"cache_key": self._with_conn(
-                    lambda c: programme_cache_key(c, body)
-                )})
-            elif path == "/api/programme/jobs":
-                job = start_programme_job(self.db_path, body)
-                self._json(202, job)
-            elif path == "/api/programme":
-                self._json(200, self._with_conn(lambda c: self._programme(c, body)))
-            elif path == "/api/cardio":
-                self._error(410, "manual cardio logging was retired; use /api/cardio/visibility")
-            elif path == "/api/cardio/visibility":
-                self._json(200, self._with_conn(
-                    lambda c: self._set_workout_visibility(c, body)
-                ))
-            elif path == "/api/measurements":
-                self._json(200, self._with_conn(
-                    lambda c: self._save_measurement(c, body)
-                ))
-            elif path == "/api/continuity/settings":
-                value = _truth(body.get("allow_relax_fixed"))
-                cfg = continuity_calibration.save_allow_relax_fixed(value)
-                self._json(200, {"allow_relax_fixed": cfg.allow_relax_fixed})
-            # --- templates, exercises and stored state ---
-            elif path == "/api/templates/restore":
-                backups = sorted(TEMPLATE_BACKUPS.glob("session-types-*.yaml"))
-                if not backups:
-                    raise ValueError("no template backup is available")
-                text = backups[-1].read_text(encoding="utf-8")
-                templates.validate_text(text)
-                _write_template(text)
-                templates._parse_session_template.cache_clear()
-                self._json(200, {"ok": True, "restored": backups[-1].name})
-            elif path == "/api/templates/summary":
-                doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
-                original = doc.read_text(encoding="utf-8")
-                doc.write_text(
-                    programme_summary.replace(original, programme_summary.render()),
-                    encoding="utf-8",
-                )
-                self._json(200, {"ok": True})
-            elif path == "/api/templates":
-                text = str(body.get("yaml") or "")
-                if not text.strip():
-                    raise ValueError("template YAML is empty")
-                raw = templates.validate_text(text)
-                taxonomy = exercises.taxonomy()
-                known = set(taxonomy.entities)
-                unknown = sorted({
-                    exercise_id
-                    for block in (raw.get("session_types") or {}).values()
-                    for slot in ((block or {}).get("prescription") or {}).get("slots") or []
-                    for exercise_id in ([slot.get("exercise")] + list(slot.get("exercise_variants") or []))
-                    if exercise_id and str(exercise_id) not in known
-                })
-                if unknown:
-                    raise ValueError("unknown exercise ids: " + ", ".join(map(str, unknown)))
-                _write_template(text)
-                templates._parse_session_template.cache_clear()
-                self._json(200, {"ok": True, "path": str(paths.session_types_yaml().relative_to(ROOT))})
-            elif path == "/api/exercises/demands":
-                self._json(200, self._rate_demand(body))
-            elif path == "/api/exercises":
-                entity_id = str(body.get("id") or "").strip()
-                props = body.get("props") or {}
-                if isinstance(props, dict):
-                    # Notes live in exercise_note, never in the taxonomy override file.
-                    props = {key: value for key, value in props.items() if key != "note"}
-                note_present = "note" in body
-                note = None
-                if note_present:
-                    try:
-                        note = exercise_notes.normalize_note(body.get("note"))
-                    except ValueError as exc:
-                        raise FieldError(str(exc), {"note": str(exc)}) from exc
-                roles = props.get("day_roles") or []
-                invalid = sorted(set(map(str, roles)) - set(templates.SESSION_TYPES))
-                if invalid:
-                    raise ValueError(
-                        "day_roles must be canonical session types: "
-                        + ", ".join(templates.SESSION_TYPES)
-                    )
-                try:
-                    payload = exercise_admin.save(entity_id, props)
-                except ValueError as exc:
-                    raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
-                if note_present:
-                    try:
-                        self._with_conn(lambda c: exercise_notes.set_note(
-                            c, entity_id, note
-                        ))
-                    except LookupError as exc:
-                        raise FieldError(str(exc), {"id": str(exc)}) from exc
-                    for row in payload["entities"]:
-                        if row["id"] == entity_id:
-                            row["note"] = note
-                self._json(200, payload)
-            elif path == "/api/state/profile":
-                self._json(200, self._with_conn(lambda c: self._save_profile(c, body)))
-            elif path == "/api/state/constraint":
-                self._json(200, self._with_conn(lambda c: self._save_constraint(c, body)))
-            elif path == "/api/state/constraint/retire":
-                self._json(200, self._with_conn(lambda c: self._retire_constraint(c, body)))
-            elif path == "/api/state/suitability":
-                self._json(200, self._with_conn(lambda c: self._save_suitability(c, body)))
-            elif path == "/api/state/e1rm":
-                self._json(200, self._with_conn(lambda c: self._save_e1rm(c, body)))
-            elif path == "/api/state/e1rm/withdraw":
-                self._json(200, self._with_conn(lambda c: self._withdraw_e1rm(c, body)))
-            elif path == "/api/state/symptom":
-                self._json(200, self._with_conn(lambda c: self._save_symptom(c, body)))
-            elif path == "/api/state/block":
-                self._json(200, self._with_conn(lambda c: self._save_block(c, body)))
-            elif path == "/api/state/break":
-                self._json(200, self._with_conn(lambda c: self._save_break(c, body)))
-            elif path == "/api/state/break/cancel":
-                self._json(200, self._with_conn(lambda c: self._cancel_break(c, body)))
-            elif path == "/api/nudge":
-                day = str(body.get("date") or datetime.date.today().isoformat())
-
-                def decide(c):
-                    rows = nudges_feature.decide(
-                        c, key=str(body.get("key") or ""),
-                        action=str(body.get("action") or ""),
-                        on_date=day, evidence_id=body.get("evidence_id"),
-                    )
-                    return {
-                        "nudge": rows[0] if rows else None,
-                        "nudges": rows,
-                    }
-
-                self._json(200, self._with_conn(decide))
-            elif path == "/api/state/test":
-                self._json(200, self._with_conn(lambda c: self._save_test(c, body)))
-            else:
-                self._error(404, "not found")
+            if self._dispatch_post_0(path, body):
+                return
+            if self._dispatch_post_1(path, body):
+                return
+            if self._dispatch_post_2(path, body):
+                return
+            if self._dispatch_post_3(path, body):
+                return
+            self._error(404, "not found")
         except UnknownSessionError as exc:
             self._error(404, str(exc))
         except RequestError as exc:
@@ -5756,6 +4897,934 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, str(exc))
         except Exception as exc:
             self._unhandled(exc, f"POST {self.path}")
+
+    def _dispatch_get_0(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/":
+            self._serve_file(STATIC / "index.html", "text/html; charset=utf-8")
+        elif path.startswith("/static/"):
+            self._serve_file(STATIC / Path(path).name,
+                             mimetypes.guess_type(path)[0] or "application/octet-stream")
+        elif path == "/api/settings":
+            self._json(200, self._with_conn(lambda c: self._settings(c)))
+        # --- settings, resolver policy and prescription jobs ---
+        elif path == "/api/settings/ios":
+            self._json(200, ios_config.describe_config())
+        elif path == "/api/settings/monitoring":
+            self._json(200, config_inventory.build_inventory())
+        elif path == "/api/settings/drop/window":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(
+                lambda c: self._drop_confirmation_window(c, day)
+            ))
+        elif path == "/api/modalities":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(lambda c: modalities.state(c, day)))
+        elif path.startswith("/api/modalities/"):
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            module_id = path.rsplit("/", 1)[-1]
+            self._json(200, self._with_conn(
+                lambda c: modalities.show(c, module_id, day)
+            ))
+        elif path == "/api/settings/volume":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(lambda c: self._volume_settings(c, day)))
+        elif path == "/api/settings/profile":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(lambda c: settings_profile.state(c, day)))
+        elif path == "/api/resolver/policy":
+            try:
+                self._json(200, resolver_admin.policy_state())
+            except resolver_policy.ResolverPolicyError as exc:
+                raise FieldError(str(exc), {"policy": str(exc)}) from exc
+        elif path == "/api/resolver/dwell":
+            self._json(200, self._with_conn(self._resolver_dwell))
+        elif path == "/api/regime":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(lambda c: regime_feature.detect(
+                c,
+                weeks=int(query.get("weeks", ["8"])[0]),
+                on_date=query.get("date", [None])[0],
+            )))
+        elif path == "/api/overview":
+            self._json(200, self._with_conn(self._overview))
+        # --- active workout, performance and monitoring ---
+        elif path == "/api/workout/active":
+            self._json(200, self._with_conn(
+                lambda c: {"workout": workout.active_workout(c)}
+            ))
+        elif path.startswith("/api/workout/") and path.endswith("/summary"):
+            workout_id = path[len("/api/workout/"):-len("/summary")].strip("/")
+            self._json(200, self._with_conn(
+                lambda c: {"summary": self._summary_or_error(c, workout_id)}
+            ))
+        return False
+
+    def _dispatch_get_1(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path.startswith("/api/workout/"):
+            workout_id = path.rsplit("/", 1)[-1]
+            self._json(200, self._with_conn(
+                lambda c: {"workout": self._workout_or_404(c, workout_id)}
+            ))
+        elif path == "/api/performance/e1rm":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(
+                lambda c: self._performance_e1rm(c, query)
+            ))
+        elif path == "/api/performance/dose":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(
+                lambda c: self._performance_dose(c, query)
+            ))
+        elif path == "/api/performance/ratios":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._performance_ratios_cached(query))
+        elif path == "/api/performance/vbt":
+            query = parse_qs(urlparse(self.path).query)
+            to_date = query.get("to", [datetime.date.today().isoformat()])[0]
+            try:
+                end = datetime.date.fromisoformat(to_date)
+            except ValueError as exc:
+                raise ValueError("from and to must be YYYY-MM-DD") from exc
+            from_date = query.get(
+                "from", [(end - datetime.timedelta(days=83)).isoformat()]
+            )[0]
+            try:
+                start = datetime.date.fromisoformat(from_date)
+            except ValueError as exc:
+                raise ValueError("from and to must be YYYY-MM-DD") from exc
+            if start > end:
+                raise ValueError("from must not be after to")
+            exercise_id = query.get("exercise_id", [None])[0] or None
+            self._json(200, self._with_conn(lambda c: vbt_performance_feature.analyse(
+                c, start=start.isoformat(), end=end.isoformat(),
+                exercise_id=exercise_id,
+            )))
+        elif path == "/api/performance/relationship-options":
+            self._json(200, self._relationship_options())
+        # --- performance relationships ---
+        elif path == "/api/performance/relationships":
+            self._json(200, self._relationship_list())
+        elif path == "/api/monitoring-analysis":
+            query = parse_qs(urlparse(self.path).query)
+            as_of = query.get("as_of", [datetime.date.today().isoformat()])[0]
+            try:
+                datetime.date.fromisoformat(as_of)
+            except ValueError as exc:
+                raise ValueError("as_of must be YYYY-MM-DD") from exc
+            self._json(200, self._monitoring_analysis(as_of))
+        # --- history, execution timing and exercise history ---
+        elif path == "/api/sessions":
+            self._json(200, self._with_conn(lambda c: _session_rows(c, 40)))
+        elif path == "/api/history":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(lambda c: history.list_sessions(
+                c, limit=int(query.get("limit", ["50"])[0]),
+                offset=int(query.get("offset", ["0"])[0]),
+                start=query.get("start", [None])[0],
+                end=query.get("end", [None])[0],
+            )))
+        elif path == "/api/history/days":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(lambda c: history.list_training_days(
+                c,
+                limit=int(query.get("limit", ["50"])[0]),
+                offset=int(query.get("offset", ["0"])[0]),
+                start=query.get("start", [None])[0],
+                end=query.get("end", [None])[0],
+            )))
+        elif path.startswith("/api/history/") and path.endswith("/hr"):
+            session_id = path[len("/api/history/"):-len("/hr")].strip("/")
+            if not session_id:
+                self._error(404, "not found")
+                return True
+            payload = self._with_conn(
+                lambda c: hr_recovery.history_heart_rate(c, session_id)
+            )
+            if payload is None:
+                self._error(404, "not found")
+            else:
+                self._json(200, payload)
+        elif path.startswith("/api/history/") and path.endswith("/execution"):
+            session_id = path[len("/api/history/"):-len("/execution")].strip("/")
+            if not session_id:
+                self._error(404, "not found")
+                return True
+            workout_id = session_id
+            try:
+                session_detail = self._with_conn(
+                    lambda c: history.detail(c, session_id)
+                )
+            except ValueError:
+                session_detail = None
+            if session_detail is not None and session_detail.get("workout_id"):
+                workout_id = str(session_detail["workout_id"])
+            payload = self._with_conn(
+                lambda c: workout_execution.analytics(
+                    c, workout_id, require_owner=False
+                )
+            )
+            if payload is None:
+                self._error(404, "execution not available")
+            else:
+                payload["execution"] = self._with_conn(
+                    lambda c: workout.execution_view(c, workout_id)
+                )
+                self._json(200, payload)
+        elif path.startswith("/api/history/"):
+            session_id = path.rsplit("/", 1)[-1]
+            self._json(200, self._with_conn(
+                lambda c: history.detail(c, session_id)
+            ))
+        elif path == "/api/exercise-history":
+            query = parse_qs(urlparse(self.path).query)
+            exercise_id = query.get("exercise_id", [""])[0]
+            if not exercise_id:
+                raise ValueError("exercise_id is required")
+            self._json(200, self._with_conn(
+                lambda c: exercise_history_feature.history(
+                    c,
+                    exercise_id,
+                    limit=int(query.get("limit", ["5"])[0]),
+                    offset=int(query.get("offset", ["0"])[0]),
+                    on_or_before=query.get("on_or_before", [None])[0],
+                    start=query.get("start", [None])[0],
+                    end=query.get("end", [None])[0],
+                    include_analytics=str(query.get("include_analytics", ["false"])[0]).lower()
+                    in {"1", "true", "yes", "on"},
+                )
+            ))
+        elif path == "/api/vbt/status":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            try:
+                datetime.date.fromisoformat(day)
+            except ValueError as exc:
+                raise ValueError("date must be YYYY-MM-DD") from exc
+            self._json(200, self._with_conn(lambda c: self._vbt_status(c, day)))
+        # --- derived state, cardio and body measurements ---
+        return False
+
+    def _dispatch_get_2(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/state":
+            self._json(200, self._with_conn(self._state))
+        elif path == "/api/state/e1rm":
+            # One lift's override ledger only; the Exercises dialog does not need the
+            # calibration report that makes /api/state slow.
+            query = parse_qs(urlparse(self.path).query)
+            exercise_id = validation.exercise_id(
+                (query.get("exercise_id") or [""])[0]
+            )
+            self._json(200, self._with_conn(
+                lambda c: self._e1rm_overrides(c, exercise_id)
+            ))
+        elif path == "/api/cardio":
+            self._error(410, "manual cardio logging was retired; use /api/cardio/summary")
+        elif path == "/api/cardio/workouts":
+            query = parse_qs(urlparse(self.path).query)
+            limit = min(int(query.get("limit", ["50"])[0]), 200)
+            self._json(200, self._with_conn(
+                lambda c: self._recorded_workouts(c, limit)
+            ))
+        elif path == "/api/cardio/summary":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["12"])[0])
+            as_of = query.get("as_of", [None])[0]
+            include_tiz = query.get("tiz", ["0"])[0] not in ("0", "", "false")
+            include_patterns = query.get("patterns", ["0"])[0] not in ("0", "", "false")
+
+            def _cardio_summary(c):
+                payload = cardio_metrics.activity_summary(c, weeks=weeks, as_of=as_of)
+                payload["assessment"] = self._longevity_assessment(
+                    c, as_of,
+                    include_tiz=include_tiz,
+                    include_patterns=include_patterns,
+                )
+                return payload
+
+            self._json(200, self._with_conn(_cardio_summary))
+        elif path == "/api/breaks":
+            self._json(200, self._with_conn(self._breaks))
+        elif path == "/api/measurements":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(
+                lambda c: self._measurements(c, query)
+            ))
+        # --- volume, fatigue, exposure and adherence analytics ---
+        elif path == "/api/fatigue":
+            day = parse_qs(urlparse(self.path).query).get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: self._fatigue(c, day)
+            ))
+        elif path == "/api/continuity":
+            day = parse_qs(urlparse(self.path).query).get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: self._continuity(c, day)
+            ))
+        elif path == "/api/volume":
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            day = query.get("date", [None])[0]
+            raw_weeks = query.get("weeks", ["4"])[0]
+            if not raw_weeks.isdigit():
+                raise ValueError("weeks must be an integer from 1 to 52")
+            weeks = int(raw_weeks)
+            if not 1 <= weeks <= 52:
+                raise ValueError("weeks must be an integer from 1 to 52")
+            accounting = query.get("accounting", [None])[0] or None
+            self._json(200, self._with_conn(
+                lambda c: self._volume(c, day, weeks, accounting)
+            ))
+        elif path == "/api/exposure":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(
+                lambda c: exposure_ratio_feature.compute(c, day).as_dict()
+            ))
+        elif path == "/api/shadow":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            window = query.get("window_days", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: shadow_report_feature.report(
+                    c, day, window_days=None if window in (None, "") else int(window)
+                ).as_dict()
+            ))
+        elif path == "/api/residual":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            window = int(query.get("window_days", ["84"])[0])
+            self._json(200, self._with_conn(
+                lambda c: residual_feature.compute(
+                    c, day, window_days=window
+                ).as_dict()
+            ))
+        elif path == "/api/volume/budget":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(
+                lambda c: volume_budget_mod.report(c, day)
+            ))
+        elif path == "/api/rep-velocity":
+            query = parse_qs(urlparse(self.path).query)
+            session_id = query.get("session", [None])[0]
+            if not session_id:
+                raise ValueError("session is required")
+            self._json(200, self._with_conn(
+                lambda c: rep_velocity.session_report(c, session_id)
+            ))
+        elif path == "/api/rep-velocity/analysis":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["12"])[0])
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: rep_velocity.analysis_report(c, on_date=day, weeks=weeks)
+            ))
+        return False
+
+    def _dispatch_get_3(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/adherence/analytics":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(
+                lambda c: adherence_analytics.analytics(c, query)
+            ))
+        elif path == "/api/progress":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0]
+            try:
+                weeks = int(query.get("weeks", ["8"])[0])
+            except (TypeError, ValueError) as exc:
+                raise FieldError("weeks must be an integer from 1 to 52", {
+                    "weeks": "must be an integer from 1 to 52",
+                }) from exc
+            if not 1 <= weeks <= 52:
+                raise FieldError("weeks must be an integer from 1 to 52", {
+                    "weeks": "must be an integer from 1 to 52",
+                })
+            def progress_payload(c):
+                payload = progress_feature.dashboard(c, day, weeks=weeks)
+                payload["weekly"] = weekly_feature.history(c, day or datetime.date.today().isoformat(), weeks=weeks)
+                return payload
+            self._json(200, self._with_conn(progress_payload))
+        elif path == "/api/validation":
+            query = parse_qs(urlparse(self.path).query)
+            max_dates = int(query.get("max_dates", ["12"])[0])
+            if not 1 <= max_dates <= 100:
+                raise ValueError("max_dates must be between 1 and 100")
+            self._json(200, self._with_conn(
+                lambda c: {"text": retrospective_validation.report(c, max_dates=max_dates)}
+            ))
+        elif path == "/api/e1rm/calibration":
+            query = parse_qs(urlparse(self.path).query)
+            window = int(query.get("window_days", ["84"])[0])
+            if not 7 <= window <= 365:
+                raise ValueError("window_days must be between 7 and 365")
+            self._json(200, self._with_conn(
+                lambda c: self._e1rm_calibration_response(c, window)
+            ))
+        elif path == "/api/e1rm/tests-needed":
+            query = parse_qs(urlparse(self.path).query)
+            window = int(query.get("window_days", ["84"])[0])
+            if not 7 <= window <= 365:
+                raise ValueError("window_days must be between 7 and 365")
+            self._json(200, self._with_conn(
+                lambda c: self._e1rm_tests_needed_response(c, window)
+            ))
+        elif path == "/api/symptoms/attribution-options":
+            query = parse_qs(urlparse(self.path).query)
+            onset = query.get("onset", [None])[0]
+            if not onset:
+                raise ValueError("onset is required")
+            timing = query.get("timing", ["pre_session"])[0]
+            self._json(200, self._with_conn(
+                lambda c: {"sessions": symptom_attribution.candidates(
+                    c, onset_on=onset, timing=timing
+                )}
+            ))
+        elif path == "/api/symptoms/history":
+            query = parse_qs(urlparse(self.path).query)
+            limit = int(query.get("limit", ["10"])[0])
+            all_rows = query.get("all", ["0"])[0] in {"1", "true", "yes"}
+            if limit < 1:
+                raise ValueError("limit must be positive")
+            self._json(200, self._with_conn(
+                lambda c: self._symptom_history(c, limit=limit, all_rows=all_rows)
+            ))
+        elif path == "/api/test-cadence":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            self._json(200, self._with_conn(
+                lambda c: test_cadence_feature.status(c, day)
+            ))
+        # --- reviews, nudge and analysis status ---
+        elif path == "/api/reviews":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: reviews_feature.status(c, day or datetime.date.today().isoformat())
+            ))
+        elif path == "/api/hr-recovery":
+            self._json(200, self._with_conn(lambda c: hr_recovery.report(c)))
+        elif path == "/api/prospective":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["8"])[0])
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: prospective_feature.report(c, weeks=weeks, on_date=day)
+            ))
+        elif path == "/api/nudge":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            rows = self._with_conn(lambda c: nudges_feature.visible(c, on_date=day))
+            # The array is the contract; the scalar stays for clients that predate it.
+            self._json(200, {
+                "on_date": day,
+                "nudge": rows[0] if rows else None,
+                "nudges": rows,
+            })
+        elif path == "/api/analytics/status":
+            self._json(200, self._with_conn(
+                lambda c: analytics_status_snapshot(
+                    c, {derived_core.CORE_SPEC.family: derived_core.spec()}
+                )
+            ))
+        elif path == "/api/observations":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["8"])[0])
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            if not 1 <= weeks <= 52:
+                raise ValueError("weeks must be between 1 and 52")
+            self._json(200, self._with_conn(
+                lambda c: observations_feature.analyse(c, as_of=day, weeks=weeks)
+            ))
+        elif path == "/api/form-trend":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(lambda c: form_assessment_feature.report(
+                c,
+                weeks=int(query.get("weeks", ["12"])[0]),
+                on_date=query.get("date", [None])[0],
+            )))
+        elif path == "/api/form-evaluation":
+            self._json(200, self._with_conn(
+                lambda c: form_assessment_feature.followup(c)
+            ))
+        return False
+
+    def _dispatch_get_4(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/outcomes":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["8"])[0])
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
+            ))
+        elif path == "/api/exposures":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            self._json(200, self._with_conn(
+                lambda c: exposure_feature.status(c, day).as_dict()
+            ))
+        elif path == "/api/substitution":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            session_type = query.get("session_type", ["squat"])[0]
+            if session_type not in templates.SESSION_TYPES:
+                self._json(400, {"error": f"unknown session type {session_type!r}"})
+            else:
+                self._json(200, self._with_conn(
+                    lambda c: fatigue_selection.suggest(c, day, session_type).as_dict()
+                ))
+        elif path == "/api/selection":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            session_type = query.get("session_type", [None])[0]
+            include_different = query.get("include_different", ["0"])[0] == "1"
+            self._json(200, self._with_conn(
+                lambda c: self._selection(c, day, session_type, include_different)
+            ))
+        # --- background job status, logs and options ---
+        elif path.startswith("/api/programme/jobs/"):
+            job_id = path.rsplit("/", 1)[-1]
+            try:
+                job = programme_job(job_id)
+            except KeyError as exc:
+                self._error(404, str(exc.args[0]))
+            else:
+                self._json(200, job)
+        elif path.startswith("/api/resolver/preview/jobs/"):
+            job_id = path.rsplit("/", 1)[-1]
+            try:
+                job = resolver_preview_job(job_id)
+            except KeyError as exc:
+                self._error(404, str(exc.args[0]))
+            else:
+                self._json(200, job)
+        elif path.startswith("/api/prescribe/jobs/"):
+            job_id = path.rsplit("/", 1)[-1]
+            try:
+                job = prescribe_job(job_id)
+            except KeyError as exc:
+                self._error(404, str(exc.args[0]))
+            else:
+                self._json(200, job)
+        elif path == "/api/logs":
+            query = parse_qs(urlparse(self.path).query)
+            limit = max(1, min(500, int(query.get("limit", ["200"])[0])))
+            with _LOG_LOCK:
+                records = list(_LOG_BUFFER)[-limit:]
+            self._json(200, {"logs": records})
+        elif path == "/api/options":
+            self._json(200, options_mod.canonical_options())
+        # --- exercise catalogue, templates and docs ---
+        elif path == "/api/exercises/catalog":
+            catalogue = demands_feature.load()
+            payload = exercise_admin.catalog()
+            notes = self._with_conn(lambda c: exercise_notes.all_notes(c))
+            for row in payload["entities"]:
+                row["note"] = notes.get(row["id"], "")
+                row["demands"] = {
+                    "rated": catalogue.in_scope_rated(row["id"]),
+                    "dimensions": catalogue.profile(row["id"]),
+                }
+            payload["demand_catalogue"] = {
+                "digest": catalogue.digest,
+                "reviewed_on": catalogue.reviewed_on,
+                "overlay": catalogue.overlay_path is not None,
+                "in_scope": list(demands_feature.IN_SCOPE),
+                # The browser can only cite an evidence id that already exists; sending the
+                # inventory makes that constraint a dropdown instead of a blind text field.
+                "evidence": [
+                    {
+                        "id": entry.evidence_id,
+                        "citation": entry.citation,
+                        "study_type": entry.study_type,
+                        "confidence": entry.confidence,
+                    }
+                    for entry in sorted(
+                        catalogue.evidence.values(), key=lambda item: item.evidence_id
+                    )
+                ],
+            }
+            self._json(200, payload)
+        elif path.startswith("/api/exercises/") and path.endswith("/vbt-profile"):
+            exercise_id = path[len("/api/exercises/"):-len("/vbt-profile")].strip("/")
+            if not exercise_id:
+                raise ValueError("exercise id is required")
+            query = parse_qs(urlparse(self.path).query)
+            rep_raw = (query.get("rep", [""])[0] or "").strip()
+            rep_count = None
+            if rep_raw:
+                try:
+                    rep_count = int(rep_raw)
+                except ValueError as exc:
+                    raise ValueError("rep must be an integer") from exc
+                if not 1 <= rep_count <= 8:
+                    raise ValueError("rep must be between 1 and 8")
+            self._json(200, self._with_conn(
+                lambda c: vbt_profile_feature.build_for(
+                    c, exercise_id, rep_count=rep_count
+                ).as_dict()
+            ))
+        elif path == "/api/exercises":
+            self._json(200, [
+                {"id": key, "display": str(value.get("display") or key),
+                 "pattern": value.get("pattern"),
+                 "time_based": bool(value.get("time_based", False))}
+                for key, value in exercises.taxonomy().entities.items()
+            ])
+        elif path == "/api/templates":
+            source = paths.session_types_yaml()
+            doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
+            current = programme_summary.extract(doc.read_text(encoding="utf-8"))
+            self._json(200, {
+                "yaml": source.read_text(encoding="utf-8"),
+                "path": str(source.relative_to(ROOT)),
+                "docs": "docs/guides/SESSION-TEMPLATES.md",
+                "summary_stale": current != programme_summary.render(),
+            })
+        # --- intelligence knowledge and narrative ---
+        elif path == "/api/intelligence/knowledge/status":
+            from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
+            from strength_coach.intelligence.knowledge.index import status as knowledge_status
+            config = load_knowledge()
+            self._json(200, knowledge_status(config.index_path, config))
+        elif path == "/api/intelligence/knowledge/settings":
+            from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
+            config = load_knowledge()
+            self._json(200, self._retrieval_settings(config))
+        elif path == "/api/docs":
+            self._json(200, _docs())
+        return False
+
+    def _dispatch_get_5(self, path: str) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path.startswith("/api/docs/"):
+            self._json(200, self._doc(path[len("/api/docs/"):]))
+        elif path == "/api/panels":
+            from strength_coach.web import search as ui_search
+            self._json(200, ui_search.panels_index())
+        elif path == "/api/search":
+            query = parse_qs(urlparse(self.path).query)
+            limit = max(1, min(50, int(query.get("limit", ["20"])[0] or 20)))
+            from strength_coach.web import search as ui_search
+            self._json(200, ui_search.search(query.get("q", [""])[0], limit=limit))
+        elif path.startswith("/docs/"):
+            self._doc_page(path[len("/docs/"):])
+        elif path.startswith("/api/review/"):
+            session = path[len("/api/review/"):]
+            self._json(200, self._with_conn(lambda c: self._review_sheet(c, session)))
+        elif path == "/api/illness":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [datetime.date.today().isoformat()])[0]
+            self._json(200, self._with_conn(lambda c: {
+                "state": illness_feature.state(c, day),
+                "events": illness_feature.history(c, end=day),
+            }))
+        return False
+
+    def _dispatch_post_0(self, path: str, body: dict) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/import":
+            self._json(200, self._with_conn(lambda c: self._import(c, body)))
+        elif path == "/api/deload/decision":
+            try:
+                result = self._with_conn(
+                    lambda c: self._record_deload_decision(c, body)
+                )
+            except deload_feature.ScheduledDeloadDecisionError as exc:
+                self._json(exc.status, {
+                    "ok": False, "code": exc.code, "message": str(exc),
+                })
+            else:
+                self._json(200, result)
+        elif path == "/api/deload/postpone":
+            try:
+                result = self._with_conn(
+                    lambda c: self._postpone_deload(c, body)
+                )
+            except deload_feature.ScheduledDeloadDecisionError as exc:
+                self._json(exc.status, {
+                    "ok": False, "code": exc.code, "message": str(exc),
+                })
+            else:
+                self._json(200, result)
+        elif path == "/api/workout/start":
+            self._json(200, self._with_conn(lambda c: self._workout_start(c, body)))
+        elif path.startswith("/api/workout/"):
+            self._json(200, self._with_conn(lambda c: self._workout_action(c, path, body)))
+        elif path.startswith("/api/history/") and path.endswith("/edit"):
+            session_id = path[len("/api/history/"):-len("/edit")].strip("/")
+            self._json(200, self._with_conn(
+                lambda c: self._edit_history(c, session_id, body)
+            ))
+        elif path.startswith("/api/history/") and path.endswith("/void"):
+            session_id = path[len("/api/history/"):-len("/void")].strip("/")
+            self._json(200, self._with_conn(lambda c: history.void_session(
+                c, session_id, reason=body.get("reason"),
+                unvoid=bool(body.get("unvoid", False)),
+            )))
+        elif path.startswith("/api/history/") and path.endswith("/vbt"):
+            session_id = path[len("/api/history/"):-len("/vbt")].strip("/")
+            self._json(200, self._with_conn(lambda c: history.apply_vbt(
+                c, session_id, body.get("sets") or [], reason=body.get("reason"),
+            )))
+        elif path == "/api/performance/relationships":
+            self._json(200, self._add_relationship(body))
+        elif path.startswith("/api/performance/relationships/"):
+            parts = path.strip("/").split("/")
+            if len(parts) != 5:
+                raise ValueError("unknown relationship action")
+            relationship_id, action = parts[3], parts[4]
+            self._json(200, self._relationship_action(relationship_id, action, body))
+        elif path == "/api/reviews":
+            self._json(200, self._with_conn(lambda c: self._save_review_task(c, body)))
+        elif path == "/api/prospective":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["8"])[0])
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: prospective_feature.report(c, weeks=weeks, on_date=day)
+            ))
+        elif path == "/api/form-trend":
+            query = parse_qs(urlparse(self.path).query)
+            self._json(200, self._with_conn(lambda c: form_assessment_feature.report(
+                c,
+                weeks=int(query.get("weeks", ["12"])[0]),
+                on_date=query.get("date", [None])[0],
+            )))
+        elif path == "/api/outcomes":
+            query = parse_qs(urlparse(self.path).query)
+            weeks = int(query.get("weeks", ["8"])[0])
+            day = query.get("date", [None])[0]
+            self._json(200, self._with_conn(
+                lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
+            ))
+        elif path == "/api/exposures":
+            self._json(200, self._with_conn(lambda c: self._save_exposure(c, body)))
+        elif path == "/api/settings/ios":
+            self._json(200, self._save_ios_settings(body))
+        return False
+
+    def _dispatch_post_1(self, path: str, body: dict) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/settings/llm":
+            self._json(200, self._save_llm_settings(body))
+        elif path == "/api/settings/drop":
+            self._json(200, self._with_conn(lambda c: self._save_drop_settings(c, body)))
+        elif path == "/api/settings/volume":
+            self._json(200, self._with_conn(lambda c: self._save_volume_settings(c, body)))
+        elif path == "/api/settings/profile":
+            self._json(200, self._with_conn(lambda c: self._save_settings_profile(c, body)))
+        elif path == "/api/resolver/policy":
+            try:
+                self._json(200, resolver_admin.save_policy(str(body.get("yaml") or "")))
+            except resolver_policy.ResolverPolicyError as exc:
+                raise FieldError(str(exc), {"policy": str(exc)}) from exc
+        elif path == "/api/resolver/policy/restore":
+            try:
+                self._json(200, resolver_admin.restore_latest())
+            except resolver_policy.ResolverPolicyError as exc:
+                raise FieldError(str(exc), {"policy": str(exc)}) from exc
+        elif path == "/api/resolver/dwell":
+            self._json(200, self._with_conn(lambda c: self._save_resolver_dwell(c, body)))
+        elif path == "/api/resolver/preview/jobs":
+            job = start_resolver_preview_job(self.db_path, body)
+            self._json(202, job)
+        elif path == "/api/prescribe/jobs":
+            job = start_prescribe_job(self.db_path, body)
+            self._json(202, job)
+        elif path == "/api/resolver/preview":
+            self._json(200, self._with_conn(lambda c: self._resolver_preview(c, body)))
+        elif path.startswith("/api/modalities/"):
+            module_id = path.rsplit("/", 1)[-1]
+            self._json(200, self._with_conn(
+                lambda c: self._save_modality(c, module_id, body)
+            ))
+        elif path == "/api/settings/llm/test":
+            self._json(200, self._test_llm())
+        # --- intelligence narration, review and chat ---
+        elif path == "/api/intelligence/narrate":
+            self._json(200, self._with_conn(lambda c: self._narrate(c, body)))
+        elif path == "/api/intelligence/review":
+            self._json(200, self._with_conn(lambda c: self._review(c, body)))
+        elif path == "/api/intelligence/review/chat":
+            self._json(200, self._with_conn(lambda c: self._review_chat(c, body)))
+        elif path == "/api/intelligence/chat":
+            self._json(200, self._with_conn(lambda c: self._chat(c, body)))
+        return False
+
+    def _dispatch_post_2(self, path: str, body: dict) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/intelligence/locate":
+            self._json(200, self._with_conn(lambda c: self._locate(c, body)))
+        elif path == "/api/intelligence/explain":
+            self._json(200, self._with_conn(lambda c: self._explain(c, body)))
+        elif path == "/api/intelligence/knowledge/settings":
+            from strength_coach.intelligence.knowledge.allowlist import (
+                KnowledgeConfigError,
+                save_retrieval_settings,
+            )
+            try:
+                config = save_retrieval_settings(
+                    cast(Any, body.get("top_k")),
+                    cast(Any, body.get("max_context_chars")),
+                    cast(Any, body.get("max_answer_words")),
+                )
+            except (TypeError, ValueError, KnowledgeConfigError) as exc:
+                raise FieldError(str(exc), {"settings": str(exc)}) from exc
+            self._json(200, self._retrieval_settings(config))
+        # --- programme, illness, cardio and measurements ---
+        elif path == "/api/prescribe":
+            self._json(200, self._with_conn(lambda c: self._prescribe(c, body)))
+        elif path == "/api/illness":
+            self._json(200, self._with_conn(lambda c: self._set_illness(c, body)))
+        elif path == "/api/programme/key":
+            self._json(200, {"cache_key": self._with_conn(
+                lambda c: programme_cache_key(c, body)
+            )})
+        elif path == "/api/programme/jobs":
+            job = start_programme_job(self.db_path, body)
+            self._json(202, job)
+        elif path == "/api/programme":
+            self._json(200, self._with_conn(lambda c: self._programme(c, body)))
+        elif path == "/api/cardio":
+            self._error(410, "manual cardio logging was retired; use /api/cardio/visibility")
+        elif path == "/api/cardio/visibility":
+            self._json(200, self._with_conn(
+                lambda c: self._set_workout_visibility(c, body)
+            ))
+        elif path == "/api/measurements":
+            self._json(200, self._with_conn(
+                lambda c: self._save_measurement(c, body)
+            ))
+        elif path == "/api/continuity/settings":
+            value = _truth(body.get("allow_relax_fixed"))
+            cfg = continuity_calibration.save_allow_relax_fixed(value)
+            self._json(200, {"allow_relax_fixed": cfg.allow_relax_fixed})
+        # --- templates, exercises and stored state ---
+        elif path == "/api/templates/restore":
+            backups = sorted(TEMPLATE_BACKUPS.glob("session-types-*.yaml"))
+            if not backups:
+                raise ValueError("no template backup is available")
+            text = backups[-1].read_text(encoding="utf-8")
+            templates.validate_text(text)
+            _write_template(text)
+            templates._parse_session_template.cache_clear()
+            self._json(200, {"ok": True, "restored": backups[-1].name})
+        elif path == "/api/templates/summary":
+            doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
+            original = doc.read_text(encoding="utf-8")
+            doc.write_text(
+                programme_summary.replace(original, programme_summary.render()),
+                encoding="utf-8",
+            )
+            self._json(200, {"ok": True})
+        elif path == "/api/templates":
+            text = str(body.get("yaml") or "")
+            if not text.strip():
+                raise ValueError("template YAML is empty")
+            raw = templates.validate_text(text)
+            taxonomy = exercises.taxonomy()
+            known = set(taxonomy.entities)
+            unknown = sorted({
+                exercise_id
+                for block in (raw.get("session_types") or {}).values()
+                for slot in ((block or {}).get("prescription") or {}).get("slots") or []
+                for exercise_id in ([slot.get("exercise")] + list(slot.get("exercise_variants") or []))
+                if exercise_id and str(exercise_id) not in known
+            })
+            if unknown:
+                raise ValueError("unknown exercise ids: " + ", ".join(map(str, unknown)))
+            _write_template(text)
+            templates._parse_session_template.cache_clear()
+            self._json(200, {"ok": True, "path": str(paths.session_types_yaml().relative_to(ROOT))})
+        elif path == "/api/exercises/demands":
+            self._json(200, self._rate_demand(body))
+        return False
+
+    def _dispatch_post_3(self, path: str, body: dict) -> bool:
+        """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/exercises":
+            entity_id = str(body.get("id") or "").strip()
+            props = body.get("props") or {}
+            if isinstance(props, dict):
+                # Notes live in exercise_note, never in the taxonomy override file.
+                props = {key: value for key, value in props.items() if key != "note"}
+            note_present = "note" in body
+            note = None
+            if note_present:
+                try:
+                    note = exercise_notes.normalize_note(body.get("note"))
+                except ValueError as exc:
+                    raise FieldError(str(exc), {"note": str(exc)}) from exc
+            roles = props.get("day_roles") or []
+            invalid = sorted(set(map(str, roles)) - set(templates.SESSION_TYPES))
+            if invalid:
+                raise ValueError(
+                    "day_roles must be canonical session types: "
+                    + ", ".join(templates.SESSION_TYPES)
+                )
+            try:
+                payload = exercise_admin.save(entity_id, props)
+            except ValueError as exc:
+                raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
+            if note_present:
+                try:
+                    self._with_conn(lambda c: exercise_notes.set_note(
+                        c, entity_id, note
+                    ))
+                except LookupError as exc:
+                    raise FieldError(str(exc), {"id": str(exc)}) from exc
+                for row in payload["entities"]:
+                    if row["id"] == entity_id:
+                        row["note"] = note
+            self._json(200, payload)
+        elif path == "/api/state/profile":
+            self._json(200, self._with_conn(lambda c: self._save_profile(c, body)))
+        elif path == "/api/state/constraint":
+            self._json(200, self._with_conn(lambda c: self._save_constraint(c, body)))
+        elif path == "/api/state/constraint/retire":
+            self._json(200, self._with_conn(lambda c: self._retire_constraint(c, body)))
+        elif path == "/api/state/suitability":
+            self._json(200, self._with_conn(lambda c: self._save_suitability(c, body)))
+        elif path == "/api/state/e1rm":
+            self._json(200, self._with_conn(lambda c: self._save_e1rm(c, body)))
+        elif path == "/api/state/e1rm/withdraw":
+            self._json(200, self._with_conn(lambda c: self._withdraw_e1rm(c, body)))
+        elif path == "/api/state/symptom":
+            self._json(200, self._with_conn(lambda c: self._save_symptom(c, body)))
+        elif path == "/api/state/block":
+            self._json(200, self._with_conn(lambda c: self._save_block(c, body)))
+        elif path == "/api/state/break":
+            self._json(200, self._with_conn(lambda c: self._save_break(c, body)))
+        elif path == "/api/state/break/cancel":
+            self._json(200, self._with_conn(lambda c: self._cancel_break(c, body)))
+        elif path == "/api/nudge":
+            day = str(body.get("date") or datetime.date.today().isoformat())
+
+            def decide(c):
+                rows = nudges_feature.decide(
+                    c, key=str(body.get("key") or ""),
+                    action=str(body.get("action") or ""),
+                    on_date=day, evidence_id=body.get("evidence_id"),
+                )
+                return {
+                    "nudge": rows[0] if rows else None,
+                    "nudges": rows,
+                }
+
+            self._json(200, self._with_conn(decide))
+        elif path == "/api/state/test":
+            self._json(200, self._with_conn(lambda c: self._save_test(c, body)))
+        return False
 
     def _serve_file(self, path: Path, content_type: str) -> None:
         if not path.is_file():
@@ -6084,7 +6153,7 @@ class Handler(BaseHTTPRequestHandler):
     def _save_ios_settings(self, body: dict) -> dict:
         values = body.get("values") if isinstance(body.get("values"), dict) else body
         try:
-            return ios_config.save_config(values)
+            return ios_config.save_config(cast(dict[str, Any], values))
         except ios_config.IOSConfigError as exc:
             message = str(exc)
             field = next(
@@ -6149,7 +6218,9 @@ class Handler(BaseHTTPRequestHandler):
             "sources": [chunk.path for chunk in result.chunks],
             "tokens": result.tokens,
             "model": client.model,
-            "index_commit": (state.get("meta") or {}).get("commit:backend"),
+            "index_commit": (
+                cast(dict[str, Any], state.get("meta") or {})
+            ).get("commit:backend"),
         }
 
     def _clean_chat_messages(self, body: dict) -> list[dict]:
@@ -6339,8 +6410,10 @@ class Handler(BaseHTTPRequestHandler):
         )
         if not result.ok:
             error = result.error
+            assert error is not None
             raise ValueError(f"{error.code}: {error.message}")
         envelope = result.envelope
+        assert envelope is not None
         try:
             ensure_daily_budget(conn, settings.daily_tokens)
         except NarrativeBudgetError as exc:
@@ -6455,8 +6528,10 @@ class Handler(BaseHTTPRequestHandler):
         )
         if not result.ok:
             error = result.error
+            assert error is not None
             raise ValueError(f"{error.code}: {error.message}")
         envelope = result.envelope
+        assert envelope is not None
         try:
             ensure_daily_budget(conn, settings.daily_tokens)
         except NarrativeBudgetError as exc:
@@ -6540,8 +6615,10 @@ class Handler(BaseHTTPRequestHandler):
         result = service.execute(INTERNAL_PRINCIPAL, capability, payload)
         if not result.ok:
             error = result.error
+            assert error is not None
             raise ValueError(f"{error.code}: {error.message}")
         envelope = result.envelope
+        assert envelope is not None
         # The privacy boundary is enforced here, not only in the browser: a health-class
         # envelope may not be handed to the remote model without an explicit confirmation.
         # The deterministic facts were already returned to the caller; narration is optional.
@@ -6780,7 +6857,7 @@ class Handler(BaseHTTPRequestHandler):
             session_id = str(row["session_id"])
             group = sets[sets["session_id"].astype(str).eq(session_id)] if not sets.empty else sets
             work = group[group["is_working_set"].fillna(False).astype(bool)] if not group.empty else group
-            tonnage = pd.to_numeric(work.get("tonnage_kg"), errors="coerce").dropna().sum() if not work.empty else 0.0
+            tonnage = pd.to_numeric(work["tonnage_kg"], errors="coerce").dropna().sum() if not work.empty else 0.0
             buckets.append({
                 "session_id": session_id,
                 "date": str(row["occurred_on"])[:10],
@@ -6952,7 +7029,10 @@ class Handler(BaseHTTPRequestHandler):
                 conn, relationship, to_date, points=points_by_exercise
             )
             values.append({
-                "current": current.as_dict() if hasattr(current, "as_dict") else current,
+                "current": (
+                    cast(Any, current).as_dict()
+                    if hasattr(current, "as_dict") else current
+                ),
                 "trend": relative_strength_feature.ratio_trend(
                     conn, relationship, from_date, to_date,
                     points=points_by_exercise,
@@ -6998,7 +7078,7 @@ class Handler(BaseHTTPRequestHandler):
                     code="plan_pending_for_phone",
                 )
         for_date = str(body.get("date") or datetime.date.today().isoformat())
-        plan = body.get("plan")
+        plan = cast(Mapping[str, Any], body.get("plan"))
         # Readiness is no longer captured or stored from a start; an old client may still
         # send the field and it is ignored.
         # Persist the committed plan and start the workout in one transaction. A failed start
@@ -7049,7 +7129,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"workout": workout.set_form_rating(
                 conn, workout_id,
                 exercise_id=str(body.get("exercise_id") or ""),
-                rating=int(body.get("rating")),
+                rating=int(cast(Any, body.get("rating"))),
                 note=body.get("note") or None,
             )}
         if action == "sets":
@@ -7080,12 +7160,14 @@ class Handler(BaseHTTPRequestHandler):
             # A correction after completion is a late event like any other. Partial:
             # only fields present in the body change; reps is not required.
             result = workout.update_set(
-                conn, workout_id, _integer(body.get("set_id")),
+                conn, workout_id, cast(int, _integer(body.get("set_id"))),
                 late=True,
                 **_correction_values(body, velocity_key="velocity"),
             )
         elif action == "remove-set":
-            result = workout.remove_set(conn, workout_id, _integer(body.get("set_id")))
+            result = workout.remove_set(
+                conn, workout_id, cast(int, _integer(body.get("set_id")))
+            )
         elif action == "end":
             result = workout.end(
                 conn, workout_id,
@@ -7123,7 +7205,8 @@ class Handler(BaseHTTPRequestHandler):
         )
         return reviews_feature.status(conn, on_date)
 
-    def _resolver_preview(self, conn, body: dict) -> dict:
+    @staticmethod
+    def _resolver_preview(conn, body: dict) -> dict:
         """Build a read-only resolver preview with choices and structured failures."""
         for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
@@ -7369,7 +7452,8 @@ class Handler(BaseHTTPRequestHandler):
                 exc.status, exc.code, str(exc)
             ) from exc
 
-    def _prescribe(self, conn, body: dict) -> dict:
+    @staticmethod
+    def _prescribe(conn, body: dict) -> dict:
         """Build one prescription from the web form and persist the issued plan.
 
         The handler validates the request shape first, then resolves the session type and
@@ -8114,7 +8198,7 @@ class Handler(BaseHTTPRequestHandler):
             measurements_feature.record(
                 conn,
                 metric_key=metric,
-                value=body.get("value"),
+                value=cast(Any, body.get("value")),
                 measured_on=body.get("date") or None,
                 method=body.get("method") or None,
                 note=body.get("note") or None,
@@ -8255,7 +8339,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _retire_constraint(self, conn, body: dict) -> dict:
         try:
-            constraint_id = int(body.get("constraint_id"))
+            constraint_id = int(cast(Any, body.get("constraint_id")))
         except (TypeError, ValueError) as exc:
             raise FieldError(
                 "constraint_id is required", {"constraint_id": "required"}
@@ -8283,7 +8367,7 @@ class Handler(BaseHTTPRequestHandler):
             validation.exercise_id, "exercise_id", body.get("exercise_id")
         )
         try:
-            count = int(body.get("count"))
+            count = int(cast(Any, body.get("count")))
         except (TypeError, ValueError) as exc:
             raise FieldError(
                 "count must be a non-negative integer",
@@ -8390,7 +8474,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cancel_break(self, conn, body: dict) -> dict:
         cancel_id = breaks_feature.cancel(
-            conn, _integer(body.get("break_id")), note=body.get("note") or None
+            conn, cast(int, _integer(body.get("break_id"))),
+            note=body.get("note") or None,
         )
         return {"cancel_id": cancel_id, **self._breaks(conn)}
 
@@ -8399,7 +8484,7 @@ class Handler(BaseHTTPRequestHandler):
             validation.exercise_id, "exercise_id", body.get("exercise_id")
         )
         try:
-            kg = float(body.get("e1rm_kg"))
+            kg = float(cast(Any, body.get("e1rm_kg")))
         except (TypeError, ValueError) as exc:
             raise FieldError("e1rm_kg must be a number", {"e1rm_kg": "must be a number"}) from exc
         if kg <= 0:
@@ -8450,7 +8535,7 @@ class Handler(BaseHTTPRequestHandler):
     def _save_symptom(self, conn, body: dict) -> dict:
         region = _field_call(validation.region, "region", body.get("region") or "low_back")
         try:
-            level = int(body.get("level"))
+            level = int(cast(Any, body.get("level")))
         except (TypeError, ValueError) as exc:
             raise FieldError("level must be an integer 0-3", {"level": "must be 0-3"}) from exc
         if not 0 <= level <= 3:
@@ -8515,11 +8600,11 @@ class Handler(BaseHTTPRequestHandler):
             validation.exercise_id, "exercise_id", body.get("exercise_id")
         )
         try:
-            kg = float(body.get("kg"))
+            kg = float(cast(Any, body.get("kg")))
         except (TypeError, ValueError) as exc:
             raise FieldError("kg must be a number", {"kg": "must be a number"}) from exc
         try:
-            reps = int(body.get("reps"))
+            reps = int(cast(Any, body.get("reps")))
         except (TypeError, ValueError) as exc:
             raise FieldError("reps must be an integer", {"reps": "must be an integer"}) from exc
         if kg <= 0:
@@ -8750,11 +8835,13 @@ def _reference_bundle_signal(db_path) -> tuple:
 
 def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
                   port: int = 8000) -> ThreadingHTTPServer:
+    if db_path is None:
+        db_path = db.default_db_path()
     handler = type("BoundHandler", (Handler,), {"db_path": db_path})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     # Lazily assembled on the first request, then kept until the data or config moves.
-    server.reference_bundle = reference_bundle_service.ReferenceBundleService(
+    cast(Any, server).reference_bundle = reference_bundle_service.ReferenceBundleService(
         db_path, lambda: _reference_bundle_signal(db_path)
     )
     # R7: a build interrupted by the previous process is retried rather than failed — nothing

@@ -22,6 +22,7 @@ from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import build_prescription, schedule, templates
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
+from strength_coach.prescribe.models import Prescription
 from strength_coach.rules import History, load_document
 
 WEEKDAYS_BY_FREQUENCY = {
@@ -38,7 +39,7 @@ class ProgrammeEntry:
     """One dated programme assignment with its session type and source."""
 
     on_date: str
-    prescription: object
+    prescription: Prescription
     session_type: str
     deload_reason: str | None = None
     deload_suggestion: str | None = None

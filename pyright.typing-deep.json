@@ -9,16 +9,16 @@
   "useLibraryCodeForTypes": true,
   "pythonVersion": "3.13",
   "include": [
-    "strength_coach/prescribe",
-    "strength_coach/domain",
-    "strength_coach/rules",
-    "strength_coach/critique",
-    "strength_coach/store",
-    "strength_coach/utils",
-    "strength_coach/ingest",
-    "strength_coach/features",
-    "strength_coach/analytics"
+    "strength_coach"
   ],
-  "extraPaths": ["tests", "tools"],
-  "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]
+  "extraPaths": [
+    "tests",
+    "tools"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.ruff_cache",
+    "**/.venv"
+  ]
 }

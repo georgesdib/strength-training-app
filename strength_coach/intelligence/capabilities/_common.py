@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, is_dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 from strength_coach.features.evidence import EvidenceItem, make_source_fingerprint
 from strength_coach.intelligence.envelope import Envelope, FactBlock, Period, Privacy
@@ -142,7 +142,7 @@ def envelope(
         as_of=as_of,
         period=period,
         units=dict(UNITS) if units is None else dict(units),
-        facts=facts,
+        facts=cast(Mapping[str, FactBlock], facts),
         evidence=tuple(evidence),
         observations=tuple(observations),
         coverage=coverage,

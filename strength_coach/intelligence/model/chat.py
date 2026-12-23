@@ -27,7 +27,17 @@ class ChatClient(Protocol):
     """The one model call this module needs. Injected by the caller so the intelligence package
     does not import the agents/model layer (ADR-INT-002's boundary)."""
 
-    def complete(self, prompt: str, **kwargs: Any) -> Any: ...
+    model: str
+
+    @property
+    def available(self) -> bool:
+        """Whether the client can accept model requests."""
+        ...
+
+    def complete(
+        self, prompt: str, *, system: str | None = None,
+        max_tokens: int | None = None,
+    ) -> Any: ...
 
 
 _BASE_PROMPT = (
@@ -269,6 +279,7 @@ def _build_dossier(
         if not result.ok:
             continue
         envelope = result.envelope
+        assert envelope is not None
         envelopes.append(envelope)
         tools.append(name)
         # One compacted block per capability: the dossier cap is 18k characters and the raw
@@ -380,6 +391,7 @@ def run_chat(
         result = service.execute(INTERNAL_PRINCIPAL, name, payload)
         if result.ok:
             envelope = result.envelope
+            assert envelope is not None
             envelopes.append(envelope)
             if name not in tools:
                 tools.append(name)

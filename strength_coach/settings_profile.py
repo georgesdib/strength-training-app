@@ -7,7 +7,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 from strength_coach import settings_registry
 from strength_coach.features import continuity_calibration as continuity_feature
@@ -80,10 +80,10 @@ def latest(conn, on_date: str) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
-        "profile_id": int(row["profile_id"]),
+        "profile_id": int(cast(Any, row["profile_id"])),
         "effective_from": str(row["effective_from"]),
         "overrides": _normalise_top_set_mode(
-            _without_retired(_loads(row["overrides_json"]))
+            _without_retired(_loads(cast(Any, row["overrides_json"])))
         ),
         "created_at": str(row["created_at"]),
         "reason": row.get("reason"),
@@ -93,9 +93,9 @@ def latest(conn, on_date: str) -> dict[str, Any] | None:
 def history(conn) -> list[dict[str, Any]]:
     return [
         {
-            "profile_id": int(row["profile_id"]),
+            "profile_id": int(cast(Any, row["profile_id"])),
             "effective_from": str(row["effective_from"]),
-            "overrides": _without_retired(_loads(row["overrides_json"])),
+            "overrides": _without_retired(_loads(cast(Any, row["overrides_json"]))),
             "created_at": str(row["created_at"]),
             "reason": row.get("reason"),
         }
@@ -409,7 +409,7 @@ def features_from_documents(
             key = f"volume.landmarks.{group}.{name}"
             if key in overrides:
                 landmark[index] = float(overrides[key])
-        landmarks[group] = tuple(landmark)
+        landmarks[group] = (landmark[0], landmark[1], landmark[2], landmark[3])
     volume = replace(
         volume,
         landmarks=landmarks,

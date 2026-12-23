@@ -143,7 +143,7 @@ def diagnose(conn, *, lifts: tuple[str, ...] = PRIMARY_LIFTS,
             target = observed.iloc[index]
             prior = history.iloc[-1]
             horizon = _days(prior["date"].isoformat(), target["date"].isoformat())
-            predictions = {
+            predictions: dict[str, float | None] = {
                 "persistence": float(prior["e1rm_kg"]),
                 "rolling_median": float(history["e1rm_kg"].tail(3).median()),
             }

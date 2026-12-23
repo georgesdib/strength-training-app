@@ -19,6 +19,7 @@ import json
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import pandas as pd
 import yaml
@@ -1316,7 +1317,7 @@ def _cmd_intelligence_knowledge(args) -> int:
         return 1
     print(f"index: {result['index_path']}")
     print(f"files: {result['files']}; chunks: {result['chunks']}")
-    meta = result.get("meta") or {}
+    meta = cast(dict[str, Any], result.get("meta") or {})
     for key in sorted(meta):
         print(f"{key}: {meta[key]}")
     return 0
@@ -1440,9 +1441,11 @@ def _cmd_intelligence_narrate(args) -> int:
         result = service.execute(INTERNAL_PRINCIPAL, args.capability, payload)
         if not result.ok:
             error = result.error
+            assert error is not None
             print(f"narrate: {error.code}: {error.message}")
             return 2
         envelope = result.envelope
+        assert envelope is not None
         ensure_daily_budget(store.connection, settings.daily_tokens)
         if not args.no_trace:
             trace = RunTrace.start(
@@ -1969,6 +1972,7 @@ def _cmd_exercise_demands(args) -> int:
             confidence=args.confidence, reason=args.reason, evidence=evidence,
         )
         claim = catalogue.claim(args.exercise, args.dimension)
+        assert claim is not None
         print(
             f"{args.exercise}.{args.dimension} = {claim.level} "
             f"({claim.confidence}); overlay: {catalogue.overlay_path or 'none'}"
@@ -2226,7 +2230,7 @@ def _cmd_performance(args) -> int:
                 session_id = str(row["session_id"])
                 group = frame[frame["session_id"].astype(str).eq(session_id)] if not frame.empty else frame
                 work = group[group["is_working_set"].fillna(False).astype(bool)] if not group.empty else group
-                tonnage = pd.to_numeric(work.get("tonnage_kg"), errors="coerce").dropna().sum() if not work.empty else 0.0
+                tonnage = pd.to_numeric(work["tonnage_kg"], errors="coerce").dropna().sum() if not work.empty else 0.0
                 buckets.append({
                     "session_id": session_id,
                     "date": str(row["occurred_on"])[:10],
@@ -2249,7 +2253,7 @@ def _cmd_performance(args) -> int:
                 "relationships": [
                     {
                         "current": (
-                            value.as_dict()
+                            cast(Any, value).as_dict()
                             if hasattr((value := relative_strength_feature.current_ratio(conn, relationship, to_date)), "as_dict")
                             else value
                         ),

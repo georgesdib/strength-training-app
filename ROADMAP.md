@@ -63,7 +63,6 @@ reason in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Both are audi
 |---|---|---|
 | P1 | Record **≥3 measured tests per main lift** so `MOD-E1RM-001` can calibrate the formula (the bias question is data-starved, not mechanism-starved) | **next** — `e1rm tests-needed` reports counted tests per main lift against the gate (the Athlete page shows the same table); `e1rm calibrate` shows the ratio and CI; record from the Athlete page, an Exercises row or the post-workout panel |
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
-| P3 | Expand the Pyright `standard` gate beyond `strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules`, `strength_coach/critique`, `strength_coach/store`, `strength_coach/utils`, `strength_coach/ingest`, `strength_coach/features` and `strength_coach/analytics` | **active since 2026-12-23** — `standard` is clean and blocking for those nine packages (`./check.sh typing`); the trial fixed a real `_rep_targets` crash. Release deep typing covers all nine packages. Next acceptance: choose a package, make it clean, then add it to `pyright.standard.json` |
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the
 fixed/persistence baseline in a retrospective walk-forward; the current continuity and fatigue

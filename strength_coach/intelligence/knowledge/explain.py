@@ -14,8 +14,15 @@ from strength_coach.intelligence.knowledge.retrieval import RetrievedChunk, sear
 class ExplainResponse(Protocol):
     """The response shape this layer reads; the model layer owns the concrete type."""
 
-    text: str
-    tokens: int | None
+    @property
+    def text(self) -> str:
+        """The model's answer text."""
+        ...
+
+    @property
+    def tokens(self) -> int | None:
+        """Usage tokens reported by the provider, if any."""
+        ...
 
 
 class ExplainModel(Protocol):

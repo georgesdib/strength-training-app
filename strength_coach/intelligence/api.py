@@ -69,7 +69,9 @@ def run(
     result = service.execute(principal_for(device), name, payload)
     if not result.ok:
         error = result.error
+        assert error is not None
         raise RouteError(ERROR_STATUS.get(error.code, 500), error.message)
+    assert result.envelope is not None
     return result.envelope.as_dict()
 
 

@@ -21,11 +21,14 @@ import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope
 from strength_coach.intelligence.errors import IntelligenceError
+
+if TYPE_CHECKING:
+    from strength_coach.intelligence.service import ExecutionContext
 
 #: Contract §7.4: read capabilities use get_ or compare_.
 NAME_PREFIXES = ("get_", "compare_")
@@ -61,7 +64,7 @@ class CapabilitySpec:
     version: str
     summary: str
     request_type: type[CapabilityRequest]
-    handler: Callable[[sqlite3.Connection, Any], Envelope]
+    handler: Callable[[sqlite3.Connection, Any, ExecutionContext], Envelope]
     read_only: bool = True
     #: Whether the generic Narrate view/command may hand this envelope to the model. A
     #: capability can be too large for that path's fact budget, or belong to a dedicated

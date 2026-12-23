@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 from dataclasses import dataclass
+from typing import Any
 
 from strength_coach import history, workout
 from strength_coach.intelligence.config import IntelligenceConfig
@@ -163,7 +164,7 @@ def _from_workout(
     adherence = summary.get("adherence")
     vbt = summary.get("vbt")
     observation = summary.get("observation")
-    evidence = list(summary.get("evidence") or ())
+    evidence: list[dict[str, Any]] = list(summary.get("evidence") or ())
     observations: list[dict] = []
     if isinstance(observation, dict):
         # The summary embeds the owning evidence item inside the observation. Promote it into
