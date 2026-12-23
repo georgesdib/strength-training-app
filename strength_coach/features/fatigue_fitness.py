@@ -12,7 +12,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -138,7 +138,7 @@ def _decay_arrays(dates: np.ndarray, values: np.ndarray, at: pd.Timestamp,
                   half_life: float) -> float:
     if len(dates) == 0:
         return 0.0
-    ages = (np.datetime64(at) - dates) / np.timedelta64(1, "D")
+    ages = (np.datetime64(at) - cast(Any, dates)) / np.timedelta64(1, "D")
     mask = ages >= 0
     if not mask.any():
         return 0.0
@@ -180,10 +180,10 @@ def _fit_model(
     load_dates, load_values = _arrays(loads)
     rows = []
     for row in observations.itertuples():
-        at = row.date
+        at = cast(Any, row.date)
         f = _decay_arrays(load_dates, load_values, at, cfg.fitness_half_life_days)
         t = _decay_arrays(load_dates, load_values, at, cfg.fatigue_half_life_days)
-        rows.append((1.0, f, t, float(row.value)))
+        rows.append((1.0, f, t, float(cast(Any, row.value))))
     design = np.asarray([row[:3] for row in rows], dtype=float)
     target = np.asarray([row[3] for row in rows], dtype=float)
     condition = float(np.linalg.cond(design))
@@ -342,7 +342,7 @@ def compute(conn, on_date: str, config: ModelConfig | None = None) -> list[LiftM
             median = item["median"]
             dates, values = _arrays(item["loads"])
             for row in item["obs"].itertuples():
-                at = row.date
+                at = cast(Any, row.date)
                 f = _decay_arrays(dates, values, at, cfg.fitness_half_life_days)
                 t = _decay_arrays(dates, values, at, cfg.fatigue_half_life_days)
                 rows.append((1.0, f, t, float(row.e1rm_kg) / median))

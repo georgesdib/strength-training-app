@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -248,7 +248,7 @@ def compute(
                 if target == direct or target not in (cfg.landmarks or {}):
                     continue
                 indirect.setdefault(target, [0.0] * len(labels))[
-                    week_positions[int(row.iso_week)]
+                    week_positions[int(cast(Any, row.iso_week))]
                 ] += float(weight)
     grouped: dict[str, list[dict]] = {}
     for pattern, group in frame.groupby("pattern"):

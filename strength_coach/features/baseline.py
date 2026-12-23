@@ -162,7 +162,9 @@ def session_stats(sets: pd.DataFrame, *, as_of: str | pd.Timestamp, window_days:
     cost = {eid: e.get("spinal_cost", 0) for eid, e in taxonomy.entities.items()}
     high = sets[
         sets["exercise_id"].map(
-            lambda e: bool(taxonomy.entities.get(e, {}).get("high_fatigue_spinal", False))
+            lambda e: bool(
+                taxonomy.entities.get(str(e), {}).get("high_fatigue_spinal", False)
+            )
         )
     ]
     weekly_cost = high.groupby(high["date"].dt.to_period("W"))["exercise_id"].apply(

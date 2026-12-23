@@ -19,7 +19,7 @@ import statistics
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from strength_coach import settings_profile, settings_registry
@@ -462,14 +462,15 @@ def report(conn, *, since: str | None = None, weeks_limit: int = 104) -> dict[st
         week_key = f"{week[0]}-W{week[1]:02d}"
 
         for bucket in (years[str(started.year)], weeks[week_key], modalities[workout["activity_type"]]):
-            bucket["workouts"] += 1
-            bucket["total_min"] += minutes
-            bucket[f"{zone or 'unclassified'}_min"] += minutes
-            bucket[f"tier_{tier or 'none'}"] += minutes
+            totals_bucket = cast(Any, bucket)
+            totals_bucket["workouts"] += 1
+            totals_bucket["total_min"] += minutes
+            totals_bucket[f"{zone or 'unclassified'}_min"] += minutes
+            totals_bucket[f"tier_{tier or 'none'}"] += minutes
             if resistance:
-                bucket["resistance_min"] += minutes
+                totals_bucket["resistance_min"] += minutes
                 if zone is not None:
-                    bucket["resistance_classified_min"] += minutes
+                    totals_bucket["resistance_classified_min"] += minutes
 
         zones = sample_zone_minutes(
             series,
@@ -491,7 +492,7 @@ def report(conn, *, since: str | None = None, weeks_limit: int = 104) -> dict[st
         latest = max(dt.datetime.fromisoformat(w["ended_at"]) for w in workouts)
         for label, days in (("7d", 7), ("28d", 28)):
             cutoff = latest - dt.timedelta(days=days)
-            totals: Counter = Counter()
+            totals: Any = Counter()
             for workout in workouts:
                 ended = dt.datetime.fromisoformat(workout["ended_at"])
                 if ended < cutoff:
@@ -607,7 +608,7 @@ def integrate_zone_minutes(
     points = sorted((t, bpm) for t, bpm in series if start <= t <= end)
     if len(points) < 2:
         return None
-    out: Counter = Counter()
+    out: Any = Counter()
     covered = 0.0
     for (t0, bpm), (t1, _next_bpm) in zip(points, points[1:], strict=False):
         gap = t1 - t0

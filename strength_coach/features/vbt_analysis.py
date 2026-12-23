@@ -537,6 +537,7 @@ def _compare_item(
     reps = _integer(row.get("reps"))
     frozen = target
     target, rep_reason = _target_for_reps(item, frozen, reps)
+    assert target is not None
     note = None
     if rep_reason is not None:
         reasons.append(rep_reason)

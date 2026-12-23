@@ -236,6 +236,7 @@ def header(
     live_deload = live_notes.get("deload") if isinstance(live_notes, Mapping) else None
     accepted = scheduled is not None and scheduled.owner_decision == "accepted"
     if accepted:
+        assert scheduled is not None
         # An accepted scheduled decision applies the full deload, so it is the active one even
         # when a local reactive decision also qualifies: full scope subsumes local scope and
         # only one decision ever reaches the reducer.
@@ -274,6 +275,7 @@ def header(
         and scheduled.owner_decision is None
     )
     if pending_scheduled and reactive is not None:
+        assert scheduled is not None
         reason = (
             f"{reason}; scheduled deload due "
             f"{scheduled.window_starts_on} to {scheduled.window_ends_on}"

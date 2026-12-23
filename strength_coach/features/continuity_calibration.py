@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -174,10 +174,8 @@ def _sessions(sets: pd.DataFrame) -> pd.DataFrame:
     if frame.empty:
         return pd.DataFrame(columns=["date", "exercise_id", "e1rm_kg"])
     # One observation per lift/day: the best working-set e1RM that day.
-    return (
-        frame.groupby(["exercise_id", "date"], as_index=False)["e1rm_kg"].max()
-        .sort_values(["exercise_id", "date"])
-    )
+    grouped = frame.groupby(["exercise_id", "date"], as_index=False)["e1rm_kg"].max()
+    return cast(pd.DataFrame, grouped).sort_values(["exercise_id", "date"])
 
 
 def _returns(
@@ -192,14 +190,17 @@ def _returns(
     for _exercise_id, group in sessions.groupby("exercise_id", sort=False):
         rows = list(group.itertuples(index=False))
         for previous, current in zip(rows, rows[1:], strict=False):
-            gap = int((pd.Timestamp(current.date) - pd.Timestamp(previous.date)).days)
+            gap = int(
+                (pd.Timestamp(cast(Any, current.date))
+                 - pd.Timestamp(cast(Any, previous.date))).days
+            )
             if gap < short_days or gap > cfg.max_gap_days:
                 continue
             band = _band(gap, short_days, medium_days, long_days)
             if band is None:
                 continue
-            before = float(previous.e1rm_kg)
-            after = float(current.e1rm_kg)
+            before = float(cast(Any, previous.e1rm_kg))
+            after = float(cast(Any, current.e1rm_kg))
             if before <= 0:
                 continue
             ratio = after / before
@@ -259,6 +260,7 @@ def compute(
         factor = fixed
         applied = False
         if status == "ok":
+            assert median is not None and low is not None and high is not None
             candidate = min(fixed, median) if not cfg.allow_relax_fixed else median
             factor = max(cfg.factor_floor, min(1.0, float(candidate)))
             if not cfg.allow_relax_fixed and median > fixed:

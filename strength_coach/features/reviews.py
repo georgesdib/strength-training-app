@@ -213,16 +213,25 @@ def _back_task(conn, on_date: str, cfg: dict) -> ReviewTask:
     recent = int(cfg.get("recent_days", 14))
     # A clean level-0 reading is not an episode; only an actual flare asks for a review.
     # Use the shared flare definition so a settled level-1 reading is also not a false alarm.
-    is_flare = bool(
-        symptom
-        and flare_from(int(symptom["level"])) is True
+    symptom_on = (
+        str(symptom["logged_on"])
+        if symptom is not None and symptom.get("logged_on") else None
     )
-    status = "attention" if is_flare and symptom.get("logged_on") and (
-        dt.date.fromisoformat(on_date) - dt.date.fromisoformat(str(symptom["logged_on"]))
-    ).days <= recent else "ok"
+    is_flare = bool(
+        symptom is not None and flare_from(int(symptom["level"])) is True
+    )
+    status = (
+        "attention"
+        if is_flare and symptom_on is not None
+        and (
+            dt.date.fromisoformat(on_date) - dt.date.fromisoformat(symptom_on)
+        ).days <= recent
+        else "ok"
+    )
     summary = (
-        f"Recent back flare logged {symptom['logged_on']} (level {symptom['level']}/3)."
-        if status == "attention" else "No recent back flare logged."
+        f"Recent back flare logged {symptom_on} (level {symptom['level']}/3)."
+        if status == "attention" and symptom is not None
+        else "No recent back flare logged."
     )
     return ReviewTask(
         "back_pattern", str(cfg.get("label", "Back-pattern review")),

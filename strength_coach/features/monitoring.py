@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -207,7 +207,7 @@ def rir_distribution(frame: pd.DataFrame) -> dict[str, int]:
         return counts
     for value in frame["rir"]:
         reading = rir_mod.classify(value)
-        if reading.klass == "effort":
+        if reading.klass == "effort" and reading.value is not None:
             counts[str(int(reading.value))] += 1
         elif reading.klass == "warmup":
             counts["warmup"] += 1
@@ -291,7 +291,8 @@ def relative_intensity_distribution(
             continue
         if excluded_set_kinds:
             try:
-                set_id = int(row.get("set_id"))
+                raw_set_id = row.get("set_id")
+                set_id = None if raw_set_id is None else int(raw_set_id)
             except (TypeError, ValueError):
                 set_id = None
             if set_id is not None and set_id in excluded_set_kinds:
@@ -309,7 +310,7 @@ def relative_intensity_distribution(
             counts["missing_load_base"] += 1
             counts["unknown"] += 1
             continue
-        value = relative_intensity(row, base)
+        value = relative_intensity(cast(Any, row), base)
         if isinstance(value, Unavailable):
             counts["unknown"] += 1
             continue

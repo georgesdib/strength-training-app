@@ -10,6 +10,7 @@ Selection is excluded because the counterfactual is unobserved.
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -37,7 +38,7 @@ def _prepare(conn):
     loads = working.groupby(["canonical", "date"], as_index=False)["load"].sum()
     observed = sets[sets["e1rm_kg"].notna()]
     obs = observed.groupby(["canonical", "date"], as_index=False)["e1rm_kg"].max()
-    return loads, obs
+    return cast(pd.DataFrame, loads), cast(pd.DataFrame, obs)
 
 
 def _decay(loads: pd.DataFrame, canonical: str, at: pd.Timestamp, half_life: float) -> float:

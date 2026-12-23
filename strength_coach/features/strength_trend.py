@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -93,7 +93,7 @@ def _best_with_quality(
     best = None
     for row in group.to_dict("records"):
         result = strength_observations.raw_set_e1rm(
-            row, props, excluded_set_kinds=excluded
+            cast(Any, row), props, excluded_set_kinds=excluded
         )
         if isinstance(result, strength_observations.Unavailable):
             continue
@@ -209,7 +209,7 @@ def _observations(
         best = _best_with_quality(group, str(session_id), exercise_id, props, excluded, quality)
         if best is None:
             continue
-        row = group[group["set_id"].astype(int).eq(int(best.set_id))].head(1)
+        row = group[group["set_id"].astype(int).eq(int(cast(Any, best.set_id)))].head(1)
         load_basis = None if row.empty else str(row.iloc[0].get("load_basis") or "")
         raw_exercise = None if row.empty else str(row.iloc[0].get("raw_exercise") or "")
         out.append(RawObservation(

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -87,10 +87,12 @@ def _vbt_component(
     ]
     ratios: list[float] = []
     for row in rows.itertuples():
-        target = calibration.lookup(exercise_id, int(row.reps))
+        target = calibration.lookup(exercise_id, int(cast(Any, row.reps)))
         if target is None or not target.velocity_median:
             continue
-        ratios.append(float(row.velocity_mps) / float(target.velocity_median))
+        ratios.append(
+            float(cast(Any, row.velocity_mps)) / float(target.velocity_median)
+        )
     if not ratios:
         return None
     return _ratio_score(sum(ratios) / len(ratios), VELOCITY_TOLERANCE)

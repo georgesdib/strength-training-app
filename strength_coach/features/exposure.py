@@ -197,7 +197,10 @@ def is_hard_set(set_row: Mapping[str, Any], config: ExposureConfig) -> bool:
     if not bool(set_row.get("is_working_set", True)):
         return False
     try:
-        rir = float(set_row.get("rir"))
+        rir_raw = set_row.get("rir")
+        if rir_raw is None:
+            return False
+        rir = float(rir_raw)
     except (TypeError, ValueError):
         return False
     return rir == rir and rir <= config.effort_max_rir
@@ -251,7 +254,9 @@ def _gap_days(frame: pd.DataFrame, start: dt.date, end: dt.date) -> int:
     return max((b - a).days for a, b in zip(points, points[1:], strict=False))
 
 
-def _group_for(exercise_id: str, entities: dict[str, dict[str, Any]]) -> str:
+def _group_for(
+    exercise_id: str, entities: Mapping[str, Mapping[str, Any]]
+) -> str:
     pattern = str(entities.get(str(exercise_id), {}).get("pattern") or "")
     return volume_feature.volume_target_key(pattern) if pattern else "unknown"
 

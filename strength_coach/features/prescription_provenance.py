@@ -61,7 +61,7 @@ def extract(prescription) -> list[tuple[str, dict]]:
     return out
 
 
-def extract_plan(plan: dict) -> list[tuple[str, dict]]:
+def extract_plan(plan: Mapping[str, Any]) -> list[tuple[str, dict]]:
     """Same provenance extraction for the serialised UI/plan form."""
     refs: set[str] = set()
     changed: dict[str, list[str]] = {}

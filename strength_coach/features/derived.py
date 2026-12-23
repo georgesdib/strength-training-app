@@ -8,7 +8,7 @@ the backtest harness can all call the same functions and cannot disagree.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -46,7 +46,7 @@ def add_e1rm_inputs(
     out = frame.copy()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
     out["e1rm_applicable"] = out["exercise_id"].map(
-        lambda e: e1rm_applicable(dict(taxonomy.get(e, {})))
+        lambda e: e1rm_applicable(dict(taxonomy.get(str(e), {})))
     )
     implied_total = out["load_basis"].isin(["external", "bodyweight_total", "added"])
     out["e1rm_load_kg"] = out["total_load_kg"].where(implied_total, out["load_kg"])
@@ -79,10 +79,10 @@ def add_e1rm(
 
     out["e1rm_kg"] = np.where(valid, np.where(rir_usable, adjusted, plain), np.nan)
     out["e1rm_method"] = np.where(
-        valid & rir_usable, "epley_plus_rir", np.where(valid, "epley", None)
+        valid & rir_usable, "epley_plus_rir", np.where(valid, "epley", cast(Any, None))
     )
     out["e1rm_quality"] = np.where(
-        valid, np.where(reps <= e1rm_mod.MAX_RELIABLE_REPS, "ok", "degraded"), None
+        valid, np.where(reps <= e1rm_mod.MAX_RELIABLE_REPS, "ok", "degraded"), cast(Any, None)
     )
     return out
 

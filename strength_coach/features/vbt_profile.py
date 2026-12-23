@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -248,9 +249,9 @@ def build(
     points = tuple(
         ProfilePoint(
             date=str(row.date)[:10],
-            load_kg=round(float(row.load_kg), 2),
-            velocity_mps=round(float(row.velocity_mps), 4),
-            rir=int(row.rir),
+            load_kg=round(float(cast(Any, row.load_kg)), 2),
+            velocity_mps=round(float(cast(Any, row.velocity_mps)), 4),
+            rir=int(cast(Any, row.rir)),
         )
         for row in group.sort_values(["load_kg", "date"]).itertuples(index=False)
     )
@@ -299,7 +300,7 @@ def _pooled_payload(
     if frame is not None and not frame.empty:
         sizes = frame.groupby(frame["reps"].astype(int)).size()
         observed = tuple(
-            {"reps": int(reps), "n_sets": int(count)}
+            {"reps": int(cast(Any, reps)), "n_sets": int(count)}
             for reps, count in sorted(sizes.items())
         )
     if fit is None:

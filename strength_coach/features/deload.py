@@ -469,6 +469,10 @@ def consume_unissued_deferral(
         return scheduled
     if scheduled.owner_reconsider_after != UNCONSUMED_ISSUANCE:
         return scheduled
+    assert scheduled.event_id is not None
+    assert scheduled.schedule_anchor is not None
+    assert scheduled.window_starts_on is not None
+    assert scheduled.window_ends_on is not None
     # Idempotency: a retried request with the same issuance id must not append twice.
     latest = queries.latest_scheduled_deload_decision(conn, scheduled.event_id)
     if latest is not None and latest["consumed_by_issuance_id"] == issuance_id:
@@ -835,6 +839,7 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
         latest = queries.latest_region_symptom(conn, as_of, region=rule.region)
         if _entry_flare(latest) is not True:
             continue
+        assert latest is not None
         loaded = injury_signal.loaded_dates_for(conn, rule, start, as_of, taxonomy)
         run: list[dict] = []
         for day in sorted(loaded, reverse=True):
@@ -844,6 +849,7 @@ def local_evaluation(conn, as_of: str, *, config: DeloadConfig | None = None,
                 continue          # unknown exposure: no evidence either way
             if state is not True:
                 break             # a clear reading ends the sequence
+            assert entry is not None
             run.append({
                 "exposure_on": day,
                 "level": int(entry["level"]),
@@ -959,8 +965,9 @@ def local_decision(
             part += f"; scoped to {labels} from your attribution"
         elif item["attribution_notes"]:
             reasons = sorted({
-                ATTRIBUTION_NOTE_LABELS.get(note["reason"], note["reason"])
+                ATTRIBUTION_NOTE_LABELS.get(str(note["reason"]), str(note["reason"]))
                 for note in item["attribution_notes"]
+                if note["reason"] is not None
             })
             part += f"; attribution not used ({', '.join(reasons)})"
         part += ")"
