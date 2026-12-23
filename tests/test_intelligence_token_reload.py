@@ -66,7 +66,7 @@ def test_concurrent_authentication_and_rotation_stay_consistent(store):
                 observed.append(store.authenticate(old_token).identity)
             except IntelligenceAuthError as exc:
                 observed.append(exc.status)
-            except BaseException as exc:  # noqa: BLE001 - the test asserts none occur
+            except BaseException as exc:  # the test asserts none occur
                 failures.append(exc)
 
     def rotate() -> None:

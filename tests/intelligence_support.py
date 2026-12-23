@@ -42,7 +42,7 @@ class FixedClock:
 def enabled_config(**overrides: object) -> IntelligenceConfig:
     values: dict[str, object] = {"enabled": True}
     values.update(overrides)
-    return IntelligenceConfig(**values)  # type: ignore[arg-type]
+    return IntelligenceConfig(**values)
 
 
 def sample_rows() -> list[dict[str, object]]:
@@ -75,7 +75,7 @@ def service(conn, config: IntelligenceConfig | None = None, **kwargs: object) ->
         conn,
         config=config if config is not None else enabled_config(),
         clock=FixedClock(),
-        **kwargs,  # type: ignore[arg-type]
+        **kwargs,
     )
 
 
@@ -130,4 +130,4 @@ def envelope(**overrides: object) -> Envelope:
         "generated_at": "2026-11-14T09:00:00Z",
     }
     base.update(overrides)
-    return Envelope(**base)  # type: ignore[arg-type]
+    return Envelope(**base)

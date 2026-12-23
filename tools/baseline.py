@@ -15,8 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.features import baseline  # noqa: E402
-from strength_coach.utils import io_utils, reporting  # noqa: E402
+from strength_coach.features import baseline
+from strength_coach.utils import io_utils, reporting
 
 # The constitution's primary compounds plus the lifts we track for context.
 TRACKED = [

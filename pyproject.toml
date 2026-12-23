@@ -61,6 +61,9 @@ filterwarnings = [
     # Unclosed sockets and SQLite connections are test bugs; fail at the leak instead of
     # leaving a warning that xdist attributes to whichever test happens to run GC.
     "error::ResourceWarning",
+    # Runtime deprecations are the execution-time counterpart of the pyright deprecation audit.
+    "error::DeprecationWarning",
+    "error::PendingDeprecationWarning",
 ]
 
 [tool.ruff]
@@ -68,7 +71,7 @@ line-length = 110
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF100"]
 ignore = ["E501"]
 
 [tool.pyright]
@@ -81,6 +84,10 @@ reportDeprecated = "error"
 # A missing import means no type information, so deprecation checks inside that module are
 # blind. tests and tools are on extraPaths because they import each other by module name.
 reportMissingImports = "error"
+# An import that resolves only to a stub/source-less module fails at runtime.
+reportMissingModuleSource = "error"
+# Keep suppressions honest; stale type: ignore comments are removed or retired.
+reportUnnecessaryTypeIgnoreComment = "error"
 extraPaths = ["tests", "tools"]
 # Routine audit: keep library-source analysis off for speed. The release-time audit
 # (`tools/check.py deprecations --deep`, config pyright.release.json) turns it on.

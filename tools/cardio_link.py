@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.store import cardio, db  # noqa: E402
+from strength_coach.store import cardio, db
 
 BAND_VERSION = "link_v1"
 AUTO_OVERLAP = 0.90

@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.features import monitoring_analysis as analysis  # noqa: E402
-from strength_coach.utils import paths  # noqa: E402
+from strength_coach.features import monitoring_analysis as analysis
+from strength_coach.utils import paths
 
 DEFAULT_OUT = "private/docs/MONITORING-ANALYSIS.md"
 

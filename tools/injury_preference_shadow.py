@@ -127,7 +127,7 @@ def _build_pair(conn, day: str, settings):
     scheduled = None
     try:
         scheduled = schedule.next_session_type(conn, day)
-    except Exception:  # noqa: BLE001 - no available session is not fatal to the replay
+    except Exception:  # no available session is not fatal to the replay
         scheduled = None
     order = [type_ for type_ in (scheduled, *schedule.SESSION_TYPES) if type_]
     order = list(dict.fromkeys(order))
@@ -150,7 +150,7 @@ def _build_pair(conn, day: str, settings):
                 settings=replace(settings, injury_preference_enabled=True),
             )
             return session_type, scheduled, off, on, None
-        except Exception as exc:  # noqa: BLE001 - try the next session type
+        except Exception as exc:  # try the next session type
             failures.append(f"{session_type}: {type(exc).__name__}: {exc}")
     raise NoSessionAvailable(failures)
 
@@ -208,7 +208,7 @@ def _run(args: argparse.Namespace) -> int:
                     unavailable.append({"date": day_text, "reason": str(exc)})
                     if not args.quiet:
                         print(f"{day_text} no full session available: {exc}", file=sys.stderr)
-                except Exception as exc:  # noqa: BLE001 - report the date, keep the replay going
+                except Exception as exc:  # report the date, keep the replay going
                     errors.append({"date": day_text, "error": f"{type(exc).__name__}: {exc}"})
                     if not args.quiet:
                         print(f"{day_text} skipped: {type(exc).__name__}: {exc}", file=sys.stderr)

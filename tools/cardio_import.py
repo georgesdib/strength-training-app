@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.store import cardio, db  # noqa: E402
+from strength_coach.store import cardio, db
 
 TAIL_SECONDS = 600
 SAMPLE_TYPES = {

@@ -188,7 +188,7 @@ class ReferenceBundleService:
                 self._state = "ready"
                 self._error = None
                 self.last_rebuilt = rebuilt
-        except Exception as error:  # noqa: BLE001 - the state carries the message to the client
+        except Exception as error:  # the state carries the message to the client
             with self._lock:
                 self._state = "failed"
                 self._error = str(error)

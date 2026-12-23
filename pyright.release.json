@@ -2,6 +2,8 @@
   "typeCheckingMode": "off",
   "reportDeprecated": "error",
   "reportMissingImports": "error",
+  "reportMissingModuleSource": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
   "useLibraryCodeForTypes": true,
   "pythonVersion": "3.13",
   "include": ["strength_coach", "tools", "tests"],

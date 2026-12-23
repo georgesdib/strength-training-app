@@ -100,7 +100,7 @@ def ensure_build(conn: sqlite3.Connection, spec: FamilySpec) -> sqlite3.Row:
             "WHERE family = ?",
             (spec.method_version, fingerprint, spec.family),
         )
-    return _row(conn, spec.family)  # type: ignore[return-value]
+    return _row(conn, spec.family)
 
 
 def _state(conn: sqlite3.Connection, row: sqlite3.Row, spec: FamilySpec | None) -> dict:
@@ -390,7 +390,7 @@ def run_build(
                 conn, spec, before_publish=before_publish,
                 require_cursor="backfill-done" if backfill is not None else None,
             ):
-                return _state(conn, _row(conn, family), spec)  # type: ignore[arg-type]
+                return _state(conn, _row(conn, family), spec)
             row = _row(conn, family)
             assert row is not None
             if row["status"] != "running":

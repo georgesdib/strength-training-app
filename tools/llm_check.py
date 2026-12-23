@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.agents import LLMError, build_client, describe, load_settings  # noqa: E402
+from strength_coach.agents import LLMError, build_client, describe, load_settings
 
 
 def main(argv: list[str] | None = None) -> int:

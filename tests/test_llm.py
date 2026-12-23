@@ -133,7 +133,7 @@ class FailingClient(FakeClient):
 class _Handler(BaseHTTPRequestHandler):
     received: dict = {}
 
-    def do_POST(self):  # noqa: N802 - stdlib naming
+    def do_POST(self):  # stdlib naming
         length = int(self.headers["Content-Length"])
         _Handler.received = {
             "path": self.path,
@@ -205,4 +205,3 @@ def test_empty_completion_is_rejected():
 
 
 # --- fixtures --------------------------------------------------------------
-

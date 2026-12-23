@@ -215,7 +215,7 @@ if not any(
     for handler in logging.getLogger().handlers
 ):
     _stream_handler = logging.StreamHandler(sys.stderr)
-    _stream_handler._strength_coach_stream = True  # type: ignore[attr-defined]
+    _stream_handler._strength_coach_stream = True
     _stream_handler.setLevel(logging.INFO)
     _stream_handler.setFormatter(
         logging.Formatter("%(levelname)s %(name)s: %(message)s")

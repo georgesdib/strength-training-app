@@ -29,11 +29,11 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.domain import rir as rir_mod  # noqa: E402
-from strength_coach.features import e1rm_calibration  # noqa: E402
-from strength_coach.features import strength_observations as obs  # noqa: E402
-from strength_coach.store import queries  # noqa: E402
-from strength_coach.utils import exercises, paths  # noqa: E402
+from strength_coach.domain import rir as rir_mod
+from strength_coach.features import e1rm_calibration
+from strength_coach.features import strength_observations as obs
+from strength_coach.store import queries
+from strength_coach.utils import exercises, paths
 
 DEFAULT_OUT = "private/docs/MONITORING-HISTORICAL-AUDIT.md"
 OBSERVATION_WINDOW_DAYS = 84

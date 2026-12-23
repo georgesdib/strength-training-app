@@ -37,8 +37,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.domain import rir as rir_mod  # noqa: E402
-from strength_coach.utils import paths, stats  # noqa: E402
+from strength_coach.domain import rir as rir_mod
+from strength_coach.utils import paths, stats
 
 K_BAND = 2.0
 MIN_RELATIVE_SPREAD = 0.05
