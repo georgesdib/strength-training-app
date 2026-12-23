@@ -2850,7 +2850,7 @@ def _rep_targets(
     low, high = int(item.reps_low), int(item.reps_high)
     reasons = getattr(result, "notes", None) or {}
     if high <= low or _pooled_covers(primary, item):
-        return ()
+        return (), ()
     entries = []
     for reps in range(low, high + 1):
         if reps == int(primary.rep_count):
