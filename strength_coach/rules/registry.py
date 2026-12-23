@@ -391,6 +391,7 @@ def erector_dose_ramp(
             "exists in the export",
         )
 
+    assert context.block_week_index is not None
     week = int(context.block_week_index)
     phase = _ramp_phase(params, week)
     if phase is None:

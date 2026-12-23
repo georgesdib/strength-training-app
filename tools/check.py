@@ -7,7 +7,7 @@
     python tools/check.py lint            # ruff on changed files
     python tools/check.py docs            # regenerate generated doc blocks, then check them
     python tools/check.py full            # exactly what CI runs: ruff + typing + pyright + pytest
-    python tools/check.py typing          # Pyright standard on prescribe and domain
+    python tools/check.py typing          # Pyright standard on prescribe, domain and rules
     python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
     python tools/check.py install-hook    # optional pre-push hook running the fast lane
 
