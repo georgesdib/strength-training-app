@@ -6,7 +6,8 @@
     python tools/check.py fast --files strength_coach/features/demands.py
     python tools/check.py lint            # ruff on changed files
     python tools/check.py docs            # regenerate generated doc blocks, then check them
-    python tools/check.py full            # exactly what CI runs (markers + ios-workflow ignore)
+    python tools/check.py full            # exactly what CI runs: ruff + pyright + pytest
+    python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
     python tools/check.py install-hook    # optional pre-push hook running the fast lane
 
 Why this exists: the default pytest selection is ~2,500 tests and takes ~11 minutes, so running
@@ -148,7 +149,7 @@ def lane_full() -> int:
     code = _run([_python(), "-m", "ruff", "check", "."], what="ruff")
     if code != 0:
         return code
-    code = _run([_python(), "-m", "pyright", "--pythonpath", _python()], what="deprecation audit")
+    code = lane_deprecations()
     if code != 0:
         return code
     args = [_python(), "-m", "pytest", "-m", MARKERS, "--ignore=" + CI_IGNORE[0]]
@@ -159,6 +160,13 @@ def lane_lint(files: list[str]) -> int:
     paths = files or _changed_paths()
     lint = _py_files(paths) or ["."]
     return _run([_python(), "-m", "ruff", "check", *lint], what="ruff")
+
+
+def lane_deprecations(deep: bool = False) -> int:
+    args = [_python(), "-m", "pyright", "--pythonpath", _python()]
+    if deep:
+        args.extend(["--project", "pyright.release.json"])
+    return _run(args, what="deep deprecation audit" if deep else "deprecation audit")
 
 
 def lane_docs() -> int:
@@ -199,12 +207,17 @@ def install_hook() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("lane", nargs="?", choices=("fast", "lint", "docs", "full", "install-hook"),
+    parser.add_argument("lane", nargs="?",
+                        choices=("fast", "lint", "docs", "full", "install-hook", "deprecations"),
                         default="fast")
+    parser.add_argument("--deep", action="store_true",
+                        help="for the deprecations lane: also analyze library source types")
     parser.add_argument("--files", nargs="*", default=[], help="paths to treat as changed")
     args = parser.parse_args(argv)
     if args.lane == "full":
         return lane_full()
+    if args.lane == "deprecations":
+        return lane_deprecations(deep=args.deep)
     if args.lane == "docs":
         return lane_docs()
     if args.lane == "lint":

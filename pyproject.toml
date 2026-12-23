@@ -78,9 +78,12 @@ ignore = ["E501"]
 # fails CI instead of appearing only in an editor.
 typeCheckingMode = "off"
 reportDeprecated = "error"
-# Import resolution is not audited here: optional tools import test helpers and optional
-# extras, and a missing import must not noise up (or hide) the deprecation check.
-reportMissingImports = "none"
+# A missing import means no type information, so deprecation checks inside that module are
+# blind. tests and tools are on extraPaths because they import each other by module name.
+reportMissingImports = "error"
+extraPaths = ["tests", "tools"]
+# Routine audit: keep library-source analysis off for speed. The release-time audit
+# (`tools/check.py deprecations --deep`, config pyright.release.json) turns it on.
 useLibraryCodeForTypes = false
 pythonVersion = "3.13"
 include = ["strength_coach", "tools", "tests"]

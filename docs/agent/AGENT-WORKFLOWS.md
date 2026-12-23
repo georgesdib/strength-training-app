@@ -83,10 +83,12 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh docs            # regenerate generated doc blocks, then run the docs tests
     ./check.sh full            # exactly what CI runs: ruff + pyright deprecation audit + CI markers
                                #   + ios-workflow ignore
+    ./check.sh deprecations --deep  # release-time audit: also analyze library source types
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 
 `make check|full|docs|lint` is the same thing where GNU make exists (`check.sh` exists because
 make is absent on the ODROID image).
+`make deprecations` runs the deep release-time audit.
 
 **Policy.** While editing, run `./check.sh` only: it maps a changed path to the tests that cover
 it, so it is seconds, not minutes. Run `./check.sh full` once before a push — that is CI's
