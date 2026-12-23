@@ -84,12 +84,13 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh full            # exactly what CI runs: ruff + typing + deprecation audit + CI markers
                                #   + ios-workflow ignore
     ./check.sh typing          # Pyright standard on prescribe, domain and rules
+    ./check.sh typing --deep   # release-time prescribe/domain typing audit (library source types)
     ./check.sh deprecations --deep  # release-time audit: also analyze library source types
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 
 `make check|full|docs|lint` is the same thing where GNU make exists (`check.sh` exists because
 make is absent on the ODROID image).
-`make typing` runs the per-package standard audit; `make deprecations` runs the deep release-time audit.
+`make typing` runs the per-package standard audit; `make typing-deep` and `make deprecations` run the deep release-time audits.
 
 **Policy.** While editing, run `./check.sh` only: it maps a changed path to the tests that cover
 it, so it is seconds, not minutes. Run `./check.sh full` once before a push — that is CI's

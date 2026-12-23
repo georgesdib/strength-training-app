@@ -1647,8 +1647,8 @@ def _completed_pattern_sets(
         ]
     except (TypeError, ValueError):
         return totals
-    for row in work.itertuples(index=False):
-        key = _pattern_key(str(row.exercise_id), taxonomy)
+    for exercise_id in work["exercise_id"]:
+        key = _pattern_key(str(exercise_id), taxonomy)
         if key is not None:
             totals[key] += 1
     return totals

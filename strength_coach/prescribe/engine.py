@@ -22,7 +22,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -2062,8 +2062,8 @@ def _constraint_report(
 def _reset_weeks(breaks: Sequence[Mapping[str, Any]], for_date: str,
                  weeks: int) -> tuple[int, ...]:
     """ISO weeks to reset the under-MEV clock: declared breaks/deloads in the window."""
-    end = pd.Timestamp(for_date)
-    current = end.normalize() - pd.Timedelta(days=end.weekday())
+    end = cast(pd.Timestamp, pd.Timestamp(for_date))
+    current = cast(pd.Timestamp, end.normalize()) - pd.Timedelta(days=end.weekday())
     start = current - pd.Timedelta(weeks=max(1, weeks) - 1)
 
     cancelled = {
@@ -2076,14 +2076,14 @@ def _reset_weeks(breaks: Sequence[Mapping[str, Any]], for_date: str,
             continue
         if int(row["break_id"]) in cancelled:
             continue
-        begins = max(start, pd.Timestamp(str(row["starts_on"])))
-        finish = min(end, pd.Timestamp(str(row["ends_on"])))
+        begins = cast(pd.Timestamp, max(start, cast(pd.Timestamp, pd.Timestamp(str(row["starts_on"])))))
+        finish = min(end, cast(pd.Timestamp, pd.Timestamp(str(row["ends_on"]))))
         if finish < begins:
             continue
-        cursor = begins.normalize() - pd.Timedelta(days=begins.weekday())
+        cursor = cast(pd.Timestamp, begins.normalize() - pd.Timedelta(days=begins.weekday()))
         while cursor <= finish:
-            out.add(int(cursor.isocalendar().week))
-            cursor += pd.Timedelta(days=7)
+            out.add(int(cursor.isocalendar()[1]))
+            cursor = cast(pd.Timestamp, cursor + pd.Timedelta(days=7))
     return tuple(sorted(out))
 
 def _apply_under_mev(
@@ -3863,7 +3863,7 @@ def _choose_exercise(slot: templates.Slot, context: RuleContext) -> tuple[str, b
         history = context.sets[context.sets["exercise_id"] == exercise_id]
         if history.empty:
             continue
-        when = history["date"].max()
+        when = cast(pd.Timestamp, history["date"].max())
         if latest is None or when > latest[0]:
             latest = (when, exercise_id)
     if latest is None:
@@ -4033,6 +4033,7 @@ def _last_working_set(
     ]
     if usable.empty:
         return None
+    usable = cast(pd.DataFrame, usable)
     row = usable.sort_values(["date", "set_id"]).iloc[-1]
     return float(row["load_kg"]), f"set:{row['session_id']}/{int(row['set_id'])}"
 

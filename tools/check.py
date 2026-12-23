@@ -7,7 +7,7 @@
     python tools/check.py lint            # ruff on changed files
     python tools/check.py docs            # regenerate generated doc blocks, then check them
     python tools/check.py full            # exactly what CI runs: ruff + typing + pyright + pytest
-    python tools/check.py typing          # Pyright standard on prescribe, domain and rules
+    python tools/check.py typing [--deep]  # standard audit; --deep adds library source types
     python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
     python tools/check.py install-hook    # optional pre-push hook running the fast lane
 
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKERS = "not integration and not slow"
 CI_IGNORE = ("tests/test_ios_workflow.py",)  # CI excludes it: xdist makes its servers flaky
 TYPING_PYRIGHT_CONFIG = "pyright.standard.json"
+DEEP_TYPING_PYRIGHT_CONFIG = "pyright.typing-deep.json"
 
 # A changed path matches every test file listed for the area it falls in. Per-file mapping
 # (`strength_coach/features/x.py` -> `tests/test_x.py`, `tests/test_y.py` -> itself) is applied
@@ -167,11 +168,12 @@ def lane_lint(files: list[str]) -> int:
     return _run([_python(), "-m", "ruff", "check", *lint], what="ruff")
 
 
-def lane_typing() -> int:
+def lane_typing(deep: bool = False) -> int:
+    config = DEEP_TYPING_PYRIGHT_CONFIG if deep else TYPING_PYRIGHT_CONFIG
     return _run([
         _python(), "-m", "pyright", "--pythonpath", _python(),
-        "--project", TYPING_PYRIGHT_CONFIG,
-    ], what="typing audit")
+        "--project", config,
+    ], what="deep typing audit" if deep else "typing audit")
 
 
 def lane_deprecations(deep: bool = False) -> int:
@@ -223,13 +225,13 @@ def main(argv: list[str] | None = None) -> int:
                         choices=("fast", "lint", "docs", "full", "install-hook", "typing", "deprecations"),
                         default="fast")
     parser.add_argument("--deep", action="store_true",
-                        help="for the deprecations lane: also analyze library source types")
+                        help="for the typing and deprecations lanes: also analyze library source types")
     parser.add_argument("--files", nargs="*", default=[], help="paths to treat as changed")
     args = parser.parse_args(argv)
     if args.lane == "full":
         return lane_full()
     if args.lane == "typing":
-        return lane_typing()
+        return lane_typing(deep=args.deep)
     if args.lane == "deprecations":
         return lane_deprecations(deep=args.deep)
     if args.lane == "docs":

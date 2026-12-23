@@ -31,6 +31,7 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from pandas.util import hash_pandas_object
 
 CONTENT_DIGEST_VERSION = "prescription-content-v1"
 
@@ -336,7 +337,7 @@ def _payload_digest(payload: bytes, mask: np.ndarray | None = None) -> str:
 def _string_values_digest(series: pd.Series, *, path: str) -> str:
     """Hash a pandas string column, preserving positions of missing values."""
     mask = np.asarray(series.isna(), dtype=bool)
-    hashes = pd.util.hash_pandas_object(series, index=False).to_numpy(dtype="<u8")
+    hashes = cast(Any, hash_pandas_object)(series, index=False).to_numpy(dtype="<u8")
     return _payload_digest(hashes.tobytes(), mask)
 
 
