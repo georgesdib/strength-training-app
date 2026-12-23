@@ -353,6 +353,7 @@ def test_review_sheet_is_read_only_history(server):
             "scores": {"RIR_ADHERENCE": 1.0}, "confidence": "high",
         })
     assert excinfo.value.code == 404
+    excinfo.value.close()
 
 
 def test_docs_are_rendered_local(server):
@@ -381,6 +382,7 @@ def test_docs_api_exposes_only_the_public_manifest(server):
         with pytest.raises(urllib.error.HTTPError) as excinfo:
             get(server, "/api/docs/" + quote(name, safe=""))
         assert excinfo.value.code == 400, name
+        excinfo.value.close()
 
 
 def test_markdown_tables_and_links():
@@ -411,6 +413,7 @@ def test_upload_requires_the_training_file(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, "/api/import", {"readiness": {"name": "r.csv", "text": "x"}})
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
@@ -726,12 +729,14 @@ def test_vbt_profile_rejects_an_out_of_range_rep_count(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/exercises/bench_press/vbt-profile?rep=99")
     assert excinfo.value.code in (400, 422)
+    excinfo.value.close()
 
 
 def test_rubric_calibration_endpoint_is_gone(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/calibrate")
     assert excinfo.value.code == 404
+    excinfo.value.close()
 
 def post_status(base: str, path: str, payload: dict) -> tuple[int, str]:
     request = urllib.request.Request(
@@ -744,7 +749,10 @@ def post_status(base: str, path: str, payload: dict) -> tuple[int, str]:
         with urllib.request.urlopen(request) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode()
+        try:
+            return exc.code, exc.read().decode()
+        finally:
+            exc.close()
 
 
 def test_the_shadow_review_endpoint_never_allows_activation(server):
@@ -859,7 +867,10 @@ def post_with_headers(base: str, path: str, payload: dict, headers: dict) -> tup
         with urllib.request.urlopen(request) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode()
+        try:
+            return exc.code, exc.read().decode()
+        finally:
+            exc.close()
 
 
 def test_the_terminal_route_is_gone(server):
@@ -1018,6 +1029,7 @@ def test_measurements_support_date_bounds_and_pagination(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/measurements?from=2024-01-20&to=2024-01-01")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_fatigue_model_endpoint_is_shadow_only(server):
@@ -1049,6 +1061,7 @@ def test_the_substitution_endpoint_rejects_an_unknown_session_type(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/substitution?date=2024-01-31&session_type=nope")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_exercise_catalog_endpoint(server):
@@ -1229,6 +1242,7 @@ def test_volume_ledger_endpoint(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/volume?date=2024-01-15&weeks=4&accounting=invalid")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_volume_budget_endpoint_is_read_only(server):
@@ -1994,6 +2008,7 @@ def test_exercise_history_api_returns_completed_sets_and_pages(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/exercise-history?exercise_id=not_a_lift")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_review_marks_close_the_workout(server):
@@ -2022,6 +2037,7 @@ def test_review_marks_close_the_workout(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, f"/api/review/{workout_id}", {"scores": {}})
     assert excinfo.value.code == 404
+    excinfo.value.close()
     comparison = {
         item["exercise_id"]: item for item in sheet["workout"]["comparison"]["items"]
     }
@@ -2344,6 +2360,7 @@ def test_the_light_e1rm_read_returns_only_the_requested_lift(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/state/e1rm")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_resolver_preview_uses_the_direct_prescription_response(server):
@@ -2746,6 +2763,7 @@ def test_unexpected_errors_are_generic_and_logged(caplog, monkeypatch, server):
         get(server, "/api/overview")
     assert excinfo.value.code == 500
     body = excinfo.value.read().decode()
+    excinfo.value.close()
     assert "internal server error" in body
     assert "secret path" not in body
     assert "RuntimeError" in caplog.text
@@ -2777,6 +2795,7 @@ def test_workout_summary_api_status_and_productivity(server):
         get(server, f"/api/workout/{workout_id}/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 409
+        exc.close()
     else:
         raise AssertionError("in-progress summary should be 409")
 
@@ -2791,6 +2810,7 @@ def test_workout_summary_api_status_and_productivity(server):
         get(server, "/api/workout/missing/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 404
+        exc.close()
     else:
         raise AssertionError("unknown summary should be 404")
 
@@ -2861,6 +2881,7 @@ def test_monitoring_analysis_api_structure_and_date_validation(server):
         get(server, "/api/monitoring-analysis?as_of=not-a-date")
     except urllib.error.HTTPError as exc:
         assert exc.code == 400
+        exc.close()
     else:
         raise AssertionError("invalid as_of should be 400")
 
@@ -3075,6 +3096,7 @@ def test_step5_report_window_endpoints(server):
             get(server, path)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
+            exc.close()
         else:
             raise AssertionError(path + " should be rejected")
 
@@ -3113,6 +3135,7 @@ def test_volume_week_bounds_are_enforced(server):
             get(server, "/api/volume?weeks=" + weeks)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400, weeks
+            exc.close()
         else:
             raise AssertionError("weeks=" + weeks + " should be rejected")
 
@@ -3249,6 +3272,7 @@ def test_ios_settings_api_round_trip_and_validation(server, tmp_path, monkeypatc
         })
     assert excinfo.value.code == 400
     fields = json.loads(excinfo.value.read().decode()).get("fields", {})
+    excinfo.value.close()
     assert "receipt_retention_days" in fields
     assert config.read_text(encoding="utf-8") == before
 
@@ -3454,6 +3478,7 @@ def test_active_workout_does_not_expose_completed_adherence(server):
         get(server, f"/api/workout/{workout_id}/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 409
+        exc.close()
     else:
         raise AssertionError("in-progress summary should be 409")
 
@@ -3701,6 +3726,7 @@ def test_adherence_analytics_api_empty_range_legacy_and_validation(server):
             get(server, "/api/adherence/analytics?" + query)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400, query
+            exc.close()
         else:
             raise AssertionError(f"{query} should be 400")
 
@@ -4045,6 +4071,7 @@ def test_observations_endpoint_is_read_only_and_validates_weeks(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/observations?weeks=0")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_nudge_endpoint_returns_the_review_list(server):
@@ -4061,6 +4088,7 @@ def test_nudge_endpoint_returns_the_review_list(server):
             "action": "hide", "key": "nudge:rir:session", "date": "2024-03-01",
         })
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_observations_payload_carries_a_count(server):

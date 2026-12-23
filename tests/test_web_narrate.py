@@ -78,7 +78,10 @@ def _post(base, body):
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.status, json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode() or "{}")
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        finally:
+            exc.close()
 
 
 def test_narrate_route_returns_narrative_and_traces(web):

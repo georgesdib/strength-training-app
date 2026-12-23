@@ -93,11 +93,13 @@ def _request_full(base, path, *, method="GET", payload=None, token=None,
             return response.status, json.loads(raw), dict(response.headers)
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8")
+        headers = dict(exc.headers)
+        exc.close()
         try:
             body = json.loads(raw)
         except ValueError:
             body = {"raw": raw}
-        return exc.code, body, dict(exc.headers)
+        return exc.code, body, headers
 
 
 def _request(base, path, **kwargs):

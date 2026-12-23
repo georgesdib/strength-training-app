@@ -58,6 +58,9 @@ markers = [
 ]
 filterwarnings = [
     "error::FutureWarning",
+    # Unclosed sockets and SQLite connections are test bugs; fail at the leak instead of
+    # leaving a warning that xdist attributes to whichever test happens to run GC.
+    "error::ResourceWarning",
 ]
 
 [tool.ruff]

@@ -333,6 +333,7 @@ def test_resolver_preview_returns_409_with_reasons(tmp_path):
         assert body["code"] == "no_session_available"
         assert set(body["reasons"]) == set(schedule.SESSION_TYPES)
         assert body["suggestions"]
+        raised.value.close()
     finally:
         httpd.shutdown()
         httpd.server_close()

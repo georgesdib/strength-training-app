@@ -167,6 +167,8 @@ def test_openai_client_speaks_chat_completions():
         response = client.complete("hello", system="be brief")
     finally:
         server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
     assert response.text == "ready"
     assert response.tokens == 7
@@ -203,5 +205,4 @@ def test_empty_completion_is_rejected():
 
 
 # --- fixtures --------------------------------------------------------------
-
 

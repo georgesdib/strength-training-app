@@ -184,6 +184,7 @@ def test_search_endpoint_rejects_a_long_query(web):
     with pytest.raises(urllib.error.HTTPError) as failure:
         urllib.request.urlopen(web + "/api/search?q=" + "x" * 200, timeout=20)
     assert failure.value.code == 400
+    failure.value.close()
 
 
 def test_page_ships_the_palette():

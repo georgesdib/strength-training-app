@@ -84,6 +84,7 @@ def _request(base, path, *, method="GET", payload=None, token=None, headers=None
             return response.status, json.loads(raw) if raw else None
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8")
+        exc.close()
         try:
             body = json.loads(raw)
         except ValueError:
