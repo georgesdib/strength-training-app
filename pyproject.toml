@@ -88,6 +88,8 @@ reportMissingImports = "error"
 reportMissingModuleSource = "error"
 # Keep suppressions honest; stale type: ignore comments are removed or retired.
 reportUnnecessaryTypeIgnoreComment = "error"
+# Reject annotations that are not valid PEP 484 type forms (e.g. binary operators).
+reportInvalidTypeForm = "error"
 extraPaths = ["tests", "tools"]
 # Routine audit: keep library-source analysis off for speed. The release-time audit
 # (`tools/check.py deprecations --deep`, config pyright.release.json) turns it on.

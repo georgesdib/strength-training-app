@@ -4,6 +4,7 @@
   "reportMissingImports": "error",
   "reportMissingModuleSource": "error",
   "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportInvalidTypeForm": "error",
   "useLibraryCodeForTypes": true,
   "pythonVersion": "3.13",
   "include": ["strength_coach", "tools", "tests"],
