@@ -58,4 +58,4 @@ def test_pyright_config_modes_are_explicit() -> None:
     assert configs["release"]["useLibraryCodeForTypes"] is True
     assert configs["typing-deep"]["useLibraryCodeForTypes"] is True
     assert configs["release"]["include"] == configs["base"]["include"]
-    assert set(configs["typing-deep"]["include"]) <= set(configs["standard"]["include"])
+    assert configs["typing-deep"]["include"] == configs["standard"]["include"]

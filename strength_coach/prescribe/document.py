@@ -26,7 +26,7 @@ from dataclasses import fields, is_dataclass
 from decimal import Decimal
 from pathlib import Path, PurePath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -381,11 +381,11 @@ def _decode_series(values: list[Any], dtype: str, *, path: str) -> pd.Series:
         if dtype == "object":
             return pd.Series(values, dtype=object)
         if dtype.startswith("datetime64"):
-            return pd.Series(pd.to_datetime(values)).astype(dtype)
+            return pd.Series(pd.to_datetime(values)).astype(cast(Any, dtype))
         if dtype.startswith("timedelta64"):
-            return pd.Series(pd.to_timedelta(values)).astype(dtype)
+            return pd.Series(pd.to_timedelta(values)).astype(cast(Any, dtype))
         if dtype in {"Float64", "Int64", "UInt64", "boolean", "string"}:
-            return pd.Series(pd.array(values, dtype=dtype))
+            return pd.Series(pd.array(values, dtype=cast(Any, dtype)))
         return pd.Series(values, dtype=dtype)
     except (TypeError, ValueError, OverflowError) as exc:
         raise DocumentError(f"{path}: cannot restore {dtype} column: {exc}") from exc

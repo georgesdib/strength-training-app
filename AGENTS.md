@@ -29,8 +29,8 @@ narrow optional values explicitly. A type-suppression comment is a last resort a
 explain why it is needed. Pyright `standard` is a blocking CI gate for
 `strength_coach/prescribe`, `strength_coach/domain` and `strength_coach/rules`
 (`./check.sh typing`, ROADMAP §4.19 P3); elsewhere it is a review standard until that gate
-expands. The tag-triggered release workflow also runs the standard audit for prescribe and
-domain with library source types (`./check.sh typing --deep`).
+expands. The tag-triggered release workflow also runs the standard audit for those packages
+with library source types (`./check.sh typing --deep`).
 
 ## Branch
 

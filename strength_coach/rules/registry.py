@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
@@ -155,8 +155,8 @@ def primary_compound_rir_window(
         for exercise_id in rated["exercise_id"].unique()
     }
     values = rated["rir"].astype(int)
-    lows = rated["exercise_id"].astype(str).map(lambda e: windows[e][0])
-    highs = rated["exercise_id"].astype(str).map(lambda e: windows[e][1])
+    lows = rated["exercise_id"].astype(str).map(lambda e: windows[str(e)][0])
+    highs = rated["exercise_id"].astype(str).map(lambda e: windows[str(e)][1])
     below_mask = values < lows
     if suspect:
         below_mask = below_mask | values.isin(suspect)
@@ -167,9 +167,9 @@ def primary_compound_rir_window(
         low, high = windows[str(row.exercise_id)]
         evidence.append(
             Evidence(
-                ref=_set_ref(str(row.session_id), int(row.set_id)),
-                detail=f"{row.exercise_id} at RIR {int(row.rir)}, window {low}-{high}",
-                value=float(row.rir),
+                ref=_set_ref(str(row.session_id), int(cast(Any, row.set_id))),
+                detail=f"{row.exercise_id} at RIR {int(cast(Any, row.rir))}, window {low}-{high}",
+                value=float(cast(Any, row.rir)),
             )
         )
 
@@ -191,7 +191,7 @@ def primary_compound_rir_window(
                 singles += 1
                 evidence.append(
                     Evidence(
-                        ref=_set_ref(str(row.session_id), int(row.set_id)),
+                        ref=_set_ref(str(row.session_id), int(cast(Any, row.set_id))),
                         detail=(
                             f"single at {float(load):.1f} kg = "
                             f"{float(load) / reference_e1rm:.0%} of {reference_e1rm:.1f} kg e1RM"
@@ -546,8 +546,9 @@ def spinal_exposures(
             mean_by_key = dict(zip(means.index, means.to_numpy(), strict=False))
             for key, count in sizes.items():
                 mean = mean_by_key.get(key)
+                group_key = cast(tuple[Any, ...], key)
                 add(
-                    key[1], key[2], key[0], int(count),
+                    group_key[1], group_key[2], group_key[0], int(count),
                     None if mean is None or pd.isna(mean) else float(mean),
                 )
 

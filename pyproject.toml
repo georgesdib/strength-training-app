@@ -31,6 +31,9 @@ dev = [
     "ruff>=0.6",
     # Deprecation audit (reportDeprecated only, see [tool.pyright]); pinned in requirements.lock.
     "pyright>=1.1.414,<2",
+    # Stubs for the pandas/PyYAML APIs read by the typing-gated packages.
+    "pandas-stubs>=3.0.5,<3.1",
+    "types-PyYAML>=6.0.12",
 ]
 docs = [
     "Sphinx>=8,<9",
