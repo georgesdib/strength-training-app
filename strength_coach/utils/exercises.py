@@ -266,9 +266,15 @@ class Taxonomy:
         """Return a copy with `exercise_id` and `exercise_matched_by` columns added."""
         resolved = frame[column].map(self.resolve)
         out = frame.copy()
-        out["exercise_id"] = resolved.map(lambda r: r.id if r else pd.NA)
-        out["exercise_matched_by"] = resolved.map(lambda r: r.matched_by if r else pd.NA)
-        out["exercise_decision"] = resolved.map(lambda r: r.decision if r else pd.NA)
+        out["exercise_id"] = resolved.map(
+            lambda r: r.id if isinstance(r, ResolvedExercise) else pd.NA
+        )
+        out["exercise_matched_by"] = resolved.map(
+            lambda r: r.matched_by if isinstance(r, ResolvedExercise) else pd.NA
+        )
+        out["exercise_decision"] = resolved.map(
+            lambda r: r.decision if isinstance(r, ResolvedExercise) else pd.NA
+        )
         return out
 
     def unmatched(self, names) -> list[str]:

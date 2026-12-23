@@ -13,7 +13,9 @@
     "strength_coach/domain",
     "strength_coach/rules",
     "strength_coach/critique",
-    "strength_coach/store"
+    "strength_coach/store",
+    "strength_coach/utils",
+    "strength_coach/ingest"
   ],
   "extraPaths": ["tests", "tools"],
   "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]

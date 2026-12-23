@@ -9,7 +9,12 @@ and every rolling window downstream.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pandas as pd
+
+if TYPE_CHECKING:
+    from pandas._libs.tslibs import NaTType
 
 # Observed plus defensively expected placeholders. Ordered most specific first.
 NULL_DATE_TOKENS: frozenset[str] = frozenset(
@@ -19,7 +24,7 @@ NULL_DATE_TOKENS: frozenset[str] = frozenset(
 ISO_DATE_FORMAT = "%Y-%m-%d"
 
 
-def parse_date(value: str | None) -> pd.Timestamp:
+def parse_date(value: str | None) -> pd.Timestamp | NaTType:
     """Parse one cell. Returns `pd.NaT` for a known null token or unparseable text."""
     if value is None:
         return pd.NaT

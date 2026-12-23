@@ -42,7 +42,8 @@ and deep deprecation audits, with library source types enabled.
 
 Pyright is the static type checker. `pyright.standard.json` gates `standard` typing for
 `strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules`,
-`strength_coach/critique` and `strength_coach/store`;
+`strength_coach/critique`, `strength_coach/store`, `strength_coach/utils` and
+`strength_coach/ingest`;
 `pyright.release.json` and `pyright.typing-deep.json` are the release-time deep audits. Shared
 diagnostic settings live in `pyproject.toml`; there is no mypy. There is no separate formatter
 or frontend build command.
