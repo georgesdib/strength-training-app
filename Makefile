@@ -4,7 +4,7 @@
 PY ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python)
 F ?=
 
-.PHONY: check lint docs api-docs full deprecations hook
+.PHONY: check lint docs api-docs full typing deprecations hook
 
 check:
 	$(PY) tools/check.py $(if $(F),--files $(F))
@@ -20,6 +20,9 @@ api-docs:
 
 full:
 	$(PY) tools/check.py full
+
+typing:
+	$(PY) tools/check.py typing
 
 deprecations:
 	$(PY) tools/check.py deprecations --deep

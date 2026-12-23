@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from strength_coach.prescribe import session_identity
-from strength_coach.prescribe.store_view import StoreView
+from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.utils import config_io
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
@@ -59,7 +59,7 @@ class NoSessionAvailable(ValueError):
 
 
 def _availability_detail(
-    store: StoreView, before: str | None = None
+    store: StoreView | DocumentView, before: str | None = None
 ) -> dict[str, tuple[bool, str]]:
     """Availability with the first blocking reason, from the same authoritative checks."""
     from strength_coach.prescribe import generator, templates
@@ -104,7 +104,7 @@ def availability(conn, before: str | None = None) -> dict[str, dict[str, Any]]:
     }
 
 
-def _availability(store: StoreView, before: str | None = None) -> dict[str, bool]:
+def _availability(store: StoreView | DocumentView, before: str | None = None) -> dict[str, bool]:
     """Session-type availability, from the resolver when enabled."""
     from strength_coach.prescribe import generator, templates
 
@@ -164,7 +164,10 @@ def _choose_family(recent: list[str], targets: dict[str, int]) -> str:
 
     # Prefer the next family in the squat -> hinge -> bench cycle while it still has a
     # deficit. This is what keeps the rhythm rather than always taking the largest gap.
-    successor = {"squat": "hinge", "hinge": "bench", "bench": "squat"}.get(last_family)
+    successor = (
+        None if last_family is None
+        else {"squat": "hinge", "hinge": "bench", "bench": "squat"}.get(last_family)
+    )
     if successor is not None and deficits[successor] > 0:
         return successor
 
@@ -223,7 +226,7 @@ _AVAILABILITY_CACHE_LOCK = threading.Lock()
 _AVAILABILITY_CACHE_MAX = 64
 
 
-def _availability_cached(store: StoreView, before: str | None) -> dict[str, bool]:
+def _availability_cached(store: StoreView | DocumentView, before: str | None) -> dict[str, bool]:
     """Availability per database revision and date.
 
     A report asks for the next type once per projected session, and every date-key miss rebuilt
@@ -260,7 +263,7 @@ def next_session_type(
 
 
 def next_session_type_from_store(
-    store: StoreView, before: str, *, prior_types=(),
+    store: StoreView | DocumentView, before: str, *, prior_types=(),
     config_stamp: tuple[int, ...] | None = None,
 ) -> str:
     """Choose the next type from recent training days plus any forecast choices.
@@ -292,7 +295,7 @@ def next_session_type_from_store(
         return value
 
 
-def _next_session_type_uncached(store: StoreView, before: str, *, prior_types=()) -> str:
+def _next_session_type_uncached(store: StoreView | DocumentView, before: str, *, prior_types=()) -> str:
     """Uncached rolling-session choice used by the memoised public entry point."""
     days = store.training_days(end=before, with_exercises=False)
     recent = [

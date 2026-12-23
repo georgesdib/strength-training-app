@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Any
 
 from strength_coach import settings_profile
 
@@ -54,7 +55,7 @@ class ResolverSettings:
         return cls.from_values(values)
 
     @classmethod
-    def from_values(cls, values: Mapping[str, object]) -> ResolverSettings:
+    def from_values(cls, values: Mapping[str, Any]) -> ResolverSettings:
         """Build settings from the flattened key/value pairs stored in the athlete profile."""
         weights = {
             key: float(values[f"resolver.weights.{key}"])
@@ -90,5 +91,4 @@ class ResolverSettings:
             competition_peak_weeks=int(values["resolver.competition.peak_weeks"]),
             competition_taper_days=int(values["resolver.competition.taper_days"]),
         )
-
 

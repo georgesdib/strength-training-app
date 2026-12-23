@@ -29,7 +29,7 @@ class Tax:
             "skill": self.skill, "rom": self.rom,
         }
 
-    def mandatory(self, essential: bool) -> tuple[int, int, int]:
+    def mandatory(self, essential: bool) -> tuple[int, ...]:
         if essential:
             return (self.axial, self.systemic, self.skill)
         return (self.axial, self.skill)

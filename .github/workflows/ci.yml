@@ -45,6 +45,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Typing audit (prescribe and domain)
+        run: python -m pyright --pythonpath "$(command -v python)" --project pyright.standard.json
+
       - name: Deprecation audit
         run: python -m pyright --pythonpath "$(command -v python)"
 

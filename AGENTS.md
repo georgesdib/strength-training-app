@@ -26,8 +26,9 @@ must not define training policy.
 Every new or changed piece of code should strive to be type-safe: annotate public
 functions and data structures, prefer precise types over `Any` or unchecked casts, and
 narrow optional values explicitly. A type-suppression comment is a last resort and must
-explain why it is needed. Full type checking is not yet a CI gate (ROADMAP §4.19 P3);
-this is a review standard, not a blocking check.
+explain why it is needed. Pyright `standard` is a blocking CI gate for
+`strength_coach/prescribe` and `strength_coach/domain` (`./check.sh typing`, ROADMAP §4.19
+P3); elsewhere it is a review standard until that gate expands.
 
 ## Branch
 

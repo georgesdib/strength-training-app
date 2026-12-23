@@ -114,7 +114,7 @@ def is_effort(value: int | float | None) -> bool:
 def within_window(value: int | float | None, low: int, high: int) -> bool:
     """Whether a set sits inside a target window. Warm-ups and missing values never do."""
     reading = classify(value)
-    if reading.klass != "effort":
+    if reading.klass != "effort" or reading.value is None:
         return False
     return low <= int(reading.value) <= high
 

@@ -81,14 +81,15 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh --files strength_coach/features/demands.py
     ./check.sh lint            # ruff on changed files only
     ./check.sh docs            # regenerate generated doc blocks, then run the docs tests
-    ./check.sh full            # exactly what CI runs: ruff + pyright deprecation audit + CI markers
+    ./check.sh full            # exactly what CI runs: ruff + typing + deprecation audit + CI markers
                                #   + ios-workflow ignore
+    ./check.sh typing          # Pyright standard on prescribe and domain
     ./check.sh deprecations --deep  # release-time audit: also analyze library source types
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 
 `make check|full|docs|lint` is the same thing where GNU make exists (`check.sh` exists because
 make is absent on the ODROID image).
-`make deprecations` runs the deep release-time audit.
+`make typing` runs the per-package standard audit; `make deprecations` runs the deep release-time audit.
 
 **Policy.** While editing, run `./check.sh` only: it maps a changed path to the tests that cover
 it, so it is seconds, not minutes. Run `./check.sh full` once before a push — that is CI's
@@ -117,8 +118,8 @@ A change is done when:
 8. Dates use formatLocalDate/today, never UTC slices for machine defaults.
 9. Unexpected web errors return a generic 500 and are logged; expected 400/404/409 stay useful.
 10. Request bodies respect MAX_BODY_BYTES; never read an unbounded Content-Length.
-11. ruff check and the pyright deprecation audit pass; line length 110; no new per-file ignore
-    without a reason.
+11. ruff check, the pyright typing audit and the pyright deprecation audit pass; line
+    length 110; no new per-file ignore without a reason.
 
 Tests assert contracts, not incidental order. Golden fixtures pin full item order only
 because the prescription is user-facing. If a test fails only because an unrelated item

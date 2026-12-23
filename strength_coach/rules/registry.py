@@ -561,7 +561,7 @@ def spinal_exposures(
 def weekly_spinal_costs(
     rule: Rule,
     context: RuleContext,
-    extra: Iterable[tuple[str, str, Any]] = (),
+    extra: Iterable[tuple] = (),
 ) -> dict[str, dict[str, Any]]:
     """Per-week weighted cost and exercise mix, optionally including a proposed session."""
     return {

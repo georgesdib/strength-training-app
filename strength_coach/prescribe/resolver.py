@@ -30,7 +30,7 @@ from strength_coach.prescribe.errors import RESOLVER_STAGE_CODES
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
-from strength_coach.prescribe.store_view import StoreView
+from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
 
@@ -335,7 +335,7 @@ def build_resolved(
     policy=None,
     settings: ResolverSettings | None = None,
     beam_config: beam_mod.BeamConfig | None = None,
-    store: StoreView | None = None,
+    store: StoreView | DocumentView | None = None,
 ) -> ResolvedPrescription:
     """Run the resolver inside one shared clean-set snapshot.
 
@@ -373,7 +373,7 @@ def _minimum_session_config(inputs) -> minimum_session.MinimumSessionConfig:
 
 
 def _resolver_setup(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -433,7 +433,7 @@ def _resolver_setup(
 
 
 def _apply_minimum_session_shape(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -499,6 +499,7 @@ def _apply_minimum_session_shape(
         main_id = main_slot.id if main_slot is not None else None
         kept_slots = []
         omitted_slot_objects = []
+        omitted_slots: list[dict[str, Any]] = []
         for slot in shape.template.slots:
             if not (all_pools.pools.get(slot.id) or ()) and slot.id != main_id:
                 omitted_slot_objects.append(slot)
@@ -556,7 +557,7 @@ def _apply_minimum_session_shape(
 
 
 def _candidate_pools_with_fallback(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -656,7 +657,7 @@ def _candidate_pools_with_fallback(
 
 
 def _search_assignments(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -779,7 +780,7 @@ def _validated_best(
 
 
 def _prescription_input_hash(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -943,7 +944,7 @@ def _apply_resolver_notes(
 
 
 def _build_resolved(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,

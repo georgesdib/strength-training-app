@@ -309,7 +309,7 @@ def validate_prescription_output(
                 inputs, view, prescription, pairs, taxonomy,
             ))
     else:
-        slots = _fixed_template_slots(inputs, view, prescription)
+        slots = _fixed_template_slots(inputs, view, prescription) or []
         issues.extend(_item_structure_issues(
             prescription.items, slots, label="TEMPLATE",
         ))

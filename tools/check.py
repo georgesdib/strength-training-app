@@ -6,7 +6,8 @@
     python tools/check.py fast --files strength_coach/features/demands.py
     python tools/check.py lint            # ruff on changed files
     python tools/check.py docs            # regenerate generated doc blocks, then check them
-    python tools/check.py full            # exactly what CI runs: ruff + pyright + pytest
+    python tools/check.py full            # exactly what CI runs: ruff + typing + pyright + pytest
+    python tools/check.py typing          # Pyright standard on prescribe and domain
     python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
     python tools/check.py install-hook    # optional pre-push hook running the fast lane
 
@@ -25,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MARKERS = "not integration and not slow"
 CI_IGNORE = ("tests/test_ios_workflow.py",)  # CI excludes it: xdist makes its servers flaky
+TYPING_PYRIGHT_CONFIG = "pyright.standard.json"
 
 # A changed path matches every test file listed for the area it falls in. Per-file mapping
 # (`strength_coach/features/x.py` -> `tests/test_x.py`, `tests/test_y.py` -> itself) is applied
@@ -149,6 +151,9 @@ def lane_full() -> int:
     code = _run([_python(), "-m", "ruff", "check", "."], what="ruff")
     if code != 0:
         return code
+    code = lane_typing()
+    if code != 0:
+        return code
     code = lane_deprecations()
     if code != 0:
         return code
@@ -160,6 +165,13 @@ def lane_lint(files: list[str]) -> int:
     paths = files or _changed_paths()
     lint = _py_files(paths) or ["."]
     return _run([_python(), "-m", "ruff", "check", *lint], what="ruff")
+
+
+def lane_typing() -> int:
+    return _run([
+        _python(), "-m", "pyright", "--pythonpath", _python(),
+        "--project", TYPING_PYRIGHT_CONFIG,
+    ], what="typing audit")
 
 
 def lane_deprecations(deep: bool = False) -> int:
@@ -208,7 +220,7 @@ def install_hook() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("lane", nargs="?",
-                        choices=("fast", "lint", "docs", "full", "install-hook", "deprecations"),
+                        choices=("fast", "lint", "docs", "full", "install-hook", "typing", "deprecations"),
                         default="fast")
     parser.add_argument("--deep", action="store_true",
                         help="for the deprecations lane: also analyze library source types")
@@ -216,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.lane == "full":
         return lane_full()
+    if args.lane == "typing":
+        return lane_typing()
     if args.lane == "deprecations":
         return lane_deprecations(deep=args.deep)
     if args.lane == "docs":

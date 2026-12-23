@@ -12,7 +12,7 @@ permission (AGENTS.md §3.12).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -68,7 +68,7 @@ def evaluate_from_store(
 
 
 def evaluate_from_records(
-    rules: list[dict],
+    rules: Sequence[dict],
     ratings: Mapping[str, dict],
     exercise_ids: list[str],
     *,
@@ -83,7 +83,7 @@ def evaluate_from_records(
 
 
 def _evaluate(
-    rules: list[dict],
+    rules: Sequence[dict],
     ratings: Mapping[str, dict],
     exercise_ids: list[str],
     *,

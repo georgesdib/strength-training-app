@@ -76,7 +76,7 @@ def _canonical(exercise_id: str, entities: Mapping[str, Mapping[str, Any]]) -> s
 def _vbt_component(
     last: pd.DataFrame,
     exercise_id: str,
-    calibration: vbt_calibration.CalibrationResult | None,
+    calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None,
 ) -> float | None:
     if calibration is None or last.empty:
         return None
@@ -114,7 +114,7 @@ def compute(
     exercise_ids: Iterable[str],
     on_date: str,
     *,
-    calibration: vbt_calibration.CalibrationResult | None = None,
+    calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, LiftAdjustment]:
     """One adjustment per exercise, from history up to and including the date."""

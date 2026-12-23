@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -31,7 +31,7 @@ from strength_coach.features import (
 )
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
-from strength_coach.prescribe.store_view import StoreView
+from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
@@ -163,7 +163,7 @@ class _GenerationState:
 
 
 def _prepare_generation(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -185,6 +185,7 @@ def _prepare_generation(
     policy = _policy_for_store(store, policy)
     settings = settings or store.resolver_settings
     runtime = runtime or store.features
+    assert runtime is not None
     if context is None:
         context = RuleContext.from_view(
             store,
@@ -607,7 +608,7 @@ def _order_candidate_pools(
     auto_by_slot: Mapping[str, Sequence[str]],
     raw_pools: Mapping[str, Sequence[str]],
     vetoed: set[str],
-    active_linked: set[str],
+    active_linked: Set[str],
     suitability,
     policy,
     taxonomy,
@@ -695,7 +696,7 @@ def candidate_pools(
     dwell_variant: str = "full",
     allow_empty_slots: bool = False,
     templates_body: str | None = None,
-    store: StoreView | None = None,
+    store: StoreView | DocumentView | None = None,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
@@ -759,7 +760,7 @@ def _candidate_catalogue_for(store, policy):
 
 
 def candidate_pools_from_store(
-    store: StoreView,
+    store: StoreView | DocumentView,
     *,
     for_date: str,
     session_type: str,
@@ -932,7 +933,7 @@ def _structure_check(
     main_slot: templates.Slot | None,
     pools: Mapping[str, Sequence[str]],
     vetoed: set[str],
-    active_injury: set[str],
+    active_injury: Set[str],
     suitability: Mapping[str, Mapping[str, Any]],
     dwell_counts: Mapping[str, int],
     settings: ResolverSettings,
@@ -1036,7 +1037,7 @@ def session_availability(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
-    store: StoreView | None = None,
+    store: StoreView | DocumentView | None = None,
 ) -> dict[str, tuple[bool, str]]:
     """Pool-aware availability and the first blocking reason, per identity. Read-only.
 
@@ -1087,7 +1088,7 @@ def main_lift_availability(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
-    store: StoreView | None = None,
+    store: StoreView | DocumentView | None = None,
 ) -> dict[str, bool]:
     """Whether each identity's main slot has at least one automatically eligible lift."""
     store = store if store is not None else StoreView.from_connection(conn, for_date)
@@ -1115,6 +1116,7 @@ def main_lift_availability(
                 suitability=suitability,
                 dwell_counts=dwell_counts,
                 allow_empty_slots=True,
+                store=store,
             )
         except Exception:
             out[session_type] = False
@@ -1131,7 +1133,7 @@ def available_session_types(
     for_date: str,
     *,
     policy: resolver_policy.ResolverPolicy | None = None,
-    store: StoreView | None = None,
+    store: StoreView | DocumentView | None = None,
 ) -> dict[str, bool]:
     """Boolean view of session_availability for callers that need only the flag."""
     return {
@@ -1379,7 +1381,7 @@ def _candidate_class(
     exercise_id: str,
     permitted: set[str],
     vetoed: set[str],
-    active_injury: set[str],
+    active_injury: Set[str],
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
@@ -1425,7 +1427,7 @@ def _classify_candidates(
     pool: Sequence[str],
     permitted: set[str],
     vetoed: set[str],
-    active_injury: set[str],
+    active_injury: Set[str],
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
@@ -1474,7 +1476,7 @@ def _omission_diagnostic(
     pool: Sequence[str],
     permitted: set[str],
     vetoed: set[str],
-    active_injury: set[str],
+    active_injury: Set[str],
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
@@ -1893,7 +1895,7 @@ def _repair_candidates(
     pool: Sequence[str],
     permitted,
     vetoed: set[str],
-    active_linked: set[str],
+    active_linked: Set[str],
     suitability,
     settings,
     taxonomy,
@@ -1938,7 +1940,7 @@ def _repair_required(
     suitability: Mapping[str, Mapping[str, Any]],
     dwell_counts: Mapping[str, int],
     vetoed: set[str],
-    active_linked: set[str],
+    active_linked: Set[str],
     taxonomy: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     accounting: RuleContext,
