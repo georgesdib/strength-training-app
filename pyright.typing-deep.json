@@ -3,6 +3,7 @@
   "reportDeprecated": "error",
   "reportMissingImports": "error",
   "reportMissingModuleSource": "error",
+  "reportMissingTypeStubs": "error",
   "reportUnnecessaryTypeIgnoreComment": "error",
   "reportInvalidTypeForm": "error",
   "useLibraryCodeForTypes": true,
@@ -11,7 +12,8 @@
     "strength_coach/prescribe",
     "strength_coach/domain",
     "strength_coach/rules",
-    "strength_coach/critique"
+    "strength_coach/critique",
+    "strength_coach/store"
   ],
   "extraPaths": ["tests", "tools"],
   "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]

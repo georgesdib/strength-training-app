@@ -129,8 +129,9 @@ def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, A
             cost = float(merged["spinal_cost"])
         except (TypeError, ValueError) as exc:
             raise ValueError("spinal_cost must be a number between 0 and 5") from exc
+        current_raw = current.get("spinal_cost")
         try:
-            current_cost = float(current.get("spinal_cost"))
+            current_cost = float(current_raw) if current_raw is not None else None
         except (TypeError, ValueError):
             current_cost = None
         if cost != current_cost:

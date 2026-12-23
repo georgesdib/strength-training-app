@@ -27,8 +27,8 @@ Every new or changed piece of code should strive to be type-safe: annotate publi
 functions and data structures, prefer precise types over `Any` or unchecked casts, and
 narrow optional values explicitly. A type-suppression comment is a last resort and must
 explain why it is needed. Pyright `standard` is a blocking CI gate for
-`strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules` and
-`strength_coach/critique`
+`strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules`,
+`strength_coach/critique` and `strength_coach/store`
 (`./check.sh typing`, ROADMAP §4.19 P3); elsewhere it is a review standard until that gate
 expands. The tag-triggered release workflow also runs the standard audit for those packages
 with library source types (`./check.sh typing --deep`).

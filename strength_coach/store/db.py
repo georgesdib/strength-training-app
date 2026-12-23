@@ -215,7 +215,8 @@ def _apply_migration(conn: sqlite3.Connection, migration: Migration) -> None:
     foreign_keys_was_on = bool(conn.execute("PRAGMA foreign_keys").fetchone()[0])
     try:
         for statement in pragmas:
-            if _FOREIGN_KEYS_PRAGMA.match(statement).group(1).upper() == "OFF":
+            match = _FOREIGN_KEYS_PRAGMA.match(statement)
+            if match is not None and match.group(1).upper() == "OFF":
                 conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
         try:

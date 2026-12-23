@@ -38,6 +38,14 @@ from strength_coach.utils import numeric
 # --- small helpers ---------------------------------------------------------
 
 
+def _lastrowid(cursor: sqlite3.Cursor) -> int:
+    """The row id of the INSERT that just ran; appends rely on SQLite setting it."""
+    lastrowid = cursor.lastrowid
+    if lastrowid is None:
+        raise RuntimeError("INSERT did not produce a row id")
+    return lastrowid
+
+
 def _opt(value: Any) -> Any:
     """pandas NaN/NA -> SQL NULL, everything else unchanged."""
     if value is None:
@@ -106,7 +114,7 @@ def store_raw_rows(
     if table_name not in {"training", "readiness"}:
         raise ValueError(f"unknown table_name: {table_name}")
 
-    def payload_of(record: Mapping[str, Any]) -> str:
+    def payload_of(record: Mapping[Any, Any]) -> str:
         return _json({str(k): (None if _opt(v) is None else str(v)) for k, v in record.items()})
 
     def fingerprint(payload: str) -> str:
@@ -142,7 +150,7 @@ def store_raw_rows(
             "VALUES (?, ?, ?, ?)",
             (table_name, index, file_sha256, payload),
         )
-        mapping[index] = int(cursor.lastrowid)
+        mapping[index] = _lastrowid(cursor)
         inserted += 1
     return mapping, inserted
 
@@ -535,7 +543,7 @@ def append_e1rm_override(
         """,
         (exercise_id, float(e1rm_kg), effective_from, expires_on, reason, source),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_e1rm_withdrawal(
@@ -562,7 +570,7 @@ def append_e1rm_withdrawal(
         """,
         (exercise_id, effective_from, note, source),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_athlete_profile(
@@ -680,7 +688,7 @@ def append_athlete_constraint(
             int(supersedes) if supersedes is not None else None,
         ),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def retire_athlete_constraint(
@@ -728,7 +736,7 @@ def retire_athlete_constraint(
             int(constraint_id),
         ),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_exercise_suitability(
@@ -813,7 +821,7 @@ def append_declared_break(
         """,
         (starts_on, ends_on, reason, note, cancels_break_id),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_scheduled_deload_postponement(
@@ -832,7 +840,7 @@ def append_scheduled_deload_postponement(
         """,
         (str(operation_id), str(recorded_on), str(postponed_until)),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_scheduled_deload_decision(
@@ -862,7 +870,7 @@ def append_scheduled_deload_decision(
             reconsider_after_issuance_id,
         ),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def append_symptom(
@@ -921,7 +929,7 @@ def append_symptom(
                 chosen_side,
             ),
         )
-        log_id = int(cursor.lastrowid)
+        log_id = _lastrowid(cursor)
         if chosen_characters:
             conn.executemany(
                 "INSERT INTO symptom_character (log_id, character_id) VALUES (?, ?)",
@@ -1477,7 +1485,7 @@ def append_settings_profile(
         "INSERT INTO settings_profile (effective_from, overrides_json, reason) VALUES (?, ?, ?)",
         (str(effective_from), _json(dict(overrides)), reason),
     )
-    return int(cursor.lastrowid)
+    return _lastrowid(cursor)
 
 
 def settings_profile_latest(

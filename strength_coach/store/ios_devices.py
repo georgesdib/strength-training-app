@@ -231,6 +231,7 @@ def pair(conn, *, code: object, label: object = None,
         raise PairingError(401, "wrong pairing code")
     if row["used_at"] is not None:
         if operation_id is not None:
+            assert request_digest is not None
             with transaction(conn):
                 replay = _pair_receipt(
                     conn, digest, operation_id, request_digest, now_iso
@@ -256,6 +257,7 @@ def pair(conn, *, code: object, label: object = None,
         # Recheck under the write lock: concurrent retries with the same key replay the
         # winner's response rather than consuming the one-use code twice.
         if operation_id is not None:
+            assert request_digest is not None
             replay = _pair_receipt(
                 conn, digest, operation_id, request_digest, now_iso
             )
@@ -268,6 +270,7 @@ def pair(conn, *, code: object, label: object = None,
         )
         if marked.rowcount != 1:
             if operation_id is not None:
+                assert request_digest is not None
                 replay = _pair_receipt(
                     conn, digest, operation_id, request_digest, now_iso
                 )
@@ -281,6 +284,7 @@ def pair(conn, *, code: object, label: object = None,
             (device_id, clean_label, credentials.hash_token(token), now_iso),
         )
         if operation_id is not None:
+            assert request_digest is not None
             conn.execute(
                 "INSERT INTO ios_pairing_receipt "
                 "(code_hash, operation_id, request_hash, response_json, created_at, expires_at) "

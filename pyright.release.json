@@ -3,6 +3,7 @@
   "reportDeprecated": "error",
   "reportMissingImports": "error",
   "reportMissingModuleSource": "error",
+  "reportMissingTypeStubs": "error",
   "reportUnnecessaryTypeIgnoreComment": "error",
   "reportInvalidTypeForm": "error",
   "useLibraryCodeForTypes": true,

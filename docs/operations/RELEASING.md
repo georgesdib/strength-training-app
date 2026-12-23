@@ -41,8 +41,8 @@ The release workflow runs all optional layers before publishing. It also runs th
 and deep deprecation audits, with library source types enabled.
 
 Pyright is the static type checker. `pyright.standard.json` gates `standard` typing for
-`strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules` and
-`strength_coach/critique`;
+`strength_coach/prescribe`, `strength_coach/domain`, `strength_coach/rules`,
+`strength_coach/critique` and `strength_coach/store`;
 `pyright.release.json` and `pyright.typing-deep.json` are the release-time deep audits. Shared
 diagnostic settings live in `pyproject.toml`; there is no mypy. There is no separate formatter
 or frontend build command.

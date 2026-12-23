@@ -89,6 +89,8 @@ reportDeprecated = "error"
 reportMissingImports = "error"
 # An import that resolves only to a stub/source-less module fails at runtime.
 reportMissingModuleSource = "error"
+# Stubs are pinned in the dev extras; an untyped third-party import fails the audit.
+reportMissingTypeStubs = "error"
 # Keep suppressions honest; stale type: ignore comments are removed or retired.
 reportUnnecessaryTypeIgnoreComment = "error"
 # Reject annotations that are not valid PEP 484 type forms (e.g. binary operators).
