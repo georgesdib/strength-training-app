@@ -81,7 +81,8 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh --files strength_coach/features/demands.py
     ./check.sh lint            # ruff on changed files only
     ./check.sh docs            # regenerate generated doc blocks, then run the docs tests
-    ./check.sh full            # exactly what CI runs: ruff + CI markers + ios-workflow ignore
+    ./check.sh full            # exactly what CI runs: ruff + pyright deprecation audit + CI markers
+                               #   + ios-workflow ignore
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 
 `make check|full|docs|lint` is the same thing where GNU make exists (`check.sh` exists because
@@ -114,7 +115,8 @@ A change is done when:
 8. Dates use formatLocalDate/today, never UTC slices for machine defaults.
 9. Unexpected web errors return a generic 500 and are logged; expected 400/404/409 stay useful.
 10. Request bodies respect MAX_BODY_BYTES; never read an unbounded Content-Length.
-11. ruff check passes; line length 110; no new per-file ignore without a reason.
+11. ruff check and the pyright deprecation audit pass; line length 110; no new per-file ignore
+    without a reason.
 
 Tests assert contracts, not incidental order. Golden fixtures pin full item order only
 because the prescription is user-facing. If a test fails only because an unrelated item

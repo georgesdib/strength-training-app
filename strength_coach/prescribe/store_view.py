@@ -16,7 +16,7 @@ implementation of each read, and the facade only renames its caller.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -278,7 +278,7 @@ class StoreView:
         return settings_profile.budget_overrides(self.conn, self.for_date)
 
     @contextmanager
-    def snapshot(self) -> Iterator[None]:
+    def snapshot(self) -> Generator[None]:
         """Share clean-set reads across one build; see `queries.clean_sets_snapshot`."""
         with queries.clean_sets_snapshot(self.conn):
             yield
@@ -573,7 +573,7 @@ class DocumentView:
         return breaks.break_weeks_from_rows(self.derived.declared_breaks, start, end)
 
     @contextmanager
-    def snapshot(self) -> Iterator[None]:
+    def snapshot(self) -> Generator[None]:
         """No database cache to scope: the document is already one snapshot."""
         yield
 

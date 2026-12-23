@@ -148,6 +148,9 @@ def lane_full() -> int:
     code = _run([_python(), "-m", "ruff", "check", "."], what="ruff")
     if code != 0:
         return code
+    code = _run([_python(), "-m", "pyright", "--pythonpath", _python()], what="deprecation audit")
+    if code != 0:
+        return code
     args = [_python(), "-m", "pytest", "-m", MARKERS, "--ignore=" + CI_IGNORE[0]]
     return _run(args, what="CI selection")
 

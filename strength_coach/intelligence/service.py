@@ -24,7 +24,7 @@ import hashlib
 import logging
 import sqlite3
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 
 import strength_coach
@@ -71,7 +71,7 @@ def local_timezone_name() -> str:
 
 
 @contextlib.contextmanager
-def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
+def read_snapshot(conn: sqlite3.Connection) -> Generator[None]:
     """Run reads inside one consistent snapshot and discard anything that writes.
 
     A caller that already opened a transaction owns it and is left alone. Otherwise a deferred

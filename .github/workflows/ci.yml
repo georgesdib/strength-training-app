@@ -45,6 +45,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Deprecation audit
+        run: python -m pyright --pythonpath "$(command -v python)"
+
       - name: Unit and golden tests
         # test_ios_workflow.py starts real servers and polls async plan requests;
         # under xdist it times out different tests on different runs. It is kept

@@ -11,7 +11,7 @@ import asyncio
 import json
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -32,7 +32,7 @@ def current_principal() -> Principal:
 
 
 @contextmanager
-def authenticated(principal: Principal) -> Iterator[Principal]:
+def authenticated(principal: Principal) -> Generator[Principal]:
     """Set the request principal; used by tests and by any future in-process transport."""
     token = _PRINCIPAL.set(principal)
     try:

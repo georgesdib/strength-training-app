@@ -29,6 +29,8 @@ dev = [
     # ~8 min to ~4.5 min. `-n 0` is the serial escape hatch.
     "pytest-xdist>=3.6",
     "ruff>=0.6",
+    # Deprecation audit (reportDeprecated only, see [tool.pyright]); pinned in requirements.lock.
+    "pyright>=1.1.414,<2",
 ]
 docs = [
     "Sphinx>=8,<9",
@@ -65,3 +67,18 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]
+
+[tool.pyright]
+# Deprecation audit only. The server is not type-checked, so every other pyright rule would
+# swamp the check with existing typing gaps. reportDeprecated is raised to an error so a
+# deprecated stdlib/third-party API (for example @contextmanager annotated -> Iterator)
+# fails CI instead of appearing only in an editor.
+typeCheckingMode = "off"
+reportDeprecated = "error"
+# Import resolution is not audited here: optional tools import test helpers and optional
+# extras, and a missing import must not noise up (or hide) the deprecation check.
+reportMissingImports = "none"
+useLibraryCodeForTypes = false
+pythonVersion = "3.13"
+include = ["strength_coach", "tools", "tests"]
+exclude = ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]

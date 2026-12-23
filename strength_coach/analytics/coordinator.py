@@ -14,7 +14,7 @@ import datetime as dt
 import os
 import sqlite3
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 
 from strength_coach.analytics.families import FamilySpec, spec_for
 from strength_coach.analytics.revision import current_revision, family_revision
@@ -28,7 +28,7 @@ _READY_CACHE: contextvars.ContextVar[dict[tuple[int, str], bool] | None] = (
 
 
 @contextlib.contextmanager
-def ready_cache() -> Iterator[None]:
+def ready_cache() -> Generator[None]:
     """Memoise is_ready for one read-only scope (a weekly-review composition)."""
     token = _READY_CACHE.set({})
     try:
