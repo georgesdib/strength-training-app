@@ -7,7 +7,12 @@
   "reportInvalidTypeForm": "error",
   "useLibraryCodeForTypes": false,
   "pythonVersion": "3.13",
-  "include": ["strength_coach/prescribe", "strength_coach/domain", "strength_coach/rules"],
+  "include": [
+    "strength_coach/prescribe",
+    "strength_coach/domain",
+    "strength_coach/rules",
+    "strength_coach/critique"
+  ],
   "extraPaths": ["tests", "tools"],
   "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]
 }

@@ -14,7 +14,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -173,7 +173,7 @@ def build_facts(
         essential = [
             (
                 slot.id,
-                (snapshot_assignment.get(slot.id),)
+                (cast(str, snapshot_assignment.get(slot.id)),)
                 if snapshot_assignment.get(slot.id) else slot.exercises,
             )
             for slot in template.slots if slot.essential
