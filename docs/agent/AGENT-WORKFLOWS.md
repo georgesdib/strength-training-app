@@ -69,7 +69,7 @@ utils ← domain ← ingest/store ← features ← rules/prescribe/critique ← 
 - Shared computation belongs in utils (pure) or domain (domain arithmetic), never re-implemented.
 - Config, not code: taxonomy, templates, rules, thresholds, rep ranges, load increments.
 - Prefer small pure functions with explicit inputs; no global mutable state.
-- Type-hint public functions; docstrings explain why.
+- Type-hint public functions and write type-safe code where practical (see AGENTS.md "Typing"); docstrings explain why.
 - Python 3.13+; use from __future__ import annotations.
 - No new dependency without a reason.
 

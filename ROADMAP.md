@@ -63,6 +63,7 @@ reason in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Both are audi
 |---|---|---|
 | P1 | Record **≥3 measured tests per main lift** so `MOD-E1RM-001` can calibrate the formula (the bias question is data-starved, not mechanism-starved) | **next** — `e1rm tests-needed` reports counted tests per main lift against the gate (the Athlete page shows the same table); `e1rm calibrate` shows the ratio and CI; record from the Athlete page, an Exercises row or the post-workout panel |
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
+| P3 | Type-checking baseline: clean the Pyright `standard` findings in `strength_coach/prescribe` and `strength_coach/domain`, then make `standard` a blocking gate | **trialed 2026-12-23** — 120 findings; one real `_rep_targets` crash fixed, the rest are annotation/contract drift (mostly `engine.py`, `resolver_settings.py`, `volume_budget.py`); `standard` is not enabled. Acceptance: zero `standard` findings on both packages, then add the gate |
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the
 fixed/persistence baseline in a retrospective walk-forward; the current continuity and fatigue

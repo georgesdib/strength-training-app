@@ -21,6 +21,14 @@ must not define training policy.
 "The web UI" and "the UI" mean this server's browser UI under `strength_coach/web/static/`
 (served by `run-web.sh`), never the GUI of an agent harness the session runs in.
 
+## Typing
+
+Every new or changed piece of code should strive to be type-safe: annotate public
+functions and data structures, prefer precise types over `Any` or unchecked casts, and
+narrow optional values explicitly. A type-suppression comment is a last resort and must
+explain why it is needed. Full type checking is not yet a CI gate (ROADMAP §4.19 P3);
+this is a review standard, not a blocking check.
+
 ## Branch
 
 - Development happens on development, not main.
