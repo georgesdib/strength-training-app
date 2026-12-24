@@ -673,6 +673,7 @@ function wirePhonePlanAmendForms() {
           body: JSON.stringify(payload),
         });
         notify("Amended plan issued: " + String(data.issued_plan_id || "").slice(0, 8) + ".");
+        await loadSharedWorkoutPlan();
         await loadPhonePlans();
       } catch (error) {
         if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
@@ -822,9 +823,11 @@ async function acceptPhonePlanProposal(dataset) {
     });
     delete phonePlanChats[issuedPlanId];
     notify("Proposed plan accepted: " + String(data.issued_plan_id || "").slice(0, 8) + ".");
+    await loadSharedWorkoutPlan();
     await loadPhonePlans();
   } catch (error) {
     notify(error.message, "error");
+    await loadSharedWorkoutPlan();
     await loadPhonePlans();
   }
 }
@@ -953,6 +956,7 @@ async function discardPhonePlan(dataset) {
       body: JSON.stringify({ issued_plan_id: issuedPlanId }),
     });
     notify("Issued plan discarded.");
+    await loadSharedWorkoutPlan();
     await loadPhonePlans();
   } catch (error) {
     notify(error.message, "error");

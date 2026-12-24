@@ -2513,6 +2513,7 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert "discard-phone-plan-proposal" in app_js
     assert "/api/plan/current" in app_js
     assert "loadSharedWorkoutPlan" in app_js
+    assert "await loadSharedWorkoutPlan();" in app_js
     assert "shared with active phones" in page
     _status, workout_js = get(server, "/static/workout.js")
     assert "/stats" in workout_js
