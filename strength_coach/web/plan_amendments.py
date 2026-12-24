@@ -207,6 +207,24 @@ def _validate_exercise(value: Any) -> str:
     return exercise_id
 
 
+def _reusable_load_catalogue(
+    conn, *, for_date: str, session_type: str,
+) -> str | None:
+    """A previously built catalogue for the same date/session, when one exists.
+
+    Building the full offline-substitution catalogue is the 02:00 worker's expensive step. Web
+    generation/amendment must stay interactive, so it reuses a matching catalogue rather than
+    rebuilding it synchronously; the phone still solves server-side when none is shipped.
+    """
+    row = conn.execute(
+        "SELECT load_catalogue_json FROM ios_issued_plan "
+        "WHERE for_date = ? AND session_type = ? AND load_catalogue_json IS NOT NULL "
+        "ORDER BY created_at DESC LIMIT 1",
+        (for_date, session_type),
+    ).fetchone()
+    return str(row["load_catalogue_json"]) if row is not None else None
+
+
 def _reject_unknown(raw: Mapping[str, Any], allowed: set[str], *, op: str) -> None:
     unknown = sorted(set(raw) - allowed)
     if unknown:
@@ -655,15 +673,9 @@ def publish_web_plan(
         return None
     session_type = str(plan.get("session_type") or requested_session_type)
     plan_json = json.dumps(dict(plan), separators=(",", ":"), default=str)
-    try:
-        load_catalogue = catalogue.dumps(
-            catalogue.build_catalogue(
-                conn, for_date=for_date, session_type=session_type,
-            )
-        )
-    except Exception:  # boundary: the plan is still valid without a catalogue
-        LOGGER.warning("web plan load catalogue failed for %s", for_date)
-        load_catalogue = None
+    load_catalogue = _reusable_load_catalogue(
+        conn, for_date=for_date, session_type=session_type,
+    )
     ready = ios_workflow.now()
     ready_iso = ios_workflow.iso(ready)
     plan_expires_at = ios_workflow.iso(
@@ -794,15 +806,9 @@ def amend_plan(conn, body: Mapping[str, Any]) -> dict[str, Any]:
     plan = prepared.plan
     plan_json = json.dumps(plan, separators=(",", ":"), default=str)
     resolved_type = str(plan.get("session_type") or row["session_type"] or "")
-    try:
-        load_catalogue = catalogue.dumps(
-            catalogue.build_catalogue(
-                conn, for_date=str(row["for_date"]), session_type=resolved_type,
-            )
-        )
-    except Exception:  # boundary: the plan is still valid without a catalogue
-        LOGGER.warning("amended plan load catalogue failed for %s", row["issued_plan_id"])
-        load_catalogue = None
+    load_catalogue = row.get("load_catalogue_json") or _reusable_load_catalogue(
+        conn, for_date=str(row["for_date"]), session_type=resolved_type,
+    )
     ready = ios_workflow.now()
     ready_iso = ios_workflow.iso(ready)
     plan_expires_at = ios_workflow.iso(
