@@ -9,6 +9,7 @@ add new questions as they are asked and keep old entries even when an answer cha
 | Date | Question |
 | --- | --- |
 | 2026-12-21 | Does the type/reason of a declared break (holiday, deload, test, other) change any behaviour? |
+| 2026-12-24 | When a workout is generated for iOS, why does it not appear in the web UI? Is it a different generation path? |
 
 ### Does the type/reason of a declared break change any behaviour? (2026-12-21)
 
@@ -33,6 +34,35 @@ non-cancelled breaks with the same dates behave identically whatever their reaso
 - The authoritative description is [CONTINUITY.md](../technical/readiness/CONTINUITY.md); the
   record and validation live in `strength_coach/features/breaks.py` (migration
   `0035_declared_break.sql`).
+
+### When a workout is generated for iOS, why does it not appear in the web UI? (2026-12-24)
+
+**The request/issuance path is different, but the prescription engine is shared.** A generated
+iOS plan is an *issued plan*, not yet a stored prescription or a workout.
+
+- **iOS path:** the 02:00 pre-generation (`web/plan_requests.py::ensure_todays_plans`) or
+  `POST /api/ios/v1/prescriptions` queues a row in `ios_issued_plan`. The worker
+  (`web/ios_plan_worker.py::build_plan`) calls the shared `build_prescription` and writes the
+  serialized plan to `ios_issued_plan.plan_json`. The plan is served only by
+  `GET /api/ios/v1/plans/current` (`web/server.py::_ios_plan_payload`). At that point no
+  `prescription` or `workout_session` row exists.
+- **Web path:** the Prescribe form calls `POST /api/prescribe/jobs`
+  (`web/static/app.js::requestPrescription`), which runs `web/server.py::_prescribe` through the
+  same `build_prescription` and returns the plan to the browser. The browser keeps that result
+  and, when Start is clicked, posts it to `POST /api/workout/start`
+  (`web/static/workout.js::postWorkoutStart`). The web overview and history read the shared
+  workout/prescription tables and never query `ios_issued_plan`, so an unstarted iOS plan is
+  not shown there.
+- The web start route does inspect `ios_issued_plan` for one reason only: if a phone plan is
+  pending for today, it returns a confirmable 409 `plan_pending_for_phone` instead of silently
+  starting a second session (`web/server.py::_workout_start`).
+- Once the iOS plan is started, `web/server.py::_ios_start` stores the plan as a prescription
+  (`prescribe/persistence.py::store_plan`) and calls `workout.start`
+  (`workout.py::start`), creating the shared workout row and consuming the issued plan. From
+  then on the workout is visible through the same web workout/history views as a web-started
+  workout.
+- So: different issuance and storage path for an unstarted iOS plan, same deterministic
+  prescription builder, and shared workout records after start.
 
 ## Maintaining this FAQ
 
