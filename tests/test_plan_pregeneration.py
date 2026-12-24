@@ -510,6 +510,9 @@ def test_web_prescription_publishes_and_web_claims_shared_plan(http_ios):
     assert shared["shared"] is True
     assert shared["issued_plan_id"] == built["issued_plan_id"]
     assert shared["plan"]["for_date"] == today
+    status, listing = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    assert listing["plans"][0]["issued_plan_id"] == built["issued_plan_id"]
 
     status, phone = _request(
         http_ios["base"], "/api/ios/v1/plans/current",
