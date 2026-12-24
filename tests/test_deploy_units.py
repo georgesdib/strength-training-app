@@ -1,4 +1,4 @@
-"""Deployment units: the analytics maintenance worker follows backend deployments."""
+"""Deployment units: the web process owns the background jobs, not systemd timers."""
 
 from __future__ import annotations
 
@@ -19,51 +19,26 @@ def _unit(name: str) -> configparser.ConfigParser:
     return parser
 
 
-def test_maintenance_worker_uses_the_backend_checkout_and_venv():
-    service = _unit("strength-analytics-maintenance.service")["Service"]
-    assert service["WorkingDirectory"] == "/home/dsh/strength-app/strength-training-app"
-    assert service["ExecStart"].startswith(
-        "/home/dsh/strength-app/strength-training-app/.venv/bin/python"
-    )
-    assert "strength_coach.cli" in service["ExecStart"]
-    assert "--db data/coach.db" in service["ExecStart"]
-    assert service["ExecStart"].endswith("analytics build")
-    assert service["Type"] == "oneshot"
-    assert int(service["TimeoutStartSec"]) <= 3600
-
-
-def test_web_restart_triggers_one_maintenance_run():
+def test_web_unit_has_no_periodic_maintenance_hook():
     web = _unit("strength-coach-web.service")["Service"]
-    post = web["ExecStartPost"]
-    assert "strength-analytics-maintenance.service" in post
-    assert post.startswith("-"), "a missing maintenance unit must not fail the web service"
-    assert post.startswith("-/bin/systemctl --no-block start")
+    assert "ExecStartPost" not in web
+    assert web["ExecStart"].endswith("tools/start_web.sh")
 
 
-def test_timer_runs_periodically_and_on_boot():
-    timer = _unit("strength-analytics-maintenance.timer")["Timer"]
-    assert timer["OnBootSec"] == "5min"
-    assert timer["OnUnitActiveSec"] == "15min"
-    assert timer["Persistent"] == "true"
-
-
-def test_worker_and_web_share_the_same_deployment_root():
-    service = _unit("strength-analytics-maintenance.service")["Service"]
-    web = _unit("strength-coach-web.service")["Service"]
-    assert service["WorkingDirectory"] == web["WorkingDirectory"]
-    assert service["User"] == web["User"]
-
-
-def test_plan_pregeneration_timer_is_0200_europe_london_with_catch_up():
-    timer = _unit("strength-plan-pregeneration.timer")["Timer"]
-    # Explicit timezone: 02:00 London wall-clock across BST/GMT, host timezone aside.
-    assert timer["OnCalendar"] == "*-*-* 02:00:00 Europe/London"
-    # Missed-run catch-up after downtime; ensure itself refuses a past date.
-    assert timer["Persistent"] == "true"
-    service = _unit("strength-plan-pregeneration.service")["Service"]
-    assert service["Type"] == "oneshot"
-    assert service["WorkingDirectory"] == "/home/dsh/strength-app/strength-training-app"
-    assert service["ExecStart"].endswith("--db data/coach.db ios pregenerate")
+@pytest.mark.parametrize(
+    "unit",
+    (
+        "strength-analytics-maintenance.service",
+        "strength-analytics-maintenance.timer",
+        "strength-cardio-link.service",
+        "strength-cardio-link.timer",
+        "strength-plan-pregeneration.service",
+        "strength-plan-pregeneration.timer",
+        "10-strength-coach-maintenance.rules",
+    ),
+)
+def test_periodic_strength_job_units_are_not_shipped(unit):
+    assert not (ROOT / "deploy" / unit).exists()
 
 
 def test_mcp_unit_passes_the_database_before_the_subcommand():

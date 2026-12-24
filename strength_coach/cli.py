@@ -103,6 +103,8 @@ def _build_parser() -> argparse.ArgumentParser:
     Kept separate from dispatch so the argument surface can be inspected or extended
     without touching command execution.
     """
+    from strength_coach.scheduling import ALL_JOBS
+
     parser = argparse.ArgumentParser(prog="strength-coach", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--db", default=None, help="database path (default: data/coach.db)")
@@ -120,6 +122,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--retry", action="store_true",
         help="clear an analytics family's backoff/quarantine and retry now",
     )
+
+    jobs = sub.add_parser("jobs", help="app-owned background job state")
+    jobs_sub = jobs.add_subparsers(dest="jobs_action", required=True)
+    jobs_status = jobs_sub.add_parser(
+        "status", help="show due, retry and last-run state for background jobs"
+    )
+    jobs_status.add_argument("--json", action="store_true")
+    jobs_retry = jobs_sub.add_parser(
+        "retry", help="clear job and domain backoff/quarantine and mark one job due now"
+    )
+    jobs_retry.add_argument("job_key", choices=ALL_JOBS)
 
     run = sub.add_parser("run", help="prescribe a date from the latest session")
     run.add_argument("--date", required=True, help="date to prescribe, YYYY-MM-DD")
@@ -647,6 +660,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         "web": _cmd_web,
         "intelligence": _cmd_intelligence,
         "analytics": _cmd_analytics,
+        "jobs": _cmd_jobs,
     }
     try:
         return handlers[args.command](args)
@@ -1173,11 +1187,12 @@ def _cmd_programme(args) -> int:
 def _cmd_ios_pregenerate(args, conn) -> int:
     """Ensure today's plan per active phone pairing, then build what was queued.
 
-    This is the daily 02:00 Europe/London job (deploy/strength-plan-pregeneration.*);
-    a missed run catches up later the same London day because ensuring is idempotent
-    and only ever targets the current date. Host/scheduler operation only — there is
-    deliberately no web-UI equivalent, and no confirmation is answered here: a pairing
-    that needs the athlete's decision is skipped and reported.
+    The in-process `plan.pregenerate` scheduler job calls the same ensure operation at
+    02:00 Europe/London. This command remains the manual equivalent; a missed scheduled
+    run catches up later the same London day because ensuring is idempotent and only ever
+    targets the current date. Host/scheduler operation only — there is deliberately no
+    web-UI equivalent, and no confirmation is answered here: a pairing that needs the
+    athlete's decision is skipped and reported.
     """
     from strength_coach.web import ios_plan_worker, plan_requests
 
@@ -1503,6 +1518,37 @@ def _cmd_analytics(args) -> int:
         store.close()
     print(json.dumps(state, indent=2, default=str))
     return 0 if state.get("ready") else 1
+
+
+def _cmd_jobs(args) -> int:
+    """Inspect or retry the app-owned background jobs; status starts no work."""
+    from strength_coach.scheduling import jobs as scheduling_jobs
+    from strength_coach.scheduling import store as scheduling_store
+
+    store = db.Store(args.db)
+    try:
+        if args.jobs_action == "retry":
+            if not scheduling_store.retry_job(store.connection, args.job_key):
+                print(f"jobs: no row for {args.job_key}")
+                return 2
+            scheduling_jobs.reset_domain_state(store.connection, args.job_key)
+            print(f"jobs: {args.job_key} marked due now")
+            return 0
+        snapshot = scheduling_store.status_snapshot(store.connection)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(snapshot, indent=2, sort_keys=True, default=str))
+        return 0
+    for job in snapshot:
+        print(
+            f"{job['job_key']}: "
+            f"calendar={job['calendar_at']} pending={job['pending_at']} "
+            f"retry={job['retry_at']} attempts={job['attempt_count']} "
+            f"quarantined={job['quarantined']} "
+            f"last_success={job['last_success_at']} last_error={job['last_error']}"
+        )
+    return 0
 
 
 def _cmd_web(args) -> int:

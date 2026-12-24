@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **App-owned background jobs replace the systemd timers.** `strength-coach-web` now starts an
+  in-process scheduler thread backed by `scheduled_job` (migration `0100`). Analytics
+  maintenance and cardio linking are triggered by their existing source/revision events, each
+  with a daily safety pass; the 02:00 Europe/London plan pre-generation remains calendar-scheduled
+  inside the worker. Due state, leases, bounded retries and quarantine are durable and inspectable
+  with `strength-coach jobs status` / `jobs retry`. The analytics build yields between batches on
+  the shared CPU slot. The analytics-maintenance, cardio-link and plan-pre-generation systemd
+  timer/service files and the analytics `ExecStartPost` hook were removed.
+
+
 ## [2.3.1] — 2026-12-22
 
 Version 2.3.1 is a same-day follow-up to 2.3.0. The optional release suite's slow

@@ -15,6 +15,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 
+from strength_coach.scheduling import store as scheduling_store
 from strength_coach.store import db
 
 SOURCE_KINDS = ("workout_end", "import", "correction", "void", "unvoid")
@@ -93,6 +94,11 @@ def record_mutation(
         conn, kind, session_id=session_id, family=None, config_digest=None, detail=detail
     )
     _mark_stale(conn, None)
+    # Both derived work streams read the same source rows: analytics rebuilds its cache,
+    # while cardio linking may newly become decidable after a session interval or day
+    # membership changed. The durable pending rows are written in this transaction.
+    scheduling_store.trigger(conn, scheduling_store.JOB_ANALYTICS)
+    scheduling_store.trigger(conn, scheduling_store.JOB_CARDIO_LINK)
     return revision
 
 
@@ -138,4 +144,5 @@ def record_dependency_change(
                 for name in names
             ]
         _mark_stale(conn, names)
+        scheduling_store.trigger(conn, scheduling_store.JOB_ANALYTICS)
     return revisions[-1] if revisions else 0

@@ -348,14 +348,22 @@ def apply_revision(conn: sqlite3.Connection, revision: sqlite3.Row) -> None:
         materialise_session(conn, str(revision["session_id"]))
 
 
-def build(conn: sqlite3.Connection, *, batch_size: int = 200, retry: bool = False) -> dict:
-    """Explicit build/rebuild entry point (also used lazily by the owners)."""
+def build(
+    conn: sqlite3.Connection, *, batch_size: int = 200, retry: bool = False,
+    max_batches: int | None = None,
+) -> dict:
+    """Explicit build/rebuild entry point (also used lazily by the owners).
+
+    The scheduler passes a small `max_batches` so one turn releases the shared CPU slot
+    between batches; the manual CLI keeps the unbounded default.
+    """
     return run_build(
         conn,
         spec(),
         apply_revision,
         backfill=backfill_batch,
         batch_size=batch_size,
+        max_batches=max_batches,
         retry=retry,
     )
 

@@ -716,8 +716,10 @@ unattributed set has both as null.
   on load and rejected on save. Either device of the pairing starts it by id only; plan content
   never comes from the phone. One live plan is allowed per pairing; a newer issue supersedes the
   older one. A watch resolves the plan through its parent phone.
-- **Daily pre-generation (strength-app#5).** A systemd timer runs `ios pregenerate` at 02:00
-  Europe/London (explicit timezone; `Persistent=true` catch-up later the same London day). For
+- **Daily pre-generation (strength-app#5).** The in-process `plan.pregenerate` scheduler job
+  runs the same ensure operation at 02:00 Europe/London (see
+  [BACKGROUND-JOBS.md](../../operations/BACKGROUND-JOBS.md); a missed run catches up later the
+  same London day). For
   each active phone pairing it ensures a valid plan for today through the same server-owned
   default request path the app uses (`session_type=auto`, `minimum_session=false`), stored as a
   normal issued plan (`plan_origin='pregenerated'`) and served by `GET /api/ios/v1/plans/current`

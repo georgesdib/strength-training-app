@@ -99,6 +99,15 @@ def test_second_run_is_a_noop(conn, tmp_path):
     assert before == after
 
 
+def test_promotion_marks_the_cardio_link_job_pending(conn, tmp_path):
+    report = _promote(conn, tmp_path)
+    assert report["workouts_created"] == 2
+    row = conn.execute(
+        "SELECT pending_at FROM scheduled_job WHERE job_key = 'cardio.link'"
+    ).fetchone()
+    assert row["pending_at"] is not None
+
+
 def test_sample_key_distinguishes_same_second_values():
     base = dict(
         kind="heart_rate", sampled_at="2026-11-10T08:10:00+00:00", unit="count/min",

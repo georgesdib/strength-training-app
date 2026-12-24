@@ -279,6 +279,13 @@ from/to fields; without translation they measured fast validation errors.
 
 ## 14. Maintenance worker (C-1)
 
+> **Superseded 2026-12-24.** Derived analytics maintenance now runs as the
+> `analytics.core` job inside the background scheduler in `strength-coach-web`. The
+> systemd maintenance service/timer and the web `ExecStartPost` hook were removed. The
+> commands and unit descriptions below are retained as the historical C-1 deployment record;
+> do not install them. See [BACKGROUND-JOBS.md](BACKGROUND-JOBS.md) and use
+> `strength-coach --db data/coach.db jobs status`.
+
 Derived analytics maintenance is a **one-shot systemd service plus a timer**, not a long-running
 daemon:
 

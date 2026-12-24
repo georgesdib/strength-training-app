@@ -133,6 +133,7 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.evaluator import EvaluationInputs
 from strength_coach.prescribe.models import plan_item_payload
 from strength_coach.rules import RuleContext
+from strength_coach.scheduling import JOB_CARDIO_LINK, trigger
 from strength_coach.store import (
     cardio,
     db,
@@ -2280,6 +2281,8 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             created += int(new)
             existing += int(not new)
+        if created:
+            trigger(conn, JOB_CARDIO_LINK)
         return {
             "workouts": len(items),
             "created": created,
@@ -8509,12 +8512,14 @@ class Handler(BaseHTTPRequestHandler):
         hidden = body.get("hidden")
         if not isinstance(hidden, bool):
             raise FieldError("hidden must be true or false")
-        cardio.set_visibility(
-            conn,
-            external_workout_id=workout_id,
-            hidden=hidden,
-            reason=body.get("reason"),
-        )
+        with db.transaction(conn):
+            cardio.set_visibility(
+                conn,
+                external_workout_id=workout_id,
+                hidden=hidden,
+                reason=body.get("reason"),
+            )
+            trigger(conn, JOB_CARDIO_LINK)
         return {"workout_id": workout_id, "hidden": hidden}
 
     def _selection(self, conn, day: str, session_type: str | None,
@@ -9282,6 +9287,12 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
 def serve(db_path: str | Path | None = None, host: str = "0.0.0.0", port: int = 8000,
           open_browser: bool = False) -> None:
     server = create_server(db_path, host=host, port=port)
+    from strength_coach.scheduling import worker as job_worker
+
+    try:
+        job_worker.start_scheduler(db_path, _CPU_JOB_SLOTS)
+    except Exception:
+        LOGGER.exception("background job scheduler did not start")
     try:
         from strength_coach.intelligence.knowledge.allowlist import load_config as load_knowledge
         from strength_coach.intelligence.knowledge.index import start_background_index
@@ -9303,3 +9314,4 @@ def serve(db_path: str | Path | None = None, host: str = "0.0.0.0", port: int = 
         print("\nstopping")
     finally:
         server.server_close()
+        job_worker.stop_scheduler()

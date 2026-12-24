@@ -304,12 +304,14 @@ def run_build(
 ) -> dict:
     """Start or resume a build and return its state.
 
-    `max_batches` bounds the work for interruption tests: the family is left `running` with its
-    checkpoint, and a later call resumes. A handler failure records `failed` and re-raises; the
-    batch transaction rolls back so `processed_revision` does not advance past the failed work.
+    `max_batches` bounds the work for interruption tests and for the background scheduler: the
+    family is left `running` with its checkpoint, and a later call resumes. It counts backfill
+    batches too, so a first full-history build can yield the shared CPU slot between batches.
+    A handler failure records `failed` and re-raises; the batch transaction rolls back so
+    `processed_revision` does not advance past the failed work.
     Failed families back off and quarantine after a bounded number of attempts; `retry=True`
     clears that state for an explicit operator retry. A run holds a lease so an abandoned
-    process cannot block the next timer invocation forever once the lease expires.
+    process cannot block the next scheduler invocation forever once the lease expires.
     """
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
@@ -358,8 +360,13 @@ def run_build(
                 (now_iso, family_revision(conn, family), owner, lease_until, family),
             )
 
+        batches = 0
         if backfill is not None:
             while True:
+                if max_batches is not None and batches >= max_batches:
+                    current_row = _row(conn, family)
+                    assert current_row is not None
+                    return _state(conn, current_row, spec)
                 with db.transaction(conn):
                     row = _row(conn, family)
                     assert row is not None
@@ -371,10 +378,10 @@ def run_build(
                         "UPDATE analytics_build SET cursor = ? WHERE family = ?",
                         ("backfill-done" if done else next_cursor, family),
                     )
+                    batches += 1
                 if done:
                     break
 
-        batches = 0
         while True:
             row = _row(conn, family)
             assert row is not None

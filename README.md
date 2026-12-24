@@ -105,6 +105,10 @@ the lock is updated.
 
 ## Moving the database between machines
 
+For a full server move — services, host configuration, clients and cutover — follow
+[`docs/operations/SERVER-MIGRATION.md`](docs/operations/SERVER-MIGRATION.md). The rest of this
+section documents the database transfer tool itself.
+
 `tools/db_transfer.py` moves `data/coach.db` as a **full replacement** by default. It is for
 the case where one machine is authoritative and another is used for development;
 `--upgrade-fill` is the narrow exception that can carry target-only rows.
