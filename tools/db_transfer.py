@@ -30,7 +30,9 @@ Two schema opt-in modes exist. --upgrade accepts an older source, applies the mi
 migrations to a copy, and fails on a downgrade or a divergent migration. --upgrade-fill does
 the same and then copies target-only rows into the upgraded copy; it requires the target to
 be at the local migration version and fails whenever a row cannot be matched or copied
-safely. It never overwrites an existing row.
+safely. App-owned operational state (the scheduler's `scheduled_job` rows) is excluded from
+that merge and rebuilt by the app, because timestamps and leases legitimately differ between
+machines. It never overwrites an existing row.
 
 --create allows a missing target. The target is created at the local code's schema only after
 all archive, schema and --force checks pass; a dry run never creates it. A created target has
@@ -71,6 +73,9 @@ ARCHIVE_DB = "coach.db"
 ARCHIVE_MANIFEST = "manifest.json"
 ARCHIVE_CONFIG_DIR = "config"
 LOCAL_CONFIG_DIR = ROOT / "config"
+# Operational tables the app rebuilds; they must not be target-row-filled. Scheduler rows
+# carry machine-specific schedules and leases, and the migration seeds defaults on upgrade.
+OPERATIONAL_FILL_EXCLUSIONS = frozenset({"scheduled_job"})
 
 
 class TransferError(RuntimeError):
@@ -431,6 +436,8 @@ def _fill_from_target(source_db: Path, target_db: Path, temp_dir: Path) -> int:
                 columns = _columns(conn, "main", table)
                 if columns != _columns(conn, "target", table):
                     raise TransferError(f"cannot fill table {table}: column sets differ")
+                if table in OPERATIONAL_FILL_EXCLUSIONS:
+                    continue
                 quoted = ", ".join(_quote(column) for column in columns)
                 source_count = _count(conn, f"SELECT COUNT(*) FROM main.{_quote(table)}")
                 target_count = _count(conn, f"SELECT COUNT(*) FROM target.{_quote(table)}")
