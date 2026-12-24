@@ -7464,6 +7464,21 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "issued plan not found", code="plan_not_found")
             row = dict(row_raw)
             if row["consumed_at"] is not None:
+                # The phone may already have started this plan (offline start
+                # synced first): that workout is this plan's execution, so
+                # return it instead of creating a duplicate or refusing.
+                existing = (
+                    workout.get(conn, row["workout_id"])
+                    if row["workout_id"] else None
+                )
+                if (
+                    existing is not None
+                    and row["execution_id"]
+                    and existing["workout_id"] == str(row["execution_id"])
+                    and existing["status"] == "in_progress"
+                ):
+                    conn.execute("COMMIT")
+                    return {"workout": existing}
                 raise RequestError(
                     410, "issued plan has already been used", code="plan_consumed",
                 )
@@ -7505,6 +7520,12 @@ class Handler(BaseHTTPRequestHandler):
                 session_type=row["session_type"],
                 prescription_id=prescription_id,
                 note=body.get("note") or None,
+                # The plan names the execution, exactly as on the iOS start
+                # path: a phone offline start of this plan and this web start
+                # are the same workout, so the phone's later replay reconciles
+                # by identity instead of arriving as a consumed-plan conflict.
+                # Legacy rows without an execution id keep the old random id.
+                workout_id=str(row["execution_id"]) if row["execution_id"] else None,
             )
             consumed = ios_workflow.consume_plan(
                 conn, issued_plan_id, result["workout_id"], now_iso,
