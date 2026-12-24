@@ -84,7 +84,7 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh full            # exactly what CI runs: ruff + typing + deprecation audit + CI markers
                                #   + ios-workflow ignore
     ./check.sh typing          # Pyright standard on the whole strength_coach package
-    ./check.sh typing --deep   # release-time typing audit for the gated packages (library source types)
+    ./check.sh typing --deep   # release-time typing audit for the whole strength_coach package (library source types)
     ./check.sh deprecations --deep  # release-time audit: also analyze library source types
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 

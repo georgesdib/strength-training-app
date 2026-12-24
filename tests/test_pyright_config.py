@@ -1,4 +1,4 @@
-"""Keep the Pyright configuration files aligned as the typing gate expands."""
+"""Keep the Pyright configuration files aligned."""
 
 from __future__ import annotations
 
