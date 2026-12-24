@@ -9,13 +9,15 @@ weekly backup/update (`dsh-update.timer`) is not an app job and stays under syst
 One in-process scheduler thread starts with `strength-coach-web` (in the `serve` entry
 point, alongside the knowledge-index refresh). It consumes the `scheduled_job` table created
 by migration `0100_background_jobs.sql`. The table is operational state only: it holds no
-training data, is safe to clear, and can be inspected without starting work.
+training data, is safe to clear, and can be inspected without starting work. Migration
+`0101_scheduler_settings.sql` stores optional per-job daily wall-clock overrides in
+`scheduler_setting`; absent rows use the defaults below.
 
 | Job | Primary trigger | Safety pass | Work |
 |---|---|---|---|
-| `analytics.core` | Every source mutation (via the analytics revision row) and dependency change | Daily 03:15 Europe/London | One bounded `derived_core.build` batch; readers fall back to on-demand when the family is not verified |
-| `cardio.link` | New external workout, visibility change, and session mutations (via the analytics revision hook) | Daily 03:30 Europe/London | Idempotent `evaluate` / `write_links` pass; per-workout backoff is preserved |
-| `plan.pregenerate` | Calendar only | Daily 02:00 Europe/London, with same-day catch-up | `ensure_todays_plans` queues today's plan per active pairing and wakes the iOS plan dispatcher |
+| `analytics.core` | Every source mutation (via the analytics revision row) and dependency change | Daily, default 03:15 Europe/London (configurable) | One bounded `derived_core.build` batch; readers fall back to on-demand when the family is not verified |
+| `cardio.link` | New external workout, visibility change, and session mutations (via the analytics revision hook) | Daily, default 03:30 Europe/London (configurable) | Idempotent `evaluate` / `write_links` pass; per-workout backoff is preserved |
+| `plan.pregenerate` | Calendar only | Daily, default 02:00 Europe/London (configurable, must be before 22:00), with same-day catch-up | `ensure_todays_plans` queues today's plan per active pairing and wakes the iOS plan dispatcher |
 
 The scheduler is a second background thread; the existing iOS plan dispatcher remains the
 consumer of `ios_issued_plan` and is not replaced. Both threads share the server's CPU-job
@@ -37,6 +39,14 @@ A trigger is written in the same transaction as the source write. The worker cla
 row with a guarded update and a lease, so overlapping processes cannot both take it. A crash
 leaves the pending/calendar state in place; the lease expires and the next scheduler run
 reclaims it. A first run after upgrade, or any row with no calendar yet, is due immediately.
+
+The **Administration → Scheduler** page shows the three jobs, their triggers and next/last
+run state. Each job has a daily Europe/London time; saving it stores `scheduler_setting` and
+moves that job's `calendar_at` to the next occurrence of the new time, without touching a
+pending event trigger. Plan pre-generation is validated to stay before 22:00 so today's
+issued plan is not already expired. **Run now** clears the job's retry/quarantine gate (and
+the matching domain backoff) and marks it pending immediately; it does not move the daily
+calendar. A queued trigger during an active run is preserved through `pending_seq`.
 
 The old systemd timer files are no longer shipped. Analytics and cardio linking are
 incremental, and their domain-specific backoff/quarantine state remains authoritative; the

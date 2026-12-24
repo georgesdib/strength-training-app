@@ -16,6 +16,8 @@ document.addEventListener("click", (event) => {
   else if (action === "deload-postpone") postponeStandingDeload(element.dataset);
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "clear-paired-device") clearPairedDevice(element.dataset);
+  else if (action === "save-scheduler-time") saveSchedulerTime(element);
+  else if (action === "run-scheduler-job") runSchedulerJob(element);
   else if (action === "discard-phone-plan") discardPhonePlan(element.dataset);
   else if (action === "accept-phone-plan-proposal") acceptPhonePlanProposal(element.dataset);
   else if (action === "discard-phone-plan-proposal") discardPhonePlanProposal(element.dataset);
@@ -80,6 +82,7 @@ const VIEW_LOADERS = {
   },
   settings: () => loadSettings(),
   "paired-devices": () => loadPairedDevices(),
+  scheduler: () => loadSchedulerJobs(),
   "settings-ios": () => loadSettings(),
   "settings-training": () => loadSettings(),
   "settings-resolver": () => loadSettings(),
@@ -1045,6 +1048,110 @@ async function clearPairedDevice(dataset) {
     renderPairedDevices(data.devices || []);
     if (msg) msg.textContent = "Cleared " + label + ".";
     notify("Pairing cleared.");
+  } catch (error) {
+    if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
+  }
+}
+
+function schedulerRunLabel(job) {
+  return job.quarantined || job.retry_at ? "Retry now" : "Run now";
+}
+
+function schedulerJobCardHtml(job) {
+  const custom = job.custom_time
+    ? "custom time; default " + job.default_time : "uses default time";
+  const pending = job.pending_at
+    ? "<p class='muted'>Queued trigger: " + esc(job.pending_at) + "</p>" : "";
+  const retry = job.retry_at
+    ? "<p class='muted'>Retry/backoff until: " + esc(job.retry_at) + "</p>" : "";
+  const lease = job.lease_active
+    ? "<p class='muted'>A worker currently holds the job lease.</p>" : "";
+  const quarantined = job.quarantined
+    ? "<p class='warnbox'>Quarantined after repeated failures; Retry now clears the gate " +
+      "and queues it.</p>" : "";
+  const error = job.last_error
+    ? "<p class='warnbox'>Last error: " + esc(job.last_error) + "</p>" : "";
+  return "<div class='card scheduler-job' data-job-key='" + esc(job.job_key) + "'>" +
+    "<p><strong>" + esc(job.label) + "</strong> <span class='badge'>" +
+    esc(job.status || "scheduled") + "</span> <code>" + esc(job.job_key) + "</code></p>" +
+    "<p class='muted'>" + esc(job.description) + "</p>" +
+    "<p class='muted'><strong>Triggers:</strong> " + esc(job.triggers) + "</p>" +
+    "<p class='muted'>Next run: <strong>" + esc(job.next_run_local || "not scheduled") +
+    "</strong> Europe/London · Last success: " +
+    esc(job.last_success_local || "never") + " Europe/London</p>" +
+    pending + retry + lease + quarantined + error +
+    "<div class='form-row'>" +
+    "<label>Daily time (Europe/London) <input class='scheduler-time-input' type='time' " +
+    "value='" + esc(job.time_of_day) + "'></label>" +
+    "<button class='primary' type='button' data-action='save-scheduler-time' " +
+    "data-job-key='" + esc(job.job_key) + "'>Save time</button>" +
+    "<span class='muted'>" + esc(custom) + "</span>" +
+    "<button class='ghost' type='button' data-action='run-scheduler-job' " +
+    "data-job-key='" + esc(job.job_key) + "'>" + esc(schedulerRunLabel(job)) + "</button>" +
+    "</div></div>";
+}
+
+function renderSchedulerJobs(jobs) {
+  const target = $("#scheduler-jobs");
+  const meta = $("#scheduler-meta");
+  if (!target) return;
+  if (meta) meta.textContent = jobs.length + " app-owned job" + (jobs.length === 1 ? "" : "s");
+  target.innerHTML = jobs.length
+    ? jobs.map(schedulerJobCardHtml).join("")
+    : "<p class='empty'>No scheduler jobs found.</p>";
+}
+
+async function loadSchedulerJobs() {
+  const target = $("#scheduler-jobs");
+  if (!target) return;
+  target.innerHTML = "<p class='muted'>Loading scheduler jobs…</p>";
+  const msg = $("#scheduler-msg");
+  if (msg) msg.textContent = "";
+  try {
+    const data = await api("/api/scheduler/jobs");
+    renderSchedulerJobs(data.jobs || []);
+  } catch (error) {
+    target.innerHTML = "<p class='warnbox'>Scheduler unavailable: " +
+      esc(error.message) + "</p>";
+  }
+}
+
+async function saveSchedulerTime(button) {
+  const jobKey = button.dataset.jobKey;
+  const card = button.closest(".scheduler-job");
+  const input = card ? card.querySelector(".scheduler-time-input") : null;
+  const msg = $("#scheduler-msg");
+  if (!jobKey || !input || !input.value) {
+    if (msg) msg.innerHTML = "<span class='warnbox'>Choose a time first.</span>";
+    return;
+  }
+  if (msg) msg.textContent = "Saving time…";
+  try {
+    const data = await api("/api/scheduler/jobs/" + encodeURIComponent(jobKey) +
+      "/schedule", {
+        method: "POST",
+        body: JSON.stringify({time: input.value}),
+      });
+    renderSchedulerJobs(data.jobs || []);
+    if (msg) msg.textContent = "Saved " + jobKey + " for " + input.value +
+      " Europe/London.";
+    notify("Scheduler time saved.");
+  } catch (error) {
+    if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
+  }
+}
+
+async function runSchedulerJob(button) {
+  const jobKey = button.dataset.jobKey;
+  const msg = $("#scheduler-msg");
+  if (!jobKey) return;
+  if (msg) msg.textContent = "Queuing immediate run…";
+  try {
+    const data = await api("/api/scheduler/jobs/" + encodeURIComponent(jobKey) +
+      "/run", {method: "POST", body: JSON.stringify({})});
+    renderSchedulerJobs(data.jobs || []);
+    if (msg) msg.textContent = "Queued " + jobKey + "; the scheduler will run it shortly.";
+    notify("Scheduler run queued.");
   } catch (error) {
     if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
   }

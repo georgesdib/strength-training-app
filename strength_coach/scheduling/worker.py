@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Mapping
 
 from strength_coach.scheduling import jobs, store
+from strength_coach.scheduling import settings as schedule_settings
 from strength_coach.store import db
 
 LOGGER = logging.getLogger(__name__)
@@ -95,9 +96,15 @@ def drain_jobs_once(
                     )
                     LOGGER.warning("background job %s failure state: %s", spec.key, result)
                 else:
-                    next_calendar = (
-                        spec.next_calendar(moment) if _calendar_due(claimed, moment) else None
-                    )
+                    if spec.key in schedule_settings.DEFAULT_TIMES:
+                        next_calendar = (
+                            jobs.next_calendar_for(conn, spec.key, moment)
+                            if _calendar_due(claimed, moment) else None
+                        )
+                    else:
+                        next_calendar = (
+                            spec.next_calendar(moment) if _calendar_due(claimed, moment) else None
+                        )
                     published = store.finish_success(
                         conn, spec.key, owner=owner, completed_at=moment,
                         claimed_pending_seq=int(claimed["pending_seq"]),

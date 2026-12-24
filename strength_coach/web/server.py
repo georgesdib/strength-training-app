@@ -154,6 +154,7 @@ from strength_coach.web import (
     markdown,
     plan_amendments,
     plan_requests,
+    scheduler_admin,
     validation,
 )
 from strength_coach.web import options as options_mod
@@ -5008,6 +5009,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(
                 lambda c: {"devices": ios_devices.list_devices(c)}
             ))
+        elif path == "/api/scheduler/jobs":
+            self._json(200, self._with_conn(scheduler_admin.jobs_status))
         # --- active workout, performance and monitoring ---
         elif path == "/api/workout/active":
             self._json(200, self._with_conn(
@@ -5755,7 +5758,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch_post_2(self, path: str, body: dict) -> bool:
         """Dispatch one group of browser routes; True when a branch handled the path."""
-        if path == "/api/intelligence/locate":
+        if path.startswith("/api/scheduler/jobs/"):
+            parts = path[len("/api/scheduler/jobs/"):].split("/")
+            if len(parts) == 2 and parts[0] and parts[1] == "schedule":
+                self._json(200, self._with_conn(
+                    lambda c: scheduler_admin.set_schedule(
+                        c, parts[0], str(body.get("time") or "")
+                    )
+                ))
+            elif len(parts) == 2 and parts[0] and parts[1] == "run":
+                self._json(200, self._with_conn(
+                    lambda c: scheduler_admin.run_now(c, parts[0])
+                ))
+            else:
+                self._error(404, "not found")
+        elif path == "/api/intelligence/locate":
             self._json(200, self._with_conn(lambda c: self._locate(c, body)))
         elif path == "/api/intelligence/explain":
             self._json(200, self._with_conn(lambda c: self._explain(c, body)))

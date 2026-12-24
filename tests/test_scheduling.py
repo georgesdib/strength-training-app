@@ -9,6 +9,7 @@ import pytest
 
 from strength_coach.analytics import record_mutation
 from strength_coach.scheduling import jobs
+from strength_coach.scheduling import settings as schedule_settings
 from strength_coach.scheduling import store as job_store
 from strength_coach.scheduling.worker import (
     drain_jobs_once,
@@ -177,6 +178,26 @@ def test_worker_runs_a_due_job_and_uses_its_follow_up(tmp_path):
         path, slot, specs=registry, now=NOW + dt.timedelta(seconds=31),
     ) is True
     assert len(calls) == 2
+
+
+def test_worker_reschedules_from_the_saved_daily_time(tmp_path):
+    path = tmp_path / "coach.db"
+    with db.Store(path) as opened:
+        schedule_settings.set_time(
+            opened.connection, job_store.JOB_ANALYTICS, "04:45",
+        )
+    spec = jobs.JobSpec(
+        job_store.JOB_ANALYTICS, lambda conn, now: jobs.JobOutcome(detail="ok"),
+        jobs.next_analytics_calendar, uses_cpu_slot=False,
+    )
+    assert drain_jobs_once(
+        path, threading.Semaphore(1), specs={spec.key: spec}, now=NOW,
+    ) is True
+    with db.Store(path) as opened:
+        row = _row(opened.connection, job_store.JOB_ANALYTICS)
+    assert row["calendar_at"] == job_store.iso(
+        dt.datetime(2026, 12, 25, 4, 45, tzinfo=dt.UTC)
+    )
 
 
 def test_a_trigger_raised_during_a_job_is_not_lost(tmp_path):

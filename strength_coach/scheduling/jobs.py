@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
+from strength_coach.scheduling import settings as schedule_settings
 from strength_coach.scheduling import store
 from strength_coach.store import db
 
@@ -50,17 +51,37 @@ def _next_daily(now: dt.datetime, hour: int, minute: int) -> dt.datetime:
 
 def next_analytics_calendar(now: dt.datetime) -> dt.datetime:
     """Daily safety occurrence for derived analytics (event triggers are primary)."""
-    return _next_daily(now, 3, 15)
+    return _next_daily(
+        now, *schedule_settings.parse_time_of_day(
+            schedule_settings.DEFAULT_TIMES[store.JOB_ANALYTICS]
+        ),
+    )
 
 
 def next_cardio_calendar(now: dt.datetime) -> dt.datetime:
     """Daily safety occurrence for cardio linking (event triggers are primary)."""
-    return _next_daily(now, 3, 30)
+    return _next_daily(
+        now, *schedule_settings.parse_time_of_day(
+            schedule_settings.DEFAULT_TIMES[store.JOB_CARDIO_LINK]
+        ),
+    )
 
 
 def next_pregen_calendar(now: dt.datetime) -> dt.datetime:
     """The 02:00 Europe/London plan pre-generation occurrence."""
-    return _next_daily(now, 2, 0)
+    return _next_daily(
+        now, *schedule_settings.parse_time_of_day(
+            schedule_settings.DEFAULT_TIMES[store.JOB_PLAN_PREGENERATION]
+        ),
+    )
+
+
+def next_calendar_for(conn, job_key: str, now: dt.datetime) -> dt.datetime:
+    """The next configured daily occurrence for one built-in job."""
+    hour, minute = schedule_settings.parse_time_of_day(
+        schedule_settings.configured_time(conn, job_key)
+    )
+    return _next_daily(now, hour, minute)
 
 
 def run_analytics(conn: sqlite3.Connection, now: dt.datetime) -> JobOutcome:
