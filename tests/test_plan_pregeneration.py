@@ -1021,3 +1021,127 @@ def test_pregenerated_plan_is_served_by_get_and_invalidated_by_settings(http_ios
     assert status == 202, body
     assert body["issued_plan_id"] != state["issued_plan_id"]
     assert _wait_ready(http_ios)["status"] == "ready"
+
+
+def test_ios_plan_amend_route_is_authenticated_owned_and_idempotent(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    assert state["status"] == "ready"
+    items = state["plan"]["items"]
+    target = next(item for item in items if not item.get("set_groups"))
+    operation = {
+        "op": "edit",
+        "plan_item_index": int(target["order_index"]),
+        "sets": int(target["sets"]) + 1,
+    }
+    payload = {"issued_plan_id": state["issued_plan_id"], "items": [operation]}
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/amend", method="POST", payload=payload,
+    )
+    assert status == 401, body
+
+    with db.Store(http_ios["path"]) as opened:
+        code = ios_devices.mint_pairing_code(opened.connection)["code"]
+    status, paired = _request(
+        http_ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": code, "label": "Second iPhone"},
+    )
+    assert status == 200, paired
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/amend", method="POST",
+        payload=payload, token=paired["token"], key=str(uuid.uuid4()),
+    )
+    assert status == 404, body
+    assert body["code"] == "plan_not_found"
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/amend", method="POST",
+        payload=payload, token=http_ios["token"],
+    )
+    assert status == 400, body
+    assert body["code"] == "idempotency_key_required"
+
+    key = str(uuid.uuid4())
+    status, amended = _request(
+        http_ios["base"], "/api/ios/v1/plans/amend", method="POST",
+        payload=payload, token=http_ios["token"], key=key,
+    )
+    assert status == 200, amended
+    assert amended["issued_plan_id"] != state["issued_plan_id"]
+    status, replay = _request(
+        http_ios["base"], "/api/ios/v1/plans/amend", method="POST",
+        payload=payload, token=http_ios["token"], key=key,
+    )
+    assert status == 200, replay
+    assert replay == amended
+    assert _wait_ready(http_ios)["issued_plan_id"] == amended["issued_plan_id"]
+
+
+def test_ios_plan_suggest_route_is_owned_and_forwards_conversation(
+    http_ios, monkeypatch,
+):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    assert state["status"] == "ready"
+    messages = [{"role": "user", "content": "Use fewer sets this week."}]
+    payload = {
+        "issued_plan_id": state["issued_plan_id"],
+        "messages": messages,
+        "health_consent": True,
+    }
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/suggest", method="POST", payload=payload,
+    )
+    assert status == 401, body
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/suggest", method="POST",
+        payload={**payload, "health_consent": False}, token=http_ios["token"],
+    )
+    assert status == 400, body
+    assert "consent" in str(body)
+
+    with db.Store(http_ios["path"]) as opened:
+        code = ios_devices.mint_pairing_code(opened.connection)["code"]
+    status, paired = _request(
+        http_ios["base"], "/api/ios/v1/pair", method="POST",
+        payload={"code": code, "label": "Second iPhone"},
+    )
+    assert status == 200, paired
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/suggest", method="POST",
+        payload=payload, token=paired["token"],
+    )
+    assert status == 404, body
+    assert body["code"] == "plan_not_found"
+
+    seen = {}
+
+    def fake_suggest(self, conn, body):
+        seen["body"] = body
+        return {
+            "reply": "Fewer sets it is.",
+            "operations": [],
+            "proposal": None,
+            "warnings": [],
+            "model": "test-model",
+            "tokens": 7,
+        }
+
+    monkeypatch.setattr(web_server.Handler, "_suggest_plan", fake_suggest)
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/plans/suggest", method="POST",
+        payload=payload, token=http_ios["token"],
+    )
+    assert status == 200, body
+    assert body["reply"] == "Fewer sets it is."
+    assert seen["body"]["issued_plan_id"] == state["issued_plan_id"]
+    assert seen["body"]["messages"] == messages

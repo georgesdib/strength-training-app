@@ -1687,6 +1687,34 @@ class Handler(BaseHTTPRequestHandler):
                     body = self._body()
                     self._ios_mutation(conn, device, path, body, config, self._ios_illness,
                                        preserved=True)
+                elif path == "/api/ios/v1/plans/suggest":
+                    self._ios_phone_plan_action(device, "plans/suggest")
+                    self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_closed_fields(
+                        body, {"issued_plan_id", "messages", "health_consent"}
+                    )
+                    issued_plan_id = body.get("issued_plan_id")
+                    if not isinstance(issued_plan_id, str) or not issued_plan_id.strip():
+                        raise FieldError(
+                            "issued_plan_id is required",
+                            {"issued_plan_id": "required"},
+                        )
+                    preserved = ios_workflow.resolve_preserved_pairing(
+                        conn, self.headers.get(ios_workflow.PRESERVED_PAIRING_HEADER)
+                    )
+                    self._ios_plan_owner(
+                        conn, device, issued_plan_id.strip(), preserved
+                    )
+                    self._json(200, self._suggest_plan(conn, body))
+                elif path == "/api/ios/v1/plans/amend":
+                    self._ios_phone_plan_action(device, "plans/amend")
+                    config = self._ios_require_mutations()
+                    body = self._body()
+                    self._ios_mutation(
+                        conn, device, path, body, config, self._ios_amend_plan,
+                        preserved=True,
+                    )
                 elif path == "/api/ios/v1/deload/decision":
                     config = self._ios_require_mutations()
                     body = self._body()
@@ -1865,6 +1893,52 @@ class Handler(BaseHTTPRequestHandler):
                 "iOS writes are disabled on this server",
             )
         return config
+
+    @staticmethod
+    def _ios_phone_plan_action(device: dict, action: str) -> None:
+        """Refuse plan suggestion or amendment from a watch credential."""
+        if device["kind"] != "phone":
+            raise ios_workflow.IOSWorkflowError(
+                403, "watch_read_only",
+                "plan changes are made on the phone",
+                details={"action": action},
+            )
+
+    def _ios_plan_owner(
+        self, conn, device: dict, issued_plan_id: str, preserved_pairing: str | None
+    ) -> None:
+        """Refuse a plan id this pairing does not own, as though it did not exist.
+
+        A plan belongs to the pairing. A validated preserved pairing still names a retired
+        pairing's live plan, but the amendment itself still requires the plan to be live, ready
+        and current.
+        """
+        row = ios_workflow.get_plan(conn, issued_plan_id, device["device_id"])
+        caller_pairing = ios_workflow.pairing_device_id(conn, device["device_id"])
+        if row is None or row["pairing_device_id"] not in {
+            caller_pairing, preserved_pairing,
+        }:
+            raise ios_workflow.IOSWorkflowError(
+                404, "plan_not_found", "issued plan not found"
+            )
+
+    def _ios_amend_plan(self, conn, device: dict, body: dict) -> dict:
+        """Apply one validated amendment for this pairing and issue a replacement plan."""
+        issued_plan_id = body.get("issued_plan_id")
+        if not isinstance(issued_plan_id, str) or not issued_plan_id.strip():
+            raise FieldError(
+                "issued_plan_id is required", {"issued_plan_id": "required"}
+            )
+        preserved_pairing, _caller_pairing = self._ios_preserved_context()
+        self._ios_plan_owner(
+            conn, device, issued_plan_id.strip(), preserved_pairing
+        )
+        try:
+            return plan_amendments.amend_plan(conn, body)
+        except plan_amendments.PlanAmendmentError as exc:
+            raise ios_workflow.IOSWorkflowError(
+                exc.status, exc.code, exc.message
+            ) from exc
 
     @staticmethod
     def _ios_closed_fields(body: dict, allowed: set[str]) -> None:
