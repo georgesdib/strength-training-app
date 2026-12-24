@@ -1937,7 +1937,7 @@ class Handler(BaseHTTPRequestHandler):
             return plan_amendments.amend_plan(conn, body)
         except plan_amendments.PlanAmendmentError as exc:
             raise ios_workflow.IOSWorkflowError(
-                exc.status, exc.code, exc.message
+                exc.status, exc.code or "plan_amendment_failed", exc.message
             ) from exc
 
     @staticmethod
