@@ -32,6 +32,7 @@
         <summary>Training</summary>
         <div class="nav-group-items">
           <button data-view="workout">Workout</button>
+          <button data-view="phone-plan">Phone plan</button>
           <button data-view="history">History</button>
           <button data-view="exercises">Exercises</button>
         </div>
@@ -136,11 +137,6 @@
         <div class="panel-head"><h2>Programme</h2><span class="muted">read-only context</span></div>
         <p class="section-help"><span>Trained week, DUP cycle, deload calendar week and competition countdown, assembled by the server; no model narrative.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/WEB-UI.md">Web UI and API</a></p>
         <div id="programme-header" class="today-priorities"></div>
-      </div>
-      <div class="panel" id="phone-plan-panel" hidden>
-        <div class="panel-head"><h2>Phone plan</h2><span class="muted">read-only · issued to iOS</span></div>
-        <p class="section-help"><span>What the server has issued to active phone pairings. This panel never starts, edits, consumes or deletes a plan; the phone remains the only caller that starts it.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
-        <div id="phone-plan"></div>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Today’s priorities</h2><span class="muted">actions and review status</span></div>
@@ -710,6 +706,13 @@
           <a class="ghost" href="#history">History</a>
           <a class="ghost" href="#outcomes">Outcomes</a>
         </div>
+      </div>
+    </section>
+    <section id="view-phone-plan" class="view">
+      <div class="panel" id="phone-plan-panel">
+        <div class="panel-head"><h2>Phone plan</h2><span class="muted" id="phone-plan-meta">read-only · issued to iOS</span></div>
+        <p class="section-help"><span>Each active phone pairing has its own issued plan; older pairings stay listed until revoked. This panel never starts, edits, consumes or deletes a plan; the phone remains the only caller that starts it. Click an exercise for its details.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
+        <div id="phone-plan"></div>
       </div>
     </section>
     <section id="view-programme" class="view">

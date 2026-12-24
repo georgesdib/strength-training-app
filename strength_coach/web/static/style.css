@@ -92,6 +92,10 @@ pre { background: var(--code-bg); padding: 13px; border-radius: 10px; overflow: 
 .grid-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
 .advanced { margin: 10px 0; }
 .advanced summary { cursor: pointer; color: var(--accent); }
+.phone-plan-items { display: grid; gap: 6px; }
+.phone-plan-exercise { border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; }
+.phone-plan-exercise summary { cursor: pointer; }
+.phone-plan-exercise .phone-plan-detail { margin-top: 6px; }
 .state-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
 .state-grid .panel { margin: 0; min-width: 0; }
 .state-wide { grid-column: 1 / -1; }

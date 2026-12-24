@@ -45,6 +45,7 @@ const VIEW_LOADERS = {
     syncPrescribeTopSet();
     syncSessionTargetBlocker();
   },
+  "phone-plan": () => loadPhonePlans(),
   docs: (options) => loadDocs(options.doc, options.anchor, options.category),
   programme: () => restoreProgramme(),
   logs: () => loadLogs(),
@@ -411,7 +412,6 @@ async function loadOverview() {
     renderLocalDeloads(locals);
     renderProgrammeHeader(data.programme_header);
     renderRecent(data.sessions);
-    loadPhonePlans();
     renderTodayPriorities(data);
     fillSessionSelect();
     loadProgress();
@@ -425,7 +425,7 @@ async function loadOverview() {
   }
 }
 
-function phonePlanItemRow(item) {
+function phonePlanExerciseHtml(item) {
   const reps = item.reps_low == null && item.reps_high == null
     ? "—"
     : (item.reps_low === item.reps_high
@@ -435,9 +435,49 @@ function phonePlanItemRow(item) {
     ? (item.quality_stop || "quality stop")
     : (item.rir_target == null ? "no RIR target" : "RIR " + item.rir_target);
   const load = item.load_kg == null ? "load unknown" : fmt(item.load_kg) + " kg";
-  return "<tr><td>" + esc(item.exercise_id || "—") + "</td><td>" +
-    esc(item.sets == null ? "—" : String(item.sets)) + "</td><td>" + esc(reps) +
-    "</td><td>" + esc(load) + "</td><td>" + esc(effort) + "</td></tr>";
+  const details = [];
+  if (item.set_groups && item.set_groups.length) {
+    details.push("<div class='phone-plan-detail'><strong>Set groups</strong>" +
+      setGroupsHtml(item) + "</div>");
+  }
+  if (item.warmup && item.warmup.length) {
+    details.push("<p class='muted'>Warm-up: " + item.warmup.map(function (entry) {
+      return Math.round(Number(entry.percent || 0) * 100) + "% × " + esc(String(entry.reps)) +
+        " @ " + (entry.load_kg == null ? "load unknown" : fmt(entry.load_kg) + " kg");
+    }).join(" · ") + "</p>");
+  }
+  if (item.load_basis) {
+    details.push("<p class='muted'>Load basis: " + esc(item.load_basis) +
+      (item.rounding_increment_kg == null ? "" :
+        " · rounding " + esc(String(item.rounding_increment_kg)) + " kg") + "</p>");
+  }
+  if (item.rest_s != null) {
+    details.push("<p class='muted'>Rest: " + esc(String(item.rest_s)) + " s</p>");
+  }
+  if (item.e1rm_kg != null) {
+    details.push("<p class='muted'>e1RM source: " + fmt(item.e1rm_kg) + " kg" +
+      (item.e1rm_source_sets == null ? "" :
+        " from " + esc(String(item.e1rm_source_sets)) + " set(s)") +
+      (item.e1rm_ref ? " · " + esc(item.e1rm_ref) : "") + "</p>");
+  }
+  if (item.unknown_load_reason) {
+    details.push("<p class='warnbox'>" + esc(item.unknown_load_reason) + "</p>");
+  }
+  if (item.substitution_for) {
+    details.push("<p class='muted'>Substituted for " + esc(item.substitution_for) + "</p>");
+  }
+  if (item.essential) details.push("<p class='muted'>Essential slot</p>");
+  if (item.refs && item.refs.length) {
+    details.push("<p class='muted'>Rule refs: " + item.refs.map(function (ref) {
+      return esc(ref);
+    }).join(", ") + "</p>");
+  }
+  return "<details class='phone-plan-exercise'><summary><strong>" +
+    esc(item.exercise_id || "—") + "</strong> · " +
+    esc(item.sets == null ? "—" : String(item.sets)) + " sets · " + esc(reps) +
+    " reps · " + esc(load) + " · " + esc(effort) + "</summary>" +
+    (details.length ? details.join("") : "<p class='muted'>No additional details.</p>") +
+    "</details>";
 }
 
 async function loadPhonePlans() {
@@ -447,9 +487,12 @@ async function loadPhonePlans() {
   try {
     const data = await api("/api/ios/plans");
     const plans = (data && data.plans) || [];
-    panel.hidden = plans.length === 0;
+    panel.hidden = false;
+    const meta = $("#phone-plan-meta");
+    if (meta) meta.textContent = plans.length + " live plan" +
+      (plans.length === 1 ? "" : "s") + " · read-only";
     if (!plans.length) {
-      target.innerHTML = "";
+      target.innerHTML = "<p class='empty'>No live phone plans.</p>";
       return;
     }
     target.innerHTML = plans.map(function (plan) {
@@ -468,6 +511,10 @@ async function loadPhonePlans() {
           "</strong> — " + esc(plan.error.message || "") + "</div>" : "";
       const waiting = plan.status === "queued" || plan.status === "building"
         ? "<p class='muted'>Plan is still being generated; no preview yet.</p>" : "";
+      const pairingShort = plan.pairing_device_id
+        ? String(plan.pairing_device_id).slice(0, 8) : "";
+      const pairingLine = (plan.last_seen_at ? " · last seen " + plan.last_seen_at : "") +
+        (plan.pairing_created_at ? " · paired " + plan.pairing_created_at : "");
       const cards = [
         ["Items", stats.item_count == null ? "—" : stats.item_count, ""],
         ["Planned sets", stats.planned_sets == null ? "—" : stats.planned_sets, ""],
@@ -478,28 +525,27 @@ async function loadPhonePlans() {
           "</div><div class='value'>" + esc(String(entry[1])) + "</div>" +
           (entry[2] ? "<div class='sub'>" + esc(entry[2]) + "</div>" : "") + "</div>";
       }).join("");
-      const rows = items.map(phonePlanItemRow).join("");
+      const rows = items.map(phonePlanExerciseHtml).join("");
       const warningBox = warnings.length
         ? "<div class='warnbox'><strong>Warnings</strong><ul class='list'>" +
           warnings.map(function (warning) { return "<li>" + esc(warning) + "</li>"; }).join("") +
           "</ul></div>" : "";
       return "<div class='card' style='margin-bottom:12px'>" +
         "<p><strong>" + esc(plan.pairing_label || plan.pairing_device_id || "phone") +
-        "</strong> <span class='badge'>" + esc(plan.status || "unknown") + "</span>" + stale + "</p>" +
+        "</strong> " + (pairingShort ? "<code>" + esc(pairingShort) + "</code> " : "") +
+        "<span class='badge'>" + esc(plan.status || "unknown") + "</span>" + stale + "</p>" +
         "<p class='muted'>" + esc(plan.for_date || "—") + " · " +
         esc(plan.session_label || plan.session_type || "auto") + " · " + esc(origin) +
-        " · created " + esc(plan.created_at || "—") + " · " + esc(lifecycle) + "</p>" +
+        " · created " + esc(plan.created_at || "—") + " · " + esc(lifecycle) +
+        esc(pairingLine) + "</p>" +
         errorBox + waiting +
         (items.length
           ? "<div class='cards compact-cards'>" + cards + "</div>" +
-            "<div class='table-scroll'><table><thead><tr><th>Exercise</th><th>Sets</th>" +
-            "<th>Reps</th><th>Load</th><th>Effort</th></tr></thead><tbody>" + rows +
-            "</tbody></table></div>"
+            "<div class='phone-plan-items'>" + rows + "</div>"
           : "") +
         warningBox + "</div>";
     }).join("");
   } catch (error) {
-    panel.hidden = false;
     target.innerHTML = "<p class='warnbox'>Phone plans unavailable: " + esc(error.message) + "</p>";
   }
 }

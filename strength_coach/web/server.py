@@ -6765,7 +6765,8 @@ class Handler(BaseHTTPRequestHandler):
                 if status == "ready" and row["plan_json"] else None
             )
             device = conn.execute(
-                "SELECT label FROM ios_device WHERE device_id = ?", (pairing,)
+                "SELECT label, last_seen_at, created_at FROM ios_device WHERE device_id = ?",
+                (pairing,),
             ).fetchone()
             error = None
             if status == "error":
@@ -6781,6 +6782,12 @@ class Handler(BaseHTTPRequestHandler):
             plans.append({
                 "pairing_device_id": pairing,
                 "pairing_label": str(device["label"]) if device is not None else pairing,
+                "pairing_created_at": (
+                    device["created_at"] if device is not None else None
+                ),
+                "last_seen_at": (
+                    device["last_seen_at"] if device is not None else None
+                ),
                 "issued_plan_id": row["issued_plan_id"],
                 "execution_id": row["execution_id"],
                 "status": status,
@@ -6800,6 +6807,15 @@ class Handler(BaseHTTPRequestHandler):
                 "warnings": list((plan or {}).get("warnings") or []),
                 "error": error,
             })
+        # The phone actually in use is the one most recently seen; older pairings that have
+        # not been revoked remain visible below it so their live plans are not hidden.
+        plans.sort(
+            key=lambda item: (
+                str(item.get("last_seen_at") or ""),
+                str(item.get("created_at") or ""),
+            ),
+            reverse=True,
+        )
         return {"today": today, "plans": plans}
 
     @staticmethod
@@ -6807,22 +6823,9 @@ class Handler(BaseHTTPRequestHandler):
         """Display-only item summaries from an issued plan; never a prescription read."""
         if not isinstance(plan, dict):
             return []
-        items: list[dict[str, Any]] = []
-        for item in plan.get("items") or []:
-            if not isinstance(item, dict):
-                continue
-            items.append({
-                "exercise_id": item.get("exercise_id"),
-                "sets": item.get("sets"),
-                "reps_low": item.get("reps_low"),
-                "reps_high": item.get("reps_high"),
-                "load_kg": item.get("load_kg"),
-                "rir_target": item.get("rir_target"),
-                "effort_model": item.get("effort_model"),
-                "quality_stop": item.get("quality_stop"),
-                "substitution_for": item.get("substitution_for"),
-            })
-        return items
+        # The full item is already the phone's plan entry (including set_groups and warmup);
+        # copying it lets the read-only exercise disclosure show the same details.
+        return [dict(item) for item in plan.get("items") or [] if isinstance(item, dict)]
 
     @staticmethod
     def _web_ios_plan_stats(plan: dict[str, Any] | None) -> dict[str, Any]:

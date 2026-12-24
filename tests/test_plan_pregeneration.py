@@ -475,7 +475,10 @@ def test_browser_phone_plans_are_read_only_and_include_plan_stats(http_ios):
     assert plan["for_date"] == http_ios["today"].isoformat()
     assert plan["validity"] == "current"
     assert plan["pairing_label"] == "iPhone"
+    assert "last_seen_at" in plan
+    assert "pairing_created_at" in plan
     assert plan["items"]
+    assert "set_groups" in plan["items"][0]
     assert plan["stats"]["item_count"] == len(plan["items"])
     assert plan["stats"]["planned_sets"] >= 1
 
