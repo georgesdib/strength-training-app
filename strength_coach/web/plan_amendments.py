@@ -663,14 +663,24 @@ def preview_amendment(conn, *, issued_plan_id: str, operations: list[Any]) -> di
 
 def publish_web_plan(
     conn, plan: Mapping[str, Any], *, requested_session_type: str,
+    build_inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Publish a web-built plan as the primary phone pairing's shared live plan."""
+    """Publish a web-built plan as the primary phone pairing's shared live plan.
+
+    Never resurrects a consumed day: if the pairing already started a plan for
+    ``for_date``, publishing is refused (returns None), matching the
+    pre-generation ensure path. The shaping inputs that produced the plan are
+    recorded on the row so the issuance is reproducible from the record.
+    """
     pairing = ios_workflow.primary_phone_pairing(conn)
     if pairing is None:
         return None
     for_date = str(plan.get("for_date") or "")
     if not for_date:
         return None
+    if ios_workflow.consumed_plan_for_date(conn, pairing, for_date):
+        return None
+    recorded_inputs = dict(build_inputs or {})
     session_type = str(plan.get("session_type") or requested_session_type)
     plan_json = json.dumps(dict(plan), separators=(",", ":"), default=str)
     load_catalogue = _reusable_load_catalogue(
@@ -688,8 +698,8 @@ def publish_web_plan(
         pairing_device_id=pairing,
         requested_session_type=requested,
         session_type=session_type,
-        settings={"session_type": requested},
-        build_inputs={},
+        settings={"session_type": requested, **recorded_inputs},
+        build_inputs=recorded_inputs,
         for_date=for_date,
         plan_json=plan_json,
         readiness_json="{}",

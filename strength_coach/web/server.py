@@ -8085,8 +8085,41 @@ class Handler(BaseHTTPRequestHandler):
             }
             if scheduled is not None else None
         )
+        # Shaping overrides make this an exploratory/what-if build: it must not
+        # supersede the plan the phone already holds. Only a default build (an
+        # explicit session type and illness decisions still count as default —
+        # they are the day's actual decision, not a what-if) is published as the
+        # shared live plan. The accessory fallback is system-chosen, not a user
+        # override, so it still publishes.
+        build_inputs: dict[str, Any] = {
+            "requested_session_type": str(requested_type or "auto"),
+            "session_type": session_type,
+            "apply_selection": apply_selection,
+            "selection_confirmed": selection_confirmed,
+            "minimum_session": minimum_session,
+            "minimum_target_minutes": target_minutes,
+            "minimum_include_main": minimum_include_main,
+            "minimum_accessories_only": minimum_accessories_only,
+            "technique_throttle": technique_throttle,
+            "technique_throttle_pattern": technique_patterns,
+            "drop_confirmed": _truth(body.get("drop_confirmed")),
+            "top_set_intent": top_set_intent,
+            "illness_recovery": illness_recovery,
+            "illness_ack": illness_ack,
+            "accessory_fallback": accessory_fallback,
+        }
+        shaping_override = not accessory_fallback and (
+            apply_selection
+            or (minimum_session and not illness_recovery)
+            or minimum_accessories_only
+            or technique_throttle
+            or target_minutes is not None
+            or top_set_intent is not None
+            or build_inputs["drop_confirmed"]
+        )
         if (
             plan_validity.london_today().isoformat() == for_date
+            and not shaping_override
             and not any(
                 str(issue).startswith("CONSTRAINT_VETO:")
                 for issue in payload.get("issues") or []
@@ -8100,6 +8133,7 @@ class Handler(BaseHTTPRequestHandler):
             issued = plan_amendments.publish_web_plan(
                 conn, payload,
                 requested_session_type=str(requested_type or "auto"),
+                build_inputs=build_inputs,
             )
             if issued is not None:
                 payload["issued_plan_id"] = issued["issued_plan_id"]
