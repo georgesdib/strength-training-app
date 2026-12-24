@@ -468,6 +468,14 @@ Mandatory defaults:
 This does not add a privacy framework, dependency or service. It is an implementation
 acceptance requirement for the existing plan.
 
+**Web plan suggestion (2026-12-24).** The browser plan-suggestion chat is a new LLM capability.
+Its outbound payload is the selected live plan summary, active constraint/suitability facts,
+allowed taxonomy exercise vocabulary and the user's messages; API keys, device ids, notes and
+unrelated history are excluded. Constraint/suitability fields require explicit consent, no
+model-authored loads are accepted, and the server validates every proposal through the
+deterministic amendment path before Accept can issue a replacement. The UI discloses the
+configured provider before enabling; tests cover redaction/minimisation and the consent gate.
+
 ### 8.2 Selector retirement (Iteration 1, Phase 1b)
 
 This is a distinct work item, not a side effect of the proposer and not a reason to keep the

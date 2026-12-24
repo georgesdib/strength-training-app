@@ -2477,10 +2477,19 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert "/api/ios/plans/amend" in app_js
     assert "collectPhonePlanAmendment" in app_js
     assert "phonePlanAmendItemHtml" in app_js
+    assert "Replace exercise" in app_js
+    assert "data-amend-replace-exercise" in app_js
+    assert "Add exercise" in app_js
+    assert "data-add-exercise" in app_js
     assert "Amend this plan" in app_js
     assert "/api/ios/plans/discard" in app_js
     assert "discardPhonePlan" in app_js
     assert "Discard plan" in app_js
+    assert "/api/ios/plans/suggest" in app_js
+    assert "phonePlanSuggestionHtml" in app_js
+    assert "Suggest with AI" in app_js
+    assert "accept-phone-plan-proposal" in app_js
+    assert "discard-phone-plan-proposal" in app_js
     assert "never starts, edits, consumes or deletes" in page
     _status, workout_js = get(server, "/static/workout.js")
     assert "/stats" in workout_js

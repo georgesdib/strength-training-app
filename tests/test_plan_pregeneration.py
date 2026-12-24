@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from conftest import make_training
@@ -19,6 +20,7 @@ from strength_coach.features import breaks
 from strength_coach.features import deload as deload_feature
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker, plan_requests
+from strength_coach.web import server as web_server
 from strength_coach.web.server import create_server
 
 TODAY = "2026-12-20"
@@ -576,6 +578,122 @@ def test_web_amendment_reissues_plan_and_supersedes_old(http_ios):
     assert body["code"] == "plan_superseded"
 
 
+def test_web_amendment_substitutes_and_adds_exercises(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    plan = body["plans"][0]
+    items = plan["items"]
+    existing = {str(item["exercise_id"]) for item in items}
+    candidates = [
+        exercise_id for exercise_id in (
+            "competition_squat", "conventional_deadlift", "back_extension",
+        )
+        if exercise_id not in existing
+    ]
+    assert len(candidates) >= 2
+    target = next(item for item in items if not item.get("set_groups"))
+    target_index = int(target["order_index"])
+    anchor = items[-1]
+    anchor_index = int(anchor["order_index"])
+    new_max = max(int(item["order_index"]) for item in items) + 1
+
+    status, amended = _request(
+        http_ios["base"], "/api/ios/plans/amend", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "items": [
+                {
+                    "op": "substitute",
+                    "plan_item_index": target_index,
+                    "exercise_id": candidates[0],
+                },
+                {
+                    "op": "add",
+                    "after_plan_item_index": anchor_index,
+                    "exercise_id": candidates[1],
+                    "sets": 2,
+                    "reps_low": 5,
+                    "reps_high": 8,
+                    "rir_target": 2,
+                },
+            ],
+        },
+    )
+    assert status == 200, amended
+    updated = _wait_ready(http_ios)
+    updated_items = updated["plan"]["items"]
+    substituted = next(
+        item for item in updated_items
+        if int(item.get("order_index", -1)) == target_index
+    )
+    assert substituted["exercise_id"] == candidates[0]
+    assert substituted["substitution_for"] == target["exercise_id"]
+    added = next(
+        item for item in updated_items
+        if int(item.get("order_index", -1)) == new_max
+    )
+    assert added["exercise_id"] == candidates[1]
+    assert added["sets"] == 2
+    assert added["reps_low"] == 5
+    assert added["reps_high"] == 8
+    assert added["essential"] is False
+    anchor_after = next(
+        position for position, item in enumerate(updated_items)
+        if int(item.get("order_index", -1)) == anchor_index
+    )
+    assert updated_items.index(added) == anchor_after + 1
+    amendment = updated["plan"]["notes"]["amendment"]
+    assert {change["kind"] for change in amendment["changes"]} == {
+        "substitution", "addition"
+    }
+
+
+def test_web_amendment_rejects_constraint_veto_without_issuing(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    plan = body["plans"][0]
+    anchor_index = int(plan["items"][-1]["order_index"])
+    with db.Store(http_ios["path"]) as opened:
+        repositories.append_athlete_constraint(
+            opened.connection, kind="injury", region="low_back",
+            severity="hard_exclude",
+            forbidden_exercises=["back_extension"],
+        )
+    status, body = _request(
+        http_ios["base"], "/api/ios/plans/amend", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "items": [{
+                "op": "add",
+                "after_plan_item_index": anchor_index,
+                "exercise_id": "back_extension",
+                "sets": 2,
+                "reps_low": 8,
+                "reps_high": 12,
+                "rir_target": 2,
+            }],
+        },
+    )
+    assert status == 400, body
+    assert body["code"] == "constraint_veto"
+    status, current = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert current["issued_plan_id"] == state["issued_plan_id"]
+
+
 def test_web_discard_drops_plan_from_phone_view(http_ios):
     with db.Store(http_ios["path"]) as opened:
         results = plan_requests.ensure_todays_plans(opened.connection)
@@ -610,6 +728,111 @@ def test_web_discard_drops_plan_from_phone_view(http_ios):
     )
     assert status == 410, body
     assert body["code"] == "plan_superseded"
+
+
+def test_plan_suggestion_returns_proposal_without_writing(http_ios, monkeypatch):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    plan = body["plans"][0]
+    target = next(item for item in plan["items"] if not item.get("set_groups"))
+    target_index = int(target["order_index"])
+    new_sets = int(target["sets"]) + 1
+    reply_payload = {
+        "reply": "Increase the accessory sets by one.",
+        "operations": [{
+            "op": "edit",
+            "plan_item_index": target_index,
+            "sets": new_sets,
+        }],
+    }
+
+    class FakeClient:
+        available = True
+        model = "fake-model"
+
+        def __init__(self):
+            self.prompts: list[str] = []
+
+        def complete(self, prompt, *, system=None, max_tokens=None):
+            self.prompts.append(prompt)
+            return SimpleNamespace(
+                text=json.dumps(reply_payload), model="fake-model", tokens=42,
+            )
+
+    fake = FakeClient()
+    monkeypatch.setattr(
+        web_server, "load_settings",
+        lambda: SimpleNamespace(enabled=True, daily_tokens=150_000),
+    )
+    monkeypatch.setattr(web_server, "build_client", lambda settings=None: fake)
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/plans/suggest", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "messages": [{"role": "user", "content": "make it a bit harder"}],
+            "health_consent": True,
+        },
+    )
+    assert status == 200, body
+    assert body["reply"] == reply_payload["reply"]
+    assert body["proposal"] is not None
+    assert body["proposal"]["changes"][0]["kind"] == "edit"
+    proposed = next(
+        item for item in body["proposal"]["plan"]["items"]
+        if int(item.get("order_index", -1)) == target_index
+    )
+    assert proposed["sets"] == new_sets
+    assert fake.prompts
+    assert "Current plan facts" in fake.prompts[0]
+    assert http_ios["device"]["device_id"] not in fake.prompts[0]
+
+    # Nothing was written yet; the phone's current plan is unchanged.
+    status, current = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert current["issued_plan_id"] == state["issued_plan_id"]
+    current_target = next(
+        item for item in current["plan"]["items"]
+        if int(item.get("order_index", -1)) == target_index
+    )
+    assert current_target["sets"] == int(target["sets"])
+
+    # Accept follows the same amendment path and issues a replacement plan.
+    status, amended = _request(
+        http_ios["base"], "/api/ios/plans/amend", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "items": body["operations"],
+        },
+    )
+    assert status == 200, amended
+    accepted = _wait_ready(http_ios)
+    assert accepted["issued_plan_id"] == amended["issued_plan_id"]
+    accepted_target = next(
+        item for item in accepted["plan"]["items"]
+        if int(item.get("order_index", -1)) == target_index
+    )
+    assert accepted_target["sets"] == new_sets
+
+    # Consent is required before any facts leave the server.
+    calls_before = len(fake.prompts)
+    status, body = _request(
+        http_ios["base"], "/api/ios/plans/suggest", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "messages": [{"role": "user", "content": "change it"}],
+        },
+    )
+    assert status == 400, body
+    assert len(fake.prompts) == calls_before
 
 
 def test_browser_paired_devices_lists_and_clears(http_ios):

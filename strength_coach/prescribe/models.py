@@ -271,6 +271,45 @@ class PrescriptionItem:
     set_groups: tuple[SetGroup, ...] = ()
 
 
+def plan_item_payload(item: PrescriptionItem) -> dict[str, Any]:
+    """Serialise one prescribed item into the frozen plan-item JSON shape."""
+    return {
+        "order_index": item.order_index,
+        "exercise_id": item.exercise_id,
+        "sets": item.sets,
+        "reps_low": item.reps_low,
+        "reps_high": item.reps_high,
+        "reps_unit": item.reps_unit,
+        "load_kg": item.load_kg,
+        "load_basis": item.load_basis,
+        "rir_target": item.rir_target,
+        "effort_model": item.effort_model,
+        "quality_stop": item.quality_stop,
+        "rest_s": item.rest_s,
+        "essential": item.essential,
+        "refs": list(item.rationale_refs),
+        "rounding_increment_kg": item.rounding_increment_kg,
+        "substitution_for": item.substitution_for,
+        "vbt_basis": item.vbt_basis,
+        "vbt": item.vbt.as_dict() if item.vbt is not None else None,
+        "e1rm_source_sets": item.e1rm_source_sets,
+        "e1rm_kg": item.e1rm_kg,
+        "e1rm_ref": item.e1rm_ref,
+        "e1rm_quality": item.e1rm_quality,
+        "e1rm_age_days": item.e1rm_age_days,
+        "velocity_target": item.velocity_target,
+        "unknown_load_reason": item.unknown_load_reason,
+        "warmup": [
+            {"percent": w.percent, "reps": w.reps, "load_kg": w.load_kg}
+            for w in item.warmup
+        ],
+        "set_groups": [
+            group_payload(group, index)
+            for index, group in enumerate(item.set_groups)
+        ],
+    }
+
+
 @dataclass(frozen=True)
 class Prescription:
     """Complete deterministic session prescription and any blocking issues."""

@@ -17,6 +17,8 @@ document.addEventListener("click", (event) => {
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "clear-paired-device") clearPairedDevice(element.dataset);
   else if (action === "discard-phone-plan") discardPhonePlan(element.dataset);
+  else if (action === "accept-phone-plan-proposal") acceptPhonePlanProposal(element.dataset);
+  else if (action === "discard-phone-plan-proposal") discardPhonePlanProposal(element.dataset);
   else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
     clearCachedPrescription();
@@ -483,21 +485,56 @@ function phonePlanExerciseHtml(item) {
     "</details>";
 }
 
+let phonePlanExerciseCatalogue = null;
+let phonePlanChats = {};
+
+function phonePlanNumberFrom(node) {
+  if (!node) return null;
+  const raw = String(node.value || "").trim();
+  if (raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
 function phonePlanAmendInput(label, field, value, kind) {
   let attrs = "type='number' step='0.5' min='0'";
   if (kind === "int") attrs = "type='number' step='1' min='1'";
   else if (kind === "rir") attrs = "type='number' step='1' min='0' max='10'";
   return "<label>" + esc(label) + "<input " + attrs + " data-field='" + field +
-    "' value='" + (value == null ? "" : esc(String(value))) + "'></label>";
+    "' value='" + (value == null ? "" : esc(String(value))) +
+    "' data-original='" + (value == null ? "" : esc(String(value))) + "'></label>";
+}
+
+function phonePlanExerciseSelectHtml(currentId, dataAttr, placeholder) {
+  const options = [];
+  if (placeholder) options.push("<option value=''>" + esc(placeholder) + "</option>");
+  const catalogue = phonePlanExerciseCatalogue || [];
+  const known = catalogue.some(function (item) {
+    return String(item.id || "") === String(currentId || "");
+  });
+  if (currentId && !known) {
+    options.push("<option value='" + esc(currentId) + "' selected>" + esc(currentId) + "</option>");
+  }
+  catalogue.forEach(function (item) {
+    const id = String(item.id || "");
+    options.push("<option value='" + esc(id) + "'" +
+      (id === String(currentId || "") ? " selected" : "") + ">" +
+      esc(item.display || id) + "</option>");
+  });
+  return "<select " + dataAttr + ">" + options.join("") + "</select>";
 }
 
 function phonePlanAmendItemHtml(item, index) {
+  const identity = item.order_index == null ? index : item.order_index;
   const groups = item.set_groups || [];
   const head = "<p><strong>" + esc(item.exercise_id || "—") + "</strong>" +
     (groups.length ? " <span class='muted'>set groups</span>" : "") + "</p>";
+  const replace = "<div class='form-row'><label>Replace exercise" +
+    phonePlanExerciseSelectHtml(item.exercise_id, "data-amend-replace-exercise", null) +
+    "</label></div>";
   if (groups.length) {
-    return "<div class='phone-plan-amend-item' data-plan-item-index='" + index +
-      "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head +
+    return "<div class='phone-plan-amend-item' data-plan-item-index='" + identity +
+      "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head + replace +
       groups.map(function (group, groupIndex) {
         return "<div class='form-row phone-plan-amend-group' data-plan-group-index='" +
           groupIndex + "'><span class='badge'>Group " + (groupIndex + 1) + "</span>" +
@@ -509,8 +546,8 @@ function phonePlanAmendItemHtml(item, index) {
           "</div>";
       }).join("") + "</div>";
   }
-  return "<div class='phone-plan-amend-item' data-plan-item-index='" + index +
-    "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head +
+  return "<div class='phone-plan-amend-item' data-plan-item-index='" + identity +
+    "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head + replace +
     "<div class='form-row'>" +
     phonePlanAmendInput("Sets", "sets", item.sets, "int") +
     phonePlanAmendInput("Reps low", "reps_low", item.reps_low, "int") +
@@ -521,46 +558,101 @@ function phonePlanAmendItemHtml(item, index) {
 }
 
 function phonePlanInputNumber(container, field) {
+  return phonePlanNumberFrom(container.querySelector("[data-field='" + field + "']"));
+}
+
+function phonePlanAddNumber(container, field) {
+  return phonePlanNumberFrom(container.querySelector("[data-add-field='" + field + "']"));
+}
+
+function phonePlanFieldChanged(container, field) {
   const node = container.querySelector("[data-field='" + field + "']");
-  if (!node) return null;
-  const raw = String(node.value || "").trim();
-  if (raw === "") return null;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
+  if (!node) return false;
+  return String(node.value || "").trim() !== String(node.dataset.original || "").trim();
+}
+
+function phonePlanAddItemHtml(items) {
+  if (!items.length) return "";
+  const afterOptions = items.map(function (item, index) {
+    const identity = item.order_index == null ? index : item.order_index;
+    return "<option value='" + identity + "'" +
+      (index === items.length - 1 ? " selected" : "") + ">" +
+      esc(item.exercise_id || ("item " + (index + 1))) + "</option>";
+  }).join("");
+  return "<details class='advanced'><summary>Add exercise</summary>" +
+    "<div class='phone-plan-add-item'><div class='form-row'>" +
+    "<label>After<select data-add-after>" + afterOptions + "</select></label>" +
+    "<label>Exercise" + phonePlanExerciseSelectHtml("", "data-add-exercise", "Choose exercise") + "</label>" +
+    "<label>Sets<input type='number' step='1' min='1' data-add-field='sets' value='3'></label>" +
+    "<label>Reps low<input type='number' step='1' min='1' data-add-field='reps_low' value='8'></label>" +
+    "<label>Reps high<input type='number' step='1' min='1' data-add-field='reps_high' value='12'></label>" +
+    "<label>RIR<input type='number' step='1' min='0' max='10' data-add-field='rir_target' value='2'></label>" +
+    "</div></div></details>";
 }
 
 function collectPhonePlanAmendment(form) {
-  const items = [...form.querySelectorAll(".phone-plan-amend-item")].map(function (itemEl) {
-    const itemIndex = Number(itemEl.dataset.planItemIndex);
-    const exerciseId = itemEl.dataset.exerciseId || "";
+  const operations = [];
+  [...form.querySelectorAll(".phone-plan-amend-item")].forEach(function (itemEl) {
+    const identity = Number(itemEl.dataset.planItemIndex);
+    const originalExercise = itemEl.dataset.exerciseId || "";
+    const replaceSelect = itemEl.querySelector("[data-amend-replace-exercise]");
     const groups = [...itemEl.querySelectorAll(".phone-plan-amend-group")];
     if (groups.length) {
-      return {
-        item_index: itemIndex,
-        exercise_id: exerciseId,
-        set_groups: groups.map(function (groupEl) {
-          return {
-            group_index: Number(groupEl.dataset.planGroupIndex),
-            sets: phonePlanInputNumber(groupEl, "sets"),
-            reps_low: phonePlanInputNumber(groupEl, "reps_low"),
-            reps_high: phonePlanInputNumber(groupEl, "reps_high"),
-            load_kg: phonePlanInputNumber(groupEl, "load_kg"),
-            rir_target: phonePlanInputNumber(groupEl, "rir_target"),
-          };
-        }),
-      };
+      if (groups.some(function (groupEl) {
+        return ["sets", "reps_low", "reps_high", "load_kg", "rir_target"].some(
+          function (field) { return phonePlanFieldChanged(groupEl, field); });
+      })) {
+        operations.push({
+          op: "edit",
+          plan_item_index: identity,
+          set_groups: groups.map(function (groupEl) {
+            return {
+              group_index: Number(groupEl.dataset.planGroupIndex),
+              sets: phonePlanInputNumber(groupEl, "sets"),
+              reps_low: phonePlanInputNumber(groupEl, "reps_low"),
+              reps_high: phonePlanInputNumber(groupEl, "reps_high"),
+              load_kg: phonePlanInputNumber(groupEl, "load_kg"),
+              rir_target: phonePlanInputNumber(groupEl, "rir_target"),
+            };
+          }),
+        });
+      }
+    } else if (["sets", "reps_low", "reps_high", "load_kg", "rir_target"].some(
+        function (field) { return phonePlanFieldChanged(itemEl, field); })) {
+      operations.push({
+        op: "edit",
+        plan_item_index: identity,
+        sets: phonePlanInputNumber(itemEl, "sets"),
+        reps_low: phonePlanInputNumber(itemEl, "reps_low"),
+        reps_high: phonePlanInputNumber(itemEl, "reps_high"),
+        load_kg: phonePlanInputNumber(itemEl, "load_kg"),
+        rir_target: phonePlanInputNumber(itemEl, "rir_target"),
+      });
     }
-    return {
-      item_index: itemIndex,
-      exercise_id: exerciseId,
-      sets: phonePlanInputNumber(itemEl, "sets"),
-      reps_low: phonePlanInputNumber(itemEl, "reps_low"),
-      reps_high: phonePlanInputNumber(itemEl, "reps_high"),
-      load_kg: phonePlanInputNumber(itemEl, "load_kg"),
-      rir_target: phonePlanInputNumber(itemEl, "rir_target"),
-    };
+    if (replaceSelect && replaceSelect.value &&
+        replaceSelect.value !== originalExercise) {
+      operations.push({
+        op: "substitute",
+        plan_item_index: identity,
+        exercise_id: replaceSelect.value,
+      });
+    }
   });
-  return { issued_plan_id: form.dataset.issuedPlanId, items: items };
+  const addExercise = form.querySelector("[data-add-exercise]");
+  if (addExercise && addExercise.value) {
+    const addBox = addExercise.closest(".phone-plan-add-item");
+    const after = form.querySelector("[data-add-after]");
+    operations.push({
+      op: "add",
+      after_plan_item_index: after ? Number(after.value) : null,
+      exercise_id: addExercise.value,
+      sets: phonePlanAddNumber(addBox, "sets"),
+      reps_low: phonePlanAddNumber(addBox, "reps_low"),
+      reps_high: phonePlanAddNumber(addBox, "reps_high"),
+      rir_target: phonePlanAddNumber(addBox, "rir_target"),
+    });
+  }
+  return { issued_plan_id: form.dataset.issuedPlanId, items: operations };
 }
 
 function wirePhonePlanAmendForms() {
@@ -568,11 +660,16 @@ function wirePhonePlanAmendForms() {
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       const msg = form.querySelector(".phone-plan-amend-msg");
+      const payload = collectPhonePlanAmendment(form);
+      if (!payload.items.length) {
+        if (msg) msg.textContent = "No changes to amend.";
+        return;
+      }
       if (msg) msg.textContent = "Issuing amended plan…";
       try {
         const data = await api("/api/ios/plans/amend", {
           method: "POST",
-          body: JSON.stringify(collectPhonePlanAmendment(form)),
+          body: JSON.stringify(payload),
         });
         notify("Amended plan issued: " + String(data.issued_plan_id || "").slice(0, 8) + ".");
         await loadPhonePlans();
@@ -583,11 +680,178 @@ function wirePhonePlanAmendForms() {
   });
 }
 
+function phonePlanChangeText(change) {
+  const kind = String(change.kind || "change");
+  if (kind === "substitution") {
+    return "Replace " + (change.from_exercise || "?") + " with " +
+      (change.to_exercise || "?");
+  }
+  if (kind === "addition") {
+    return "Add " + (change.exercise_id || "?");
+  }
+  return "Edit " + (change.exercise_id || "item");
+}
+
+function phonePlanSuggestionHtml(plan) {
+  if (plan.status !== "ready") return "";
+  const issuedPlanId = String(plan.issued_plan_id || "");
+  const state = phonePlanChats[issuedPlanId] || {
+    messages: [], proposal: null, operations: [], warnings: [], error: "",
+    consent: false,
+  };
+  const messages = (state.messages || []).map(function (message) {
+    return "<p><strong>" + (message.role === "assistant" ? "Model" : "You") +
+      ":</strong> " + esc(message.content || "") + "</p>";
+  }).join("");
+  const proposal = state.proposal;
+  let proposalHtml = "";
+  if (proposal) {
+    const changes = (proposal.changes || []).map(function (change) {
+      return "<li>" + esc(phonePlanChangeText(change)) + "</li>";
+    }).join("");
+    const warnings = (proposal.warnings || []).map(function (warning) {
+      return "<li>" + esc(warning) + "</li>";
+    }).join("");
+    const previewItems = ((proposal.plan || {}).items || []).map(
+      phonePlanExerciseHtml).join("");
+    proposalHtml = "<div class='panel' style='margin-top:10px'>" +
+      "<div class='panel-head'><h3>Proposed change</h3>" +
+      "<span class='badge warn'>not applied</span></div>" +
+      (changes ? "<ul class='list'>" + changes + "</ul>" : "") +
+      (warnings ? "<div class='warnbox'><ul class='list'>" + warnings + "</ul></div>" : "") +
+      "<div class='phone-plan-items'>" + previewItems + "</div>" +
+      "<div class='form-row'><button class='primary' type='button'" +
+      " data-action='accept-phone-plan-proposal' data-issued-plan-id='" +
+      esc(issuedPlanId) + "'>Accept</button>" +
+      "<button class='ghost' type='button' data-action='discard-phone-plan-proposal'" +
+      " data-issued-plan-id='" + esc(issuedPlanId) + "'>Discard</button>" +
+      "<span class='muted'>Accept issues a replacement plan; Discard keeps the current " +
+      "plan.</span></div></div>";
+  }
+  const stateWarnings = !proposal && (state.warnings || []).length
+    ? "<div class='warnbox'><ul class='list'>" +
+      state.warnings.map(function (warning) {
+        return "<li>" + esc(warning) + "</li>";
+      }).join("") + "</ul></div>"
+    : "";
+  const errorBox = state.error
+    ? "<p class='warnbox'>" + esc(state.error) + "</p>" : "";
+  return "<details class='advanced phone-plan-suggestion'" +
+    (((state.messages || []).length || proposal) ? " open" : "") + ">" +
+    "<summary>Suggest with AI</summary>" +
+    "<p class='section-help'><span>Ask the configured LLM for a proposal using the current " +
+    "plan and applicable constraints. Nothing is applied until you accept; Discard leaves " +
+    "the current plan unchanged.</span></p>" +
+    "<div class='chat-log phone-plan-chat-log'>" +
+    (messages || "<p class='muted'>No messages yet.</p>") + "</div>" +
+    proposalHtml + stateWarnings + errorBox +
+    "<form class='phone-plan-chat-form' data-issued-plan-id='" + esc(issuedPlanId) + "'>" +
+    "<label class='grow'>Prompt<textarea rows='2' data-chat-prompt" +
+    " placeholder='e.g. swap the main lift or reduce accessories'></textarea></label>" +
+    "<label class='choice'><input type='checkbox' data-chat-consent" +
+    (state.consent ? " checked" : "") + "> I consent to send this plan and its " +
+    "constraint/suitability facts to the configured LLM.</label>" +
+    "<div class='form-row'><button class='primary' type='submit'>Ask</button>" +
+    "<span class='muted phone-plan-chat-msg' role='status' aria-live='polite'></span>" +
+    "</div></form></details>";
+}
+
+function wirePhonePlanSuggestionForms() {
+  document.querySelectorAll(".phone-plan-chat-form").forEach(function (form) {
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const issuedPlanId = form.dataset.issuedPlanId || "";
+      const promptNode = form.querySelector("[data-chat-prompt]");
+      const consentNode = form.querySelector("[data-chat-consent]");
+      const msg = form.querySelector(".phone-plan-chat-msg");
+      const prompt = String(promptNode ? promptNode.value : "").trim();
+      if (!prompt) {
+        if (msg) msg.textContent = "Enter a prompt.";
+        return;
+      }
+      if (!consentNode || !consentNode.checked) {
+        if (msg) msg.textContent = "Consent is required before sending plan facts.";
+        return;
+      }
+      const state = phonePlanChats[issuedPlanId] || {
+        messages: [], proposal: null, operations: [], warnings: [], error: "",
+        consent: true,
+      };
+      phonePlanChats[issuedPlanId] = state;
+      const messages = (state.messages || []).concat([
+        {role: "user", content: prompt},
+      ]);
+      state.consent = true;
+      if (msg) msg.textContent = "Thinking…";
+      try {
+        const data = await api("/api/ios/plans/suggest", {
+          method: "POST",
+          body: JSON.stringify({
+            issued_plan_id: issuedPlanId,
+            messages: messages,
+            health_consent: true,
+          }),
+        });
+        state.messages = messages.concat([
+          {role: "assistant", content: data.reply || ""},
+        ]);
+        state.operations = data.operations || [];
+        state.proposal = data.proposal || null;
+        state.warnings = data.warnings || [];
+        state.error = data.proposal ? "" : (data.warnings || []).join(" ");
+        await loadPhonePlans();
+      } catch (error) {
+        if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
+      }
+    });
+  });
+}
+
+async function acceptPhonePlanProposal(dataset) {
+  const issuedPlanId = dataset.issuedPlanId;
+  const state = phonePlanChats[issuedPlanId];
+  if (!issuedPlanId || !state || !state.operations || !state.operations.length) return;
+  if (!window.confirm("Apply this proposed plan? It will issue a replacement plan for the phone.")) {
+    return;
+  }
+  try {
+    const data = await api("/api/ios/plans/amend", {
+      method: "POST",
+      body: JSON.stringify({issued_plan_id: issuedPlanId, items: state.operations}),
+    });
+    delete phonePlanChats[issuedPlanId];
+    notify("Proposed plan accepted: " + String(data.issued_plan_id || "").slice(0, 8) + ".");
+    await loadPhonePlans();
+  } catch (error) {
+    notify(error.message, "error");
+    await loadPhonePlans();
+  }
+}
+
+function discardPhonePlanProposal(dataset) {
+  const issuedPlanId = dataset.issuedPlanId;
+  const state = phonePlanChats[issuedPlanId];
+  if (state) {
+    state.proposal = null;
+    state.operations = [];
+    state.warnings = [];
+    state.error = "";
+  }
+  loadPhonePlans();
+}
+
 async function loadPhonePlans() {
   const panel = $("#phone-plan-panel");
   const target = $("#phone-plan");
   if (!panel || !target) return;
   try {
+    if (!phonePlanExerciseCatalogue) {
+      try {
+        phonePlanExerciseCatalogue = (await api("/api/exercises")) || [];
+      } catch (error) {
+        phonePlanExerciseCatalogue = [];
+      }
+    }
     const data = await api("/api/ios/plans");
     const plans = (data && data.plans) || [];
     panel.hidden = false;
@@ -643,6 +907,7 @@ async function loadPhonePlans() {
           "<form class='phone-plan-amend' data-issued-plan-id='" +
           esc(plan.issued_plan_id || "") + "'>" +
           items.map(phonePlanAmendItemHtml).join("") +
+          phonePlanAddItemHtml(items) +
           "<div class='form-row'><button class='primary' type='submit'>Issue amended plan</button>" +
           "<span class='muted phone-plan-amend-msg' role='status' aria-live='polite'></span>" +
           "</div></form></details>"
@@ -664,9 +929,10 @@ async function loadPhonePlans() {
           ? "<div class='cards compact-cards'>" + cards + "</div>" +
             "<div class='phone-plan-items'>" + rows + "</div>"
           : "") +
-        warningBox + amendBox + "</div>";
+        warningBox + amendBox + phonePlanSuggestionHtml(plan) + "</div>";
     }).join("");
     wirePhonePlanAmendForms();
+    wirePhonePlanSuggestionForms();
   } catch (error) {
     target.innerHTML = "<p class='warnbox'>Phone plans unavailable: " + esc(error.message) + "</p>";
   }

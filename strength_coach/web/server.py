@@ -131,7 +131,7 @@ from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.evaluator import EvaluationInputs
-from strength_coach.prescribe.models import group_payload
+from strength_coach.prescribe.models import plan_item_payload
 from strength_coach.rules import RuleContext
 from strength_coach.store import (
     cardio,
@@ -402,41 +402,7 @@ def _ios_progress_params(query: dict) -> dict[str, Any]:
 
 
 def _item_dict(item) -> dict:
-    return {
-        "order_index": item.order_index,
-        "exercise_id": item.exercise_id,
-        "sets": item.sets,
-        "reps_low": item.reps_low,
-        "reps_high": item.reps_high,
-        "reps_unit": item.reps_unit,
-        "load_kg": item.load_kg,
-        "load_basis": item.load_basis,
-        "rir_target": item.rir_target,
-        "effort_model": item.effort_model,
-        "quality_stop": item.quality_stop,
-        "rest_s": item.rest_s,
-        "essential": item.essential,
-        "refs": list(item.rationale_refs),
-        "rounding_increment_kg": item.rounding_increment_kg,
-        "substitution_for": item.substitution_for,
-        "vbt_basis": item.vbt_basis,
-        "vbt": item.vbt.as_dict() if item.vbt is not None else None,
-        "e1rm_source_sets": item.e1rm_source_sets,
-        "e1rm_kg": item.e1rm_kg,
-        "e1rm_ref": item.e1rm_ref,
-        "e1rm_quality": item.e1rm_quality,
-        "e1rm_age_days": item.e1rm_age_days,
-        "velocity_target": item.velocity_target,
-        "unknown_load_reason": item.unknown_load_reason,
-        "warmup": [
-            {"percent": w.percent, "reps": w.reps, "load_kg": w.load_kg}
-            for w in item.warmup
-        ],
-        "set_groups": [
-            group_payload(group, index)
-            for index, group in enumerate(item.set_groups)
-        ],
-    }
+    return plan_item_payload(item)
 
 
 def prescription_dict(prescription) -> dict:
@@ -5574,6 +5540,10 @@ class Handler(BaseHTTPRequestHandler):
                     410, "issued plan has already been used", code="plan_consumed"
                 )
             self._json(200, result)
+        elif path == "/api/ios/plans/suggest":
+            self._json(200, self._with_conn(
+                lambda c: self._suggest_plan(c, body)
+            ))
         elif path == "/api/deload/decision":
             try:
                 result = self._with_conn(
@@ -6280,6 +6250,108 @@ class Handler(BaseHTTPRequestHandler):
             clean.append({"role": role, "content": content.strip()})
         # Keep context bounded; the UI may hold 20 turns but only the recent window is sent.
         return clean[-10:]
+
+    def _suggest_plan(self, conn, body: dict) -> dict:
+        """Ask the configured LLM for a schema-checked plan proposal, without writing."""
+        import hashlib
+
+        from strength_coach.intelligence.model import ensure_daily_budget
+        from strength_coach.intelligence.model.plan_suggestion import (
+            PlanSuggestionError,
+            run_plan_suggestion,
+        )
+        from strength_coach.trace.run import RunTrace
+
+        issued_plan_id = body.get("issued_plan_id")
+        if not isinstance(issued_plan_id, str) or not issued_plan_id.strip():
+            raise FieldError("issued_plan_id is required", {"issued_plan_id": "required"})
+        if not _truth(body.get("health_consent")):
+            raise FieldError(
+                "consent is required before sending plan and constraint facts to the model",
+                {"health_consent": "explicit consent is required"},
+            )
+        clean = self._clean_chat_messages(body)
+        try:
+            facts = plan_amendments.suggestion_facts(conn, issued_plan_id.strip())
+        except plan_amendments.PlanAmendmentError as exc:
+            raise RequestError(exc.status, exc.message, code=exc.code) from exc
+        settings = load_settings()
+        if not settings.enabled:
+            raise ValueError("LLM is disabled or incomplete; configure it in Settings")
+        client = build_client(settings)
+        try:
+            ensure_daily_budget(conn, settings.daily_tokens)
+        except Exception as exc:
+            raise ValueError(str(exc)) from exc
+        trace = RunTrace.start(
+            conn,
+            input_hash=hashlib.sha256(
+                json.dumps(
+                    {"issued_plan_id": issued_plan_id.strip(), "messages": clean},
+                    sort_keys=True,
+                ).encode("utf-8")
+            ).hexdigest(),
+            llm_model=client.model,
+        )
+        trace.event(
+            "input",
+            {"issued_plan_id": issued_plan_id.strip(), "turns": len(clean)},
+        )
+        try:
+            result = run_plan_suggestion(client, facts=facts, messages=clean)
+        except PlanSuggestionError:
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        except Exception:
+            trace.finish(status="llm_failed")
+            conn.commit()
+            raise
+        trace.event(
+            "llm_output",
+            {"model": result.get("model"), "status": "ok", "tokens": result.get("tokens")},
+        )
+        trace.add_tokens(int(result.get("tokens") or 0))
+        if not result["operations"]:
+            trace.finish(status="ok")
+            conn.commit()
+            return {
+                "reply": result["reply"],
+                "operations": [],
+                "proposal": None,
+                "warnings": [],
+                "model": result.get("model"),
+                "tokens": result.get("tokens"),
+            }
+        try:
+            proposal = plan_amendments.preview_amendment(
+                conn,
+                issued_plan_id=issued_plan_id.strip(),
+                operations=result["operations"],
+            )
+        except plan_amendments.PlanAmendmentError as exc:
+            trace.event("validation", {"ok": False, "code": exc.code})
+            trace.finish(status="ok")
+            conn.commit()
+            return {
+                "reply": result["reply"],
+                "operations": result["operations"],
+                "proposal": None,
+                "warnings": [exc.message],
+                "error_code": exc.code,
+                "model": result.get("model"),
+                "tokens": result.get("tokens"),
+            }
+        trace.finish(status="ok")
+        conn.commit()
+        return {
+            "reply": result["reply"],
+            "operations": result["operations"],
+            "proposal": proposal,
+            "warnings": proposal.get("warnings", []),
+            "model": result.get("model"),
+            "tokens": result.get("tokens"),
+        }
 
     def _chat(self, conn, body: dict) -> dict:
         import hashlib

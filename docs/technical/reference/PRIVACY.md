@@ -74,3 +74,16 @@ calls must be included in that review. Payload-minimisation and redaction tests,
 disclosure before enabling, and a fresh privacy/security review before remote or multi-user
 deployment are required. This is a documentation requirement for the work, not a claim that
 all of it is implemented today.
+
+### Plan-suggestion capability (2026-12-24)
+
+The web plan-suggestion chat transmits only the selected live plan's date/session type, item
+fields (exercise ids, sets/reps/load/RIR/rest/essential/set groups/warm-up/provenance),
+current-plan warnings and session-time estimate, active constraint rules (kind/region/severity/
+forbidden patterns or exercises), suitability flags for rated exercises, and the allowed
+taxonomy ids/display/pattern vocabulary, plus the user's chat messages. It never sends API keys,
+device/pairing ids, free-text notes, unrelated history, or unredacted private data. Injury and
+suitability facts are sent only after an explicit consent checkbox; the UI discloses the
+configured provider before enabling. The model returns proposal operations only; no load values
+are accepted from it, and Python validates and resolves every proposal before any replacement
+plan can be accepted. Trace records retain model/token/status metadata, not the prompt or reply.
