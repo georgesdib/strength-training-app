@@ -118,6 +118,15 @@ def test_apply_is_idempotent_and_never_relinks(conn):
     assert conn.execute("SELECT COUNT(*) FROM workout_link").fetchone()[0] == 1
 
 
+def test_concurrent_identical_link_is_not_recorded_as_a_failure(conn):
+    _session(conn, "s-1", "2026-11-11")
+    _workout(conn, "k1", "2026-11-11T18:00:00+00:00", "2026-11-11T18:55:00+00:00", duration=3300)
+    candidates, _ = cardio_link.evaluate(conn)
+    assert cardio_link.write_links(conn, candidates) == 1
+    assert cardio_link.write_links(conn, candidates) == 0
+    assert conn.execute("SELECT COUNT(*) FROM cardio_link_attempt").fetchone()[0] == 0
+
+
 def test_manual_link_and_unlink_round_trip(conn, tmp_path, capsys):
     workout = _workout(
         conn, "k1", "2026-11-11T18:00:00+00:00", "2026-11-11T18:55:00+00:00", duration=3300

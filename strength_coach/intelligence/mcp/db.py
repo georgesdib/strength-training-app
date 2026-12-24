@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -26,7 +26,7 @@ def connect_readonly(path: str | Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def readonly_connection(path: str | Path) -> Iterator[sqlite3.Connection]:
+def readonly_connection(path: str | Path) -> Generator[sqlite3.Connection]:
     connection = connect_readonly(path)
     try:
         yield connection

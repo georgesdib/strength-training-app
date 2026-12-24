@@ -95,7 +95,7 @@ class InjuryPreferenceConfig:
         return _from_raw("<document>", raw, "", injuries)
 
 
-def _default_levels() -> Mapping[str, float]:
+def _default_levels() -> dict[str, float]:
     return {"high": 1.0, "moderate": 0.5, "low": 0.0, "unknown": 0.5}
 
 

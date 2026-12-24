@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 from dataclasses import dataclass
+from typing import Any, cast
 
 from strength_coach.features import adherence_analytics, attendance, strength_trend, volume
 from strength_coach.intelligence.capabilities._common import (
@@ -143,7 +144,7 @@ def _weeks(start: dt.date, end: dt.date) -> int:
     return max(1, ((end - start).days + 1 + 6) // 7)
 
 
-def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[str, object]:
+def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[str, Any]:
     metric = request.metric
     if metric == "attendance":
         report = attendance.summary(
@@ -265,7 +266,12 @@ def compare(
         start=request.start_a.isoformat(),
         end=request.end_a.isoformat(),
         value=side_a.get("value"),
-        rows=[side_a.get("value")] if not isinstance(side_a.get("value"), (list, tuple)) else side_a.get("value"),
+        rows=cast(
+            Any,
+            [side_a.get("value")]
+            if not isinstance(side_a.get("value"), (list, tuple))
+            else side_a.get("value"),
+        ),
         n=len(ids_a) or (1 if primary_a is not None else 0),
         gate="signal" if primary_a is not None else "insufficient",
         limitations=LIMITATIONS,
@@ -276,7 +282,12 @@ def compare(
         start=request.start_b.isoformat(),
         end=request.end_b.isoformat(),
         value=side_b.get("value"),
-        rows=[side_b.get("value")] if not isinstance(side_b.get("value"), (list, tuple)) else side_b.get("value"),
+        rows=cast(
+            Any,
+            [side_b.get("value")]
+            if not isinstance(side_b.get("value"), (list, tuple))
+            else side_b.get("value"),
+        ),
         n=len(ids_b) or (1 if primary_b is not None else 0),
         gate="signal" if primary_b is not None else "insufficient",
         limitations=LIMITATIONS,

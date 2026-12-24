@@ -165,6 +165,7 @@ def test_a_session_only_change_invalidates_the_bundle(tmp_path):
 
     # The bundle is behind, and the rebuild it starts replaces every entry that moved.
     assert service.stale() is True
+    store.close()
     _wait_for_build(service)
     service.snapshot()
     assert service.last_rebuilt == total

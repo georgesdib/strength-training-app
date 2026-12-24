@@ -104,7 +104,7 @@ def error_result(message: str) -> CallToolResult:
 class StrictToolArgumentsMiddleware:
     """Reject unknown keys and coerced types before the SDK validates the call."""
 
-    async def __call__(self, ctx: ServerRequestContext, call_next):  # type: ignore[no-untyped-def]
+    async def __call__(self, ctx: ServerRequestContext, call_next):
         if str(ctx.method) != "tools/call" or not isinstance(ctx.params, dict):
             return await call_next(ctx)
         problem = validate_arguments(

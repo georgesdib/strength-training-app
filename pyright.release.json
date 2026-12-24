@@ -1,0 +1,14 @@
+{
+  "typeCheckingMode": "off",
+  "reportDeprecated": "error",
+  "reportMissingImports": "error",
+  "reportMissingModuleSource": "error",
+  "reportMissingTypeStubs": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportInvalidTypeForm": "error",
+  "useLibraryCodeForTypes": true,
+  "pythonVersion": "3.13",
+  "include": ["strength_coach", "tools", "tests"],
+  "extraPaths": ["tests", "tools"],
+  "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]
+}

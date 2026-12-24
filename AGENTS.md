@@ -21,6 +21,19 @@ must not define training policy.
 "The web UI" and "the UI" mean this server's browser UI under `strength_coach/web/static/`
 (served by `run-web.sh`), never the GUI of an agent harness the session runs in.
 
+## Typing
+
+Every new or changed piece of code should strive to be type-safe: annotate public
+functions and data structures, prefer precise types over `Any` or unchecked casts, and
+narrow optional values explicitly. A type-suppression comment is a last resort and must
+explain why it is needed. Pyright `standard` is a blocking CI gate for the whole
+`strength_coach` package (`./check.sh typing`; completed gate history is in
+`docs/archive/ROADMAP-DONE.md` §4.19). The tag-triggered release workflow also runs the same
+audit with library source types (`./check.sh typing --deep`). `reportUnknown*` remains
+deliberately off: a full-package trial found about 16,000 findings, mostly flowing through
+dynamic JSON, SQLite and pandas boundaries, so treating them as blocking needs a separate
+annotation project rather than another gate step.
+
 ## Branch
 
 - Development happens on development, not main.

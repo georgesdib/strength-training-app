@@ -218,7 +218,7 @@ def _bootstrap_median_ci(
 
 def _correction(
     ratios: list[float], cfg: E1RMCalibrationConfig
-) -> tuple[float, float, float, bool, str]:
+) -> tuple[float, float | None, float | None, bool, str]:
     if len(ratios) < cfg.min_tests:
         return 1.0, None, None, False, f"{len(ratios)} test(s); need {cfg.min_tests}"
     low, high = _bootstrap_median_ci(
@@ -336,9 +336,10 @@ def build(
             age = (day.date() - pd.Timestamp(formula_on).date()).days
             formula_effective = float(formula_raw) * factor * e1rm_decay.factor(age, cfg_decay)
         override = active_overrides.get(key)
-        override_raw = None if override is None else float(override.e1rm_kg)
+        override_raw: float | None = None
         override_effective = None
-        if override is not None:
+        if override is not None and override.e1rm_kg is not None:
+            override_raw = float(override.e1rm_kg)
             age = (day.date() - pd.Timestamp(override.effective_from).date()).days
             override_effective = override_raw * e1rm_decay.factor(age, cfg_decay)
         source = "override" if override_effective is not None else (

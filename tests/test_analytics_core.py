@@ -42,6 +42,15 @@ def on_demand(monkeypatch):
     monkeypatch.setattr(core, "ensure", lambda conn: False)
 
 
+def test_build_can_yield_between_backfill_batches(store):
+    conn = store.connection
+    state = core.build(conn, batch_size=1, max_batches=1)
+    assert state["status"] == "running"
+    assert state["ready"] is False
+    state = core.build(conn, batch_size=10)
+    assert state["ready"] is True
+
+
 def test_progress_parity_before_and_after_materialisation(store, monkeypatch):
     conn = store.connection
     on_demand(monkeypatch)

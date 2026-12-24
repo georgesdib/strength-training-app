@@ -97,6 +97,8 @@
               <button data-view="settings-panels">Panels</button>
             </div>
           </details>
+          <button data-view="paired-devices">Paired devices</button>
+          <button data-view="scheduler">Scheduler</button>
           <button data-view="import">Import</button>
           <button data-view="logs">Logs</button>
           <details class="nav-subgroup" id="docs-nav-group">
@@ -508,6 +510,11 @@
           <li data-workflow-step="post"><strong>3</strong><span>Post-workout</span></li>
         </ol>
       </div>
+      <div class="panel" id="phone-plan-panel">
+        <div class="panel-head"><h2>Workout plan</h2><span class="muted" id="phone-plan-meta">shared with active phones · amend or discard</span></div>
+        <p class="section-help"><span>Live issued plans for active phone pairings. Generating a workout or amending a plan issues a replacement; starting from either the web or the phone claims it. Click an exercise for its details; older pairings stay listed until revoked.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
+        <div id="phone-plan"></div>
+      </div>
       <div class="workflow-step-block" id="workflow-preview">
         <div class="workflow-step-head"><span class="step-number">2</span><div><h2>Preview and configure</h2><p class="muted">Build the deterministic plan, inspect warnings, then start it.</p></div></div>
         <div id="workflow-preview-content">
@@ -602,6 +609,11 @@
         <p class="section-help"><span>Log actual sets first; device import and end-session data are secondary.</span> <a class="doc-link" href="#docs?doc=USER-GUIDE.md">Workout guide</a></p>
         <div id="workout-meta" class="muted"></div>
         <div id="workout-volume"></div>
+        <div class="panel" id="workout-stats-panel" hidden>
+          <div class="panel-head"><h3>Session stats</h3><span class="muted">display-only draft totals</span></div>
+          <p class="section-help"><span>Running totals from the frozen plan and logged sets. Missing values stay missing; plan attribution and adherence are evaluated at completion.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
+          <div id="workout-stats"></div>
+        </div>
 
         <section class="workout-logger" aria-labelledby="workout-logger-title">
           <div class="panel-head"><h3 id="workout-logger-title">Log a set</h3></div>
@@ -949,6 +961,24 @@
         <button class="ghost" id="template-restore" type="button">Restore last backup</button>
       </div>
 
+    </section>
+
+    <section id="view-paired-devices" class="view">
+      <div class="panel">
+        <div class="panel-head"><h2>Paired devices</h2><span class="muted" id="paired-devices-meta">active and cleared pairings</span></div>
+        <p class="section-help"><span>All devices paired with this server. Clearing a pairing revokes its token immediately; clearing a phone also clears its active watch and retires its live plan. Revoked rows stay as history.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">API</a></p>
+        <div id="paired-devices-msg" role="status" aria-live="polite"></div>
+        <div id="paired-devices"></div>
+      </div>
+    </section>
+
+    <section id="view-scheduler" class="view">
+      <div class="panel">
+        <div class="panel-head"><h2>Background jobs</h2><span class="muted" id="scheduler-meta">three app-owned jobs</span></div>
+        <p class="section-help"><span>Three jobs run inside the web service. Analytics and cardio linking also run automatically after data changes; their daily times are safety passes. Plan pre-generation runs only on its calendar. Times use Europe/London; “Run now” queues an immediate retry or catch-up without moving the daily time.</span> <a class="doc-link" href="#docs?doc=docs/operations/BACKGROUND-JOBS.md">Background jobs</a></p>
+        <div id="scheduler-msg" role="status" aria-live="polite"></div>
+        <div id="scheduler-jobs"></div>
+      </div>
     </section>
 
     <section id="view-state" class="view">

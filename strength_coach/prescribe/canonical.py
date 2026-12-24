@@ -27,10 +27,11 @@ from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
 from pathlib import PurePath
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from pandas.util import hash_pandas_object
 
 CONTENT_DIGEST_VERSION = "prescription-content-v1"
 
@@ -41,7 +42,7 @@ class _UnsupportedFrame(NotImplementedError):
 
 def dtype_info(dtype) -> dict:
     """Describe a pandas dtype structurally, including ordered categoricals."""
-    info = {
+    info: dict[str, object] = {
         "type": f"{type(dtype).__module__}.{type(dtype).__qualname__}",
         "str": str(dtype),
     }
@@ -51,7 +52,7 @@ def dtype_info(dtype) -> dict:
     return info
 
 
-def canonical(value, *, path: str = "input"):
+def canonical(value: Any, *, path: str = "input"):
     """Deterministically canonicalise supported build inputs.
 
     Unsupported objects fail rather than being stringified with an unstable repr. Dataframes and
@@ -138,7 +139,7 @@ def canonical(value, *, path: str = "input"):
             },
         }
     if module.startswith("numpy") and hasattr(value, "item"):
-        return canonical(value.item(), path=path)
+        return canonical(cast(Any, value).item(), path=path)
     raise TypeError(f"{path}: unsupported fingerprint input {type(value).__name__}")
 
 
@@ -336,7 +337,7 @@ def _payload_digest(payload: bytes, mask: np.ndarray | None = None) -> str:
 def _string_values_digest(series: pd.Series, *, path: str) -> str:
     """Hash a pandas string column, preserving positions of missing values."""
     mask = np.asarray(series.isna(), dtype=bool)
-    hashes = pd.util.hash_pandas_object(series, index=False).to_numpy(dtype="<u8")
+    hashes = cast(Any, hash_pandas_object)(series, index=False).to_numpy(dtype="<u8")
     return _payload_digest(hashes.tobytes(), mask)
 
 

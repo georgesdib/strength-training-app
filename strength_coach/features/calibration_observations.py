@@ -8,7 +8,7 @@ e1rm_calibration.build() already produced. Existing factors are reported as foun
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -139,7 +139,7 @@ def observations(
         prior_kg = None if prior is None else prior.estimate.kg
         prior_ref = (
             None if prior is None
-            else f"set:{prior.session_id}/{int(prior.estimate.set_id)}"
+            else f"set:{prior.session_id}/{int(cast(Any, prior.estimate.set_id))}"
         )
         gap = (
             None if prior is None

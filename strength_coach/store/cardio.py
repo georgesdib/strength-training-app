@@ -263,7 +263,7 @@ def record_workout(
 def record_sample(
     conn: sqlite3.Connection,
     *,
-    sample_key: str,
+    sample_key: str | bytes,
     kind: str,
     sampled_at: str,
     value: float,

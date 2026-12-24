@@ -25,7 +25,7 @@ from typing import Any
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
-from strength_coach.prescribe.store_view import StoreView
+from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.store import repositories
 from strength_coach.utils import config_io, exercises
 
@@ -438,10 +438,10 @@ class BudgetConfig:
         The document is copied before the profile overlay is merged because the caller's copy may
         be immutable and may be shared with other readers.
         """
-        raw = _plain_copy(raw or {})
+        document = _plain_copy(raw or {})
         if profile_budget:
-            _deep_merge(raw.setdefault("budget", {}), _plain_copy(profile_budget))
-        body = raw.get("budget") or {}
+            _deep_merge(document.setdefault("budget", {}), _plain_copy(profile_budget))
+        body = document.get("budget") or {}
         targets, _total, effective_targets, effective_total = cls._parse_targets(body)
         direct_total = sum(targets.values())
         floor = int(body.get("main_lift_floor", 2))
@@ -529,9 +529,12 @@ def week_bounds(on_date: str) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
-def pattern_key(exercise_id: str, taxonomy: Mapping[str, Any] | None = None) -> str | None:
+def pattern_key(
+    exercise_id: str,
+    taxonomy: Mapping[str, Any] | exercises.Taxonomy | None = None,
+) -> str | None:
     tax = taxonomy if taxonomy is not None else exercises.taxonomy()
-    entities = tax.entities if hasattr(tax, "entities") else tax
+    entities = tax if isinstance(tax, Mapping) else tax.entities
     entity = entities.get(str(exercise_id), {}) or {}
     pattern = entity.get("pattern")
     if not pattern:
@@ -709,7 +712,7 @@ def apply(
 
 
 def completed_sets_from_store(
-    store: StoreView, *, on_date: str, include_today: bool,
+    store: StoreView | DocumentView, *, on_date: str, include_today: bool,
     projected: Iterable[Mapping[str, Any]] = (),
     mapping: Mapping[str, Mapping[str, float]] | None = None,
     entities: Mapping[str, Any] | None = None,
@@ -745,14 +748,14 @@ def completed_sets_from_store(
     return out
 
 
-def completed_sessions_from_store(store: StoreView, *, on_date: str) -> int:
+def completed_sessions_from_store(store: StoreView | DocumentView, *, on_date: str) -> int:
     """Completed training days in the week, not session fragments."""
     start, _ = week_bounds(on_date)
     frame = store.sessions(start=start, end=str(on_date))
     return 0 if frame.empty else int(frame["occurred_on"].nunique())
 
 
-def exemptions_from_store(store: StoreView, *, on_date: str) -> dict[str, int]:
+def exemptions_from_store(store: StoreView | DocumentView, *, on_date: str) -> dict[str, int]:
     start, end = week_bounds(on_date)
     out = {key: 0 for key in TARGET_KEYS}
     for row in store.volume_exemptions(start=start, end=end):
@@ -781,9 +784,9 @@ def band(targets: Mapping[str, float], tolerance: float) -> dict[str, float]:
 
 
 def projection(
-    completed: Mapping[str, int],
-    today: Mapping[str, int],
-    future: Iterable[Mapping[str, int]],
+    completed: Mapping[str, float],
+    today: Mapping[str, float],
+    future: Iterable[Mapping[str, float]],
 ) -> dict[str, float]:
     out = {key: float(completed.get(key, 0)) + float(today.get(key, 0)) for key in TARGET_KEYS}
     for sets in future:
@@ -842,7 +845,7 @@ def per_pattern_status(
     *,
     targets: Mapping[str, float],
     effective: Mapping[str, float],
-    completed: Mapping[str, int],
+    completed: Mapping[str, float],
     projected: Mapping[str, float],
     rows: Sequence[Mapping[str, Any]],
     config: BudgetConfig,
@@ -1158,8 +1161,8 @@ def allocate_items(
 def plan_session(
     rows: Sequence[Mapping[str, Any]],
     *,
-    completed: Mapping[str, int],
-    future_sets: Sequence[Mapping[str, int]],
+    completed: Mapping[str, float],
+    future_sets: Sequence[Mapping[str, float]],
     effective: Mapping[str, float],
     config: BudgetConfig,
     time_cap_minutes: float,
@@ -1304,7 +1307,7 @@ def simulate_compensation(
     *,
     session_type: str,
     rows: Sequence[Mapping[str, Any]],
-    completed: Mapping[str, int],
+    completed: Mapping[str, float],
     effective: Mapping[str, float],
     projected: Mapping[str, float],
     config: BudgetConfig,
@@ -1515,7 +1518,7 @@ def drop_competition_window(
 
 
 def plan_drop_from_store(
-    store: StoreView,
+    store: StoreView | DocumentView,
     on_date: str,
     session_type: str,
     *,
@@ -1691,7 +1694,7 @@ def plan_drop_from_store(
 
 
 def _drop_preview(
-    store: StoreView,
+    store: StoreView | DocumentView,
     on_date: str,
     today_type: str,
     *,
@@ -1718,7 +1721,7 @@ def _drop_preview(
 
 
 def _future_session_types(
-    store: StoreView, on_date: str, count: int, prior: Sequence[str],
+    store: StoreView | DocumentView, on_date: str, count: int, prior: Sequence[str],
     config_stamp: tuple[int, ...] | None = None,
 ) -> list[str]:
     """List the next session types the schedule would choose after ``prior``.
@@ -1738,7 +1741,7 @@ def _future_session_types(
 
 
 def report_from_store(
-    store: StoreView, on_date: str, *, config: BudgetConfig | None = None,
+    store: StoreView | DocumentView, on_date: str, *, config: BudgetConfig | None = None,
     session_type: str | None = None,
     projected_items: Iterable[Mapping[str, Any]] = (),
     session_items: Iterable[Mapping[str, Any]] = (),
@@ -1793,7 +1796,7 @@ def report_from_store(
 
     if revision:
         today_type = session_type or today_type or "unknown"
-        today_rows: list[dict[str, Any]] = list(projected_rows)
+        today_rows: Sequence[Mapping[str, Any]] = list(projected_rows)
         future_count = max(0, target_frequency - sessions_done)
         prior: list[str] = [today_type]
     elif today_done:
@@ -1974,7 +1977,7 @@ def report_from_store(
 
 
 
-def headroom_from_store(store: StoreView, on_date: str) -> dict[str, Any]:
+def headroom_from_store(store: StoreView | DocumentView, on_date: str) -> dict[str, Any]:
     """Per-pattern headroom and sessions remaining, in the one shape the advice layer reads.
 
     Shared by the web route and the intelligence capability so the Longevity prose can state these
@@ -2002,7 +2005,7 @@ def headroom_from_store(store: StoreView, on_date: str) -> dict[str, Any]:
 
 
 def week_panel_from_store(
-    store: StoreView,
+    store: StoreView | DocumentView,
     on_date: str,
     items,
     *,
@@ -2160,7 +2163,7 @@ def _budget_warnings(result, capped) -> list[str]:
 def apply_from_store(
     items,
     *,
-    store: StoreView,
+    store: StoreView | DocumentView,
     context,
     for_date: str,
     session_type: str,

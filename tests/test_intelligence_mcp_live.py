@@ -4,7 +4,7 @@ Starts the actual ASGI application under uvicorn, authenticates with the officia
 HTTP, and exercises both tools and the resource. No transport is mocked.
 """
 
-# ruff: noqa: E402  (the optional MCP extras are skipped before their imports)
+
 from __future__ import annotations
 
 import asyncio

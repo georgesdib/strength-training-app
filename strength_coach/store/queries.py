@@ -20,7 +20,7 @@ import json
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -85,7 +85,9 @@ class _CleanSetsSnapshot:
         self._frames[key] = frame
 
 
-_CLEAN_SETS_SNAPSHOT = ContextVar("clean_sets_snapshot", default=None)
+_CLEAN_SETS_SNAPSHOT: ContextVar[_CleanSetsSnapshot | None] = ContextVar(
+    "clean_sets_snapshot", default=None
+)
 
 
 @contextmanager
@@ -225,7 +227,9 @@ def _clean_sets_query(
     frame["set_id"] = frame["set_id"].astype(int)
     frame["is_working_set"] = frame["is_working_set"].astype(bool)
     frame = _effective_velocity(frame)
-    frame["rir_class"] = frame["rir"].map(lambda value: rir_mod.classify(value).klass)
+    frame["rir_class"] = frame["rir"].map(
+        lambda value: rir_mod.classify(cast(Any, value)).klass
+    )
     frame["total_load_kg"] = frame["load_kg"]
     frame["flags"] = frame["flags"].map(_flags_to_ingest_form)
     frame["source_row"] = frame["source_row"].astype(int)
@@ -240,9 +244,9 @@ def _effective_velocity(frame: pd.DataFrame) -> pd.DataFrame:
     quantity the device exports, so deriving it here keeps those sets in calibration and in
     the descriptive features without mutating `clean_set` (which is append-only).
     """
-    stored = pd.to_numeric(frame.get("stored_velocity"), errors="coerce")
-    override = pd.to_numeric(frame.get("override_velocity"), errors="coerce")
-    rep_mean = pd.to_numeric(frame.get("rep_velocity"), errors="coerce")
+    stored = pd.to_numeric(frame["stored_velocity"], errors="coerce")
+    override = pd.to_numeric(frame["override_velocity"], errors="coerce")
+    rep_mean = pd.to_numeric(frame["rep_velocity"], errors="coerce")
     stored = stored.where(stored > 0)
     velocity = override.where(override.notna(), stored)
     source = pd.Series(

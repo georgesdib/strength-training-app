@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from strength_coach.agents.client import LLMClient, LLMError, LLMUnavailable
 from strength_coach.intelligence.envelope import Envelope
@@ -117,7 +118,9 @@ def narrative_facts(envelope: Envelope) -> dict[str, Any]:
         "missing": payload.get("missing"),
         "limitations": payload.get("limitations"),
         "evidence_ids": [
-            item.get("id") for item in payload.get("evidence", []) if item.get("id")
+            item.get("id")
+            for item in cast(Sequence[Mapping[str, Any]], payload.get("evidence", []))
+            if item.get("id")
         ],
     }
 

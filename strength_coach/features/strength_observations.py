@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -361,7 +361,9 @@ def session_best(
     best: RawEstimate | None = None
     degraded = False
     for row in rows:
-        result = raw_set_e1rm(row, props, excluded_set_kinds=excluded_set_kinds)
+        result = raw_set_e1rm(
+            cast(Any, row), props, excluded_set_kinds=excluded_set_kinds
+        )
         if isinstance(result, Unavailable):
             continue
         if result.quality != QUALITY_OK:

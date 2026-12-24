@@ -11,6 +11,7 @@ cannot leave a run open when it raises.
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass, field
 
 from strength_coach import __version__
@@ -21,7 +22,7 @@ from strength_coach.store import repositories as repo
 class RunTrace:
     """Inputs, stages, timings, and output identifiers captured for one run."""
 
-    conn: object
+    conn: sqlite3.Connection
     run_id: str
     status: str = "running"
     events: list[tuple[int, str]] = field(default_factory=list)

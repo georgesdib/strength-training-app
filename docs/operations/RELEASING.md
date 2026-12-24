@@ -22,6 +22,8 @@ Install the same pinned dependencies CI uses:
 Run the mandatory public checks:
 
     .venv/bin/ruff check .
+    .venv/bin/python tools/check.py typing
+    .venv/bin/python tools/check.py deprecations
     .venv/bin/pytest
 
 The default suite includes unit and golden tests. Three optional layers are excluded by
@@ -35,10 +37,14 @@ on the owner's checkout before a release:
     .venv/bin/pytest -m regression                    # bug-history invariants only
     .venv/bin/pytest -m slow                          # expensive core paths
 
-The release workflow runs all optional layers before publishing.
+The release workflow runs all optional layers before publishing. It also runs the deep typing
+and deep deprecation audits, with library source types enabled.
 
-No static type checker is configured in this repository; do not invent a mypy/pyright result.
-There is no separate formatter or frontend build command.
+Pyright is the static type checker. `pyright.standard.json` gates `standard` typing for
+the whole `strength_coach` package; `pyright.release.json` and `pyright.typing-deep.json` are
+the release-time deep audits. Shared
+diagnostic settings live in `pyproject.toml`; there is no mypy. There is no separate formatter
+or frontend build command.
 
 ## CI
 
@@ -47,10 +53,11 @@ There is no separate formatter or frontend build command.
 1. installs requirements.lock and the project without resolving different versions;
 2. runs pip check;
 3. runs Ruff;
-4. runs the full default unit/golden suite on Python 3.13 (optional integration, regression
+4. runs the Pyright typing and deprecation audits;
+5. runs the full default unit/golden suite on Python 3.13 (optional integration, regression
    and slow layers excluded);
-5. builds a source archive and wheel from the checked-out commit;
-6. extracts the source archive and runs tools/smoke_release.py against a disposable database.
+6. builds a source archive and wheel from the checked-out commit;
+7. extracts the source archive and runs tools/smoke_release.py against a disposable database.
 
 The smoke test starts the real HTTP server, checks the page and static assets, opens the
 WORKOUT-GENERATION document, reads the active-workout API, imports a synthetic training

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -127,7 +127,7 @@ async def _run(
                 "result_too_large: result exceeds the configured maximum; narrow the request"
             )
         call.record(body, status=envelope.status, result_rows=rows_considered(envelope))
-        return body
+        return cast(EnvelopePayload, body)
 
 
 def register_tools(

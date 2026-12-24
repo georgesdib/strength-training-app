@@ -170,8 +170,11 @@ def _bands(raw: Any) -> tuple[SeverityBand, ...]:
     for entry in raw:
         if not isinstance(entry, Mapping):
             raise SymptomVocabularyError("severity_bands entries must be mappings")
+        raw_level = entry.get("level")
+        if raw_level is None:
+            raise SymptomVocabularyError("severity_bands level must be an integer")
         try:
-            level = int(entry.get("level"))
+            level = int(raw_level)
         except (TypeError, ValueError) as exc:
             raise SymptomVocabularyError("severity_bands level must be an integer") from exc
         label = str(entry.get("label") or level)

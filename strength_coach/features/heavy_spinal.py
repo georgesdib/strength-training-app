@@ -75,7 +75,7 @@ def compute(sets: pd.DataFrame, *, on_date: str,
     heavy = heavy[
         heavy["exercise_id"].astype(str).map(
             lambda exercise_id: bool(
-                entities.get(exercise_id, {}).get("high_fatigue_spinal", False)
+                entities.get(str(exercise_id), {}).get("high_fatigue_spinal", False)
             )
         )
     ]

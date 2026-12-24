@@ -69,7 +69,7 @@ utils ← domain ← ingest/store ← features ← rules/prescribe/critique ← 
 - Shared computation belongs in utils (pure) or domain (domain arithmetic), never re-implemented.
 - Config, not code: taxonomy, templates, rules, thresholds, rep ranges, load increments.
 - Prefer small pure functions with explicit inputs; no global mutable state.
-- Type-hint public functions; docstrings explain why.
+- Type-hint public functions and write type-safe code where practical (see AGENTS.md "Typing"); docstrings explain why.
 - Python 3.13+; use from __future__ import annotations.
 - No new dependency without a reason.
 
@@ -81,11 +81,16 @@ Use the lanes; do not memorise pytest flags.
     ./check.sh --files strength_coach/features/demands.py
     ./check.sh lint            # ruff on changed files only
     ./check.sh docs            # regenerate generated doc blocks, then run the docs tests
-    ./check.sh full            # exactly what CI runs: ruff + CI markers + ios-workflow ignore
+    ./check.sh full            # exactly what CI runs: ruff + typing + deprecation audit + CI markers
+                               #   + ios-workflow ignore
+    ./check.sh typing          # Pyright standard on the whole strength_coach package
+    ./check.sh typing --deep   # release-time typing audit for the whole strength_coach package (library source types)
+    ./check.sh deprecations --deep  # release-time audit: also analyze library source types
     ./check.sh install-hook    # optional pre-push hook that runs the fast lane
 
 `make check|full|docs|lint` is the same thing where GNU make exists (`check.sh` exists because
 make is absent on the ODROID image).
+`make typing` runs the per-package standard audit; `make typing-deep` and `make deprecations` run the deep release-time audits.
 
 **Policy.** While editing, run `./check.sh` only: it maps a changed path to the tests that cover
 it, so it is seconds, not minutes. Run `./check.sh full` once before a push — that is CI's
@@ -114,7 +119,8 @@ A change is done when:
 8. Dates use formatLocalDate/today, never UTC slices for machine defaults.
 9. Unexpected web errors return a generic 500 and are logged; expected 400/404/409 stay useful.
 10. Request bodies respect MAX_BODY_BYTES; never read an unbounded Content-Length.
-11. ruff check passes; line length 110; no new per-file ignore without a reason.
+11. ruff check, the pyright typing audit and the pyright deprecation audit pass; line
+    length 110; no new per-file ignore without a reason.
 
 Tests assert contracts, not incidental order. Golden fixtures pin full item order only
 because the prescription is user-facing. If a test fails only because an unrelated item

@@ -129,7 +129,7 @@ def _canonical(exercise_id: str) -> tuple[str, dict]:
     entity = entities.get(canonical or "")
     if canonical is None or entity is None:
         raise IntelligenceError("not_found", "unknown exercise", field="exercise_id")
-    return canonical, entity
+    return canonical, dict(entity)
 
 
 def progression(

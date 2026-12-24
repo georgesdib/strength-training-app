@@ -25,7 +25,7 @@ from strength_coach.rules import RuleContext
 from strength_coach.utils import config_io, exercises
 
 if TYPE_CHECKING:
-    from strength_coach.prescribe.store_view import StoreView
+    from strength_coach.prescribe.store_view import DocumentView, StoreView
 
 
 @dataclass(frozen=True)
@@ -299,7 +299,7 @@ def _history_context(
 
 
 def _light_context(
-    store: StoreView, exercise_ids: tuple[str, ...],
+    store: StoreView | DocumentView, exercise_ids: tuple[str, ...],
     entities: Mapping[str, Mapping[str, Any]],
 ) -> RuleContext:
     """Only the candidate history is needed; loading the full enriched log made the UI slow.
@@ -485,7 +485,7 @@ def select(
 
 
 def select_from_store(
-    store: StoreView,
+    store: StoreView | DocumentView,
     context: RuleContext | None,
     session_type: str,
     *,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -76,7 +76,7 @@ def _canonical(exercise_id: str, entities: Mapping[str, Mapping[str, Any]]) -> s
 def _vbt_component(
     last: pd.DataFrame,
     exercise_id: str,
-    calibration: vbt_calibration.CalibrationResult | None,
+    calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None,
 ) -> float | None:
     if calibration is None or last.empty:
         return None
@@ -87,10 +87,12 @@ def _vbt_component(
     ]
     ratios: list[float] = []
     for row in rows.itertuples():
-        target = calibration.lookup(exercise_id, int(row.reps))
+        target = calibration.lookup(exercise_id, int(cast(Any, row.reps)))
         if target is None or not target.velocity_median:
             continue
-        ratios.append(float(row.velocity_mps) / float(target.velocity_median))
+        ratios.append(
+            float(cast(Any, row.velocity_mps)) / float(target.velocity_median)
+        )
     if not ratios:
         return None
     return _ratio_score(sum(ratios) / len(ratios), VELOCITY_TOLERANCE)
@@ -114,7 +116,7 @@ def compute(
     exercise_ids: Iterable[str],
     on_date: str,
     *,
-    calibration: vbt_calibration.CalibrationResult | None = None,
+    calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, LiftAdjustment]:
     """One adjustment per exercise, from history up to and including the date."""

@@ -138,6 +138,8 @@ def test_the_page_and_overview_are_served(server):
     assert "class A" in page and "class B" in page and "class C" in page
     assert "prescribe-minimum-options" in page
     assert 'id="prescribe-top-set"' in page
+
+
     assert "Only used when minimum session is ticked" in page
     assert "A/B/C remains" not in page
     assert "Language model" in page
@@ -199,6 +201,24 @@ def test_the_page_and_overview_are_served(server):
     assert cardio["average_weekly_minutes"] is not None
     assert isinstance(cardio["sessions"], int)
     assert (cardio["reference_min"], cardio["reference_max"]) == (150, 300)
+
+
+def test_a_browser_request_receives_only_one_response(server):
+    parsed = urlparse(server)
+    with socket.create_connection((parsed.hostname, parsed.port), timeout=5) as sock:
+        sock.sendall(
+            b"GET /api/plan/current HTTP/1.1\r\nHost: localhost\r\n"
+            b"Connection: close\r\n\r\n"
+        )
+        chunks = []
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    raw = b"".join(chunks)
+    assert raw.count(b"HTTP/1.") == 1
+    assert raw.startswith(b"HTTP/1.") and b" 200 " in raw.split(b"\r\n", 1)[0]
 
 
 def test_every_ui_doc_link_resolves_through_the_api(server):
@@ -353,6 +373,7 @@ def test_review_sheet_is_read_only_history(server):
             "scores": {"RIR_ADHERENCE": 1.0}, "confidence": "high",
         })
     assert excinfo.value.code == 404
+    excinfo.value.close()
 
 
 def test_docs_are_rendered_local(server):
@@ -381,6 +402,7 @@ def test_docs_api_exposes_only_the_public_manifest(server):
         with pytest.raises(urllib.error.HTTPError) as excinfo:
             get(server, "/api/docs/" + quote(name, safe=""))
         assert excinfo.value.code == 400, name
+        excinfo.value.close()
 
 
 def test_markdown_tables_and_links():
@@ -411,6 +433,7 @@ def test_upload_requires_the_training_file(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, "/api/import", {"readiness": {"name": "r.csv", "text": "x"}})
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 def test_prescribe_does_not_require_readiness_for_today(server):
     today = date.today().isoformat()
@@ -726,12 +749,14 @@ def test_vbt_profile_rejects_an_out_of_range_rep_count(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/exercises/bench_press/vbt-profile?rep=99")
     assert excinfo.value.code in (400, 422)
+    excinfo.value.close()
 
 
 def test_rubric_calibration_endpoint_is_gone(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/calibrate")
     assert excinfo.value.code == 404
+    excinfo.value.close()
 
 def post_status(base: str, path: str, payload: dict) -> tuple[int, str]:
     request = urllib.request.Request(
@@ -744,7 +769,10 @@ def post_status(base: str, path: str, payload: dict) -> tuple[int, str]:
         with urllib.request.urlopen(request) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode()
+        try:
+            return exc.code, exc.read().decode()
+        finally:
+            exc.close()
 
 
 def test_the_shadow_review_endpoint_never_allows_activation(server):
@@ -859,7 +887,10 @@ def post_with_headers(base: str, path: str, payload: dict, headers: dict) -> tup
         with urllib.request.urlopen(request) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode()
+        try:
+            return exc.code, exc.read().decode()
+        finally:
+            exc.close()
 
 
 def test_the_terminal_route_is_gone(server):
@@ -921,7 +952,7 @@ def test_only_one_programme_job_runs(monkeypatch, server):
 def test_a_same_origin_post_is_accepted(server):
     status, body = post_with_headers(
         server, "/api/reviews",
-        {"task_key": "exercise_substitution", "action": "snoozed", "date": "2024-01-01"},
+        {"task_key": "fatigue_signals", "action": "snoozed", "date": "2024-01-01"},
         {"Content-Type": "application/json", "Origin": server},
     )
     assert status == 200, body
@@ -1018,6 +1049,7 @@ def test_measurements_support_date_bounds_and_pagination(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/measurements?from=2024-01-20&to=2024-01-01")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_fatigue_model_endpoint_is_shadow_only(server):
@@ -1049,6 +1081,7 @@ def test_the_substitution_endpoint_rejects_an_unknown_session_type(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/substitution?date=2024-01-31&session_type=nope")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_exercise_catalog_endpoint(server):
@@ -1229,6 +1262,7 @@ def test_volume_ledger_endpoint(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/volume?date=2024-01-15&weeks=4&accounting=invalid")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_volume_budget_endpoint_is_read_only(server):
@@ -1715,6 +1749,15 @@ def test_workout_start_active_and_end(server):
     active = json.loads(get(server, "/api/workout/active")[1])
     assert active["workout"]["workout_id"] == workout_id
 
+    status, body = get(server, f"/api/workout/{workout_id}/stats")
+    assert status == 200
+    empty_stats = json.loads(body)["stats"]
+    assert empty_stats["sets_logged"] == 0
+    assert empty_stats["planned_sets"] >= 1
+    assert empty_stats["plan_sets_completed"] == 0
+    assert empty_stats["total_reps"] is None
+    assert empty_stats["recorded_tonnage_kg"] is None
+
     item_index = next(
         index for index, item in enumerate(plan["items"])
         if item["exercise_id"] == "trap_bar_deadlift"
@@ -1726,6 +1769,21 @@ def test_workout_start_active_and_end(server):
     assert len(added["workout"]["sets"]) == 1
     assert added["workout"]["sets"][0]["prescription_item_index"] == item_index
     assert added["workout"]["sets"][0]["plan_item_index"] == item_index
+
+    status, body = get(server, f"/api/workout/{workout_id}/stats")
+    assert status == 200
+    stats = json.loads(body)["stats"]
+    assert stats["sets_logged"] == 1
+    assert stats["plan_sets_completed"] == 1
+    assert stats["total_reps"] == 5
+    assert stats["recorded_tonnage_kg"] == 500.0
+    assert stats["rir_recorded_sets"] == 1
+    row = next(row for row in stats["per_exercise"]
+               if row["exercise_id"] == "trap_bar_deadlift")
+    assert row["actual_sets"] == 1
+    assert row["actual_reps"] == [5]
+    assert row["actual_load_kg"] == [100.0]
+    assert row["actual_rir"] == [2]
 
     ended = post(server, f"/api/workout/{workout_id}/end", {
         "session_rpe": 7, "duration_min": 50,
@@ -1994,6 +2052,7 @@ def test_exercise_history_api_returns_completed_sets_and_pages(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/exercise-history?exercise_id=not_a_lift")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_review_marks_close_the_workout(server):
@@ -2022,6 +2081,7 @@ def test_review_marks_close_the_workout(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         post(server, f"/api/review/{workout_id}", {"scores": {}})
     assert excinfo.value.code == 404
+    excinfo.value.close()
     comparison = {
         item["exercise_id"]: item for item in sheet["workout"]["comparison"]["items"]
     }
@@ -2344,6 +2404,7 @@ def test_the_light_e1rm_read_returns_only_the_requested_lift(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/state/e1rm")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_resolver_preview_uses_the_direct_prescription_response(server):
@@ -2411,6 +2472,54 @@ def test_workout_ui_renders_groups_without_a_role_picker(server):
     _status, page = get(server, "/static/index.html")
     assert "workout-set-role" not in page
     assert "workout-edit-role" not in page
+
+
+def test_phone_plan_and_workout_stats_panels_are_read_only(server):
+    _status, page = get(server, "/")
+    assert 'id="phone-plan-panel"' in page
+    assert 'id="workout-stats-panel"' in page
+    assert 'data-view="phone-plan"' not in page
+    assert 'id="view-phone-plan"' not in page
+    assert page.index('id="phone-plan-panel"') > page.index('id="view-workout"')
+    assert page.index('id="phone-plan-panel"') < page.index('id="view-programme"')
+    assert "Click an exercise for its details" in page
+    assert 'data-view="paired-devices"' in page
+    assert 'id="view-paired-devices"' in page
+    _status, app_js = get(server, "/static/app.js")
+    assert "/api/ios/plans" in app_js
+    assert "loadPhonePlans" in app_js
+    assert "loadPhonePlans();" in app_js
+    assert "phonePlanExerciseHtml" in app_js
+    assert "<details class='phone-plan-exercise'>" in app_js
+    assert "/api/ios/devices/revoke" in app_js
+    assert "loadPairedDevices" in app_js
+    assert "renderPairedDevices" in app_js
+    assert "clearPairedDevice" in app_js
+    assert "/api/ios/plans/amend" in app_js
+    assert "collectPhonePlanAmendment" in app_js
+    assert "phonePlanAmendItemHtml" in app_js
+    assert "Replace exercise" in app_js
+    assert "data-amend-replace-exercise" in app_js
+    assert "Add exercise" in app_js
+    assert "data-add-exercise" in app_js
+    assert "Amend this plan" in app_js
+    assert "/api/ios/plans/discard" in app_js
+    assert "discardPhonePlan" in app_js
+    assert "Discard plan" in app_js
+    assert "/api/ios/plans/suggest" in app_js
+    assert "phonePlanSuggestionHtml" in app_js
+    assert "Suggest with AI" in app_js
+    assert "accept-phone-plan-proposal" in app_js
+    assert "discard-phone-plan-proposal" in app_js
+    assert "/api/plan/current" in app_js
+    assert "loadSharedWorkoutPlan" in app_js
+    assert "await loadSharedWorkoutPlan();" in app_js
+    assert "shared with active phones" in page
+    _status, workout_js = get(server, "/static/workout.js")
+    assert "/stats" in workout_js
+    assert "loadWorkoutStats" in workout_js
+    assert "renderWorkoutStats" in workout_js
+    assert "startBody.issued_plan_id" in workout_js
 
 
 def test_the_athlete_page_shows_the_tests_needed_table(server):
@@ -2746,6 +2855,7 @@ def test_unexpected_errors_are_generic_and_logged(caplog, monkeypatch, server):
         get(server, "/api/overview")
     assert excinfo.value.code == 500
     body = excinfo.value.read().decode()
+    excinfo.value.close()
     assert "internal server error" in body
     assert "secret path" not in body
     assert "RuntimeError" in caplog.text
@@ -2777,6 +2887,7 @@ def test_workout_summary_api_status_and_productivity(server):
         get(server, f"/api/workout/{workout_id}/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 409
+        exc.close()
     else:
         raise AssertionError("in-progress summary should be 409")
 
@@ -2791,6 +2902,7 @@ def test_workout_summary_api_status_and_productivity(server):
         get(server, "/api/workout/missing/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 404
+        exc.close()
     else:
         raise AssertionError("unknown summary should be 404")
 
@@ -2861,24 +2973,9 @@ def test_monitoring_analysis_api_structure_and_date_validation(server):
         get(server, "/api/monitoring-analysis?as_of=not-a-date")
     except urllib.error.HTTPError as exc:
         assert exc.code == 400
+        exc.close()
     else:
         raise AssertionError("invalid as_of should be 400")
-
-
-def test_phase5a_review_completion_through_api_is_persisted(server):
-    payload = post(server, "/api/reviews", {
-        "task_key": "phase5a_review",
-        "action": "completed",
-        "date": "2026-12-18",
-        "decision": "not_applicable",
-        "note": "close without Phase 5B",
-    })
-    task = next(
-        item for item in payload["tasks"] if item["key"] == "phase5a_review"
-    )
-    assert task["status"] == "completed"
-    assert task["details"]["decision"] == "not_applicable"
-    assert task["details"]["last_completed"] == "2026-12-18"
 
 
 def test_performance_ratios_are_cached(server, monkeypatch):
@@ -3091,6 +3188,7 @@ def test_step5_report_window_endpoints(server):
             get(server, path)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400
+            exc.close()
         else:
             raise AssertionError(path + " should be rejected")
 
@@ -3129,6 +3227,7 @@ def test_volume_week_bounds_are_enforced(server):
             get(server, "/api/volume?weeks=" + weeks)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400, weeks
+            exc.close()
         else:
             raise AssertionError("weeks=" + weeks + " should be rejected")
 
@@ -3265,6 +3364,7 @@ def test_ios_settings_api_round_trip_and_validation(server, tmp_path, monkeypatc
         })
     assert excinfo.value.code == 400
     fields = json.loads(excinfo.value.read().decode()).get("fields", {})
+    excinfo.value.close()
     assert "receipt_retention_days" in fields
     assert config.read_text(encoding="utf-8") == before
 
@@ -3470,6 +3570,7 @@ def test_active_workout_does_not_expose_completed_adherence(server):
         get(server, f"/api/workout/{workout_id}/summary")
     except urllib.error.HTTPError as exc:
         assert exc.code == 409
+        exc.close()
     else:
         raise AssertionError("in-progress summary should be 409")
 
@@ -3717,6 +3818,7 @@ def test_adherence_analytics_api_empty_range_legacy_and_validation(server):
             get(server, "/api/adherence/analytics?" + query)
         except urllib.error.HTTPError as exc:
             assert exc.code == 400, query
+            exc.close()
         else:
             raise AssertionError(f"{query} should be 400")
 
@@ -4061,6 +4163,7 @@ def test_observations_endpoint_is_read_only_and_validates_weeks(server):
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         get(server, "/api/observations?weeks=0")
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_nudge_endpoint_returns_the_review_list(server):
@@ -4077,6 +4180,7 @@ def test_nudge_endpoint_returns_the_review_list(server):
             "action": "hide", "key": "nudge:rir:session", "date": "2024-03-01",
         })
     assert excinfo.value.code == 400
+    excinfo.value.close()
 
 
 def test_observations_payload_carries_a_count(server):

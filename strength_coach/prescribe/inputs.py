@@ -379,7 +379,7 @@ class PrescriptionInputs:
     minimum_include_main: bool = False
     minimum_accessories_only: bool = False
     technique_throttle: bool = False
-    technique_throttle_pattern: str | tuple[str, ...] | None = None
+    technique_throttle_pattern: str | Sequence[str] | None = None
     deload_decision: Any = None
     deload_diagnostics: Any = None
     drop_confirmed: bool = False

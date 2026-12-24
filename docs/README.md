@@ -124,7 +124,9 @@ the engineering rules.
 
 ## Operations
 
+- [BACKGROUND-JOBS.md](operations/BACKGROUND-JOBS.md) — app-owned scheduler replacing the analytics, cardio-link and plan pre-generation systemd timers
 - [PRODUCTION-DEPLOYMENT.md](operations/PRODUCTION-DEPLOYMENT.md) — production deployment and derived-analytics/MCP cutover
+- [SERVER-MIGRATION.md](operations/SERVER-MIGRATION.md) — moving the authoritative server to another machine: database and overlay transfer, host configuration, services, cutover and rollback
 - [INTELLIGENCE-DEPLOYMENT.md](operations/INTELLIGENCE-DEPLOYMENT.md) — MCP deployment guide: service user, configuration, tokens, systemd unit, logs, revocation, tailnet exposure and limitations (not yet validated on the target host)
 - [RELEASING.md](operations/RELEASING.md) — CI, pinned dependencies, release tagging
 - [VBT-PLAN-REPAIR.md](operations/VBT-PLAN-REPAIR.md) — audited one-off backfill of missing per-rep targets in a frozen plan

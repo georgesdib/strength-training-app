@@ -133,7 +133,7 @@ class FailingClient(FakeClient):
 class _Handler(BaseHTTPRequestHandler):
     received: dict = {}
 
-    def do_POST(self):  # noqa: N802 - stdlib naming
+    def do_POST(self):  # stdlib naming
         length = int(self.headers["Content-Length"])
         _Handler.received = {
             "path": self.path,
@@ -167,6 +167,8 @@ def test_openai_client_speaks_chat_completions():
         response = client.complete("hello", system="be brief")
     finally:
         server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
     assert response.text == "ready"
     assert response.tokens == 7
@@ -203,5 +205,3 @@ def test_empty_completion_is_rejected():
 
 
 # --- fixtures --------------------------------------------------------------
-
-

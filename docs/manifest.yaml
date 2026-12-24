@@ -747,6 +747,14 @@ documents:
   status: design
   audience: maintainer
   nav: false
+- id: background-jobs
+  path: docs/operations/BACKGROUND-JOBS.md
+  title: BACKGROUND JOBS — app-owned scheduler
+  description: in-process scheduler replacing the analytics, cardio-link and plan pre-generation systemd timers; due state, triggers, retry, inspection and rollback
+  category: operations
+  status: canonical
+  audience: public
+  nav: true
 - id: production-deployment
   path: docs/operations/PRODUCTION-DEPLOYMENT.md
   title: PRODUCTION DEPLOYMENT — DERIVED ANALYTICS AND MCP CUTOVER
@@ -759,6 +767,14 @@ documents:
   path: docs/operations/RELEASING.md
   title: RELEASING AND CI
   description: CI checks, pinned dependencies, release tagging, artifact generation and branch-protection requirements
+  category: operations
+  status: canonical
+  audience: public
+  nav: true
+- id: server-migration
+  path: docs/operations/SERVER-MIGRATION.md
+  title: SERVER MIGRATION — moving the server to another machine
+  description: 'moving the authoritative Strength Coach server: freeze, export the database and local overlays, import and verify on the receiver, host configuration, service installation, cutover and rollback'
   category: operations
   status: canonical
   audience: public

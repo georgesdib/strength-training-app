@@ -104,6 +104,8 @@ class DatedState:
 
 def dated_state(conn, on_date: str | None) -> DatedState:
     """The dated context fields as they stood on `on_date`; None means nothing is known."""
+    if on_date is None:
+        return DatedState(None, None, None, None, None)
     return _dated_state(
         on_date,
         profile=lambda: queries.athlete_profile(conn, as_of=on_date),
@@ -119,6 +121,8 @@ def dated_state(conn, on_date: str | None) -> DatedState:
 
 def dated_state_from_store(store, on_date: str | None) -> DatedState:
     """`dated_state`, read through the store view instead of a connection."""
+    if on_date is None:
+        return DatedState(None, None, None, None, None)
     return _dated_state(
         on_date,
         profile=lambda: store.athlete_profile(as_of=on_date),

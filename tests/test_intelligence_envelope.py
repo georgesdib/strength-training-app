@@ -213,7 +213,7 @@ def test_rejects_unknown_capability_identifier():
 def test_envelope_is_frozen():
     env = envelope()
     with pytest.raises(dc.FrozenInstanceError):
-        env.status = "no_data"  # type: ignore[misc]
+        env.status = "no_data"
 
 
 def test_as_dict_is_a_fresh_structure():

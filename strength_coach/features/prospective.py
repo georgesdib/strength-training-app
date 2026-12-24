@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import statistics
 from collections import defaultdict
+from typing import Any, cast
 
 import pandas as pd
 
@@ -52,7 +53,8 @@ def _session_bests(frame: pd.DataFrame, main_lifts: set[str]) -> dict[str, list[
         if row.exercise_id not in main_lifts:
             continue
         estimate = e1rm_mod.estimate_e1rm(
-            row.load_kg, row.reps, row.rir if pd.notna(row.rir) else None
+            cast(Any, row.load_kg), cast(Any, row.reps),
+            cast(Any, row.rir) if pd.notna(row.rir) else None,
         )
         if estimate is None or not estimate.is_usable:
             continue
@@ -110,6 +112,7 @@ def _works(conn, start: dt.date, end: dt.date) -> dict:
     incomplete = 0
     for row in rows:
         data = workout.get(conn, str(row["workout_id"]))
+        assert data is not None
         comparison = data.get("comparison") or {}
         items = comparison.get("items") or []
         planned += sum(int(item.get("planned_sets") or 0) for item in items)

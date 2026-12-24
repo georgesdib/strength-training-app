@@ -680,6 +680,10 @@ decisions:
     status: active
   DEC-REVIEW-01:
     status: active
+  DEC-REVIEW-02:
+    status: active
+  DEC-REVIEW-03:
+    status: active
   DEC-RIR-01:
     status: active
   DEC-RIR-02:
@@ -729,6 +733,9 @@ decisions:
     - kind: superseded
       by: DEC-RESOLVER-01
       clause: "automatic-selection clauses only"
+    - kind: superseded
+      by: DEC-SELECT-13
+      clause: "revisit via the Exercise substitution review task"
   DEC-SELECT-08:
     status: active
   DEC-SELECT-09:
@@ -743,6 +750,8 @@ decisions:
     - kind: superseded
       by: DEC-RESOLVER-01
       clause: "automatic-selection clauses only"
+  DEC-SELECT-13:
+    status: active
   DEC-SESSION-01:
     status: active
   DEC-SESSION-02:

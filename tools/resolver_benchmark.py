@@ -33,7 +33,7 @@ import sqlite3
 import statistics
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
@@ -99,7 +99,7 @@ def _timed(fn: Callable[[], Any], runs: int) -> dict:
 
 
 @contextlib.contextmanager
-def _counted_build() -> Iterator[tuple[Callable[[], int], Callable[[bool], None]]]:
+def _counted_build() -> Generator[tuple[Callable[[], int], Callable[[bool], None]]]:
     """Wrap the evaluator's build call in this process only.
 
     The production path is untouched: the wrapper exists only for the benchmark and counts one
@@ -121,7 +121,7 @@ def _counted_build() -> Iterator[tuple[Callable[[], int], Callable[[bool], None]
 
 
 @contextlib.contextmanager
-def _counted_from_view() -> Iterator[tuple[Callable[[], int], Callable[[bool], None]]]:
+def _counted_from_view() -> Generator[tuple[Callable[[], int], Callable[[bool], None]]]:
     """Wrap the production per-finalist build call in this process only.
 
     The resolver evaluates a finalist through `engine.build_from_view` when the adapter has

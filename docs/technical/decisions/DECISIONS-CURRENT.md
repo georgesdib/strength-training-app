@@ -4,7 +4,7 @@
 
 This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.
 
-**371 current decisions** — 317 active, 54 partially superseded or withdrawn; **15 historical** (superseded or withdrawn) remain in the log only.
+**374 current decisions** — 320 active, 54 partially superseded or withdrawn; **15 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -428,6 +428,8 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 ## DEC-REVIEW
 
 - **`DEC-REVIEW-01`** (2026-10-20) — Add a local Periodic reviews panel with an append-only `maintenance_review` record. Reviews are prompts; the only write is a human completed/snoozed decision, never an automatic threshold or prescription change
+- **`DEC-REVIEW-02`** (2026-12-22) — Withdraw the readiness-threshold periodic review (the Today card "Review readiness thresholds") and its `readiness_thresholds` task. It is deleted from `config/reviews.v1.yaml`, the review status/snooze lists and the `/api/reviews` task allow-list; existing `maintenance_review` rows are preserved. The Periodic reviews panel itself (`DEC-REVIEW-01`) stands. The readiness score, registry, config and associations it asked to review were deleted on 2026-12-06 (81b1363, following `DEC-READINESS-25`)
+- **`DEC-REVIEW-03`** (2026-12-22) — Withdraw the two completed review tasks, `phase5a_review` (Phase 5A — Prospective validation review) and `afc_device_acceptance` (AFC-2i report — physical iPhone acceptance), from `config/reviews.v1.yaml`, the review status/snooze lists, the `/api/reviews` allow-list and the Phase 5A-specific decision options in the review panel; their append-only `maintenance_review` records and the `afc_5a_historical` rolling-gate monitor stay.
 
 ## DEC-RIR
 
@@ -464,12 +466,14 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 - **`DEC-SELECT-06`** (2026-10-20) — Lock the exercise-substitution plan: symptom/active-region exclusions are automatic and replacement is explicit; Tier 2 requires high recent stress plus readiness below 0.70 and at least 0.10 below the prior 28-day median (min 10 readings, fallback 0.65); mandatory tax dimensions are axial+systemic+skill for main lifts and axial+skill for accessories; no new rule ID
 - **`DEC-SELECT-07`** (2026-10-20) — Close the substitution plan at **suggestions + explicit apply**. Do not enable automatic symptom withholding yet. Revisit after 8–12 weeks or ~30 sessions via the Exercise substitution review task
   - Superseded in part: automatic-selection clauses only → `DEC-RESOLVER-01`
+  - Superseded in part: revisit via the Exercise substitution review task → `DEC-SELECT-13`
 - **`DEC-SELECT-08`** (2026-10-25) — Remove the fitness–fatigue state from exercise-selection scoring after the model was rejected as a predictor. Keep the fatigue term neutral; ranking uses readiness, recent stress, rotation, preference and constraints
 - **`DEC-SELECT-09`** (2026-10-25) — Parent-variant e1RM ratios are **not** a weakness or injury measure. If implemented, they may only be a display-only relative-performance profile/prior with uncertainty; no auto-selection, load conversion or targeting
 - **`DEC-SELECT-10`** (2026-10-25) — Record a weakness-targeting test plan but implement nothing: own-lift noise-aware definition, retrospective screen, opt-in N-of-1/alternating blocks, then keep fixed/display-only/bounded targeting. Injury targeting remains out of scope
 - **`DEC-SELECT-11`** (2026-10-25) — Close Q21 with the current three-class selection guard: A only for true aliases, B (pause/narrow bench, SSB/high-bar) requires explicit confirmation, C (SSB/front squat, barbell/dumbbell bench) is never automatic, pair-level config and parent-ratio exclusion stay
 - **`DEC-SELECT-12`** (2026-10-28) — Fatigue-informed substitution is **accessory-only and suggest-only**: candidates come from the slot's configured list, must be comparability class A or B, must cover the original's `primary_muscles`, must be rated on the targeted demand dimension on both sides and strictly lower, and are capped at one per slot and one per session. Main lifts are never substituted automatically, no substitution is produced for a group Part A already trimmed that session, and the substitute is always rebuilt from its own history. Priority: injury/constraint > readiness > exposure > substitution
   - Superseded in part: automatic-selection clauses only → `DEC-RESOLVER-01`
+- **`DEC-SELECT-13`** (2026-12-22) — Remove the Exercise substitution review task (the Today card "Review substitution suggestions") and its periodic reminder. `exercise_substitution` is deleted from `config/reviews.v1.yaml`, the review status/snooze lists and the `/api/reviews` task allow-list; existing `maintenance_review` rows are preserved. This supersedes the revisit-via-review-task clause of `DEC-SELECT-07`; suggestions + explicit apply and the prohibition on automatic symptom withholding stand
 
 ## DEC-SESSION
 

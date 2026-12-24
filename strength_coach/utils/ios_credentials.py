@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from typing import Any, cast
 
 CODE_DIGITS = 8
 MAX_ATTEMPTS = 5
@@ -86,7 +87,7 @@ def normalize_label(value: object) -> str:
 def validate_ttl(seconds: object) -> int:
     """Pairing-code lifetime must stay inside the approved 60-3600 second window."""
     try:
-        ttl = int(seconds)
+        ttl = int(cast(Any, seconds))
     except (TypeError, ValueError):
         raise ValueError("ttl must be an integer number of seconds") from None
     if not MIN_TTL_SECONDS <= ttl <= MAX_TTL_SECONDS:

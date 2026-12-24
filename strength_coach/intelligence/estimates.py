@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, cast
 
 #: The only field names that may pair with an authoritative value.
 ESTIMATE_FIELDS = ("e1rm_kg", "load_kg")
@@ -84,7 +84,7 @@ def _payloads(facts: Iterable[dict[str, Any]] | dict[str, Any] | None) -> list[d
     if facts is None:
         return []
     if isinstance(facts, dict):
-        return [facts]
+        return [cast(dict[str, Any], facts)]
     return [item for item in facts if isinstance(item, dict)]
 
 

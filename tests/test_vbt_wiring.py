@@ -556,3 +556,13 @@ def test_the_calibration_row_describes_the_target_the_core_cited():
     assert engine.calibration_id_for(target, "2024-01-22") != engine.calibration_id_for(
         target, "2024-01-23"
     )
+
+
+def test_a_single_rep_range_returns_an_empty_per_rep_pair() -> None:
+    """The attach caller unpacks two values; a single-rep range has no extra targets."""
+    item = SimpleNamespace(reps_low=5, reps_high=5, exercise_id="ssb_squat")
+    per_rep, unavailable = engine._rep_targets(
+        None, item, None, "2024-01-22", [], pending=[],
+    )
+    assert per_rep == ()
+    assert unavailable == ()

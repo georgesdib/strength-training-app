@@ -17,7 +17,7 @@ import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from strength_coach.features.evidence import canonical_json
 
@@ -109,7 +109,7 @@ class AuditCall:
     def __enter__(self) -> AuditCall:
         return self
 
-    def __exit__(self, exc_type, exc, traceback) -> bool:
+    def __exit__(self, exc_type, exc, traceback) -> Literal[False]:
         pending = self._pending
         if pending.payload is not None:
             try:

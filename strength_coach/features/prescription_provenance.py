@@ -6,6 +6,9 @@ stored prescription, for the outcome review and later audit.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from strength_coach.store import repositories
 
 MODIFIER_KEYS = (
@@ -58,7 +61,7 @@ def extract(prescription) -> list[tuple[str, dict]]:
     return out
 
 
-def extract_plan(plan: dict) -> list[tuple[str, dict]]:
+def extract_plan(plan: Mapping[str, Any]) -> list[tuple[str, dict]]:
     """Same provenance extraction for the serialised UI/plan form."""
     refs: set[str] = set()
     changed: dict[str, list[str]] = {}
@@ -95,7 +98,7 @@ def extract_plan(plan: dict) -> list[tuple[str, dict]]:
     return out
 
 
-def record_plan(conn, prescription_id: str, plan: dict) -> int:
+def record_plan(conn, prescription_id: str, plan: Mapping[str, Any]) -> int:
     """Append provenance for a serialised plan, without rebuilding the engine."""
     count = 0
     for key, detail in extract_plan(plan):

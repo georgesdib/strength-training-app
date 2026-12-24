@@ -15,7 +15,7 @@ import math
 import sqlite3
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -205,7 +205,7 @@ def start(
         ),
     )
     _event(conn, workout_id, "start", {"readiness": readiness_data})
-    return get(conn, workout_id)
+    return _get_required(conn, workout_id)
 
 
 # Session types a manually recovered workout may carry: every type an issued plan can
@@ -280,7 +280,7 @@ def start_manual_recovery(
         "recovered_from_issued_plan_id": recovered_from_issued_plan_id,
         "recovered_execution_id": recovered_execution_id,
     })
-    return get(conn, workout_id)
+    return _get_required(conn, workout_id)
 
 
 def record_manual_recovery_audit(conn, workout_id: str, payload: dict) -> None:
@@ -300,6 +300,13 @@ def active_workout(conn) -> dict | None:
         "ORDER BY started_at DESC LIMIT 1"
     ).fetchone()
     return get(conn, row["workout_id"]) if row else None
+
+
+def _get_required(conn, workout_id: str) -> dict:
+    """The stored workout view; mutating callers require it to exist."""
+    data = get(conn, workout_id)
+    assert data is not None
+    return data
 
 
 def get(conn, workout_id: str) -> dict | None:
@@ -355,6 +362,100 @@ def get(conn, workout_id: str) -> dict | None:
     return data
 
 
+def live_stats(conn, workout_id: str) -> dict[str, Any]:
+    """Display-only running totals for a workout's frozen plan and logged sets.
+
+    This is not adherence, a prescription decision or a completed-session metric: it reads
+    the same comparison and draft sets the workout detail exposes. Missing values are
+    excluded and counted separately, never treated as zero; no load-basis resolution is
+    attempted before the session completes.
+    """
+    data = get(conn, workout_id)
+    if data is None:
+        raise ValueError("workout not found")
+    plan_raw = data.get("plan")
+    plan: Mapping[str, Any] = plan_raw if isinstance(plan_raw, dict) else {}
+    comparison_raw = data.get("comparison")
+    comparison: Mapping[str, Any] = (
+        comparison_raw if isinstance(comparison_raw, dict) else {}
+    )
+    items = [
+        row for row in (comparison.get("items") or []) if isinstance(row, Mapping)
+    ]
+    plan_items = [
+        item for item in (plan.get("items") or []) if isinstance(item, Mapping)
+    ]
+    sets = [
+        row for row in (data.get("sets") or []) if isinstance(row, Mapping)
+    ]
+    planned_sets = sum(max(0, int(item.get("sets") or 0)) for item in plan_items)
+    completed_sets = sum(
+        min(int(row.get("actual_sets") or 0), int(row.get("planned_sets") or 0))
+        for row in items
+    )
+    reps_total = 0
+    sets_with_reps = 0
+    tonnage_total = 0.0
+    sets_with_tonnage = 0
+    rir_values: list[int] = []
+    for row in sets:
+        reps_raw = row.get("reps")
+        load_raw = row.get("load_kg")
+        if reps_raw is not None:
+            reps_value = int(reps_raw)
+            reps_total += reps_value
+            sets_with_reps += 1
+            if load_raw is not None:
+                tonnage_total += float(load_raw) * reps_value
+                sets_with_tonnage += 1
+        rir_raw = row.get("rir")
+        if rir_raw is not None:
+            rir_values.append(int(rir_raw))
+    notes_raw = plan.get("notes")
+    notes: Mapping[str, Any] = notes_raw if isinstance(notes_raw, dict) else {}
+    session_time_raw = notes.get("session_time")
+    session_time: Mapping[str, Any] = (
+        session_time_raw if isinstance(session_time_raw, dict) else {}
+    )
+    return {
+        "status": data.get("status"),
+        "elapsed_seconds": data.get("elapsed_seconds"),
+        "planned_sets": planned_sets,
+        "sets_logged": len(sets),
+        "plan_sets_completed": completed_sets,
+        "plan_sets_remaining": max(0, planned_sets - completed_sets),
+        "plan_completion_pct": (
+            round(100.0 * completed_sets / planned_sets, 1)
+            if planned_sets else None
+        ),
+        "extra_sets": len(comparison.get("extra") or []),
+        "total_reps": reps_total if sets_with_reps else None,
+        "reps_missing_sets": len(sets) - sets_with_reps,
+        "recorded_tonnage_kg": (
+            round(tonnage_total, 1) if sets_with_tonnage else None
+        ),
+        "tonnage_missing_sets": len(sets) - sets_with_tonnage,
+        "rir_recorded_sets": len(rir_values),
+        "rir_average": (
+            round(sum(rir_values) / len(rir_values), 1) if rir_values else None
+        ),
+        "estimated_minutes": session_time.get("estimated_minutes"),
+        "planned_minutes": session_time.get("planned_minutes"),
+        "per_exercise": [
+            {
+                "exercise_id": row.get("exercise_id"),
+                "status": row.get("status"),
+                "planned_sets": row.get("planned_sets"),
+                "actual_sets": row.get("actual_sets"),
+                "actual_reps": list(row.get("actual_reps") or []),
+                "actual_load_kg": list(row.get("actual_load_kg") or []),
+                "actual_rir": list(row.get("actual_rir") or []),
+            }
+            for row in items
+        ],
+    }
+
+
 class WorkoutNotCompleted(ValueError):
     """A summary is available only after the workout has been materialised."""
 
@@ -407,7 +508,7 @@ def _summary_ordinary_sets(
     if not work.empty:
         work = work[
             ~work["exercise_id"].astype(str).map(
-                lambda exercise_id: _summary_is_power(exercise_id, entities, config)
+                lambda exercise_id: _summary_is_power(str(exercise_id), entities, config)
             )
         ]
     return work
@@ -531,7 +632,7 @@ def _summary_strength(
         excluded = []
         for row in sets[sets["exercise_id"].astype(str).eq(exercise_id)].to_dict("records"):
             result = strength_observations.raw_set_e1rm(
-                row, props, excluded_set_kinds=excluded_set_kinds
+                cast(Any, row), props, excluded_set_kinds=excluded_set_kinds
             )
             if isinstance(result, strength_observations.Unavailable):
                 excluded.append({"set_id": row.get("set_id"), "reason": result.reason})
@@ -590,7 +691,7 @@ def _summary_power_velocity(
         work = sets[sets["exercise_id"].astype(str).eq(exercise_id)] if not sets.empty else sets
         loads = sorted({
             float(value)
-            for value in pd.to_numeric(work.get("load_kg"), errors="coerce").dropna()
+            for value in pd.to_numeric(work["load_kg"], errors="coerce").dropna()
             if float(value) > 0
         }) if not work.empty else []
         for load_kg in loads:
@@ -1222,7 +1323,7 @@ def set_form_rating(conn, workout_id: str, *, exercise_id: str, rating: int,
                 (str(workout_id), exercise_id, value, note or None),
             )
         _touch(conn, workout_id)
-        return get(conn, workout_id)
+        return _get_required(conn, workout_id)
 
 
 def _sets(conn, workout_id: str) -> list[dict]:
@@ -1375,7 +1476,7 @@ def _rep_velocity_detail(reps: int | None, values) -> list[dict]:
         else:
             rep_index = position
             raw_velocity = item
-        if isinstance(raw_velocity, bool):
+        if isinstance(raw_velocity, bool) or raw_velocity is None:
             raise ValueError("per-rep velocity must be finite and positive")
         try:
             velocity = float(raw_velocity)
@@ -1743,7 +1844,7 @@ def add_set(
                 performed=performed,
                 origin_device_id=origin_device_id,
             ):
-                return get(conn, workout_id)
+                return _get_required(conn, workout_id)
             raise SetIndexConflict(
                 "set_index_conflict: a different set already uses this exercise and index"
             )
@@ -1785,7 +1886,7 @@ def add_set(
                 conn, workout_id, int(cursor.lastrowid), rep_detail,
                 source=source,
             )
-    return get(conn, workout_id)
+    return _get_required(conn, workout_id)
 
 
 def matching_set(
@@ -2003,7 +2104,7 @@ def update_set(
         _touch(conn, workout_id)
         if late_applied:
             _repair_late_set(conn, workout_id, int(set_id))
-        return get(conn, workout_id)
+        return _get_required(conn, workout_id)
 
 
 def remove_set(conn, workout_id: str, set_id: int, *, late: bool = False) -> dict:
@@ -2029,7 +2130,7 @@ def remove_set(conn, workout_id: str, set_id: int, *, late: bool = False) -> dic
         if late_applied:
             _repair_late_set(conn, workout_id, int(set_id), removed=True)
         _touch(conn, workout_id)
-        return get(conn, workout_id)
+        return _get_required(conn, workout_id)
 
 
 def _validate_exercise(exercise_id: str) -> str:
@@ -2370,6 +2471,7 @@ def record_execution_change(
             order_index = identity
             slot_key = {"plan_item_index": identity}
         else:
+            rir = None
             if plan_item_index is not None:
                 raise ValueError("plan_item_index applies only to a substitution")
             if after_item_index is None:
@@ -2510,7 +2612,7 @@ REP_HEADER = ["exercise name", "set number", "metric name", "rep number", "veloc
 REP_METRIC = "mean concentric velocity"
 
 
-def _unit_float(value: str, unit: str) -> float | None:
+def _unit_float(value: object, unit: str) -> float | None:
     text = str(value or "").strip().lower().replace(" ", "")
     if text in {"", "???", "?", "nan", "none"}:
         return None
@@ -2574,7 +2676,7 @@ def parse_import(text: str) -> dict:
                 "exercise": exercise_name,
                 "exercise_id": exercise_id,
                 "set_index": set_index,
-                "rpe": None if str(rpe).strip() in {"", "???", "?"} else float(rpe),
+                "rpe": None if str(rpe).strip() in {"", "???", "?"} else float(cast(Any, rpe)),
                 "rir": rir,
                 "warmup": bool(warmup),
                 "velocity_mps": velocity,
@@ -2887,7 +2989,7 @@ def undo_import(conn, workout_id: str) -> dict:
                     source="import", batch_id=payload.get("batch_id"),
                 )
         _event(conn, workout_id, "import_undone", {"batch_id": payload.get("batch_id")})
-        return get(conn, workout_id)
+        return _get_required(conn, workout_id)
 
 
 def _comparison(workout: Mapping[str, Any], *, original: bool = False) -> dict:
@@ -3352,7 +3454,7 @@ def end(
                 productivity=productivity, notes=notes, ended_at=ended_at,
                 pending_devices=pending_devices, device_id=device_id,
             )
-        return get(conn, workout_id)
+        return _get_required(conn, workout_id)
     if workout["status"] != "in_progress":
         raise ValueError("workout is not in progress")
     start = _parse(workout.get("started_at"))
@@ -3415,7 +3517,7 @@ def end(
                     conn, workout_id,
                     pending_devices=list(pending_devices),
                 )
-    return get(conn, workout_id)
+    return _get_required(conn, workout_id)
 
 
 def _finish_already_completed(
@@ -3568,4 +3670,4 @@ def abandon(conn, workout_id: str, *, reason: str | None = None) -> dict:
         # never overwrite a completed workout with abandoned.
         raise ValueError("workout is not in progress")
     _event(conn, workout_id, "abandon", {"reason": reason} if reason else {})
-    return get(conn, workout_id)
+    return _get_required(conn, workout_id)

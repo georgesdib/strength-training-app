@@ -289,6 +289,8 @@ def previous_choices(
             if len(matches) != 1:
                 continue
             identity, item = matches[0]
+        if identity is None:
+            continue
         key = int(identity)
         slot_id = slot_by_exercise.get(str(item.get("exercise_id")))
         if slot_id is not None and slot_id in slot_index:
@@ -555,7 +557,7 @@ def _stimulus_inputs(
     values = [getattr(tax, axis, None) for axis in axes]
     if any(value is None for value in values):
         return stimulus, None
-    return stimulus, max(int(value) for value in values)
+    return stimulus, max(int(value) for value in values if value is not None)
 
 
 def _stimulus_to_fatigue_from_inputs(

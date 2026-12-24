@@ -109,9 +109,9 @@ def test_document_is_immutable() -> None:
     """A frozen document cannot be mutated after construction."""
     inputs = _inputs()
     with pytest.raises((AttributeError, TypeError)):
-        inputs.for_date = "2024-03-01"  # type: ignore[misc]
+        inputs.for_date = "2024-03-01"
     with pytest.raises(TypeError):
-        inputs.config.volume["budget"] = {}  # type: ignore[index]
+        inputs.config.volume["budget"] = {}
 
 
 def test_nested_config_is_frozen() -> None:
@@ -120,7 +120,7 @@ def test_nested_config_is_frozen() -> None:
     assert isinstance(inputs.config.volume, MappingProxyType)
     assert isinstance(inputs.config.volume["budget"], MappingProxyType)
     with pytest.raises(TypeError):
-        inputs.config.volume["budget"]["sets"] = 99  # type: ignore[index]
+        inputs.config.volume["budget"]["sets"] = 99
 
 
 def test_nested_derived_containers_are_frozen() -> None:
@@ -145,13 +145,13 @@ def test_nested_derived_containers_are_frozen() -> None:
     assert isinstance(inputs.derived.session_dates, tuple)
     assert isinstance(inputs.derived.suitability, MappingProxyType)
     with pytest.raises(TypeError):
-        inputs.derived.constraints[0]["constraint_id"] = "c2"  # type: ignore[index]
+        inputs.derived.constraints[0]["constraint_id"] = "c2"
     with pytest.raises(TypeError):
-        inputs.derived.constraints[0]["regions"][0] = "hip"  # type: ignore[index]
+        inputs.derived.constraints[0]["regions"][0] = "hip"
     with pytest.raises(TypeError):
-        inputs.derived.session_dates[0] = "2024-01-03"  # type: ignore[index]
+        inputs.derived.session_dates[0] = "2024-01-03"
     with pytest.raises(TypeError):
-        inputs.derived.suitability["squat"] = {}  # type: ignore[index]
+        inputs.derived.suitability["squat"] = {}
 
 
 def test_history_and_derived_frames_are_private_copies() -> None:
@@ -426,7 +426,7 @@ def test_projected_items_are_frozen() -> None:
     inputs = _inputs(projected_items=({"exercise_id": "ssb_squat"},))
     assert isinstance(inputs.projected_items, tuple)
     with pytest.raises(TypeError):
-        inputs.projected_items[0]["exercise_id"] = "other"  # type: ignore[index]
+        inputs.projected_items[0]["exercise_id"] = "other"
 
 
 def test_override_in_force_matches_the_query() -> None:

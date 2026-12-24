@@ -19,16 +19,19 @@ jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 mcp==2.3.0
 mcp-types==2.3.0
+nodeenv==1.12.0
 numpy==2.3.5
 opentelemetry-api==1.45.2
 packaging==26.3
 pandas==3.0.6
+pandas-stubs==3.0.5.260914
 pluggy==1.7.0
 pycparser==3.12
 pydantic==2.14.3
 pydantic_core==2.50.4
 Pygments==2.21.0
 PyJWT==2.15.1
+pyright==1.1.414
 pytest==9.1.1
 pytest-xdist==3.8.0
 python-dateutil==2.9.0.post0
@@ -41,6 +44,7 @@ six==1.17.0
 sse-starlette==3.7.0
 starlette==1.10.0
 truststore==0.10.5
+types-PyYAML==6.0.12.20261223
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.54.0

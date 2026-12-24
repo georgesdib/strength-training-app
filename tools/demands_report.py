@@ -18,8 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.features import demands  # noqa: E402
-from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
+from strength_coach.features import demands
+from strength_coach.prescribe.demand_scope import reachable_ids
 
 
 def report() -> dict:

@@ -1,25 +1,6 @@
 # Periodic review reminders. These are prompts, not automatic programme changes.
 schema_version: "1.0.0"
 schema_version: 1.0.0
-readiness_thresholds:
-  label: Review readiness thresholds
-  interval_weeks: 12
-  interval_sessions: 40
-  snooze_days: 14
-  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
-  why: 'Readiness associations and the absolute/relative gates are policy choices.
-    Review them against held-out data; do not change a threshold because one week
-    looked unusual.
-
-    '
-  steps:
-  - Re-run the readiness-performance and readiness-sRPE associations.
-  - Compare the current absolute threshold with the absolute-plus-relative gate.
-  - Check how many sessions would trigger each rule.
-  - Keep the current threshold unless the alternative wins out of sample.
-  dont:
-  - Do not change thresholds automatically.
-  - Do not choose and validate a cutoff on the same data.
 strength_test:
   label: 3RM/5RM strength test
   every_weeks: 10
@@ -59,23 +40,6 @@ injury_region:
   - Check which prescribed lifts load the region (the task lists them).
   - Re-rate suitability only if the evidence is clear.
   - Do not change the training rules from one episode.
-exercise_substitution:
-  label: Review substitution suggestions
-  interval_weeks: 8
-  interval_sessions: 30
-  snooze_days: 14
-  doc: docs/archive/readiness/READINESS-EXERCISE-SELECTION-PLAN.md
-  why: The suggestion-only slice needs real usage before automatic withholding is
-    considered; check acceptance, friction, symptoms and session completion.
-  steps:
-  - Review how often symptom and stress/readiness suggestions appeared.
-  - Check whether suggestions were accepted, ignored or blocked.
-  - Check back symptoms, session completion and main-lift performance.
-  - Decide whether to keep suggestions-only, adjust tax values, or revisit automatic
-    withholding.
-  dont:
-  - Do not enable automatic withholding from this review alone.
-  - Do not change tax values without recording the reason.
 fatigue_signals:
   label: Fatigue-signal review
   interval_weeks: 8
@@ -100,48 +64,8 @@ fatigue_signals:
   - Do not treat the ratio as an injury-risk rule (LIM-56).
   - Do not edit the reviewed demand file; the local overlay is for your own ratings.
 
-phase5a_review:
-  label: Phase 5A — Prospective validation review
-  start_date: "2026-10-30"
-  due_date: "2026-12-18"
-  snooze_days: 14
-  doc: docs/technical/features/MONITORING-ANALYSIS.md
-  why: >
-    The Phase 5A prospective observation window closed on 2026-12-18 without Phase 5B.
-    Record the gate decision here; this review does not change monitoring automatically.
-  steps:
-  - Review data quality, completeness, missingness and provenance across the observation window.
-  - Assess measurement reliability, metric distributions, variability and responsiveness.
-  - Review the existing calibration evidence and current-as-of factor/CI transparency.
-  - Compare monitoring changes with training performance and exposure without claiming causality.
-  - Classify every metric as supported, provisionally supported, insufficient evidence,
-    not validated or not applicable, and record the rationale.
-  - Decide whether to proceed to Phase 5B, extend Phase 5A once by about four weeks, or close Phase 5A without Phase 5B.
-  dont:
-  - Do not change monitoring parameters, calibration, thresholds or prescriptions as part of this review.
-  - Do not treat an observed correlation as causal or as a validated predictor.
-  - Do not begin Phase 5B before an explicit review decision.
-
-# AFC follow-ups. These are visible reminders, not programme changes; the phase-5A gate does
-# not start any of them. DEC-AFC-09.
-afc_device_acceptance:
-  label: AFC-2i report — physical iPhone acceptance
-  status: attention
-  doc: docs/plans/AFC.md
-  why: >
-    The session report and its per-workout observation are implemented but have not been
-    exercised on the physical iPhone. Unit tests are not device proof, and the offline/retry
-    path especially is only proven on hardware.
-  steps:
-  - Open a completed workout on the iPhone and confirm the report appears after an acknowledged
-    completion.
-  - Confirm the report shows adherence, VBT, feedback, quality flags and evidence, and the
-    "What stood out" section only when the server sends one.
-  - Stop the server or corrupt the read and confirm "Report unavailable" retries the read only.
-  - Reopen the same report from History; confirm an imported session explains why none exists.
-  dont:
-  - Do not treat a simulator run as physical-device acceptance.
-  - Do not change the report or the server contract while recording acceptance.
+# AFC-5a follow-up. A visible reminder, not a programme change; the phase-5A gate does
+# not start it. DEC-AFC-09.
 afc_5a_historical:
   label: AFC-5a — rolling gate
   doc: docs/plans/AFC.md

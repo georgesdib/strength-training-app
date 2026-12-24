@@ -16,7 +16,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -135,7 +135,7 @@ class CalibrationResult:
     params: dict
     # Why a rep count has no target, per (exercise_id, rep_count): the athlete is told what
     # the gap is (qualifying sets, sessions, loads) instead of only that no target exists.
-    notes: dict = None
+    notes: dict | None = None
 
     @property
     def reasons(self) -> dict:
@@ -291,9 +291,9 @@ def _calibrate_uncached(
     excluded: dict[str, int] = {}
     frame = sets.copy()
     excluded["not_vbt_lift"] = int(
-        (~frame["exercise_id"].map(lambda e: family_of.get(e) is not None)).sum()
+        (~frame["exercise_id"].map(lambda e: family_of.get(str(e)) is not None)).sum()
     )
-    frame = frame[frame["exercise_id"].map(lambda e: family_of.get(e) is not None)].copy()
+    frame = frame[frame["exercise_id"].map(lambda e: family_of.get(str(e)) is not None)].copy()
 
     def drop(mask: pd.Series, reason: str) -> None:
         nonlocal frame
@@ -332,7 +332,7 @@ def _calibrate_uncached(
     notes: dict = {}
     for (exercise_id, reps), group in frame.groupby(["exercise_id", "reps"]):
         target = _target_from_group(
-            group, exercise_id=str(exercise_id), reps=int(reps), scope="lift",
+            group, exercise_id=str(exercise_id), reps=int(cast(Any, reps)), scope="lift",
             params=params, vbt_family=family_of.get(str(exercise_id)),
         )
         counts = {
@@ -343,11 +343,11 @@ def _calibrate_uncached(
             "needs_sessions": int(params.min_sessions_lift),
         }
         if target is None:
-            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "no_fit"}
+            notes[(str(exercise_id), int(cast(Any, reps)))] = {**counts, "reason": "no_fit"}
         elif len(group) < params.min_sets_lift:
-            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sets"}
+            notes[(str(exercise_id), int(cast(Any, reps)))] = {**counts, "reason": "too_few_sets"}
         elif group["date"].nunique() < params.min_sessions_lift:
-            notes[(str(exercise_id), int(reps))] = {**counts, "reason": "too_few_sessions"}
+            notes[(str(exercise_id), int(cast(Any, reps)))] = {**counts, "reason": "too_few_sessions"}
         else:
             targets.append(target)
 
@@ -358,10 +358,10 @@ def _calibrate_uncached(
             continue
         members = group["exercise_id"].unique()
         for exercise_id in members:
-            if (str(exercise_id), int(reps)) in covered:
+            if (str(exercise_id), int(cast(Any, reps))) in covered:
                 continue
             target = _target_from_group(
-                group, exercise_id=str(exercise_id), reps=int(reps), scope="family",
+                group, exercise_id=str(exercise_id), reps=int(cast(Any, reps)), scope="family",
                 params=params, vbt_family=str(_family),
             )
             if target:
@@ -406,7 +406,9 @@ def _target_from_group(
     # regression may use the wider fit band, but a median of maximal and easier sets is not a
     # 2-3 RIR target. When the group has no set in the band there is nothing better to draw
     # from, so the wide median is kept and marked as unmatched rather than silently passing.
-    in_band = group[group["rir"].map(lambda value: rir_mod.within_window(value, *band))]
+    in_band = group[
+        group["rir"].map(lambda value: rir_mod.within_window(cast(Any, value), *band))
+    ]
     matched = not in_band.empty
     sample = in_band if matched else group
     velocities = sample["velocity_mps"].to_numpy(dtype="float64")

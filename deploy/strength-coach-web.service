@@ -13,9 +13,6 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 Environment=TZ=Europe/London
 ExecStart=/home/dsh/strength-app/strength-training-app/tools/start_web.sh
-# C-1: after a backend deployment/restart, reconcile derived analytics once with the new code.
-# The leading dash keeps the web service healthy if the maintenance unit is not installed.
-ExecStartPost=-/bin/systemctl --no-block start strength-analytics-maintenance.service
 # No automatic restart: a deterministic startup failure must surface to an operator instead of
 # looping every few seconds; start the unit explicitly after fixing the cause.
 TimeoutStopSec=20

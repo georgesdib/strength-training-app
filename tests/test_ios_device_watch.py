@@ -9,7 +9,7 @@ import datetime
 import uuid
 
 import pytest
-from test_ios_api import _one, _paired, _request, ios  # noqa: F401
+from test_ios_api import _one, _paired, _request, ios
 
 from strength_coach import cli, ios_config
 from strength_coach.store import db, ios_devices

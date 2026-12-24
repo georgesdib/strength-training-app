@@ -172,6 +172,7 @@ def test_locate_requires_text(web):
     with pytest.raises(urllib.error.HTTPError) as failure:
         _locate(base, {"query": "   "})
     assert failure.value.code == 400
+    failure.value.close()
 
 
 def test_locate_rejects_an_overlong_query(web):
@@ -179,6 +180,7 @@ def test_locate_rejects_an_overlong_query(web):
     with pytest.raises(urllib.error.HTTPError) as failure:
         _locate(base, {"query": "x" * 201})
     assert failure.value.code == 400
+    failure.value.close()
 
 
 def test_locate_needs_a_configured_model(web, monkeypatch):
@@ -189,3 +191,4 @@ def test_locate_needs_a_configured_model(web, monkeypatch):
     with pytest.raises(urllib.error.HTTPError) as failure:
         _locate(base, {"query": "dwell"})
     assert failure.value.code == 400
+    failure.value.close()

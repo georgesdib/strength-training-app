@@ -29,6 +29,11 @@ dev = [
     # ~8 min to ~4.5 min. `-n 0` is the serial escape hatch.
     "pytest-xdist>=3.6",
     "ruff>=0.6",
+    # Deprecation audit (reportDeprecated only, see [tool.pyright]); pinned in requirements.lock.
+    "pyright>=1.1.414,<2",
+    # Stubs for the pandas/PyYAML APIs read by the typing-gated packages.
+    "pandas-stubs>=3.0.5,<3.1",
+    "types-PyYAML>=6.0.12",
 ]
 docs = [
     "Sphinx>=8,<9",
@@ -56,6 +61,12 @@ markers = [
 ]
 filterwarnings = [
     "error::FutureWarning",
+    # Unclosed sockets and SQLite connections are test bugs; fail at the leak instead of
+    # leaving a warning that xdist attributes to whichever test happens to run GC.
+    "error::ResourceWarning",
+    # Runtime deprecations are the execution-time counterpart of the pyright deprecation audit.
+    "error::DeprecationWarning",
+    "error::PendingDeprecationWarning",
 ]
 
 [tool.ruff]
@@ -63,5 +74,31 @@ line-length = 110
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF100"]
 ignore = ["E501"]
+
+[tool.pyright]
+# Deprecation audit only. The server is not type-checked, so every other pyright rule would
+# swamp the check with existing typing gaps. reportDeprecated is raised to an error so a
+# deprecated stdlib/third-party API (for example @contextmanager annotated -> Iterator)
+# fails CI instead of appearing only in an editor.
+typeCheckingMode = "off"
+reportDeprecated = "error"
+# A missing import means no type information, so deprecation checks inside that module are
+# blind. tests and tools are on extraPaths because they import each other by module name.
+reportMissingImports = "error"
+# An import that resolves only to a stub/source-less module fails at runtime.
+reportMissingModuleSource = "error"
+# Stubs are pinned in the dev extras; an untyped third-party import fails the audit.
+reportMissingTypeStubs = "error"
+# Keep suppressions honest; stale type: ignore comments are removed or retired.
+reportUnnecessaryTypeIgnoreComment = "error"
+# Reject annotations that are not valid PEP 484 type forms (e.g. binary operators).
+reportInvalidTypeForm = "error"
+extraPaths = ["tests", "tools"]
+# Routine audit: keep library-source analysis off for speed. The release-time audit
+# (`tools/check.py deprecations --deep`, config pyright.release.json) turns it on.
+useLibraryCodeForTypes = false
+pythonVersion = "3.13"
+include = ["strength_coach", "tools", "tests"]
+exclude = ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]

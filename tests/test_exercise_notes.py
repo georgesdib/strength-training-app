@@ -156,7 +156,10 @@ def _web_request(base, path, *, payload=None):
         with urllib.request.urlopen(request, timeout=15) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode("utf-8"))
+        try:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+        finally:
+            exc.close()
 
 
 def test_web_exercise_editor_saves_the_note(tmp_path, monkeypatch):

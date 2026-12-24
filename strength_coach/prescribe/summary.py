@@ -122,7 +122,7 @@ def _session_spinal_cost(
         if str(entity.get("pattern")) in excluded:
             continue
         cost = costs.get(exercise_id, entity.get("spinal_cost"))
-        if cost is not None:
+        if isinstance(cost, (int, float, str)):
             total += float(cost)
     return total
 

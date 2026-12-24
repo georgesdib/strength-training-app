@@ -170,7 +170,7 @@ def build_catalogue(
                 loads.round_down(found[0], increment) if found is not None else None
             )
         target = calibration.lookup(exercise_id, _REPS)
-        if target is not None:
+        if target is not None and target.velocity_median is not None:
             entry["vbt_target"] = {
                 "target_mps": float(target.velocity_median),
                 "low_mps": target.velocity_low,

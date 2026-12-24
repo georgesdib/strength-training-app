@@ -69,7 +69,12 @@ def _ratio(numerator: int, denominator: int) -> dict[str, Any]:
 
 def _consecutive_weeks(weeks: Sequence[str]) -> int:
     """Longest run of weekly buckets that are exactly seven days apart."""
-    days = sorted({_date(week) for week in weeks if _date(week) is not None})
+    days: list[dt.date] = []
+    for week in weeks:
+        day = _date(week)
+        if day is not None:
+            days.append(day)
+    days = sorted(set(days))
     if not days:
         return 0
     longest = current = 1

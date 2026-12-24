@@ -29,7 +29,8 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.store import cardio, db  # noqa: E402
+from strength_coach.scheduling import store as scheduling_store
+from strength_coach.store import cardio, db
 
 TAIL_SECONDS = 600
 SAMPLE_TYPES = {
@@ -274,6 +275,8 @@ def promote(
             )
             workload_ids.append(row["external_workout_id"])
             created_workouts += int(created)
+        if created_workouts:
+            scheduling_store.trigger(conn, scheduling_store.JOB_CARDIO_LINK)
     report["workouts_created"] = created_workouts
 
     index = Index(workouts)

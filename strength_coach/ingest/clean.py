@@ -70,7 +70,7 @@ class CleanResult:
 
 def attach_bodyweight(
     frame: pd.DataFrame,
-    readiness: pd.DataFrame,
+    readiness: pd.DataFrame | None,
     *,
     tolerance_days: int = 7,
 ) -> pd.DataFrame:
@@ -210,7 +210,7 @@ def _resolve_loads(frame: pd.DataFrame, props: dict[str, dict]) -> pd.DataFrame:
 def _resolve_reps_unit(frame: pd.DataFrame, props: dict[str, dict]) -> pd.DataFrame:
     """Seconds vs reps, from the taxonomy (DQ-REPS-01)."""
     frame["reps_unit"] = frame["exercise_id"].map(
-        lambda e: str(props.get(e, {}).get("rep_semantics", "reps"))
+        lambda e: str(props.get(str(e), {}).get("rep_semantics", "reps"))
     )
     return frame
 
@@ -218,12 +218,18 @@ def _resolve_reps_unit(frame: pd.DataFrame, props: dict[str, dict]) -> pd.DataFr
 def _resolve_rir(frame: pd.DataFrame) -> pd.DataFrame:
     """Classify RIR through domain.rir so warm-up handling has one implementation."""
     readings = frame["rir"].map(rir_mod.classify)
-    frame["rir"] = readings.map(lambda r: r.value)
-    frame["rir_class"] = readings.map(lambda r: r.klass)
-    frame["rir_source"] = readings.map(lambda r: r.source)
-    frame["suspect_rir"] = readings.map(lambda r: bool(r.suspect))
+
+    def reading(value: object) -> rir_mod.RirReading:
+        return (
+            value if isinstance(value, rir_mod.RirReading) else rir_mod.classify(None)
+        )
+
+    frame["rir"] = readings.map(lambda r: reading(r).value)
+    frame["rir_class"] = readings.map(lambda r: reading(r).klass)
+    frame["rir_source"] = readings.map(lambda r: reading(r).source)
+    frame["suspect_rir"] = readings.map(lambda r: bool(reading(r).suspect))
     # DEC-RIR-01: a warm-up marker makes the set a warm-up, not working volume.
-    frame["is_working_set"] = readings.map(lambda r: r.klass != "warmup")
+    frame["is_working_set"] = readings.map(lambda r: reading(r).klass != "warmup")
     return frame
 
 

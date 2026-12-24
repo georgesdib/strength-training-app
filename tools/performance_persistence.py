@@ -31,8 +31,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.utils import exercises, paths  # noqa: E402
-from tools.performance_carryover import (  # noqa: E402
+from strength_coach.utils import exercises, paths
+from tools.performance_carryover import (
     add_expected_velocity,
     assert_writable,
     connect_readonly,

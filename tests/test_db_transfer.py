@@ -331,6 +331,32 @@ def test_upgrade_fill_copies_target_only_rows(tmp_path):
     assert _probe_rows(target) == [("a", "1"), ("b", "2")]
 
 
+def test_upgrade_fill_ignores_scheduler_operational_rows(tmp_path):
+    source = tmp_path / "source.db"
+    target = tmp_path / "target.db"
+    _make_db_at(source, _migrations_through(tmp_path, "0050"), [("a", "1")])
+    _make_db_at(target, None, [("a", "1")])
+    with contextlib.closing(sqlite3.connect(target)) as conn:
+        conn.execute(
+            "UPDATE scheduled_job SET calendar_at = '2030-01-01T00:00:00+00:00' "
+            "WHERE job_key = 'analytics.core'"
+        )
+        conn.commit()
+    archive = tmp_path / "transfer.tar.gz"
+    _export(source, archive)
+
+    result = db_transfer.import_database(
+        archive, target, upgrade=True, fill=True, force=True
+    )
+
+    assert result.filled_rows == 0
+    with contextlib.closing(sqlite3.connect(target)) as conn:
+        row = conn.execute(
+            "SELECT calendar_at FROM scheduled_job WHERE job_key = 'analytics.core'"
+        ).fetchone()
+    assert row is not None and row[0] is None
+
+
 def test_upgrade_fill_rejects_source_only_rows(tmp_path):
     source = tmp_path / "source.db"
     target = tmp_path / "target.db"

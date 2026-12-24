@@ -4,6 +4,13 @@ Status: executed on the home host on 2026-11-15 for Derived Analytics Milestones
 renumbered migrations, the C-1 units and the MCP service. The MCP unit was installed with the
 host-adapted installer (§8) and is enabled.
 
+> **Superseded in part 2026-12-24.** The derived-analytics maintenance timer and the daily
+> plan-pre-generation timer described here were replaced by the in-process background job
+> scheduler. Their unit files are no longer shipped from `deploy/`. This page remains the
+> historical cutover record for the analytics schema and MCP service; do not install the old
+> timer units. See [BACKGROUND-JOBS.md](BACKGROUND-JOBS.md) for the current job lifecycle and
+> [SERVER-MIGRATION.md](SERVER-MIGRATION.md) for moving the server.
+
 Host-specific checkout and backup paths are deliberately not repeated in this public document.
 Read them from the private backend quirks on the deployment host and export `APP_ROOT` and
 `BACKUP_DIR` before running the commands below.
@@ -96,6 +103,9 @@ The core family must show ready: true, readiness: verified.
 
 ## 7. Install the C-1 maintenance worker
 
+Historical only: this timer was replaced by the `analytics.core` scheduler job on
+2026-12-24. The unit files and polkit rule no longer exist in `deploy/`.
+
     sudo apt-get install -y polkitd
     sudo install -m 0644 deploy/strength-analytics-maintenance.service /etc/systemd/system/
     sudo install -m 0644 deploy/strength-analytics-maintenance.timer /etc/systemd/system/
@@ -115,6 +125,9 @@ immediately after a restart. The rule permits only the service user, only that o
 the `start` verb.
 
 ## 7a. Install the daily plan pre-generation timer
+
+Historical only: the `plan.pregenerate` scheduler job now owns the 02:00 Europe/London
+occurrence inside `strength-coach-web`; the systemd units were removed on 2026-12-24.
 
 At 02:00 Europe/London the server ensures today's workout exists for each active phone
 pairing (strength-app#5), so the app opens on a ready plan. The timer names the timezone

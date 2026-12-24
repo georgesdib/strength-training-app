@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 from dataclasses import dataclass
+from typing import Any, cast
 
 from strength_coach.intelligence.capabilities._common import (
     HEALTH_PRIVACY,
@@ -130,7 +131,7 @@ def weekly_review_capability(
             start=report.week_start,
             end=report.week_end,
             value=stable,
-            rows=stable,
+            rows=cast(Any, stable),
             n=section.n,
             gate=section.gate,
             limitations=report.limitations,

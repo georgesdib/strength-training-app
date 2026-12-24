@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from strength_coach.features import cardio_metrics  # noqa: E402
-from strength_coach.store import db  # noqa: E402
+from strength_coach.features import cardio_metrics
+from strength_coach.store import db
 
 
 def main(argv: list[str] | None = None) -> int:

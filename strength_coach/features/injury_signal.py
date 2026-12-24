@@ -651,7 +651,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
     symptomatic = sum(1 for state in states.values() if state == "symptomatic_load")
     unverified = len(loaded) - tolerated - flared - symptomatic
 
-    base = dict(
+    base: dict[str, Any] = dict(
         region=rule.region, label=rule.label,
         symptom_free_days=streak, last_flare_on=last_flare, prior_flares=prior_flares,
         window_days=window, required_tolerated_sessions=required,

@@ -16,7 +16,7 @@ implementation of each read, and the facade only renames its caller.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -42,8 +42,8 @@ from strength_coach.store import queries
 from strength_coach.utils import exercises
 
 if TYPE_CHECKING:
-    from strength_coach.prescribe.evaluator import FeatureSettings
     from strength_coach.rules.context import RuleContext
+    from strength_coach.settings_profile import FeatureSettings
 
 
 @dataclass(frozen=True)
@@ -278,7 +278,7 @@ class StoreView:
         return settings_profile.budget_overrides(self.conn, self.for_date)
 
     @contextmanager
-    def snapshot(self) -> Iterator[None]:
+    def snapshot(self) -> Generator[None]:
         """Share clean-set reads across one build; see `queries.clean_sets_snapshot`."""
         with queries.clean_sets_snapshot(self.conn):
             yield
@@ -289,7 +289,7 @@ class StoreView:
         """The athlete's required maximum session time for this date."""
         return time_fit_mod.required_target_from_store(self, self.for_date)
 
-    def injury_signal(self, ramp_week: int | None = None) -> Any:
+    def injury_signal(self, ramp_week: int | None = None) -> injury_signal_feature.InjurySignal:
         return injury_signal_feature.compute(
             self.conn, self.for_date, ramp_week=ramp_week,
         )
@@ -460,7 +460,7 @@ class DocumentView:
     def declared_breaks(self) -> list[dict]:
         return list(self.derived.declared_breaks)
 
-    def e1rm_override(self, exercise_id: str, on_date: str) -> dict | None:
+    def e1rm_override(self, exercise_id: str, on_date: str) -> Mapping[str, Any] | None:
         from strength_coach.prescribe.inputs import override_in_force
 
         return override_in_force(
@@ -573,7 +573,7 @@ class DocumentView:
         return breaks.break_weeks_from_rows(self.derived.declared_breaks, start, end)
 
     @contextmanager
-    def snapshot(self) -> Iterator[None]:
+    def snapshot(self) -> Generator[None]:
         """No database cache to scope: the document is already one snapshot."""
         yield
 
@@ -582,7 +582,7 @@ class DocumentView:
     def required_target(self) -> int:
         return self.derived.required_minutes
 
-    def injury_signal(self, ramp_week: int | None = None) -> Any:
+    def injury_signal(self, ramp_week: int | None = None) -> injury_signal_feature.InjurySignal:
         return replace(self.derived.injury_signal, ramp_week=ramp_week)
 
     def exposure_status(self) -> Any:

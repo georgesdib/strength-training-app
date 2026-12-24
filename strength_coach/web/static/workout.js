@@ -69,11 +69,14 @@ function submitWorkoutStart(event) {
     return;
   }
   $("#workout-start-msg").textContent = "Starting…";
-  postWorkoutStart({
-    date: plan.for_date,
-    plan: plan,
-    note: $("#workout-start-note").value || null
-  }).then(function (data) {
+  var startBody = { note: $("#workout-start-note").value || null };
+  if (plan.issued_plan_id) {
+    startBody.issued_plan_id = plan.issued_plan_id;
+  } else {
+    startBody.date = plan.for_date;
+    startBody.plan = plan;
+  }
+  postWorkoutStart(startBody).then(function (data) {
     $("#workout-start-panel").hidden = true;
     // The server now owns the frozen plan; a second Start must not reuse the browser cache.
     if (typeof clearCachedPrescription === "function") clearCachedPrescription();
@@ -82,6 +85,7 @@ function submitWorkoutStart(event) {
     $("#prescribe-result").innerHTML = "";
     notify("Workout started.");
     renderWorkout(data.workout);
+    if (typeof loadPhonePlans === "function") loadPhonePlans();
   }).catch(function (error) {
     $("#workout-start-msg").innerHTML = '<p class="warnbox">' + esc(error.message) + '</p>';
   });
@@ -550,7 +554,80 @@ function renderWorkout(w) {
   });
   var measured = Math.max(1, Math.round((w.elapsed_seconds || 0) / 60));
   $("#workout-end-duration").placeholder = "measured ~" + measured + " min";
+  loadWorkoutStats(w.workout_id);
   startWorkoutTimer(w.started_at, w.elapsed_seconds);
+}
+
+function workoutStatsValues(values) {
+  if (!Array.isArray(values) || !values.length) return "—";
+  return values.map(function (value) {
+    return value == null ? "—" : fmt(value);
+  }).join(", ");
+}
+
+function renderWorkoutStats(stats) {
+  var panel = document.getElementById("workout-stats-panel");
+  var target = document.getElementById("workout-stats");
+  if (!panel || !target) return;
+  panel.hidden = false;
+  var estimated = stats.estimated_minutes == null
+    ? (stats.planned_minutes == null ? "" : "target " + fmt(stats.planned_minutes) + " min")
+    : "estimated ~" + fmt(stats.estimated_minutes) + " min" +
+      (stats.planned_minutes == null ? "" : " · target " + fmt(stats.planned_minutes) + " min");
+  var elapsed = (stats.elapsed_seconds == null
+    ? "—" : fmt(Math.round((stats.elapsed_seconds || 0) / 60)) + " min");
+  var cards = [
+    ["Sets logged", stats.sets_logged == null ? "—" : String(stats.sets_logged),
+      stats.planned_sets == null ? "" : "of " + stats.planned_sets + " planned"],
+    ["Plan completion", stats.plan_completion_pct == null
+      ? "—" : fmt(stats.plan_completion_pct) + "%",
+      stats.plan_sets_completed == null ? "" :
+        stats.plan_sets_completed + " completed · " + stats.plan_sets_remaining + " remaining"],
+    ["Elapsed", elapsed, estimated],
+    ["Total reps", stats.total_reps == null ? "—" : String(stats.total_reps),
+      stats.reps_missing_sets ? stats.reps_missing_sets + " set(s) missing reps" : ""],
+    ["Recorded tonnage", stats.recorded_tonnage_kg == null
+      ? "—" : fmt(stats.recorded_tonnage_kg) + " kg",
+      "load × reps" + (stats.tonnage_missing_sets
+        ? " · " + stats.tonnage_missing_sets + " set(s) missing load/reps" : "")],
+    ["RIR", stats.rir_average == null ? "—" : fmt(stats.rir_average),
+      (stats.rir_recorded_sets == null ? 0 : stats.rir_recorded_sets) + " of " +
+        (stats.sets_logged == null ? 0 : stats.sets_logged) + " sets recorded"],
+    ["Extra sets", stats.extra_sets == null ? "—" : String(stats.extra_sets),
+      "not attributed to a plan item"],
+  ].map(function (entry) {
+    return "<div class='card'><div class='label'>" + esc(entry[0]) +
+      "</div><div class='value'>" + esc(entry[1]) + "</div>" +
+      (entry[2] ? "<div class='sub'>" + esc(entry[2]) + "</div>" : "") + "</div>";
+  }).join("");
+  var rows = (stats.per_exercise || []).map(function (row) {
+    return "<tr><td>" + esc(row.exercise_id || "—") + "</td><td>" +
+      esc(row.status || "—") + "</td><td>" +
+      esc((row.actual_sets == null ? "—" : String(row.actual_sets)) + " / " +
+        (row.planned_sets == null ? "—" : String(row.planned_sets))) + "</td><td>" +
+      esc(workoutStatsValues(row.actual_reps)) + "</td><td>" +
+      esc(workoutStatsValues(row.actual_load_kg)) + "</td><td>" +
+      esc(workoutStatsValues(row.actual_rir)) + "</td></tr>";
+  }).join("");
+  target.innerHTML = "<div class='cards compact-cards'>" + cards + "</div>" +
+    (rows
+      ? "<div class='table-scroll'><table><thead><tr><th>Exercise</th><th>Status</th>" +
+        "<th>Sets actual / planned</th><th>Reps</th><th>kg</th><th>RIR</th></tr></thead>" +
+        "<tbody>" + rows + "</tbody></table></div>"
+      : "<p class='empty'>No planned exercises.</p>");
+}
+
+function loadWorkoutStats(workoutId) {
+  var panel = document.getElementById("workout-stats-panel");
+  var target = document.getElementById("workout-stats");
+  if (!panel || !target || !workoutId) return;
+  target.innerHTML = "<p class='muted'>Loading stats…</p>";
+  api("/api/workout/" + encodeURIComponent(workoutId) + "/stats")
+    .then(function (data) { renderWorkoutStats(data.stats || {}); })
+    .catch(function (error) {
+      panel.hidden = false;
+      target.innerHTML = "<p class='warnbox'>Stats unavailable: " + esc(error.message) + "</p>";
+    });
 }
 
 function workoutHistoryFor(exerciseId) {

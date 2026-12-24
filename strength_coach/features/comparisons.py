@@ -38,7 +38,7 @@ def _main_lifts(value: Any) -> set[str]:
 def _session_metrics(sets: pd.DataFrame, session_id: str) -> dict[str, Any]:
     work = sets[sets["session_id"].astype(str).eq(str(session_id))]
     work = work[work["is_working_set"].fillna(False).astype(bool)] if not work.empty else work
-    tonnage = pd.to_numeric(work.get("tonnage_kg"), errors="coerce").dropna().sum() if not work.empty else 0.0
+    tonnage = pd.to_numeric(work["tonnage_kg"], errors="coerce").dropna().sum() if not work.empty else 0.0
     return {
         "session_id": str(session_id),
         "working_sets": int(len(work)),

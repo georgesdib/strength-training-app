@@ -14,7 +14,7 @@ import datetime as dt
 import os
 import sqlite3
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 
 from strength_coach.analytics.families import FamilySpec, spec_for
 from strength_coach.analytics.revision import current_revision, family_revision
@@ -28,7 +28,7 @@ _READY_CACHE: contextvars.ContextVar[dict[tuple[int, str], bool] | None] = (
 
 
 @contextlib.contextmanager
-def ready_cache() -> Iterator[None]:
+def ready_cache() -> Generator[None]:
     """Memoise is_ready for one read-only scope (a weekly-review composition)."""
     token = _READY_CACHE.set({})
     try:
@@ -100,7 +100,9 @@ def ensure_build(conn: sqlite3.Connection, spec: FamilySpec) -> sqlite3.Row:
             "WHERE family = ?",
             (spec.method_version, fingerprint, spec.family),
         )
-    return _row(conn, spec.family)  # type: ignore[return-value]
+    row = _row(conn, spec.family)
+    assert row is not None
+    return row
 
 
 def _state(conn: sqlite3.Connection, row: sqlite3.Row, spec: FamilySpec | None) -> dict:
@@ -302,12 +304,14 @@ def run_build(
 ) -> dict:
     """Start or resume a build and return its state.
 
-    `max_batches` bounds the work for interruption tests: the family is left `running` with its
-    checkpoint, and a later call resumes. A handler failure records `failed` and re-raises; the
-    batch transaction rolls back so `processed_revision` does not advance past the failed work.
+    `max_batches` bounds the work for interruption tests and for the background scheduler: the
+    family is left `running` with its checkpoint, and a later call resumes. It counts backfill
+    batches too, so a first full-history build can yield the shared CPU slot between batches.
+    A handler failure records `failed` and re-raises; the batch transaction rolls back so
+    `processed_revision` does not advance past the failed work.
     Failed families back off and quarantine after a bounded number of attempts; `retry=True`
     clears that state for an explicit operator retry. A run holds a lease so an abandoned
-    process cannot block the next timer invocation forever once the lease expires.
+    process cannot block the next scheduler invocation forever once the lease expires.
     """
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
@@ -356,8 +360,13 @@ def run_build(
                 (now_iso, family_revision(conn, family), owner, lease_until, family),
             )
 
+        batches = 0
         if backfill is not None:
             while True:
+                if max_batches is not None and batches >= max_batches:
+                    current_row = _row(conn, family)
+                    assert current_row is not None
+                    return _state(conn, current_row, spec)
                 with db.transaction(conn):
                     row = _row(conn, family)
                     assert row is not None
@@ -369,10 +378,10 @@ def run_build(
                         "UPDATE analytics_build SET cursor = ? WHERE family = ?",
                         ("backfill-done" if done else next_cursor, family),
                     )
+                    batches += 1
                 if done:
                     break
 
-        batches = 0
         while True:
             row = _row(conn, family)
             assert row is not None
@@ -390,7 +399,9 @@ def run_build(
                 conn, spec, before_publish=before_publish,
                 require_cursor="backfill-done" if backfill is not None else None,
             ):
-                return _state(conn, _row(conn, family), spec)  # type: ignore[arg-type]
+                published_row = _row(conn, family)
+                assert published_row is not None
+                return _state(conn, published_row, spec)
             row = _row(conn, family)
             assert row is not None
             if row["status"] != "running":

@@ -63,6 +63,7 @@ def run_eval(service: IntelligenceService, client: ChatClient) -> list[EvalResul
         result = service.execute(INTERNAL_PRINCIPAL, case.capability, case.payload)
         if not result.ok:
             error = result.error
+            assert error is not None
             expected = case.expect_error is not None and error.code == case.expect_error
             results.append(
                 EvalResult(
@@ -73,6 +74,7 @@ def run_eval(service: IntelligenceService, client: ChatClient) -> list[EvalResul
                 )
             )
             continue
+        assert result.envelope is not None
         try:
             narrative = narrate_envelope(client, result.envelope)
         except Exception as exc:  # the harness reports, it does not hide

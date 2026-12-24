@@ -11,7 +11,7 @@ import datetime as dt
 import json
 import logging
 import uuid
-from typing import Any
+from typing import Any, cast
 
 from strength_coach import adherence, workout
 from strength_coach.analytics import core as derived_core
@@ -202,6 +202,7 @@ def detail(conn, session_id: str) -> dict:
         data["workout_note"] = note_row["notes"] if note_row is not None else None
     source, unavailable_reason = _session_workout(conn, data)
     if source is None:
+        assert unavailable_reason is not None
         data["adherence"] = adherence.unavailable(unavailable_reason)
         data["vbt"] = vbt_analysis.unavailable(unavailable_reason)
     else:
@@ -662,7 +663,7 @@ def apply_vbt(conn, session_id: str, entries: list[dict], *, reason: str | None 
     current = {int(item["set_id"]): item for item in current_sets(conn, session_id)}
     edit_id = uuid.uuid4().hex
     for entry in entries:
-        set_id = int(entry.get("set_id"))
+        set_id = int(cast(Any, entry.get("set_id")))
         if set_id not in current:
             raise ValueError(f"set {set_id} is not current in this session")
         mean = entry.get("mean")
