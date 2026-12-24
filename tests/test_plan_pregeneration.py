@@ -491,6 +491,127 @@ def test_browser_phone_plans_are_read_only_and_include_plan_stats(http_ios):
     assert current["superseded_at"] is None
 
 
+def test_web_amendment_reissues_plan_and_supersedes_old(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    old_id = state["issued_plan_id"]
+    old_execution = state["execution_id"]
+
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    plan = body["plans"][0]
+    edits = []
+    structured_edit = None
+    straight_edit = None
+    for index, item in enumerate(plan["items"]):
+        if item.get("set_groups"):
+            if structured_edit is None:
+                groups = [
+                    {
+                        "group_index": group_index,
+                        "sets": group["sets"],
+                        "reps_low": group["reps_low"],
+                        "reps_high": group["reps_high"],
+                        "load_kg": group["load_kg"],
+                        "rir_target": group.get("rir_target"),
+                    }
+                    for group_index, group in enumerate(item["set_groups"])
+                ]
+                groups[0]["load_kg"] = float(groups[0]["load_kg"] or 0) + 2.5
+                structured_edit = {
+                    "item_index": index,
+                    "exercise_id": item["exercise_id"],
+                    "set_groups": groups,
+                }
+                edits.append(structured_edit)
+        elif straight_edit is None:
+            straight_edit = {
+                "item_index": index,
+                "exercise_id": item["exercise_id"],
+                "sets": int(item["sets"]) + 1,
+                "reps_low": item.get("reps_low"),
+                "reps_high": item.get("reps_high"),
+                "load_kg": item.get("load_kg"),
+                "rir_target": item.get("rir_target"),
+            }
+            edits.append(straight_edit)
+    assert edits
+
+    status, amended = _request(
+        http_ios["base"], "/api/ios/plans/amend", method="POST",
+        payload={"issued_plan_id": old_id, "items": edits},
+    )
+    assert status == 200, amended
+    assert amended["issued_plan_id"] != old_id
+    assert amended["amended_from_issued_plan_id"] == old_id
+
+    updated = _wait_ready(http_ios)
+    assert updated["issued_plan_id"] == amended["issued_plan_id"]
+    assert updated["status"] == "ready"
+    assert updated["plan"]["notes"]["amendment"]["amended_from_issued_plan_id"] == old_id
+    if structured_edit is not None:
+        edited = updated["plan"]["items"][structured_edit["item_index"]]
+        assert edited["set_groups"][0]["load_kg"] == pytest.approx(
+            structured_edit["set_groups"][0]["load_kg"]
+        )
+    if straight_edit is not None:
+        edited = updated["plan"]["items"][straight_edit["item_index"]]
+        assert edited["sets"] == straight_edit["sets"]
+
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    assert body["plans"][0]["amendment"]["amended_from_issued_plan_id"] == old_id
+
+    # A phone starting the stale old plan is refused as superseded; its existing recovery
+    # flow (manual-workout recovery) preserves the captured work.
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/workouts", method="POST",
+        payload={"issued_plan_id": old_id, "execution_id": old_execution},
+        token=http_ios["token"], key=str(uuid.uuid4()),
+    )
+    assert status == 410, body
+    assert body["code"] == "plan_superseded"
+
+
+def test_web_discard_drops_plan_from_phone_view(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/plans/discard", method="POST",
+        payload={"issued_plan_id": state["issued_plan_id"]},
+    )
+    assert status == 200, body
+    assert body["outcome"] == "discarded"
+
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    assert body["plans"] == []
+    status, current = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert current["status"] == "none"
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/v1/workouts", method="POST",
+        payload={
+            "issued_plan_id": state["issued_plan_id"],
+            "execution_id": state["execution_id"],
+        },
+        token=http_ios["token"], key=str(uuid.uuid4()),
+    )
+    assert status == 410, body
+    assert body["code"] == "plan_superseded"
+
+
 def test_browser_paired_devices_lists_and_clears(http_ios):
     phone_id = http_ios["device"]["device_id"]
     with db.Store(http_ios["path"]) as opened:

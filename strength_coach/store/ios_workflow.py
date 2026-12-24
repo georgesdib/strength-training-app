@@ -217,6 +217,119 @@ def enqueue_plan_request(
         )
 
 
+def issue_replacement_plan(
+    conn,
+    *,
+    supersedes_issued_plan_id: str,
+    device_id: str,
+    pairing_device_id: str,
+    requested_session_type: str,
+    session_type: str,
+    settings: dict[str, Any],
+    build_inputs: dict[str, Any],
+    for_date: str,
+    plan_json: str,
+    readiness_json: str,
+    ready_at: str,
+    request_expires_at: str,
+    plan_expires_at: str,
+    load_catalogue_json: str | None,
+    validity_fingerprint: str | None,
+) -> dict[str, str]:
+    """Replace one live issued plan with an already-built ready replacement.
+
+    The supersession and insert are one transaction. Returning a new ``issued_plan_id`` and
+    ``execution_id`` keeps the old plan's offline start refused as superseded rather than
+    silently starting a different plan than the phone showed.
+    """
+    issued_plan_id = uuid.uuid4().hex
+    execution_id = str(uuid.uuid4())
+    with transaction(conn):
+        cursor = conn.execute(
+            "UPDATE ios_issued_plan SET superseded_at = ? "
+            "WHERE issued_plan_id = ? AND status = 'ready' "
+            "  AND consumed_at IS NULL AND superseded_at IS NULL",
+            (ready_at, str(supersedes_issued_plan_id)),
+        )
+        if int(cursor.rowcount) != 1:
+            raise ValueError(
+                "the issued plan is no longer live; reload and try again"
+            )
+        conn.execute(
+            "UPDATE ios_issued_plan SET superseded_at = ? "
+            "WHERE pairing_device_id = ? AND consumed_at IS NULL "
+            "  AND superseded_at IS NULL",
+            (ready_at, pairing_device_id),
+        )
+        conn.execute(
+            "INSERT INTO ios_issued_plan "
+            "(issued_plan_id, execution_id, device_id, status, requested_session_type, "
+            " session_type, settings_json, build_inputs_json, prescription_id, for_date, "
+            " plan_json, readiness_json, created_at, building_started_at, ready_at, "
+            " finished_at, error_code, error_message, request_expires_at, plan_expires_at, "
+            " consumed_at, superseded_at, workout_id, pairing_device_id, "
+            " error_details_json, load_catalogue_json, validity_fingerprint, plan_origin) "
+            "VALUES (?, ?, ?, 'ready', ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, NULL, "
+            "        NULL, ?, ?, NULL, NULL, NULL, ?, NULL, ?, ?, 'requested')",
+            (
+                issued_plan_id, execution_id, device_id, requested_session_type,
+                session_type, _json(settings), _json(build_inputs), for_date,
+                plan_json, readiness_json, ready_at, ready_at, ready_at,
+                request_expires_at, plan_expires_at, pairing_device_id,
+                load_catalogue_json, validity_fingerprint,
+            ),
+        )
+    return {"issued_plan_id": issued_plan_id, "execution_id": execution_id}
+
+
+def discard_plan(conn, issued_plan_id: str, *, at_iso: str) -> dict[str, Any]:
+    """Retire one live issued plan without issuing a replacement.
+
+    The row stays as audit history. A ready plan disappears from ``current_plan`` (the phone's
+    next ``plans/current`` read returns ``none``) and any stale start is refused as superseded;
+    a queued/building row is terminalised as skipped so the worker cannot publish it later.
+    """
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT status, consumed_at, superseded_at FROM ios_issued_plan "
+            "WHERE issued_plan_id = ?",
+            (str(issued_plan_id),),
+        ).fetchone()
+        if row is None:
+            return {"outcome": "not_found", "issued_plan_id": str(issued_plan_id)}
+        if row["consumed_at"] is not None:
+            return {
+                "outcome": "consumed",
+                "issued_plan_id": str(issued_plan_id),
+                "consumed_at": row["consumed_at"],
+            }
+        if row["superseded_at"] is not None:
+            return {
+                "outcome": "already_superseded",
+                "issued_plan_id": str(issued_plan_id),
+                "superseded_at": row["superseded_at"],
+            }
+        if str(row["status"]) in {"queued", "building"}:
+            conn.execute(
+                "UPDATE ios_issued_plan SET status = 'skipped', finished_at = ?, "
+                "       error_code = 'superseded', error_message = 'discarded from the web UI', "
+                "       superseded_at = ? "
+                "WHERE issued_plan_id = ? AND consumed_at IS NULL AND superseded_at IS NULL",
+                (at_iso, at_iso, str(issued_plan_id)),
+            )
+        else:
+            conn.execute(
+                "UPDATE ios_issued_plan SET superseded_at = ? "
+                "WHERE issued_plan_id = ? AND consumed_at IS NULL AND superseded_at IS NULL",
+                (at_iso, str(issued_plan_id)),
+            )
+    return {
+        "outcome": "discarded",
+        "issued_plan_id": str(issued_plan_id),
+        "discarded_at": at_iso,
+    }
+
+
 def current_plan(conn, pairing_device_id: str):
     """The pairing's live row, visible to the phone and its active watch."""
     row = conn.execute(

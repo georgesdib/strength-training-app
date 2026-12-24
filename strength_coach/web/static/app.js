@@ -16,6 +16,7 @@ document.addEventListener("click", (event) => {
   else if (action === "deload-postpone") postponeStandingDeload(element.dataset);
   else if (action === "open-workout-start") openWorkoutStart();
   else if (action === "clear-paired-device") clearPairedDevice(element.dataset);
+  else if (action === "discard-phone-plan") discardPhonePlan(element.dataset);
   else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
     clearCachedPrescription();
@@ -482,6 +483,106 @@ function phonePlanExerciseHtml(item) {
     "</details>";
 }
 
+function phonePlanAmendInput(label, field, value, kind) {
+  let attrs = "type='number' step='0.5' min='0'";
+  if (kind === "int") attrs = "type='number' step='1' min='1'";
+  else if (kind === "rir") attrs = "type='number' step='1' min='0' max='10'";
+  return "<label>" + esc(label) + "<input " + attrs + " data-field='" + field +
+    "' value='" + (value == null ? "" : esc(String(value))) + "'></label>";
+}
+
+function phonePlanAmendItemHtml(item, index) {
+  const groups = item.set_groups || [];
+  const head = "<p><strong>" + esc(item.exercise_id || "—") + "</strong>" +
+    (groups.length ? " <span class='muted'>set groups</span>" : "") + "</p>";
+  if (groups.length) {
+    return "<div class='phone-plan-amend-item' data-plan-item-index='" + index +
+      "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head +
+      groups.map(function (group, groupIndex) {
+        return "<div class='form-row phone-plan-amend-group' data-plan-group-index='" +
+          groupIndex + "'><span class='badge'>Group " + (groupIndex + 1) + "</span>" +
+          phonePlanAmendInput("Sets", "sets", group.sets, "int") +
+          phonePlanAmendInput("Reps low", "reps_low", group.reps_low, "int") +
+          phonePlanAmendInput("Reps high", "reps_high", group.reps_high, "int") +
+          phonePlanAmendInput("Load kg", "load_kg", group.load_kg, "number") +
+          phonePlanAmendInput("RIR", "rir_target", group.rir_target, "rir") +
+          "</div>";
+      }).join("") + "</div>";
+  }
+  return "<div class='phone-plan-amend-item' data-plan-item-index='" + index +
+    "' data-exercise-id='" + esc(item.exercise_id || "") + "'>" + head +
+    "<div class='form-row'>" +
+    phonePlanAmendInput("Sets", "sets", item.sets, "int") +
+    phonePlanAmendInput("Reps low", "reps_low", item.reps_low, "int") +
+    phonePlanAmendInput("Reps high", "reps_high", item.reps_high, "int") +
+    phonePlanAmendInput("Load kg", "load_kg", item.load_kg, "number") +
+    phonePlanAmendInput("RIR", "rir_target", item.rir_target, "rir") +
+    "</div></div>";
+}
+
+function phonePlanInputNumber(container, field) {
+  const node = container.querySelector("[data-field='" + field + "']");
+  if (!node) return null;
+  const raw = String(node.value || "").trim();
+  if (raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function collectPhonePlanAmendment(form) {
+  const items = [...form.querySelectorAll(".phone-plan-amend-item")].map(function (itemEl) {
+    const itemIndex = Number(itemEl.dataset.planItemIndex);
+    const exerciseId = itemEl.dataset.exerciseId || "";
+    const groups = [...itemEl.querySelectorAll(".phone-plan-amend-group")];
+    if (groups.length) {
+      return {
+        item_index: itemIndex,
+        exercise_id: exerciseId,
+        set_groups: groups.map(function (groupEl) {
+          return {
+            group_index: Number(groupEl.dataset.planGroupIndex),
+            sets: phonePlanInputNumber(groupEl, "sets"),
+            reps_low: phonePlanInputNumber(groupEl, "reps_low"),
+            reps_high: phonePlanInputNumber(groupEl, "reps_high"),
+            load_kg: phonePlanInputNumber(groupEl, "load_kg"),
+            rir_target: phonePlanInputNumber(groupEl, "rir_target"),
+          };
+        }),
+      };
+    }
+    return {
+      item_index: itemIndex,
+      exercise_id: exerciseId,
+      sets: phonePlanInputNumber(itemEl, "sets"),
+      reps_low: phonePlanInputNumber(itemEl, "reps_low"),
+      reps_high: phonePlanInputNumber(itemEl, "reps_high"),
+      load_kg: phonePlanInputNumber(itemEl, "load_kg"),
+      rir_target: phonePlanInputNumber(itemEl, "rir_target"),
+    };
+  });
+  return { issued_plan_id: form.dataset.issuedPlanId, items: items };
+}
+
+function wirePhonePlanAmendForms() {
+  document.querySelectorAll(".phone-plan-amend").forEach(function (form) {
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const msg = form.querySelector(".phone-plan-amend-msg");
+      if (msg) msg.textContent = "Issuing amended plan…";
+      try {
+        const data = await api("/api/ios/plans/amend", {
+          method: "POST",
+          body: JSON.stringify(collectPhonePlanAmendment(form)),
+        });
+        notify("Amended plan issued: " + String(data.issued_plan_id || "").slice(0, 8) + ".");
+        await loadPhonePlans();
+      } catch (error) {
+        if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
+      }
+    });
+  });
+}
+
 async function loadPhonePlans() {
   const panel = $("#phone-plan-panel");
   const target = $("#phone-plan");
@@ -501,7 +602,9 @@ async function loadPhonePlans() {
       const stats = plan.stats || {};
       const items = plan.items || [];
       const warnings = plan.warnings || [];
-      const origin = plan.plan_origin === "pregenerated" ? "pre-generated" : "requested";
+      const origin = plan.amendment
+        ? "amended"
+        : (plan.plan_origin === "pregenerated" ? "pre-generated" : "requested");
       const lifecycle = plan.status === "ready"
         ? (plan.ready_at ? "ready " + plan.ready_at + " · " : "") +
           "expires " + (plan.plan_expires_at || "—")
@@ -532,10 +635,26 @@ async function loadPhonePlans() {
         ? "<div class='warnbox'><strong>Warnings</strong><ul class='list'>" +
           warnings.map(function (warning) { return "<li>" + esc(warning) + "</li>"; }).join("") +
           "</ul></div>" : "";
+      const amendBox = plan.status === "ready" && items.length
+        ? "<details class='advanced phone-plan-amend-details'><summary>Amend this plan</summary>" +
+          "<p class='section-help'><span>Issues a replacement plan with a new id. The phone " +
+          "fetches it on its next check; if it starts the old plan offline, the start is " +
+          "refused as superseded and the existing manual-workout recovery applies.</span></p>" +
+          "<form class='phone-plan-amend' data-issued-plan-id='" +
+          esc(plan.issued_plan_id || "") + "'>" +
+          items.map(phonePlanAmendItemHtml).join("") +
+          "<div class='form-row'><button class='primary' type='submit'>Issue amended plan</button>" +
+          "<span class='muted phone-plan-amend-msg' role='status' aria-live='polite'></span>" +
+          "</div></form></details>"
+        : "";
       return "<div class='card' style='margin-bottom:12px'>" +
         "<p><strong>" + esc(plan.pairing_label || plan.pairing_device_id || "phone") +
         "</strong> " + (pairingShort ? "<code>" + esc(pairingShort) + "</code> " : "") +
-        "<span class='badge'>" + esc(plan.status || "unknown") + "</span>" + stale + "</p>" +
+        "<span class='badge'>" + esc(plan.status || "unknown") + "</span>" + stale +
+        " <button class='ghost danger' type='button' data-action='discard-phone-plan'" +
+        " data-issued-plan-id='" + esc(plan.issued_plan_id || "") + "'" +
+        " data-plan-label='" + esc((plan.pairing_label || "phone") + " " +
+          (plan.for_date || "")) + "'>Discard plan</button></p>" +
         "<p class='muted'>" + esc(plan.for_date || "—") + " · " +
         esc(plan.session_label || plan.session_type || "auto") + " · " + esc(origin) +
         " · created " + esc(plan.created_at || "—") + " · " + esc(lifecycle) +
@@ -545,10 +664,31 @@ async function loadPhonePlans() {
           ? "<div class='cards compact-cards'>" + cards + "</div>" +
             "<div class='phone-plan-items'>" + rows + "</div>"
           : "") +
-        warningBox + "</div>";
+        warningBox + amendBox + "</div>";
     }).join("");
+    wirePhonePlanAmendForms();
   } catch (error) {
     target.innerHTML = "<p class='warnbox'>Phone plans unavailable: " + esc(error.message) + "</p>";
+  }
+}
+
+async function discardPhonePlan(dataset) {
+  const issuedPlanId = dataset.issuedPlanId;
+  const label = dataset.planLabel || issuedPlanId;
+  if (!issuedPlanId) return;
+  if (!window.confirm("Discard the issued plan for " + label + "?\n\nThe phone will drop " +
+      "it on its next check; an offline start of the old plan will be refused as superseded.")) {
+    return;
+  }
+  try {
+    await api("/api/ios/plans/discard", {
+      method: "POST",
+      body: JSON.stringify({ issued_plan_id: issuedPlanId }),
+    });
+    notify("Issued plan discarded.");
+    await loadPhonePlans();
+  } catch (error) {
+    notify(error.message, "error");
   }
 }
 

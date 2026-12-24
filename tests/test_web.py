@@ -2474,6 +2474,13 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert "loadPairedDevices" in app_js
     assert "renderPairedDevices" in app_js
     assert "clearPairedDevice" in app_js
+    assert "/api/ios/plans/amend" in app_js
+    assert "collectPhonePlanAmendment" in app_js
+    assert "phonePlanAmendItemHtml" in app_js
+    assert "Amend this plan" in app_js
+    assert "/api/ios/plans/discard" in app_js
+    assert "discardPhonePlan" in app_js
+    assert "Discard plan" in app_js
     assert "never starts, edits, consumes or deletes" in page
     _status, workout_js = get(server, "/static/workout.js")
     assert "/stats" in workout_js

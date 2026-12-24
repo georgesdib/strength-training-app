@@ -151,6 +151,7 @@ from strength_coach.web import (
     exercise_reference,
     ios_plan_worker,
     markdown,
+    plan_amendments,
     plan_requests,
     validation,
 )
@@ -5549,6 +5550,30 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(
                 lambda c: self._clear_paired_device(c, body)
             ))
+        elif path == "/api/ios/plans/amend":
+            try:
+                result = self._with_conn(
+                    lambda c: plan_amendments.amend_plan(c, body)
+                )
+            except plan_amendments.PlanAmendmentError as exc:
+                raise RequestError(exc.status, exc.message, code=exc.code) from exc
+            self._json(200, result)
+        elif path == "/api/ios/plans/discard":
+            issued_plan_id = body.get("issued_plan_id")
+            if not isinstance(issued_plan_id, str) or not issued_plan_id.strip():
+                raise FieldError("issued_plan_id is required", {"issued_plan_id": "required"})
+            result = self._with_conn(
+                lambda c: ios_workflow.discard_plan(
+                    c, issued_plan_id.strip(), at_iso=ios_workflow.now_iso(),
+                )
+            )
+            if result["outcome"] == "not_found":
+                raise RequestError(404, "issued plan not found", code="plan_not_found")
+            if result["outcome"] == "consumed":
+                raise RequestError(
+                    410, "issued plan has already been used", code="plan_consumed"
+                )
+            self._json(200, result)
         elif path == "/api/deload/decision":
             try:
                 result = self._with_conn(
@@ -6814,6 +6839,10 @@ class Handler(BaseHTTPRequestHandler):
                 "items": self._web_ios_plan_items(plan),
                 "warnings": list((plan or {}).get("warnings") or []),
                 "error": error,
+                "amendment": (
+                    (plan or {}).get("notes", {}).get("amendment")
+                    if isinstance((plan or {}).get("notes"), dict) else None
+                ),
             })
         # The phone actually in use is the one most recently seen; older pairings that have
         # not been revoked remain visible below it so their live plans are not hidden.
