@@ -571,12 +571,17 @@ def test_phone_claims_web_generated_plan_and_web_loses_it(http_ios):
     assert status == 200
     assert active["workout"]["workout_id"] == workout_id
 
+    # A stale browser still holding the plan id reconciles to the phone's in-progress
+    # execution instead of duplicating it or refusing a plan the phone already owns.
     status, body = _request(
         http_ios["base"], "/api/workout/start", method="POST",
         payload={"issued_plan_id": built["issued_plan_id"]},
     )
-    assert status == 410, body
-    assert body["code"] == "plan_consumed"
+    assert status == 200, body
+    assert body["workout"]["workout_id"] == workout_id
+    status, active = _request(http_ios["base"], "/api/workout/active")
+    assert status == 200
+    assert active["workout"]["workout_id"] == workout_id
 
 
 def test_web_can_claim_pregenerated_phone_plan(http_ios):
