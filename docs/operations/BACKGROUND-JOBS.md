@@ -119,3 +119,6 @@ and its units; stopping the new job rows is not enough if the old timers are not
   maintenance-timer sections are superseded by this scheduler.
 - [DERIVED-ANALYTICS-ARCHITECTURE.md](../design/DERIVED-ANALYTICS-ARCHITECTURE.md) — the
   analytics cache this job builds.
+- **Decisions:** [DECISIONS.md](../technical/decisions/DECISIONS.md)
+- **Open questions:** [OPEN-QUESTIONS.md](../technical/reference/OPEN-QUESTIONS.md)
+- **Roadmap:** [ROADMAP.md](../../ROADMAP.md)
