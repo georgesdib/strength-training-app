@@ -10,6 +10,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | route | purpose |
 |---|---|
 | `GET /api/overview` | dashboard data, including the read-only `programme_header` and `local_deloads` rows (`scope_source`, `attribution`, `attribution_notes`) |
+| `GET /api/ios/plans` | read-only browser view of each active phone pairing's live issued plan: unit label, status, origin, dates/expiry, validity, plan items, warnings and planned-item stats; it never starts, edits, consumes, supersedes or deletes a plan |
 | `GET /api/progress?date=&weeks=` | descriptive attendance aggregate, weekly average volume, sRPE coverage, recent performance-ratio observations and observed weekly RIR/tonnage/residual series (`weekly`, `missing_weeks`); `symptoms` lists one current reading per region — that region's latest reading when it is non-zero, newest first, at most 10, with region and severity labels; a later `none` reading retires the region (empty when no region is active) |
 | `GET /api/adherence/analytics?date=&weeks=&from=&to=&exercise_id=&session_type=&group_by=week\|month` | summed prescription-adherence totals, periods, exercise comparison and completed-workout drill-down; app-tracked completed workouts only |
 | `GET /api/outcomes?weeks=&date=` | read-only strength, volume grouped by the volume-ledger landmark key (with the exact-pattern breakdown), attendance, cardio, measurement and symptom summaries |
@@ -27,6 +28,7 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `POST /api/workout/start` | `{date, plan, prescription_id?, note?, start_anyway?}` -> live workout; readiness no longer gates or is stored; a plan issued to the phone today needs `start_anyway`; a plan carrying a `CONSTRAINT_VETO:` issue is refused (`400`) until the constraint is replaced or retired (`DEC-STATE-04`); the recorded hard constraints and suitability are re-evaluated for the plan's date on every route, so a plan issued before a constraint was recorded is also refused (`400`) and the issued plan is never silently rebuilt |
 | `GET /api/workout/active` | active workout, or `{workout: null}` |
 | `GET /api/workout/<id>` | workout detail |
+| `GET /api/workout/<id>/stats` | display-only draft running totals: planned, logged, completed and remaining sets, extra sets, reps, recorded load × reps tonnage, RIR count/average and per-exercise comparison; missing values stay missing and no adherence or training decision is computed; 404 unknown |
 | `GET /api/workout/<id>/summary` | completed-workout descriptive summary: adherence, VBT, dose, strength, feedback, data-quality flags, reproducible evidence ids and at most one deterministic observation; 404 unknown, 409 in progress |
 | `GET /api/form-trend?weeks=N&date=N` | descriptive current/baseline form trend |
 | `GET /api/form-evaluation` | frozen status of the retired prospective form evaluation; read-only, no analysis |

@@ -453,12 +453,47 @@ def _wait_ready(http_ios, timeout=60.0):
         time.sleep(0.2)
 
 
+def test_browser_phone_plans_are_read_only_and_include_plan_stats(http_ios):
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    assert body["plans"] == []
+
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+
+    status, body = _request(http_ios["base"], "/api/ios/plans")
+    assert status == 200
+    plans = body["plans"]
+    assert len(plans) == 1
+    plan = plans[0]
+    assert plan["issued_plan_id"] == state["issued_plan_id"]
+    assert plan["status"] == "ready"
+    assert plan["plan_origin"] == "pregenerated"
+    assert plan["for_date"] == http_ios["today"].isoformat()
+    assert plan["validity"] == "current"
+    assert plan["pairing_label"] == "iPhone"
+    assert plan["items"]
+    assert plan["stats"]["item_count"] == len(plan["items"])
+    assert plan["stats"]["planned_sets"] >= 1
+
+    # Reading the browser view must not consume or supersede the phone's plan.
+    with db.Store(http_ios["path"]) as opened:
+        pairing = ios_workflow.active_phone_pairings(opened.connection)[0]
+        current = ios_workflow.current_plan(opened.connection, pairing)
+    assert current["issued_plan_id"] == state["issued_plan_id"]
+    assert current["consumed_at"] is None
+    assert current["superseded_at"] is None
+
+
 def test_pregenerated_plan_is_served_by_get_and_invalidated_by_settings(http_ios):
     # The 02:00 job: ensure + build, no phone request involved.
     with db.Store(http_ios["path"]) as opened:
         results = plan_requests.ensure_todays_plans(opened.connection)
     assert [r["action"] for r in results] == ["created"]
-    assert ios_plan_worker.drain_once(http_ios["path"]) is True
+    ios_plan_worker.wake()
 
     state = _wait_ready(http_ios)
     assert state["status"] == "ready", state

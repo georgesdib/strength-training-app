@@ -4953,10 +4953,17 @@ class Handler(BaseHTTPRequestHandler):
             )))
         elif path == "/api/overview":
             self._json(200, self._with_conn(self._overview))
+        elif path == "/api/ios/plans":
+            self._json(200, self._with_conn(self._web_ios_plans))
         # --- active workout, performance and monitoring ---
         elif path == "/api/workout/active":
             self._json(200, self._with_conn(
                 lambda c: {"workout": workout.active_workout(c)}
+            ))
+        elif path.startswith("/api/workout/") and path.endswith("/stats"):
+            workout_id = path[len("/api/workout/"):-len("/stats")].strip("/")
+            self._json(200, self._with_conn(
+                lambda c: {"stats": self._workout_stats_or_error(c, workout_id)}
             ))
         elif path.startswith("/api/workout/") and path.endswith("/summary"):
             workout_id = path[len("/api/workout/"):-len("/summary")].strip("/")
@@ -6731,6 +6738,117 @@ class Handler(BaseHTTPRequestHandler):
             "sessions": _session_rows(conn, 12),
         }
 
+    def _web_ios_plans(self, conn) -> dict:
+        """Read-only browser view of each active phone pairing's live issued plan.
+
+        This is a display surface over ``ios_issued_plan`` and never starts, edits, consumes,
+        supersedes or deletes a plan. The phone remains the only caller that starts it.
+        """
+        today = plan_validity.london_today().isoformat()
+        now_iso = ios_workflow.now_iso()
+        plans: list[dict[str, Any]] = []
+        for pairing in ios_workflow.active_phone_pairings(conn):
+            row = ios_workflow.current_plan(conn, pairing)
+            if row is None:
+                continue
+            status = str(row["status"])
+            if status in {"queued", "building"}:
+                if str(row["request_expires_at"]) <= now_iso:
+                    continue
+            elif status == "ready":
+                if row["plan_expires_at"] is not None and str(row["plan_expires_at"]) <= now_iso:
+                    continue
+            elif status != "error":
+                continue
+            plan = (
+                json.loads(row["plan_json"])
+                if status == "ready" and row["plan_json"] else None
+            )
+            device = conn.execute(
+                "SELECT label FROM ios_device WHERE device_id = ?", (pairing,)
+            ).fetchone()
+            error = None
+            if status == "error":
+                error = {
+                    "code": row["error_code"] or "build_failed",
+                    "message": row["error_message"] or "the plan could not be built",
+                }
+            valid = plan_validity.row_is_valid(conn, row)
+            if status in {"queued", "building"} and not row["validity_fingerprint"]:
+                # The worker treats a legacy queued/building row as buildable from current
+                # inputs; only a ready legacy plan is unprovable.
+                valid = True
+            plans.append({
+                "pairing_device_id": pairing,
+                "pairing_label": str(device["label"]) if device is not None else pairing,
+                "issued_plan_id": row["issued_plan_id"],
+                "execution_id": row["execution_id"],
+                "status": status,
+                "plan_origin": row["plan_origin"],
+                "for_date": row["for_date"],
+                "created_at": row["created_at"],
+                "ready_at": row["ready_at"],
+                "request_expires_at": row["request_expires_at"],
+                "plan_expires_at": row["plan_expires_at"],
+                "session_type": row["session_type"] or row["requested_session_type"],
+                "session_label": (plan or {}).get("session_label"),
+                "validity": (
+                    "current" if valid else "stale"
+                ),
+                "stats": self._web_ios_plan_stats(plan),
+                "items": self._web_ios_plan_items(plan),
+                "warnings": list((plan or {}).get("warnings") or []),
+                "error": error,
+            })
+        return {"today": today, "plans": plans}
+
+    @staticmethod
+    def _web_ios_plan_items(plan: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """Display-only item summaries from an issued plan; never a prescription read."""
+        if not isinstance(plan, dict):
+            return []
+        items: list[dict[str, Any]] = []
+        for item in plan.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            items.append({
+                "exercise_id": item.get("exercise_id"),
+                "sets": item.get("sets"),
+                "reps_low": item.get("reps_low"),
+                "reps_high": item.get("reps_high"),
+                "load_kg": item.get("load_kg"),
+                "rir_target": item.get("rir_target"),
+                "effort_model": item.get("effort_model"),
+                "quality_stop": item.get("quality_stop"),
+                "substitution_for": item.get("substitution_for"),
+            })
+        return items
+
+    @staticmethod
+    def _web_ios_plan_stats(plan: dict[str, Any] | None) -> dict[str, Any]:
+        """Read-only planned-item counts for the browser's phone-plan panel."""
+        if not isinstance(plan, dict):
+            return {}
+        raw_items = plan.get("items") or []
+        items = [item for item in raw_items if isinstance(item, dict)]
+        notes_raw = plan.get("notes")
+        notes: dict[str, Any] = notes_raw if isinstance(notes_raw, dict) else {}
+        session_time_raw = notes.get("session_time")
+        session_time: dict[str, Any] = (
+            session_time_raw if isinstance(session_time_raw, dict) else {}
+        )
+        return {
+            "item_count": len(items),
+            "planned_sets": sum(
+                int(item.get("sets") or 0) for item in items
+                if isinstance(item.get("sets"), (int, float))
+                and not isinstance(item.get("sets"), bool)
+            ),
+            "unknown_loads": sum(1 for item in items if item.get("load_kg") is None),
+            "estimated_minutes": session_time.get("estimated_minutes"),
+            "planned_minutes": session_time.get("planned_minutes"),
+        }
+
     def _import(self, conn, body: dict) -> dict:
         """Import one uploaded training CSV body without writing it to disk.
 
@@ -7052,6 +7170,12 @@ class Handler(BaseHTTPRequestHandler):
         if result.get("status") != "completed":
             raise workout.WorkoutNotCompleted("workout is not completed")
         return workout.summary(conn, workout_id)
+
+    def _workout_stats_or_error(self, conn, workout_id: str) -> dict:
+        """Display-only draft workout stats for the browser, 404 when unknown."""
+        if workout.get(conn, workout_id) is None:
+            raise UnknownSessionError("workout not found")
+        return workout.live_stats(conn, workout_id)
 
     def _workout_start(self, conn, body: dict) -> dict:
         if not _truth(body.get("start_anyway")):

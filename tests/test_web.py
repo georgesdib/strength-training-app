@@ -1729,6 +1729,15 @@ def test_workout_start_active_and_end(server):
     active = json.loads(get(server, "/api/workout/active")[1])
     assert active["workout"]["workout_id"] == workout_id
 
+    status, body = get(server, f"/api/workout/{workout_id}/stats")
+    assert status == 200
+    empty_stats = json.loads(body)["stats"]
+    assert empty_stats["sets_logged"] == 0
+    assert empty_stats["planned_sets"] >= 1
+    assert empty_stats["plan_sets_completed"] == 0
+    assert empty_stats["total_reps"] is None
+    assert empty_stats["recorded_tonnage_kg"] is None
+
     item_index = next(
         index for index, item in enumerate(plan["items"])
         if item["exercise_id"] == "trap_bar_deadlift"
@@ -1740,6 +1749,21 @@ def test_workout_start_active_and_end(server):
     assert len(added["workout"]["sets"]) == 1
     assert added["workout"]["sets"][0]["prescription_item_index"] == item_index
     assert added["workout"]["sets"][0]["plan_item_index"] == item_index
+
+    status, body = get(server, f"/api/workout/{workout_id}/stats")
+    assert status == 200
+    stats = json.loads(body)["stats"]
+    assert stats["sets_logged"] == 1
+    assert stats["plan_sets_completed"] == 1
+    assert stats["total_reps"] == 5
+    assert stats["recorded_tonnage_kg"] == 500.0
+    assert stats["rir_recorded_sets"] == 1
+    row = next(row for row in stats["per_exercise"]
+               if row["exercise_id"] == "trap_bar_deadlift")
+    assert row["actual_sets"] == 1
+    assert row["actual_reps"] == [5]
+    assert row["actual_load_kg"] == [100.0]
+    assert row["actual_rir"] == [2]
 
     ended = post(server, f"/api/workout/{workout_id}/end", {
         "session_rpe": 7, "duration_min": 50,
@@ -2428,6 +2452,20 @@ def test_workout_ui_renders_groups_without_a_role_picker(server):
     _status, page = get(server, "/static/index.html")
     assert "workout-set-role" not in page
     assert "workout-edit-role" not in page
+
+
+def test_phone_plan_and_workout_stats_panels_are_read_only(server):
+    _status, page = get(server, "/")
+    assert 'id="phone-plan-panel"' in page
+    assert 'id="workout-stats-panel"' in page
+    _status, app_js = get(server, "/static/app.js")
+    assert "/api/ios/plans" in app_js
+    assert "loadPhonePlans" in app_js
+    assert "never starts, edits, consumes or deletes" in page
+    _status, workout_js = get(server, "/static/workout.js")
+    assert "/stats" in workout_js
+    assert "loadWorkoutStats" in workout_js
+    assert "renderWorkoutStats" in workout_js
 
 
 def test_the_athlete_page_shows_the_tests_needed_table(server):

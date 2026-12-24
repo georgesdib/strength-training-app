@@ -411,6 +411,7 @@ async function loadOverview() {
     renderLocalDeloads(locals);
     renderProgrammeHeader(data.programme_header);
     renderRecent(data.sessions);
+    loadPhonePlans();
     renderTodayPriorities(data);
     fillSessionSelect();
     loadProgress();
@@ -421,6 +422,85 @@ async function loadOverview() {
   } catch (error) {
     $("#today-title").textContent = "Could not load";
     $("#today-sub").textContent = error.message;
+  }
+}
+
+function phonePlanItemRow(item) {
+  const reps = item.reps_low == null && item.reps_high == null
+    ? "—"
+    : (item.reps_low === item.reps_high
+      ? String(item.reps_low)
+      : String(item.reps_low) + "–" + String(item.reps_high));
+  const effort = item.effort_model === "quality"
+    ? (item.quality_stop || "quality stop")
+    : (item.rir_target == null ? "no RIR target" : "RIR " + item.rir_target);
+  const load = item.load_kg == null ? "load unknown" : fmt(item.load_kg) + " kg";
+  return "<tr><td>" + esc(item.exercise_id || "—") + "</td><td>" +
+    esc(item.sets == null ? "—" : String(item.sets)) + "</td><td>" + esc(reps) +
+    "</td><td>" + esc(load) + "</td><td>" + esc(effort) + "</td></tr>";
+}
+
+async function loadPhonePlans() {
+  const panel = $("#phone-plan-panel");
+  const target = $("#phone-plan");
+  if (!panel || !target) return;
+  try {
+    const data = await api("/api/ios/plans");
+    const plans = (data && data.plans) || [];
+    panel.hidden = plans.length === 0;
+    if (!plans.length) {
+      target.innerHTML = "";
+      return;
+    }
+    target.innerHTML = plans.map(function (plan) {
+      const stats = plan.stats || {};
+      const items = plan.items || [];
+      const warnings = plan.warnings || [];
+      const origin = plan.plan_origin === "pregenerated" ? "pre-generated" : "requested";
+      const lifecycle = plan.status === "ready"
+        ? (plan.ready_at ? "ready " + plan.ready_at + " · " : "") +
+          "expires " + (plan.plan_expires_at || "—")
+        : "request deadline " + (plan.request_expires_at || "—");
+      const stale = plan.validity === "stale"
+        ? " <span class='badge warn'>inputs changed</span>" : "";
+      const errorBox = plan.error
+        ? "<div class='warnbox'><strong>" + esc(plan.error.code || "error") +
+          "</strong> — " + esc(plan.error.message || "") + "</div>" : "";
+      const waiting = plan.status === "queued" || plan.status === "building"
+        ? "<p class='muted'>Plan is still being generated; no preview yet.</p>" : "";
+      const cards = [
+        ["Items", stats.item_count == null ? "—" : stats.item_count, ""],
+        ["Planned sets", stats.planned_sets == null ? "—" : stats.planned_sets, ""],
+        ["Unknown loads", stats.unknown_loads == null ? "—" : stats.unknown_loads, ""],
+        ["Estimated", stats.estimated_minutes == null ? "—" : fmt(stats.estimated_minutes) + " min", ""],
+      ].map(function (entry) {
+        return "<div class='card'><div class='label'>" + esc(entry[0]) +
+          "</div><div class='value'>" + esc(String(entry[1])) + "</div>" +
+          (entry[2] ? "<div class='sub'>" + esc(entry[2]) + "</div>" : "") + "</div>";
+      }).join("");
+      const rows = items.map(phonePlanItemRow).join("");
+      const warningBox = warnings.length
+        ? "<div class='warnbox'><strong>Warnings</strong><ul class='list'>" +
+          warnings.map(function (warning) { return "<li>" + esc(warning) + "</li>"; }).join("") +
+          "</ul></div>" : "";
+      return "<div class='card' style='margin-bottom:12px'>" +
+        "<p><strong>" + esc(plan.pairing_label || plan.pairing_device_id || "phone") +
+        "</strong> <span class='badge'>" + esc(plan.status || "unknown") + "</span>" + stale + "</p>" +
+        "<p class='muted'>" + esc(plan.for_date || "—") + " · " +
+        esc(plan.session_label || plan.session_type || "auto") + " · " + esc(origin) +
+        " · created " + esc(plan.created_at || "—") + " · " + esc(lifecycle) + "</p>" +
+        errorBox + waiting +
+        (items.length
+          ? "<div class='cards compact-cards'>" + cards + "</div>" +
+            "<div class='table-scroll'><table><thead><tr><th>Exercise</th><th>Sets</th>" +
+            "<th>Reps</th><th>Load</th><th>Effort</th></tr></thead><tbody>" + rows +
+            "</tbody></table></div>"
+          : "") +
+        warningBox + "</div>";
+    }).join("");
+  } catch (error) {
+    panel.hidden = false;
+    target.innerHTML = "<p class='warnbox'>Phone plans unavailable: " + esc(error.message) + "</p>";
   }
 }
 

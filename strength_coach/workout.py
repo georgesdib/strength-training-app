@@ -362,6 +362,100 @@ def get(conn, workout_id: str) -> dict | None:
     return data
 
 
+def live_stats(conn, workout_id: str) -> dict[str, Any]:
+    """Display-only running totals for a workout's frozen plan and logged sets.
+
+    This is not adherence, a prescription decision or a completed-session metric: it reads
+    the same comparison and draft sets the workout detail exposes. Missing values are
+    excluded and counted separately, never treated as zero; no load-basis resolution is
+    attempted before the session completes.
+    """
+    data = get(conn, workout_id)
+    if data is None:
+        raise ValueError("workout not found")
+    plan_raw = data.get("plan")
+    plan: Mapping[str, Any] = plan_raw if isinstance(plan_raw, dict) else {}
+    comparison_raw = data.get("comparison")
+    comparison: Mapping[str, Any] = (
+        comparison_raw if isinstance(comparison_raw, dict) else {}
+    )
+    items = [
+        row for row in (comparison.get("items") or []) if isinstance(row, Mapping)
+    ]
+    plan_items = [
+        item for item in (plan.get("items") or []) if isinstance(item, Mapping)
+    ]
+    sets = [
+        row for row in (data.get("sets") or []) if isinstance(row, Mapping)
+    ]
+    planned_sets = sum(max(0, int(item.get("sets") or 0)) for item in plan_items)
+    completed_sets = sum(
+        min(int(row.get("actual_sets") or 0), int(row.get("planned_sets") or 0))
+        for row in items
+    )
+    reps_total = 0
+    sets_with_reps = 0
+    tonnage_total = 0.0
+    sets_with_tonnage = 0
+    rir_values: list[int] = []
+    for row in sets:
+        reps_raw = row.get("reps")
+        load_raw = row.get("load_kg")
+        if reps_raw is not None:
+            reps_value = int(reps_raw)
+            reps_total += reps_value
+            sets_with_reps += 1
+            if load_raw is not None:
+                tonnage_total += float(load_raw) * reps_value
+                sets_with_tonnage += 1
+        rir_raw = row.get("rir")
+        if rir_raw is not None:
+            rir_values.append(int(rir_raw))
+    notes_raw = plan.get("notes")
+    notes: Mapping[str, Any] = notes_raw if isinstance(notes_raw, dict) else {}
+    session_time_raw = notes.get("session_time")
+    session_time: Mapping[str, Any] = (
+        session_time_raw if isinstance(session_time_raw, dict) else {}
+    )
+    return {
+        "status": data.get("status"),
+        "elapsed_seconds": data.get("elapsed_seconds"),
+        "planned_sets": planned_sets,
+        "sets_logged": len(sets),
+        "plan_sets_completed": completed_sets,
+        "plan_sets_remaining": max(0, planned_sets - completed_sets),
+        "plan_completion_pct": (
+            round(100.0 * completed_sets / planned_sets, 1)
+            if planned_sets else None
+        ),
+        "extra_sets": len(comparison.get("extra") or []),
+        "total_reps": reps_total if sets_with_reps else None,
+        "reps_missing_sets": len(sets) - sets_with_reps,
+        "recorded_tonnage_kg": (
+            round(tonnage_total, 1) if sets_with_tonnage else None
+        ),
+        "tonnage_missing_sets": len(sets) - sets_with_tonnage,
+        "rir_recorded_sets": len(rir_values),
+        "rir_average": (
+            round(sum(rir_values) / len(rir_values), 1) if rir_values else None
+        ),
+        "estimated_minutes": session_time.get("estimated_minutes"),
+        "planned_minutes": session_time.get("planned_minutes"),
+        "per_exercise": [
+            {
+                "exercise_id": row.get("exercise_id"),
+                "status": row.get("status"),
+                "planned_sets": row.get("planned_sets"),
+                "actual_sets": row.get("actual_sets"),
+                "actual_reps": list(row.get("actual_reps") or []),
+                "actual_load_kg": list(row.get("actual_load_kg") or []),
+                "actual_rir": list(row.get("actual_rir") or []),
+            }
+            for row in items
+        ],
+    }
+
+
 class WorkoutNotCompleted(ValueError):
     """A summary is available only after the workout has been materialised."""
 
