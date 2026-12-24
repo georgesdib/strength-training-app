@@ -98,6 +98,7 @@
               <button data-view="settings-panels">Panels</button>
             </div>
           </details>
+          <button data-view="paired-devices">Paired devices</button>
           <button data-view="import">Import</button>
           <button data-view="logs">Logs</button>
           <details class="nav-subgroup" id="docs-nav-group">
@@ -962,6 +963,15 @@
         <button class="ghost" id="template-restore" type="button">Restore last backup</button>
       </div>
 
+    </section>
+
+    <section id="view-paired-devices" class="view">
+      <div class="panel">
+        <div class="panel-head"><h2>Paired devices</h2><span class="muted" id="paired-devices-meta">active and cleared pairings</span></div>
+        <p class="section-help"><span>All devices paired with this server. Clearing a pairing revokes its token immediately; clearing a phone also clears its active watch and retires its live plan. Revoked rows stay as history.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">API</a></p>
+        <div id="paired-devices-msg" role="status" aria-live="polite"></div>
+        <div id="paired-devices"></div>
+      </div>
     </section>
 
     <section id="view-state" class="view">

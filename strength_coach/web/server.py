@@ -4955,6 +4955,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(self._overview))
         elif path == "/api/ios/plans":
             self._json(200, self._with_conn(self._web_ios_plans))
+        elif path == "/api/ios/devices":
+            self._json(200, self._with_conn(
+                lambda c: {"devices": ios_devices.list_devices(c)}
+            ))
         # --- active workout, performance and monitoring ---
         elif path == "/api/workout/active":
             self._json(200, self._with_conn(
@@ -5541,6 +5545,10 @@ class Handler(BaseHTTPRequestHandler):
         """Dispatch one group of browser routes; True when a branch handled the path."""
         if path == "/api/import":
             self._json(200, self._with_conn(lambda c: self._import(c, body)))
+        elif path == "/api/ios/devices/revoke":
+            self._json(200, self._with_conn(
+                lambda c: self._clear_paired_device(c, body)
+            ))
         elif path == "/api/deload/decision":
             try:
                 result = self._with_conn(
@@ -6817,6 +6825,17 @@ class Handler(BaseHTTPRequestHandler):
             reverse=True,
         )
         return {"today": today, "plans": plans}
+
+    @staticmethod
+    def _clear_paired_device(conn, body: dict) -> dict:
+        """Revoke one browser-selected pairing and return the refreshed device list."""
+        device_id = body.get("device_id")
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise FieldError("device_id is required", {"device_id": "required"})
+        result = ios_devices.revoke_device(conn, device_id.strip())
+        if result is None:
+            raise RequestError(404, "device not found")
+        return {"result": result, "devices": ios_devices.list_devices(conn)}
 
     @staticmethod
     def _web_ios_plan_items(plan: dict[str, Any] | None) -> list[dict[str, Any]]:

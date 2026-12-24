@@ -15,6 +15,7 @@ document.addEventListener("click", (event) => {
   else if (action === "deload-decide") decideStandingDeload(element.dataset);
   else if (action === "deload-postpone") postponeStandingDeload(element.dataset);
   else if (action === "open-workout-start") openWorkoutStart();
+  else if (action === "clear-paired-device") clearPairedDevice(element.dataset);
   else if (action === "illness") recordIllness(element.dataset.event);
   else if (action === "discard-cached-prescription") {
     clearCachedPrescription();
@@ -74,6 +75,7 @@ const VIEW_LOADERS = {
     loadVbtPanel();
   },
   settings: () => loadSettings(),
+  "paired-devices": () => loadPairedDevices(),
   "settings-ios": () => loadSettings(),
   "settings-training": () => loadSettings(),
   "settings-resolver": () => loadSettings(),
@@ -547,6 +549,93 @@ async function loadPhonePlans() {
     }).join("");
   } catch (error) {
     target.innerHTML = "<p class='warnbox'>Phone plans unavailable: " + esc(error.message) + "</p>";
+  }
+}
+
+function pairedDeviceRows(devices, includeActions) {
+  return devices.map(function (device) {
+    const status = device.revoked_at
+      ? "<span class='badge warn'>cleared</span> <span class='muted'>" +
+        esc(device.revoked_at) + "</span>"
+      : "<span class='badge'>active</span>" + (includeActions
+        ? " <button class='ghost danger' type='button' data-action='clear-paired-device'" +
+          " data-device-id='" + esc(device.device_id || "") + "'" +
+          " data-device-label='" + esc((device.label || "device") + " (" +
+            (device.kind || "unknown") + ")") + "'>Clear</button>"
+        : "");
+    return "<tr><td>" + esc(device.label || "—") + "</td><td>" +
+      esc(device.kind || "—") + "</td><td><code>" +
+      esc(device.device_id || "—") + "</code></td><td>" +
+      (device.parent_device_id
+        ? "<code>" + esc(device.parent_device_id) + "</code>" : "—") +
+      "</td><td>" + esc(device.created_at || "—") + "</td><td>" +
+      esc(device.last_seen_at || "—") + "</td><td>" + status + "</td></tr>";
+  }).join("");
+}
+
+function renderPairedDevices(devices) {
+  const target = $("#paired-devices");
+  const meta = $("#paired-devices-meta");
+  if (!target) return;
+  const rows = (devices || []).slice().sort(function (a, b) {
+    const aRevoked = a.revoked_at ? 1 : 0;
+    const bRevoked = b.revoked_at ? 1 : 0;
+    if (aRevoked !== bRevoked) return aRevoked - bRevoked;
+    return String(b.last_seen_at || b.created_at || "").localeCompare(
+      String(a.last_seen_at || a.created_at || ""));
+  });
+  const active = rows.filter(function (device) { return !device.revoked_at; });
+  const cleared = rows.filter(function (device) { return !!device.revoked_at; });
+  if (meta) meta.textContent = active.length + " active · " + cleared.length + " cleared";
+  const header = "<thead><tr><th>Label</th><th>Kind</th><th>Device id</th><th>Parent</th>" +
+    "<th>Paired</th><th>Last seen</th><th>Status / action</th></tr></thead>";
+  const activeRows = active.length
+    ? "<div class='table-scroll'><table>" + header + "<tbody>" +
+      pairedDeviceRows(active, true) + "</tbody></table></div>"
+    : "<p class='empty'>No active pairings.</p>";
+  const clearedRows = cleared.length
+    ? "<details class='advanced'><summary>Cleared devices (" + cleared.length + ")</summary>" +
+      "<div class='table-scroll'><table>" + header + "<tbody>" +
+      pairedDeviceRows(cleared, false) + "</tbody></table></div></details>"
+    : "";
+  target.innerHTML = activeRows + clearedRows;
+}
+
+async function loadPairedDevices() {
+  const target = $("#paired-devices");
+  if (!target) return;
+  target.innerHTML = "<p class='muted'>Loading paired devices…</p>";
+  const msg = $("#paired-devices-msg");
+  if (msg) msg.textContent = "";
+  try {
+    const data = await api("/api/ios/devices");
+    renderPairedDevices(data.devices || []);
+  } catch (error) {
+    target.innerHTML = "<p class='warnbox'>Paired devices unavailable: " +
+      esc(error.message) + "</p>";
+  }
+}
+
+async function clearPairedDevice(dataset) {
+  const deviceId = dataset.deviceId;
+  const label = dataset.deviceLabel || deviceId;
+  if (!deviceId) return;
+  if (!window.confirm("Clear pairing for " + label + "?\n\nIts token will stop working " +
+      "immediately. Clearing a phone also clears its active watch and retires its live plan.")) {
+    return;
+  }
+  const msg = $("#paired-devices-msg");
+  if (msg) msg.textContent = "Clearing…";
+  try {
+    const data = await api("/api/ios/devices/revoke", {
+      method: "POST",
+      body: JSON.stringify({ device_id: deviceId }),
+    });
+    renderPairedDevices(data.devices || []);
+    if (msg) msg.textContent = "Cleared " + label + ".";
+    notify("Pairing cleared.");
+  } catch (error) {
+    if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
   }
 }
 

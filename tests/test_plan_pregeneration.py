@@ -491,6 +491,33 @@ def test_browser_phone_plans_are_read_only_and_include_plan_stats(http_ios):
     assert current["superseded_at"] is None
 
 
+def test_browser_paired_devices_lists_and_clears(http_ios):
+    phone_id = http_ios["device"]["device_id"]
+    with db.Store(http_ios["path"]) as opened:
+        watch = ios_devices.mint_watch(
+            opened.connection, parent_device_id=phone_id,
+        )
+    watch_id = watch["device"]["device_id"]
+
+    status, body = _request(http_ios["base"], "/api/ios/devices")
+    assert status == 200
+    devices = {row["device_id"]: row for row in body["devices"]}
+    assert devices[phone_id]["revoked_at"] is None
+    assert devices[watch_id]["revoked_at"] is None
+
+    status, body = _request(
+        http_ios["base"], "/api/ios/devices/revoke", method="POST",
+        payload={"device_id": phone_id},
+    )
+    assert status == 200
+    assert body["result"]["device_id"] == phone_id
+    assert body["result"]["already_revoked"] is False
+    assert watch_id in body["result"]["revoked_watch_ids"]
+    devices = {row["device_id"]: row for row in body["devices"]}
+    assert devices[phone_id]["revoked_at"] is not None
+    assert devices[watch_id]["revoked_at"] is not None
+
+
 def test_pregenerated_plan_is_served_by_get_and_invalidated_by_settings(http_ios):
     # The 02:00 job: ensure + build, no phone request involved.
     with db.Store(http_ios["path"]) as opened:

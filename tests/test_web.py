@@ -2462,12 +2462,18 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert 'id="view-phone-plan"' in page
     assert page.index('id="view-phone-plan"') > page.index('id="view-workout"')
     assert "Click an exercise for its details" in page
+    assert 'data-view="paired-devices"' in page
+    assert 'id="view-paired-devices"' in page
     _status, app_js = get(server, "/static/app.js")
     assert "/api/ios/plans" in app_js
     assert "loadPhonePlans" in app_js
     assert '"phone-plan": () => loadPhonePlans()' in app_js
     assert "phonePlanExerciseHtml" in app_js
     assert "<details class='phone-plan-exercise'>" in app_js
+    assert "/api/ios/devices/revoke" in app_js
+    assert "loadPairedDevices" in app_js
+    assert "renderPairedDevices" in app_js
+    assert "clearPairedDevice" in app_js
     assert "never starts, edits, consumes or deletes" in page
     _status, workout_js = get(server, "/static/workout.js")
     assert "/stats" in workout_js
