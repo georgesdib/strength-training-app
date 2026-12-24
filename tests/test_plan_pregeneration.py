@@ -386,7 +386,8 @@ def test_migration_0096_preserves_rows_and_defaults_origin(tmp_path):
 # --- HTTP: pre-generated plan served by GET, invalidation, start refusal -----
 
 
-def _request(base, path, *, method="GET", payload=None, token=None, key=None):
+def _request(base, path, *, method="GET", payload=None, token=None, key=None,
+             timeout=15):
     headers = {}
     data = None
     if payload is not None:
@@ -399,7 +400,7 @@ def _request(base, path, *, method="GET", payload=None, token=None, key=None):
     request = urllib.request.Request(base + path, data=data, headers=headers,
                                        method=method)
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         try:
@@ -491,6 +492,110 @@ def test_browser_phone_plans_are_read_only_and_include_plan_stats(http_ios):
     assert current["issued_plan_id"] == state["issued_plan_id"]
     assert current["consumed_at"] is None
     assert current["superseded_at"] is None
+
+
+def test_web_prescription_publishes_and_web_claims_shared_plan(http_ios):
+    today = http_ios["today"].isoformat()
+    status, built = _request(
+        http_ios["base"], "/api/prescribe", method="POST",
+        payload={"date": today, "session_type": "squat"},
+        timeout=60,
+    )
+    assert status == 200, built
+    assert built["issued_plan_id"]
+    assert built["execution_id"]
+
+    status, shared = _request(http_ios["base"], "/api/plan/current")
+    assert status == 200
+    assert shared["shared"] is True
+    assert shared["issued_plan_id"] == built["issued_plan_id"]
+    assert shared["plan"]["for_date"] == today
+
+    status, phone = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert phone["issued_plan_id"] == built["issued_plan_id"]
+    assert phone["status"] == "ready"
+
+    status, started = _request(
+        http_ios["base"], "/api/workout/start", method="POST",
+        payload={"issued_plan_id": built["issued_plan_id"], "note": "web claim"},
+    )
+    assert status == 200, started
+    assert started["workout"]["workout_id"]
+    status, shared = _request(http_ios["base"], "/api/plan/current")
+    assert status == 200
+    assert shared["plan"] is None
+    status, phone = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert phone["status"] == "none"
+
+
+def test_phone_claims_web_generated_plan_and_web_loses_it(http_ios):
+    today = http_ios["today"].isoformat()
+    status, built = _request(
+        http_ios["base"], "/api/prescribe", method="POST",
+        payload={"date": today, "session_type": "squat"},
+        timeout=60,
+    )
+    assert status == 200, built
+    status, phone = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert phone["issued_plan_id"] == built["issued_plan_id"]
+
+    status, started = _request(
+        http_ios["base"], "/api/ios/v1/workouts", method="POST",
+        payload={
+            "issued_plan_id": built["issued_plan_id"],
+            "execution_id": built["execution_id"],
+        },
+        token=http_ios["token"], key=str(uuid.uuid4()),
+    )
+    assert status == 200, started
+    workout_id = started["workout_id"]
+    status, shared = _request(http_ios["base"], "/api/plan/current")
+    assert status == 200
+    assert shared["plan"] is None
+    status, active = _request(http_ios["base"], "/api/workout/active")
+    assert status == 200
+    assert active["workout"]["workout_id"] == workout_id
+
+    status, body = _request(
+        http_ios["base"], "/api/workout/start", method="POST",
+        payload={"issued_plan_id": built["issued_plan_id"]},
+    )
+    assert status == 410, body
+    assert body["code"] == "plan_consumed"
+
+
+def test_web_can_claim_pregenerated_phone_plan(http_ios):
+    with db.Store(http_ios["path"]) as opened:
+        results = plan_requests.ensure_todays_plans(opened.connection)
+    assert [r["action"] for r in results] == ["created"]
+    ios_plan_worker.wake()
+    state = _wait_ready(http_ios)
+    status, shared = _request(http_ios["base"], "/api/plan/current")
+    assert status == 200
+    assert shared["issued_plan_id"] == state["issued_plan_id"]
+    status, started = _request(
+        http_ios["base"], "/api/workout/start", method="POST",
+        payload={"issued_plan_id": state["issued_plan_id"]},
+    )
+    assert status == 200, started
+    status, phone = _request(
+        http_ios["base"], "/api/ios/v1/plans/current",
+        token=http_ios["token"],
+    )
+    assert status == 200
+    assert phone["status"] == "none"
 
 
 def test_web_amendment_reissues_plan_and_supersedes_old(http_ios):

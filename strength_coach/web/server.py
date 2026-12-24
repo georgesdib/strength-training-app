@@ -4922,6 +4922,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(self._overview))
         elif path == "/api/ios/plans":
             self._json(200, self._with_conn(self._web_ios_plans))
+        elif path == "/api/plan/current":
+            self._json(200, self._with_conn(plan_amendments.current_shared_plan))
         elif path == "/api/ios/devices":
             self._json(200, self._with_conn(
                 lambda c: {"devices": ios_devices.list_devices(c)}
@@ -7301,6 +7303,16 @@ class Handler(BaseHTTPRequestHandler):
         return workout.live_stats(conn, workout_id)
 
     def _workout_start(self, conn, body: dict) -> dict:
+        issued_plan_id = body.get("issued_plan_id")
+        if issued_plan_id is not None:
+            if not isinstance(issued_plan_id, str) or not issued_plan_id.strip():
+                raise FieldError(
+                    "issued_plan_id must be a non-empty string",
+                    {"issued_plan_id": "invalid"},
+                )
+            return self._workout_start_shared_plan(
+                conn, issued_plan_id.strip(), body,
+            )
         if not _truth(body.get("start_anyway")):
             # A plan issued to the phone for today is a session the athlete may already have
             # performed offline. Warn instead of blocking, and let the web start proceed only
@@ -7351,6 +7363,77 @@ class Handler(BaseHTTPRequestHandler):
                 prescription_id=prescription_id,
                 note=body.get("note") or None,
             )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        return {"workout": result}
+
+    def _workout_start_shared_plan(
+        self, conn, issued_plan_id: str, body: dict,
+    ) -> dict:
+        """Atomically claim a live issued plan from the web and start its workout."""
+        now_iso = ios_workflow.now_iso()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row_raw = conn.execute(
+                "SELECT * FROM ios_issued_plan WHERE issued_plan_id = ?",
+                (issued_plan_id,),
+            ).fetchone()
+            if row_raw is None:
+                raise RequestError(404, "issued plan not found", code="plan_not_found")
+            row = dict(row_raw)
+            if row["consumed_at"] is not None:
+                raise RequestError(
+                    410, "issued plan has already been used", code="plan_consumed",
+                )
+            if row["superseded_at"] is not None:
+                raise RequestError(
+                    410, "a newer issued plan replaced this one", code="plan_superseded",
+                )
+            if row["status"] != "ready" or not row["plan_json"]:
+                raise RequestError(
+                    409, "issued plan is not ready", code="plan_not_ready",
+                )
+            if row["plan_expires_at"] is None or str(row["plan_expires_at"]) <= now_iso:
+                raise RequestError(410, "issued plan has expired", code="plan_expired")
+            if not plan_validity.row_is_valid(conn, row):
+                raise RequestError(
+                    410,
+                    "settings changed since this plan was issued; request a new plan",
+                    code="plan_superseded",
+                )
+            try:
+                plan = json.loads(str(row["plan_json"]))
+            except (TypeError, ValueError) as exc:
+                raise RequestError(
+                    400, "issued plan is invalid", code="validation_failed",
+                ) from exc
+            if not isinstance(plan, dict):
+                raise RequestError(
+                    400, "issued plan is invalid", code="validation_failed",
+                )
+            written = None
+            prescription_id = row["prescription_id"]
+            if not prescription_id:
+                written = prescription_persistence.store_plan(conn, plan)
+                prescription_id = written
+            result = workout.start(
+                conn,
+                for_date=str(row["for_date"]),
+                plan=plan,
+                session_type=row["session_type"],
+                prescription_id=prescription_id,
+                note=body.get("note") or None,
+            )
+            consumed = ios_workflow.consume_plan(
+                conn, issued_plan_id, result["workout_id"], now_iso,
+                prescription_id=written,
+            )
+            if consumed != 1:
+                raise RequestError(
+                    410, "issued plan has already been used", code="plan_consumed",
+                )
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -7922,6 +8005,25 @@ class Handler(BaseHTTPRequestHandler):
             }
             if scheduled is not None else None
         )
+        if (
+            plan_validity.london_today().isoformat() == for_date
+            and not any(
+                str(issue).startswith("CONSTRAINT_VETO:")
+                for issue in payload.get("issues") or []
+            )
+            and not (
+                (payload.get("notes") or {})
+                .get("resolver", {})
+                .get("pending_ratings")
+            )
+        ):
+            issued = plan_amendments.publish_web_plan(
+                conn, payload,
+                requested_session_type=str(requested_type or "auto"),
+            )
+            if issued is not None:
+                payload["issued_plan_id"] = issued["issued_plan_id"]
+                payload["execution_id"] = issued["execution_id"]
         return payload
 
     def _review_sheet(self, conn, session: str) -> dict:

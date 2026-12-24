@@ -282,6 +282,59 @@ def issue_replacement_plan(
     return {"issued_plan_id": issued_plan_id, "execution_id": execution_id}
 
 
+def issue_ready_plan(
+    conn,
+    *,
+    device_id: str,
+    pairing_device_id: str,
+    requested_session_type: str,
+    session_type: str,
+    settings: dict[str, Any],
+    build_inputs: dict[str, Any],
+    for_date: str,
+    plan_json: str,
+    readiness_json: str,
+    ready_at: str,
+    request_expires_at: str,
+    plan_expires_at: str,
+    load_catalogue_json: str | None,
+    validity_fingerprint: str | None,
+) -> dict[str, str]:
+    """Publish one already-built plan as the pairing's live ready plan.
+
+    Used by the web Prescribe path so a web-generated plan is the same shared object the
+    phone sees. Any prior live plan for the pairing is superseded in the same transaction.
+    """
+    issued_plan_id = uuid.uuid4().hex
+    execution_id = str(uuid.uuid4())
+    with transaction(conn):
+        conn.execute(
+            "UPDATE ios_issued_plan SET superseded_at = ? "
+            "WHERE pairing_device_id = ? AND consumed_at IS NULL "
+            "  AND superseded_at IS NULL",
+            (ready_at, pairing_device_id),
+        )
+        conn.execute(
+            "INSERT INTO ios_issued_plan "
+            "(issued_plan_id, execution_id, device_id, status, requested_session_type, "
+            " session_type, settings_json, build_inputs_json, prescription_id, for_date, "
+            " plan_json, readiness_json, created_at, building_started_at, ready_at, "
+            " finished_at, error_code, error_message, request_expires_at, plan_expires_at, "
+            " consumed_at, superseded_at, workout_id, pairing_device_id, "
+            " error_details_json, load_catalogue_json, validity_fingerprint, plan_origin) "
+            "VALUES (?, ?, ?, 'ready', ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, NULL, "
+            "        NULL, ?, ?, NULL, NULL, NULL, ?, NULL, ?, ?, 'requested')",
+            (
+                issued_plan_id, execution_id, device_id, requested_session_type,
+                session_type, _json(settings), _json(build_inputs), for_date,
+                plan_json, readiness_json, ready_at, ready_at, ready_at,
+                request_expires_at, plan_expires_at, pairing_device_id,
+                load_catalogue_json, validity_fingerprint,
+            ),
+        )
+    return {"issued_plan_id": issued_plan_id, "execution_id": execution_id}
+
+
 def discard_plan(conn, issued_plan_id: str, *, at_iso: str) -> dict[str, Any]:
     """Retire one live issued plan without issuing a replacement.
 
@@ -354,6 +407,22 @@ def active_phone_pairings(conn) -> list[str]:
         "ORDER BY created_at, device_id"
     ).fetchall()
     return [str(row["device_id"]) for row in rows]
+
+
+def primary_phone_pairing(conn) -> str | None:
+    """The most recently seen active phone pairing, or None when no phone is paired.
+
+    The web UI presents one shared live plan; with one paired phone this is that pairing.
+    Older unrevoked pairings remain visible in the Phone plan view but do not steal the
+    web generation target.
+    """
+    row = conn.execute(
+        "SELECT device_id FROM ios_device "
+        "WHERE kind = 'phone' AND revoked_at IS NULL "
+        "ORDER BY COALESCE(last_seen_at, '') DESC, created_at DESC, device_id DESC "
+        "LIMIT 1"
+    ).fetchone()
+    return str(row["device_id"]) if row is not None else None
 
 
 def consumed_plan_for_date(conn, pairing_device_id: str, for_date: str) -> bool:

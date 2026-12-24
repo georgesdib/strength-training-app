@@ -32,7 +32,6 @@
         <summary>Training</summary>
         <div class="nav-group-items">
           <button data-view="workout">Workout</button>
-          <button data-view="phone-plan">Phone plan</button>
           <button data-view="history">History</button>
           <button data-view="exercises">Exercises</button>
         </div>
@@ -510,6 +509,11 @@
           <li data-workflow-step="post"><strong>3</strong><span>Post-workout</span></li>
         </ol>
       </div>
+      <div class="panel" id="phone-plan-panel">
+        <div class="panel-head"><h2>Workout plan</h2><span class="muted" id="phone-plan-meta">shared with active phones · amend or discard</span></div>
+        <p class="section-help"><span>Live issued plans for active phone pairings. Generating a workout or amending a plan issues a replacement; starting from either the web or the phone claims it. Click an exercise for its details; older pairings stay listed until revoked.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
+        <div id="phone-plan"></div>
+      </div>
       <div class="workflow-step-block" id="workflow-preview">
         <div class="workflow-step-head"><span class="step-number">2</span><div><h2>Preview and configure</h2><p class="muted">Build the deterministic plan, inspect warnings, then start it.</p></div></div>
         <div id="workflow-preview-content">
@@ -707,13 +711,6 @@
           <a class="ghost" href="#history">History</a>
           <a class="ghost" href="#outcomes">Outcomes</a>
         </div>
-      </div>
-    </section>
-    <section id="view-phone-plan" class="view">
-      <div class="panel" id="phone-plan-panel">
-        <div class="panel-head"><h2>Phone plan</h2><span class="muted" id="phone-plan-meta">read-only · issued to iOS</span></div>
-        <p class="section-help"><span>Each active phone pairing has its own issued plan; older pairings stay listed until revoked. This panel never starts, edits, consumes or deletes a plan; the phone remains the only caller that starts it. Click an exercise for its details.</span> <a class="doc-link" href="#docs?doc=docs/technical/reference/API.md">Web UI and API</a></p>
-        <div id="phone-plan"></div>
       </div>
     </section>
     <section id="view-programme" class="view">

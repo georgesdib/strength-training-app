@@ -46,10 +46,11 @@ const VIEW_LOADERS = {
     loadThrottlePatterns();
     updateWorkflowStep();
     restoreCachedPrescription();
+    loadSharedWorkoutPlan();
+    loadPhonePlans();
     syncPrescribeTopSet();
     syncSessionTargetBlocker();
   },
-  "phone-plan": () => loadPhonePlans(),
   docs: (options) => loadDocs(options.doc, options.anchor, options.category),
   programme: () => restoreProgramme(),
   logs: () => loadLogs(),
@@ -857,7 +858,7 @@ async function loadPhonePlans() {
     panel.hidden = false;
     const meta = $("#phone-plan-meta");
     if (meta) meta.textContent = plans.length + " live plan" +
-      (plans.length === 1 ? "" : "s") + " · read-only";
+      (plans.length === 1 ? "" : "s") + " · shared with phones";
     if (!plans.length) {
       target.innerHTML = "<p class='empty'>No live phone plans.</p>";
       return;
@@ -2309,6 +2310,40 @@ function restoreCachedPrescription() {
   return true;
 }
 
+async function loadSharedWorkoutPlan() {
+  let data;
+  try {
+    data = await api("/api/plan/current");
+  } catch (error) {
+    return false;
+  }
+  if (!data || !data.shared) return false;
+  if (!data.plan) {
+    clearCachedPrescription();
+    window.__lastPrescription = null;
+    window.__prescriptionFromCache = false;
+    var result = $("#prescribe-result");
+    if (result) result.innerHTML = "";
+    if (typeof loadActiveWorkout === "function") loadActiveWorkout();
+    return true;
+  }
+  const plan = Object.assign({}, data.plan, {
+    issued_plan_id: data.issued_plan_id,
+    execution_id: data.execution_id,
+  });
+  window.__lastPrescription = plan;
+  window.__prescriptionFromCache = false;
+  renderPrescription(plan);
+  var preview = $("#workflow-preview");
+  var content = $("#workflow-preview-content");
+  if (preview && content) {
+    preview.classList.remove("locked");
+    content.hidden = false;
+    updateWorkflowStep();
+  }
+  return true;
+}
+
 function currentPrescribeSelection() {
   var date = $("#prescribe-date") ? $("#prescribe-date").value : "";
   var type = $("#prescribe-session-type") ? $("#prescribe-session-type").value : "auto";
@@ -2541,6 +2576,7 @@ function renderPrescription(p, options = {}) {
     <p class="muted">Loads are solved from estimated e1RM, not a measured maximum; treat the kg as a starting estimate.</p>
     <details><summary class="muted">notes (JSON)</summary><pre>${esc(JSON.stringify(p.notes, null, 2))}</pre></details>
   </div>`;
+  loadPhonePlans();
 }
 
 /* --- review ------------------------------------------------------------- */

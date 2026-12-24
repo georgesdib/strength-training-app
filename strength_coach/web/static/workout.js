@@ -69,11 +69,14 @@ function submitWorkoutStart(event) {
     return;
   }
   $("#workout-start-msg").textContent = "Starting…";
-  postWorkoutStart({
-    date: plan.for_date,
-    plan: plan,
-    note: $("#workout-start-note").value || null
-  }).then(function (data) {
+  var startBody = { note: $("#workout-start-note").value || null };
+  if (plan.issued_plan_id) {
+    startBody.issued_plan_id = plan.issued_plan_id;
+  } else {
+    startBody.date = plan.for_date;
+    startBody.plan = plan;
+  }
+  postWorkoutStart(startBody).then(function (data) {
     $("#workout-start-panel").hidden = true;
     // The server now owns the frozen plan; a second Start must not reuse the browser cache.
     if (typeof clearCachedPrescription === "function") clearCachedPrescription();
@@ -82,6 +85,7 @@ function submitWorkoutStart(event) {
     $("#prescribe-result").innerHTML = "";
     notify("Workout started.");
     renderWorkout(data.workout);
+    if (typeof loadPhonePlans === "function") loadPhonePlans();
   }).catch(function (error) {
     $("#workout-start-msg").innerHTML = '<p class="warnbox">' + esc(error.message) + '</p>';
   });

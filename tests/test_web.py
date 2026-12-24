@@ -2458,16 +2458,17 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     _status, page = get(server, "/")
     assert 'id="phone-plan-panel"' in page
     assert 'id="workout-stats-panel"' in page
-    assert 'data-view="phone-plan"' in page
-    assert 'id="view-phone-plan"' in page
-    assert page.index('id="view-phone-plan"') > page.index('id="view-workout"')
+    assert 'data-view="phone-plan"' not in page
+    assert 'id="view-phone-plan"' not in page
+    assert page.index('id="phone-plan-panel"') > page.index('id="view-workout"')
+    assert page.index('id="phone-plan-panel"') < page.index('id="view-programme"')
     assert "Click an exercise for its details" in page
     assert 'data-view="paired-devices"' in page
     assert 'id="view-paired-devices"' in page
     _status, app_js = get(server, "/static/app.js")
     assert "/api/ios/plans" in app_js
     assert "loadPhonePlans" in app_js
-    assert '"phone-plan": () => loadPhonePlans()' in app_js
+    assert "loadPhonePlans();" in app_js
     assert "phonePlanExerciseHtml" in app_js
     assert "<details class='phone-plan-exercise'>" in app_js
     assert "/api/ios/devices/revoke" in app_js
@@ -2490,11 +2491,14 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert "Suggest with AI" in app_js
     assert "accept-phone-plan-proposal" in app_js
     assert "discard-phone-plan-proposal" in app_js
-    assert "never starts, edits, consumes or deletes" in page
+    assert "/api/plan/current" in app_js
+    assert "loadSharedWorkoutPlan" in app_js
+    assert "shared with active phones" in page
     _status, workout_js = get(server, "/static/workout.js")
     assert "/stats" in workout_js
     assert "loadWorkoutStats" in workout_js
     assert "renderWorkoutStats" in workout_js
+    assert "startBody.issued_plan_id" in workout_js
 
 
 def test_the_athlete_page_shows_the_tests_needed_table(server):

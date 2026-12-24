@@ -643,6 +643,86 @@ def preview_amendment(conn, *, issued_plan_id: str, operations: list[Any]) -> di
     }
 
 
+def publish_web_plan(
+    conn, plan: Mapping[str, Any], *, requested_session_type: str,
+) -> dict[str, Any] | None:
+    """Publish a web-built plan as the primary phone pairing's shared live plan."""
+    pairing = ios_workflow.primary_phone_pairing(conn)
+    if pairing is None:
+        return None
+    for_date = str(plan.get("for_date") or "")
+    if not for_date:
+        return None
+    session_type = str(plan.get("session_type") or requested_session_type)
+    plan_json = json.dumps(dict(plan), separators=(",", ":"), default=str)
+    try:
+        load_catalogue = catalogue.dumps(
+            catalogue.build_catalogue(
+                conn, for_date=for_date, session_type=session_type,
+            )
+        )
+    except Exception:  # boundary: the plan is still valid without a catalogue
+        LOGGER.warning("web plan load catalogue failed for %s", for_date)
+        load_catalogue = None
+    ready = ios_workflow.now()
+    ready_iso = ios_workflow.iso(ready)
+    plan_expires_at = ios_workflow.iso(
+        plan_validity.plan_expires_at(ready, for_date)
+    )
+    requested = requested_session_type or "auto"
+    return ios_workflow.issue_ready_plan(
+        conn,
+        device_id=pairing,
+        pairing_device_id=pairing,
+        requested_session_type=requested,
+        session_type=session_type,
+        settings={"session_type": requested},
+        build_inputs={},
+        for_date=for_date,
+        plan_json=plan_json,
+        readiness_json="{}",
+        ready_at=ready_iso,
+        request_expires_at=plan_expires_at,
+        plan_expires_at=plan_expires_at,
+        load_catalogue_json=load_catalogue,
+        validity_fingerprint=plan_validity.fingerprint(conn, for_date),
+    )
+
+
+def current_shared_plan(conn) -> dict[str, Any]:
+    """The primary pairing's live ready plan for the web UI, or a shared/null answer."""
+    pairing = ios_workflow.primary_phone_pairing(conn)
+    if pairing is None:
+        return {"shared": False, "plan": None}
+    row = ios_workflow.current_plan(conn, pairing)
+    if row is None:
+        return {"shared": True, "plan": None}
+    now_iso = ios_workflow.now_iso()
+    if (
+        str(row["status"]) != "ready"
+        or not row["plan_json"]
+        or row["plan_expires_at"] is None
+        or str(row["plan_expires_at"]) <= now_iso
+        or not plan_validity.row_is_valid(conn, row)
+    ):
+        return {"shared": True, "plan": None}
+    try:
+        plan = json.loads(str(row["plan_json"]))
+    except (TypeError, ValueError):
+        return {"shared": True, "plan": None}
+    if not isinstance(plan, dict):
+        return {"shared": True, "plan": None}
+    return {
+        "shared": True,
+        "plan": plan,
+        "issued_plan_id": row["issued_plan_id"],
+        "execution_id": row["execution_id"],
+        "for_date": row["for_date"],
+        "plan_expires_at": row["plan_expires_at"],
+        "plan_origin": row["plan_origin"],
+    }
+
+
 def suggestion_facts(conn, issued_plan_id: str) -> dict[str, Any]:
     """Bounded server facts sent to the configured model for a plan suggestion."""
     row, plan, _now_iso = _load_plan_for_amendment(conn, issued_plan_id)
