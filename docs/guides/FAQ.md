@@ -10,6 +10,7 @@ add new questions as they are asked and keep old entries even when an answer cha
 | --- | --- |
 | 2026-12-21 | Does the type/reason of a declared break (holiday, deload, test, other) change any behaviour? |
 | 2026-12-24 | When a workout is generated for iOS, why does it not appear in the web UI? Is it a different generation path? |
+| 2026-12-24 | Why is `erector_extension` untargeted in volume? |
 
 ### Does the type/reason of a declared break change any behaviour? (2026-12-21)
 
@@ -63,6 +64,23 @@ iOS plan is an *issued plan*, not yet a stored prescription or a workout.
   workout.
 - So: different issuance and storage path for an unstarted iOS plan, same deterministic
   prescription builder, and shared workout records after start.
+
+### Why is `erector_extension` untargeted in volume? (2026-12-24)
+
+**Because direct erector work deliberately has no MEV/MAV/MRV landmark.** `untargeted` in the
+volume ledger means the row's landmark group has no configured target, not that its sets are
+missing or that it is absent from the weekly budget.
+
+- `features/volume.py::volume_target_key` leaves `erector_extension` under its own key, and
+  `config/volume.v1.yaml` has no `erector_extension` entry under `landmarks`. The ledger
+  therefore reports `target: null`, `mev: null`, `mrv: null` and status `untargeted`.
+- Direct erector work is dosed by `PRG-EREC-001` and capped by `PRG-SPINE-001`, not by
+  MEV/MRV, and it must not be counted as hinge volume (DEC-BACKEXT-02 / DEC-VOLUME-05).
+- The weekly budget still carries `erector_extension: 3` as a fixed template dose: it counts
+  toward the weekly total and session cap, but the budget never trims or tops it up.
+- Live check on 2026-12-24: total 6 sets, average 1.5, status `untargeted`; documented in
+  [VOLUME-MANAGEMENT.md](../technical/methodology/VOLUME-MANAGEMENT.md) and pinned by
+  `tests/test_volume.py::test_erector_work_is_not_hinge_volume`.
 
 ## Maintaining this FAQ
 
