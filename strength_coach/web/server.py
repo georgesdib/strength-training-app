@@ -1133,6 +1133,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status: int, body: bytes, content_type: str,
               headers: dict[str, str] | None = None) -> None:
+        self._response_sent = True
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -4861,18 +4862,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ios/v1" or path.startswith("/api/ios/v1/"):
             self._ios_get(path)
             return
+        self._response_sent = False
         try:
-            if self._dispatch_get_0(path):
+            if self._dispatch_get_0(path) or self._response_sent:
                 return
-            if self._dispatch_get_1(path):
+            if self._dispatch_get_1(path) or self._response_sent:
                 return
-            if self._dispatch_get_2(path):
+            if self._dispatch_get_2(path) or self._response_sent:
                 return
-            if self._dispatch_get_3(path):
+            if self._dispatch_get_3(path) or self._response_sent:
                 return
-            if self._dispatch_get_4(path):
+            if self._dispatch_get_4(path) or self._response_sent:
                 return
-            if self._dispatch_get_5(path):
+            if self._dispatch_get_5(path) or self._response_sent:
                 return
             self._error(404, "not found")
         except workout.WorkoutNotCompleted as exc:
@@ -4910,16 +4912,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ios/v1" or path.startswith("/api/ios/v1/"):
             self._ios_post()
             return
+        self._response_sent = False
         try:
             body = self._body()
             # --- import, deload and workout mutations ---
-            if self._dispatch_post_0(path, body):
+            if self._dispatch_post_0(path, body) or self._response_sent:
                 return
-            if self._dispatch_post_1(path, body):
+            if self._dispatch_post_1(path, body) or self._response_sent:
                 return
-            if self._dispatch_post_2(path, body):
+            if self._dispatch_post_2(path, body) or self._response_sent:
                 return
-            if self._dispatch_post_3(path, body):
+            if self._dispatch_post_3(path, body) or self._response_sent:
                 return
             self._error(404, "not found")
         except UnknownSessionError as exc:

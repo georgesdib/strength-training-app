@@ -138,6 +138,8 @@ def test_the_page_and_overview_are_served(server):
     assert "class A" in page and "class B" in page and "class C" in page
     assert "prescribe-minimum-options" in page
     assert 'id="prescribe-top-set"' in page
+
+
     assert "Only used when minimum session is ticked" in page
     assert "A/B/C remains" not in page
     assert "Language model" in page
@@ -199,6 +201,24 @@ def test_the_page_and_overview_are_served(server):
     assert cardio["average_weekly_minutes"] is not None
     assert isinstance(cardio["sessions"], int)
     assert (cardio["reference_min"], cardio["reference_max"]) == (150, 300)
+
+
+def test_a_browser_request_receives_only_one_response(server):
+    parsed = urlparse(server)
+    with socket.create_connection((parsed.hostname, parsed.port), timeout=5) as sock:
+        sock.sendall(
+            b"GET /api/plan/current HTTP/1.1\r\nHost: localhost\r\n"
+            b"Connection: close\r\n\r\n"
+        )
+        chunks = []
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    raw = b"".join(chunks)
+    assert raw.count(b"HTTP/1.") == 1
+    assert raw.startswith(b"HTTP/1.") and b" 200 " in raw.split(b"\r\n", 1)[0]
 
 
 def test_every_ui_doc_link_resolves_through_the_api(server):
