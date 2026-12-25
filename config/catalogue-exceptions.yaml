@@ -13,7 +13,3 @@ missing_tax:
   broad_jump: "power slot; no substitution suggestion is offered for it"
   medicine_ball_chest_pass: "power slot; no substitution suggestion is offered for it"
   nordic_curl: "knee-flexion candidate; absence blocks only a less-taxing claim"
-  deadlift_w_bands: "hinge_main candidate; accommodating resistance is not modelled, no tax claim"
-  deadlift_w_chains: "hinge_main candidate; accommodating resistance is not modelled, no tax claim"
-  deadlift_w_chains_off_blocks: "hinge_main candidate; accommodating resistance is not modelled, no tax claim"
-  deficit_deadlift_w_chains: "hinge_main candidate; accommodating resistance is not modelled, no tax claim"

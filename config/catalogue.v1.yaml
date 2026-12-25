@@ -255,6 +255,26 @@ tax:
     systemic: 3
     skill: 3
     rom: 3
+  deadlift_w_bands:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_w_chains:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_w_chains_off_blocks:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_w_chains:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
   competition_squat:
     axial: 2
     systemic: 2
