@@ -4330,3 +4330,41 @@ def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tm
         assert source["load_basis"]["dumbbell"][-1] == "web_added_row"
         assert calls == ["refresh"]
     exercises.reload_taxonomy()
+
+
+def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_path):
+    taxonomy = paths.taxonomy_yaml()
+    catalogue = paths.config_dir("catalogue.v1.yaml")
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(taxonomy, tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(catalogue, tmp_path / "config/catalogue.v1.yaml")
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        exercises.reload_taxonomy()
+        result = post(server, "/api/exercises", {
+            "id": "ssb_squat", "props": {},
+            "catalogue": {
+                "tax": {"axial": 3, "systemic": 3, "skill": 3, "rom": 3},
+                "pools": {"accessory_row": 1},
+                "load_basis": "dumbbell",
+            },
+        })
+        assert any(row["id"] == "ssb_squat" for row in result["entities"])
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert source["tax"]["ssb_squat"]["axial"] == 3
+        assert source["pools"]["accessory_row"][0] == "ssb_squat"
+        assert "ssb_squat" not in source["pools"]["squat_main"]
+        assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
+    exercises.reload_taxonomy()
+
+
+def test_catalog_payload_reports_catalogue_memberships(server):
+    status, body = get(server, "/api/exercises/catalog")
+    assert status == 200
+    row = next(item for item in json.loads(body)["entities"] if item["id"] == "ssb_squat")
+    assert row["catalogue"]["tax"]["axial"] == 2
+    assert row["catalogue"]["load_basis"] == "safety_bar"
+    assert any(entry["pool"] == "squat_main" for entry in row["catalogue"]["pools"])

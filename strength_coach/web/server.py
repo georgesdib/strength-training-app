@@ -5568,9 +5568,13 @@ class Handler(BaseHTTPRequestHandler):
             catalogue = demands_feature.load()
             payload = exercise_admin.catalog()
             payload["catalogue"] = exercise_add.choices()
+            catalogue_rows = exercise_add.catalogue_rows()
             notes = self._with_conn(lambda c: exercise_notes.all_notes(c))
             for row in payload["entities"]:
                 row["note"] = notes.get(row["id"], "")
+                row["catalogue"] = catalogue_rows.get(row["id"], {
+                    "tax": None, "pools": [], "load_basis": None, "inference": [],
+                })
                 row["demands"] = {
                     "rated": catalogue.in_scope_rated(row["id"]),
                     "dimensions": catalogue.profile(row["id"]),
@@ -5964,11 +5968,6 @@ class Handler(BaseHTTPRequestHandler):
             before = taxonomy_path.read_bytes() if taxonomy_path.exists() else b""
             catalogue = body.get("catalogue")
             is_new = entity_id not in exercises.taxonomy().entities
-            if catalogue is not None and not is_new:
-                raise FieldError(
-                    "catalogue additions are only supported when creating a new exercise",
-                    {"catalogue": "only for a new exercise"},
-                )
             try:
                 if catalogue is not None:
                     if not isinstance(catalogue, dict):
@@ -5979,14 +5978,30 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("catalogue.pools must be an object")
                     if not isinstance(inference, list):
                         raise ValueError("catalogue.inference must be a list")
-                    payload = exercise_add.add(
-                        entity_id, props,
-                        tax=catalogue.get("tax") or None,
-                        pools=pools,
-                        load_basis=catalogue.get("load_basis") or None,
-                        inference=[str(item) for item in inference],
-                        regenerate=True,
-                    )
+                    if is_new:
+                        payload = exercise_add.add(
+                            entity_id, props,
+                            tax=catalogue.get("tax") or None,
+                            pools=pools,
+                            load_basis=catalogue.get("load_basis") or None,
+                            inference=[str(item) for item in inference],
+                            regenerate=True,
+                        )
+                    else:
+                        if inference:
+                            raise ValueError(
+                                "inference membership is not editable for an existing exercise"
+                            )
+                        kwargs: dict[str, Any] = {}
+                        if "tax" in catalogue:
+                            kwargs["tax"] = catalogue.get("tax") or None
+                        if "pools" in catalogue:
+                            kwargs["pools"] = pools
+                        if "load_basis" in catalogue:
+                            kwargs["load_basis"] = catalogue.get("load_basis") or None
+                        payload = exercise_add.update(
+                            entity_id, props, regenerate=True, **kwargs,
+                        )
                 else:
                     payload = exercise_admin.save(entity_id, props)
             except ValueError as exc:

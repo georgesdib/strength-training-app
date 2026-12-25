@@ -71,6 +71,7 @@ slots:
     accessory_knee_flexion: &accessory_knee_flexion
     - lying_leg_curls
     - nordic_curl
+    - seated_cable_leg_curl
     core_anti_extension: &core_anti_extension
     - ab_wheel
     core_flexion: &core_flexion

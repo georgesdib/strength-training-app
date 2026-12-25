@@ -222,6 +222,11 @@ exercises:
     systemic: 1
     skill: 1
     rom: 2
+  seated_cable_leg_curl:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
   seated_cable_row:
     axial: 1
     systemic: 1

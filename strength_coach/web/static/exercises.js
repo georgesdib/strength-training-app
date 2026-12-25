@@ -97,21 +97,44 @@ function selectedMusclesIn(selector) {
     .map((input) => input.value);
 }
 
+const TAX_AXES = ["axial", "systemic", "skill", "rom"];
+
+function sameTax(left, right) {
+  return TAX_AXES.every((axis) =>
+    Number(left?.[axis] || 0) === Number(right?.[axis] || 0));
+}
+
 function populateExerciseAddCatalogue() {
   const catalogue = window.__exerciseCatalog?.catalogue || {};
   const poolSelect = $("#exercise-add-pool");
   const basisSelect = $("#exercise-add-load-basis");
   if (!poolSelect || !basisSelect) return;
-  const pools = catalogue.pools || [];
-  const currentPool = poolSelect.value;
-  poolSelect.innerHTML = '<option value="">— none —</option>' + pools.map((name) =>
-    `<option value="${esc(name)}">${esc(name)}</option>`).join("");
-  poolSelect.value = pools.includes(currentPool) ? currentPool : "";
-  const basis = catalogue.load_basis || [];
-  const currentBasis = basisSelect.value;
-  basisSelect.innerHTML = '<option value="">— none —</option>' + basis.map((name) =>
-    `<option value="${esc(name)}">${esc(name)}</option>`).join("");
-  basisSelect.value = basis.includes(currentBasis) ? currentBasis : "";
+  if (!poolSelect.disabled) {
+    const pools = catalogue.pools || [];
+    const currentPool = poolSelect.value;
+    poolSelect.innerHTML = '<option value="">— none —</option>' + pools.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (currentPool && !pools.includes(currentPool)) {
+      const legacy = document.createElement("option");
+      legacy.value = currentPool;
+      legacy.textContent = currentPool + " (legacy)";
+      poolSelect.appendChild(legacy);
+    }
+    poolSelect.value = currentPool || "";
+  }
+  if (!basisSelect.disabled) {
+    const basis = catalogue.load_basis || [];
+    const currentBasis = basisSelect.value;
+    basisSelect.innerHTML = '<option value="">— none —</option>' + basis.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (currentBasis && !basis.includes(currentBasis)) {
+      const legacy = document.createElement("option");
+      legacy.value = currentBasis;
+      legacy.textContent = currentBasis + " (legacy)";
+      basisSelect.appendChild(legacy);
+    }
+    basisSelect.value = currentBasis || "";
+  }
 }
 
 let exerciseTrendsGeneration = 0;
@@ -311,14 +334,61 @@ function openExerciseDetails(row) {
   $("#exercise-detail-direct-erector").checked = !!props.direct_erector;
   const catalogueFields = $("#exercise-catalogue-fields");
   if (catalogueFields) {
-    catalogueFields.hidden = !isNew;
+    catalogueFields.hidden = false;
+    const current = (row && row.catalogue) || {};
+    const currentPools = current.pools || [];
+    const currentTax = current.tax || {};
+    const poolSelect = $("#exercise-add-pool");
+    const positionInput = $("#exercise-add-position");
+    const basisSelect = $("#exercise-add-load-basis");
+    const note = $("#exercise-add-pool-note");
+    poolSelect.disabled = false;
+    positionInput.disabled = false;
+    basisSelect.disabled = false;
+    populateExerciseAddCatalogue();
+    for (const axis of TAX_AXES) {
+      const value = currentTax[axis];
+      $(`#exercise-add-tax-${axis}`).value = value == null ? "" : String(value);
+    }
+    if (current.load_basis
+        && ![...basisSelect.options].some((option) => option.value === current.load_basis)) {
+      const legacyBasis = document.createElement("option");
+      legacyBasis.value = current.load_basis;
+      legacyBasis.textContent = current.load_basis + " (legacy)";
+      basisSelect.appendChild(legacyBasis);
+    }
+    basisSelect.value = current.load_basis || "";
     if (isNew) {
-      populateExerciseAddCatalogue();
-      for (const id of [
-        "#exercise-add-pool", "#exercise-add-position", "#exercise-add-load-basis",
-        "#exercise-add-tax-axial", "#exercise-add-tax-systemic",
-        "#exercise-add-tax-skill", "#exercise-add-tax-rom",
-      ]) $(id).value = "";
+      poolSelect.value = "";
+      positionInput.value = "";
+      basisSelect.value = "";
+      for (const axis of TAX_AXES) $(`#exercise-add-tax-${axis}`).value = "";
+      if (note) note.textContent = "";
+    } else if (currentPools.length > 1) {
+      poolSelect.innerHTML = '<option value="">multiple pools — leave unchanged</option>';
+      poolSelect.value = "";
+      poolSelect.disabled = true;
+      positionInput.value = "";
+      positionInput.disabled = true;
+      if (note) {
+        note.textContent = "Pools: " + currentPools.map((entry) => entry.pool).join(", ")
+          + ". Edit config/catalogue.v1.yaml to change a multi-pool membership.";
+      }
+    } else if (currentPools.length === 1) {
+      const membership = currentPools[0];
+      if (![...poolSelect.options].some((option) => option.value === membership.pool)) {
+        const legacy = document.createElement("option");
+        legacy.value = membership.pool;
+        legacy.textContent = membership.pool + " (legacy)";
+        poolSelect.appendChild(legacy);
+      }
+      poolSelect.value = membership.pool;
+      positionInput.value = String(membership.position);
+      if (note) note.textContent = "";
+    } else {
+      poolSelect.value = "";
+      positionInput.value = "";
+      if (note) note.textContent = "";
     }
   }
   $("#exercise-detail-day-roles").value = (props.day_roles || []).join(", ");
@@ -341,9 +411,13 @@ function openExerciseDetails(row) {
   // one exercise's dimension over to another.
   const sameExercise = demandDimensionSelect.dataset.exerciseId === (row ? row.id : "");
   const previousDimension = sameExercise ? demandDimensionSelect.value : "";
-  demandDimensionSelect.innerHTML = Object.keys(demands.dimensions)
+  const demandDimensions = Object.keys(demands.dimensions);
+  const optionDimensions = demandDimensions.length
+    ? demandDimensions
+    : (meta.in_scope || ["axial_spinal", "trunk_stability", "technical", "local_muscular"]);
+  demandDimensionSelect.innerHTML = optionDimensions
     .map((dimension) => `<option>${esc(dimension)}</option>`).join("");
-  if (previousDimension && previousDimension in demands.dimensions) {
+  if (previousDimension && optionDimensions.includes(previousDimension)) {
     demandDimensionSelect.value = previousDimension;
   }
   demandDimensionSelect.dataset.exerciseId = row ? row.id : "";
@@ -477,34 +551,61 @@ function saveExerciseDetails(event) {
   // reconstruct them here.
   delete props.day_roles;
   const isNew = !window.__exerciseDetailsRow;
+  const rowCatalogue = isNew ? {} : (window.__exerciseDetailsRow.catalogue || {});
   const tax = {};
-  for (const axis of ["axial", "systemic", "skill", "rom"]) {
+  for (const axis of TAX_AXES) {
     const raw = $(`#exercise-add-tax-${axis}`)?.value || "";
     if (raw) tax[axis] = Number(raw);
   }
-  const pool = isNew ? ($("#exercise-add-pool")?.value || "") : "";
-  const positionRaw = isNew ? ($("#exercise-add-position")?.value || "").trim() : "";
-  const loadBasis = isNew ? ($("#exercise-add-load-basis")?.value || "") : "";
   const taxCount = Object.keys(tax).length;
-  if (pool && taxCount !== 4) {
-    $("#exercise-details-msg").textContent =
-      "All four tax ordinals are required when adding to a candidate pool.";
-    $("#exercise-add-tax-axial").focus();
-    return;
-  }
-  if (!pool && taxCount > 0 && taxCount !== 4) {
+  const poolSelect = $("#exercise-add-pool");
+  const multiPool = !isNew && ((rowCatalogue.pools || []).length > 1);
+  const pool = poolSelect && !poolSelect.disabled ? (poolSelect.value || "") : "";
+  const positionRaw = multiPool ? "" : ($("#exercise-add-position")?.value || "").trim();
+  const loadBasis = $("#exercise-add-load-basis")?.value || "";
+  if (taxCount > 0 && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
       "Fill all four tax ordinals or leave all four blank.";
     $("#exercise-add-tax-axial").focus();
     return;
   }
+  if (isNew && pool && taxCount !== 4) {
+    $("#exercise-details-msg").textContent =
+      "All four tax ordinals are required when adding to a candidate pool.";
+    $("#exercise-add-tax-axial").focus();
+    return;
+  }
+  const catalogue = {};
+  if (isNew) {
+    if (pool || loadBasis || taxCount) {
+      catalogue.tax = taxCount ? tax : null;
+      catalogue.pools = pool ? { [pool]: positionRaw ? Number(positionRaw) : null } : {};
+      catalogue.load_basis = loadBasis || null;
+    }
+  } else {
+    if (!sameTax(taxCount ? tax : null, rowCatalogue.tax || null)) {
+      catalogue.tax = taxCount ? tax : null;
+    }
+    if (!multiPool) {
+      const existingPools = rowCatalogue.pools || [];
+      const existing = existingPools[0] || null;
+      const desiredPool = pool || "";
+      const desiredPosition = desiredPool && positionRaw ? Number(positionRaw) : null;
+      const changed = existing
+        ? (desiredPool !== existing.pool || desiredPosition !== existing.position)
+        : Boolean(desiredPool);
+      if (changed) {
+        catalogue.pools = desiredPool ? { [desiredPool]: desiredPosition } : {};
+      }
+    }
+    const existingBasis = rowCatalogue.load_basis || "";
+    if ((loadBasis || "") !== existingBasis) {
+      catalogue.load_basis = loadBasis || null;
+    }
+  }
   const payload = { id, props, note: $("#exercise-detail-note").value };
-  if (isNew && (pool || loadBasis || taxCount)) {
-    payload.catalogue = {
-      tax: taxCount ? tax : null,
-      pools: pool ? { [pool]: positionRaw ? Number(positionRaw) : null } : {},
-      load_basis: loadBasis || null,
-    };
+  if (Object.keys(catalogue).length) {
+    payload.catalogue = catalogue;
   }
   $("#exercise-details-msg").textContent = "Saving…";
   api("/api/exercises", {

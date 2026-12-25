@@ -21,6 +21,7 @@ from strength_coach.store import exercise_admin
 from strength_coach.utils import config_write, exercises, paths
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
+_UNSET = object()
 _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 _SECTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
 _LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
@@ -58,6 +59,29 @@ def choices() -> dict[str, Any]:
     }
 
 
+def catalogue_rows() -> dict[str, dict[str, Any]]:
+    """Current catalogue values keyed by exercise id, for the edit dialog."""
+    doc = _read_document()
+    rows: dict[str, dict[str, Any]] = {}
+    for exercise_id, tax in (doc.get("tax") or {}).items():
+        rows.setdefault(str(exercise_id), {})["tax"] = {
+            axis: tax.get(axis) for axis in TAX_AXES if isinstance(tax, dict)
+        }
+    for pool, ids in (doc.get("pools") or {}).items():
+        for position, exercise_id in enumerate(ids or (), start=1):
+            rows.setdefault(str(exercise_id), {}).setdefault("pools", []).append({
+                "pool": str(pool), "position": position,
+            })
+    for group, ids in (doc.get("load_basis") or {}).items():
+        for exercise_id in ids or ():
+            rows.setdefault(str(exercise_id), {})["load_basis"] = str(group)
+    for name, ids in (doc.get("inference") or {}).items():
+        if isinstance(ids, list):
+            for exercise_id in ids:
+                rows.setdefault(str(exercise_id), {}).setdefault("inference", []).append(str(name))
+    return rows
+
+
 def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
     start = next(
         (index for index, line in enumerate(lines) if line.strip() == f"{section}:"),
@@ -80,13 +104,18 @@ def _insert_list_item(
     """Insert an item into a top-level section's list group, preserving the rest."""
     lines = text.splitlines()
     start, end = _section_bounds(lines, section)
-    group_re = re.compile(rf"^  {re.escape(group)}:\s*(?:#.*)?$")
+    group_re = re.compile(rf"^  {re.escape(group)}:\s*(?:\[\])?\s*(?:#.*)?$")
     header = next(
         (index for index in range(start + 1, end) if group_re.match(lines[index])),
         None,
     )
     if header is None:
         raise ValueError(f"unknown {section} entry {group!r}")
+    if "[]" in lines[header]:
+        comment = ""
+        if " #" in lines[header]:
+            comment = lines[header][lines[header].index(" #"):]
+        lines[header] = f"  {group}:{comment}"
     items: list[tuple[int, str, str]] = []
     index = header + 1
     while index < end:
@@ -142,6 +171,62 @@ def _insert_tax(text: str, entity_id: str, tax: Mapping[str, int]) -> str:
             insert_at -= 1
         lines = lines[:insert_at] + block + [""] + lines[insert_at:]
     return "\n".join(lines) + "\n"
+
+
+def _replace_tax_entry(text: str, entity_id: str, tax: Mapping[str, int] | None) -> str:
+    """Replace or remove one tax entry, leaving the surrounding entries alone."""
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "tax")
+    found = next(
+        (index for index in range(start + 1, end)
+         if (match := _SECTION_ENTITY.match(lines[index]))
+         and match.group(1) == entity_id),
+        None,
+    )
+    if found is None:
+        if tax is None:
+            return text
+        return _insert_tax(text, entity_id, tax)
+    stop = found + 1
+    while stop < end and not _SECTION_ENTITY.match(lines[stop]):
+        stop += 1
+    block = [] if tax is None else [f"  {entity_id}:"] + [
+        f"    {axis}: {tax[axis]}" for axis in TAX_AXES
+    ]
+    updated = lines[:found] + block + lines[stop:]
+    return "\n".join(updated) + "\n"
+
+
+def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str, bool]:
+    """Remove one item from every list group of a top-level section."""
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, section)
+    kept: list[str] = []
+    removed = False
+    for index, line in enumerate(lines):
+        match = _LIST_ITEM.match(line) if start < index < end else None
+        if match and match.group(3).strip() == item:
+            removed = True
+            continue
+        kept.append(line)
+    if removed:
+        start, end = _section_bounds(kept, section)
+        group_re = re.compile(r"^  ([A-Za-z0-9_]+):\s*(\[\])?\s*(#.*)?$")
+        for index in range(start + 1, end):
+            group = group_re.match(kept[index])
+            if not group or group.group(2):
+                continue
+            has_items = False
+            cursor = index + 1
+            while cursor < end and not group_re.match(kept[cursor]):
+                if _LIST_ITEM.match(kept[cursor]):
+                    has_items = True
+                    break
+                cursor += 1
+            if not has_items:
+                comment = " " + group.group(3) if group.group(3) else ""
+                kept[index] = f"  {group.group(1)}: []{comment}"
+    return "\n".join(kept) + "\n", removed
 
 
 def _validate_tax(tax: Mapping[str, Any]) -> dict[str, int]:
@@ -331,6 +416,147 @@ def _add_locked(
             # added exercise; regenerate from the restored sources so they agree again.
             # A failure here is surfaced as a note, never suppressed: the generated
             # files may then be stale until the next refresh.
+            try:
+                problems = _refresh_outputs()
+            except Exception as refresh_exc:
+                notes.append(
+                    "regenerating the catalogue outputs after rollback failed, so the "
+                    f"generated files may be inconsistent: {refresh_exc}"
+                )
+            else:
+                if problems:
+                    notes.append(
+                        "the catalogue check still fails after rollback, so the generated "
+                        "files may be inconsistent:\n  " + "\n  ".join(problems)
+                    )
+        try:
+            exercises.reload_taxonomy()
+        except Exception as reload_exc:
+            notes.append(f"reloading the taxonomy after rollback failed: {reload_exc}")
+        for note in notes:
+            exc.add_note(note)
+        raise
+    if catalogue_changed:
+        exercises.reload_taxonomy()
+    return result
+
+
+def update(
+    entity_id: str,
+    props: Mapping[str, Any],
+    *,
+    tax: Any = _UNSET,
+    pools: Any = _UNSET,
+    load_basis: Any = _UNSET,
+    regenerate: bool = False,
+) -> dict[str, Any]:
+    """Edit one existing exercise and any explicitly changed catalogue fields.
+
+    Omitted keyword arguments leave the catalogue untouched. `tax=None`/`tax={}` removes the
+    tax entry; `pools` with `None` or `{}` removes pool membership (otherwise it is the complete
+    desired membership mapping); `load_basis=None` removes the load-basis group.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        return _update_locked(
+            entity_id, props, tax=tax, pools=pools, load_basis=load_basis,
+            regenerate=regenerate,
+        )
+
+
+def _update_locked(
+    entity_id: str,
+    props: Mapping[str, Any],
+    *,
+    tax: Any,
+    pools: Any,
+    load_basis: Any,
+    regenerate: bool,
+) -> dict[str, Any]:
+    entity_id = str(entity_id).strip()
+    if entity_id not in exercises.taxonomy().entities:
+        raise ValueError(f"unknown exercise id {entity_id!r}")
+    doc = _read_document()
+    tax_values: Any = _UNSET
+    if tax is not _UNSET:
+        if tax is None or (isinstance(tax, Mapping) and not tax):
+            tax_values = None
+        elif isinstance(tax, Mapping):
+            tax_values = _validate_tax(tax)
+        else:
+            raise ValueError("tax must be an object with axial/systemic/skill/rom")
+    placements: Any = _UNSET
+    if pools is not _UNSET:
+        if pools is None:
+            placements = {}
+        elif isinstance(pools, Mapping):
+            placements = {}
+            for pool, position in pools.items():
+                if pool not in (doc.get("pools") or {}):
+                    known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
+                    raise ValueError(f"unknown candidate pool {pool!r}; known: {known}")
+                if position is not None and (
+                    isinstance(position, bool) or not isinstance(position, int)
+                ):
+                    raise ValueError("pool position must be an integer or null")
+                placements[str(pool)] = position
+        else:
+            raise ValueError("pools must be an object")
+    load_group: Any = _UNSET
+    if load_basis is not _UNSET:
+        if not load_basis:
+            load_group = None
+        elif load_basis not in (doc.get("load_basis") or {}):
+            known = ", ".join(sorted(str(key) for key in (doc.get("load_basis") or {})))
+            raise ValueError(f"unknown load_basis {load_basis!r}; known: {known}")
+        else:
+            load_group = str(load_basis)
+
+    catalogue_path = _catalogue_path()
+    catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
+    taxonomy_path = paths.taxonomy_yaml()
+    taxonomy_before = taxonomy_path.read_text(encoding="utf-8")
+    text = catalogue_before
+    if tax_values is not _UNSET:
+        text = _replace_tax_entry(text, entity_id, tax_values)
+    if placements is not _UNSET:
+        text, _ = _remove_from_section_lists(text, "pools", entity_id)
+        for pool, position in placements.items():
+            text = _insert_list_item(text, "pools", pool, entity_id, position)
+    if load_group is not _UNSET:
+        text, _ = _remove_from_section_lists(text, "load_basis", entity_id)
+        if load_group is not None:
+            text = _insert_list_item(text, "load_basis", load_group, entity_id, None)
+    if text != catalogue_before:
+        try:
+            yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+
+    catalogue_changed = text != catalogue_before
+    taxonomy_written: list[str] = []
+    catalogue_written: str | None = None
+    refresh_attempted = False
+    try:
+        result = exercise_admin._save(entity_id, props, taxonomy_written)
+        if catalogue_changed:
+            config_write.atomic_write_text(catalogue_path, text)
+            catalogue_written = text
+        if regenerate and catalogue_changed:
+            refresh_attempted = True
+            problems = _refresh_outputs()
+            if problems:
+                raise ValueError("catalogue check failed after edit:\n  " + "\n  ".join(problems))
+    except Exception as exc:
+        notes: list[str] = []
+        _restore_if_unchanged(
+            taxonomy_path, taxonomy_before,
+            taxonomy_written[-1] if taxonomy_written else None, "the taxonomy", notes,
+        )
+        _restore_if_unchanged(
+            catalogue_path, catalogue_before, catalogue_written,
+            "the catalogue source", notes,
+        )
+        if refresh_attempted:
             try:
                 problems = _refresh_outputs()
             except Exception as refresh_exc:

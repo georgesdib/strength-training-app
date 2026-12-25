@@ -40,7 +40,7 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Programme forecast | `programme` | Programme page | same forecast |
 | Outcomes | `outcomes` | Outcomes page | same report |
 | Measurements | `measure` | Measures page | same metric service |
-| Exercise catalogue | `exercise list/set/add` | Exercises page, including the new-exercise catalogue fields | same `exercise_add` service for adds; `exercise set` edits taxonomy only; advanced catalogue fields (existing entries, pools, slot mappings, comparability, exceptions) are manual YAML/code, not a CLI catalogue editor |
+| Exercise catalogue | `exercise list/set/add` | Exercises page, including tax/pool/load-basis fields for new and existing exercises | same `exercise_add` service for catalogue writes; `exercise set` edits taxonomy only; existing catalogue edits are UI/API-only, and pools, slot mappings, comparability, exceptions and inference editing remain manual YAML/code |
 | Athlete profile/constraints/suitability | `state` | Athlete → Profile / Constraints sub-pages | individual edits only; see gaps |
 | e1RM set/list/withdraw | `e1rm set/list/withdraw` | Athlete page ledger and override form, Exercises tab, post-workout panel | same overrides; withdrawal is the dated append-only tombstone, never a delete |
 | Symptom logging | `symptom` | Athlete → Symptoms & injury sub-page | same region, character and side validation; the form hides characters under *More details*, the CLI repeats `--char` |

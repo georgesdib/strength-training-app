@@ -2031,6 +2031,23 @@ entities:
     vbt_family: shoulder_abduction
     erector_family: false
 
+  seated_cable_leg_curl:
+    display: Seated Cable Leg Curl
+    log_names: [Seated Cable Leg Curl]
+    pattern: knee_flexion
+    main_lift: false
+    primary_compound: false
+    primary_muscles: [hamstrings]
+    e1rm_applicable: true
+    bodyweight_type: false
+    direct_erector: false
+    erector_family: false
+    high_fatigue_spinal: false
+    vbt_family: knee_flexion
+    loadable: true
+    time_based: false
+
+
 alias_overrides:
   - match: "Competition Deadlift"
     canonical: trap_bar_deadlift

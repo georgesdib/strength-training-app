@@ -1534,8 +1534,8 @@
           </details>
         </div>
         <fieldset id="exercise-catalogue-fields" class="form-row" hidden>
-          <legend>Selection catalogue (new exercise only)</legend>
-          <p class="muted">Optional. Adding a candidate pool makes the exercise reachable through the resolver, so all four tax ordinals are required with it. Leave everything blank for a taxonomy-only entry.</p>
+          <legend>Selection catalogue</legend>
+          <p class="muted">Optional. Adding a candidate pool makes the exercise reachable through the resolver, so all four tax ordinals are required with it. Leaving a field blank removes that catalogue membership when editing.</p>
           <div class="form-row">
             <label>Candidate pool <select id="exercise-add-pool"><option value="">— none —</option></select></label>
             <label>Position <input id="exercise-add-position" type="number" min="1" step="1" placeholder="append"></label>
@@ -1547,6 +1547,7 @@
             <label>Tax — skill <select id="exercise-add-tax-skill"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
             <label>Tax — ROM <select id="exercise-add-tax-rom"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
           </div>
+          <span id="exercise-add-pool-note" class="muted"></span>
         </fieldset>
         <div class="form-row">
           <div class="grow">

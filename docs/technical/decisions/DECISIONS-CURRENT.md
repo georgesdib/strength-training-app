@@ -4,7 +4,7 @@
 
 This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.
 
-**375 current decisions** — 315 active, 60 partially superseded or withdrawn; **22 historical** (superseded or withdrawn) remain in the log only.
+**376 current decisions** — 316 active, 60 partially superseded or withdrawn; **22 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -51,6 +51,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
   - Superseded in part: generated `stimulus.ratings` artifact clause only → `DEC-RESOLVER-49`
 - **`DEC-CATALOGUE-03`** (2026-12-25) — **The Exercises tab edits `config/exercises/taxonomy.v1.yaml` directly, and the UI override file is removed.** Saves are field-level, atomic edits that preserve comments around untouched fields; ids stay immutable. The judgmental `config/catalogue.v1.yaml` (tax ordinals, candidate pools/order, comparability/inference membership) remains hand-authored and is tracked as ROADMAP §4.19 P3. One coalescing background worker regenerates the generated docs after taxonomy or session-template saves (`programme_summary`, `workout_generation_example`, `build_catalogue`); the save returns without waiting for the slow engine example, and `GET /api/templates` exposes `docs_refreshing`.
 - **`DEC-CATALOGUE-04`** (2026-12-25) — **A shared `exercise_add.add` service is the deterministic add-exercise path in both CLI and web.** It writes the taxonomy plus optional tax ordinals, candidate pools (with 1-based positions), load-basis group and inference-list membership to `config/catalogue.v1.yaml`, validates every name/value before writing, regenerates the catalogue outputs, and rolls both files back when the post-write catalogue check fails. The Exercises tab's Add exercise form exposes tax, one pool/position and load basis; `strength-coach exercise add` exposes repeatable pools and inference lists. New pools, slot mappings, comparability pairs and exception editing remain a code edit (ROADMAP P3).
+- **`DEC-CATALOGUE-05`** (2026-12-25) — **Tax, one candidate-pool membership and the load-basis group are editable for an existing exercise as well as a new one.** The Exercises dialog shows the selection-catalogue fields for both; the API accepts `catalogue` on `POST /api/exercises` and the shared `exercise_add.update` service validates names/ordinals, replaces the one pool membership or removes it when blank, moves or removes the load-basis group, removes tax entries, regenerates the catalogue outputs and rolls back both source files if the catalogue check fails. An exercise in more than one pool shows its pool membership read-only; inference, pool management, catalogue slot mappings, comparability pairs and exceptions remain outside the dialog and roadmap P3.
 
 ## DEC-CONTINUITY
 

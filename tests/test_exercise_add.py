@@ -120,6 +120,70 @@ def test_choices_expose_pools_and_lists(tmp_path, monkeypatch):
     assert values["tax_axes"] == ["axial", "systemic", "skill", "rom"]
 
 
+def test_catalogue_rows_describe_existing_memberships(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    rows = exercise_add.catalogue_rows()
+    assert rows["ssb_squat"]["load_basis"] == "safety_bar"
+    assert rows["ssb_squat"]["tax"]["axial"] == 2
+    pause_pools = {entry["pool"] for entry in rows["bench_press_pause"]["pools"]}
+    assert pause_pools == {"bench_support", "bench_main"}
+
+
+def test_update_moves_existing_catalogue_fields(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    exercise_add.update(
+        "ssb_squat", {},
+        tax={"axial": 3, "systemic": 3, "skill": 3, "rom": 3},
+        pools={"accessory_row": 1},
+        load_basis="dumbbell",
+    )
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["tax"]["ssb_squat"] == {
+        "axial": 3, "systemic": 3, "skill": 3, "rom": 3,
+    }
+    assert "ssb_squat" not in source["pools"]["squat_main"]
+    assert source["pools"]["accessory_row"][0] == "ssb_squat"
+    assert "ssb_squat" not in source["load_basis"]["safety_bar"]
+    assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
+
+
+def test_update_can_clear_memberships_without_touching_unmentioned_fields(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    exercise_add.update("ssb_squat", {}, pools={})
+    middle = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert all("ssb_squat" not in ids for ids in middle["pools"].values())
+    assert middle["tax"] == before["tax"]
+    assert middle["load_basis"] == before["load_basis"]
+    exercise_add.update("ssb_squat", {}, tax=None, load_basis=None)
+    after = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert "ssb_squat" not in after["tax"]
+    assert all("ssb_squat" not in ids for ids in after["load_basis"].values())
+
+
+def test_update_refuses_unknown_existing_id(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="unknown exercise id"):
+        exercise_add.update("missing_lift", {}, tax=TAX)
+
+
+def test_update_failure_rolls_both_files_back(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    taxonomy_path = tmp_path / "config/exercises/taxonomy.v1.yaml"
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    taxonomy_before = taxonomy_path.read_text(encoding="utf-8")
+    catalogue_before = catalogue_path.read_text(encoding="utf-8")
+    monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
+    with pytest.raises(ValueError, match="catalogue check failed"):
+        exercise_add.update(
+            "ssb_squat", {}, pools={"accessory_row": None}, regenerate=True,
+        )
+    assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
+    assert catalogue_path.read_text(encoding="utf-8") == catalogue_before
+
+
 def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
     monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: [])
