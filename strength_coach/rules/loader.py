@@ -94,7 +94,7 @@ class RuleDocument:
         return tuple(rule.id for rule in self.rules)
 
     def collection(self, name: str) -> tuple[str, ...]:
-        """Resolve a scope reference such as `$primary_compounds`."""
+        """Resolve a scope reference such as `$main_lifts`."""
         key = name[1:] if name.startswith("$") else name
         try:
             return self.collections[key]
