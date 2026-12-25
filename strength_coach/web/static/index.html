@@ -953,6 +953,34 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>Selection catalogue</h2><span class="muted">judgmental source</span></div>
+        <p class="section-help"><span>Edits <code>config/catalogue.v1.yaml</code> directly; the generated catalogue files refresh from it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
+        <h3>Slot mappings</h3>
+        <p class="muted">Maps each session slot to a candidate pool. Use Edit on a row to load it into the form.</p>
+        <div id="catalogue-slot-list"></div>
+        <div class="form-row">
+          <label>Session <select id="catalogue-slot-session"></select></label>
+          <label>Slot <input id="catalogue-slot-name" list="catalogue-slot-names" placeholder="squat_main" pattern="[a-z0-9][a-z0-9_]*"></label>
+          <datalist id="catalogue-slot-names"></datalist>
+          <label>Candidate pool <select id="catalogue-slot-pool"></select></label>
+          <button class="primary" id="catalogue-slot-save" type="button">Save mapping</button>
+          <button class="ghost" id="catalogue-slot-remove" type="button">Remove mapping</button>
+          <span id="catalogue-slot-msg" class="muted" role="status" aria-live="polite"></span>
+        </div>
+        <h3>Comparability pairs</h3>
+        <p class="muted">A = load-comparable and applied automatically; B = near-comparable, confirmation required; C = different lift, never automatic.</p>
+        <div id="catalogue-pair-list"></div>
+        <div class="form-row">
+          <label>Class <select id="catalogue-pair-class"></select></label>
+          <label>Exercise A <select id="catalogue-pair-first"></select></label>
+          <label>Exercise B <select id="catalogue-pair-second"></select></label>
+          <button class="primary" id="catalogue-pair-save" type="button">Save pair</button>
+          <button class="ghost" id="catalogue-pair-remove" type="button">Remove pair</button>
+          <span id="catalogue-pair-msg" class="muted" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>Session templates</h2><span class="muted">YAML</span></div>
         <p class="section-help"><span>Controls which exercises/variants fill each session slot, plus sets, reps, RIR, rest and time cap. Day roles are derived from this file.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Template field guide</a></p>
         <p class="muted" id="template-summary-status"></p>
@@ -1546,6 +1574,11 @@
             <label>Tax — systemic <select id="exercise-add-tax-systemic"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
             <label>Tax — skill <select id="exercise-add-tax-skill"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
             <label>Tax — ROM <select id="exercise-add-tax-rom"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
+          </div>
+          <div class="grow">
+            <span class="field-label">Inference lists</span>
+            <div id="exercise-add-inference" class="choice-list" role="group" aria-label="Inference lists"></div>
+            <span class="muted">List membership lets imported sessions infer their session type. The singular hinge lift remains separate.</span>
           </div>
           <span id="exercise-add-pool-note" class="muted"></span>
         </fieldset>

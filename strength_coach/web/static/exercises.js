@@ -135,6 +135,35 @@ function populateExerciseAddCatalogue() {
     }
     basisSelect.value = currentBasis || "";
   }
+  const inferenceHost = $("#exercise-add-inference");
+  if (inferenceHost && !inferenceHost.children.length) {
+    populateExerciseInferenceChoices([]);
+  }
+}
+
+function inferenceChoicesHtml(selected) {
+  const names = (window.__exerciseCatalog?.catalogue?.inference || []).map(String);
+  const chosen = new Set((selected || []).map(String));
+  return names.map((name) => `<label class="choice">
+    <input type="checkbox" data-inference value="${esc(name)}"${chosen.has(name) ? " checked" : ""}>
+    <span>${esc(name)}</span></label>`).join(
+    "") || '<span class="muted">No list-valued inference groups.</span>';
+}
+
+function populateExerciseInferenceChoices(selected) {
+  const host = $("#exercise-add-inference");
+  if (host) host.innerHTML = inferenceChoicesHtml(selected);
+}
+
+function selectedInferenceIn(selector) {
+  return [...document.querySelectorAll(`${selector} [data-inference]:checked`)]
+    .map((input) => input.value);
+}
+
+function sameStringSet(left, right) {
+  const a = new Set((left || []).map(String));
+  const b = new Set((right || []).map(String));
+  return a.size === b.size && [...a].every((value) => b.has(value));
 }
 
 let exerciseTrendsGeneration = 0;
@@ -346,6 +375,7 @@ function openExerciseDetails(row) {
     positionInput.disabled = false;
     basisSelect.disabled = false;
     populateExerciseAddCatalogue();
+    populateExerciseInferenceChoices(isNew ? [] : (current.inference || []));
     for (const axis of TAX_AXES) {
       const value = currentTax[axis];
       $(`#exercise-add-tax-${axis}`).value = value == null ? "" : String(value);
@@ -563,6 +593,7 @@ function saveExerciseDetails(event) {
   const pool = poolSelect && !poolSelect.disabled ? (poolSelect.value || "") : "";
   const positionRaw = multiPool ? "" : ($("#exercise-add-position")?.value || "").trim();
   const loadBasis = $("#exercise-add-load-basis")?.value || "";
+  const inference = selectedInferenceIn("#exercise-add-inference");
   if (taxCount > 0 && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
       "Fill all four tax ordinals or leave all four blank.";
@@ -577,10 +608,11 @@ function saveExerciseDetails(event) {
   }
   const catalogue = {};
   if (isNew) {
-    if (pool || loadBasis || taxCount) {
+    if (pool || loadBasis || taxCount || inference.length) {
       catalogue.tax = taxCount ? tax : null;
       catalogue.pools = pool ? { [pool]: positionRaw ? Number(positionRaw) : null } : {};
       catalogue.load_basis = loadBasis || null;
+      if (inference.length) catalogue.inference = inference;
     }
   } else {
     if (!sameTax(taxCount ? tax : null, rowCatalogue.tax || null)) {
@@ -601,6 +633,9 @@ function saveExerciseDetails(event) {
     const existingBasis = rowCatalogue.load_basis || "";
     if ((loadBasis || "") !== existingBasis) {
       catalogue.load_basis = loadBasis || null;
+    }
+    if (!sameStringSet(inference, rowCatalogue.inference || [])) {
+      catalogue.inference = inference;
     }
   }
   const payload = { id, props, note: $("#exercise-detail-note").value };
@@ -633,6 +668,7 @@ function saveExerciseDetails(event) {
       "catalogue-pool": "#exercise-add-pool",
       "catalogue-tax": "#exercise-add-tax-axial",
       "catalogue-load-basis": "#exercise-add-load-basis",
+      "catalogue-inference": "#exercise-add-inference",
     }));
 }
 
@@ -705,6 +741,187 @@ function renderExerciseCatalog() {
   document.querySelectorAll("[data-e1rm-exercise]").forEach((button) => {
     button.addEventListener("click", () => openExerciseE1rm(button.dataset.e1rmExercise));
   });
+}
+
+function ensureCatalogueOption(select, value) {
+  if (!select || !value) return;
+  if ([...select.options].some((option) => option.value === value)) return;
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = value;
+  select.appendChild(option);
+}
+
+function renderCatalogueSlots() {
+  const host = $("#catalogue-slot-list");
+  if (!host) return;
+  const mappings = window.__exerciseCatalog?.catalogue?.slots || [];
+  if (!mappings.length) {
+    host.innerHTML = "<p class='empty'>No slot mappings.</p>";
+    return;
+  }
+  host.innerHTML = `<div class="table-scroll"><table>
+    <thead><tr><th>Session</th><th>Slot</th><th>Candidate pool</th><th></th></tr></thead>
+    <tbody>${mappings.map((item) => `<tr>
+      <td><code>${esc(item.session)}</code></td>
+      <td><code>${esc(item.slot)}</code></td>
+      <td><code>${esc(item.pool)}</code></td>
+      <td><div class="row-actions"><button class="ghost" type="button" data-catalogue-slot-edit="${esc(item.session)}|${esc(item.slot)}">Edit</button></div></td>
+    </tr>`).join("")}</tbody></table></div>`;
+}
+
+function renderCataloguePairs() {
+  const host = $("#catalogue-pair-list");
+  if (!host) return;
+  const pairs = window.__exerciseCatalog?.catalogue?.comparability_pairs || [];
+  if (!pairs.length) {
+    host.innerHTML = "<p class='empty'>No comparability pairs.</p>";
+    return;
+  }
+  const body = pairs.map((item) => {
+    const [first, second] = (item.pair || []).map(String);
+    return `<tr>
+      <td><span class="pill">${esc(item.class)}</span></td>
+      <td><code>${esc(first)}</code> ↔ <code>${esc(second)}</code></td>
+      <td><div class="row-actions"><button class="ghost" type="button" data-catalogue-pair-edit="${esc(item.class)}|${esc(first)}|${esc(second)}">Edit</button></div></td>
+    </tr>`;
+  }).join("");
+  host.innerHTML = `<div class="table-scroll"><table>
+    <thead><tr><th>Class</th><th>Pair</th><th></th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+
+function populateCatalogueEditors() {
+  const data = window.__exerciseCatalog;
+  if (!data) return;
+  const catalogue = data.catalogue || {};
+  const entities = data.entities || [];
+  const sessionSelect = $("#catalogue-slot-session");
+  if (sessionSelect) {
+    const current = sessionSelect.value;
+    const sessions = (catalogue.slot_sessions || []).map(String);
+    sessionSelect.innerHTML = sessions.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (current && sessions.includes(current)) sessionSelect.value = current;
+  }
+  const slotNames = $("#catalogue-slot-names");
+  if (slotNames) {
+    const names = [...new Set((catalogue.slots || []).map((entry) => String(entry.slot)))].sort();
+    slotNames.innerHTML = names.map((name) => `<option value="${esc(name)}"></option>`).join("");
+  }
+  const poolSelect = $("#catalogue-slot-pool");
+  if (poolSelect) {
+    const current = poolSelect.value;
+    const pools = (catalogue.pools || []).map(String);
+    poolSelect.innerHTML = '<option value="">— choose —</option>' + pools.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (current && pools.includes(current)) poolSelect.value = current;
+  }
+  const classSelect = $("#catalogue-pair-class");
+  if (classSelect) {
+    const current = classSelect.value;
+    const classes = (catalogue.comparability_classes || ["A", "B", "C"]).map(String);
+    classSelect.innerHTML = '<option value="">— choose —</option>' + classes.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (current && classes.includes(current)) classSelect.value = current;
+  }
+  for (const selector of ["#catalogue-pair-first", "#catalogue-pair-second"]) {
+    const select = $(selector);
+    if (!select) continue;
+    const current = select.value;
+    select.innerHTML = '<option value="">— choose —</option>' + entities.map((row) =>
+      `<option value="${esc(row.id)}">${esc(row.display || row.id)} (${esc(row.id)})</option>`
+    ).join("");
+    if (current && entities.some((row) => row.id === current)) select.value = current;
+  }
+  renderCatalogueSlots();
+  renderCataloguePairs();
+}
+
+function loadCatalogueSlotIntoForm(session, slot) {
+  const sessionSelect = $("#catalogue-slot-session");
+  ensureCatalogueOption(sessionSelect, session);
+  if (sessionSelect) sessionSelect.value = session;
+  const nameInput = $("#catalogue-slot-name");
+  if (nameInput) nameInput.value = slot;
+  const mapping = (window.__exerciseCatalog?.catalogue?.slots || []).find((entry) =>
+    entry.session === session && entry.slot === slot);
+  const poolSelect = $("#catalogue-slot-pool");
+  if (poolSelect && mapping) {
+    ensureCatalogueOption(poolSelect, mapping.pool);
+    poolSelect.value = mapping.pool;
+  }
+  const msg = $("#catalogue-slot-msg");
+  if (msg) msg.textContent = `Editing ${session}/${slot}`;
+}
+
+function loadCataloguePairIntoForm(klass, first, second) {
+  const classSelect = $("#catalogue-pair-class");
+  ensureCatalogueOption(classSelect, klass);
+  if (classSelect) classSelect.value = klass;
+  for (const [selector, value] of [
+    ["#catalogue-pair-first", first], ["#catalogue-pair-second", second],
+  ]) {
+    const select = $(selector);
+    ensureCatalogueOption(select, value);
+    if (select) select.value = value;
+  }
+  const msg = $("#catalogue-pair-msg");
+  if (msg) msg.textContent = `Editing ${first} ↔ ${second} in class ${klass}`;
+}
+
+async function saveCatalogueSlot(remove) {
+  const session = $("#catalogue-slot-session")?.value || "";
+  const slot = ($("#catalogue-slot-name")?.value || "").trim();
+  const pool = $("#catalogue-slot-pool")?.value || "";
+  const msg = $("#catalogue-slot-msg");
+  if (!session || !slot) {
+    if (msg) msg.textContent = "Choose a session and enter a slot.";
+    return;
+  }
+  if (!remove && !pool) {
+    if (msg) msg.textContent = "Choose a candidate pool, or use Remove mapping.";
+    return;
+  }
+  if (msg) msg.textContent = remove ? "Removing…" : "Saving…";
+  try {
+    await api("/api/catalogue/slots", {
+      method: "POST",
+      body: JSON.stringify({ session, slot, pool: remove ? null : pool }),
+    });
+    await loadExerciseCatalog();
+    if (msg) msg.textContent = remove ? "Slot mapping removed." : "Slot mapping saved.";
+    notify("Selection catalogue updated.");
+  } catch (error) {
+    if (msg) msg.innerHTML = `<span class="warnbox">${esc(error.message)}</span>`;
+  }
+}
+
+async function saveCataloguePair(remove) {
+  const klass = $("#catalogue-pair-class")?.value || "";
+  const first = $("#catalogue-pair-first")?.value || "";
+  const second = $("#catalogue-pair-second")?.value || "";
+  const msg = $("#catalogue-pair-msg");
+  if (!klass || !first || !second) {
+    if (msg) msg.textContent = "Choose a class and two exercises.";
+    return;
+  }
+  if (first === second) {
+    if (msg) msg.textContent = "Choose two different exercises.";
+    return;
+  }
+  if (msg) msg.textContent = remove ? "Removing…" : "Saving…";
+  try {
+    await api("/api/catalogue/comparability", {
+      method: "POST",
+      body: JSON.stringify({ class: klass, pair: [first, second], remove }),
+    });
+    await loadExerciseCatalog();
+    if (msg) msg.textContent = remove ? "Comparability pair removed." : "Comparability pair saved.";
+    notify("Selection catalogue updated.");
+  } catch (error) {
+    if (msg) msg.innerHTML = `<span class="warnbox">${esc(error.message)}</span>`;
+  }
 }
 
 function exerciseE1rmOverrideUrl(exerciseId) {
@@ -854,6 +1071,7 @@ async function loadExerciseCatalog() {
     select.value = current;
     if (typeof populateThrottlePatterns === "function") populateThrottlePatterns(data.patterns);
     renderExerciseCatalog();
+    populateCatalogueEditors();
     loadTemplateStatus().catch(() => {});
   } catch (error) {
     $("#exercise-catalog").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
@@ -882,3 +1100,19 @@ $("#exercise-search").addEventListener("input", renderExerciseCatalog);
 $("#exercise-filter").addEventListener("change", renderExerciseCatalog);
 $("#exercise-refresh").addEventListener("click", loadExerciseCatalog);
 $("#exercise-add").addEventListener("click", () => openExerciseDetails(null));
+$("#catalogue-slot-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-catalogue-slot-edit]");
+  if (!button) return;
+  const [session, slot] = button.dataset.catalogueSlotEdit.split("|");
+  loadCatalogueSlotIntoForm(session, slot);
+});
+$("#catalogue-slot-save").addEventListener("click", () => saveCatalogueSlot(false));
+$("#catalogue-slot-remove").addEventListener("click", () => saveCatalogueSlot(true));
+$("#catalogue-pair-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-catalogue-pair-edit]");
+  if (!button) return;
+  const [klass, first, second] = button.dataset.cataloguePairEdit.split("|");
+  loadCataloguePairIntoForm(klass, first, second);
+});
+$("#catalogue-pair-save").addEventListener("click", () => saveCataloguePair(false));
+$("#catalogue-pair-remove").addEventListener("click", () => saveCataloguePair(true));

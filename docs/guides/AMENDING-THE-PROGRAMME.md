@@ -153,7 +153,9 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    is direct 1 plus configured indirect 0.25.
 4. If you changed an exercise **candidate pool**, edit `config/catalogue.v1.yaml` (see
    [Exercise variants](../technical/features/EXERCISE-VARIANTS.md)) and rebuild it; do not edit the generated
-   `selection-tax.v1.yaml` or `variants.v1.yaml` by hand.
+   `selection-tax.v1.yaml` or `variants.v1.yaml` by hand. The Exercises tab's **Selection catalogue**
+   panel edits slot-to-pool mappings and comparability pairs through the same shared service, and the
+   exercise dialog covers tax, one existing pool, load basis and inference lists.
 5. Regenerate the checked-in documentation:
 
    ```bash
@@ -229,7 +231,8 @@ profile or turn the budget off.
 or restore the committed file and save again. Do not edit the database.
 
 **I changed the exercise catalogue.** Candidate pools are separate from the session template.
-After editing `config/catalogue.v1.yaml`, rebuild the generated files with
+Edits made in the Exercises tab regenerate the catalogue files automatically. If you edited
+`config/catalogue.v1.yaml` by hand, rebuild the generated files with
 `tools/build_catalogue.py --write`; otherwise the resolver keeps using the old pool.
 
 ## 6. Related documents

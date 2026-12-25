@@ -119,6 +119,30 @@ def test_exercise_add_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     assert any(row["id"] == "added_row" for row in result["entities"])
 
 
+def test_catalogue_slot_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
+    _catalogue_root(tmp_path, monkeypatch)
+    _assert_blocked_by_lock(
+        lambda: exercise_add.set_slot_pool("squat", "squat_main", "bench_main")
+    )
+    source = yaml.safe_load(
+        (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+    )
+    assert source["slots"]["squat"]["squat_main"] == "bench_main"
+
+
+def test_comparability_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
+    _catalogue_root(tmp_path, monkeypatch)
+    _assert_blocked_by_lock(
+        lambda: exercise_add.set_comparability_pair(
+            "B", "bench_press", "floor_press",
+        )
+    )
+    assert any(
+        entry["pair"] == ["bench_press", "floor_press"]
+        for entry in exercise_add.comparability_pairs()
+    )
+
+
 def test_template_write_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     template = tmp_path / "session-types.v1.yaml"
     template.write_text("session_types: {}\n", encoding="utf-8")

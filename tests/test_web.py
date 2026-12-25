@@ -4364,7 +4364,105 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
 def test_catalog_payload_reports_catalogue_memberships(server):
     status, body = get(server, "/api/exercises/catalog")
     assert status == 200
-    row = next(item for item in json.loads(body)["entities"] if item["id"] == "ssb_squat")
+    data = json.loads(body)
+    row = next(item for item in data["entities"] if item["id"] == "ssb_squat")
     assert row["catalogue"]["tax"]["axial"] == 2
     assert row["catalogue"]["load_basis"] == "safety_bar"
     assert any(entry["pool"] == "squat_main" for entry in row["catalogue"]["pools"])
+    assert any(
+        entry["session"] == "squat" and entry["slot"] == "squat_main"
+        for entry in data["catalogue"]["slots"]
+    )
+    assert any(entry["class"] == "B" for entry in data["catalogue"]["comparability_pairs"])
+
+
+def test_web_catalogue_slot_mapping_edit_writes_the_source(server, monkeypatch, tmp_path):
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    calls: list[str] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        scoped.setattr(
+            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+        )
+        exercises.reload_taxonomy()
+        result = post(server, "/api/catalogue/slots", {
+            "session": "squat", "slot": "squat_main", "pool": "bench_main",
+        })
+        assert result["ok"] is True
+        assert any(
+            entry["session"] == "squat" and entry["slot"] == "squat_main"
+            and entry["pool"] == "bench_main"
+            for entry in result["catalogue"]["slots"]
+        )
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert source["slots"]["squat"]["squat_main"] == "bench_main"
+        assert calls == ["refresh"]
+    exercises.reload_taxonomy()
+
+
+def test_web_comparability_pair_edit_writes_the_source(server, monkeypatch, tmp_path):
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    calls: list[str] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        scoped.setattr(
+            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+        )
+        exercises.reload_taxonomy()
+        result = post(server, "/api/catalogue/comparability", {
+            "class": "B", "pair": ["bench_press", "floor_press"],
+        })
+        assert result["ok"] is True
+        assert any(
+            entry["class"] == "B" and entry["pair"] == ["bench_press", "floor_press"]
+            for entry in result["catalogue"]["comparability_pairs"]
+        )
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert ["bench_press", "floor_press"] in source["comparability_pairs"]["B"]
+
+        removed = post(server, "/api/catalogue/comparability", {
+            "class": "B", "pair": ["bench_press", "floor_press"], "remove": True,
+        })
+        assert removed["ok"] is True
+        assert not any(
+            set(entry["pair"]) == {"bench_press", "floor_press"}
+            for entry in removed["catalogue"]["comparability_pairs"]
+        )
+        assert calls == ["refresh", "refresh"]
+    exercises.reload_taxonomy()
+
+
+def test_web_exercise_edit_replaces_inference_membership(server, monkeypatch, tmp_path):
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    calls: list[str] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        scoped.setattr(
+            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+        )
+        exercises.reload_taxonomy()
+        result = post(server, "/api/exercises", {
+            "id": "ssb_squat", "props": {},
+            "catalogue": {"inference": ["bench_lifts"]},
+        })
+        assert any(row["id"] == "ssb_squat" for row in result["entities"])
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert "ssb_squat" in source["inference"]["bench_lifts"]
+        assert "ssb_squat" not in source["inference"]["squat_lifts"]
+        assert calls == ["refresh"]
+    exercises.reload_taxonomy()

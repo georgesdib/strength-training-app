@@ -5944,6 +5944,37 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch_post_3(self, path: str, body: dict) -> bool:
         """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/catalogue/slots":
+            raw_pool = body.get("pool")
+            pool = None if raw_pool in (None, "") else str(raw_pool).strip()
+            try:
+                exercise_add.set_slot_pool(
+                    str(body.get("session") or ""),
+                    str(body.get("slot") or ""),
+                    pool, regenerate=True,
+                )
+            except ValueError as exc:
+                raise FieldError(str(exc), {"slot": str(exc)}) from exc
+            _schedule_generated_doc_refresh()
+            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
+            return True
+        if path == "/api/catalogue/comparability":
+            raw_pair = body.get("pair")
+            if not isinstance(raw_pair, list) or len(raw_pair) != 2:
+                raise FieldError(
+                    "pair must contain exactly two exercise ids", {"pair": "two ids"}
+                )
+            try:
+                exercise_add.set_comparability_pair(
+                    str(body.get("class") or ""),
+                    str(raw_pair[0]), str(raw_pair[1]),
+                    remove=bool(body.get("remove")), regenerate=True,
+                )
+            except ValueError as exc:
+                raise FieldError(str(exc), {"pair": str(exc)}) from exc
+            _schedule_generated_doc_refresh()
+            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
+            return True
         if path == "/api/exercises":
             entity_id = str(body.get("id") or "").strip()
             props = body.get("props") or {}
@@ -5988,10 +6019,6 @@ class Handler(BaseHTTPRequestHandler):
                             regenerate=True,
                         )
                     else:
-                        if inference:
-                            raise ValueError(
-                                "inference membership is not editable for an existing exercise"
-                            )
                         kwargs: dict[str, Any] = {}
                         if "tax" in catalogue:
                             kwargs["tax"] = catalogue.get("tax") or None
@@ -5999,6 +6026,8 @@ class Handler(BaseHTTPRequestHandler):
                             kwargs["pools"] = pools
                         if "load_basis" in catalogue:
                             kwargs["load_basis"] = catalogue.get("load_basis") or None
+                        if "inference" in catalogue:
+                            kwargs["inference"] = inference
                         payload = exercise_add.update(
                             entity_id, props, regenerate=True, **kwargs,
                         )
@@ -6006,7 +6035,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload = exercise_admin.save(entity_id, props)
             except ValueError as exc:
                 raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
-            if before != taxonomy_path.read_bytes():
+            if before != taxonomy_path.read_bytes() or catalogue is not None:
                 _schedule_generated_doc_refresh()
             if note_present:
                 try:

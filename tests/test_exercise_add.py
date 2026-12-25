@@ -118,6 +118,12 @@ def test_choices_expose_pools_and_lists(tmp_path, monkeypatch):
     values = exercise_add.choices()
     assert "accessory_row" in values["pools"]
     assert "squat_main" in values["pools"]
+    assert any(
+        entry["session"] == "squat" and entry["slot"] == "squat_main"
+        for entry in values["slots"]
+    )
+    assert any(entry["class"] == "B" for entry in values["comparability_pairs"])
+    assert "squat" in values["slot_sessions"]
     assert "dumbbell" in values["load_basis"]
     assert "hinge_support_lifts" in values["inference"]
     assert values["tax_axes"] == ["axial", "systemic", "skill", "rom"]
@@ -219,3 +225,167 @@ def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):
     )
     assert source["pools"]["accessory_row"][2] == "cli_added_row"
     assert source["tax"]["cli_added_row"] == TAX
+
+
+def test_update_replaces_inference_membership(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert "ssb_squat" in before["inference"]["squat_lifts"]
+
+    exercise_add.update("ssb_squat", {}, inference=["bench_lifts"])
+    after = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert "ssb_squat" in after["inference"]["bench_lifts"]
+    assert "ssb_squat" not in after["inference"]["squat_lifts"]
+
+    exercise_add.update("ssb_squat", {}, inference=[])
+    cleared = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert all(
+        "ssb_squat" not in values
+        for values in cleared["inference"].values()
+        if isinstance(values, list)
+    )
+
+
+def test_update_refuses_an_invalid_inference_value(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown inference"):
+        exercise_add.update("ssb_squat", {}, inference=["no_such_list"])
+    with pytest.raises(ValueError, match="inference must be a list"):
+        exercise_add.update("ssb_squat", {}, inference="bench_lifts")
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_slot_mapping_can_be_changed_added_and_removed(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    exercise_add.set_slot_pool("squat", "squat_main", "bench_main")
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["slots"]["squat"]["squat_main"] == "bench_main"
+
+    exercise_add.set_slot_pool("squat", "new_slot", "bench_main")
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["slots"]["squat"]["new_slot"] == "bench_main"
+
+    exercise_add.set_slot_pool("squat", "squat_main", None)
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert "squat_main" not in source["slots"]["squat"]
+
+
+def test_slot_mapping_removing_the_last_entry_keeps_an_empty_mapping(
+    tmp_path, monkeypatch,
+):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    catalogue_path.write_text(
+        "pools:\n  squat_main:\n  - ssb_squat\n"
+        "slots:\n  squat:\n    squat_main: squat_main\n"
+        "tax: {}\n",
+        encoding="utf-8",
+    )
+    exercise_add.set_slot_pool("squat", "squat_main", None)
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["slots"]["squat"] == {}
+    assert "  squat: {}" in catalogue_path.read_text(encoding="utf-8")
+
+
+def test_slot_mapping_refuses_unknown_names_and_keeps_the_source(
+    tmp_path, monkeypatch,
+):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown session type"):
+        exercise_add.set_slot_pool("not_a_session", "squat_main", "bench_main")
+    with pytest.raises(ValueError, match="slot must be lower snake case"):
+        exercise_add.set_slot_pool("squat", "bad slot", "bench_main")
+    with pytest.raises(ValueError, match="unknown candidate pool"):
+        exercise_add.set_slot_pool("squat", "squat_main", "no_such_pool")
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_comparability_pair_can_be_added_moved_and_removed(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    exercise_add.set_comparability_pair("B", "bench_press", "floor_press")
+    pairs = exercise_add.comparability_pairs()
+    assert {"class": "B", "pair": ["bench_press", "floor_press"]} in pairs
+
+    exercise_add.set_comparability_pair("C", "bench_press", "floor_press")
+    pairs = exercise_add.comparability_pairs()
+    assert {"class": "C", "pair": ["bench_press", "floor_press"]} in pairs
+    assert not any(
+        entry["class"] == "B"
+        and set(entry["pair"]) == {"bench_press", "floor_press"}
+        for entry in pairs
+    )
+
+    exercise_add.set_comparability_pair("C", "bench_press", "floor_press", remove=True)
+    pairs = exercise_add.comparability_pairs()
+    assert not any(
+        set(entry["pair"]) == {"bench_press", "floor_press"} for entry in pairs
+    )
+    assert yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))["inference"]
+
+
+def test_comparability_pair_refuses_bad_names_and_classes(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="class must be A, B or C"):
+        exercise_add.set_comparability_pair("D", "bench_press", "floor_press")
+    with pytest.raises(ValueError, match="two different exercise ids"):
+        exercise_add.set_comparability_pair("B", "bench_press", "bench_press")
+    with pytest.raises(ValueError, match="unknown exercise id"):
+        exercise_add.set_comparability_pair("B", "bench_press", "not_a_lift")
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_catalogue_edit_rolls_back_when_regeneration_fails(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
+    with pytest.raises(ValueError, match="catalogue check failed"):
+        exercise_add.set_slot_pool(
+            "squat", "squat_main", "bench_main", regenerate=True,
+        )
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: [])
+    from strength_coach import cli
+
+    code = cli.main([
+        "exercise", "edit", "--id", "ssb_squat", "--json", "{}",
+        "--tax", json.dumps(TAX), "--pool", "accessory_row:1",
+        "--load-basis", "dumbbell", "--inference", "bench_lifts",
+    ])
+    assert code == 0
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["tax"]["ssb_squat"] == TAX
+    assert source["pools"]["accessory_row"][0] == "ssb_squat"
+    assert "ssb_squat" not in source["pools"]["squat_main"]
+    assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
+    assert "ssb_squat" in source["inference"]["bench_lifts"]
+
+    code = cli.main([
+        "exercise", "edit", "--id", "ssb_squat",
+        "--clear-tax", "--clear-pools", "--clear-load-basis",
+        "--clear-inference",
+    ])
+    assert code == 0
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert "ssb_squat" not in source["tax"]
+    assert all("ssb_squat" not in values for values in source["pools"].values())
+    assert all("ssb_squat" not in values for values in source["load_basis"].values())
+    assert all(
+        "ssb_squat" not in values
+        for values in source["inference"].values()
+        if isinstance(values, list)
+    )

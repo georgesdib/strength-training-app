@@ -2602,6 +2602,26 @@ def test_exercise_save_reports_why_it_did_not_send() -> None:
     # A catalogue that has not loaded leaves the required pattern select empty.
     assert "loadExerciseCatalog().then" in exercises
 
+
+def test_exercise_selection_catalogue_editors_are_exposed() -> None:
+    page = INDEX.read_text(encoding="utf-8")
+    exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")
+    assert 'id="catalogue-slot-list"' in page
+    assert 'id="catalogue-slot-session"' in page
+    assert 'id="catalogue-pair-list"' in page
+    assert 'id="catalogue-pair-class"' in page
+    assert 'id="exercise-add-inference"' in page
+    assert "populateCatalogueEditors" in exercises
+    assert "renderCatalogueSlots" in exercises
+    assert "renderCataloguePairs" in exercises
+    assert "data-catalogue-slot-edit" in exercises
+    assert "data-catalogue-pair-edit" in exercises
+    assert "/api/catalogue/slots" in exercises
+    assert "/api/catalogue/comparability" in exercises
+    assert "inferenceChoicesHtml" in exercises
+    assert "sameStringSet" in exercises
+    assert "catalogue.inference = inference" in exercises
+
 def test_a_started_preview_never_carries_its_build_time() -> None:
     """build_ms is view-only: it must not be frozen into the plan a workout is started from."""
     node = shutil.which("node")

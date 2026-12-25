@@ -322,6 +322,30 @@ def _build_parser() -> argparse.ArgumentParser:
         "--inference", action="append", default=[],
         help="inference list to append the new id to (repeatable)",
     )
+    edit_parser = exercise_sub.add_parser(
+        "edit", help="edit one existing exercise and its selection-catalogue entries"
+    )
+    edit_parser.add_argument("--id", required=True, help="existing canonical exercise id")
+    edit_parser.add_argument("--json", default="{}", dest="props_json",
+                             help='JSON object of taxonomy properties (default {})')
+    edit_parser.add_argument("--tax", default=None,
+                             help='JSON object with axial/systemic/skill/rom ordinals 1-3')
+    edit_parser.add_argument(
+        "--pool", action="append", default=[], metavar="NAME[:POSITION]",
+        help="candidate pool to include; replaces the pool membership (repeatable)",
+    )
+    edit_parser.add_argument("--load-basis", default=None, help="load-basis group")
+    edit_parser.add_argument(
+        "--inference", action="append", default=[],
+        help="inference list to include; replaces inference membership (repeatable)",
+    )
+    edit_parser.add_argument("--clear-tax", action="store_true", help="remove the tax entry")
+    edit_parser.add_argument("--clear-pools", action="store_true",
+                             help="remove all candidate-pool membership")
+    edit_parser.add_argument("--clear-load-basis", action="store_true",
+                             help="remove the load-basis group")
+    edit_parser.add_argument("--clear-inference", action="store_true",
+                             help="remove all inference-list membership")
     demands_cmd = exercise_sub.add_parser(
         "demands", help="rate or inspect the companion demand catalogue"
     )
@@ -1877,6 +1901,34 @@ def _cmd_exercise_demands(args) -> int:
     return 0
 
 
+def _parse_exercise_pools(values: list[str]) -> tuple[dict[str, int | None], str | None]:
+    """Parse repeatable NAME[:POSITION] pool arguments for the exercise commands."""
+    pools: dict[str, int | None] = {}
+    for raw in values:
+        name, separator, position = raw.partition(":")
+        if not name:
+            return {}, "--pool requires a pool name (or name:position)"
+        if separator and position:
+            try:
+                parsed = int(position)
+            except ValueError:
+                return {}, f"--pool position must be an integer: {raw!r}"
+            pools[name] = parsed
+        else:
+            pools[name] = None
+    return pools, None
+
+
+def _parse_exercise_inference(values: list[str]) -> list[str]:
+    """Parse repeatable or comma-separated inference-list names."""
+    return [
+        item.strip()
+        for value in values
+        for item in value.split(",")
+        if item.strip()
+    ]
+
+
 def _cmd_exercise(args) -> int:
     if args.action == "demands":
         return _cmd_exercise_demands(args)
@@ -1892,27 +1944,11 @@ def _cmd_exercise(args) -> int:
         except json.JSONDecodeError as exc:
             print(f"exercise add: invalid JSON: {exc}")
             return 2
-        pools: dict[str, int | None] = {}
-        for raw in args.pool:
-            name, separator, position = raw.partition(":")
-            if not name:
-                print("--pool requires a pool name (or name:position)")
-                return 2
-            if separator and position:
-                try:
-                    parsed = int(position)
-                except ValueError:
-                    print(f"--pool position must be an integer: {raw!r}")
-                    return 2
-                pools[name] = parsed
-            else:
-                pools[name] = None
-        inference = [
-            item.strip()
-            for value in args.inference
-            for item in value.split(",")
-            if item.strip()
-        ]
+        pools, pool_error = _parse_exercise_pools(args.pool)
+        if pool_error:
+            print(pool_error)
+            return 2
+        inference = _parse_exercise_inference(args.inference)
         try:
             result = exercise_add.add(
                 args.id, props, tax=tax, pools=pools,
@@ -1920,6 +1956,60 @@ def _cmd_exercise(args) -> int:
             )
         except ValueError as exc:
             print(f"exercise add failed: {exc}")
+            return 2
+        row = next(r for r in result["entities"] if r["id"] == args.id)
+        print(f"exercise {args.id}: {row['display']} ({row['pattern']})")
+        return 0
+    if args.action == "edit":
+        try:
+            props = json.loads(args.props_json)
+        except json.JSONDecodeError as exc:
+            print(f"exercise edit: invalid JSON: {exc}")
+            return 2
+        if not isinstance(props, dict):
+            print("exercise edit: --json must be a JSON object")
+            return 2
+        conflicts = [
+            ("--tax", args.tax is not None, "--clear-tax", args.clear_tax),
+            ("--pool", bool(args.pool), "--clear-pools", args.clear_pools),
+            ("--load-basis", args.load_basis is not None, "--clear-load-basis",
+             args.clear_load_basis),
+            ("--inference", bool(args.inference), "--clear-inference",
+             args.clear_inference),
+        ]
+        for setter, has_setter, clearer, has_clearer in conflicts:
+            if has_setter and has_clearer:
+                print(f"exercise edit: {setter} and {clearer} are mutually exclusive")
+                return 2
+        kwargs: dict[str, object] = {}
+        if args.clear_tax:
+            kwargs["tax"] = None
+        elif args.tax is not None:
+            try:
+                kwargs["tax"] = json.loads(args.tax)
+            except json.JSONDecodeError as exc:
+                print(f"exercise edit: invalid --tax JSON: {exc}")
+                return 2
+        if args.clear_pools:
+            kwargs["pools"] = {}
+        elif args.pool:
+            pools, pool_error = _parse_exercise_pools(args.pool)
+            if pool_error:
+                print(pool_error)
+                return 2
+            kwargs["pools"] = pools
+        if args.clear_load_basis:
+            kwargs["load_basis"] = None
+        elif args.load_basis is not None:
+            kwargs["load_basis"] = args.load_basis
+        if args.clear_inference:
+            kwargs["inference"] = []
+        elif args.inference:
+            kwargs["inference"] = _parse_exercise_inference(args.inference)
+        try:
+            result = exercise_add.update(args.id, props, regenerate=True, **kwargs)
+        except ValueError as exc:
+            print(f"exercise edit failed: {exc}")
             return 2
         row = next(r for r in result["entities"] if r["id"] == args.id)
         print(f"exercise {args.id}: {row['display']} ({row['pattern']})")

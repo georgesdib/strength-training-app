@@ -1,17 +1,17 @@
-"""Add one exercise across the taxonomy and the selection-catalogue source.
+"""Edit the taxonomy and the selection-catalogue source safely.
 
-This is the deterministic path behind `strength-coach exercise add` and the Exercises-tab
-add dialog. It writes the taxonomy with the existing comment-preserving editor, updates
-`config/catalogue.v1.yaml` only for the explicitly supplied judgmental fields (tax ordinals,
-candidate-pool membership and position, load-basis group, inference lists), and can refresh
-the generated catalogue files. It never invents a tax ordinal, pool position or pool name.
+This is the deterministic path behind the CLI exercise commands, the Exercises-tab add/edit
+dialog and the catalogue slot-mapping and comparability editors. It writes the taxonomy with
+the existing comment-preserving editor, updates `config/catalogue.v1.yaml` only for the
+explicitly supplied judgmental fields, and can refresh the generated catalogue files. It
+never invents a tax ordinal, pool position or pool name.
 """
 
 from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,13 @@ _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 _SECTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
 _EXCEPTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s")
 _LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
+_SLOT_SESSION = re.compile(r"^  ([a-z0-9][a-z0-9_]*):(?:\s*\{\})?\s*(?:#.*)?$")
+_SLOT_ENTRY = re.compile(r"^    ([a-z0-9][a-z0-9_]*):")
+_COMPARABILITY_CLASS = re.compile(
+    r"^  ([A-Za-z0-9_]+):\s*(\[\])?\s*(?:#.*)?$"
+)
+_PAIR_FIRST = re.compile(r"^  - - ([a-z0-9][a-z0-9_]*)\s*(?:#.*)?$")
+_PAIR_SECOND = re.compile(r"^    - ([a-z0-9][a-z0-9_]*)\s*(?:#.*)?$")
 
 
 def _catalogue_path() -> Path:
@@ -40,7 +47,7 @@ def _read_document() -> dict[str, Any]:
 
 
 def choices() -> dict[str, Any]:
-    """The pool, load-basis and inference names the add form may choose from."""
+    """The names and current values the catalogue editors may choose from."""
     doc = _read_document()
     pools = doc.get("pools") or {}
     slots = doc.get("slots") or {}
@@ -56,6 +63,12 @@ def choices() -> dict[str, Any]:
             str(name) for name, values in (doc.get("inference") or {}).items()
             if isinstance(values, list)
         ),
+        "slot_sessions": [
+            str(name) for name in (doc.get("slots") or {}) if isinstance(name, str)
+        ],
+        "slots": slot_mappings(doc),
+        "comparability_classes": ["A", "B", "C"],
+        "comparability_pairs": comparability_pairs(doc),
         "tax_axes": list(TAX_AXES),
     }
 
@@ -81,6 +94,32 @@ def catalogue_rows() -> dict[str, dict[str, Any]]:
             for exercise_id in ids:
                 rows.setdefault(str(exercise_id), {}).setdefault("inference", []).append(str(name))
     return rows
+
+
+def slot_mappings(doc: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
+    """Current session/slot-to-pool mappings from the catalogue source, in file order."""
+    data = doc if doc is not None else _read_document()
+    out: list[dict[str, str]] = []
+    for session, slots in (data.get("slots") or {}).items():
+        if not isinstance(slots, Mapping):
+            continue
+        for slot, pool in slots.items():
+            out.append({"session": str(session), "slot": str(slot), "pool": str(pool)})
+    return out
+
+
+def comparability_pairs(doc: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Current explicit comparability pairs with their class, in file order."""
+    data = doc if doc is not None else _read_document()
+    out: list[dict[str, Any]] = []
+    for klass, pairs in (data.get("comparability_pairs") or {}).items():
+        for pair in pairs or ():
+            if (isinstance(pair, Sequence) and not isinstance(pair, str)
+                    and len(pair) == 2):
+                out.append({
+                    "class": str(klass), "pair": [str(pair[0]), str(pair[1])],
+                })
+    return out
 
 
 def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
@@ -286,17 +325,23 @@ def _refresh_outputs() -> list[str]:
     from tools import catalogue as catalogue_tool
 
     build_catalogue.write()
+    # The generated inference document is cached for the import path; a catalogue edit
+    # must not leave the old membership lists in memory.
+    from strength_coach.ingest import sessions as sessions_module
+
+    sessions_module.session_inference.cache_clear()
     return list(catalogue_tool.problems())
 
 
 def _restore_if_unchanged(
     path: Path, before: str, written: str | None, label: str, notes: list[str],
+    *, operation: str = "add",
 ) -> None:
     """Roll one file back to `before`, but only over the exact text this add wrote.
 
     If the file no longer holds what this operation wrote, someone else edited it
-    during the add (another process; in-process writers hold the config-write lock),
-    and restoring the pre-add snapshot would erase that edit. Leave it standing and
+    during the operation (another process; in-process writers hold the config-write lock),
+    and restoring the pre-edit snapshot would erase that edit. Leave it standing and
     say so on the raised error instead.
     """
     if written is None:
@@ -317,8 +362,313 @@ def _restore_if_unchanged(
     elif current != before:
         notes.append(
             f"rollback left {label} ({path}) as it now stands: it changed during "
-            "the add, so restoring the pre-add snapshot would erase that edit"
+            f"the {operation}, so restoring the pre-{operation} snapshot would erase that edit"
         )
+
+
+def _trailing_comment(line: str) -> str:
+    """Return a line's trailing YAML comment, including its leading space."""
+    _head, separator, tail = line.partition("#")
+    return f" #{tail}" if separator else ""
+
+
+def _edit_catalogue_source(mutate: Callable[[str], str], *, regenerate: bool) -> None:
+    """Apply one checked catalogue-source edit, with rollback and optional regeneration."""
+    path = _catalogue_path()
+    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    after = mutate(before)
+    if after == before:
+        return
+    try:
+        yaml.safe_load(after)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+
+    written: str | None = None
+    refresh_attempted = False
+    try:
+        config_write.atomic_write_text(path, after)
+        written = after
+        if regenerate:
+            refresh_attempted = True
+            problems = _refresh_outputs()
+            if problems:
+                raise ValueError(
+                    "catalogue check failed after edit:\n  " + "\n  ".join(problems)
+                )
+    except Exception as exc:
+        notes: list[str] = []
+        _restore_if_unchanged(
+            path, before, written, "the catalogue source", notes, operation="edit",
+        )
+        if refresh_attempted:
+            try:
+                problems = _refresh_outputs()
+            except Exception as refresh_exc:
+                notes.append(
+                    "regenerating the catalogue outputs after rollback failed, so the "
+                    f"generated files may be inconsistent: {refresh_exc}"
+                )
+            else:
+                if problems:
+                    notes.append(
+                        "the catalogue check still fails after rollback, so the "
+                        "generated files may be inconsistent:\n  " + "\n  ".join(problems)
+                    )
+        for note in notes:
+            exc.add_note(note)
+        raise
+
+
+def _slot_section(lines: list[str]) -> tuple[int, int]:
+    return _section_bounds(lines, "slots")
+
+
+def _slot_block(
+    lines: list[str], session: str, start: int, end: int,
+) -> tuple[int, int] | None:
+    header = next(
+        (
+            index for index in range(start + 1, end)
+            if (match := _SLOT_SESSION.match(lines[index])) and match.group(1) == session
+        ),
+        None,
+    )
+    if header is None:
+        return None
+    block_end = next(
+        (
+            index for index in range(header + 1, end)
+            if _SLOT_SESSION.match(lines[index])
+        ),
+        end,
+    )
+    return header, block_end
+
+
+def _set_slot_pool_text(text: str, session: str, slot: str, pool: str | None) -> str:
+    """Set or remove one `slots:` mapping without rewriting unrelated fields."""
+    lines = text.splitlines()
+    start, end = _slot_section(lines)
+    block = _slot_block(lines, session, start, end)
+    if block is None:
+        raise ValueError(f"catalogue source has no {session!r} slot block")
+    header, block_end = block
+    existing = next(
+        (
+            index for index in range(header + 1, block_end)
+            if (match := _SLOT_ENTRY.match(lines[index])) and match.group(1) == slot
+        ),
+        None,
+    )
+    if pool is None:
+        if existing is None:
+            return text
+        del lines[existing]
+    elif existing is not None:
+        lines[existing] = f"    {slot}: {pool}" + _trailing_comment(lines[existing])
+    else:
+        if "{}" in lines[header]:
+            lines[header] = f"  {session}:" + _trailing_comment(lines[header])
+        start, end = _slot_section(lines)
+        block = _slot_block(lines, session, start, end)
+        if block is None:
+            raise ValueError(f"catalogue source has no {session!r} slot block")
+        header, block_end = block
+        insert_at = block_end
+        while insert_at > header + 1 and (
+            not lines[insert_at - 1].strip()
+            or lines[insert_at - 1].lstrip().startswith("#")
+        ):
+            insert_at -= 1
+        lines.insert(insert_at, f"    {slot}: {pool}")
+
+    start, end = _slot_section(lines)
+    block = _slot_block(lines, session, start, end)
+    if block is None:
+        return "\n".join(lines) + "\n"
+    header, block_end = block
+    if (
+        not any(_SLOT_ENTRY.match(lines[index]) for index in range(header + 1, block_end))
+        and "{}" not in lines[header]
+    ):
+        lines[header] = f"  {session}: {{}}" + _trailing_comment(lines[header])
+    return "\n".join(lines) + "\n"
+
+
+def set_slot_pool(
+    session: str, slot: str, pool: str | None, *, regenerate: bool = False,
+) -> None:
+    """Set or remove one session/slot candidate-pool mapping in the source."""
+    with config_write.CONFIG_WRITE_LOCK:
+        _set_slot_pool_locked(session, slot, pool, regenerate=regenerate)
+
+
+def _set_slot_pool_locked(
+    session: str, slot: str, pool: str | None, *, regenerate: bool,
+) -> None:
+    """Apply one slot mapping with the config-write lock already held."""
+    session_name = str(session).strip()
+    slot_name = str(slot).strip()
+    doc = _read_document()
+    slots = doc.get("slots") or {}
+    if not isinstance(slots, Mapping) or session_name not in slots:
+        known = ", ".join(sorted(str(name) for name in slots)) if isinstance(slots, Mapping) else ""
+        raise ValueError(f"unknown session type {session_name!r}; known: {known}")
+    if not exercise_admin.ID_RE.match(slot_name):
+        raise ValueError("slot must be lower snake case and start with a letter or digit")
+    pool_name = None if pool in (None, "") else str(pool).strip()
+    if pool_name is not None and pool_name not in (doc.get("pools") or {}):
+        known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
+        raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
+    current_slots = slots.get(session_name) or {}
+    current = current_slots.get(slot_name) if isinstance(current_slots, Mapping) else None
+    if current == pool_name:
+        return
+    if pool_name is None and current is None:
+        return
+    _edit_catalogue_source(
+        lambda text: _set_slot_pool_text(text, session_name, slot_name, pool_name),
+        regenerate=regenerate,
+    )
+
+
+def _comparability_classes(
+    lines: list[str], start: int, end: int,
+) -> list[tuple[int, int, str, bool]]:
+    headers = [
+        (index, match.group(1), bool(match.group(2)))
+        for index in range(start + 1, end)
+        if (match := _COMPARABILITY_CLASS.match(lines[index]))
+    ]
+    return [
+        (
+            header,
+            headers[position + 1][0] if position + 1 < len(headers) else end,
+            name,
+            empty,
+        )
+        for position, (header, name, empty) in enumerate(headers)
+    ]
+
+
+def _remove_pair_text(text: str, first: str, second: str) -> tuple[str, bool]:
+    """Remove every line-form entry for one comparability pair."""
+    wanted = frozenset((first, second))
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "comparability_pairs")
+    removed = False
+    index = start + 1
+    while index < end:
+        first_match = _PAIR_FIRST.match(lines[index])
+        second_match = _PAIR_SECOND.match(lines[index + 1]) if index + 1 < end else None
+        if first_match and second_match and frozenset(
+            (first_match.group(1), second_match.group(1))
+        ) == wanted:
+            del lines[index:index + 2]
+            end -= 2
+            removed = True
+            continue
+        index += 1
+    if not removed:
+        return text, False
+    start, end = _section_bounds(lines, "comparability_pairs")
+    for header, block_end, name, empty in _comparability_classes(lines, start, end):
+        if empty:
+            continue
+        if not any(_PAIR_FIRST.match(lines[line]) for line in range(header + 1, block_end)):
+            lines[header] = f"  {name}: []" + _trailing_comment(lines[header])
+    return "\n".join(lines) + "\n", True
+
+
+def _add_pair_text(text: str, klass: str, first: str, second: str) -> str:
+    """Append one line-form pair to a class block, creating it when absent."""
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "comparability_pairs")
+    blocks = _comparability_classes(lines, start, end)
+    target = next((block for block in blocks if block[2] == klass), None)
+    pair_lines = [f"  - - {first}", f"    - {second}"]
+    if target is None:
+        order = {"A": 0, "B": 1, "C": 2}
+        insert_at = end
+        for header, _block_end, name, _empty in blocks:
+            if order.get(name, 99) > order.get(klass, 99):
+                insert_at = header
+                break
+        lines[insert_at:insert_at] = [f"  {klass}:"] + pair_lines
+        return "\n".join(lines) + "\n"
+    header, block_end, _name, empty = target
+    if empty:
+        lines[header] = f"  {klass}:" + _trailing_comment(lines[header])
+        lines[header + 1:header + 1] = pair_lines
+        return "\n".join(lines) + "\n"
+    insert_at = block_end
+    while insert_at > header + 1 and (
+        not lines[insert_at - 1].strip()
+        or lines[insert_at - 1].lstrip().startswith("#")
+    ):
+        insert_at -= 1
+    lines[insert_at:insert_at] = pair_lines
+    return "\n".join(lines) + "\n"
+
+
+def set_comparability_pair(
+    klass: str, first: str, second: str, *, remove: bool = False,
+    regenerate: bool = False,
+) -> None:
+    """Set, move, or remove one explicit comparability pair.
+
+    The pair is unordered. Adding a pair that is configured in another class moves it;
+    removing a pair that is not configured is a no-op.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        _set_comparability_pair_locked(
+            klass, first, second, remove=remove, regenerate=regenerate,
+        )
+
+
+def _set_comparability_pair_locked(
+    klass: str, first: str, second: str, *, remove: bool, regenerate: bool,
+) -> None:
+    """Apply one comparability-pair change with the config-write lock held."""
+    class_name = str(klass).strip().upper()
+    if class_name not in {"A", "B", "C"}:
+        raise ValueError(f"comparability class must be A, B or C, got {klass!r}")
+    first_id = str(first).strip()
+    second_id = str(second).strip()
+    if not first_id or not second_id:
+        raise ValueError("a comparability pair needs two exercise ids")
+    if first_id == second_id:
+        raise ValueError("a comparability pair needs two different exercise ids")
+    entities = exercises.taxonomy().entities
+    for exercise_id in (first_id, second_id):
+        if exercise_id not in entities:
+            raise ValueError(f"unknown exercise id {exercise_id!r}")
+    configured = next(
+        (
+            entry["class"].upper() for entry in comparability_pairs(_read_document())
+            if frozenset(entry["pair"]) == frozenset((first_id, second_id))
+        ),
+        None,
+    )
+    if remove:
+        if configured is None:
+            return
+        target_class = configured
+    else:
+        if configured == class_name:
+            return
+        target_class = class_name
+
+    def mutate(text: str) -> str:
+        result = text
+        if configured is not None and (remove or configured != target_class):
+            result, _removed = _remove_pair_text(result, first_id, second_id)
+        if not remove:
+            result = _add_pair_text(result, target_class, first_id, second_id)
+        return result
+
+    _edit_catalogue_source(mutate, regenerate=regenerate)
 
 
 def add(
@@ -475,20 +825,22 @@ def update(
     tax: Any = _UNSET,
     pools: Any = _UNSET,
     load_basis: Any = _UNSET,
+    inference: Any = _UNSET,
     regenerate: bool = False,
 ) -> dict[str, Any]:
     """Edit one existing exercise and any explicitly changed catalogue fields.
 
     Omitted keyword arguments leave the catalogue untouched. `tax=None`/`tax={}` removes the
     tax entry; `pools` with `None` or `{}` removes pool membership (otherwise it is the complete
-    desired membership mapping); `load_basis=None` removes the load-basis group. Adding a
-    complete tax entry also removes that id's stale `missing_tax` exception, which would
-    otherwise make the catalogue check reject the edit.
+    desired membership mapping); `load_basis=None` removes the load-basis group; `inference`
+    with `None` or `[]` removes all list memberships (otherwise it is the complete desired
+    set of inference lists). Adding a complete tax entry also removes that id's stale
+    `missing_tax` exception, which would otherwise make the catalogue check reject the edit.
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _update_locked(
             entity_id, props, tax=tax, pools=pools, load_basis=load_basis,
-            regenerate=regenerate,
+            inference=inference, regenerate=regenerate,
         )
 
 
@@ -499,6 +851,7 @@ def _update_locked(
     tax: Any,
     pools: Any,
     load_basis: Any,
+    inference: Any,
     regenerate: bool,
 ) -> dict[str, Any]:
     entity_id = str(entity_id).strip()
@@ -539,6 +892,28 @@ def _update_locked(
             raise ValueError(f"unknown load_basis {load_basis!r}; known: {known}")
         else:
             load_group = str(load_basis)
+    inference_names: Any = _UNSET
+    if inference is not _UNSET:
+        if inference is None:
+            inference_names = ()
+        elif isinstance(inference, (list, tuple)):
+            names: list[str] = []
+            seen: set[str] = set()
+            for raw in inference:
+                name = str(raw).strip()
+                if not name or name in seen:
+                    continue
+                values = (doc.get("inference") or {}).get(name)
+                if values is None:
+                    known = ", ".join(sorted(str(key) for key in (doc.get("inference") or {})))
+                    raise ValueError(f"unknown inference key {name!r}; known: {known}")
+                if not isinstance(values, list):
+                    raise ValueError(f"inference.{name} is not a list")
+                names.append(name)
+                seen.add(name)
+            inference_names = tuple(names)
+        else:
+            raise ValueError("inference must be a list of inference list names")
 
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
@@ -559,6 +934,10 @@ def _update_locked(
         text, _ = _remove_from_section_lists(text, "load_basis", entity_id)
         if load_group is not None:
             text = _insert_list_item(text, "load_basis", load_group, entity_id, None)
+    if inference_names is not _UNSET:
+        text, _ = _remove_from_section_lists(text, "inference", entity_id)
+        for name in inference_names:
+            text = _insert_list_item(text, "inference", name, entity_id, None)
     if text != catalogue_before:
         try:
             yaml.safe_load(text)
