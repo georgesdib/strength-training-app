@@ -441,7 +441,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 - **`DEC-RIR-05`** (2026-11-19) — `RIR 6` is the warm-up sentinel as an equivalence: every warm-up is logged at RIR 6, an RIR-6 row is never working volume, and a stored working flag that disagrees is a data-quality anomaly. An import must not map a working set to RIR 6.
 - **`DEC-RIR-06`** (2026-11-26) — RIR 0 stops being a rule violation: the allowed window on primary compounds becomes **0-4**, so RIR 0 can be logged, enter VBT calibration and carry a declared 3RM/5RM test. It remains `suspect` in `domain.rir`, PRG-RIR-001 still discourages it, prescriptions still target 2-3, and max singles stay forbidden
   - Superseded in part: declared 3RM/5RM test → `DEC-TEST-02`
-- **`DEC-RIR-07`** (2026-12-25) — Scope `PRG-RIR-001` and the new recovery guard by the taxonomy `primary_compound` property instead of the hand-maintained `primary_compounds` collection. Top-set eligibility likewise follows `primary_compound`; the separate `top_set.eligible_lifts` list is removed. The flag set will be trimmed as a follow-up taxonomy change.
+- **`DEC-RIR-07`** (2026-12-25) — Scope `PRG-RIR-001` and the new recovery guard by the taxonomy `primary_compound` property instead of the hand-maintained `primary_compounds` collection. Top-set eligibility likewise follows `primary_compound`; the separate `top_set.eligible_lifts` list is removed. The flag set was trimmed the same day (85 to 70 flagged exercises, `bfa1412c`); 70 is the intended scope for every consumer.
 
 ## DEC-RUBRIC
 
