@@ -66,13 +66,28 @@ source atomically, regenerate the catalogue outputs, and let the background docs
 the generated docs. The exercise is still not programmed until a session template or eligible
 pool includes it; edit templates with the Session templates editor.
 
+### 0.1 What the Exercises UI can and cannot change
+
+| Action | Web UI | CLI / API | Notes |
+|---|---|---|---|
+| Add a new taxonomy entity | Yes | `exercise set` / `exercise add` | `set` is taxonomy-only; `add` also handles catalogue entries |
+| Amend an existing taxonomy entity | Yes | `exercise set` | display, log names, pattern, muscles, flags, VBT family, spinal cost and extra JSON |
+| Rename or delete an exercise id | No | No | IDs are immutable because history is keyed by them. To stop selecting a lift, remove it from templates and candidate pools; its taxonomy entry and history remain |
+| Add catalogue tax ordinals, a pool position and a load-basis group for a new exercise | Yes | `exercise add` | all four tax ordinals are required with a candidate pool; the web form adds one existing pool, the CLI accepts repeatable `--pool` entries and inference lists |
+| Edit catalogue fields for an existing exercise | No | No dedicated command | edit `config/catalogue.v1.yaml`; this is the remaining ROADMAP P3 scope |
+| Create, rename, reorder or delete candidate pools | No | No dedicated command | edit `config/catalogue.v1.yaml` (P3) |
+| Edit the catalogue `slots:` mapping (session type/slot to pool) | No | No dedicated command | edit `config/catalogue.v1.yaml`; Session templates edit slot definitions, not this mapping (P3) |
+| Edit load-basis membership for existing exercises, comparability pairs or catalogue exceptions | No | No dedicated command | edit `config/catalogue.v1.yaml` / `config/catalogue-exceptions.yaml` (P3) |
+| Add the exercise to a programmed session slot | Yes, in the separate Session templates editor | edit `config/templates/session-types.v1.yaml` | pool membership makes it resolver-reachable; the fixed-template path needs a template slot |
+| Rate a demand dimension locally | Yes | `exercise demands set/clear` | only writes the local overlay; reviewed demand claims and evidence remain hand-authored |
+
 | Place | What it needs | Who writes it |
 |---|---|---|
 | `config/exercises/taxonomy.v1.yaml` | identity, log names, pattern, muscles, `vbt_family` | hand |
 | `config/exercises/demands.v1.yaml` | optional demand claims and evidence ids | hand |
 | `config/templates/session-types.v1.yaml` | a slot, if the lift is programmed | hand |
 | `config/rules/programme.v1.yaml` | explicit rule collections other than the taxonomy property scopes | hand |
-| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, load basis, comparability pairs, inference membership | hand (the source) |
+| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, load basis, comparability pairs, inference membership | add flow for a new id, otherwise hand (the source); see §0.1 |
 | `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
 | `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |
 | `config/templates/inference.v1.yaml`, `config/selection-comparability.v1.yaml` | inference lists, load-basis groups, explicit pairs | generated from the source |
