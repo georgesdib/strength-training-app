@@ -16,7 +16,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from pathlib import Path
 
 import pytest
 from conftest import make_training
@@ -3286,10 +3285,7 @@ def test_the_reference_digest_tracks_the_exercise_definitions(tmp_path, monkeypa
     """
     base = tmp_path / "taxonomy.yaml"
     base.write_text("version: '1'\nentities: {}\n")
-    overrides = tmp_path / "overrides.yaml"
-    overrides.write_text("version: '1'\nentities: {}\n")
     monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
-    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
 
     before = web_server._reference_data_digest()
     base.write_text("version: '1'\nentities:\n  a_new_exercise:\n    display: New\n")
@@ -3304,13 +3300,7 @@ def test_the_taxonomy_reloads_when_its_file_changes(tmp_path, monkeypatch):
 
     base = tmp_path / "taxonomy.yaml"
     shutil.copy(paths.taxonomy_yaml(), base)
-    overrides = tmp_path / "overrides.yaml"
-    if Path(paths.exercise_overrides_yaml()).exists():
-        shutil.copy(paths.exercise_overrides_yaml(), overrides)
-    else:
-        overrides.write_text("version: '1'\nentities: {}\n")
     monkeypatch.setattr(paths, "taxonomy_yaml", lambda: base)
-    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: overrides)
     monkeypatch.setattr(exercises, "_TAXONOMY_CACHE", {})
     exercises.reload_taxonomy()
 

@@ -37,17 +37,16 @@ DEPENDENCIES = {
     "materialiser": METHOD_VERSION,
 }
 def _taxonomy_digest() -> str:
-    """Digest of the effective taxonomy files, including UI-written overrides.
+    """Digest of the exercise taxonomy file.
 
     `raw_set_e1rm` reads entity properties (e1RM applicability, power pattern) from the
     taxonomy, so a taxonomy edit must invalidate stored strength payloads even when no source
     mutation occurred.
     """
     digest = hashlib.sha256()
-    for path in (paths.taxonomy_yaml(), paths.exercise_overrides_yaml()):
-        candidate = Path(path)
-        if candidate.exists():
-            digest.update(candidate.read_bytes())
+    candidate = Path(paths.taxonomy_yaml())
+    if candidate.exists():
+        digest.update(candidate.read_bytes())
     return "files:" + digest.hexdigest()
 
 

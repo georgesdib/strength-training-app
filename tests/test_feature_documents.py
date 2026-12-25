@@ -333,13 +333,11 @@ def _without_sources(settings) -> dict:
 
 
 def test_taxonomy_from_document_matches_load() -> None:
-    """The taxonomy builds identically from its two documents or from the files."""
+    """The taxonomy builds identically from its document or from the file."""
     from strength_coach.utils import exercises as exercises_mod
 
-    overrides_source = paths.exercise_overrides_yaml()
     document = exercises_mod.Taxonomy.from_document(
         yaml_files.load_yaml_file(paths.taxonomy_yaml()),
-        yaml_files.load_yaml_file(overrides_source) if overrides_source.exists() else None,
     )
     loaded = exercises_mod.Taxonomy.load()
     assert document.entities == loaded.entities
@@ -348,12 +346,11 @@ def test_taxonomy_from_document_matches_load() -> None:
 
 
 def test_gathered_catalogue_carries_the_taxonomy_and_demands() -> None:
-    """The catalogue half of the document is the shipped taxonomy and its overrides."""
+    """The catalogue half of the document is the shipped taxonomy and its exceptions."""
     from strength_coach.prescribe.gather import catalogue_inputs
 
     catalogue = catalogue_inputs()
     assert catalogue.taxonomy["entities"]
     assert catalogue.demands
-    assert "taxonomy" in catalogue.overrides
     assert "exceptions" in catalogue.overrides
     assert len(catalogue.taxonomy["entities"]) > 100

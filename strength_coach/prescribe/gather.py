@@ -147,19 +147,17 @@ def profile_inputs(conn, as_of: str) -> ProfileInputs:
 
 
 def catalogue_inputs() -> CatalogueInputs:
-    """The exercise taxonomy, its UI overrides and the demand catalogue, pre-parsed.
+    """The exercise taxonomy, catalogue exceptions and the demand catalogue, pre-parsed.
 
-    The taxonomy keeps two documents because they have different owners: the reviewed base
-    (`catalogue.v1.yaml`) and the athlete's field-wise overrides. `overrides` is the catalogue
-    exception list; the demand document is already merged with its local overlay here, so a
-    document build carries the same levels the adapter would read.
+    `overrides` is the catalogue exception list; an older saved document may still carry a
+    taxonomy override map, which the document path keeps merging for replay compatibility.
+    The demand document is already merged with its local overlay here, so a document build
+    carries the same levels the adapter would read.
     """
-    overrides_source = config_io.document_path("exercise_overrides")
     return CatalogueInputs(
         taxonomy=_read("taxonomy"),
         demands=demands_feature.effective_document(),
         overrides={
-            "taxonomy": _read("exercise_overrides") if overrides_source.exists() else {},
             "exceptions": _optional("catalogue_exceptions"),
         },
     )

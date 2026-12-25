@@ -43,7 +43,6 @@ def docs_dir(*parts: str) -> Path:
 TRAINING_LOG_CSV = "training_log.csv"
 
 TAXONOMY_YAML = "exercises/taxonomy.v1.yaml"
-EXERCISE_OVERRIDES_YAML = "exercises/overrides.v1.yaml"
 EXERCISE_DEMANDS_YAML = "exercises/demands.v1.yaml"
 EXPOSURE_YAML = "exposure.v1.yaml"
 SHADOW_YAML = "shadow.v1.yaml"
@@ -72,10 +71,6 @@ def training_log_csv() -> Path:
 
 def taxonomy_yaml() -> Path:
     return config_dir(TAXONOMY_YAML)
-
-
-def exercise_overrides_yaml() -> Path:
-    return config_dir(EXERCISE_OVERRIDES_YAML)
 
 
 def exercise_demands_yaml() -> Path:

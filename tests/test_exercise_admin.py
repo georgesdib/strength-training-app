@@ -71,7 +71,6 @@ def test_edit_base_entity_is_written_directly_to_the_taxonomy(tmp_path, monkeypa
     assert "# keep this field comment" in saved
     base = yaml.safe_load(saved)
     assert base["entities"]["base_lift"]["pattern"] == "hinge"
-    assert not (tmp_path / "config/exercises/overrides.v1.yaml").exists()
 
 
 def test_add_a_new_exercise_and_resolve_it(tmp_path, monkeypatch):

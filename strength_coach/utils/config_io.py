@@ -43,7 +43,6 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
     "derived_structure": lambda: paths.config_dir("derived-structure.v1.yaml"),
     "e1rm_decay": lambda: paths.e1rm_decay_yaml(),
     "exercise_demands": lambda: paths.exercise_demands_yaml(),
-    "exercise_overrides": lambda: paths.exercise_overrides_yaml(),
     "exposure": lambda: paths.exposure_yaml(),
     "fatigue_fitness": lambda: paths.fatigue_fitness_yaml(),
     "recovery_guard": lambda: paths.config_dir("recovery-guard.v1.yaml"),
