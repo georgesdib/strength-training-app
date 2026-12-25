@@ -2354,7 +2354,13 @@ def _cmd_exposure(args) -> int:
                 "  descriptive only; the opt-in trim is off unless the profile enables it"
             )
             return 0
-        report = recovery_guard_feature.status(conn, on_date)
+        # Pass the profile-resolved guard so "recovery_guard.override" applies here too,
+        # not just the config document status() would otherwise load itself.
+        report = recovery_guard_feature.status(
+            conn,
+            on_date,
+            config=settings_profile.feature_settings(conn, on_date).guard,
+        )
         print(f"status: {report.status} — {report.reason}")
         if report.guard_until:
             print(f"window to {report.guard_until}")

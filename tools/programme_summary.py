@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from strength_coach.prescribe import summary
+from strength_coach.utils import config_write
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
 STALE_HINT = "run: python tools/programme_summary.py --write"
@@ -47,14 +48,17 @@ def check(doc: Path = DOC) -> int:
 
 
 def write(doc: Path = DOC) -> int:
-    text = doc.read_text(encoding="utf-8")
-    rendered = summary.render()
-    if summary.extract(text) == rendered:
-        print("programme summary is already current")
+    # Same lock as the exercise/template editors: the render reads the config they
+    # write, and the document must not be replaced under a concurrent refresh.
+    with config_write.CONFIG_WRITE_LOCK:
+        text = doc.read_text(encoding="utf-8")
+        rendered = summary.render()
+        if summary.extract(text) == rendered:
+            print("programme summary is already current")
+            return 0
+        config_write.atomic_write_text(doc, summary.replace(text, rendered))
+        print(f"updated {doc}")
         return 0
-    doc.write_text(summary.replace(text, rendered), encoding="utf-8")
-    print(f"updated {doc}")
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

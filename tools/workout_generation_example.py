@@ -33,7 +33,7 @@ from conftest import make_training  # noqa: E402
 from strength_coach.domain import e1rm as e1rm_mod  # noqa: E402
 from strength_coach.prescribe import build_prescription, loads  # noqa: E402
 from strength_coach.store import db, importer, repositories  # noqa: E402
-from strength_coach.utils import exercises, paths  # noqa: E402
+from strength_coach.utils import config_write, exercises, paths  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "workout_generation_example.yaml"
 DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
@@ -316,14 +316,17 @@ def check(doc: Path = DOC) -> int:
 
 
 def write(doc: Path = DOC) -> int:
-    text = doc.read_text(encoding="utf-8")
-    rendered = render()
-    if extract(text) == rendered:
-        print("workout example is already current")
+    # Same lock as the exercise/template editors: the render reads the config they
+    # write, and the document must not be replaced under a concurrent refresh.
+    with config_write.CONFIG_WRITE_LOCK:
+        text = doc.read_text(encoding="utf-8")
+        rendered = render()
+        if extract(text) == rendered:
+            print("workout example is already current")
+            return 0
+        config_write.atomic_write_text(doc, replace(text, rendered))
+        print(f"updated {doc}")
         return 0
-    doc.write_text(replace(text, rendered), encoding="utf-8")
-    print(f"updated {doc}")
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

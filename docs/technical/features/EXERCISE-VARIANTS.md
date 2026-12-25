@@ -63,7 +63,11 @@ For the common case use the shared add path instead of editing all of these by h
 The Exercises tab's **Add exercise** form calls the same `exercise_add.add` service with tax,
 one candidate pool/position and a load-basis group. Both write the taxonomy and the catalogue
 source atomically, regenerate the catalogue outputs, and let the background docs worker refresh
-the generated docs. The exercise is still not programmed until a session template or eligible
+the generated docs. Exercise saves/adds, session-template saves and generated-file refreshes
+serialise on one in-process config-write lock and replace files atomically; if an add fails
+after writing, its rollback restores only files still holding exactly what the add wrote (a
+concurrent edit is preserved and named on the error) and regenerates the catalogue outputs
+from the restored sources. The exercise is still not programmed until a session template or eligible
 pool includes it; edit templates with the Session templates editor.
 
 ### 0.1 What the Exercises UI can and cannot change

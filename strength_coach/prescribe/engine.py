@@ -1819,7 +1819,9 @@ def _build_on_store(
             "precomputed policy result belongs to a different rule document version"
         )
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
-    guard_config = recovery_guard.RecoveryGuardConfig.from_document(config.guard)
+    # The resolved guard carries any profile "recovery_guard.override" on top of the
+    # config document; rebuilding from config.guard here would silently drop it.
+    guard_config: recovery_guard.RecoveryGuardConfig = resolved.guard
     guard_config.validate_against(context.entities)
     guard_active_back = recovery_guard.active_back_symptom(
         context.symptom_level, context.symptom_on, for_date, guard_config,

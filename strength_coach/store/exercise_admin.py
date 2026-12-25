@@ -8,16 +8,14 @@ because changing one would orphan the history that was just canonicalised under 
 
 from __future__ import annotations
 
-import os
 import re
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_write, exercises, paths
 
 # Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
 # exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
@@ -388,6 +386,26 @@ def catalog() -> dict[str, Any]:
 
 def save(entity_id: str, props: Mapping[str, Any]) -> dict[str, Any]:
     """Create or update one entity in the commented taxonomy. Ids are immutable."""
+    return _save(entity_id, props)
+
+
+def _save(
+    entity_id: str, props: Mapping[str, Any], written_text: list[str] | None = None,
+) -> dict[str, Any]:
+    """`save`, optionally reporting the exact taxonomy text written.
+
+    `exercise_add` passes `written_text` so its rollback can tell the file it wrote
+    apart from a concurrent edit: the text is recorded before the atomic replace, so
+    it is known even if a step after the replace (reload, catalogue read) fails, and
+    a replace that never happened leaves a text the file does not contain.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        return _save_locked(entity_id, props, written_text)
+
+
+def _save_locked(
+    entity_id: str, props: Mapping[str, Any], written_text: list[str] | None,
+) -> dict[str, Any]:
     entity_id = str(entity_id).strip()
     path = paths.taxonomy_yaml()
     base_doc = _read(path)
@@ -415,13 +433,8 @@ def save(entity_id: str, props: Mapping[str, Any]) -> dict[str, Any]:
             "the taxonomy edit did not produce the expected entity: "
             f"intended {merged!r}, parsed {parsed_entity!r}"
         )
-    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent), text=True)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    if written_text is not None:
+        written_text.append(text)
+    config_write.atomic_write_text(path, text)
     exercises.reload_taxonomy()
     return catalog()

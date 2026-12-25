@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
+from strength_coach.utils import config_write  # noqa: E402
 
 SOURCE = "config/catalogue.v1.yaml"
 TAX = "config/selection-tax.v1.yaml"
@@ -190,22 +191,36 @@ def check() -> list[str]:
 
 
 def write() -> None:
-    # The demand coverage block computes reachable ids from the on-disk variants file, so a
-    # source change that changes reachability needs a second pass after variants is written.
-    for _attempt in range(3):
-        changed = False
-        for relative, text in generated().items():
-            path = ROOT / relative
-            if path.read_text(encoding="utf-8") == text:
-                continue
-            path.write_text(text, encoding="utf-8")
-            print(f"updated {relative}")
-            changed = True
-        if not changed:
-            if _attempt == 0:
-                for relative in generated():
-                    print(f"{relative} is already current")
-            return
+    """Regenerate every generated file, atomically, under the config-write lock.
+
+    The lock is the same object the exercise/template editors hold, so a refresh never
+    reads a half-updated taxonomy/catalogue/template set and never writes over an edit
+    in flight. Raises `RuntimeError` if the files still have not converged after three
+    writing passes, rather than leaving stale generated files looking refreshed.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        # The demand coverage block computes reachable ids from the on-disk variants file, so a
+        # source change that changes reachability needs a second pass after variants is written.
+        for attempt in range(3):
+            changed = False
+            for relative, text in generated().items():
+                path = ROOT / relative
+                if path.read_text(encoding="utf-8") == text:
+                    continue
+                config_write.atomic_write_text(path, text)
+                print(f"updated {relative}")
+                changed = True
+            if not changed:
+                if attempt == 0:
+                    for relative in generated():
+                        print(f"{relative} is already current")
+                return
+        stale = check()
+        if stale:
+            raise RuntimeError(
+                "generated catalogue files did not converge after 3 passes:\n  "
+                + "\n  ".join(stale)
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -214,7 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write", action="store_true", help="regenerate the generated files")
     args = parser.parse_args(argv)
     if args.write:
-        write()
+        try:
+            write()
+        except RuntimeError as exc:
+            print(exc)
+            return 1
     found = check()
     for line in found:
         print(line)

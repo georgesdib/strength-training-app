@@ -143,7 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write", action="store_true", help="regenerate the generated parts")
     args = parser.parse_args(argv)
     if args.write:
-        build_catalogue.write()
+        try:
+            build_catalogue.write()
+        except RuntimeError as exc:
+            print(exc)
+            return 1
     found = problems()
     for line in found:
         print(line)

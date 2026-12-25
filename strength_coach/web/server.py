@@ -18,7 +18,6 @@ import json
 import logging
 import math
 import mimetypes
-import os
 import sqlite3
 import sys
 import threading
@@ -146,7 +145,7 @@ from strength_coach.store import (
     server_identity,
     symptom_attribution,
 )
-from strength_coach.utils import docs_manifest, exercises, io_utils, paths
+from strength_coach.utils import config_write, docs_manifest, exercises, io_utils, paths
 from strength_coach.web import (
     exercise_reference,
     ios_plan_worker,
@@ -262,12 +261,16 @@ def _backup_template(path) -> None:
 
 
 def _write_template(text: str) -> None:
-    path = paths.session_types_yaml()
-    if path.exists():
-        _backup_template(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    """Back up and replace the session templates under the config-write lock.
+
+    The backup read and the replace are one unit, and the generated-doc worker (which
+    reads the templates) cannot run between them or over a concurrent template save.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        path = paths.session_types_yaml()
+        if path.exists():
+            _backup_template(path)
+        config_write.atomic_write_text(path, text)
 
 
 _GENERATED_DOC_COND = threading.Condition()
@@ -291,25 +294,31 @@ def _refresh_generated_docs() -> None:
     Runs on the shared worker, never on the save thread. The engine example is the slow part
     (several seconds), so a failed refresh is logged and leaves the docs stale for the next
     UI save rather than making a successful config save fail.
+
+    The whole refresh holds the config-write lock: the generators read the taxonomy,
+    catalogue source and templates, so an exercise or template save must not land
+    half-way through and leave the generated files describing a mix of two states.
+    Each generator also takes the (re-entrant) lock itself for direct callers.
     """
-    try:
-        if str(ROOT) not in sys.path:
-            sys.path.insert(0, str(ROOT))
-        from tools import build_catalogue as catalogue_tool
-        from tools import programme_summary as summary_tool
-        from tools import workout_generation_example as example_tool
-    except Exception:
-        LOGGER.exception("generated documentation tools are unavailable")
-        return
-    for label, refresh in (
-        ("catalogue", catalogue_tool.write),
-        ("programme summary", summary_tool.write),
-        ("workout example", example_tool.write),
-    ):
+    with config_write.CONFIG_WRITE_LOCK:
         try:
-            refresh()
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from tools import build_catalogue as catalogue_tool
+            from tools import programme_summary as summary_tool
+            from tools import workout_generation_example as example_tool
         except Exception:
-            LOGGER.exception("%s documentation refresh failed", label)
+            LOGGER.exception("generated documentation tools are unavailable")
+            return
+        for label, refresh in (
+            ("catalogue", catalogue_tool.write),
+            ("programme summary", summary_tool.write),
+            ("workout example", example_tool.write),
+        ):
+            try:
+                refresh()
+            except Exception:
+                LOGGER.exception("%s documentation refresh failed", label)
 
 
 def _generated_doc_worker() -> None:
@@ -5486,8 +5495,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/recovery-guard":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            # Pass the profile-resolved guard so "recovery_guard.override" applies here
+            # too, not just the config document status() would otherwise load itself.
             self._json(200, self._with_conn(
-                lambda c: recovery_guard_feature.status(c, day).as_dict()
+                lambda c: recovery_guard_feature.status(
+                    c, day,
+                    config=settings_profile.feature_settings(c, day).guard,
+                ).as_dict()
             ))
         elif path == "/api/rir-distribution":
             query = parse_qs(urlparse(self.path).query)
@@ -5894,11 +5908,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "restored": backups[-1].name})
         elif path == "/api/templates/summary":
             doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
-            original = doc.read_text(encoding="utf-8")
-            doc.write_text(
-                programme_summary.replace(original, programme_summary.render()),
-                encoding="utf-8",
-            )
+            with config_write.CONFIG_WRITE_LOCK:
+                original = doc.read_text(encoding="utf-8")
+                config_write.atomic_write_text(
+                    doc, programme_summary.replace(original, programme_summary.render()),
+                )
             self._json(200, {"ok": True})
         elif path == "/api/templates":
             text = str(body.get("yaml") or "")
