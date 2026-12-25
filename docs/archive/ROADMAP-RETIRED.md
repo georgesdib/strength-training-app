@@ -65,6 +65,11 @@ Section numbers are preserved so older references still resolve.
   **Legacy → Heart-rate recovery probe**, and per-set/final-set recovery values remain
   display-only on session detail. No active review cadence. See
   `docs/technical/features/HR-RECOVERY-PROBE.md`.
+- **Measured-test e1RM calibration (ROADMAP §4.19 P1)** — retired 2026-12-25 (`DEC-TEST-02`,
+  `DEC-E1RM-CAL-03`). The declared-test interface, measured-override source, test cadence,
+  calibration report/correction and `tests-needed` coverage surface are removed. Routine RIR-0
+  primary-compound sets are the e1RM observations; a manual e1RM override remains. No action
+  remains.
 
 ## 2. Moved from ROADMAP-DONE.md
 

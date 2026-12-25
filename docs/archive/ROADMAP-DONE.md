@@ -1917,4 +1917,5 @@ three docs/design monitoring documents are marked historical. The monitoring des
 action in §4.19 is closed. The app's phase inventory now reflects the 2026-12-18 closure (Phase 5A closed without Phase 5B;
 monitoring and exposure values remain locked), and the review follow-up is due on 2026-12-18;
 recording the decision in the Today follow-up remains the owner's action. P1 (measured tests for
-e1RM calibration) remains an open roadmap action outside this gate.
+e1RM calibration) remained open at this gate and was retired on 2026-12-25 (`DEC-TEST-02`,
+`DEC-E1RM-CAL-03`).
