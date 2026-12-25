@@ -52,6 +52,35 @@ def test_distribution_window_excludes_old_sets() -> None:
     assert report["rows"] == []
 
 
+def test_distribution_window_covers_exactly_the_configured_days() -> None:
+    rows = [{"Date": "2024-01-01", "Exercise": "Safety Squat Bar",
+             "Weight_Used": "100", "RIR": "0", "Reps_Done": "3"}]
+    with store_with(rows) as store:
+        included = rir_distribution.report(
+            store.connection, "2024-01-28", window_days=28,
+        )
+        excluded = rir_distribution.report(
+            store.connection, "2024-01-29", window_days=28,
+        )
+    assert included["from"] == "2024-01-01"
+    assert [row["exercise_id"] for row in included["rows"]] == ["ssb_squat"]
+    assert excluded["rows"] == []
+
+
+def test_rir_buckets_use_the_shared_classifier() -> None:
+    assert rir_distribution._bucket(5) == "5_plus"
+    assert rir_distribution._bucket(6) == "missing"
+    assert rir_distribution._bucket(10) == "missing"
+    assert rir_distribution._bucket(2.6) == "3"
+    assert rir_distribution._bucket(-1) == "missing"
+    assert rir_distribution._bucket(None) == "missing"
+
+
+def test_the_median_uses_valid_effort_rir_only() -> None:
+    assert rir_distribution._median_rir([0, 2, 5, None, 6, 7, 2.6]) == 2.5
+    assert rir_distribution._median_rir([None, 6]) is None
+
+
 def test_distribution_rejects_an_out_of_range_window() -> None:
     with pytest.raises(ValueError, match="window_days"):
         rir_distribution.compute(None, "2024-01-10", window_days=3)

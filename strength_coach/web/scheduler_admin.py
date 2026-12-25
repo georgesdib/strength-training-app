@@ -119,6 +119,10 @@ def run_now(conn, job_key: str) -> dict:
     """Queue an immediate retry, clearing job/domain backoff and quarantine gates."""
     if job_key not in schedule_settings.DEFAULT_TIMES:
         raise ValueError(f"unknown background job {job_key!r}")
+    if scheduling_store.job_lease_active(conn, job_key):
+        raise ValueError(
+            f"background job {job_key!r} is running; retry after it finishes"
+        )
     if not scheduling_store.retry_job(conn, job_key):
         scheduling_store.ensure_jobs(conn, [job_key])
         if not scheduling_store.retry_job(conn, job_key):

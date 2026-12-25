@@ -1086,6 +1086,7 @@ function schedulerJobCardHtml(job) {
     "data-job-key='" + esc(job.job_key) + "'>Save time</button>" +
     "<span class='muted'>" + esc(custom) + "</span>" +
     "<button class='ghost' type='button' data-action='run-scheduler-job' " +
+    (job.lease_active ? "disabled title='Wait for the running job to finish' " : "") +
     "data-job-key='" + esc(job.job_key) + "'>" + esc(schedulerRunLabel(job)) + "</button>" +
     "</div></div>";
 }
@@ -3111,7 +3112,7 @@ async function loadRirDistribution() {
         + `${row.main_lift ? " · main lift" : row.primary_compound ? " · primary compound" : ""}</div></td>`
         + `<td>${row.total}</td>${cells}<td>${row.median_rir ?? "—"}</td><td>${row.guard_eligible}</td></tr>`;
     }).join("");
-    box.innerHTML = `<p class="muted">${esc(data.from)} to ${esc(data.as_of)} · ${esc(data.window_days)} days</p>`
+    box.innerHTML = `<p class="muted">${esc(data.from)} to ${esc(data.as_of)} · ${esc(data.window_days)} days · percentages of all working sets (missing RIR included)</p>`
       + (rows ? `<div class="table-scroll"><table><thead><tr><th>Lift</th><th>sets</th>`
         + buckets.map(([, label]) => `<th>${esc(label)}</th>`).join("")
         + `<th>median</th><th>guard sets</th></tr></thead><tbody>${body}</tbody></table></div>`

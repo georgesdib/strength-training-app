@@ -1,8 +1,7 @@
 """Reusable read-only exploratory monitoring analysis.
 
-The CLI and HTTP API both call this service. It describes dose, lagged associations and
-calibration transparency; it never writes, fits a model, changes a prescription or alters
-calibration state.
+The CLI and HTTP API both call this service. It describes dose and lagged associations; it
+never writes, fits a model or changes a prescription.
 """
 
 from __future__ import annotations
@@ -78,9 +77,9 @@ def build_analysis(
 ) -> dict[str, Any]:
     """Build the read-only monitoring analysis for one date.
 
-    Produces per-session dose rows, per-exercise e1RM-trend and lagged associations, and the
-    calibration context. Only exercises with at least two observed sessions are considered,
-    and every association is descriptive: nothing here is causal or feeds a prescription.
+    Produces per-session dose rows, per-exercise e1RM-trend and lagged associations. Only
+    exercises with at least two observed sessions are considered, and every association is
+    descriptive: nothing here is causal or feeds a prescription.
     """
     sessions = queries.sessions(conn, end=as_of)
     from strength_coach.analytics import core as derived_core

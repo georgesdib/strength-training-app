@@ -357,6 +357,19 @@ def test_upgrade_fill_ignores_scheduler_operational_rows(tmp_path):
     assert row is not None and row[0] is None
 
 
+def test_upgrade_fill_skips_an_excluded_table_with_a_different_shape(tmp_path):
+    source = tmp_path / "source.db"
+    target = tmp_path / "target.db"
+    _make_db_at(source, None, [("a", "1")], extra_sql=(
+        "ALTER TABLE scheduled_job ADD COLUMN transfer_probe TEXT",
+    ))
+    _make_db_at(target, None, [("a", "1")])
+
+    filled = db_transfer._fill_from_target(source, target, tmp_path)
+
+    assert filled == 0
+
+
 def test_upgrade_fill_rejects_source_only_rows(tmp_path):
     source = tmp_path / "source.db"
     target = tmp_path / "target.db"

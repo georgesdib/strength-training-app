@@ -4226,7 +4226,7 @@ def test_rir_distribution_endpoint(server):
         server, "/api/rir-distribution?date=2024-01-15&window_days=84"
     )[1])
     assert payload["window_days"] == 84
-    assert payload["from"] == "2023-10-23"
+    assert payload["from"] == "2023-10-24"
     rows = {row["exercise_id"]: row for row in payload["rows"]}
     assert "ssb_squat" in rows
     assert rows["ssb_squat"]["counts"]["2"] >= 1

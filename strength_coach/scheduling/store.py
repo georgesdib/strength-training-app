@@ -260,6 +260,19 @@ def finish_failure(
         }
 
 
+def job_lease_active(conn, job_key: str, *, at: dt.datetime | None = None) -> bool:
+    """Whether a worker currently holds a live lease for one job."""
+    row = conn.execute(
+        "SELECT lease_owner, lease_expires_at FROM scheduled_job WHERE job_key = ?",
+        (job_key,),
+    ).fetchone()
+    if row is None or row["lease_owner"] is None:
+        return False
+    when = iso(at or utc_now())
+    expires = row["lease_expires_at"]
+    return expires is None or str(expires) > when
+
+
 def retry_job(conn, job_key: str, *, at: dt.datetime | None = None) -> bool:
     """Clear backoff/quarantine and mark the job due now for an explicit operator retry."""
     if job_key not in ALL_JOBS:

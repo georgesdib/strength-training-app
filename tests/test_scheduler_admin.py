@@ -15,6 +15,7 @@ from strength_coach.scheduling import jobs as scheduling_jobs
 from strength_coach.scheduling import settings as schedule_settings
 from strength_coach.scheduling import store as scheduling_store
 from strength_coach.store import db
+from strength_coach.web import scheduler_admin
 from strength_coach.web.server import create_server
 
 
@@ -99,12 +100,18 @@ def test_saving_a_time_moves_the_next_run(server):
     assert next_run.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M") == "04:45"
 
 
-def test_pregen_time_must_be_before_the_plan_expiry(server, server_path):
+def test_pregen_time_must_leave_an_hour_before_the_plan_expiry(server, server_path):
     status, body = _post(
         server, "/api/scheduler/jobs/plan.pregenerate/schedule", {"time": "22:00"},
     )
     assert status == 400
     assert "before 22:00" in body["error"]
+    for late in ("21:01", "21:30"):
+        status, body = _post(
+            server, "/api/scheduler/jobs/plan.pregenerate/schedule", {"time": late},
+        )
+        assert status == 400
+        assert "before 22:00" in body["error"]
     status, body = _post(
         server, "/api/scheduler/jobs/analytics.core/schedule", {"time": "25:00"},
     )
@@ -114,6 +121,14 @@ def test_pregen_time_must_be_before_the_plan_expiry(server, server_path):
         assert schedule_settings.configured_time(
             store.connection, "plan.pregenerate",
         ) == "02:00"
+
+
+def test_pregen_time_allows_exactly_one_hour_before_expiry(server):
+    status, body = _post(
+        server, "/api/scheduler/jobs/plan.pregenerate/schedule", {"time": "21:00"},
+    )
+    assert status == 200
+    assert _job(body, "plan.pregenerate")["time_of_day"] == "21:00"
 
 
 def test_run_now_clears_quarantine_and_queues_the_job(server, server_path):
@@ -134,6 +149,54 @@ def test_run_now_clears_quarantine_and_queues_the_job(server, server_path):
     assert job["retry_at"] is None
     assert job["pending_at"] is not None
     assert job["status"] == "queued"
+
+
+def test_run_now_refuses_while_a_job_lease_is_active(server, server_path):
+    key = "analytics.core"
+    now = scheduling_store.utc_now()
+    with db.Store(server_path) as store:
+        conn = store.connection
+        scheduling_store.ensure_jobs(conn, [key], at=now)
+        conn.execute(
+            "UPDATE scheduled_job SET lease_owner = 'worker', lease_expires_at = ?, "
+            "pending_at = NULL WHERE job_key = ?",
+            (scheduling_store.iso(now + dt.timedelta(minutes=5)), key),
+        )
+        conn.commit()
+    status, body = _post(server, f"/api/scheduler/jobs/{key}/run", {})
+    assert status == 400
+    assert "running" in body["error"]
+    with db.Store(server_path) as store:
+        row = store.connection.execute(
+            "SELECT pending_at, lease_owner FROM scheduled_job WHERE job_key = ?",
+            (key,),
+        ).fetchone()
+    assert row["pending_at"] is None
+    assert row["lease_owner"] == "worker"
+
+
+def test_invalid_saved_time_falls_back_to_the_default(server_path):
+    key = "plan.pregenerate"
+    with db.Store(server_path) as store:
+        conn = store.connection
+        schedule_settings.set_time(conn, key, "04:45")
+        conn.execute(
+            "UPDATE scheduler_setting SET time_of_day = '25:00' WHERE job_key = ?",
+            (key,),
+        )
+        conn.commit()
+        assert schedule_settings.configured_time(conn, key) == "02:00"
+        job = _job(scheduler_admin.jobs_status(conn), key)
+        assert job["time_of_day"] == "02:00"
+        now = dt.datetime(2026, 12, 24, 12, 0, tzinfo=dt.UTC)
+        next_at = scheduling_jobs.next_calendar_for(conn, key, now)
+        assert next_at == dt.datetime(2026, 12, 25, 2, 0, tzinfo=dt.UTC)
+        conn.execute(
+            "UPDATE scheduler_setting SET time_of_day = '21:30' WHERE job_key = ?",
+            (key,),
+        )
+        conn.commit()
+        assert schedule_settings.configured_time(conn, key) == "02:00"
 
 
 def test_configured_schedule_is_used_for_the_next_calendar(server_path):

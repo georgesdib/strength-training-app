@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any, cast
@@ -37,6 +38,56 @@ def _normalise_top_set_mode(overrides: Mapping[str, Any]) -> dict[str, Any]:
     return normalised
 
 
+def _normalise_guard_override(value: Any) -> Any:
+    """Convert a legacy hours-based guard override to calendar days.
+
+    Stored profiles are append-only, so an older row can still carry ``windows_hours``. The
+    conversion uses the same ceiling the old hour arithmetic applied (12 h -> 1 day), which
+    keeps the resolved guard dates unchanged. No stored row is rewritten.
+    """
+    if not isinstance(value, dict) or "windows_hours" not in value:
+        return value
+    if "windows_days" in value:
+        raise ValueError(
+            "recovery_guard.override must use windows_days or legacy windows_hours, not both"
+        )
+    hours = value.get("windows_hours")
+    if not isinstance(hours, dict) or not all(
+        isinstance(key, str)
+        and isinstance(item, int)
+        and not isinstance(item, bool)
+        and item >= 1
+        for key, item in hours.items()
+    ):
+        raise ValueError("recovery-guard windows_hours must be a map of positive integers")
+    normalised = {
+        str(key): item for key, item in value.items() if key != "windows_hours"
+    }
+    normalised["windows_days"] = {
+        str(key): max(1, math.ceil(item / 24)) for key, item in hours.items()
+    }
+    return normalised
+
+
+def _normalise_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """Apply the compatibility rewrites every read of stored overrides needs."""
+    normalised = _normalise_top_set_mode(overrides)
+    if "recovery_guard.override" in normalised:
+        normalised["recovery_guard.override"] = _normalise_guard_override(
+            normalised["recovery_guard.override"]
+        )
+    return normalised
+
+
+def _strict_guard_int(value: Any, name: str, *, minimum: int) -> int:
+    """Reject coerced types (strings, floats, bools) in a recovery-guard override."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"recovery-guard {name} must be an integer")
+    if value < minimum:
+        raise ValueError(f"recovery-guard {name} must be at least {minimum}")
+    return value
+
+
 def _loads(value: str | None) -> dict[str, Any]:
     if not value:
         return {}
@@ -53,7 +104,7 @@ def latest(conn, on_date: str) -> dict[str, Any] | None:
     return {
         "profile_id": int(cast(Any, row["profile_id"])),
         "effective_from": str(row["effective_from"]),
-        "overrides": _normalise_top_set_mode(_loads(cast(Any, row["overrides_json"]))),
+        "overrides": _normalise_overrides(_loads(cast(Any, row["overrides_json"]))),
         "created_at": str(row["created_at"]),
         "reason": row.get("reason"),
     }
@@ -112,29 +163,37 @@ def _validate_overrides(
             ):
                 raise ValueError("spinal costs must be a map of numbers")
         if key == "recovery_guard.override":
+            value = _normalise_guard_override(value)
             if not isinstance(value, dict):
                 raise ValueError("recovery_guard.override must be an object")
             unknown = sorted(
-                set(value) - {"lookback_days", "active_back_symptom_days", "windows_hours"}
+                set(value) - {"lookback_days", "active_back_symptom_days", "windows_days"}
             )
             if unknown:
                 raise ValueError(
                     "recovery_guard.override has unsupported keys: " + ", ".join(unknown)
                 )
-            if int(value.get("lookback_days", 1)) < 1:
-                raise ValueError("recovery-guard lookback must be positive")
-            if int(value.get("active_back_symptom_days", 0)) < 0:
-                raise ValueError("recovery-guard symptom window must be non-negative")
-            windows = value.get("windows_hours") or {}
+            if "lookback_days" in value:
+                _strict_guard_int(value["lookback_days"], "lookback", minimum=1)
+            if "active_back_symptom_days" in value:
+                _strict_guard_int(
+                    value["active_back_symptom_days"], "symptom window", minimum=0
+                )
+            windows = value.get("windows_days") or {}
             if not isinstance(windows, dict) or not all(
-                isinstance(k, str) and isinstance(v, int) and v >= 1
+                isinstance(k, str)
+                and isinstance(v, int)
+                and not isinstance(v, bool)
+                and v >= 1
                 for k, v in windows.items()
             ):
-                raise ValueError("recovery-guard windows must be a map of positive hours")
+                raise ValueError(
+                    "recovery-guard windows must be a map of positive integer days"
+                )
             unknown_windows = sorted(set(windows) - set(guard_feature.WINDOW_KEYS))
             if unknown_windows:
                 raise ValueError(
-                    "recovery_guard.override windows_hours has unsupported keys: "
+                    "recovery_guard.override windows_days has unsupported keys: "
                     + ", ".join(unknown_windows)
                 )
         clean[str(key)] = value
@@ -148,7 +207,7 @@ def _validate_overrides(
 
 def resolved_registry(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     values = dict(settings_registry.snapshot().values)
-    for key, value in _normalise_top_set_mode(overrides or {}).items():
+    for key, value in _normalise_overrides(overrides or {}).items():
         if key == "budget":
             continue
         definition = settings_registry.BY_KEY.get(str(key))
@@ -346,6 +405,7 @@ def features_from_documents(
     """
     from strength_coach.prescribe.volume_budget import BudgetConfig
 
+    overrides = _normalise_overrides(overrides)
     # Each block below applies only its own overrides, so a missing key keeps the YAML default.
     undulation = undulation_feature.Undulation.from_document(config.undulation)
     if "undulation.enabled" in overrides or "undulation.cycle_weeks" in overrides:
@@ -474,7 +534,7 @@ def features_from_documents(
         windows = {str(k): int(v) for k, v in guard.windows.items()}
         windows.update({
             str(k): int(v)
-            for k, v in (guard_override.get("windows_hours") or {}).items()
+            for k, v in (guard_override.get("windows_days") or {}).items()
         })
         guard = replace(
             guard,

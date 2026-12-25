@@ -1,7 +1,7 @@
 """Raw longitudinal e1RM observations and descriptive trend points.
 
 One point per session, exact exercise identity, no interpolation. The series applies no age
-decay and no calibration; those belong only to the prescription load base.
+decay and no manual e1RM override; those belong only to the prescription load base.
 """
 
 from __future__ import annotations

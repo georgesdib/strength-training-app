@@ -207,3 +207,36 @@ def test_serve_warms_the_reference_bundle_at_startup(tmp_path, monkeypatch):
     web_server.serve(tmp_path / "coach.db", "127.0.0.1", 0)
 
     assert events[:2] == ["bundle", "serve"]
+
+
+def test_serve_continues_when_the_reference_bundle_warm_start_fails(tmp_path, monkeypatch):
+    """A startup warm-start failure must not stop the web server or the other jobs."""
+    events: list[str] = []
+
+    class _Bundle:
+        def start(self) -> None:
+            raise RuntimeError("warm start unavailable")
+
+    class _Server:
+        server_address = ("127.0.0.1", 0)
+        reference_bundle = _Bundle()
+
+        def serve_forever(self) -> None:
+            events.append("serve")
+
+        def server_close(self) -> None:
+            pass
+
+    monkeypatch.setattr(web_server, "create_server", lambda *a, **k: _Server())
+
+    from strength_coach.scheduling import worker as job_worker
+    monkeypatch.setattr(job_worker, "start_scheduler", lambda *a, **k: None)
+    monkeypatch.setattr(job_worker, "stop_scheduler", lambda *a, **k: None)
+
+    from strength_coach.intelligence.knowledge import allowlist, index
+    monkeypatch.setattr(allowlist, "load_config", lambda: {})
+    monkeypatch.setattr(index, "start_background_index", lambda config: None)
+
+    web_server.serve(tmp_path / "coach.db", "127.0.0.1", 0)
+
+    assert events == ["serve"]

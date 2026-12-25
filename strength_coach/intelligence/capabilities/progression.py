@@ -41,7 +41,7 @@ MODULES = (
 
 LIMITATIONS = (
     "A calculated e1RM is not a tested maximum (LIM-24).",
-    "Decay and measured-test calibration are not applied to this series.",
+    "Age decay and manual e1RM overrides are not applied to this series.",
     "A changed load basis or equipment change breaks the series; breaks are reported, not smoothed.",
     "Fewer than five observations is descriptive only; no verdict is implied.",
 )

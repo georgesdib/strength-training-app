@@ -3,6 +3,9 @@
 The display answers a data-quality and training-habit question: how often is each lift taken
 to each effort level, and how many sets would qualify for the advisory recovery guard. It is
 descriptive only and never feeds a prescription, threshold or training decision.
+
+Percentages use all working sets as the denominator, including sets with missing RIR; the
+median uses only valid effort ratings (RIR 0-5) classified through the shared RIR rule.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from typing import Any
 
 import pandas as pd
 
+from strength_coach.domain import rir as rir_mod
 from strength_coach.features import derived
 from strength_coach.features import recovery_guard as recovery_guard_feature
 from strength_coach.store import queries
@@ -52,19 +56,23 @@ class RirDistributionRow:
 
 
 def _bucket(value: Any) -> str:
-    try:
-        if value is None or pd.isna(value):
-            return "missing"
-    except (TypeError, ValueError):
-        return "missing"
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return "missing"
-    if number >= 5:
-        return "5_plus"
-    bucket = int(number)
-    return str(bucket) if 0 <= bucket <= 4 else "missing"
+    """Map one raw RIR value through the shared classifier into a display bucket."""
+    reading = rir_mod.classify(value)
+    if reading.klass == "effort" and reading.value is not None:
+        return str(reading.value) if reading.value <= 4 else "5_plus"
+    return "missing"
+
+
+def _median_rir(values: list[Any]) -> float | None:
+    """Median of valid effort ratings (RIR 0-5); missing and warm-up values are excluded."""
+    effort = [
+        int(reading.value)
+        for reading in (rir_mod.classify(value) for value in values)
+        if reading.klass == "effort" and reading.value is not None
+    ]
+    if not effort:
+        return None
+    return float(pd.Series(effort, dtype="float").median())
 
 
 def compute(
@@ -76,7 +84,7 @@ def compute(
         raise ValueError("window_days must be between 7 and 365")
     cfg = guard_config if guard_config is not None else recovery_guard_feature.RecoveryGuardConfig.load()
     end = dt.date.fromisoformat(str(on_date))
-    start = end - dt.timedelta(days=int(window_days))
+    start = end - dt.timedelta(days=int(window_days) - 1)
     raw = queries.clean_sets(conn, start=start.isoformat(), end=end.isoformat())
     if raw.empty:
         return []
@@ -90,8 +98,7 @@ def compute(
         entity = entities.get(str(exercise_id), {})
         counts = Counter(_bucket(value) for value in group["rir"].tolist())
         total = int(len(group))
-        numeric = pd.to_numeric(group["rir"], errors="coerce").dropna()
-        median = float(numeric.median()) if not numeric.empty else None
+        median = _median_rir(group["rir"].tolist())
         qualifying = cfg.qualifying
         guard = int(
             (
@@ -126,7 +133,7 @@ def report(
     """API/CLI payload for the RIR distribution table."""
     cfg = guard_config if guard_config is not None else recovery_guard_feature.RecoveryGuardConfig.load()
     end = dt.date.fromisoformat(str(on_date))
-    start = end - dt.timedelta(days=int(window_days))
+    start = end - dt.timedelta(days=int(window_days) - 1)
     return {
         "as_of": end.isoformat(),
         "from": start.isoformat(),

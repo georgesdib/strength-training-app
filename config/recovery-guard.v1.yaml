@@ -1,9 +1,13 @@
 # Recovery guard. These are policy assumptions, not measured recovery constants. The guard is
 # advisory and derived from qualifying primary-compound sets; it never changes a load, RIR or
-# set. `qualifying` defines the RIR and rep range.
-schema_version: "1.1.0"
+# set. `qualifying` defines the RIR and rep range; a qualifying set also needs a valid e1RM,
+# so a set without a usable load does not count. Every window is a calendar-day count and is
+# inclusive of the set day; the guard works from dates, not elapsed hours.
+schema_version: "1.2.0"
 
+# Set day plus this many earlier days. A 7-day lookback covers the set day and six before it.
 lookback_days: 7
+# The symptom reading day plus the following days.
 active_back_symptom_days: 14
 
 qualifying:
@@ -27,9 +31,11 @@ patterns:
     - vertical_pull
     - elbow_flexion
 
-windows_hours:
-  upper: 24
-  unknown: 24
-  lower_2rm_5rm: 24
-  lower_1rm: 48
-  active_back_symptom: 72
+# Calendar days of guard coverage, inclusive of the set day: 1 = the set day only,
+# 2 = the set day and the following day. The guard clears at the start of the day after the span.
+windows_days:
+  upper: 1
+  unknown: 1
+  lower_2rm_5rm: 1
+  lower_1rm: 2
+  active_back_symptom: 3

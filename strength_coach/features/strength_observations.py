@@ -1,12 +1,12 @@
-"""Raw, uncalibrated performance observations for monitoring.
+"""Raw, formula-derived performance observations for monitoring.
 
 This module is deliberately separate from the prescription load base. It computes an
 Epley/Epley+RIR estimate from a completed set, then applies the monitoring eligibility and
-quality rules. It never applies age decay or calibration, and it never reads the load-base
-selector or a calibration factor.
+quality rules. It never applies age decay or a manual e1RM override, and it never reads the
+prescription load-base selector.
 
 Why a separate module: the prescription selector answers "what load should be prescribed?"
-and includes overrides, decay and calibration. Monitoring answers "what did the athlete
+and includes manual overrides and age decay. Monitoring answers "what did the athlete
 actually lift?" and must remain a plain formula-derived observation. Mixing the two would
 make a performance series move when prescription configuration changes.
 """

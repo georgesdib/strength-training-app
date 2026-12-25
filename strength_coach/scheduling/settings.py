@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import re
 
 from strength_coach.scheduling import store as due_store
 from strength_coach.store import db
+
+LOGGER = logging.getLogger(__name__)
 
 DEFAULT_TIMES: dict[str, str] = {
     due_store.JOB_ANALYTICS: "03:15",
@@ -29,32 +32,40 @@ def _validate(job_key: str, value: str) -> str:
         raise ValueError(f"unknown background job {job_key!r}")
     value = value.strip() if isinstance(value, str) else ""
     hour, minute = parse_time_of_day(value)
-    if job_key == due_store.JOB_PLAN_PREGENERATION and hour >= 22:
+    if job_key == due_store.JOB_PLAN_PREGENERATION and (hour, minute) > (21, 0):
         raise ValueError(
-            "plan pre-generation must be before 22:00 Europe/London "
-            "so today's issued plan has not expired"
+            "plan pre-generation must be at least one hour before 22:00 Europe/London "
+            "so today's plan is ready before the evening floor"
         )
     return f"{hour:02d}:{minute:02d}"
 
 
 def configured_time(conn, job_key: str) -> str:
-    """Return the saved daily time, or the built-in default when nothing is saved."""
+    """Return a valid saved daily time, or the built-in default.
+
+    The table's CHECK is intentionally broad (hours 24-29 pass it), so every read validates
+    the saved value. An invalid row logs a warning and falls back to the default instead of
+    raising in the worker.
+    """
     row = conn.execute(
         "SELECT time_of_day FROM scheduler_setting WHERE job_key = ?", (job_key,),
     ).fetchone()
-    return str(row["time_of_day"]) if row is not None else DEFAULT_TIMES[job_key]
+    if row is None:
+        return DEFAULT_TIMES[job_key]
+    raw = str(row["time_of_day"])
+    try:
+        return _validate(job_key, raw)
+    except ValueError:
+        LOGGER.warning(
+            "ignoring invalid saved time %r for %s; using default %s",
+            raw, job_key, DEFAULT_TIMES[job_key],
+        )
+        return DEFAULT_TIMES[job_key]
 
 
 def configured_times(conn) -> dict[str, str]:
-    """All three daily times, including defaults for jobs not explicitly configured."""
-    saved = {
-        str(row["job_key"]): str(row["time_of_day"])
-        for row in conn.execute("SELECT job_key, time_of_day FROM scheduler_setting")
-    }
-    return {
-        job_key: saved.get(job_key, DEFAULT_TIMES[job_key])
-        for job_key in due_store.ALL_JOBS
-    }
+    """All three daily times, validating each saved row and falling back to defaults."""
+    return {job_key: configured_time(conn, job_key) for job_key in due_store.ALL_JOBS}
 
 
 def set_time(conn, job_key: str, value: str) -> str:

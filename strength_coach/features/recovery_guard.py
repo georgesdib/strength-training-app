@@ -1,16 +1,17 @@
 """Advisory recovery guard derived from qualifying sets on primary compounds.
 
 There is no exposure ledger: a qualifying set is a clean working set on a primary compound
-whose RIR and rep range match the guard config, so it also produces a valid e1RM observation.
+whose RIR and rep range match the guard config and that has a valid e1RM. A qualifying set
+therefore also produces a valid e1RM observation; a set with no usable load does not count.
 The guard only reports that another near-maximal exposure should wait; it never changes a load,
-set or RIR. Sets outside the configured range are ordinary hard training and are left to the
-existing readiness, volume and fatigue rules.
+set or RIR. It evaluates whole dates: the lookback and recovery windows are inclusive
+calendar-day counts, not elapsed hours. Sets outside the configured range are ordinary hard
+training and are left to the existing readiness, volume and fatigue rules.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -98,8 +99,8 @@ class RecoveryGuardConfig:
                 "recovery guard patterns are not in the taxonomy: " + ", ".join(unknown)
             )
 
-    def hours(self, key: str) -> int:
-        """Return a required configured window in hours."""
+    def days(self, key: str) -> int:
+        """Return a required configured calendar-day window, inclusive of the set day."""
         if key not in self.windows:
             raise ValueError(f"recovery guard config is missing window {key!r}")
         return int(self.windows[key])
@@ -117,14 +118,14 @@ def _required_int(raw: Mapping[str, Any], key: str, *, minimum: int) -> int:
 
 
 def _windows(raw: Mapping[str, Any]) -> dict[str, int]:
-    windows = raw.get("windows_hours")
+    windows = raw.get("windows_days")
     if not isinstance(windows, Mapping):
-        raise ValueError("recovery guard config is missing windows_hours")
+        raise ValueError("recovery guard config is missing windows_days")
     missing = [key for key in WINDOW_KEYS if key not in windows]
     extra = [str(key) for key in windows if key not in WINDOW_KEYS]
     if missing or extra:
         raise ValueError(
-            "recovery guard windows_hours must contain exactly "
+            "recovery guard windows_days must contain exactly "
             f"{list(WINDOW_KEYS)}; missing={missing}, unexpected={extra}"
         )
     return {key: _required_int(windows, key, minimum=1) for key in WINDOW_KEYS}
@@ -265,7 +266,7 @@ def active_back_symptom(
         ).days
     except ValueError:
         return False
-    return 0 <= days <= cfg.active_back_symptom_days
+    return 0 <= days < cfg.active_back_symptom_days
 
 
 def _active_back_symptom_from_store(
@@ -284,7 +285,7 @@ def _active_back_symptom_from_store(
     )
 
 
-def _window_hours(
+def _window_days(
     *,
     reps: int,
     region: str,
@@ -292,23 +293,23 @@ def _window_hours(
     config: RecoveryGuardConfig,
 ) -> int:
     if region == "upper":
-        return config.hours("upper")
+        return config.days("upper")
     if region == "unknown":
-        return config.hours("unknown")
+        return config.days("unknown")
     base = (
-        config.hours("lower_1rm")
+        config.days("lower_1rm")
         if reps == 1
-        else config.hours("lower_2rm_5rm")
+        else config.days("lower_2rm_5rm")
     )
     if active_back:
-        return max(config.hours("active_back_symptom"), base)
+        return max(config.days("active_back_symptom"), base)
     return base
 
 
-def _guard_until(performed_on: str, hours: int) -> str:
-    days = max(1, math.ceil(hours / 24))
+def _guard_until(performed_on: str, days: int) -> str:
+    """Return the first date on which the guard span has ended."""
     return (
-        dt.date.fromisoformat(str(performed_on)) + dt.timedelta(days=days)
+        dt.date.fromisoformat(str(performed_on)) + dt.timedelta(days=max(1, days))
     ).isoformat()
 
 
@@ -329,7 +330,7 @@ def status_from_sets(
         )
     if entities is None:
         entities = exercises.taxonomy().entities
-    cutoff = pd.Timestamp(on_date) - pd.Timedelta(days=cfg.lookback_days)
+    cutoff = pd.Timestamp(on_date) - pd.Timedelta(days=cfg.lookback_days - 1)
     required = {"date", "exercise_id", "is_working_set", "rir", "reps", "e1rm_kg"}
     if not required.issubset(sets.columns):
         return RecoveryGuardStatus(
@@ -368,10 +369,10 @@ def status_from_sets(
         performed = pd.Timestamp(row["date"]).date().isoformat()
         reps = int(row["reps"])
         region = region_for_exercise(str(row["exercise_id"]), entities, config=cfg)
-        hours = _window_hours(
+        days = _window_days(
             reps=reps, region=region, active_back=bool(active_back), config=cfg,
         )
-        until = _guard_until(performed, hours)
+        until = _guard_until(performed, days)
         session_id = row.get("session_id")
         set_id = row.get("set_id")
         load = row.get("load_kg")

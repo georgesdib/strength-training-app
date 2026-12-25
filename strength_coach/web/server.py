@@ -9350,7 +9350,10 @@ def serve(db_path: str | Path | None = None, host: str = "0.0.0.0", port: int = 
     # takes about a minute on the ODROID and the phone's first request only retries for
     # about a minute; starting it here keeps the phone off the cold path after a reboot.
     # A request that arrives before it is ready keeps the 503 bundle_building wait.
-    cast(Any, server).reference_bundle.start()
+    try:
+        cast(Any, server).reference_bundle.start()
+    except Exception:
+        LOGGER.exception("reference bundle warm start did not start")
     from strength_coach.scheduling import worker as job_worker
 
     try:

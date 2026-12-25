@@ -433,11 +433,11 @@ def _fill_from_target(source_db: Path, target_db: Path, temp_dir: Path) -> int:
                 raise TransferError("cannot fill: source and target table sets differ")
             filled = 0
             for table in main_tables:
+                if table in OPERATIONAL_FILL_EXCLUSIONS:
+                    continue
                 columns = _columns(conn, "main", table)
                 if columns != _columns(conn, "target", table):
                     raise TransferError(f"cannot fill table {table}: column sets differ")
-                if table in OPERATIONAL_FILL_EXCLUSIONS:
-                    continue
                 quoted = ", ".join(_quote(column) for column in columns)
                 source_count = _count(conn, f"SELECT COUNT(*) FROM main.{_quote(table)}")
                 target_count = _count(conn, f"SELECT COUNT(*) FROM target.{_quote(table)}")

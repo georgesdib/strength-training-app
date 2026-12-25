@@ -621,7 +621,7 @@ def _snapshot_values() -> dict[str, Any]:
         "recovery_guard.override": {
             "lookback_days": int(guard.lookback_days),
             "active_back_symptom_days": int(guard.active_back_symptom_days),
-            "windows_hours": dict(guard.windows),
+            "windows_days": dict(guard.windows),
         },
     }
     # Profile-backed defaults live in config/settings-defaults.v1.yaml. A user override is

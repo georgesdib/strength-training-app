@@ -63,7 +63,7 @@ def test_guard_config_patterns_must_exist_in_the_taxonomy() -> None:
     config.validate_against(exercises.taxonomy().entities)
 
 
-def test_rir_zero_on_a_primary_compound_is_recent_for_24_hours() -> None:
+def test_rir_zero_on_a_primary_compound_is_recent_for_the_set_day() -> None:
     report = status([row("2024-01-01")], "2024-01-01")
     assert report.status == "recent"
     assert report.guard_until == "2024-01-02"
@@ -115,9 +115,19 @@ def test_the_lookback_limits_the_listed_sets() -> None:
     assert report.sets == ()
 
 
+def test_the_lookback_includes_exactly_the_configured_days() -> None:
+    included = status([row("2024-01-01")], "2024-01-07")
+    excluded = status([row("2024-01-01")], "2024-01-08")
+    assert included.status == "clear"
+    assert len(included.sets) == 1
+    assert excluded.sets == ()
+
+
 @pytest.mark.parametrize(("level", "on", "expected"), [
     (1, "2024-01-01", True),
     (0, "2024-01-01", False),
+    (1, "2023-12-20", True),
+    (1, "2023-12-19", False),
     (2, "2023-12-01", False),
     (None, "2024-01-01", False),
 ])
@@ -172,12 +182,12 @@ def test_the_prescription_carries_the_derived_guard_warning() -> None:
     assert any("recovery guard:" in warning for warning in prescription.warnings)
 
 
-def _save_guard_override(conn, windows_hours: dict[str, int]) -> None:
+def _save_guard_override(conn, windows_days: dict[str, int]) -> None:
     from strength_coach import settings_profile
 
     settings_profile.save(
         conn,
-        set_values={"recovery_guard.override": {"windows_hours": windows_hours}},
+        set_values={"recovery_guard.override": {"windows_days": windows_days}},
         effective_from="2024-01-01",
         guard_confirmed=True,
         reason="guard review",
@@ -187,8 +197,8 @@ def _save_guard_override(conn, windows_hours: dict[str, int]) -> None:
 def test_the_prescription_guard_window_honours_the_profile_override() -> None:
     """Issue #66: resolved.guard must reach the engine, not just the profile resolver.
 
-    The config document gives a lower/axial 1RM exposure 48 h (guard to 2024-01-03);
-    a profile override lengthening that window to 96 h must move the prescription's
+    The config document gives a lower/axial 1RM exposure 2 days (guard to 2024-01-03);
+    a profile override lengthening that window to 4 days must move the prescription's
     guard note and warning to 2024-01-05.
     """
     from test_prescribe import BASE_HISTORY, store_with
@@ -200,7 +210,7 @@ def test_the_prescription_guard_window_honours_the_profile_override() -> None:
         "RIR": "0", "Reps_Done": "1",
     }]
     with store_with(rows) as store:
-        _save_guard_override(store.connection, {"lower_1rm": 96})
+        _save_guard_override(store.connection, {"lower_1rm": 4})
         prescription = build_prescription(
             store.connection, for_date="2024-01-02", session_type="hinge",
         )
@@ -216,9 +226,9 @@ def test_the_prescription_guard_window_honours_the_profile_override() -> None:
 def _seed_overridden_guard_db(path) -> None:
     """A file DB whose only guard exposure is clear under the document windows.
 
-    The 2024-01-01 axial 3-rep RIR-0 set gets the document's 24 h lower_2rm_5rm
-    window (guard to 2024-01-02), so on 2024-01-03 it is clear unless the profile
-    override lengthening that window to 96 h (guard to 2024-01-05) is honoured.
+    The 2024-01-01 axial 3-rep RIR-0 set gets the document's one-day lower_2rm_5rm
+    window (guard to 2024-01-02), so on 2024-01-03 it is clear unless
+    the profile override lengthening that window to 4 days (guard to 2024-01-05) is honoured.
     """
     from conftest import make_training
 
@@ -238,7 +248,7 @@ def _seed_overridden_guard_db(path) -> None:
             training,
             training_sha256=importer.sha256_frame(training),
         )
-        _save_guard_override(store.connection, {"lower_2rm_5rm": 96})
+        _save_guard_override(store.connection, {"lower_2rm_5rm": 4})
     finally:
         store.close()
 

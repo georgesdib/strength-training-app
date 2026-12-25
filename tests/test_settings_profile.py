@@ -249,7 +249,7 @@ def test_5c_feature_settings_and_guarded_recovery_override():
                 "warmup.percents": [0.5, 0.8],
                 "recovery_guard.override": {
                     "lookback_days": 3,
-                    "windows_hours": {"upper": 12},
+                    "windows_days": {"upper": 1},
                 },
             },
             effective_from="2026-10-26",
@@ -262,7 +262,7 @@ def test_5c_feature_settings_and_guarded_recovery_override():
     assert resolved.continuity.apply is False
     assert resolved.warmup.percents == (0.5, 0.8)
     assert resolved.guard.lookback_days == 3
-    assert resolved.guard.windows["upper"] == 12
+    assert resolved.guard.windows["upper"] == 1
 
 
 def test_guard_override_rejects_unsupported_keys():
@@ -279,6 +279,56 @@ def test_guard_override_rejects_unsupported_keys():
             )
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("override", [
+    {"lookback_days": "3"},
+    {"lookback_days": 3.9},
+    {"lookback_days": True},
+    {"active_back_symptom_days": "3"},
+    {"windows_days": {"upper": "3"}},
+    {"windows_days": {"upper": 3.0}},
+    {"windows_days": {"upper": True}},
+])
+def test_guard_override_requires_strict_integers(override):
+    store = _store()
+    try:
+        with pytest.raises(ValueError, match="recovery-guard"):
+            settings_profile.save(
+                store.connection,
+                set_values={"recovery_guard.override": override},
+                effective_from="2026-10-26",
+                guard_confirmed=True,
+                reason="guard review",
+            )
+    finally:
+        store.close()
+
+
+def test_legacy_guard_hours_override_is_normalised_to_days():
+    store = _store()
+    try:
+        conn = store.connection
+        repositories.append_settings_profile(
+            conn,
+            effective_from="2026-10-26",
+            overrides={
+                "recovery_guard.override": {
+                    "windows_hours": {"upper": 12, "lower_1rm": 48},
+                }
+            },
+            reason="legacy profile",
+        )
+        resolved = settings_profile.feature_settings(conn, "2026-10-26")
+        latest = settings_profile.latest(conn, "2026-10-26")
+    finally:
+        store.close()
+    assert resolved.guard.windows["upper"] == 1
+    assert resolved.guard.windows["lower_1rm"] == 2
+    assert latest["overrides"]["recovery_guard.override"]["windows_days"] == {
+        "upper": 1,
+        "lower_1rm": 2,
+    }
 
 
 def test_effective_set_accounting_is_profile_backed():

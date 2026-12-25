@@ -342,6 +342,13 @@ def test_pregen_calendar_uses_london_wall_clock_across_dst():
     assert jobs.next_pregen_calendar(after) == dt.datetime(2026, 3, 30, 1, 0, tzinfo=dt.UTC)
 
 
+def test_a_nonexistent_dst_daily_time_fires_at_the_shifted_instant():
+    before = dt.datetime(2026, 3, 29, 0, 30, tzinfo=dt.UTC)  # 00:30 GMT
+    assert jobs._next_daily(before, 1, 30) == dt.datetime(
+        2026, 3, 29, 1, 30, tzinfo=dt.UTC,
+    )
+
+
 def test_start_and_stop_scheduler_are_idempotent(tmp_path):
     path = tmp_path / "coach.db"
     start_scheduler(path)
@@ -365,3 +372,28 @@ def test_jobs_cli_can_retry_and_report(tmp_path, capsys):
     assert cli.main(["--db", path, "jobs", "status", "--json"]) == 0
     captured = capsys.readouterr().out
     assert "analytics.core" in captured
+
+
+def test_jobs_cli_refuses_retry_while_a_lease_is_active(tmp_path, capsys):
+    from strength_coach import cli
+
+    path = str(tmp_path / "coach.db")
+    with db.Store(path) as store:
+        conn = store.connection
+        now = job_store.utc_now()
+        job_store.ensure_jobs(conn, [job_store.JOB_ANALYTICS], at=now)
+        conn.execute(
+            "UPDATE scheduled_job SET lease_owner = 'worker', lease_expires_at = ?, "
+            "pending_at = NULL WHERE job_key = ?",
+            (job_store.iso(now + dt.timedelta(minutes=5)), job_store.JOB_ANALYTICS),
+        )
+        conn.commit()
+    assert cli.main(["--db", path, "jobs", "retry", job_store.JOB_ANALYTICS]) == 2
+    assert "running" in capsys.readouterr().out
+    with db.Store(path) as store:
+        row = store.connection.execute(
+            "SELECT pending_at, lease_owner FROM scheduled_job WHERE job_key = ?",
+            (job_store.JOB_ANALYTICS,),
+        ).fetchone()
+    assert row["pending_at"] is None
+    assert row["lease_owner"] == "worker"

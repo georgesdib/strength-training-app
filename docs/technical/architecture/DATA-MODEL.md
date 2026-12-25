@@ -84,9 +84,10 @@ The former `high_intensity_exposure` table was dropped in migration `0102`. Ther
 exposure ledger: the guard reads clean working sets whose exercise carries the taxonomy
 `primary_compound` property, whose RIR and rep range match the guard's qualifying block and
 whose e1RM is valid. The pattern groups, qualifying range, lookback, symptom window and
-recovery windows are policy config (`recovery-guard.v1.yaml`); the result is advisory and never
-changes a load, set or RIR. A qualifying set is also an ordinary e1RM observation and is never
-excluded from the e1RM series.
+recovery windows are policy config (`recovery-guard.v1.yaml`); every window is an inclusive
+calendar-day count and the result is advisory and never changes a load, set or RIR. A
+qualifying set is also an ordinary e1RM observation and is never excluded from the e1RM
+series; a set with no usable load does not qualify.
 
 ## 3c. `prescription_modifier` — modifier provenance
 

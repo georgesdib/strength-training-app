@@ -1511,6 +1511,9 @@ def _cmd_jobs(args) -> int:
     store = db.Store(args.db)
     try:
         if args.jobs_action == "retry":
+            if scheduling_store.job_lease_active(store.connection, args.job_key):
+                print(f"jobs: {args.job_key} is running; retry after it finishes")
+                return 2
             if not scheduling_store.retry_job(store.connection, args.job_key):
                 print(f"jobs: no row for {args.job_key}")
                 return 2

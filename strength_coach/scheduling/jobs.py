@@ -41,7 +41,13 @@ class JobSpec:
 
 
 def _next_daily(now: dt.datetime, hour: int, minute: int) -> dt.datetime:
-    """The next London wall-clock occurrence strictly after now."""
+    """The next London wall-clock occurrence strictly after now.
+
+    A spring-forward target in the nonexistent 01:xx hour resolves through zoneinfo with the
+    pre-transition offset, so it fires once at the shifted valid instant (for example 02:30
+    BST for a 01:30 setting). An autumn repeated hour uses its first occurrence. Either way
+    the job fires once that day; 01:xx is accepted rather than refused.
+    """
     local = now.astimezone(LONDON)
     target = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if target <= local:
