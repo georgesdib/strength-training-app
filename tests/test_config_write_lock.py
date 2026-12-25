@@ -152,7 +152,7 @@ def test_pool_order_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     source = yaml.safe_load(
         (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
     )
-    assert source["pools"]["squat_main"] == list(reversed(current))
+    assert source["pools"]["squat_main"]["exercises"] == list(reversed(current))
 
 
 def test_template_write_waits_for_the_config_write_lock(tmp_path, monkeypatch):

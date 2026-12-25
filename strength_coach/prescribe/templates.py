@@ -78,6 +78,7 @@ class SessionTemplate:
     digest: str = ""
 
     def group_of(self, slot_id: str) -> str | None:
+        """Return the choose_one group containing `slot_id`, or None."""
         for group, alternatives in self.choose_one:
             if slot_id in alternatives:
                 return group
