@@ -52,6 +52,7 @@ load_basis:
     - lying_leg_curls
   bodyweight:
     - pull_up
+    - plank
   safety_bar:
     - ssb_squat
   front_rack:

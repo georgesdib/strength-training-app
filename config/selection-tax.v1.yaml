@@ -212,6 +212,11 @@ exercises:
     systemic: 1
     skill: 2
     rom: 2
+  plank:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
   pull_up:
     axial: 1
     systemic: 2
@@ -242,6 +247,11 @@ exercises:
     systemic: 1
     skill: 1
     rom: 2
+  side_plank:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
   split_squat:
     axial: 1
     systemic: 2
