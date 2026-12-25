@@ -519,7 +519,7 @@ def evaluate_assignment(
     build_inputs.validate_for_resolver()
     template = assignment_template(base_template, assignment, candidate_pools)
     from strength_coach.prescribe import generator, resolver_policy
-    from strength_coach.utils import exercises
+    from strength_coach.utils import exercises, pattern_registry
 
     # `store` may be a connection in unit tests that only need the structural checks; only a
     # real view carries the build's taxonomy.
@@ -546,6 +546,10 @@ def evaluate_assignment(
         dict(validated),
         policy,
         taxonomy_entities,
+        pattern_registry.registry_from_config(
+            build_inputs.config.patterns if build_inputs.config is not None else None,
+            entities=taxonomy_entities,
+        ),
     )
     build_kwargs = {
         key: value

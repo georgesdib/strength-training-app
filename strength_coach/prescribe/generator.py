@@ -111,6 +111,9 @@ class CandidatePools:
     #: counted exclusion codes. Present only for slots the caller asked to keep even when empty.
     omission: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
+    #: The registry these pools were filtered with. Later integrity checks validate the
+    #: assignment against this snapshot instead of re-reading config/patterns.v1.yaml.
+    pattern_registry: pattern_registry.PatternRegistry | None = None
 
 
 @dataclass(frozen=True)
@@ -461,7 +464,7 @@ def _assemble_generated_session(
         template, main_slot, pools, selected, choices, policy, suitability, dwell_counts,
         vetoed, active_linked, taxonomy, settings, accounting, injury,
         stress, stress_config, volume_config, rule, current_spinal, spinal_cap, session_type,
-        week_start, week_end,
+        week_start, week_end, registry=state.registry,
     )
     warnings.extend(repair_warnings)
     _validate_spinal(
@@ -692,7 +695,7 @@ def _order_candidate_pools(
         if not ordered[slot.id]:
             omission[slot.id] = _omission_diagnostic(
                 raw_pools[slot.id], permitted, vetoed, active_linked, suitability,
-                settings, taxonomy, exclusions,
+                settings, taxonomy, exclusions, registry,
             )
     return ordered, suggestions_by_slot, omission
 
@@ -930,6 +933,7 @@ def candidate_pools_from_store(
         suggestions=suggestions_by_slot,
         omission=omission,
         warnings=tuple(pool_warnings),
+        pattern_registry=registry,
     )
 
 
@@ -1094,10 +1098,10 @@ def required_pattern_violations(
     the actual selected exercises rather than the theoretical pools.
     """
     if registry is None:
-        try:
-            registry = pattern_registry.PatternRegistry.load(entities=taxonomy)
-        except Exception:
-            registry = None
+        # Direct callers (tests, ad-hoc audits) can still use the shipped registry. Build
+        # paths pass the registry their pools were filtered with so this check reads the
+        # same enablement snapshot and never the config directory.
+        registry = pattern_registry.PatternRegistry.load(entities=taxonomy)
     required = _required_pattern_keys(policy, template.session_type, registry)
     patterns_by_slot = {
         slot.id: {
@@ -1579,6 +1583,7 @@ def _omission_diagnostic(
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
     reasons: Mapping[str, int],
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> dict[str, Any]:
     """Explain one empty slot without over-attributing it to an active injury.
 
@@ -1600,7 +1605,8 @@ def _omission_diagnostic(
         if not _injury_excludes(exercise_id, active_injury, taxonomy):
             continue
         state, reason = _candidate_class(
-            exercise_id, permitted, vetoed, set(), suitability, settings, taxonomy
+            exercise_id, permitted, vetoed, set(), suitability, settings, taxonomy,
+            registry,
         )
         if state == AUTO:
             injury_causal = True
