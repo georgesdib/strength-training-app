@@ -9189,7 +9189,8 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
     handler = type("BoundHandler", (Handler,), {"db_path": db_path})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
-    # Lazily assembled on the first request, then kept until the data or config moves.
+    # Assembled in the background: serve() starts the first build at boot, and a request
+    # starts it lazily if it is not already running. Kept until the data or config moves.
     cast(Any, server).reference_bundle = reference_bundle_service.ReferenceBundleService(
         db_path, lambda: _reference_bundle_signal(db_path)
     )
@@ -9205,6 +9206,11 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
 def serve(db_path: str | Path | None = None, host: str = "0.0.0.0", port: int = 8000,
           open_browser: bool = False) -> None:
     server = create_server(db_path, host=host, port=port)
+    # Start the in-memory reference bundle while the server is still booting. A cold build
+    # takes about a minute on the ODROID and the phone's first request only retries for
+    # about a minute; starting it here keeps the phone off the cold path after a reboot.
+    # A request that arrives before it is ready keeps the 503 bundle_building wait.
+    cast(Any, server).reference_bundle.start()
     from strength_coach.scheduling import worker as job_worker
 
     try:

@@ -170,3 +170,40 @@ def test_a_session_only_change_invalidates_the_bundle(tmp_path):
     service.snapshot()
     assert service.last_rebuilt == total
     assert service.stale() is False
+
+
+def test_serve_warms_the_reference_bundle_at_startup(tmp_path, monkeypatch):
+    """The web entry starts the build itself, before serving any phone request.
+
+    A cold build can outlast the phone's retry window, so production starts it while the
+    server boots; test servers built by create_server stay cold until a request.
+    """
+    events: list[str] = []
+
+    class _Bundle:
+        def start(self) -> None:
+            events.append("bundle")
+
+    class _Server:
+        server_address = ("127.0.0.1", 0)
+        reference_bundle = _Bundle()
+
+        def serve_forever(self) -> None:
+            events.append("serve")
+
+        def server_close(self) -> None:
+            events.append("close")
+
+    monkeypatch.setattr(web_server, "create_server", lambda *a, **k: _Server())
+
+    from strength_coach.scheduling import worker as job_worker
+    monkeypatch.setattr(job_worker, "start_scheduler", lambda *a, **k: None)
+    monkeypatch.setattr(job_worker, "stop_scheduler", lambda *a, **k: None)
+
+    from strength_coach.intelligence.knowledge import allowlist, index
+    monkeypatch.setattr(allowlist, "load_config", lambda: {})
+    monkeypatch.setattr(index, "start_background_index", lambda config: None)
+
+    web_server.serve(tmp_path / "coach.db", "127.0.0.1", 0)
+
+    assert events[:2] == ["bundle", "serve"]
