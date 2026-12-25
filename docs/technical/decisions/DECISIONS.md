@@ -17,8 +17,10 @@ does not require a superseding decision while the invariant stands. Rows written
 2026-12-25 may still contain that detail; it is historical context, and the config, rules
 document and tests are authoritative. A decision row is not a specification.
 
-Some legacy rows are marked `archived` in `decisions.v1.yaml`: they are reference-only records
-of configuration or implementation, not current decisions. Archived is not a reversal.
+Rows outside the curated current invariant set are marked `archived` in `decisions.v1.yaml`:
+they are reference-only records of configuration, implementation or superseded detail, not
+current decisions. Archived is not a reversal. The current set is deliberately small; the
+rest of this log is history.
 
 Two id namespaces:
 

@@ -189,9 +189,9 @@ def validate() -> list[str]:
         if not isinstance(changes, list):
             problems.append(f"{decision_id}: changes must be a list")
             continue
-        if status in {"active", "archived"} and changes:
-            problems.append(f"{decision_id}: {status} decision has changes")
-        if status not in {"active", "archived"} and not changes:
+        if status == "active" and changes:
+            problems.append(f"{decision_id}: active decision has changes")
+        if status in {"partial", "superseded", "withdrawn"} and not changes:
             problems.append(f"{decision_id}: {status} decision has no changes")
         for change in changes:
             if not isinstance(change, dict):
