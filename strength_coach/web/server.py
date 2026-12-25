@@ -760,9 +760,9 @@ def _database_revision(conn) -> list[list[str | int]]:
 def _config_digest() -> str:
     """Digest of every configuration document the forecast build reads.
 
-    This replaces a hand-maintained list of four paths. The build reads 24 documents, so the
-    list was missing twenty of them: editing `e1rm-calibration.v1.yaml` — which changes every
-    prescribed load — did not invalidate the forecast. Hashing the bundle the build itself
+    This replaces a hand-maintained list of four paths. The build reads many documents, so the
+    list was missing most of them: editing a load-bound document such as the thresholds did
+    not invalidate the forecast. Hashing the bundle the build itself
     gathers means the key cannot drift from what the build reads, and the gathering-completeness
     test in `tests/test_prescribe_core.py` keeps the bundle honest.
 
