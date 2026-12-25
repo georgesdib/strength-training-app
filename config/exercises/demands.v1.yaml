@@ -856,6 +856,10 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
     technical:
       level: moderate
       confidence: provisional

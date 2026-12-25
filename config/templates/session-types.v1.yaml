@@ -130,7 +130,10 @@ session_types:
         # RDL is a low-axial unilateral hinge; the hip thrust is the loaded glute/hip-extension
         # accessory. Both use their own load history and double progression.
         - id: accessory_hinge_unilateral
-          exercise: single_leg_db_rdl
+          # RDL is a bilateral accessory alternative here (not hinge_main): same
+          # accessory scheme, resolver may choose it, fixed template keeps the
+          # single-leg default first. Spinal cost 2 still counts when chosen.
+          exercise_variants: [single_leg_db_rdl, rdl]
           sets: 3
           reps: {low: 8, high: 10}
           rir: {low: 2, high: 3}

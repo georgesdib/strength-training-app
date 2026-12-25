@@ -102,6 +102,11 @@ exercises:
     systemic: 1
     skill: 1
     rom: 2
+  conventional_deadlift:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
   competition_squat:
     axial: 2
     systemic: 2
@@ -222,6 +227,11 @@ exercises:
     systemic: 2
     skill: 2
     rom: 2
+  rdl:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
   reverse_hyperextension:
     axial: 1
     systemic: 1
@@ -271,6 +281,11 @@ exercises:
     axial: 1
     systemic: 2
     skill: 2
+    rom: 2
+  sumo_deadlift:
+    axial: 3
+    systemic: 3
+    skill: 3
     rom: 2
   squat_2s_pause:
     axial: 2
@@ -325,5 +340,10 @@ exercises:
   t_bar_row:
     axial: 1
     systemic: 2
+    skill: 2
+    rom: 2
+  trap_bar_deadlift:
+    axial: 2
+    systemic: 3
     skill: 2
     rom: 2
