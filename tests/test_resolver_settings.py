@@ -38,8 +38,6 @@ def test_resolver_defaults_are_registered_and_neutral() -> None:
         snapshot.get("resolver.weights.dwell"),
     ]
     assert abs(sum(weights) - 0.50) < 1e-9
-    assert "resolver.weights.rotation" not in snapshot.values
-    assert "resolver.weights.preference" not in snapshot.values
 
 
 def test_resolver_enable_requires_shared_confirmation() -> None:

@@ -71,7 +71,6 @@ def test_edit_base_entity_is_written_directly_to_the_taxonomy(tmp_path, monkeypa
     assert "# keep this field comment" in saved
     base = yaml.safe_load(saved)
     assert base["entities"]["base_lift"]["pattern"] == "hinge"
-    assert not (tmp_path / "config/exercises/overrides.v1.yaml").exists()
 
 
 def test_add_a_new_exercise_and_resolve_it(tmp_path, monkeypatch):
@@ -200,3 +199,53 @@ def test_catalogue_day_roles_are_derived_from_templates():
     assert rows["bench_press_narrow"] == ["squat", "hinge"]
     assert rows["bench_press_pause"] == ["squat", "hinge"]
     assert rows["1_arm_row"] == []
+
+
+def test_a_typo_property_is_refused_and_nothing_is_written(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    path = tmp_path / "config/exercises/taxonomy.v1.yaml"
+    before = path.read_text()
+    with pytest.raises(ValueError, match="unknown exercise property: primray_compound"):
+        exercise_admin.save("base_lift", {"primray_compound": True})
+    assert path.read_text() == before
+
+
+def test_a_legacy_unknown_property_is_preserved_but_not_extended(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    base = yaml.safe_load((tmp_path / "config/exercises/taxonomy.v1.yaml").read_text())
+    base["entities"]["base_lift"]["legacy_note"] = "kept"
+    (tmp_path / "config/exercises/taxonomy.v1.yaml").write_text(yaml.safe_dump(base))
+    exercises.reload_taxonomy()
+    # The UI round-trips every stored property, so echoing the legacy key must work.
+    result = exercise_admin.save("base_lift", {"legacy_note": "kept", "pattern": "hinge"})
+    row = next(r for r in result["entities"] if r["id"] == "base_lift")
+    assert row["props"]["legacy_note"] == "kept"
+    with pytest.raises(ValueError, match="unknown exercise property: another_note"):
+        exercise_admin.save("base_lift", {"another_note": "nope"})
+
+
+@pytest.mark.parametrize("bad", ["flase", "nope", "true", 2, 1, None])
+def test_a_non_boolean_boolean_is_refused(tmp_path, monkeypatch, bad):
+    _root(tmp_path, monkeypatch)
+    path = tmp_path / "config/exercises/taxonomy.v1.yaml"
+    before = path.read_text()
+    with pytest.raises(ValueError, match="primary_compound must be true or false"):
+        exercise_admin.save("base_lift", {"primary_compound": bad})
+    assert path.read_text() == before
+
+
+def test_a_parsed_entity_mismatch_is_refused_before_writing(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    path = tmp_path / "config/exercises/taxonomy.v1.yaml"
+    before = path.read_text()
+    real_replace = exercise_admin._replace_entity
+
+    def corrupting_replace(text, entity_id, merged, base_entity):
+        return real_replace(text, entity_id, merged, base_entity).replace(
+            "pattern: hinge", "pattern: squat"
+        )
+
+    monkeypatch.setattr(exercise_admin, "_replace_entity", corrupting_replace)
+    with pytest.raises(ValueError, match="did not produce the expected entity"):
+        exercise_admin.save("base_lift", {"pattern": "hinge"})
+    assert path.read_text() == before

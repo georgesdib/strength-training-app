@@ -23,37 +23,6 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.store import repositories
 
-# Narrow historical-profile compatibility. These keys were retired after the resolver audit;
-# old append-only profiles may still contain them. They are ignored on load and stripped from
-# inherited overrides on save, but an explicit new write is rejected like any invalid key.
-RETIRED_OVERRIDE_KEYS = frozenset({
-    "resolver.weights.rotation",
-    "resolver.weights.preference",
-    # The deterministic rotation dwell (rotation 0-1 scaled onto a session count) was replaced
-    # by the done-exposure dwell model in DEC-RESOLVER-15. Historical profiles keep loading;
-    # the four keys stop having any effect and cannot be set again.
-    "resolver.rotation.default",
-    "resolver.rotation.main",
-    "resolver.rotation.accessory",
-    "resolver.rotation.max_dwell",
-    # Top-set preservation is now an invariant, not a setting. Historical false values are
-    # intentionally ignored rather than left as a hidden way to change set arithmetic.
-    "resolver.top_set.preserve_total_sets",
-    # The high-intensity exposure ledger was retired (DEC-EXPOSURE-03) in favour of the
-    # derived recovery guard; its override key is superseded by "recovery_guard.override".
-    # Historical profiles keep loading; the key has no effect and cannot be set again.
-    "high_intensity.override",
-})
-
-
-def _without_retired(overrides: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        str(key): value
-        for key, value in overrides.items()
-        if str(key) not in RETIRED_OVERRIDE_KEYS
-    }
-
-
 TOP_SET_MODE_KEY = "resolver.top_set.mode"
 # Legacy persisted values are normalised on load, never rewritten (append-only profiles).
 # ask/on were the R8 offer/confirm pair; off/required preserve their effective behaviour.
@@ -84,9 +53,7 @@ def latest(conn, on_date: str) -> dict[str, Any] | None:
     return {
         "profile_id": int(cast(Any, row["profile_id"])),
         "effective_from": str(row["effective_from"]),
-        "overrides": _normalise_top_set_mode(
-            _without_retired(_loads(cast(Any, row["overrides_json"])))
-        ),
+        "overrides": _normalise_top_set_mode(_loads(cast(Any, row["overrides_json"]))),
         "created_at": str(row["created_at"]),
         "reason": row.get("reason"),
     }
@@ -97,7 +64,7 @@ def history(conn) -> list[dict[str, Any]]:
         {
             "profile_id": int(cast(Any, row["profile_id"])),
             "effective_from": str(row["effective_from"]),
-            "overrides": _without_retired(_loads(cast(Any, row["overrides_json"]))),
+            "overrides": _loads(cast(Any, row["overrides_json"])),
             "created_at": str(row["created_at"]),
             "reason": row.get("reason"),
         }
@@ -182,7 +149,7 @@ def _validate_overrides(
 def resolved_registry(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
     values = dict(settings_registry.snapshot().values)
     for key, value in _normalise_top_set_mode(overrides or {}).items():
-        if str(key) in RETIRED_OVERRIDE_KEYS or key == "budget":
+        if key == "budget":
             continue
         definition = settings_registry.BY_KEY.get(str(key))
         if definition is None:
@@ -213,9 +180,6 @@ def save(
 ) -> dict[str, Any]:
     day = str(effective_from or dt.date.today().isoformat())
     requested = {str(key): value for key, value in (set_values or {}).items()}
-    retired = sorted(RETIRED_OVERRIDE_KEYS & set(requested))
-    if retired:
-        raise ValueError(f"{retired[0]} is retired and cannot be set")
     current = latest(conn, day)
     vbt_change = (
         any(str(key).startswith("vbt.") for key in requested)
@@ -229,12 +193,12 @@ def save(
     if vbt_change and not (reason or "").strip():
         raise ValueError("VBT policy changes require a reason")
     inherited = {} if reset or current is None else dict(current["overrides"])
-    merged = _without_retired(inherited)
+    merged = dict(inherited)
     for key in unset or []:
         merged.pop(str(key), None)
     for key, value in requested.items():
         merged[key] = value
-    before = resolved_registry(_without_retired(inherited))
+    before = resolved_registry(inherited)
     after = resolved_registry(merged)
     if (
         not bool(before.get("resolver.enabled"))

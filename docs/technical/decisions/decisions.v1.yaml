@@ -605,7 +605,10 @@ decisions:
   DEC-RESOLVER-10:
     status: active
   DEC-RESOLVER-11:
-    status: active
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-SETTINGS-03
   DEC-RESOLVER-12:
     status: partial
     changes:
@@ -617,7 +620,11 @@ decisions:
   DEC-RESOLVER-14:
     status: active
   DEC-RESOLVER-15:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-SETTINGS-03
+      clause: "historical-profiles-keep-loading clause only"
   DEC-RESOLVER-16:
     status: active
   DEC-RESOLVER-17:
@@ -811,6 +818,8 @@ decisions:
   DEC-SETTINGS-01:
     status: active
   DEC-SETTINGS-02:
+    status: active
+  DEC-SETTINGS-03:
     status: active
   DEC-SHADOW-01:
     status: active

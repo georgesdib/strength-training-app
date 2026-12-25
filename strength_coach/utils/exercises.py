@@ -138,8 +138,6 @@ class Taxonomy:
     ) -> Taxonomy:
         source = Path(path or paths.taxonomy_yaml())
         raw = yaml_files.load_yaml_file(source)
-        if overrides_path is None and path is None:
-            overrides_path = paths.exercise_overrides_yaml()
         overrides = (
             yaml_files.load_yaml_file(overrides_path)
             if overrides_path is not None and Path(overrides_path).exists() else None
@@ -317,20 +315,19 @@ def reload_taxonomy() -> None:
 
 
 def taxonomy() -> Taxonomy:
-    """Process-wide default taxonomy, reloaded when its definition files change.
+    """Process-wide default taxonomy, reloaded when its definition file changes.
 
     The taxonomy is read on nearly every request, so it is cached. A cache without a stamp
     would hide an edited exercise until the process restarted, and the offline reference
     bundle is built from this object: an added exercise would never reach the phone. The
-    stamp is two stat calls, so an unchanged definition costs almost nothing.
+    stamp is one stat call, so an unchanged definition costs almost nothing.
     """
     stamp_parts: list[tuple[int, int]] = []
-    for candidate in (paths.taxonomy_yaml(), paths.exercise_overrides_yaml()):
-        try:
-            stat = Path(candidate).stat()
-            stamp_parts.append((stat.st_mtime_ns, stat.st_size))
-        except OSError:
-            stamp_parts.append((0, 0))
+    try:
+        stat = paths.taxonomy_yaml().stat()
+        stamp_parts.append((stat.st_mtime_ns, stat.st_size))
+    except OSError:
+        stamp_parts.append((0, 0))
     stamp = tuple(stamp_parts)
     cached = _TAXONOMY_CACHE.get("entry")
     if cached is not None and cached[0] == stamp:

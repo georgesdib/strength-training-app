@@ -9272,12 +9272,12 @@ def _reference_revision(conn) -> tuple:
 def _reference_data_digest() -> str:
     """Digest of the exercise definitions the reference bundle is built from.
 
-    The prescribe configuration bundle does not include the taxonomy or its overrides, so
-    an added or edited exercise changed nothing the bundle watched and the phone kept the
-    old library forever. These two files are exactly what the bundle reads for an entry.
+    The prescribe configuration bundle does not include the taxonomy, so an added or edited
+    exercise changed nothing the bundle watched and the phone kept the old library forever.
+    The taxonomy file is exactly what the bundle reads for an entry.
     """
     digest = hashlib.sha256()
-    for candidate in (paths.taxonomy_yaml(), paths.exercise_overrides_yaml()):
+    for candidate in (paths.taxonomy_yaml(),):
         source = Path(candidate)
         digest.update(source.read_bytes() if source.exists() else b"")
         digest.update(b"|")

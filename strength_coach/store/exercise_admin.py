@@ -31,6 +31,22 @@ _FIELD_ORDER = (
     "programme_slot_of", "erector_family", "high_fatigue_spinal", "spinal_cost",
     "vbt_family", "loadable", "time_based", "rep_semantics",
 )
+# Every property an entity may carry. Derived from the taxonomy itself plus the fields
+# consumers read; a genuinely new property is a schema change, so it is added here
+# deliberately rather than arriving as a typo through the UI's additional-properties box.
+# Keys already present on an entity are always preserved (legacy rows stay editable).
+_KNOWN_FIELDS = frozenset(_FIELD_ORDER) | {
+    "counts_toward_back_extension_dose", "substitutable_for_back_extension",
+    "default_rir_target", "progressive_dose", "history_equivalent_of",
+    "applies_to_history_only",
+}
+_BOOLEAN_FIELDS = (
+    "primary_compound", "loadable", "bodyweight_type", "time_based",
+    "e1rm_applicable", "main_lift", "high_fatigue_spinal", "erector_family",
+    "direct_erector", "counts_toward_back_extension_dose",
+    "substitutable_for_back_extension", "progressive_dose",
+    "applies_to_history_only",
+)
 
 
 def _read(path: Path) -> dict:
@@ -191,6 +207,17 @@ def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, A
     if not isinstance(props, Mapping):
         raise ValueError("properties must be an object")
 
+    unknown = sorted(
+        str(key) for key in props
+        if str(key) not in _KNOWN_FIELDS and str(key) not in _SKIP
+        and str(key) != "day_roles" and str(key) not in current
+    )
+    if unknown:
+        raise ValueError(
+            "unknown exercise propert" + ("y: " if len(unknown) == 1 else "ies: ")
+            + ", ".join(unknown)
+            + "; known properties: " + ", ".join(sorted(_KNOWN_FIELDS))
+        )
     merged = dict(current)
     for key, value in props.items():
         if key in _SKIP:
@@ -280,14 +307,12 @@ def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, A
                 raise ValueError("spinal_cost must be in 0.5 steps")
         merged["spinal_cost"] = cost
 
-    for key in (
-        "primary_compound", "loadable", "bodyweight_type", "time_based",
-        "e1rm_applicable", "main_lift", "high_fatigue_spinal", "erector_family",
-        "direct_erector", "counts_toward_back_extension_dose",
-        "substitutable_for_back_extension",
-    ):
-        if key in merged and not isinstance(merged[key], bool):
-            merged[key] = str(merged[key]).lower() in {"1", "true", "yes", "on"}
+    # Booleans are strict: the UI checkboxes and CLI JSON both send real booleans, so
+    # anything else ("flase", "nope", 2) is a mistake to surface, not coerce to False.
+    # Only supplied values are checked; a legacy stored value is preserved as-is.
+    for key in _BOOLEAN_FIELDS:
+        if key in props and not isinstance(props[key], bool):
+            raise ValueError(f"{key} must be true or false")
 
     return merged
 
@@ -401,8 +426,13 @@ def _save_locked(
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ValueError(f"the taxonomy edit would not be valid YAML: {exc}") from exc
-    if not isinstance(parsed, Mapping) or entity_id not in (parsed.get("entities") or {}):
-        raise ValueError("the taxonomy edit did not produce the expected entity")
+    parsed_entity = (parsed.get("entities") or {}).get(entity_id) \
+        if isinstance(parsed, Mapping) else None
+    if parsed_entity != merged:
+        raise ValueError(
+            "the taxonomy edit did not produce the expected entity: "
+            f"intended {merged!r}, parsed {parsed_entity!r}"
+        )
     if written_text is not None:
         written_text.append(text)
     config_write.atomic_write_text(path, text)
