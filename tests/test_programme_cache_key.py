@@ -112,16 +112,16 @@ def test_the_key_covers_every_document_the_build_reads() -> None:
     digest = server._config_digest()
     # Same input, same digest; and it is the whole bundle, not a subset.
     assert digest == server._config_digest()
-    # 28 since Slice B added `selection`; the count is the ratchet that notices a field
-    # added without gathering it.
-    assert len(load_config_bundle().__class__.__dataclass_fields__) == 28
+    # The count is the ratchet that notices a field added without gathering it. It fell from
+    # 28 when measured-test calibration and cadence were removed.
+    assert len(load_config_bundle().__class__.__dataclass_fields__) == 26
 
 
 def test_a_document_outside_the_old_list_changes_the_digest(monkeypatch) -> None:
     """A document the old four-path list omitted still moves the key.
 
-    `e1rm-calibration.v1.yaml` is the case that matters: it decides every prescribed load and
-    was absent from the hand-maintained list, so editing it used to leave the cache warm.
+    `recovery-guard.v1.yaml` is the case that matters: it is a config document outside the URL
+    list, so editing it must still move the cache key.
     """
     import strength_coach.prescribe.gather as gather_mod
     from strength_coach.prescribe.inputs import ConfigBundle
@@ -133,7 +133,7 @@ def test_a_document_outside_the_old_list_changes_the_digest(monkeypatch) -> None
         (name, getattr(original, name))
         for name in ConfigBundle.__dataclass_fields__
     )
-    fields["calibration"] = {**dict(fields["calibration"]), "__probe__": 1}
+    fields["guard"] = {**dict(fields["guard"]), "__probe__": 1}
     changed = ConfigBundle(**fields)
     monkeypatch.setattr(gather_mod, "load_config_bundle", lambda: changed)
 

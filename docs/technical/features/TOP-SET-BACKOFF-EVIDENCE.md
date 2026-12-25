@@ -1,4 +1,8 @@
 # Top set + back-off sets — evidence review
+> **Updated 2026-12-25.** The strength-test command, measured-test calibration and cadence were
+> removed. Top-set eligibility now follows the taxonomy `primary_compound` property; the
+> historical reference to the test command below is retained as evidence context only.
+
 
 **Date:** 2026-10-24  
 **Revised:** 2026-11-19 — the resolver control is now the tri-state `off`, `preferred` or

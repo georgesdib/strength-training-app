@@ -72,7 +72,6 @@ const VIEW_LOADERS = {
   },
   "state-metrics": () => {
     loadState();
-    loadTestCadence();
   },
   "state-events": () => {
     loadState();
@@ -1967,8 +1966,6 @@ if ($("#volume-run")) $("#volume-run").addEventListener("click", loadVolume);
 if (continuityDate) continuityDate.addEventListener("change", loadContinuity);
 if ($("#fatigue-run")) $("#fatigue-run").addEventListener("click", loadFatigue);
 if (regimeDate) regimeDate.addEventListener("change", loadRegime);
-if ($("#state-e1rm-calibration-run")) $("#state-e1rm-calibration-run").addEventListener("click", function () { loadE1rmPreview("calibration"); });
-if ($("#state-e1rm-coverage-run")) $("#state-e1rm-coverage-run").addEventListener("click", function () { loadE1rmPreview("coverage"); });
 
 /* The server owns the competition-window rule. Ask it whether the confirmation applies, rather
    than duplicating the date arithmetic in the browser; hide the control when it is inert and
@@ -2594,10 +2591,6 @@ function renderPrescription(p, options = {}) {
   const signal = p.notes?.injury_signal;
   const signalBox = signal ? `<p class="muted">Injury signal: <strong>${esc(signal.status)}</strong>
     — ${esc(signal.summary)}</p>` : "";
-  const cadence = p.notes?.test_cadence;
-  const cadenceBox = cadence?.enabled ? `<p class="muted">Strength test:
-    <strong>${esc(cadence.due ? "due" : "not due")}</strong>
-    — ${esc(cadence.next_scheme)} by ${esc(cadence.next_due)}. ${esc(cadence.reason)}</p>` : "";
   const vbtNoteBox = vbtPrescriptionNote(p.notes?.vbt);
   const topSet = p.top_set || p.notes?.top_set;
   const topSetApplied = topSet?.status === "applied";
@@ -2679,7 +2672,7 @@ function renderPrescription(p, options = {}) {
     ${cachedBox}
     <div class="panel-head"><h2>${esc(p.for_date)} · ${esc(p.session_label || sessionLabel(p.session_type || "unknown"))}</h2>
       <span class="badge ${p.executable ? "" : "bad"}">${p.executable ? "executable" : "needs input"}</span></div>
-    ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}${cadenceBox}
+    ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}
     <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>per-lift adj.</th><th>e1RM n</th><th>refs</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="mobile-cards prescription-cards">${cards}</div>
@@ -3081,87 +3074,50 @@ $("#import-form").addEventListener("submit", async (event) => {
 });
 
 /* --- state -------------------------------------------------------------- */
-async function loadExposureStatus() {
-  try {
-    const data = await api("/api/exposures");
-    const exposures = data.exposures || [];
-    const badge = data.status === "blocked" ? "bad" : data.status === "caution" ? "warn" : "";
-    const rows = exposures.length ? `<table><thead><tr><th>Date</th><th>Kind</th><th>Region</th>
-      <th>Intensity</th><th>Exercise</th></tr></thead><tbody>` + exposures.map((row) => `
-      <tr><td>${esc(row.performed_on)}</td><td>${esc(row.kind)}</td>
-      <td>${esc(row.region_load)}</td><td>${esc(row.intensity_class)}</td>
-      <td>${esc(row.exercise_id || "—")}</td></tr>`).join("") + "</tbody></table>" :
-      "<p class='muted'>No recent exposure.</p>";
-    $("#exposure-status").innerHTML = `<p><span class="badge ${badge}">${esc(data.status)}</span>
-      ${esc(data.reason)}${data.next_maximal_on ? " · next maximal " + esc(data.next_maximal_on) : ""}</p>${rows}`;
-  } catch (error) {
-    $("#exposure-status").innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
-  }
-}
-
-function vbtE1rmCell(value, note) {
-  if (value == null) return "—";
-  const text = fmt(value, 1) + " kg";
-  if (!note) return text;
-  const label = note === "below_heaviest_load" ? "below load range" : "extrapolated";
-  return text + " <span class='muted'>(" + label + ")</span>";
-}
-
-function e1rmPairCell(raw, effective) {
-  if (raw == null) return "—";
-  return effective == null ? raw + " kg" : raw + " → " + effective + " kg";
-}
-
-function renderE1rmPreview(data, kind) {
-  const box = $("#state-e1rm-preview");
+async function loadRecoveryGuard() {
+  const box = $("#exposure-status");
   if (!box) return;
-  if (kind === "coverage") {
-    const rows = (data.tests_needed || []).map(function (row) {
-      return "<tr><td>" + esc(row.display) + "</td><td>" + row.counted + " / " +
-        row.min_tests + "</td><td>" + row.needed + "</td><td>" + esc(row.status) +
-        "</td><td>" + esc(row.next_action) + "</td></tr>";
-    }).join("");
-    box.innerHTML = "<p class='muted'>Coverage preview window " + data.window_days +
-      " days. Active coverage remains at its current defaults.</p>" +
-      (rows ? "<div class='table-scroll'><table><thead><tr><th>Lift</th><th>tests</th><th>need</th><th>status</th><th>next</th></tr></thead><tbody>" +
-        rows + "</tbody></table></div>" : "<p class='empty'>No lifts to report.</p>") +
-      "<p class='muted'>" + esc(data.note || "") + "</p>";
-    return;
+  try {
+    const data = await api("/api/recovery-guard");
+    const sets = data.sets || [];
+    const badge = data.status === "recent" ? "warn" : "";
+    const rows = sets.length ? `<table><thead><tr><th>Date</th><th>Exercise</th><th>Reps</th>
+      <th>Load</th><th>Region</th><th>Window to</th></tr></thead><tbody>` + sets.map((row) => `
+      <tr><td>${esc(row.performed_on)}</td><td>${esc(row.exercise_id)}</td>
+      <td>${esc(row.reps)}</td><td>${row.load_kg == null ? "—" : esc(fmt(row.load_kg, 1)) + " kg"}</td>
+      <td>${esc(row.region)}</td><td>${esc(row.guard_until)}${row.active ? " (active)" : ""}</td></tr>`).join("") + "</tbody></table>" :
+      "<p class='muted'>No qualifying primary-compound set in the lookback window.</p>";
+    box.innerHTML = `<p><span class="badge ${badge}">${esc(data.status)}</span>
+      ${esc(data.reason)}${data.guard_until ? " · window to " + esc(data.guard_until) : ""}</p>${rows}`;
+  } catch (error) {
+    box.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
-  const rows = (data.calibration || []).map(function (row) {
-    const ci = row.ci_low == null ? "—" : row.ci_low + "–" + row.ci_high;
-    return "<tr><td>" + esc(row.exercise_id) + "</td><td>" +
-      e1rmPairCell(row.formula_raw, row.formula_effective) + "</td><td>" +
-      e1rmPairCell(row.override_raw, row.override_effective) + "</td><td>" +
-      (row.active_source || "—") + (row.active_e1rm == null ? "" : " · " + row.active_e1rm + " kg") + "</td><td>" +
-      (row.latest_on || "—") + "</td><td>" + row.n + "</td><td>" +
-      (row.median_ratio == null ? "—" : row.median_ratio) + "</td><td>" + ci +
-      "</td><td>" + row.correction_factor + "</td><td>" +
-      esc(row.correction_reason || row.status || "") + "</td><td>" +
-      vbtE1rmCell(row.vbt_per_rep_e1rm, row.vbt_per_rep_note) + "</td><td>" +
-      vbtE1rmCell(row.vbt_pooled_e1rm, row.vbt_pooled_note) + "</td></tr>";
-  }).join("");
-  box.innerHTML = "<p class='muted'>Calibration preview window " + data.window_days +
-    " days; active window " + data.active_window_days +
-    ". Preview only — active calibration unchanged. Formula and override use this preview window's factor; VBT columns are display only.</p>" +
-    (rows ? "<div class='table-scroll'><table class='e1rm-calibration-table'><thead><tr><th>Lift</th><th>formula (raw → effective)</th><th>override (raw → effective)</th><th>used</th><th>last set</th><th>tests</th><th>median ratio</th><th>95% CI</th><th>factor</th><th>reason</th><th>VBT per-rep e1RM</th><th>VBT pooled e1RM</th></tr></thead><tbody>" +
-      rows + "</tbody></table></div>" : "<p class='empty'>No measured tests in this window.</p>") +
-    "<p class='muted'>" + esc(data.note || "") + "</p>";
 }
 
-async function loadE1rmPreview(kind) {
-  const input = $("#state-e1rm-" + kind + "-window");
-  const windowDays = Number(input.value || 84);
-  if (!Number.isInteger(windowDays) || windowDays < 7 || windowDays > 365) {
-    $("#state-e1rm-preview").innerHTML = "<p class='warnbox'>Window must be an integer from 7 to 365.</p>";
-    return;
-  }
+async function loadRirDistribution() {
+  const box = $("#rir-distribution");
+  if (!box) return;
+  const select = $("#rir-distribution-window");
+  const days = select ? select.value : "84";
   try {
-    const endpoint = kind === "coverage" ? "tests-needed" : "calibration";
-    const data = await api("/api/e1rm/" + endpoint + "?window_days=" + encodeURIComponent(windowDays));
-    renderE1rmPreview(data, kind);
+    const data = await api("/api/rir-distribution?window_days=" + encodeURIComponent(days));
+    const rows = data.rows || [];
+    const buckets = [["0", "RIR 0"], ["1", "RIR 1"], ["2", "RIR 2"], ["3", "RIR 3"],
+      ["4", "RIR 4"], ["5_plus", "RIR 5+"], ["missing", "missing"]];
+    const body = rows.map((row) => {
+      const cells = buckets.map(([key, label]) =>
+        `<td title="${esc(label)}">${row.counts[key]} (${row.percent[key]}%)</td>`).join("");
+      return `<tr><td><strong>${esc(row.display)}</strong><div class="muted">${esc(row.exercise_id)}`
+        + `${row.main_lift ? " · main lift" : row.primary_compound ? " · primary compound" : ""}</div></td>`
+        + `<td>${row.total}</td>${cells}<td>${row.median_rir ?? "—"}</td><td>${row.guard_eligible}</td></tr>`;
+    }).join("");
+    box.innerHTML = `<p class="muted">${esc(data.from)} to ${esc(data.as_of)} · ${esc(data.window_days)} days</p>`
+      + (rows ? `<div class="table-scroll"><table><thead><tr><th>Lift</th><th>sets</th>`
+        + buckets.map(([, label]) => `<th>${esc(label)}</th>`).join("")
+        + `<th>median</th><th>guard sets</th></tr></thead><tbody>${body}</tbody></table></div>`
+        : `<p class="empty">No working sets in this window.</p>`);
   } catch (error) {
-    $("#state-e1rm-preview").innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
+    box.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
   }
 }
 
@@ -3234,42 +3190,6 @@ async function loadIllnessHistory() {
   }
 }
 
-async function loadTestCadence() {
-  const box = $("#state-test-cadence");
-  if (!box) return;
-  try {
-    const data = await api("/api/test-cadence");
-    const coverage = data.coverage || {};
-    const coverageLabel = coverage.status || "unavailable";
-    box.innerHTML = "<p><strong>Cadence: " + (data.enabled === false ? "disabled" : (data.due ? "due" : "not due")) +
-      "</strong> · last test " + esc(data.last_test || "none") + " · next " +
-      esc(data.next_scheme || "—") + " by " + esc(data.next_due || "—") + ".</p>" +
-      "<p><strong>Measured-test coverage: " + esc(coverageLabel) +
-      "</strong> · " + esc(String(coverage.current ?? "—")) + " of " +
-      esc(String(coverage.main_lifts ?? "—")) + " main lifts meet the gate (" +
-      esc(String(coverage.window_days ?? "—")) + "-day window).</p>" +
-      "<p class='muted'>" + esc(coverage.reason || "coverage status unavailable") +
-      "</p><p class='muted'>" + esc(data.reason || "") +
-      ". Read-only; no test or prescription is created.</p>" +
-      "<button type='button' class='primary' id='state-test-record'>Record a strength test</button>";
-    const record = document.getElementById("state-test-record");
-    if (record) record.addEventListener("click", function () {
-      const form = document.getElementById("test-form");
-      if (!form) {
-        box.innerHTML += "<p class='warnbox'>The test form is still loading; try again.</p>";
-        return;
-      }
-      form.scrollIntoView({behavior: "smooth", block: "center"});
-      form.classList.add("attention");
-      const kg = form.querySelector("[data-test='kg']");
-      if (kg) kg.focus();
-      setTimeout(function () { form.classList.remove("attention"); }, 1800);
-    });
-  } catch (error) {
-    box.innerHTML = "<p class='warnbox'>" + esc(error.message) + "</p>";
-  }
-}
-
 function stateResultBox() {
   // A save or a load reports where the athlete is looking, not always in the overview.
   return document.querySelector(".view.active .state-result")
@@ -3335,40 +3255,9 @@ async function loadState() {
       ? "<p class='muted'>Regions outside the signal (recorded only): " +
         esc(logOnly.map((row) => row.label).join(", ")) + ".</p>"
       : "";
-    const calibration = data.e1rm_calibration || [];
-    const e1rmPair = (raw, eff) => raw == null ? "—" :
-      (eff == null ? raw + " kg" : `${raw} → ${eff} kg`);
-    const calibrationRows = calibration.map((row) => `
-      <tr><td><strong>${esc(row.exercise_id)}</strong><div class="muted">${esc(row.status)}</div></td>
-      <td>${e1rmPair(row.formula_raw, row.formula_effective)}</td>
-      <td>${e1rmPair(row.override_raw, row.override_effective)}</td>
-      <td>${row.active_source || "—"}${row.active_e1rm == null ? "" : ` · ${row.active_e1rm} kg`}</td>
-      <td>${row.latest_on || "—"}</td>
-      <td>${row.n}</td><td>${row.median_ratio ?? "—"}</td>
-      <td>${row.ci_low == null ? "—" : row.ci_low + "–" + row.ci_high}</td></tr>`).join("");
-    // P1 coverage: the gate is data, so show which lifts still need tests and by how many.
-    // Every number comes from Python; this block only formats it.
-    const coverage = data.e1rm_tests_needed || [];
-    const mainCoverage = coverage.filter((row) => row.is_main_lift);
-    const mainMet = mainCoverage.filter((row) => row.needed === 0).length;
-    const coverageRows = coverage.map(function (row) {
-      const note = row.note ? "<div class='muted'>" + esc(row.note) + "</div>" : "";
-      return "<tr><td><strong>" + esc(row.display) + "</strong><div class='muted'>" +
-        esc(row.exercise_id) + (row.is_main_lift ? " · main lift" : "") + "</div></td>" +
-        "<td>" + row.counted + " / " + row.min_tests + "</td>" +
-        "<td>" + row.needed + "</td>" +
-        "<td>" + esc(row.status) + note + "</td>" +
-        "<td>" + esc(row.next_action) + "</td></tr>";
-    }).join("");
-    const coverageTable = coverageRows
-      ? "<div class='table-scroll'><table class='e1rm-table'><thead><tr><th>Lift</th><th>tests counted</th><th>need</th><th>gate</th><th>next</th></tr></thead><tbody>" + coverageRows + "</tbody></table></div>"
-      : "<p class='empty'>no lifts to report.</p>";
-    const coveragePanel = "<div class='panel state-wide'><div class='panel-head'><h2>Measured tests needed</h2>" +
-      "<span class='muted'>" + mainMet + "/" + mainCoverage.length + " main lifts at the gate</span></div>" +
-      "<p class='section-help'><span>A test counts only when a formula estimate existed within 84 days before it. Record one with <code>strength-coach test</code>; this table is read-only.</span> " + '<a class="doc-link" href="#docs?doc=ROADMAP.md">Roadmap</a></p>' +
-      coverageTable + "</div>";
     renderStateForms(data);
-    loadExposureStatus();
+    loadRecoveryGuard();
+    loadRirDistribution();
     const localRows = data.local_deloads || [];
     const localNote = localRows.length
       ? "<div class='warnbox'><strong>Local deload active: " +
@@ -3390,20 +3279,6 @@ async function loadState() {
       <div class="panel"><div class="panel-head"><h2>Constraints</h2></div><ul class="list">${constraints}${endedConstraints}</ul></div>
       <div class="panel"><div class="panel-head"><h2>Suitability</h2></div>
         ${suitability ? `<table><thead><tr><th>Exercise</th><th>can-do</th><th>will-do</th><th>feels bad</th></tr></thead><tbody>${suitability}</tbody></table>` : "<p class='empty'>none recorded</p>"}</div>`;
-    $("#state-metrics-summary").innerHTML = coveragePanel + `
-      <div class="panel state-wide"><div class="panel-head"><h2>e1RM calibration</h2>
-        <span class="muted">measured vs formula; report only</span></div>
-        <details class="calibration-details">
-          <summary>Show calibration details</summary>
-        ${calibrationRows ? `<div class="table-scroll"><table class="e1rm-table"><thead><tr><th>Lift</th><th>formula (raw → effective)</th>
-          <th>override (raw → effective)</th><th>used</th><th>last set</th><th>tests</th>
-          <th>median ratio</th><th>95% CI</th></tr></thead>
-          <tbody>${calibrationRows}</tbody></table></div>
-          <p class="muted">A bounded correction is applied only when the 95% CI excludes 1.0;
-          measured tests still override the formula. Formula-only rows show the current
-          estimate and last set. e1RM is an estimate, not a measured maximum.</p>`
-          : "<p class='empty'>no measured tests with a prior estimate yet.</p>"}
-        </details></div>`;
     if (box) box.innerHTML = "";
 
   } catch (error) {
@@ -3669,42 +3544,17 @@ function renderStateForms(data) {
       ${e1rmLedgerHtml(data.e1rm_override_ledger || [])}
     </div>
 
-    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Strength test</h2><span class="muted">records a measured e1RM; exposure is automatic</span></div>
-      <form id="test-form" class="grid-fields">
-        <label>Exercise${exercisePickerHtml('data-test="exercise_id"', exerciseChoices)}</label>
-        <label>kg<input data-test="kg" type="number" step="0.5"></label>
-        <label>Reps<input data-test="reps" type="number" min="1" max="10"></label>
-        <label>Date<input data-test="date" type="date"></label>
-        <label><input data-test="max" type="checkbox"> confirm true 1RM</label>
-        <label class="grow">Reason<input data-test="reason"></label>
-        <button class="primary" type="submit">Record test</button>
-      </form>
-      <p class="muted">Recording a test also registers a high-intensity exposure. It is not volume.</p>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>RIR distribution</h2><span class="muted">working sets; descriptive</span></div>
+      <div class="form-row"><label>Window
+        <select id="rir-distribution-window"><option value="28">28 days</option><option value="84" selected>84 days</option></select></label>
+        <button type="button" class="ghost" id="rir-distribution-run">Refresh</button></div>
+      <div id="rir-distribution"><p class="muted">Loading…</p></div>
+      <p class="muted">Counts by reported RIR; no threshold or training decision.</p>
     </div>
 
-    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>High-intensity exposure</h2><span class="muted">max attempts, competition, unplanned work</span></div>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Recovery guard</h2><span class="muted">recent qualifying primary-compound sets</span></div>
       <div id="exposure-status"><p class="muted">Loading…</p></div>
-      <form id="exposure-form" class="grid-fields">
-        <label>Date<input data-exposure="date" type="date"></label>
-        <label>Kind<select data-exposure="kind">
-          <option value="max_attempt">max attempt</option>
-          <option value="competition">competition</option>
-          <option value="unplanned">unplanned</option>
-          <option value="other">other</option>
-        </select></label>
-        <label>Region<select data-exposure="region_load">
-          <option value="axial">axial</option><option value="lower">lower</option>
-          <option value="upper">upper</option><option value="mixed">mixed</option>
-          <option value="unknown">unknown</option>
-        </select></label>
-        <label>Exercise${exercisePickerHtml('data-exposure="exercise_id"', exerciseChoices)}</label>
-        <label>Intensity<select data-exposure="intensity_class">
-          <option value="near_max">near max</option><option value="high">high</option>
-          <option value="moderate">moderate</option><option value="unknown">unknown</option>
-        </select></label>
-        <label class="grow">Note<input data-exposure="note"></label>
-        <button class="primary" type="submit">Log exposure</button>
-      </form>
+      <p class="muted">Derived from logged sets; advisory only. It never changes a load, RIR or set.</p>
     </div>
 
     <div class="panel" data-state-section="symptoms"><div class="panel-head"><h2>Symptom</h2></div>
@@ -3869,6 +3719,10 @@ function renderStateForms(data) {
       effective_from: '[data-e1rm="effective_from"]',
     });
   });
+  const rirRun = $("#rir-distribution-run");
+  if (rirRun) rirRun.addEventListener("click", loadRirDistribution);
+  const rirWindow = $("#rir-distribution-window");
+  if (rirWindow) rirWindow.addEventListener("change", loadRirDistribution);
   document.querySelectorAll("[data-e1rm-withdraw]").forEach((button) => {
     button.addEventListener("click", () => {
       withdrawE1rmOverride(
@@ -3876,30 +3730,6 @@ function renderStateForms(data) {
         button.getAttribute("data-e1rm-from") || null,
       );
     });
-  });
-  $("#test-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const values = collect("test");
-    const max = document.querySelector('[data-test="max"]');
-    save("/api/state/test", { ...values, max: Boolean(max && max.checked) },
-      "#state-result", "Strength test recorded.", {
-        exercise_id: '[data-test="exercise_id"]',
-        kg: '[data-test="kg"]',
-        reps: '[data-test="reps"]',
-        date: '[data-test="date"]',
-      });
-  });
-  $("#exposure-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const values = collect("exposure");
-    try {
-      await api("/api/exposures", { method: "POST", body: JSON.stringify(values) });
-      await loadExposureStatus();
-    } catch (error) {
-      applyFieldErrors(error, $("#exposure-status"), {
-        exercise_id: '[data-exposure="exercise_id"]',
-      });
-    }
   });
   const symptomForm = $("#symptom-form");
   if (symptomForm) {

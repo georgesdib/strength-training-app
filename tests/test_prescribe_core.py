@@ -345,12 +345,9 @@ _EMPTY_BY_DESIGN = {
     "constraints": "no athlete constraint row",
     "e1rm_withdrawals": "no override was withdrawn",
     "volume_exemptions": "no exemption recorded",
-    "high_intensity_exposures": "no exposure recorded",
     # The build date has no recorded session, so this is a genuinely empty frame and the
     # "revision" note is correctly absent.
     "same_date_sessions": "no session on the build date",
-    # Calibration factors need per-lift history in the window; the fixture is one lift.
-    "e1rm_factors": "no calibrated lift in the window",
     # Dwell state is written by workout completion, which this fixture never does.
     "dwell_counts": "no workout has been completed",
     # Choice history and performed-slot exposure are empty for a session type with no
@@ -1001,7 +998,7 @@ def test_a_selecting_document_build_reads_no_config_in_a_cold_process(
 def test_a_document_build_emits_json_safe_notes(store) -> None:
     """A frozen document container must not leak into the stored plan.
 
-    `notes["test_cadence"]` is computed from the document's cadence report. A
+    `notes["recovery_guard"]` is computed from the document's guard report. A
     `MappingProxyType` there made `workout.start`'s `json.dumps` raise; a JSON default that
     stringifies unknown objects would instead have stored a repr.
     """
@@ -1011,9 +1008,9 @@ def test_a_document_build_emits_json_safe_notes(store) -> None:
     source = _gathered_document(store)
     payload = core.prescription_payload(build_from_inputs(source))
     json.dumps(payload)
-    cadence = payload["notes"]["test_cadence"]
-    assert isinstance(cadence, dict)
-    assert not isinstance(cadence, MappingProxyType)
+    guard = payload["notes"]["recovery_guard"]
+    assert isinstance(guard, dict)
+    assert not isinstance(guard, MappingProxyType)
 
 
 def test_the_saved_document_keeps_mapping_order_and_container_kind(store) -> None:
@@ -1495,15 +1492,13 @@ _DOCUMENT_LOADERS = (
     "prescribe.undulation.Undulation",
     "prescribe.warmup.WarmupConfig",
     "features.deload.DeloadConfig",
-    "features.e1rm_calibration.E1RMCalibrationConfig",
     "features.e1rm_decay.DecayConfig",
     "features.exposure.ExposureConfig",
     "features.fatigue_fitness.ModelConfig",
-    "features.high_intensity_exposure.ExposureConfig",
+    "features.recovery_guard.RecoveryGuardConfig",
     "features.injury_preference.InjuryPreferenceConfig",
     "features.injury_signal.InjuryConfig",
     "features.recent_stress.StressConfig",
-    "features.test_cadence.CadenceConfig",
     "features.volume.VolumeConfig",
 )
 

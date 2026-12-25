@@ -54,7 +54,6 @@ INJURY_PREFERENCE_YAML = "injury-preference.v1.yaml"
 CARDIO_YAML = "cardio.v1.yaml"
 MEASUREMENTS_YAML = "measurements.v1.yaml"
 STRESS_YAML = "stress.v1.yaml"
-E1RM_CALIBRATION_YAML = "e1rm-calibration.v1.yaml"
 E1RM_DECAY_YAML = "e1rm-decay.v1.yaml"
 FATIGUE_FITNESS_YAML = "fatigue-fitness.v1.yaml"
 CONTINUITY_CALIBRATION_YAML = "continuity-calibration.v1.yaml"
@@ -122,9 +121,6 @@ def exposure_yaml() -> Path:
 def shadow_yaml() -> Path:
     return config_dir(SHADOW_YAML)
 
-
-def e1rm_calibration_yaml() -> Path:
-    return config_dir(E1RM_CALIBRATION_YAML)
 
 
 def e1rm_decay_yaml() -> Path:

@@ -131,30 +131,6 @@ def test_a_stored_deload_in_the_window_abstains():
     assert "deload_in_window" in report.abstain
 
 
-def test_an_exposure_referencing_a_counted_set_is_not_counted_twice():
-    store = store_with(weekly_rows(["2026-03-20", "2026-03-26"]))
-    try:
-        set_row = store.connection.execute(
-            "SELECT set_id, session_id FROM clean_set WHERE occurred_on = '2026-03-26'"
-        ).fetchone()
-        repositories.append_high_intensity_exposure(
-            store.connection, performed_on="2026-03-26", kind="unplanned",
-            region_load="lower", set_id=int(set_row["set_id"]),
-            session_id=str(set_row["session_id"]),
-        )
-        repositories.append_high_intensity_exposure(
-            store.connection, performed_on="2026-03-27", kind="max_attempt",
-            region_load="lower",
-        )
-        report = exposure.compute(store.connection, ON, config(min_sessions=1, gap_days=100))
-    finally:
-        store.close()
-    # The 03-26 set is in the acute window, so chronic is 1 (03-20) + 1 free exposure = 2.
-    # Without dedupe the linked exposure would make both windows one higher.
-    assert report.acute_hard_sets == 2
-    assert report.chronic_hard_sets == 2
-
-
 def test_a_low_ratio_reads_low_and_the_two_week_rule_drives_the_advisory():
     rows = weekly_rows(["2026-02-24", "2026-03-02", "2026-03-09"])
     store = store_with(rows)

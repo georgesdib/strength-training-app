@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pandas as pd
-import pytest
 
 from strength_coach.features import e1rm_source
 
@@ -31,7 +30,6 @@ def select(rows, **overrides):
         "robust_window_days": 28,
         "source": "median",
         "override": None,
-        "calibration_factor": 1.0,
         "decay_factor": lambda age: 1.0,
         "history_equivalents": ("squat",),
     }
@@ -99,18 +97,8 @@ def test_override_wins_and_keeps_its_decay_and_age():
     assert result is not None
     assert result.kg == 200.0 * (0.99 ** 31)
     assert result.ref == "e1rm_override:7"
-    assert result.calibrated is False
     assert result.decayed is True
     assert result.age_days == 31
-
-
-def test_calibration_factor_is_applied_without_changing_the_reference():
-    result = select([row(1, "2026-01-01", e1rm=100.0)], calibration_factor=1.1)
-
-    assert result is not None
-    assert result.kg == pytest.approx(110.0)
-    assert result.calibrated is True
-    assert result.ref == "set:s1/1"
 
 
 def test_history_equivalents_are_used_only_when_supplied():
@@ -153,7 +141,6 @@ def test_empty_or_missing_e1rm_returns_none():
         robust_window_days=28,
         source="median",
         override=None,
-        calibration_factor=1.0,
         decay_factor=lambda age: 1.0,
         history_equivalents=("squat",),
     ) is None

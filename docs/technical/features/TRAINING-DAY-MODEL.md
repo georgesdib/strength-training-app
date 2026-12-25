@@ -58,7 +58,6 @@ If `occurred_on` is corrected later, the fragment moves to the corresponding tra
 - There is no volume reset between fragments.
 - Weekly volume targets, per-pattern caps, MRV, spinal cost and the weekly budget use the combined day.
 - Same-date revision accounting continues to exclude the day's recorded work from the prior-week baseline and count the proposed plan once.
-- High-intensity exposures remain individual records; their day-level context is aggregated, not merged.
 
 ## 7. e1RM and calibration
 
@@ -91,11 +90,10 @@ second fragment shares the day's plan, block state and duration rules only.
 - If an imported session and a live fragment share a date, both are shown as fragments of the day with a warning that the date was already recorded.
 - The Today/Workout surfaces must never imply that a second fragment is a separate attendance session.
 
-## 11. Exposures and tests
+## 11. Recovery guard
 
-- Tests, max attempts, competition lifts and unplanned near-max work remain separate high-intensity exposure records.
-- Each exposure keeps its link to the fragment that produced it.
-- Guard windows use the exposure timestamps/dates as today; the training-day grouping does not collapse or duplicate exposures.
+- The advisory recovery guard reads qualifying primary-compound working sets; there is no stored exposure row or test record to reconcile with the day grouping.
+- Its windows use the set dates as logged; the training-day grouping does not collapse or duplicate them.
 
 ## 12. Data migration and compatibility
 

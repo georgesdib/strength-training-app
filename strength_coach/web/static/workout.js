@@ -855,15 +855,9 @@ function renderWorkoutEnded(w) {
   var postBlock = postOptions
     ? '<div class="panel" id="post-e1rm-panel" style="margin-top:1rem">' +
       '<div class="panel-head"><h2>Record an e1RM</h2>' +
-      '<span class="muted">optional; a test registers a high-intensity exposure</span></div>' +
-      '<form id="post-test-form" class="grid-fields">' +
-      '<label>Exercise<select id="post-test-exercise">' + postOptions + "</select></label>" +
-      '<label>kg<input id="post-test-kg" type="number" step="0.5" min="0.5"></label>' +
-      '<label>Reps<input id="post-test-reps" type="number" min="1" max="10" value="3"></label>' +
-      '<label>Date<input id="post-test-date" type="date" value="' + esc(w.for_date) + '"></label>' +
-      '<button class="primary" type="submit">Record test</button></form>' +
-      '<form id="post-e1rm-form" class="grid-fields" style="margin-top:.75rem">' +
-      '<label>or set e1RM<select id="post-e1rm-exercise">' + postOptions + "</select></label>" +
+      '<span class="muted">optional manual override</span></div>' +
+      '<form id="post-e1rm-form" class="grid-fields">' +
+      '<label>e1RM<select id="post-e1rm-exercise">' + postOptions + "</select></label>" +
       '<label>e1RM kg<input id="post-e1rm-kg" type="number" step="0.5" min="0.5"></label>' +
       '<label>Date<input id="post-e1rm-date" type="date" value="' + esc(w.for_date) + '"></label>' +
       '<label class="grow">Reason<input id="post-e1rm-reason" placeholder="coach call, correction"></label>' +
@@ -916,32 +910,6 @@ function renderWorkoutEnded(w) {
       });
   });
   if (typeof loadWorkoutSummary === "function") loadWorkoutSummary(w.workout_id);
-  var postTest = document.getElementById("post-test-form");
-  if (postTest) postTest.addEventListener("submit", function (event) {
-    event.preventDefault();
-    var message = document.getElementById("post-e1rm-msg");
-    message.textContent = "Recording…";
-    api("/api/state/test", {
-      method: "POST",
-      body: JSON.stringify({
-        exercise_id: document.getElementById("post-test-exercise").value,
-        kg: document.getElementById("post-test-kg").value,
-        reps: document.getElementById("post-test-reps").value,
-        date: document.getElementById("post-test-date").value,
-        reason: "post-workout"
-      })
-    }).then(function (state) {
-      var row = (state.e1rm_overrides || []).filter(function (item) {
-        return item.exercise_id === document.getElementById("post-test-exercise").value;
-      }).pop();
-      message.textContent = row
-        ? "Measured e1RM recorded: " + row.e1rm_kg + " kg from " + row.effective_from + "."
-        : "Measured e1RM recorded.";
-      document.getElementById("post-test-kg").value = "";
-    }).catch(function (error) {
-      message.innerHTML = '<span class="warnbox">' + esc(error.message) + "</span>";
-    });
-  });
   var postOverride = document.getElementById("post-e1rm-form");
   if (postOverride) postOverride.addEventListener("submit", function (event) {
     event.preventDefault();

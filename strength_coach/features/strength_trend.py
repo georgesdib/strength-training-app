@@ -47,15 +47,6 @@ class Break:
     reason: str
 
 
-def _excluded_sets(conn) -> dict[int, str]:
-    return {
-        int(row["set_id"]): str(row["kind"])
-        for row in conn.execute(
-            "SELECT set_id, kind FROM high_intensity_exposure WHERE set_id IS NOT NULL"
-        )
-    }
-
-
 def _session_ids(
     conn,
     from_date: str,
@@ -87,14 +78,11 @@ def _best_with_quality(
     session_id: str,
     exercise_id: str,
     props: dict[str, Any],
-    excluded: dict[int, str],
     quality: str,
 ) -> strength_observations.RawEstimate | None:
     best = None
     for row in group.to_dict("records"):
-        result = strength_observations.raw_set_e1rm(
-            cast(Any, row), props, excluded_set_kinds=excluded
-        )
+        result = strength_observations.raw_set_e1rm(cast(Any, row), props)
         if isinstance(result, strength_observations.Unavailable):
             continue
         if result.quality != quality:
@@ -175,7 +163,6 @@ def _observations(
     include_deloads: bool,
     frame=None,
     session_ids: set[str] | None = None,
-    excluded: dict[int, str] | None = None,
 ) -> list[RawObservation]:
     if frame is None:
         from strength_coach.analytics import core as derived_core
@@ -202,11 +189,9 @@ def _observations(
         return []
     entities = exercises.taxonomy().entities
     props = dict(entities.get(str(exercise_id), {}))
-    if excluded is None:
-        excluded = _excluded_sets(conn)
     out: list[RawObservation] = []
     for session_id, group in frame.groupby("session_id", sort=True):
-        best = _best_with_quality(group, str(session_id), exercise_id, props, excluded, quality)
+        best = _best_with_quality(group, str(session_id), exercise_id, props, quality)
         if best is None:
             continue
         row = group[group["set_id"].astype(int).eq(int(cast(Any, best.set_id)))].head(1)
@@ -243,7 +228,6 @@ def observations(
     include_deloads: bool = True,
     frame=None,
     session_ids: set[str] | None = None,
-    excluded: dict[int, str] | None = None,
 ) -> list[RawObservation]:
     """Eligible ok session bests for one exact exercise in the date range."""
     return _observations(
@@ -253,7 +237,6 @@ def observations(
         include_deloads=include_deloads,
         frame=frame,
         session_ids=session_ids,
-        excluded=excluded,
     )
 
 

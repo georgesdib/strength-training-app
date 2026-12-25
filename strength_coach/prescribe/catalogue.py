@@ -98,7 +98,6 @@ def build_catalogue(
     for_date: str,
     session_type: str,
     thresholds: config_mod.Thresholds | None = None,
-    calibration_factors: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build every entry the phone may need to substitute offline.
 
@@ -110,13 +109,6 @@ def build_catalogue(
     from strength_coach.rules import RuleContext
 
     context = RuleContext.from_store(conn, end=for_date, rep_ranges=template.rep_ranges())
-    if calibration_factors is None:
-        from strength_coach.features import e1rm_calibration as calibration_feature
-
-        calibration_factors = calibration_feature.factors(
-            conn, for_date, window_days=resolved.e1rm_window_days
-        )
-
     from strength_coach.features import vbt_calibration
 
     # One calibration for the whole catalogue; its lookup is what the plan's own attachment uses.
@@ -151,7 +143,7 @@ def build_catalogue(
         essential_item, _ = engine.build_item(
             conn, context, _slot(exercise_id, essential=True, props=props),
             position, resolved, for_date, {}, template,
-            calibration_factors=calibration_factors, exercise_id=exercise_id,
+            exercise_id=exercise_id,
         )
         entry = _entry(
             essential_item,
@@ -187,7 +179,7 @@ def build_catalogue(
                 conn, context,
                 _slot(exercise_id, essential=False, props=props, sets=_DOSE_PROBE_SETS),
                 position, resolved, for_date, {}, template,
-                calibration_factors=calibration_factors, exercise_id=exercise_id,
+                exercise_id=exercise_id,
             )
             dosed, _ = engine._apply_back_flare_dose((probe,), context, resolved)
             entry["dose_load_kg"] = dosed[0].load_kg

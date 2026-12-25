@@ -12,11 +12,9 @@ from typing import Any, cast
 from strength_coach import settings_registry
 from strength_coach.features import continuity_calibration as continuity_feature
 from strength_coach.features import deload as deload_feature
-from strength_coach.features import e1rm_calibration as calibration_feature
 from strength_coach.features import e1rm_decay as decay_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
-from strength_coach.features import high_intensity_exposure as exposure_feature
-from strength_coach.features import test_cadence as cadence_feature
+from strength_coach.features import recovery_guard as guard_feature
 from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import undulation as undulation_feature
@@ -142,19 +140,32 @@ def _validate_overrides(
                 for k, v in costs.items()
             ):
                 raise ValueError("spinal costs must be a map of numbers")
-        if key == "high_intensity.override":
+        if key == "recovery_guard.override":
             if not isinstance(value, dict):
-                raise ValueError("high_intensity.override must be an object")
+                raise ValueError("recovery_guard.override must be an object")
+            unknown = sorted(
+                set(value) - {"lookback_days", "active_back_symptom_days", "windows_hours"}
+            )
+            if unknown:
+                raise ValueError(
+                    "recovery_guard.override has unsupported keys: " + ", ".join(unknown)
+                )
             if int(value.get("lookback_days", 1)) < 1:
-                raise ValueError("high-intensity lookback must be positive")
+                raise ValueError("recovery-guard lookback must be positive")
             if int(value.get("active_back_symptom_days", 0)) < 0:
-                raise ValueError("high-intensity symptom window must be non-negative")
+                raise ValueError("recovery-guard symptom window must be non-negative")
             windows = value.get("windows_hours") or {}
             if not isinstance(windows, dict) or not all(
                 isinstance(k, str) and isinstance(v, int) and v >= 1
                 for k, v in windows.items()
             ):
-                raise ValueError("high-intensity windows must be a map of positive hours")
+                raise ValueError("recovery-guard windows must be a map of positive hours")
+            unknown_windows = sorted(set(windows) - set(guard_feature.WINDOW_KEYS))
+            if unknown_windows:
+                raise ValueError(
+                    "recovery_guard.override windows_hours has unsupported keys: "
+                    + ", ".join(unknown_windows)
+                )
         clean[str(key)] = value
     if "budget" in clean:
         from strength_coach.prescribe.volume_budget import BudgetConfig
@@ -343,12 +354,10 @@ class FeatureSettings:
     thresholds: Thresholds
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
-    calibration: calibration_feature.E1RMCalibrationConfig
     continuity: continuity_feature.CalibrationConfig
     fatigue: fatigue_feature.ModelConfig
-    test_cadence: cadence_feature.CadenceConfig
     warmup: warmup_feature.WarmupConfig
-    exposure: exposure_feature.ExposureConfig
+    guard: guard_feature.RecoveryGuardConfig
     budget: Any
 
 
@@ -449,16 +458,6 @@ def features_from_documents(
         max_decay=float(values["e1rm.decay.max_decay"]),
     )
 
-    calibration = calibration_feature.E1RMCalibrationConfig.from_document(config.calibration)
-    calibration = replace(
-        calibration,
-        apply=bool(values["e1rm.calibration.apply"]),
-        min_tests=int(values["e1rm.calibration.min_tests"]),
-        confidence=float(values["e1rm.calibration.confidence"]),
-        max_correction=float(values["e1rm.calibration.max_correction"]),
-        bootstrap_samples=int(values["e1rm.calibration.bootstrap_samples"]),
-        seed=int(values["e1rm.calibration.seed"]),
-    )
 
     continuity = continuity_feature.CalibrationConfig.from_document(config.continuity)
     continuity = replace(
@@ -491,13 +490,6 @@ def features_from_documents(
         pooling_k=float(values["fatigue.pooling_k"]),
     )
 
-    test_cadence = cadence_feature.CadenceConfig.from_document(config.test_cadence)
-    test_cadence = replace(
-        test_cadence,
-        enabled=bool(values["test_cadence.enabled"]),
-        every_weeks=int(values["test_cadence.every_weeks"]),
-        schemes=tuple(str(x) for x in (values["test_cadence.schemes"] or [])),
-    )
 
     warmup = warmup_feature.WarmupConfig.from_document(config.warmup)
     warmup = replace(
@@ -508,20 +500,20 @@ def features_from_documents(
         apply_to_essential=bool(values["warmup.apply_to_essential"]),
     )
 
-    exposure = exposure_feature.ExposureConfig.from_document(config.exposure)
-    exposure_override = overrides.get("high_intensity.override") or {}
-    if exposure_override:
-        windows = {str(k): int(v) for k, v in (exposure.windows or {}).items()}
+    guard = guard_feature.RecoveryGuardConfig.from_document(config.guard)
+    guard_override = overrides.get("recovery_guard.override") or {}
+    if guard_override:
+        windows = {str(k): int(v) for k, v in guard.windows.items()}
         windows.update({
             str(k): int(v)
-            for k, v in (exposure_override.get("windows_hours") or {}).items()
+            for k, v in (guard_override.get("windows_hours") or {}).items()
         })
-        exposure = replace(
-            exposure,
-            lookback_days=int(exposure_override.get("lookback_days", exposure.lookback_days)),
+        guard = replace(
+            guard,
+            lookback_days=int(guard_override.get("lookback_days", guard.lookback_days)),
             active_back_symptom_days=int(
-                exposure_override.get("active_back_symptom_days",
-                                     exposure.active_back_symptom_days)
+                guard_override.get("active_back_symptom_days",
+                                   guard.active_back_symptom_days)
             ),
             windows=windows,
         )
@@ -546,12 +538,10 @@ def features_from_documents(
         thresholds=thresholds,
         vbt=vbt,
         decay=decay,
-        calibration=calibration,
         continuity=continuity,
         fatigue=fatigue,
-        test_cadence=test_cadence,
         warmup=warmup,
-        exposure=exposure,
+        guard=guard,
         budget=budget,
     )
 

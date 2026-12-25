@@ -94,7 +94,7 @@ class RuleDocument:
         return tuple(rule.id for rule in self.rules)
 
     def collection(self, name: str) -> tuple[str, ...]:
-        """Resolve a scope reference such as `$primary_compounds`."""
+        """Resolve a scope reference such as `$main_lifts`."""
         key = name[1:] if name.startswith("$") else name
         try:
             return self.collections[key]
@@ -104,14 +104,44 @@ class RuleDocument:
                 f"known: {sorted(self.collections)}"
             ) from exc
 
-    def scope_exercises(self, scope: Mapping[str, Any]) -> tuple[str, ...] | None:
-        """The exercise ids a rule is scoped to, or None when it is not exercise-scoped."""
+    def scope_exercises(
+        self,
+        scope: Mapping[str, Any],
+        entities: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> tuple[str, ...] | None:
+        """The exercise ids a rule is scoped to, or None when it is not exercise-scoped.
+
+        A scope may name a collection (``exercises: "$name"``), an explicit list, or a
+        taxonomy property (``exercise_property: {primary_compound: true}``). The property
+        form is resolved from the taxonomy passed by the caller, so a taxonomy edit changes
+        the scope without a second hand-maintained ID list.
+        """
         exercises = scope.get("exercises")
-        if exercises is None:
+        if exercises is not None:
+            if isinstance(exercises, str):
+                return self.collection(exercises)
+            return tuple(str(item) for item in exercises)
+        predicate = scope.get("exercise_property")
+        if predicate is None:
             return None
-        if isinstance(exercises, str):
-            return self.collection(exercises)
-        return tuple(str(item) for item in exercises)
+        if entities is None:
+            raise RuleDocumentError(
+                "exercise_property scope needs the taxonomy entities to resolve"
+            )
+        if not isinstance(predicate, Mapping) or not predicate:
+            raise RuleDocumentError(
+                "exercise_property scope must be a non-empty mapping of property to value"
+            )
+        return tuple(
+            sorted(
+                exercise_id
+                for exercise_id, props in entities.items()
+                if all(
+                    bool(props.get(str(key))) == bool(value)
+                    for key, value in predicate.items()
+                )
+            )
+        )
 
 
 def load_document(path: str | Path | None = None) -> RuleDocument:
@@ -258,6 +288,20 @@ def _validate_scope_references(document: RuleDocument) -> None:
         exercises = rule.scope.get("exercises")
         if isinstance(exercises, str) and exercises.startswith("$"):
             document.collection(exercises)  # raises with a helpful message
+        predicate = rule.scope.get("exercise_property")
+        if predicate is not None:
+            if exercises is not None:
+                raise RuleDocumentError(
+                    f"{rule.id}: use either exercises or exercise_property, not both"
+                )
+            if not isinstance(predicate, Mapping) or not predicate:
+                raise RuleDocumentError(
+                    f"{rule.id}: exercise_property must be a non-empty mapping"
+                )
+            if not all(isinstance(value, bool) for value in predicate.values()):
+                raise RuleDocumentError(
+                    f"{rule.id}: exercise_property values must be booleans"
+                )
 
 
 def _optional_str(value: Any) -> str | None:

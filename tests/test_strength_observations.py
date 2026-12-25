@@ -133,32 +133,6 @@ def test_power_classified_exercise_is_explicitly_excluded():
     assert result.status == "invalid"
 
 
-def test_set_linked_to_high_intensity_exposure_is_explicitly_excluded():
-    result = obs.raw_set_e1rm(
-        base_row(set_id=99),
-        PROPS,
-        excluded_set_kinds={99: "test"},
-    )
-
-    assert isinstance(result, obs.Unavailable)
-    assert result.reason == f"{obs.REASON_EXPOSURE_PREFIX}test"
-    assert result.status == "invalid"
-
-
-def test_session_best_honours_excluded_sets():
-    frame = pd.DataFrame(
-        [
-            base_row(set_id=1, load_kg=200.0),
-            base_row(set_id=2, load_kg=100.0),
-        ]
-    )
-
-    best = obs.session_best(frame, "s1", "squat", PROPS, excluded_set_kinds={1: "max_attempt"})
-
-    assert isinstance(best, obs.RawEstimate)
-    assert best.set_id == 2
-
-
 def test_session_best_picks_highest_ok_and_excludes_degraded():
     frame = pd.DataFrame(
         [

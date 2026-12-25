@@ -4,8 +4,7 @@ INT-1 has no baseline context package yet; that arrives with INT-2. What it need
 identity of the *request context* so a response can be reproduced:
 
 * the builder version,
-* the database revision (the same data_version plus total_changes stamp the e1RM calibration
-  cache already uses),
+* the database revision (the data_version plus total_changes stamp),
 * the configuration revision,
 
 and a deterministic hash over those plus the capability identity and its validated arguments.
@@ -31,7 +30,7 @@ def database_revision(conn: sqlite3.Connection) -> int:
 
     PRAGMA data_version changes when another connection commits; total_changes counts this
     connection's writes. Together they catch a changed database even when a query would return
-    the same rows. This is the same pair @features/e1rm_calibration@ uses for its cache.
+    the same rows.
     """
     data_version = int(conn.execute("PRAGMA data_version").fetchone()[0])
     return (data_version << 32) | (int(conn.total_changes) & 0xFFFF_FFFF)

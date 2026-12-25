@@ -126,12 +126,12 @@ def primary_compound_rir_window(
     not fail the rule. That reading is recorded as OPEN-QUESTIONS Q7 rather than left
     implicit.
     """
-    exercises = document.scope_exercises(rule.scope)
+    exercises = document.scope_exercises(rule.scope, context.entities)
     sets = context.sets
     if sets.empty:
         return _unknown(["set.rir"], "no clean sets in the window")
 
-    scoped = sets[sets["exercise_id"].isin(exercises)] if exercises else sets
+    scoped = sets[sets["exercise_id"].isin(exercises)] if exercises is not None else sets
     rated = scoped[scoped["is_working_set"] & scoped["rir"].notna()]
     if rated.empty:
         return _unknown(

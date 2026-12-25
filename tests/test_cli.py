@@ -63,6 +63,16 @@ def test_resolver_policy_validation_and_preview_failure(capsys):
     assert "digest" in capsys.readouterr().out
 
 
+def test_rir_distribution_command(database, capsys):
+    code = cli.main([
+        "--db", str(database), "rir", "--date", "2024-01-10", "--window-days", "28",
+    ])
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "RIR distribution" in output
+    assert "Trap-Bar Deadlift" in output
+
+
 def test_resolver_preview_enforces_the_date_rule(database, capsys):
     code = cli.main([
         "--db", str(database), "resolver", "preview", "--date", "not-a-date",

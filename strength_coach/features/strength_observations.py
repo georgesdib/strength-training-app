@@ -40,7 +40,6 @@ STATUS_NOT_APPLICABLE = "not_applicable"
 # Explicit exclusion reasons. The audit groups these rather than inferring an exclusion from
 # a generic "invalid" bucket.
 REASON_POWER = "power-classified exercise (pattern=power_jump)"
-REASON_EXPOSURE_PREFIX = "linked to high-intensity exposure: "
 
 
 @dataclass(frozen=True)
@@ -230,23 +229,9 @@ def _raw_load(row: Mapping[str, Any]) -> tuple[float, float] | Unavailable:
     return Unavailable("load basis is unknown", STATUS_INVALID)
 
 
-def _exclusion_kind(
-    set_row: Mapping[str, Any],
-    excluded_set_kinds: Mapping[int, str] | None,
-) -> str | None:
-    if not excluded_set_kinds:
-        return None
-    set_id = _integer(_value(set_row, "set_id"))
-    if set_id is None:
-        return None
-    return excluded_set_kinds.get(int(set_id))
-
-
 def raw_set_e1rm(
     set_row: Mapping[str, Any],
     taxonomy_props: Mapping[str, Any] | None = None,
-    *,
-    excluded_set_kinds: Mapping[int, str] | None = None,
 ) -> RawEstimate | Unavailable:
     """Compute one eligible raw e1RM from a completed set.
 
@@ -261,10 +246,6 @@ def raw_set_e1rm(
     # would otherwise pass the structural e1rm_applicable rule.
     if str(props.get("pattern") or "") == "power_jump":
         return Unavailable(REASON_POWER, STATUS_INVALID)
-
-    exposure_kind = _exclusion_kind(set_row, excluded_set_kinds)
-    if exposure_kind is not None:
-        return Unavailable(f"{REASON_EXPOSURE_PREFIX}{exposure_kind}", STATUS_INVALID)
 
     if not derived.e1rm_applicable(props):
         return Unavailable("e1RM is not applicable to this exercise", STATUS_NOT_APPLICABLE)
@@ -339,8 +320,6 @@ def session_best(
     session_id: str,
     exercise_id: str,
     taxonomy_props: Mapping[str, Any] | None = None,
-    *,
-    excluded_set_kinds: Mapping[int, str] | None = None,
 ) -> RawEstimate | Unavailable:
     """Highest eligible *ok* set-level raw e1RM in one session/exercise.
 
@@ -361,9 +340,7 @@ def session_best(
     best: RawEstimate | None = None
     degraded = False
     for row in rows:
-        result = raw_set_e1rm(
-            cast(Any, row), props, excluded_set_kinds=excluded_set_kinds
-        )
+        result = raw_set_e1rm(cast(Any, row), props)
         if isinstance(result, Unavailable):
             continue
         if result.quality != QUALITY_OK:
@@ -401,8 +378,6 @@ def session_observations(
     exercise_id: str,
     before_date: str,
     cutoff_session_id: str | None = None,
-    *,
-    excluded_set_kinds: Mapping[int, str] | None = None,
 ) -> list[SessionObservation]:
     """Eligible session bests for one exercise strictly before the given date.
 
@@ -436,7 +411,6 @@ def session_observations(
             str(session_id),
             exercise_id,
             props,
-            excluded_set_kinds=excluded_set_kinds,
         )
         if isinstance(best, Unavailable):
             continue

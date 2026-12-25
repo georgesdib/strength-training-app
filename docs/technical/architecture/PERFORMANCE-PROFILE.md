@@ -8,6 +8,9 @@ the ODROID-C4 figures in §2–§8 are unchanged.
 Updated 2026-11-18: §11 records four Python-side hot-path changes and their measured effect;
 the ODROID-C4 figures in §2–§9 are unchanged and §11 has no deployment-target numbers yet.
 No prescription behaviour changed.
+
+> **Updated 2026-12-25.** The measured-test e1RM calibration cache described below was removed
+> with the calibration feature; the historical measurements are retained as a record.
 **Workload:** deterministic resolver build for 2026-11-04, squat, target field 30 minutes
 (minimum-session trimming not applied), resolver enabled, against the owner's local database
 (552 sessions). Seven prescribed items.
