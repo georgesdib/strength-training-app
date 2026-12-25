@@ -1,0 +1,41 @@
+# Pattern registry: coarse family + global enablement per fine taxonomy pattern.
+# Fine patterns remain the history/analytics/injury labels; families are the
+# eligibility/coverage/grouping layer (issue #72). A disabled pattern is not
+# eligible anywhere; enablement is a runtime filter and never requires
+# regenerating variants.v1.yaml. Every taxonomy pattern must appear exactly once.
+schema_version: "1.0.0"
+patterns:
+  carry: {family: core, enabled: true}
+  core: {family: core, enabled: true}
+  core_anti_extension: {family: core, enabled: true}
+  core_flexion: {family: core, enabled: true}
+  core_isometric: {family: core, enabled: true}
+  core_stability: {family: core, enabled: true}
+  dorsiflexion: {family: lower_leg, enabled: true}
+  elbow_flexion: {family: arms, enabled: true}
+  erector_extension: {family: erector, enabled: true}
+  hamstring_eccentric: {family: knee, enabled: true}
+  hinge: {family: hinge, enabled: true}
+  hinge_ballistic: {family: hinge, enabled: true}
+  hinge_unilateral: {family: hinge, enabled: true}
+  hip_extension: {family: hip, enabled: true}
+  horizontal_pull: {family: pull, enabled: true}
+  horizontal_push: {family: horizontal_push, enabled: true}
+  horizontal_push_bw: {family: horizontal_push, enabled: true}
+  horizontal_push_isolation: {family: horizontal_push, enabled: true}
+  knee_extension: {family: knee, enabled: true}
+  knee_flexion: {family: knee, enabled: true}
+  lat_isolation: {family: pull, enabled: true}
+  plantar_flexion: {family: lower_leg, enabled: true}
+  power_jump: {family: power, enabled: true}
+  power_throw: {family: power, enabled: true}
+  rear_delt_pull: {family: pull, enabled: true}
+  rotator_cuff: {family: shoulder, enabled: true}
+  shoulder_abduction: {family: shoulder, enabled: true}
+  shoulder_isolation: {family: shoulder, enabled: true}
+  squat: {family: squat, enabled: true}
+  squat_unilateral: {family: squat, enabled: true}
+  triceps_extension: {family: arms, enabled: true}
+  upper_trap: {family: shoulder, enabled: true}
+  vertical_pull: {family: pull, enabled: true}
+  vertical_push: {family: vertical_push, enabled: true}

@@ -757,6 +757,7 @@ def _validated_best(
         dict(best.assignment),
         policy,
         entities if entities is not None else exercises.taxonomy().entities,
+        pools.pattern_registry,
     )
     if structural:
         raise ResolverBuildError(

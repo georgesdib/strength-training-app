@@ -51,6 +51,7 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
     "minimum_session": lambda: paths.config_dir("minimum-session.v1.yaml"),
     "monitoring": lambda: paths.config_dir("monitoring.v1.yaml"),
     "observations": lambda: paths.config_dir("observations.v1.yaml"),
+    "patterns": lambda: paths.config_dir("patterns.v1.yaml"),
     "programme_rules": lambda: paths.programme_rules_yaml(),
     "reviews": lambda: paths.config_dir("reviews.v1.yaml"),
     "role_quality": lambda: paths.config_dir("resolver-role-quality.v1.yaml"),

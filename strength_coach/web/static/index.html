@@ -954,6 +954,16 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>Patterns</h2><span class="muted">families &amp; enablement</span></div>
+        <p class="section-help"><span>Coarse family and global enable/disable per fine pattern (<code>config/patterns.v1.yaml</code>). A disabled pattern is not eligible anywhere; slots left with no permitted pattern are skipped with a warning.</span></p>
+        <div id="pattern-list"></div>
+        <div class="form-row">
+          <button class="primary" id="patterns-save" type="button">Save patterns</button>
+          <span id="patterns-msg" class="muted" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>Selection catalogue</h2><span class="muted">judgmental source</span></div>
         <p class="section-help"><span>Edits <code>config/catalogue.v1.yaml</code> directly; the generated catalogue files refresh from it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
         <h3>Slot mappings</h3>

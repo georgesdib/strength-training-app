@@ -111,6 +111,7 @@ from strength_coach.intelligence import api as intelligence_api
 from strength_coach.prescribe import (
     build_prescription,
     fatigue_selection,
+    pattern_admin,
     resolver,
     resolver_admin,
     resolver_policy,
@@ -5644,6 +5645,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/options":
             self._json(200, options_mod.canonical_options())
         # --- exercise catalogue, templates and docs ---
+        elif path == "/api/patterns":
+            self._json(200, pattern_admin.state())
         elif path == "/api/exercises/catalog":
             catalogue = demands_feature.load()
             payload = exercise_admin.catalog()
@@ -5884,6 +5887,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, resolver_admin.save_policy(str(body.get("yaml") or "")))
             except resolver_policy.ResolverPolicyError as exc:
                 raise FieldError(str(exc), {"policy": str(exc)}) from exc
+        elif path == "/api/patterns":
+            try:
+                updates = body.get("patterns") or {}
+                if not isinstance(updates, dict):
+                    raise ValueError("patterns must be an object")
+                self._json(200, pattern_admin.save(updates))
+            except Exception as exc:
+                raise FieldError(str(exc), {"patterns": str(exc)}) from exc
         elif path == "/api/resolver/policy/restore":
             try:
                 self._json(200, resolver_admin.restore_latest())
