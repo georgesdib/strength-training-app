@@ -67,6 +67,7 @@ from strength_coach.rules import policy as policy_mod
 from strength_coach.rules.loader import load_document_text
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercises as exercises_mod
+from strength_coach.utils import pattern_registry
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
@@ -436,6 +437,7 @@ def _build_items_from_template(
     selection_rows: dict[str, selection_mod.SlotSelection],
     selection_notes: list[dict],
     selection_confirmed: bool,
+    registry=None,
 ) -> tuple[list[PrescriptionItem], list[str]]:
     """Build one item per template slot, applying and explaining confirmed selections.
 
@@ -446,6 +448,22 @@ def _build_items_from_template(
     items: list[PrescriptionItem] = []
     item_warnings: list[str] = []
     for index, slot in enumerate(template.slots):
+        if registry is not None:
+            usable = [
+                exercise_id for exercise_id in slot.exercises
+                if registry.exercise_enabled(exercise_id, context.entities)
+            ]
+            if not usable:
+                item_warnings.append(
+                    f"{slot.id}: skipped; every permitted pattern is disabled"
+                )
+                continue
+            if len(usable) != len(slot.exercises):
+                slot = replace(
+                    slot,
+                    exercise=usable[0] if slot.exercise else None,
+                    variants=tuple(usable) if slot.variants else (),
+                )
         selected_row = selection_rows.get(slot.id)
         selected_exercise = None
         if selected_row is not None and selected_row.changed:
@@ -453,6 +471,10 @@ def _build_items_from_template(
                 blocked = "different lift/load basis; never automatic"
             elif selected_row.comparison_class == "B" and not selection_confirmed:
                 blocked = "near-comparable substitution requires confirmation"
+            elif registry is not None and not registry.exercise_enabled(
+                selected_row.suggested, context.entities
+            ):
+                blocked = "suggested exercise pattern is disabled"
             else:
                 blocked = None
             if blocked is None:
@@ -1869,6 +1891,9 @@ def _build_on_store(
     items, item_warnings = _build_items_from_template(
         derived, context, template, thresholds, for_date, decisions,
         selection_rows, selection_notes, selection_confirmed,
+        registry=pattern_registry.registry_from_config(
+            getattr(config, "patterns", None), entities=context.entities
+        ),
     )
     warnings.extend(item_warnings)
     items, dup_plan, undulation_warnings = _apply_undulation_week(

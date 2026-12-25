@@ -1219,3 +1219,42 @@ $("#catalogue-pair-list").addEventListener("click", (event) => {
 });
 $("#catalogue-pair-save").addEventListener("click", () => saveCataloguePair(false));
 $("#catalogue-pair-remove").addEventListener("click", () => saveCataloguePair(true));
+
+let patternRows = [];
+async function loadPatterns() {
+  const host = $("#pattern-list");
+  if (!host) return;
+  try {
+    const data = await api("/api/patterns");
+    patternRows = data.patterns || [];
+    host.innerHTML = "<table><thead><tr><th>Pattern</th><th>Family</th><th>Enabled</th><th>Reachable</th></tr></thead><tbody>" +
+      patternRows.map((row) => `<tr><td>${esc(row.pattern)}</td>` +
+        `<td><input data-pattern-family="${esc(row.pattern)}" value="${esc(row.family)}"></td>` +
+        `<td><input type="checkbox" data-pattern-enabled="${esc(row.pattern)}"${row.enabled ? " checked" : ""}></td>` +
+        `<td>${row.reachable ? "yes" : "<strong>unreachable</strong>"}</td></tr>`).join("") +
+      "</tbody></table>" +
+      ((data.unreachable || []).length
+        ? `<p class="warnbox">Unreachable patterns: ${esc(data.unreachable.join(", "))}</p>` : "");
+  } catch (error) {
+    host.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+  }
+}
+async function savePatterns() {
+  const msg = $("#patterns-msg");
+  const updates = {};
+  for (const row of patternRows) {
+    updates[row.pattern] = {
+      family: document.querySelector(`[data-pattern-family="${row.pattern}"]`)?.value || row.family,
+      enabled: Boolean(document.querySelector(`[data-pattern-enabled="${row.pattern}"]`)?.checked),
+    };
+  }
+  try {
+    await api("/api/patterns", {method: "POST", body: JSON.stringify({patterns: updates})});
+    if (msg) msg.textContent = "Saved.";
+    loadPatterns();
+  } catch (error) {
+    if (msg) msg.textContent = error.message;
+  }
+}
+$("#patterns-save")?.addEventListener("click", savePatterns);
+loadPatterns();

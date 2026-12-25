@@ -35,7 +35,7 @@ from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
-from strength_coach.utils import exercises
+from strength_coach.utils import exercises, pattern_registry
 
 # A lift with no entry inside the recent-stress window has had no recent hard work, so it
 # scores the best fatigue value rather than a neutral-worse 0.5: scoring "unknown" below a
@@ -159,6 +159,7 @@ class _GenerationState:
     spinal_cap: float
     pools: dict[str, tuple[str, ...]]
     vetoed: set[str]
+    registry: pattern_registry.PatternRegistry
     dwell_counts: Any
 
 
@@ -207,6 +208,9 @@ def _prepare_generation(
     catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
+    )
+    registry = pattern_registry.registry_from_config(
+        getattr(store.config, "patterns", None), entities=taxonomy
     )
     accounting = context.prior_to(for_date)
     injury = store.injury_signal(ramp_week=context.block_week_index)
@@ -261,6 +265,7 @@ def _prepare_generation(
         spinal_cap=spinal_cap,
         pools=pools,
         vetoed=vetoed,
+        registry=registry,
         dwell_counts=dwell_counts,
     )
 
@@ -298,7 +303,9 @@ def _select_slots(
     dwell_counts = state.dwell_counts
     selected: dict[str, str] = {}
     choices: dict[str, _SlotChoice] = {}
-    warnings: list[str] = []
+    warnings: list[str] = list(
+        _disabled_required_warnings(policy, session_type, state.registry)
+    )
     suggestions: list[str] = []
 
     for index, slot in enumerate(template.slots):
@@ -308,8 +315,16 @@ def _select_slots(
         default_id = _default_id(slot)
         last_id, _sessions_since_change = _last_choice(history, index)
         auto, slot_suggestions, _exclusions = _classify_candidates(
-            pool, permitted, vetoed, active_linked, suitability, settings, taxonomy
+            pool, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+            state.registry,
         )
+        if not auto and _slot_disabled_only(
+            slot, pool, permitted, state.registry, taxonomy
+        ):
+            warnings.append(
+                f"{slot.id}: skipped; every permitted pattern is disabled"
+            )
+            continue
         for candidate in slot_suggestions:
             if candidate not in suggestions:
                 suggestions.append(candidate)
@@ -320,7 +335,8 @@ def _select_slots(
                 slot_id=slot.id,
             )
         default_state, _default_reason = _candidate_class(
-            default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy
+            default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+            state.registry,
         )
         unrated_suggestions = [item for item in slot_suggestions if item not in suitability]
         if not auto and unrated_suggestions:
@@ -462,16 +478,16 @@ def _assemble_generated_session(
             alternatives=choices[slot.id].alternatives,
             pending_rating=choices[slot.id].pending_rating,
         )
-        for slot in template.slots
+        for slot in template.slots if slot.id in selected
     )
     generated_template = replace(
         template,
         slots=tuple(
             replace(slot, exercise=selected[slot.id], variants=())
-            for slot in template.slots
+            for slot in template.slots if slot.id in selected
         ),
         primary_exercise=(
-            selected[main_slot.id] if main_slot is not None else template.primary_exercise
+            selected.get(main_slot.id, template.primary_exercise) if main_slot is not None else template.primary_exercise
         ),
     )
     pending_unique = tuple(
@@ -621,6 +637,7 @@ def _order_candidate_pools(
     session_type: str,
     dwell_variant: str,
     injury_preference_config=None,
+    registry=None,
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, Mapping[str, Any]]]:
     """Order each slot's eligible candidates and record suggestions and empty-pool causes.
 
@@ -669,6 +686,7 @@ def _order_candidate_pools(
             suitability,
             settings,
             taxonomy,
+            registry,
         )
         suggestions_by_slot[slot.id] = tuple(suggestions)
         if not ordered[slot.id]:
@@ -820,6 +838,7 @@ def candidate_pools_from_store(
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
     )
+    registry = _registry_for(store, taxonomy)
     if injury is None:
         injury = store.injury_signal(ramp_week=ramp_week)
     if suitability is None:
@@ -845,7 +864,7 @@ def candidate_pools_from_store(
 
     available, reason, auto_by_slot = _structure_check(
         template, policy, main_slot, raw_pools, vetoed, active_linked,
-        suitability, dwell_counts, settings, taxonomy,
+        suitability, dwell_counts, settings, taxonomy, registry,
     )
     if not available and not allow_empty_slots:
         raise GenerationError(
@@ -871,7 +890,28 @@ def candidate_pools_from_store(
         session_type=session_type,
         dwell_variant=dwell_variant,
         injury_preference_config=_injury_preference_for(store),
+        registry=registry,
     )
+    # Slots emptied solely by pattern disablement are skipped with a warning,
+    # not a build failure: prune them from the template the beam searches.
+    pool_warnings = list(_disabled_required_warnings(policy, session_type, registry))
+    kept_slots = []
+    for slot in template.slots:
+        if not ordered.get(slot.id) and _slot_disabled_only(
+            slot, raw_pools[slot.id],
+            _permitted_patterns(
+                slot, _slot_role(slot, main_slot), policy, main_slot, taxonomy
+            ),
+            registry, taxonomy,
+        ):
+            pool_warnings.append(
+                f"{slot.id}: skipped; every permitted pattern is disabled"
+            )
+            continue
+        kept_slots.append(slot)
+    if len(kept_slots) != len(template.slots):
+        template = replace(template, slots=tuple(kept_slots))
+        ordered = {slot.id: ordered[slot.id] for slot in kept_slots}
 
     return CandidatePools(
         template=template,
@@ -879,7 +919,7 @@ def candidate_pools_from_store(
         main_slot=main_slot,
         policy_digest=policy.digest,
         catalogue_digest=catalogue_digest,
-        required_patterns=_required_pattern_keys(policy, session_type),
+        required_patterns=_required_pattern_keys(policy, session_type, registry),
         candidate_patterns={
             slot.id: {
                 exercise_id: _pattern_key(exercise_id, taxonomy)
@@ -889,15 +929,54 @@ def candidate_pools_from_store(
         },
         suggestions=suggestions_by_slot,
         omission=omission,
+        warnings=tuple(pool_warnings),
     )
 
 
 def _required_pattern_keys(
-    policy: resolver_policy.ResolverPolicy, session_type: str
+    policy: resolver_policy.ResolverPolicy,
+    session_type: str,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[str, ...]:
+    """Required coverage keys; disabled required patterns are ignored (with warnings
+    surfaced by callers via `_disabled_required_warnings`)."""
     return tuple(
         volume.volume_target_key(pattern)
         for pattern in policy.required_patterns[session_type]
+        if registry is None or pattern not in registry.entries or registry.is_enabled(pattern)
+    )
+
+
+def _disabled_required_warnings(
+    policy: resolver_policy.ResolverPolicy,
+    session_type: str,
+    registry: pattern_registry.PatternRegistry,
+) -> tuple[str, ...]:
+    return tuple(
+        f"required pattern {pattern!r} is disabled; coverage requirement ignored"
+        for pattern in policy.required_patterns.get(session_type, ())
+        if pattern in registry.entries and not registry.is_enabled(pattern)
+    )
+
+
+def _registry_for(store, taxonomy) -> pattern_registry.PatternRegistry:
+    return pattern_registry.registry_from_config(
+        getattr(getattr(store, "config", None), "patterns", None), entities=taxonomy
+    )
+
+
+def _slot_disabled_only(slot, pool, permitted, registry, taxonomy) -> bool:
+    """True when enablement alone leaves the slot no permitted candidate."""
+    if not permitted:
+        return False
+    if all(not registry.is_enabled(pattern) for pattern in permitted):
+        return True
+    permitted_candidates = [
+        item for item in pool if _pattern(item, taxonomy) in permitted
+    ]
+    return bool(permitted_candidates) and all(
+        not registry.exercise_enabled(item, taxonomy)
+        for item in permitted_candidates
     )
 
 
@@ -938,6 +1017,7 @@ def _structure_check(
     dwell_counts: Mapping[str, int],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[bool, str, dict[str, list[str]]]:
     """One authoritative automatic-candidate and slot-pattern feasibility check."""
     auto_by_slot: dict[str, list[str]] = {}
@@ -947,7 +1027,7 @@ def _structure_check(
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
         auto, suggestions, _exclusions = _classify_candidates(
             pools[slot.id], permitted, vetoed, active_injury, suitability, settings,
-            taxonomy,
+            taxonomy, registry,
         )
         # A suggestion-only slot is a provisional preview candidate, not an automatic
         # selection. It lets the athlete see and rate the proposed lift instead of losing
@@ -958,6 +1038,10 @@ def _structure_check(
             # Keep evaluating the remaining slots: a caller that explicitly allows a
             # minimum session needs to know every slot that has no eligible candidate.
             auto_by_slot[slot.id] = []
+            if registry is not None and _slot_disabled_only(
+                slot, pools[slot.id], permitted, registry, taxonomy
+            ):
+                continue
             if empty_slot is None:
                 empty_slot = slot.id
             continue
@@ -981,7 +1065,7 @@ def _structure_check(
         }
         for slot_id, auto in auto_by_slot.items()
     }
-    required = _required_pattern_keys(policy, template.session_type)
+    required = _required_pattern_keys(policy, template.session_type, registry)
     if not _patterns_assignable(required, patterns_by_slot):
         missing = [
             key
@@ -1002,13 +1086,19 @@ def required_pattern_violations(
     assignment: Mapping[str, str],
     policy: resolver_policy.ResolverPolicy,
     taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[str, ...]:
     """Return structural violations for one complete assignment.
 
     This applies the same distinct-slot matching rule used by candidate-pool feasibility, but to
     the actual selected exercises rather than the theoretical pools.
     """
-    required = _required_pattern_keys(policy, template.session_type)
+    if registry is None:
+        try:
+            registry = pattern_registry.PatternRegistry.load(entities=taxonomy)
+        except Exception:
+            registry = None
+    required = _required_pattern_keys(policy, template.session_type, registry)
     patterns_by_slot = {
         slot.id: {
             key
@@ -1078,6 +1168,7 @@ def session_availability(
         available, reason, _auto = _structure_check(
             template, policy, main_slot, pools, vetoed, active_injury,
             suitability, dwell_counts, settings, taxonomy,
+            _registry_for(store, taxonomy),
         )
         out[session_type] = (available, "" if available else (reason or "unavailable"))
     return out
@@ -1385,6 +1476,7 @@ def _candidate_class(
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[str, str]:
     """Classify one candidate and name the first rule that decided it.
 
@@ -1394,6 +1486,8 @@ def _candidate_class(
     The reason code is what lets an omitted slot say *why* its pool was empty instead of
     assuming an injury.
     """
+    if registry is not None and not registry.exercise_enabled(exercise_id, taxonomy):
+        return EXCLUDED, "pattern_disabled"
     if not _pattern_allowed(exercise_id, permitted, taxonomy):
         return EXCLUDED, "pattern_not_permitted"
     if exercise_id in vetoed:
@@ -1431,13 +1525,15 @@ def _classify_candidates(
     suitability: Mapping[str, Mapping[str, Any]],
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[list[str], list[str], dict[str, int]]:
     auto: list[str] = []
     suggestions: list[str] = []
     reasons: dict[str, int] = {}
     for exercise_id in pool:
         state, reason = _candidate_class(
-            exercise_id, permitted, vetoed, active_injury, suitability, settings, taxonomy
+            exercise_id, permitted, vetoed, active_injury, suitability, settings, taxonomy,
+            registry,
         )
         reasons[reason] = reasons.get(reason, 0) + 1
         if state == AUTO:
@@ -1459,6 +1555,7 @@ _OMISSION_CAUSE = {
     "unrated_excluded": "suitability",
     "cannot_do": "suitability",
     "pattern_not_permitted": "pattern",
+    "pattern_disabled": "pattern_disabled",
 }
 
 _OMISSION_REASON = {
@@ -1467,6 +1564,7 @@ _OMISSION_REASON = {
     "preference": "will-do/feels-bad preferences exclude every candidate",
     "suitability": "no candidate is rated can-do (or the unrated policy excludes them)",
     "pattern": "no candidate matches this slot's permitted patterns",
+    "pattern_disabled": "every permitted pattern for this slot is disabled",
     "no_candidates": "no exercise is configured for this slot",
     "mixed": "no eligible candidate under the current constraints and preferences",
 }
@@ -1901,6 +1999,7 @@ def _repair_candidates(
     taxonomy,
     dwell_counts,
     missing: set[str],
+    registry=None,
 ) -> list[str]:
     """Return eligible candidates whose pattern covers one of the missing requirements.
 
@@ -1909,7 +2008,7 @@ def _repair_candidates(
     automatically eligible.
     """
     auto, _slot_suggestions, _exclusions = _classify_candidates(
-        pool, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+        pool, permitted, vetoed, active_linked, suitability, settings, taxonomy, registry,
     )
     auto, _fallback = _apply_dwell_exclusion(auto, dwell_counts, settings.dwell_target)
     candidates = [
@@ -1923,6 +2022,7 @@ def _repair_candidates(
         and default_id in pool
         and _candidate_class(
             default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
+            registry,
         )[0] == AUTO
         and _pattern_key(default_id, taxonomy) in missing
     ):
@@ -1954,6 +2054,7 @@ def _repair_required(
     session_type: str,
     week_start: str,
     week_end: str,
+    registry=None,
 ) -> tuple[dict[str, str], dict[str, _SlotChoice], list[str]]:
     """Reassign accessory slots until the policy's required patterns are covered.
 
@@ -1964,6 +2065,8 @@ def _repair_required(
     required = {
         volume.volume_target_key(pattern)
         for pattern in policy.required_patterns[session_type]
+        if registry is None or pattern not in registry.entries
+        or registry.is_enabled(pattern)
     }
     warnings: list[str] = []
     for _attempt in range(len(template.slots) * 2 + 1):
@@ -1978,16 +2081,18 @@ def _repair_required(
             permitted = _permitted_patterns(
                 slot, "accessory", policy, main_slot, taxonomy
             )
+            if slot.id not in selected:
+                continue
             auto, _slot_suggestions, _exclusions = _classify_candidates(
                 pools[slot.id], permitted, vetoed, active_linked, suitability, settings,
-                taxonomy,
+                taxonomy, registry,
             )
             auto, _fallback = _apply_dwell_exclusion(
                 auto, dwell_counts, settings.dwell_target
             )
             candidates = _repair_candidates(
                 slot, pools[slot.id], permitted, vetoed, active_linked, suitability,
-                settings, taxonomy, dwell_counts, missing,
+                settings, taxonomy, dwell_counts, missing, registry,
             )
             if not candidates:
                 continue
