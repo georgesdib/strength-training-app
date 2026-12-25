@@ -49,6 +49,7 @@ load_basis:
     - lat_pulldown
     - close_grip_pulldown
     - seated_cable_leg_curl
+    - lying_leg_curls
   bodyweight:
     - pull_up
   safety_bar:

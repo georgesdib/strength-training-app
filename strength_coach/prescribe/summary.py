@@ -41,7 +41,7 @@ LIFT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("split squat", ("split_squat",)),
     ("single-leg RDL", ("single_leg_db_rdl",)),
     ("hip extension", ("hip_thrust",)),
-    ("knee-flexion hamstrings", ("lying_leg_curls", "nordic_curl")),
+    ("knee-flexion hamstrings", ("lying_leg_curls", "nordic_curl", "seated_cable_leg_curl")),
     ("core", ("ab_wheel", "hanging_leg_raise")),
     ("power", ("box_jump", "broad_jump", "medicine_ball_chest_pass")),
 )

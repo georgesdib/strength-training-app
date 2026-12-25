@@ -1512,6 +1512,10 @@ entities:
     time_based: false
     vbt_family: knee_flexion
     erector_family: false
+    main_lift: false
+    e1rm_applicable: true
+    direct_erector: false
+    high_fatigue_spinal: false
 
   nordic_curl:
     display: "Nordic Curl"

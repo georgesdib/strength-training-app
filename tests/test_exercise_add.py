@@ -191,16 +191,16 @@ def test_adding_tax_removes_the_stale_missing_tax_exception(tmp_path, monkeypatc
     _root(tmp_path, monkeypatch)
     exception_path = tmp_path / "config/catalogue-exceptions.yaml"
     before = yaml.safe_load(exception_path.read_text(encoding="utf-8"))
-    assert "lying_leg_curls" in before["missing_tax"]
+    assert "nordic_curl" in before["missing_tax"]
     exercise_add.update(
-        "lying_leg_curls", {}, tax={"axial": 1, "systemic": 1, "skill": 1, "rom": 1},
+        "nordic_curl", {}, tax={"axial": 1, "systemic": 1, "skill": 1, "rom": 1},
     )
     catalogue = yaml.safe_load(
         (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
     )
-    assert catalogue["tax"]["lying_leg_curls"]["axial"] == 1
+    assert catalogue["tax"]["nordic_curl"]["axial"] == 1
     exceptions = yaml.safe_load(exception_path.read_text(encoding="utf-8"))
-    assert "lying_leg_curls" not in exceptions["missing_tax"]
+    assert "nordic_curl" not in exceptions["missing_tax"]
 
 
 def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):

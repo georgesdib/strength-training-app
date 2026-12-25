@@ -63,7 +63,7 @@ session_types:
         # default because it is loadable and already has history; the Nordic curl stays an
         # explicit selection candidate rather than the default.
         - id: accessory_knee_flexion
-          exercise_variants: [lying_leg_curls, nordic_curl]
+          exercise_variants: [seated_cable_leg_curl, lying_leg_curls, nordic_curl]
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -159,7 +159,7 @@ session_types:
         # knee_flexion weekly target. It is not a spinal lift and cannot spend the hinge
         # session's axial budget.
         - id: accessory_knee_flexion
-          exercise_variants: [lying_leg_curls, nordic_curl]
+          exercise_variants: [seated_cable_leg_curl, lying_leg_curls, nordic_curl]
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}

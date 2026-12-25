@@ -22,7 +22,7 @@ STIMULUS_ENTITIES = {
     "ab_wheel": {"primary_compound": False},
     "dumbbell_row": {"primary_compound": False},
     "front_squat": {"primary_compound": True},
-    "lying_leg_curls": {"primary_compound": False},
+    "nordic_curl": {"primary_compound": False},
 }
 
 
@@ -312,11 +312,11 @@ def test_stimulus_to_fatigue_uses_role_specific_mandatory_tax_axes() -> None:
     ) == CFG.stimulus_to_fatigue.value("high_high")
     # Missing tax data is neutral; it is not assumed to be lower cost.
     assert role_quality._stimulus_inputs(
-        "lying_leg_curls", False, TAX, CFG,
+        "nordic_curl", False, TAX, CFG,
         entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == (2, None)
     assert role_quality._stimulus_to_fatigue_class(
-        "lying_leg_curls", False, TAX, CFG,
+        "nordic_curl", False, TAX, CFG,
         entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == CFG.stimulus_to_fatigue.neutral
     # Missing stimulus is neutral even when the tax is known.
@@ -390,9 +390,18 @@ def test_accessory_snapshot_reports_its_own_pattern_as_uncovered() -> None:
     assert by_slot["accessory_row"]["coverage"] == CFG.coverage.value("uncovered")
     assert by_slot["accessory_knee_flexion"]["coverage"] == CFG.coverage.value("uncovered")
     assert role_quality.STIMULUS_PROVISIONAL in snapshot.limitations
-    # lying_leg_curls has a stimulus rating but no tax entry, so the snapshot says the input
-    # is missing rather than guessing a cost.
-    assert role_quality.STIMULUS_MISSING in snapshot.limitations
+    # Every exercise selected by the default assignment has a tax entry, so the missing-input
+    # warning is absent there. A selected accessory without tax still reports it.
+    assert role_quality.STIMULUS_MISSING not in snapshot.limitations
+    base = templates.SessionTemplate.load("squat")
+    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    assignment["accessory_knee_flexion"] = "nordic_curl"
+    missing = _snapshot_with(
+        base=base,
+        assignment=assignment,
+        panel={"band": {"low": 10.0, "high": 20.0}, "after": 15.0, "groups": {}},
+    )
+    assert role_quality.STIMULUS_MISSING in missing.limitations
 
 
 def test_band_and_intent_penalties_change_the_first_vector_positions() -> None:

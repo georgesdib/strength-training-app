@@ -197,6 +197,11 @@ exercises:
     systemic: 1
     skill: 1
     rom: 2
+  lying_leg_curls:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
   overhead_press_behind_the_neck:
     axial: 1
     systemic: 1
@@ -226,7 +231,7 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 3
   seated_cable_row:
     axial: 1
     systemic: 1

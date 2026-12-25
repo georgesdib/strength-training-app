@@ -14,7 +14,6 @@ missing_tax:
   box_jump: "power slot; no substitution suggestion is offered for it"
   broad_jump: "power slot; no substitution suggestion is offered for it"
   medicine_ball_chest_pass: "power slot; no substitution suggestion is offered for it"
-  lying_leg_curls: "knee-flexion slot; the alternative is nordic_curl, not a lower-cost swap"
   nordic_curl: "knee-flexion candidate; absence blocks only a less-taxing claim"
   sumo_deadlift: "bench-hinge support; the only alternative is the trap bar, already heavier"
   trap_bar_deadlift: "main hinge lift; there is no lower-cost main-hinge substitute"
