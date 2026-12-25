@@ -15,9 +15,7 @@ from typing import Any
 import yaml
 
 from strength_coach import __version__
-from strength_coach.domain.e1rm import E1RM_METHOD_VERSION
 from strength_coach.features import (
-    e1rm_calibration,
     exposure,
     monitoring,
     monitoring_analysis,
@@ -288,62 +286,6 @@ def _exposure_group() -> dict[str, Any]:
     return {"key": "exposure", "label": "Exposure and dose", "parameters": rows}
 
 
-def _calibration_group() -> dict[str, Any]:
-    cfg = e1rm_calibration.E1RMCalibrationConfig.load()
-    path = paths.e1rm_calibration_yaml()
-    raw = _load(path)
-    rows = []
-
-    def add(key, label, value, dotted, unit=None, editability="read_only"):
-        _, configured = _mapping(raw, dotted) if dotted else (value, False)
-        if dotted and configured:
-            source, source_kind = _relative(path), "canonical_config"
-        elif dotted:
-            source, source_kind = (
-                "python-default: strength_coach/features/e1rm_calibration.py",
-                "python_default",
-            )
-        else:
-            source, source_kind = "code: strength_coach/features/e1rm_calibration.py", "fixed_code"
-        rows.append(
-            _parameter(
-                key,
-                label,
-                value,
-                source=source,
-                source_kind=source_kind,
-                unit=unit,
-                configured=configured,
-                editability=editability,
-                reason="Calibration algorithm input; changing it requires a separate decision.",
-                doc="docs/technical/features/FATIGUE-FITNESS.md",
-            )
-        )
-
-    add(
-        "calibration.window_days",
-        "Calibration lookback window",
-        e1rm_calibration.DEFAULT_WINDOW_DAYS,
-        None,
-        "days",
-        "fixed",
-    )
-    add("calibration.apply", "Apply calibration correction", cfg.apply, "apply")
-    add("calibration.min_tests", "Minimum measured tests", cfg.min_tests, "min_tests", "tests")
-    add("calibration.confidence", "CI confidence", cfg.confidence, "confidence", "share")
-    add("calibration.max_correction", "Maximum correction", cfg.max_correction, "max_correction", "share")
-    add(
-        "calibration.bootstrap_samples",
-        "Bootstrap samples",
-        cfg.bootstrap_samples,
-        "bootstrap_samples",
-        "samples",
-    )
-    add("calibration.seed", "Bootstrap seed", cfg.seed, "seed")
-    add("e1rm.method_version", "e1RM method version", E1RM_METHOD_VERSION, None, None, "fixed")
-    return {"key": "calibration", "label": "Calibration context", "parameters": rows}
-
-
 def _relationship_group() -> dict[str, Any]:
     records = relative_strength.load_relationships_with_sources()
     source, source_kind = relative_strength.relationship_config_source()
@@ -538,24 +480,6 @@ def _prescription_group() -> dict[str, Any]:
         raw=thresholds_raw,
     )
     add(
-        "prescription.testing.min_interval_days",
-        "Minimum test interval",
-        thresholds.test_min_interval_days,
-        "testing.min_interval_days",
-        "days",
-        source=threshold_path,
-        raw=thresholds_raw,
-    )
-    add(
-        "prescription.testing.max_single_min_interval_days",
-        "Maximum-single interval",
-        thresholds.test_max_single_min_interval_days,
-        "testing.max_single_min_interval_days",
-        "days",
-        source=threshold_path,
-        raw=thresholds_raw,
-    )
-    add(
         "volume.window_weeks",
         "Volume window",
         volume_cfg.window_weeks,
@@ -709,7 +633,6 @@ def build_inventory(today: str | None = None) -> dict[str, Any]:
     groups = [
         _monitoring_group(),
         _exposure_group(),
-        _calibration_group(),
         _relationship_group(),
         _prescription_group(),
         _analysis_group(),

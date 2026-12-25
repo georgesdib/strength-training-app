@@ -117,21 +117,8 @@ redundancy:
   max_per_pattern: 2
   max_per_primary_muscle: 2
 
-# Top set/back-off is an optional main-lift structure. Only the session's primary main lift is
-# eligible in the MVP; the list is explicit so a new main lift is not silently opted in. The
+# Top set/back-off is an optional main-lift structure. Eligibility follows the taxonomy
+# `primary_compound` property; only the session's primary main lift can carry it. The
 # numeric defaults (RIR mapping, back-off percentage, mode) live in the settings profile.
 top_set:
-  eligible_lifts:
-    - ssb_squat
-    - competition_squat
-    - front_squat
-    - high_bar_squat
-    - trap_bar_deadlift
-    - sumo_deadlift
-    # conventional_deadlift is a primary compound, not a main lift; the explicit list opts it
-    # in without changing its programme role (DEC-RESOLVER-39).
-    - conventional_deadlift
-    - bench_press
-    - bench_press_narrow
-    - bench_press_pause
   exceptions: {}

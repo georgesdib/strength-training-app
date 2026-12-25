@@ -29,7 +29,7 @@ label is invisible at runtime and is caught only by the loader test that pins th
 | term | meaning |
 |---|---|
 | main lift | taxonomy `main_lift` / the constitution's named lift collection |
-| primary compound | `primary_compound` (the RIR window scope) |
+| primary compound | `primary_compound` (the RIR window and recovery-guard scope) |
 | essential item | the template slot's `essential` flag (session role) |
 | direct erector work | `direct_erector` (a dose class, not an anatomy claim) |
 | high-fatigue spinal lift | `high_fatigue_spinal` (the spinal-cap risk marker) |
@@ -44,7 +44,9 @@ is a different set from "main lifts" (`DEC-SPINE-07`).
   title: short human label
   severity: veto | downgrade | warn | advisory
   scope:                          # what the rule applies to
-    exercises: [ssb_squat, ...]   # canonical ids
+    exercises: [ssb_squat, ...]   # canonical ids, or a $collection
+    exercise_property:            # or a taxonomy property such as
+      primary_compound: true      # primary_compound
     sessions: [squat, hinge, bench_squat, bench_hinge]
   statement: >                    # the constitution, in words
     ...
@@ -125,7 +127,7 @@ applies to every primary compound. The original wording is kept above so the cha
 visible rather than silently rewritten.
 
 ```yaml
-scope: {exercises: "$primary_compounds"}
+scope: {exercise_property: {primary_compound: true}}
 params:
   default_rir: {min: 1, max: 4}
   per_exercise: {}
@@ -133,10 +135,9 @@ params:
 check: {fn: primary_compound_rir_window}
 on_fail: {action: veto, code: RIR_FLOOR}
 notes: >
-  Scoped to `primary_compound`, not `main_lift`, because the most-performed squat in
-  an export may not be one of the constitution's named lifts (a front or high-bar squat,
-  for example). The competition squat is named now (`DEC-PROGRAMME-10`), but the
-  predicate stays on the compound class. Depends on DQ-SENT-03: if the modal
+  Scoped by `primary_compound`, not `main_lift`, because the most-performed squat in
+  an export may not be one of the constitution's named lifts. The flag itself is the
+  scope; there is no second ID list (`DEC-RIR-07`). Depends on DQ-SENT-03: if the modal
   RIR value is a default bucket it must not be read as an easy set. The only exception
   to `forbid_max_single` is a declared test session (DEC-TEST-01), recorded through
   `strength-coach test` as an e1RM override rather than a training set.

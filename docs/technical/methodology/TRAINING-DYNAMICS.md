@@ -1,5 +1,11 @@
 # TRAINING DYNAMICS — testing, rep ranges, and undulation
 
+> **Strength-test retirement, 2026-12-25.** The test interface, measured-test e1RM calibration, test
+> cadence and the 3RM/5RM reminder were removed. Routine qualifying primary-compound sets are e1RM
+> observations and drive the advisory recovery guard; there is no test command, measured
+> override source, or declared assessment. The testing evidence and recommendations below are
+> retained as historical design context only.
+
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
 > exists. Statements in this document that treat readiness as a live prescription input are

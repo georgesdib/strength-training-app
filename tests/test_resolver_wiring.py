@@ -348,7 +348,7 @@ def test_level_one_back_flare_prefers_the_low_axial_squat() -> None:
     assert off.components.injury_load == 0.0
 
 
-def test_required_top_set_yields_to_the_injury_preference() -> None:
+def test_required_top_set_on_the_safer_primary_compound_has_no_usable_load() -> None:
     with store() as instance:
         repositories.append_symptom(
             instance.connection,
@@ -375,8 +375,10 @@ def test_required_top_set_yields_to_the_injury_preference() -> None:
             inputs=EvaluationInputs(top_set_intent="required"),
         )
     top_set = evaluated.prescription.notes["top_set"]
-    assert top_set["status"] == "fallback"
-    assert top_set["reason_code"] == "safety_override"
+    # Belt squat is now a top-set-eligible primary compound, so the injury-preference
+    # outside-policy waiver no longer applies; the fixture has no belt-squat load to use.
+    assert top_set["status"] == "unsatisfied"
+    assert top_set["reason_code"] == "no_usable_load"
 
 
 def test_enabled_resolver_rejects_selection_override(monkeypatch) -> None:

@@ -9,7 +9,7 @@
 
 document:
   id: programme.constitution
-  version: "1.31.0"
+  version: "1.32.0"
   status: draft_for_approval
   effective_from: null            # set when the user approves
   owner: user
@@ -81,19 +81,12 @@ document:
       change: "MOD-INJURY-001 is redefined: the per-exercise set cap and its spillover are withdrawn. While a region is active, a pattern whose direct links load it receives no added volume from MOD-VOL-003 or MOD-VOL-002; trimming is still allowed, indirect links are unaffected, and the low back is included because MOD-BACK-001 never limits set dose (DEC-INJURY-12 supersedes DEC-INJURY-11)."
     - version: "1.31.0"
       change: "MOD-INJURY-001 also gates MOD-VOL-004: a blocked pattern is never a compensation receiver, the next eligible slot may be used, and the slot is not applied when none is; the compensation note records the skip. This closes the third additive step (DEC-INJURY-13 extends DEC-INJURY-12)."
+    - version: "1.32.0"
+      change: "PRG-RIR-001 is scoped by the taxonomy primary_compound property instead of the hand-maintained primary_compounds collection. The measured-test e1RM calibration rule MOD-E1RM-001 is removed; e1RM is the raw formula plus decay, and only a manual override replaces it."
 
 # Named collections referenced by scope. Kept here so a rule never lists exercises
 # inline and drifts out of sync with the taxonomy.
 collections:
-  primary_compounds:
-    - ssb_squat
-    - bench_press
-    - bench_press_narrow
-    - bench_press_pause
-    - trap_bar_deadlift
-    - competition_squat
-    - dumbbell_row
-    - overhead_press_seated
   main_lifts:
     - ssb_squat
     - competition_squat
@@ -124,7 +117,8 @@ rules:
     title: "Effort window on primary compounds (RIR 0-4, RIR 0 discouraged, no max singles)"
     severity: veto
     scope:
-      exercises: "$primary_compounds"
+      exercise_property:
+        primary_compound: true
       # DEC-SESSION-01: canonical session types replace the retired A/B/C labels. The
       # predicate is session-agnostic — it assesses every primary-compound working set — so
       # the list names all four types rather than narrowing the rule to the days that used
@@ -166,11 +160,11 @@ rules:
     depends_on_data_decisions: [DQ-RIR-01]
     on_fail: {action: veto, code: RIR_FLOOR}
     notes: >
-      Scoped to primary_compound rather than main_lift on purpose: the most-performed
-      squat in an export may not be one of the constitution's named lifts, so a
-      main_lift scope would leave most heavy squatting unregulated. The warm-up marker
-      (DEC-RIR-01) is excluded from compliance and from e1RM rather than treated as an
-      easy set; RIR 0-1 remain in scope so violations are visible.
+      Scoped by the taxonomy `primary_compound` property, not a second ID list: a
+      non-main-lift compound such as the front squat or conventional deadlift still falls
+      inside the effort window. The warm-up marker (DEC-RIR-01) is excluded from
+      compliance and from e1RM rather than treated as an easy set; RIR 0-1 remain in
+      scope so violations are visible.
 
   # ---------------------------------------------------------------------------
   - id: PRG-DP-001
@@ -349,22 +343,6 @@ modifiers:
     availability:
       status: available
       reason: "Config polices scheduled and reactive triggers (DEC-PROGRAMME-05/16, ASSUMPTION-32)."
-
-  - id: MOD-E1RM-001
-    implemented_by: "strength_coach/features/e1rm_calibration.py::factors"
-    title: "Measured e1RM calibration"
-    statement: >
-      When a lift has at least three measured tests and a 95% bootstrap CI of the median
-      measured/formula ratio excludes 1.0, scale the formula-derived e1RM by that median
-      ratio, bounded to +/-10%. Measured e1RM overrides are never adjusted.
-    when:
-      any:
-        - {input: e1rm_calibration.applied, op: "==", value: true}
-    then:
-      load_multiplier: [0.90, 1.10]
-    availability:
-      status: available
-      reason: "Computed from measured tests (DEC-E1RM-CAL-02, ASSUMPTION-26)."
 
   - id: MOD-E1RM-DECAY-001
     implemented_by: "strength_coach/features/e1rm_decay.py::factor"

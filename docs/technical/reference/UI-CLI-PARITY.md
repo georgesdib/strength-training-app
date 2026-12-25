@@ -43,15 +43,14 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Exercise catalogue | `exercise list/set` | Exercises page | same catalogue/admin |
 | Athlete profile/constraints/suitability | `state` | Athlete → Profile / Constraints sub-pages | individual edits only; see gaps |
 | e1RM set/list/withdraw | `e1rm set/list/withdraw` | Athlete page ledger and override form, Exercises tab, post-workout panel | same overrides; withdrawal is the dated append-only tombstone, never a delete |
-| Strength test recording | `test` | Athlete page, post-workout panel | same exposure/test path |
 | Symptom logging | `symptom` | Athlete → Symptoms & injury sub-page | same region, character and side validation; the form hides characters under *More details*, the CLI repeats `--char` |
 | Injury region policy and mappings | `injury [--region] [--show]` | Athlete → Overview (signal, policies) | same config; the CLI prints mapped-lift counts and ids, the UI shows the signal per region |
 | Deload state | `deload status` | Today card, Programme banner, prescription warnings | same decision objects: scheduled suggestion, full reactive, per-region local, with the narrowed attribution scope named where it applies |
-| Exposure logging/status | `exposure ...` | Athlete page | same guard |
+| Recovery guard status | `exposure status` | Athlete page | same derived guard |
+| RIR distribution | `rir --window-days` | Athlete page table | same report |
 | Exercise selection | `select` | Workflow preview **Apply selection** (fixed-template only; disabled under resolver mode) | same selection engine; dry-run ranking is CLI-only |
 | Retrospective validation | `validate` | Prescribe panel | same report |
 | Fatigue model | `fatigue` | Prescribe panel | same shadow report |
-| High-intensity exposure | `exposure` | Athlete page | same service |
 
 ## 3. Documented non-parity
 
@@ -63,9 +62,6 @@ These are known and intentional or still open.
 | CLI `run --llm` prescription narrative | web Narrate covers capability envelopes, not the prescription run | documented CLI-only; read-only, no plan change, no proposal surface |
 | `review --pending` bulk queue | retired with the rubric (`DEC-EVAL-09`); the Review page is read-only | closed |
 | `state --import` YAML | UI has individual state forms only | accepted design choice 2026-11-13 (`LIM-27`); CLI only since `DEC-WEB-02` |
-| `e1rm calibrate --window-days` | UI shows the calibration table, no window control | partial |
-| `e1rm tests-needed --window-days` | UI shows the same coverage table with the default window | partial |
-| `test --status` standalone cadence | cadence shown in prescription notes | partial |
 | `symptom --show` raw history | UI shows injury signal/current tables | partial |
 | `volume --weeks/--date` | UI panel uses the default 4-week window | partial |
 | Volume budget | `volume --budget`; `state --volume-budget/--main-lift-policy`; `run --drop-confirm` | Prescribe **Weekly volume** panel; Athlete profile fields; compensation preview/application; Settings **Volume budget**; `GET/POST /api/settings/volume` | full |

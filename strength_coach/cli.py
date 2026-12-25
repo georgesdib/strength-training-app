@@ -32,7 +32,6 @@ from strength_coach.agents import (
 )
 from strength_coach.analytics import core as derived_core
 from strength_coach.critique import UnknownSessionError
-from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import (
@@ -43,20 +42,20 @@ from strength_coach.features import (
 )
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import demands as demands_feature
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_override_ledger as e1rm_override_ledger_feature
 from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import fatigue_fitness as fatigue_fitness_feature
-from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import injury_signal as injury_signal_mod
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import observations as observations_feature
 from strength_coach.features import outcomes as outcomes_feature
 from strength_coach.features import programme as programme_feature
 from strength_coach.features import prospective as prospective_feature
+from strength_coach.features import recovery_guard as recovery_guard_feature
 from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
+from strength_coach.features import rir_distribution as rir_distribution_feature
 from strength_coach.features import shadow_report as shadow_report_feature
 from strength_coach.features import strength_trend as strength_trend_feature
 from strength_coach.features import volume as volume_feature
@@ -273,36 +272,6 @@ def _build_parser() -> argparse.ArgumentParser:
     withdraw.add_argument("--from", dest="effective_from", default=None,
                           help="YYYY-MM-DD (default: today)")
     withdraw.add_argument("--reason", required=True, help="why the override is withdrawn")
-    e1rm_cal = e1rm_sub.add_parser(
-        "calibrate", help="compare measured tests with the formula estimate (report only)"
-    )
-    e1rm_cal.add_argument("--window-days", type=int, default=84,
-                          help="look-back window before each test (default 84)")
-    e1rm_needed = e1rm_sub.add_parser(
-        "tests-needed",
-        help="show counted measured tests per lift against the calibration gate",
-    )
-    e1rm_needed.add_argument("--window-days", type=int, default=84,
-                             help="look-back window before each test (default 84)")
-
-    test = sub.add_parser("test", help="record a 3RM/5RM (or confirmed 1RM) strength test")
-    test.add_argument("--status", action="store_true",
-                      help="show the 3RM/5RM cadence instead of recording a test")
-    test.add_argument("--exercise", help="canonical exercise id")
-    test.add_argument("--kg", type=float, default=None, help="load used for the test")
-    test.add_argument("--reps", type=int, default=None,
-                      help="reps completed (3-5 recommended; 1 is a true 1RM and needs --max)")
-    test.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
-    test.add_argument("--e1rm", type=float, default=None,
-                      help="record this e1RM instead of the computed estimate")
-    test.add_argument("--max", action="store_true",
-                      help="declare a true 1RM test; requires confirmation and is rate-limited")
-    test.add_argument("--yes", action="store_true",
-                      help="skip the confirmation prompt (the value is printed first)")
-    test.add_argument("--force", action="store_true",
-                      help="allow a 1RM test inside the minimum interval")
-    test.add_argument("--reason", default=None, help="optional note stored with the override")
-
     symptom = sub.add_parser("symptom", help="log or show a symptom reading for one region")
     symptom.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
     symptom.add_argument("--region", default=None,
@@ -437,19 +406,10 @@ def _build_parser() -> argparse.ArgumentParser:
     residual.add_argument("--window-days", type=int, default=84)
     residual.add_argument("--json", action="store_true")
 
-    exposure = sub.add_parser("exposure", help="log or inspect high-intensity exposures")
+    exposure = sub.add_parser(
+        "exposure", help="inspect the recovery guard or hard-set exposure ratio"
+    )
     exposure_sub = exposure.add_subparsers(dest="action", required=True)
-    exposure_log = exposure_sub.add_parser("log", help="record a non-test exposure")
-    exposure_log.add_argument("--date", required=True)
-    exposure_log.add_argument("--kind", choices=("max_attempt", "competition", "unplanned", "other"),
-                              required=True)
-    exposure_log.add_argument("--region", choices=("upper", "lower", "axial", "mixed", "unknown"),
-                              required=True)
-    exposure_log.add_argument("--exercise", default=None)
-    exposure_log.add_argument("--intensity", choices=("near_max", "high", "moderate", "unknown"),
-                              default="near_max")
-    exposure_log.add_argument("--axial-cost", type=int, default=None)
-    exposure_log.add_argument("--note", default=None)
     exposure_status = exposure_sub.add_parser("status", help="show the recovery guard")
     exposure_status.add_argument("--date", default=None)
     exposure_ratio = exposure_sub.add_parser(
@@ -490,6 +450,11 @@ def _build_parser() -> argparse.ArgumentParser:
     continuity.add_argument("--date", default=None, help="as-of date (default: today)")
     continuity.add_argument("--allow-relax-fixed", choices=("on", "off"), default=None,
                             help="allow calibrated bands to relax the fixed reduction")
+
+    rir = sub.add_parser("rir", help="show the per-lift working-set RIR distribution")
+    rir.add_argument("--date", default=None, help="as-of date (default: today)")
+    rir.add_argument("--window-days", type=int, default=84)
+    rir.add_argument("--json", action="store_true")
 
     fatigue = sub.add_parser("fatigue", help="show the strength fitness-fatigue shadow model")
     fatigue.add_argument("--date", default=None, help="as-of date (default: today)")
@@ -633,7 +598,6 @@ def _dispatch(args: argparse.Namespace) -> int:
         "settings": _cmd_settings,
         "resolver": _cmd_resolver,
         "e1rm": _cmd_e1rm,
-        "test": _cmd_test,
         "symptom": _cmd_symptom,
         "injury": _cmd_injury,
         "deload": _cmd_deload,
@@ -643,6 +607,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         "fatigue": _cmd_fatigue,
         "select": _cmd_select,
         "exposure": _cmd_exposure,
+        "rir": _cmd_rir,
         "residual": _cmd_residual,
         "shadow": _cmd_shadow,
         "outcomes": _cmd_outcomes,
@@ -1586,16 +1551,6 @@ def _cmd_e1rm(args) -> int:
                 f"e1RM override withdrawn: {args.exercise} from {effective_from}"
             )
             return 0
-        if args.action == "calibrate":
-            report = e1rm_calibration_feature.build(conn, window_days=args.window_days)
-            _print_e1rm_calibration(report)
-            return 0
-        if args.action == "tests-needed":
-            coverage = e1rm_calibration_feature.coverage(
-                conn, window_days=args.window_days
-            )
-            _print_e1rm_tests_needed(coverage, window_days=args.window_days)
-            return 0
         if args.kg <= 0:
             print("e1RM must be positive")
             return 2
@@ -1632,172 +1587,6 @@ def _print_e1rm(conn) -> None:
             f"{row.expires_on or '-':>13}  {row.kind:<10}  {row.status:<10}"
             f" {row.reason or ''}"
         )
-
-
-def _print_e1rm_calibration(report) -> None:
-    if not report:
-        print("no measured tests with a prior estimate; run `test` first, then calibrate")
-        return
-    print(f"{'exercise':<24}{'formula raw>eff':>20}{'override raw>eff':>20}"
-          f"{'used':>9}{'n':>3}{'median':>8}{'95% CI':>15}  status")
-    for row in report:
-        formula = "-" if row.formula_raw is None else (
-            f"{row.formula_raw:.1f}" if row.formula_effective is None
-            else f"{row.formula_raw:.1f}>{row.formula_effective:.1f}"
-        )
-        override = "-" if row.override_raw is None else (
-            f"{row.override_raw:.1f}>{row.override_effective:.1f}"
-            if row.override_effective is not None else f"{row.override_raw:.1f}"
-        )
-        used = "-" if row.active_source is None else row.active_source
-        ratio = "-" if row.median_ratio is None else f"{row.median_ratio:.3f}"
-        ci = "-" if row.ci_low is None else f"{row.ci_low:.3f}-{row.ci_high:.3f}"
-        print(f"{row.exercise_id:<24}{formula:>20}{override:>20}{used:>9}{row.n:>3}"
-              f"{ratio:>8}{ci:>15}  {row.status}")
-        for point in row.points:
-            print(f"    {point.measured_on}  measured {point.measured_kg:g} kg"
-                  f"  formula {point.predicted_kg:g} kg  ({point.ratio:.3f})")
-    print("\nbounded correction: applied only when the 95% CI excludes 1.0 and the median "
-          "bias is within ±10%; measured tests still override the formula.")
-
-
-def _print_e1rm_tests_needed(rows, *, window_days: int) -> None:
-    """P1 coverage: the gate is data, not code, so show how much data is still missing."""
-    if not rows:
-        print("no lifts to report")
-        return
-    print("measured-test coverage for MOD-E1RM-001")
-    print("gate: 3 counted tests, a 95% CI that excludes 1.0, and a median bias within ±10%")
-    print()
-    print(f"{'':2}{'lift':<26}{'counted':>8}{'need':>6}  gate")
-    for row in rows:
-        marker = "*" if row.is_main_lift else " "
-        print(f"{marker} {row.exercise_id:<26}{row.counted:>8}{row.needed:>6}  {row.status}")
-        print(f"    {row.next_action}")
-        if row.note:
-            print(f"    {row.note}")
-    print(f"\n* = main lift. A test counts only when a formula estimate exists in the prior "
-          f"{window_days} days; record one with `strength-coach test`.")
-
-
-def _cmd_test(args) -> int:
-    """Record a strength test as a measured e1RM override.
-
-    A test is an assessment, not a training set: it is deliberately not written into
-    clean_sets, so it cannot count as volume or trip the RIR rule (a maximal test is RIR 0 by
-    definition). The e1RM override is the durable record, and the prescription cites it.
-    """
-    store = db.Store(args.db)
-    try:
-        conn = store.connection
-        if args.status:
-            from strength_coach.features import test_cadence
-            report = test_cadence.status(
-                conn, args.date or datetime.date.today().isoformat()
-            )
-            print("strength-test cadence")
-            print(f"  due         {'yes' if report['due'] else 'no'}")
-            print(f"  next        {report['next_scheme']} by {report['next_due']}")
-            print(f"  last test   {report['last_test'] or 'none'}")
-            print(f"  basis       {report['reason']}")
-            guard = exposure_feature.status(conn, args.date or datetime.date.today().isoformat())
-            print(f"  exposure    {guard.status} ({guard.reason})")
-            if guard.next_maximal_on:
-                print(f"  next max    {guard.next_maximal_on}")
-            return 0
-        if not args.exercise or args.kg is None or args.reps is None:
-            print("--exercise, --kg and --reps are required unless --status is used")
-            return 2
-        if args.kg <= 0:
-            print("test load must be positive")
-            return 2
-        if not 1 <= args.reps <= 10:
-            print("reps must be between 1 and 10")
-            return 2
-        if args.reps == 1 and not args.max:
-            print("a single-rep test is a true 1RM: re-run with --max to declare it")
-            return 2
-
-        on_date = args.date or datetime.date.today().isoformat()
-        guard = exposure_feature.status(conn, on_date)
-        if guard.status == "blocked":
-            print(f"test blocked: {guard.reason}")
-            print(f"next maximal exposure allowed on {guard.next_maximal_on}")
-            return 2
-        computed = e1rm_mod.epley_rir_adjusted(args.kg, args.reps, 0)
-        value = float(args.e1rm) if args.e1rm is not None else computed
-        if value <= 0:
-            print("e1RM must be positive")
-            return 2
-
-        thresholds = prescribe_config.Thresholds.load()
-        previous = queries.last_measured_override(conn, args.exercise)
-        days_since = None
-        if previous is not None:
-            try:
-                days_since = (
-                    datetime.date.fromisoformat(on_date)
-                    - datetime.date.fromisoformat(previous["effective_from"])
-                ).days
-            except ValueError:
-                days_since = None
-
-        if (
-            args.reps == 1
-            and days_since is not None
-            and days_since < thresholds.test_max_single_min_interval_days
-            and not args.force
-        ):
-            print(
-                f"a 1RM test for {args.exercise} was recorded {days_since} days ago; "
-                f"the minimum interval is {thresholds.test_max_single_min_interval_days} "
-                "days (use --force to override)"
-            )
-            return 2
-
-        label = "1RM" if args.reps == 1 else f"{args.reps}RM"
-        print(f"{label} test: {args.kg:g} kg x {args.reps} -> e1RM {computed:.1f} kg")
-        if args.e1rm is not None:
-            print(f"using the supplied e1RM instead: {value:.1f} kg")
-            if computed > 0 and abs(value - computed) / computed > 0.15:
-                print("note: that differs from the formula estimate by more than 15%")
-        if days_since is not None and days_since < thresholds.test_min_interval_days:
-            print(
-                f"note: {args.exercise} was tested {days_since} days ago; testing more often "
-                f"than every {thresholds.test_min_interval_days} days is a stimulus, not a "
-                "measurement"
-            )
-
-        if not args.yes:
-            answer = input("record this as the measured e1RM? [y/N] ").strip().lower()
-            if answer not in ("y", "yes"):
-                print("not recorded")
-                return 1
-
-        reason = args.reason or f"{label} test: {args.kg:g} kg x {args.reps}"
-        override_id = repositories.append_e1rm_override(
-            conn,
-            exercise_id=args.exercise,
-            e1rm_kg=value,
-            effective_from=on_date,
-            reason=reason,
-            source="measured",
-        )
-        exposure_id = exposure_feature.register_test(
-            conn,
-            override_id=override_id,
-            exercise_id=args.exercise,
-            performed_on=on_date,
-            test_type=exposure_feature.test_type_for_reps(args.reps),
-            note=reason,
-        )
-        print(f"recorded e1rm_override:{override_id}: {args.exercise} = {value:g} kg "
-              f"from {on_date}")
-        print(f"high-intensity exposure: {exposure_id} (test, no volume)")
-        print("the next prescription uses it and cites the override")
-        return 0
-    finally:
-        store.close()
 
 
 def _cmd_symptom(args) -> int:
@@ -2250,7 +2039,6 @@ def _cmd_performance(args) -> int:
                 "to": to_date,
                 "basis": "raw_formula_epley_rir",
                 "decay": "not_applied",
-                "calibration": "not_applied",
                 "points": [
                     {
                         "date": point.date,
@@ -2444,6 +2232,37 @@ def _cmd_residual(args) -> int:
     return 0
 
 
+def _cmd_rir(args) -> int:
+    store = db.Store(args.db)
+    try:
+        on_date = args.date or datetime.date.today().isoformat()
+        report = rir_distribution_feature.report(
+            store.connection, on_date, window_days=args.window_days,
+        )
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(
+        f"RIR distribution {report['from']} to {report['as_of']} "
+        f"({report['window_days']} days)"
+    )
+    print(
+        f"  {'lift':<29}{'sets':>5}{'0':>5}{'1':>5}{'2':>5}{'3':>5}{'4':>5}"
+        f"{'5+':>5}{'miss':>5}{'med':>6}{'guard':>6}"
+    )
+    for row in report["rows"]:
+        counts = row["counts"]
+        median = "-" if row["median_rir"] is None else f"{row['median_rir']:g}"
+        print(
+            f"  {row['display']:<29}{row['total']:>5}{counts['0']:>5}{counts['1']:>5}"
+            f"{counts['2']:>5}{counts['3']:>5}{counts['4']:>5}{counts['5_plus']:>5}"
+            f"{counts['missing']:>5}{median:>6}{row['guard_eligible']:>6}"
+        )
+    return 0
+
+
 def _cmd_exposure(args) -> int:
     store = db.Store(args.db)
     try:
@@ -2478,21 +2297,16 @@ def _cmd_exposure(args) -> int:
                 "  descriptive only; the opt-in trim is off unless the profile enables it"
             )
             return 0
-        if args.action == "log":
-            exposure_id = exposure_feature.log_manual(
-                conn, performed_on=on_date, kind=args.kind, region_load=args.region,
-                exercise_id=args.exercise, intensity_class=args.intensity,
-                axial_cost=args.axial_cost, note=args.note,
-            )
-            print(f"high-intensity exposure: {exposure_id}")
-        report = exposure_feature.status(conn, on_date)
+        report = recovery_guard_feature.status(conn, on_date)
         print(f"status: {report.status} — {report.reason}")
-        if report.next_maximal_on:
-            print(f"next maximal exposure allowed on {report.next_maximal_on}")
-        for row in report.exposures:
-            print(f"  {row['performed_on']} {row['kind']} "
-                  f"{row.get('exercise_id') or ''} {row['region_load']} "
-                  f"{row['intensity_class']}")
+        if report.guard_until:
+            print(f"window to {report.guard_until}")
+        for row in report.sets:
+            print(
+                f"  {row['performed_on']} {row.get('exercise_id') or ''} "
+                f"{row['reps']} reps {row['region']}"
+                + (" (active)" if row.get("active") else "")
+            )
         return 0
     finally:
         store.close()

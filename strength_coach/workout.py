@@ -28,7 +28,6 @@ from strength_coach.domain.plan_identity import row_plan_identity
 from strength_coach.features import comparisons as comparisons_feature
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import dwell as dwell_feature
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import (
@@ -472,23 +471,6 @@ def _summary_value(value):
     return value.as_dict() if hasattr(value, "as_dict") else value
 
 
-def _summary_session_exposures(conn, session_id: str) -> tuple[dict[int, str], list[dict[str, Any]]]:
-    rows = [
-        dict(row)
-        for row in conn.execute(
-            "SELECT * FROM high_intensity_exposure WHERE session_id = ? "
-            "ORDER BY performed_on, exposure_id",
-            (str(session_id),),
-        )
-    ]
-    linked = {
-        int(row["set_id"]): str(row["kind"])
-        for row in rows
-        if row.get("set_id") is not None
-    }
-    return linked, rows
-
-
 def _summary_is_power(exercise_id: str, entities: Mapping[str, Any], config) -> bool:
     return str(entities.get(exercise_id, {}).get("pattern") or "") == config.power_pattern
 
@@ -496,15 +478,12 @@ def _summary_is_power(exercise_id: str, entities: Mapping[str, Any], config) -> 
 def _summary_ordinary_sets(
     frame: pd.DataFrame,
     *,
-    excluded_set_kinds: Mapping[int, str],
     entities: Mapping[str, Any],
     config,
 ) -> pd.DataFrame:
     if frame is None or frame.empty:
         return frame
     work = frame[frame["is_working_set"].fillna(False).astype(bool)]
-    if "set_id" in work.columns and excluded_set_kinds:
-        work = work[~work["set_id"].astype(int).isin(set(excluded_set_kinds))]
     if not work.empty:
         work = work[
             ~work["exercise_id"].astype(str).map(
@@ -553,12 +532,7 @@ def _summary_load_bases(
 
     context = context.prior_to(for_date)
     thresholds = prescribe_config.Thresholds.load()
-    factors = e1rm_calibration_feature.factors(
-        conn, for_date, window_days=thresholds.e1rm_window_days
-    )
     for exercise_id in missing:
-        calibration = factors.get(exercise_id)
-        factor = 1.0 if calibration is None else float(calibration.correction_factor)
         estimate = e1rm_source_feature.select_load_base(
             context.sets,
             exercise_id=exercise_id,
@@ -567,7 +541,6 @@ def _summary_load_bases(
             robust_window_days=thresholds.e1rm_robust_window_days,
             source=thresholds.e1rm_source,
             override=queries.e1rm_override(conn, exercise_id, for_date),
-            calibration_factor=factor,
             decay_factor=lambda age: (
                 1.0 if context.gap_days is not None and context.gap_days >= 28
                 else e1rm_decay_feature.factor(age)
@@ -594,7 +567,6 @@ def _summary_strength(
     for_date: str,
     sets: pd.DataFrame,
     entities: Mapping[str, Any],
-    excluded_set_kinds: Mapping[int, str],
     config,
 ) -> list[dict[str, Any]]:
     exercises = sorted({str(value) for value in sets["exercise_id"]}) if not sets.empty else []
@@ -603,11 +575,9 @@ def _summary_strength(
         props = dict(entities.get(exercise_id, {}))
         post = strength_observations.session_best(
             sets, session_id, exercise_id, props,
-            excluded_set_kinds=excluded_set_kinds,
         )
         observations = strength_observations.session_observations(
             sets, exercise_id, before_date=for_date, cutoff_session_id=session_id,
-            excluded_set_kinds=excluded_set_kinds,
         )
         reference = strength_observations.recent_reference(
             observations,
@@ -631,9 +601,7 @@ def _summary_strength(
         difference = strength_observations.difference_vs_recent(post, reference)
         excluded = []
         for row in sets[sets["exercise_id"].astype(str).eq(exercise_id)].to_dict("records"):
-            result = strength_observations.raw_set_e1rm(
-                cast(Any, row), props, excluded_set_kinds=excluded_set_kinds
-            )
+            result = strength_observations.raw_set_e1rm(cast(Any, row), props)
             if isinstance(result, strength_observations.Unavailable):
                 excluded.append({"set_id": row.get("set_id"), "reason": result.reason})
             elif result.quality != strength_observations.QUALITY_OK:
@@ -736,7 +704,6 @@ def _summary_special(
     sets: pd.DataFrame,
     entities: Mapping[str, Any],
     config,
-    linked_exposures: list[dict[str, Any]],
     *,
     context: RuleContext,
 ) -> dict[str, Any]:
@@ -752,17 +719,6 @@ def _summary_special(
     return {
         "power": power,
         "quality_stop": _summary_quality_stop(conn, session_id),
-        "high_intensity": [
-            {
-                "exposure_id": row.get("exposure_id"),
-                "kind": row.get("kind"),
-                "exercise_id": row.get("exercise_id"),
-                "set_id": row.get("set_id"),
-                "test_type": row.get("test_type"),
-                "performed_on": row.get("performed_on"),
-            }
-            for row in linked_exposures
-        ],
         "spinal": {
             **monitoring.spinal_summary({week: weekly}, session_id),
             "week": week,
@@ -1101,9 +1057,8 @@ def _summary_payload(
         frame = frame[frame["session_id"].astype(str).eq(session_id)].copy()
     entities = exercises.taxonomy().entities
     config = monitoring.MonitoringConfig.load()
-    excluded_set_kinds, linked_exposures = _summary_session_exposures(conn, session_id)
     ordinary = _summary_ordinary_sets(
-        frame, excluded_set_kinds=excluded_set_kinds, entities=entities, config=config
+        frame, entities=entities, config=config
     )
     # One rule context serves both the load-base fallback and the spinal summary.
     context = RuleContext.from_store(conn, end=for_date)
@@ -1115,7 +1070,6 @@ def _summary_payload(
         load_values,
         config,
         taxonomy=entities,
-        excluded_set_kinds=excluded_set_kinds,
     )
     actual_ids = sorted({str(value) for value in frame["exercise_id"]}) if not frame.empty else []
     # Each exercise is summarised from its own rows; missing measurements remain unavailable.
@@ -1149,11 +1103,10 @@ def _summary_payload(
         vbt_payload = data.get("vbt") or vbt_analysis.unavailable("vbt_unavailable")
     feedback = _summary_feedback(conn, data, session_id)
     strength = _summary_strength(
-        conn, session_id, for_date, frame, entities, excluded_set_kinds, config
+        conn, session_id, for_date, frame, entities, config
     )
     special = _summary_special(
-        conn, data, session_id, frame, entities, config, linked_exposures,
-        context=context,
+        conn, data, session_id, frame, entities, config, context=context,
     )
     comparison = comparisons_feature.comparable_sessions(
         conn,
@@ -1227,8 +1180,7 @@ def _summary_payload(
         "basis": {
             "performance": "raw_formula_epley_rir",
             "decay": "not_applied",
-            "calibration": "not_applied",
-        },
+            },
     }
     return payload
 

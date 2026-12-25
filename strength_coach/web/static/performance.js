@@ -668,7 +668,6 @@ function renderMonitoringAnalysis(data) {
       "</td><td>" + (row.session_load_au == null ? "Unavailable" : fmt(row.session_load_au) + " AU") +
       "</td></tr>";
   }).join("");
-  var calibration = data.calibration || {};
   var associationSelect = document.getElementById("monitoring-analysis-association");
   var selectedAssociationId = associationSelect ? associationSelect.value : "";
   var associationRows = data.associations || [];
@@ -694,18 +693,6 @@ function renderMonitoringAnalysis(data) {
       "</td><td>" + monitoringAnalysisAssociation(row.session_load_vs_next_e1rm) +
       "</td></tr>";
   }).join("");
-  var calibrationRows = (calibration.observations || []).map(function (row) {
-    var prior = row.prior_raw_e1rm_kg == null ? "Unavailable" : fmt(row.prior_raw_e1rm_kg) + " kg";
-    var ci = row.calibration_ci_low == null ? "Unavailable" :
-      fmt(row.calibration_ci_low, 2) + "–" + fmt(row.calibration_ci_high, 2);
-    return "<tr><td>" + esc(row.performed_on) + "</td><td>" + esc(row.calibration_context_as_of || "Unavailable") + "</td><td>" + esc(row.exercise_id) +
-      "</td><td>" + fmt(row.measured_kg) + " kg</td><td>" + prior +
-      "</td><td>" + esc(row.prior_raw_method || "Unavailable") +
-      "</td><td>" + esc(row.prior_raw_method_version || "Unavailable") +
-      "</td><td>" + fmt(row.existing_calibration_factor, 3) +
-      "</td><td>" + esc(String(row.existing_factor_applied)) +
-      "</td><td>" + ci + "</td></tr>";
-  }).join("");
   target.innerHTML =
     "<p class='muted'>As of <strong>" + esc(meta.as_of || "Unavailable") +
     "</strong> · analysis " + esc(meta.analysis_version || "Unavailable") +
@@ -729,11 +716,6 @@ function renderMonitoringAnalysis(data) {
     (associationRows.length > 1 ? "<button type='button' class='ghost' id='monitoring-analysis-toggle-list'>" +
       (monitoringAnalysisShowAll ? "Show selected only" : "Show full association list") + "</button>" : "") +
     "<h3>Data coverage and missingness</h3><p class='muted'>Unavailable values are not zero. Missing feedback reduces session-load coverage.</p>" +
-    "<h3>Calibration transparency</h3>" +
-    "<p class='muted'>Factor and CI are the state available as of " + esc(calibration.as_of || "Unavailable") +
-    "; historical calibration state is not reconstructed. Method version: " + esc(calibration.method_version || "Unavailable") + ".</p>" +
-    (calibrationRows ? "<div class='table-scroll'><table><thead><tr><th>Test</th><th>Context as of</th><th>Exercise</th><th>Measured</th><th>Prior raw</th><th>Method</th><th>Version</th><th>Factor</th><th>Applied</th><th>CI</th></tr></thead><tbody>" + calibrationRows + "</tbody></table></div>" : "<p class='empty'>No measured tests in this analysis.</p>") +
-    "<p class='muted'>" + esc((calibration.note || "")) + "</p>";
   wireMonitoringAnalysisControls();
 }
 

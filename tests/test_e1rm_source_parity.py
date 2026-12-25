@@ -22,7 +22,6 @@ def legacy_select(
     robust_window_days,
     source,
     override,
-    calibration_factor,
     decay_factor,
     history_equivalents,
 ):
@@ -33,7 +32,6 @@ def legacy_select(
         return (
             float(override["e1rm_kg"]) * decay,
             f"e1rm_override:{override['override_id']}",
-            False,
             decay != 1.0,
             None,
             decay,
@@ -54,7 +52,6 @@ def legacy_select(
     usable = usable.assign(_age_days=(pd.Timestamp(for_date) - usable["date"]).dt.days)
     usable["_decay"] = [decay_factor(age) for age in usable["_age_days"]]
     usable["_effective"] = usable["e1rm_kg"] * usable["_decay"]
-    factor = float(calibration_factor)
 
     if source == "median":
         robust_start = pd.Timestamp(for_date) - pd.Timedelta(days=robust_window_days)
@@ -66,9 +63,8 @@ def legacy_select(
         decay = effective_median / raw_median if raw_median > 0 else 1.0
         row = pool.sort_values(["date", "set_id"]).iloc[-1]
         return (
-            effective_median * factor,
+            effective_median,
             f"set:{row['session_id']}/{int(row['set_id'])}",
-            factor != 1.0,
             decay < 1.0 - 1e-9,
             int(len(pool)),
             decay,
@@ -78,9 +74,8 @@ def legacy_select(
         row = usable.sort_values(["date", "set_id"]).iloc[-1]
         decay = float(row["_decay"])
         return (
-            float(row["e1rm_kg"]) * factor * decay,
+            float(row["e1rm_kg"]) * decay,
             f"set:{row['session_id']}/{int(row['set_id'])}",
-            factor != 1.0,
             decay != 1.0,
             int(len(usable)),
             decay,
@@ -91,9 +86,8 @@ def legacy_select(
     ).iloc[0]
     decay = float(row["_decay"])
     return (
-        float(row["e1rm_kg"]) * factor * decay,
+        float(row["e1rm_kg"]) * decay,
         f"set:{row['session_id']}/{int(row['set_id'])}",
-        factor != 1.0,
         decay != 1.0,
         int(len(usable)),
         decay,
@@ -124,7 +118,6 @@ def assert_parity(
     robust_window_days=28,
     source="median",
     override=None,
-    calibration_factor=1.0,
     decay_factor=lambda age: 0.99 ** age,
     history_equivalents=("squat",),
 ):
@@ -137,7 +130,6 @@ def assert_parity(
         robust_window_days=robust_window_days,
         source=source,
         override=override,
-        calibration_factor=calibration_factor,
         decay_factor=decay_factor,
         history_equivalents=history_equivalents,
     )
@@ -149,7 +141,6 @@ def assert_parity(
         robust_window_days=robust_window_days,
         source=source,
         override=override,
-        calibration_factor=calibration_factor,
         decay_factor=decay_factor,
         history_equivalents=history_equivalents,
     )
@@ -157,10 +148,9 @@ def assert_parity(
     assert extracted is not None
     assert extracted.kg == pytest.approx(legacy[0])
     assert extracted.ref == legacy[1]
-    assert extracted.calibrated is legacy[2]
-    assert extracted.decayed is legacy[3]
-    assert extracted.coverage == legacy[4]
-    assert extracted.decay == pytest.approx(legacy[5])
+    assert extracted.decayed is legacy[2]
+    assert extracted.coverage == legacy[3]
+    assert extracted.decay == pytest.approx(legacy[4])
 
 
 def test_override_precedence_parity():
@@ -200,10 +190,6 @@ def test_per_set_decay_parity():
         [row(1, "2025-12-01", e1rm=150.0), row(2, "2026-01-25", e1rm=140.0)],
         source="best_usable",
     )
-
-
-def test_calibration_factor_parity():
-    assert_parity([row(1, "2026-01-01", e1rm=100.0)], calibration_factor=1.1)
 
 
 def context(gap_days):

@@ -1,14 +1,6 @@
 # Periodic review reminders. These are prompts, not automatic programme changes.
 schema_version: "1.0.0"
 schema_version: 1.0.0
-strength_test:
-  label: 3RM/5RM strength test
-  every_weeks: 10
-  doc: docs/technical/methodology/TRAINING-DYNAMICS.md
-  why: A periodic submaximal test keeps e1RM honest without routine 1RM testing.
-  steps:
-  - Run `strength-coach test --status`.
-  - Schedule the indicated 3RM or 5RM when due.
 srpe_coverage:
   label: sRPE/duration coverage
   window_days: 56

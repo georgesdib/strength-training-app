@@ -95,21 +95,6 @@ modules:
       - e1rm.decay.max_decay
     doc: docs/technical/features/FATIGUE-FITNESS.md
 
-  - id: e1rm_calibration
-    label: e1RM calibration
-    class: prescription_policy
-    enabled_key: e1rm.calibration.apply
-    toggleable: true
-    dependencies: []
-    citations: [MOD-E1RM-001]
-    factors:
-      - e1rm.calibration.min_tests
-      - e1rm.calibration.confidence
-      - e1rm.calibration.max_correction
-      - e1rm.calibration.bootstrap_samples
-      - e1rm.calibration.seed
-    doc: docs/technical/features/FATIGUE-FITNESS.md
-
   - id: plausibility
     label: e1RM plausibility advisory
     class: display
@@ -183,18 +168,6 @@ modules:
       - fatigue.pooling_k
     doc: docs/technical/features/FATIGUE-FITNESS.md
 
-  - id: test_cadence
-    label: Test cadence
-    class: prescription_policy
-    enabled_key: test_cadence.enabled
-    toggleable: true
-    dependencies: [schedule]
-    citations: []
-    factors:
-      - test_cadence.every_weeks
-      - test_cadence.schemes
-    doc: docs/technical/features/FATIGUE-FITNESS.md
-
   - id: warmup
     label: Warm-up ramp
     class: prescription_policy
@@ -208,14 +181,14 @@ modules:
       - warmup.apply_to_essential
     doc: docs/technical/architecture/ARCHITECTURE.md
 
-  - id: high_intensity_exposure
-    label: High-intensity exposure guard
+  - id: recovery_guard
+    label: Recovery guard
     class: guarded_safety
     enabled_key: null
     toggleable: false
     dependencies: [spinal]
     citations: []
-    factors: [high_intensity.override]
+    factors: [recovery_guard.override]
     doc: docs/plans/HIGH-INTENSITY-EXPOSURE-PLAN.md
 
   - id: selection

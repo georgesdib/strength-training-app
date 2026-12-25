@@ -126,7 +126,6 @@ def test_inventory_groups_values_and_phase_lock():
     assert set(groups) == {
         "monitoring",
         "exposure",
-        "calibration",
         "relationships",
         "prescription",
         "analysis",
@@ -139,11 +138,6 @@ def test_inventory_groups_values_and_phase_lock():
     exposure = {row["key"]: row for row in groups["exposure"]["parameters"]}
     assert exposure["exposure.acute_days"]["value"] == 7
     assert exposure["exposure.chronic_days"]["value"] == 28
-
-    calibration = {row["key"]: row for row in groups["calibration"]["parameters"]}
-    assert calibration["calibration.min_tests"]["value"] == 3
-    assert calibration["e1rm.method_version"]["editability"] == "fixed"
-    assert calibration["e1rm.method_version"]["configured"] is False
 
     relationships = {row["key"]: row for row in groups["relationships"]["parameters"]}
     count = relationships["relationships.count"]["value"]

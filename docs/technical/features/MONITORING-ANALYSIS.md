@@ -1,17 +1,18 @@
 # Monitoring analysis
+> **Retired in part, 2026-12-25.** Measured-test calibration was removed; the analysis no longer
+> reports calibration observations. The rest of the monitoring report is unchanged.
 
-Read-only exploratory analysis of training dose, lagged associations and calibration
-transparency. It is deliberately descriptive. It does not change a prescription, calibration
-factor, volume target, or recommendation.
+
+Read-only exploratory analysis of training dose, lagged associations and coverage. It is
+deliberately descriptive. It does not change a prescription, volume target or recommendation.
 
 ## Entry points
 
 - **Performance -> Monitoring analysis** in the web UI: explicit Run analysis, optional
   as-of date, global session-dose chart, a per-exercise dose chart for the selected
-  association exercise, two lagged scatter charts, supporting tables and calibration
-  transparency. Each chart shows labelled axes and legends and can be opened larger.
+  association exercise, two lagged scatter charts, supporting tables and coverage. Each chart shows labelled axes and legends and can be opened larger.
 - **Settings -> Monitoring & reports**: a collapsed, read-only inventory of effective
-  monitoring, calibration, prescription and volume parameters, with search, group filters and
+  monitoring, prescription and volume parameters, with search, group filters and
   canonical/local/default/code provenance.
 - The standalone CLI is tools/monitoring_analysis.py.
 - GET /api/monitoring-analysis?as_of=YYYY-MM-DD.
@@ -28,8 +29,6 @@ HTTP server does not invoke the CLI.
 - sample size and an explicit insufficient or no_variation status when a correlation
   cannot be calculated;
 - coverage and missingness counts;
-- measured-test calibration observations, prior raw estimates and the factor/CI available as
-  of the selected report date, including the calibration context date for every row.
 
 ## Configuring relative-strength pairs
 
@@ -85,11 +84,6 @@ The analysis does not influence normal application behaviour, prescriptions, cal
 volume policy.
 
 ## Calibration semantics
-
-A measured-test row describes the historical test and its strictly prior raw formula estimate.
-The calibration factor and confidence interval shown on that row are the state available as of
-the report's selected date, not necessarily the state that existed on the test date. Historical
-factor snapshots are not reconstructed; the response says this explicitly.
 
 Protocol and equipment are reported as unknown because the current tables do not store them.
 That is a design choice, not a backlog item: measured-test protocol/equipment capture is out of

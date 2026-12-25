@@ -29,7 +29,7 @@ import pandas as pd
 
 from strength_coach import __version__, settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
-from strength_coach.features import continuity_calibration, vbt_calibration
+from strength_coach.features import continuity_calibration, recovery_guard, vbt_calibration
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import exposure as exposure_ratio_feature
@@ -436,7 +436,6 @@ def _build_items_from_template(
     selection_rows: dict[str, selection_mod.SlotSelection],
     selection_notes: list[dict],
     selection_confirmed: bool,
-    e1rm_factors,
 ) -> tuple[list[PrescriptionItem], list[str]]:
     """Build one item per template slot, applying and explaining confirmed selections.
 
@@ -470,7 +469,7 @@ def _build_items_from_template(
                     note["blocked_reason"] = blocked
         item, slot_warnings = build_item_from_store(
             derived, context, slot, index, thresholds, for_date, decisions, template,
-            calibration_factors=e1rm_factors, exercise_id=selected_exercise,
+            exercise_id=selected_exercise,
         )
         if selected_exercise is not None:
             assert selected_row is not None
@@ -503,7 +502,6 @@ def _apply_undulation_week(
     decisions,
     undulation,
     resolved,
-    e1rm_factors,
     config: ConfigBundle | None = None,
 ) -> tuple[list[PrescriptionItem], Mapping[str, str] | None, list[str]]:
     """Apply the block's undulation week and return the resulting items and week plan."""
@@ -513,7 +511,6 @@ def _apply_undulation_week(
         undulated_items, dup_warnings, dup_plan = _apply_undulation(
             derived, context, tuple(items), template, thresholds, for_date, decisions, undulation,
             maximal_hinge_allowed=resolved.maximal_hinge_allowed,
-            calibration_factors=e1rm_factors,
             config=config,
         )
         items = list(undulated_items)
@@ -799,7 +796,6 @@ def _apply_volume_stage(
     session_type: str,
     requested_session_type: str,
     budget_config,
-    e1rm_factors,
     drop_applied: bool,
     drop_plan,
     projected_items: tuple[Mapping[str, Any], ...],
@@ -837,7 +833,6 @@ def _apply_volume_stage(
             session_type=requested_session_type,
             template=template, thresholds=thresholds, decisions=decisions,
             budget_note=budget_note, config=budget_config,
-            calibration_factors=e1rm_factors,
             projected_items=projected_items,
             projected_sessions=projected_sessions,
             blocked_volume=blocked_volume,
@@ -1824,7 +1819,15 @@ def _build_on_store(
             "precomputed policy result belongs to a different rule document version"
         )
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
-    exposure_status = derived.exposure_status
+    guard_config = recovery_guard.RecoveryGuardConfig.from_document(config.guard)
+    guard_config.validate_against(context.entities)
+    guard_active_back = recovery_guard.active_back_symptom(
+        context.symptom_level, context.symptom_on, for_date, guard_config,
+    )
+    guard_status = recovery_guard.status_from_sets(
+        context.sets, for_date, entities=context.entities, config=guard_config,
+        active_back=guard_active_back,
+    )
 
     items: list[PrescriptionItem] = []
     warnings: list[str] = []
@@ -1852,12 +1855,8 @@ def _build_on_store(
             )
     elif drop_plan.get("status") == "competition_confirmation":
         warnings.append(f"MOD-VOL-005: drop held: {drop_plan.get('note')}")
-    if exposure_status.status != "clear":
-        warnings.append(
-            f"high-intensity exposure: {exposure_status.reason}"
-            + (f"; next maximal exposure allowed on {exposure_status.next_maximal_on}"
-               if exposure_status.next_maximal_on else "")
-        )
+    if guard_status.status != "clear":
+        warnings.append(f"recovery guard: {guard_status.reason}")
     selection_rows: dict[str, selection_mod.SlotSelection] = {}
     selection_notes: list[dict] = []
     if apply_selection:
@@ -1865,15 +1864,14 @@ def _build_on_store(
         selection_rows = {row.slot_id: row for row in selected}
         selection_notes = [row.as_dict() for row in selected]
 
-    e1rm_factors = derived.e1rm_factors
     items, item_warnings = _build_items_from_template(
         derived, context, template, thresholds, for_date, decisions,
-        selection_rows, selection_notes, selection_confirmed, e1rm_factors,
+        selection_rows, selection_notes, selection_confirmed,
     )
     warnings.extend(item_warnings)
     items, dup_plan, undulation_warnings = _apply_undulation_week(
         derived, context, items, template, thresholds, for_date, decisions, undulation,
-        resolved, e1rm_factors, config=config,
+        resolved, config=config,
     )
     warnings.extend(undulation_warnings)
     base_primary_rir = _primary_rir(items, template.primary_exercise)
@@ -1909,7 +1907,7 @@ def _build_on_store(
     items, budget_note, compensation_note, volume_warnings = _apply_volume_stage(
         store, derived, context, items, template, thresholds, decisions, for_date,
         session_type,
-        requested_session_type, budget_config, e1rm_factors, drop_applied, drop_plan,
+        requested_session_type, budget_config, drop_applied, drop_plan,
         projected_items, projected_sessions, blocked_volume,
     )
     warnings.extend(volume_warnings)
@@ -1977,10 +1975,6 @@ def _build_on_store(
             "vbt": vbt_note,
             "recent_stress": recent_stress_feature.as_dict(stress),
             "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
-            "e1rm_calibration": {
-                key: {"factor": row.correction_factor, "reason": row.correction_reason}
-                for key, row in e1rm_factors.items()
-            },
             "undulation_week": (
                 ((int(context.block_week_index) - 1) % undulation.cycle_weeks) + 1
                 if dup_plan and undulation is not None and undulation.cycle_weeks
@@ -2002,8 +1996,7 @@ def _build_on_store(
             "session_type": session_type,
             "under_mev": under_note,
             "exposure_trim": exposure_note,
-            "test_cadence": derived.test_cadence,
-            "high_intensity_exposure": exposure_status.as_dict(),
+            "recovery_guard": guard_status.as_dict(),
             "volume_management": volume_note,
             "volume_budget": budget_note,
             "volume_panel": volume_panel,
@@ -3175,7 +3168,6 @@ def _apply_undulation(
     undulation: undulation_mod.Undulation,
     *,
     maximal_hinge_allowed: bool = False,
-    calibration_factors: Mapping[str, Any] | None = None,
     config: ConfigBundle | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], Mapping[str, str] | None]:
     """Apply the week's rep schemes, rebuilding each item's load through the solver.
@@ -3249,7 +3241,6 @@ def _apply_undulation(
         )
         rebuilt, _ = build_item_from_store(
             derived, context, slot, item.order_index, thresholds, for_date, decisions, template,
-            calibration_factors=calibration_factors,
         )
         out.append(rebuilt)
 
@@ -3359,7 +3350,6 @@ def _apply_compensation(
     decisions,
     budget_note,
     config,
-    calibration_factors,
     projected_items=(),
     projected_sessions=0,
     blocked_volume=None,
@@ -3434,7 +3424,7 @@ def _apply_compensation(
     )
     item, slot_warnings = build_item_from_store(
         derived, context, slot, len(items), thresholds, for_date, decisions, template,
-        calibration_factors=calibration_factors, exercise_id=exercise_id,
+        exercise_id=exercise_id,
     )
     if item.load_kg is None or item.unknown_load_reason is not None:
         # Retry with the e1RM basis so a manual e1RM can satisfy 9b.
@@ -3442,7 +3432,7 @@ def _apply_compensation(
             retry_slot = replace(slot, load_source="e1rm")
             retry, retry_warnings = build_item_from_store(
                 derived, context, retry_slot, len(items), thresholds, for_date, decisions,
-                template, calibration_factors=calibration_factors,
+                template,
                 exercise_id=exercise_id,
             )
             if retry.load_kg is not None and retry.unknown_load_reason is None:
@@ -3503,7 +3493,6 @@ def _resolve_item_load(
     bodyweight: bool,
     power_exercise: bool,
     effective_rir,
-    calibration_factors,
     flare: str,
     quality_stop: str | None,
 ) -> tuple:
@@ -3527,8 +3516,6 @@ def _resolve_item_load(
     decayed = False
     decay_factor = 1.0
 
-    if calibration_factors is None:
-        calibration_factors = derived.e1rm_factors
     if power_exercise:
         if bodyweight:
             load = 0.0
@@ -3549,7 +3536,7 @@ def _resolve_item_load(
             )
     elif slot.load_source == "e1rm":
         found = _latest_load_base(derived, context, exercise_id, for_date,
-                                  thresholds.e1rm_window_days, calibration_factors,
+                                  thresholds.e1rm_window_days,
                                   source=thresholds.e1rm_source,
                                   robust_window_days=thresholds.e1rm_robust_window_days)
         if found is None:
@@ -3575,7 +3562,6 @@ def _resolve_item_load(
         else:
             e1rm_kg = found.kg
             ref = found.ref
-            calibrated = found.calibrated
             decayed = found.decayed
             coverage = found.coverage
             decay_factor = found.decay
@@ -3597,12 +3583,6 @@ def _resolve_item_load(
                 )
             load = loads.solve_load(e1rm_kg, slot.reps_low, effective_rir, increment)
             refs = ("PRG-RIR-001", ref)
-            if calibrated:
-                refs += ("MOD-E1RM-001",)
-                load_warnings.append(
-                    f"{exercise_id}: e1RM calibrated from measured tests "
-                    f"(x{float(calibration_factors[exercise_id].correction_factor):.3f})"
-                )
             if decayed:
                 refs += ("MOD-E1RM-DECAY-001",)
                 load_warnings.append(
@@ -3613,13 +3593,8 @@ def _resolve_item_load(
                 load_warnings.append(
                     f"{exercise_id}: using a manual e1RM override ({e1rm_kg:g} kg)"
                 )
-            calibration_row = (calibration_factors or {}).get(exercise_id)
             advisory = _e1rm_plausibility(
                 context, exercise_id, e1rm_kg, for_date, thresholds,
-                calibration_factor=(
-                    1.0 if calibration_row is None
-                    else float(calibration_row.correction_factor)
-                ),
             )
             if advisory:
                 load_warnings.append(advisory)
@@ -3678,7 +3653,6 @@ def build_item(
     decisions: Mapping[str, Any],
     template: templates.SessionTemplate,
     *,
-    calibration_factors: Mapping[str, Any] | None = None,
     exercise_id: str | None = None,
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
     """Build one item from a slot, solving its load from stored history.
@@ -3691,7 +3665,7 @@ def build_item(
     return build_item_from_store(
         gather.derived_inputs(view, window_days=thresholds.e1rm_window_days),
         context, slot, index, thresholds, for_date, decisions, template,
-        calibration_factors=calibration_factors, exercise_id=exercise_id,
+        exercise_id=exercise_id,
     )
 
 
@@ -3705,7 +3679,6 @@ def build_item_from_store(
     decisions: Mapping[str, Any],
     template: templates.SessionTemplate,
     *,
-    calibration_factors: Mapping[str, Any] | None = None,
     exercise_id: str | None = None,
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
     """`build_item`, reading through the store view."""
@@ -3740,7 +3713,6 @@ def build_item_from_store(
         bodyweight=bodyweight,
         power_exercise=power_exercise,
         effective_rir=effective_rir,
-        calibration_factors=calibration_factors,
         flare=flare,
         quality_stop=quality_stop,
     )
@@ -3888,7 +3860,6 @@ def _e1rm_decay(context: RuleContext, age_days: float) -> float:
 def _latest_load_base(
     derived: DerivedInputs, context: RuleContext, exercise_id: str, for_date: str,
     window_days: int,
-    calibration_factors: Mapping[str, Any] | None = None,
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
     robust_window_days: int = 28,
@@ -3896,13 +3867,11 @@ def _latest_load_base(
     """Adapter around the pure load-base selector.
 
     The selector owns the algorithm; this function owns the store lookup and the engine's
-    continuity-aware decay. Calibration factors are already in force when they arrive.
+    continuity-aware decay.
     """
     override = override_in_force(
         derived.e1rm_overrides, derived.e1rm_withdrawals, exercise_id, for_date,
     )
-    calibration = (calibration_factors or {}).get(exercise_id)
-    calibration_factor = 1.0 if calibration is None else float(calibration.correction_factor)
     return e1rm_source_feature.select_load_base(
         context.sets,
         exercise_id=exercise_id,
@@ -3911,7 +3880,6 @@ def _latest_load_base(
         robust_window_days=robust_window_days,
         source=source,
         override=override,
-        calibration_factor=calibration_factor,
         decay_factor=lambda age: _e1rm_decay(context, age),
         history_equivalents=exercises_mod.history_equivalents(
             exercise_id, entities=context.entities
@@ -3921,7 +3889,6 @@ def _latest_load_base(
 
 def _latest_e1rm(
     conn, context: RuleContext, exercise_id: str, for_date: str, window_days: int,
-    calibration_factors: Mapping[str, Any] | None = None,
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
     robust_window_days: int = 28,
@@ -3934,7 +3901,6 @@ def _latest_e1rm(
         exercise_id,
         for_date,
         window_days,
-        calibration_factors,
         source=source,
         robust_window_days=robust_window_days,
     )
@@ -3943,7 +3909,7 @@ def _latest_e1rm(
     return (
         estimate.kg,
         estimate.ref,
-        estimate.calibrated,
+        False,
         estimate.decayed,
         estimate.coverage,
         estimate.decay,
@@ -3956,8 +3922,6 @@ def _e1rm_plausibility(
     used_e1rm: float | None,
     for_date: str,
     thresholds,
-    *,
-    calibration_factor: float = 1.0,
 ) -> str | None:
     """An advisory when the load base sits far above this lift's recent typical estimate.
 
@@ -3966,7 +3930,7 @@ def _e1rm_plausibility(
     error in the load base: a measured override set far above history, a best-of-window estimate
     after a config flip, or a median that had to fall back to the older window. It is
     deliberately blind to a systematic bias in the whole e1RM distribution, because that cannot
-    be seen in the distribution itself: MOD-E1RM-001 measures it against real tests.
+    be seen in the distribution itself; there is no measured-test correction in force.
 
     The reference is the median *working-set* e1RM over the recent window, decayed to the
     prescription date like the value it judges, so the comparison is like for like. Under the
@@ -4002,12 +3966,7 @@ def _e1rm_plausibility(
     if typical <= 0:
         return None
     excess = float(used_e1rm) / typical - 1.0
-    # A measured-test calibration is evidence, not an error, so the band widens by whatever it
-    # justified: the advisory must not tell the athlete to distrust the one correction that is
-    # checked against reality (MOD-E1RM-001). Its own warning already explains that load.
-    allowed = thresholds.plausibility_max_above_reference + max(
-        0.0, float(calibration_factor) - 1.0
-    )
+    allowed = thresholds.plausibility_max_above_reference
     if excess <= allowed:
         return None
     return (

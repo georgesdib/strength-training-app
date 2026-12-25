@@ -1,4 +1,8 @@
 # Strength programme review — 2026-10-20
+> **Superseded in part, 2026-12-25.** The strength-test interface, measured-test calibration and
+> cadence reminder were removed. The review below is historical; its test and calibration
+> recommendations are not live policy.
+
 
 > **Readiness retirement, 2026-12-06.** The daily readiness score and `MOD-FAT-001` were removed
 > (`DEC-READINESS-25`); no readiness form, score, gate, set valve, registry or readiness CLI/API
@@ -32,7 +36,7 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:598bf7a330caf9df -->
+<!-- source:sha256:0feb0b4535a48a56 -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|

@@ -131,15 +131,7 @@ def test_resolved_settings_match_the_engine_gather(store) -> None:
 
 def test_resolved_decisions_match_the_feature_calls(view: StoreView) -> None:
     """The decision helpers are the feature calls, with the injected config."""
-    from strength_coach.features import high_intensity_exposure, test_cadence
-
     assert view.required_target() == 120
-    assert view.exposure_status() == high_intensity_exposure.status(
-        view.conn, "2026-11-10", config=view.features.exposure,
-    )
-    assert view.test_cadence_status() == test_cadence.status(
-        view.conn, "2026-11-10", config=view.features.test_cadence,
-    )
     assert view.exposure_report().signal == "unknown"
 
 

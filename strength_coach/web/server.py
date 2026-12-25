@@ -62,7 +62,6 @@ from strength_coach.analytics import core as derived_core
 from strength_coach.analytics import status_snapshot as analytics_status_snapshot
 from strength_coach.critique import UnknownSessionError, build_facts
 from strength_coach.domain import athlete_state
-from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.domain import rir as rir_mod
 from strength_coach.domain.symptom_vocabulary import SymptomVocabulary
 from strength_coach.features import (
@@ -83,13 +82,11 @@ from strength_coach.features import coaching as coaching_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import derived as derived_feature
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import e1rm_override_ledger as e1rm_override_ledger_feature
 from strength_coach.features import exercise_history as exercise_history_feature
 from strength_coach.features import exposure as exposure_ratio_feature
 from strength_coach.features import fatigue_fitness as fatigue_fitness_feature
 from strength_coach.features import form_assessment as form_assessment_feature
-from strength_coach.features import high_intensity_exposure as exposure_feature
 from strength_coach.features import illness as illness_feature
 from strength_coach.features import measurements as measurements_feature
 from strength_coach.features import monitoring_analysis as monitoring_analysis_feature
@@ -99,13 +96,14 @@ from strength_coach.features import outcomes as outcomes_feature
 from strength_coach.features import programme as programme_feature
 from strength_coach.features import progress as progress_feature
 from strength_coach.features import prospective as prospective_feature
+from strength_coach.features import recovery_guard as recovery_guard_feature
 from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
 from strength_coach.features import reviews as reviews_feature
+from strength_coach.features import rir_distribution as rir_distribution_feature
 from strength_coach.features import shadow_report as shadow_report_feature
 from strength_coach.features import strength_trend as strength_trend_feature
-from strength_coach.features import test_cadence as test_cadence_feature
 from strength_coach.features import vbt_performance as vbt_performance_feature
 from strength_coach.features import vbt_profile as vbt_profile_feature
 from strength_coach.features import volume as volume_feature
@@ -763,9 +761,9 @@ def _database_revision(conn) -> list[list[str | int]]:
 def _config_digest() -> str:
     """Digest of every configuration document the forecast build reads.
 
-    This replaces a hand-maintained list of four paths. The build reads 24 documents, so the
-    list was missing twenty of them: editing `e1rm-calibration.v1.yaml` — which changes every
-    prescribed load — did not invalidate the forecast. Hashing the bundle the build itself
+    This replaces a hand-maintained list of four paths. The build reads many documents, so the
+    list was missing most of them: editing a load-bound document such as the thresholds did
+    not invalidate the forecast. Hashing the bundle the build itself
     gathers means the key cannot drift from what the build reads, and the gathering-completeness
     test in `tests/test_prescribe_core.py` keeps the bundle honest.
 
@@ -5324,22 +5322,6 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(
                 lambda c: {"text": retrospective_validation.report(c, max_dates=max_dates)}
             ))
-        elif path == "/api/e1rm/calibration":
-            query = parse_qs(urlparse(self.path).query)
-            window = int(query.get("window_days", ["84"])[0])
-            if not 7 <= window <= 365:
-                raise ValueError("window_days must be between 7 and 365")
-            self._json(200, self._with_conn(
-                lambda c: self._e1rm_calibration_response(c, window)
-            ))
-        elif path == "/api/e1rm/tests-needed":
-            query = parse_qs(urlparse(self.path).query)
-            window = int(query.get("window_days", ["84"])[0])
-            if not 7 <= window <= 365:
-                raise ValueError("window_days must be between 7 and 365")
-            self._json(200, self._with_conn(
-                lambda c: self._e1rm_tests_needed_response(c, window)
-            ))
         elif path == "/api/symptoms/attribution-options":
             query = parse_qs(urlparse(self.path).query)
             onset = query.get("onset", [None])[0]
@@ -5359,12 +5341,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("limit must be positive")
             self._json(200, self._with_conn(
                 lambda c: self._symptom_history(c, limit=limit, all_rows=all_rows)
-            ))
-        elif path == "/api/test-cadence":
-            query = parse_qs(urlparse(self.path).query)
-            day = query.get("date", [datetime.date.today().isoformat()])[0]
-            self._json(200, self._with_conn(
-                lambda c: test_cadence_feature.status(c, day)
             ))
         # --- reviews, nudge and analysis status ---
         elif path == "/api/reviews":
@@ -5429,11 +5405,20 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(
                 lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
             ))
-        elif path == "/api/exposures":
+        elif path == "/api/recovery-guard":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
             self._json(200, self._with_conn(
-                lambda c: exposure_feature.status(c, day).as_dict()
+                lambda c: recovery_guard_feature.status(c, day).as_dict()
+            ))
+        elif path == "/api/rir-distribution":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            window = int(query.get("window_days", ["84"])[0])
+            if not 7 <= window <= 365:
+                raise ValueError("window_days must be between 7 and 365")
+            self._json(200, self._with_conn(
+                lambda c: rir_distribution_feature.report(c, day, window_days=window)
             ))
         elif path == "/api/substitution":
             query = parse_qs(urlparse(self.path).query)
@@ -5702,8 +5687,6 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._with_conn(
                 lambda c: outcomes_feature.report(c, weeks=weeks, on_date=day)
             ))
-        elif path == "/api/exposures":
-            self._json(200, self._with_conn(lambda c: self._save_exposure(c, body)))
         elif path == "/api/settings/ios":
             self._json(200, self._save_ios_settings(body))
         return False
@@ -5931,8 +5914,6 @@ class Handler(BaseHTTPRequestHandler):
                 }
 
             self._json(200, self._with_conn(decide))
-        elif path == "/api/state/test":
-            self._json(200, self._with_conn(lambda c: self._save_test(c, body)))
         return False
 
     def _serve_file(self, path: Path, content_type: str) -> None:
@@ -7117,59 +7098,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def _performance_e1rm(self, conn, query: dict) -> dict:
         return exercise_reference.performance_e1rm(conn, query)
-
-    def _vbt_e1rm_columns(self, conn, rows: list[dict]) -> list[dict]:
-        """Attach the display-only per-rep and pooled VBT e1RM to calibration rows."""
-        if not rows:
-            return rows
-        from strength_coach.features import derived, vbt_profile
-        from strength_coach.store import queries
-        from strength_coach.utils import exercises
-
-        raw = queries.clean_sets(conn)
-        sets = derived.enrich(raw) if not raw.empty else raw
-        entities = exercises.taxonomy().entities
-        out: list[dict] = []
-        for row in rows:
-            item = dict(row)
-            exercise_id = str(item.get("exercise_id") or "")
-            family = (entities.get(exercise_id) or {}).get("vbt_family")
-            profile = vbt_profile.build(
-                sets, exercise_id, family=family, include_series=False
-            )
-            item["vbt_per_rep_e1rm"] = profile.e1rm_kg
-            item["vbt_per_rep_note"] = profile.e1rm_note
-            item["vbt_pooled_e1rm"] = profile.pooled_e1rm_kg
-            item["vbt_pooled_note"] = profile.pooled_e1rm_note
-            out.append(item)
-        return out
-
-    def _e1rm_calibration_response(self, conn, window_days: int) -> dict:
-        preview = e1rm_calibration_feature.build(conn, window_days=window_days)
-        active = e1rm_calibration_feature.build(conn)
-        return {
-            "window_days": window_days,
-            "preview": True,
-            "active_window_days": e1rm_calibration_feature.DEFAULT_WINDOW_DAYS,
-            "active_calibration": e1rm_calibration_feature.as_dict(active),
-            "calibration": self._vbt_e1rm_columns(
-                conn, e1rm_calibration_feature.as_dict(preview)
-            ),
-            "note": "Preview only; the active calibration factor is unchanged.",
-        }
-
-    def _e1rm_tests_needed_response(self, conn, window_days: int) -> dict:
-        report = e1rm_calibration_feature.build(conn, window_days=window_days)
-        return {
-            "window_days": window_days,
-            "preview": True,
-            "tests_needed": e1rm_calibration_feature.coverage_as_dict(
-                e1rm_calibration_feature.coverage(
-                    conn, report=report, window_days=window_days
-                )
-            ),
-            "note": "Coverage preview only; no test threshold or calibration changed.",
-        }
 
     def _symptom_history(self, conn, *, limit: int, all_rows: bool) -> dict:
         entries = queries.symptom_entries(conn)
@@ -8423,8 +8351,6 @@ class Handler(BaseHTTPRequestHandler):
         }
 
     def _state(self, conn) -> dict:
-        # One calibration build feeds both tables: the report and the tests-needed coverage.
-        calibration = e1rm_calibration_feature.build(conn)
         today = datetime.date.today().isoformat()
         context = RuleContext.from_store(conn, end=today)
         constraints = []
@@ -8464,10 +8390,6 @@ class Handler(BaseHTTPRequestHandler):
                 for row in e1rm_override_ledger_feature.build(conn, on_date=today)
             ],
             "declared_breaks": breaks_feature.as_dict(breaks_feature.all_breaks(conn)),
-            "e1rm_calibration": e1rm_calibration_feature.as_dict(calibration),
-            "e1rm_tests_needed": e1rm_calibration_feature.coverage_as_dict(
-                e1rm_calibration_feature.coverage(conn, report=calibration)
-            ),
             "block_week": context.block_week_index,
             "injury_signal": injury_signal.compute(
                 conn, today, ramp_week=context.block_week_index
@@ -9097,82 +9019,6 @@ class Handler(BaseHTTPRequestHandler):
             # Vocabulary failures are input problems; do not surface them as a 500.
             raise FieldError(str(exc), {"characters": str(exc)}) from exc
         return self._state(conn)
-
-    def _save_test(self, conn, body: dict) -> dict:
-        exercise_id = _field_call(
-            validation.exercise_id, "exercise_id", body.get("exercise_id")
-        )
-        try:
-            kg = float(cast(Any, body.get("kg")))
-        except (TypeError, ValueError) as exc:
-            raise FieldError("kg must be a number", {"kg": "must be a number"}) from exc
-        try:
-            reps = int(cast(Any, body.get("reps")))
-        except (TypeError, ValueError) as exc:
-            raise FieldError("reps must be an integer", {"reps": "must be an integer"}) from exc
-        if kg <= 0:
-            raise FieldError("a positive load is required", {"kg": "must be positive"})
-        if not 1 <= reps <= 10:
-            raise FieldError("reps must be 1-10", {"reps": "must be 1-10"})
-        if reps == 1 and not _truth(body.get("max", False)):
-            raise ValueError("a single-rep test must be confirmed with max=true")
-        on_date = str(body.get("date") or datetime.date.today().isoformat())
-        try:
-            datetime.date.fromisoformat(on_date)
-        except ValueError as exc:
-            raise FieldError("date must be YYYY-MM-DD", {"date": "must be YYYY-MM-DD"}) from exc
-        thresholds = Thresholds.load()
-        previous = queries.last_measured_override(conn, exercise_id)
-        if reps == 1 and previous is not None:
-            days = (datetime.date.fromisoformat(on_date)
-                    - datetime.date.fromisoformat(previous["effective_from"])).days
-            if days < thresholds.test_max_single_min_interval_days:
-                raise ValueError(
-                    f"a 1RM for {exercise_id} was recorded {days} days ago; "
-                    f"minimum interval is {thresholds.test_max_single_min_interval_days}"
-                )
-        guard = exposure_feature.status(conn, on_date)
-        if guard.status == "blocked":
-            raise ValueError(
-                f"{guard.reason}; next maximal exposure allowed on {guard.next_maximal_on}"
-            )
-        value = e1rm_mod.epley_rir_adjusted(kg, reps, 0)
-        override_id = repositories.append_e1rm_override(
-            conn, exercise_id=exercise_id, e1rm_kg=float(value),
-            effective_from=on_date, reason=body.get("reason") or f"{reps}RM test",
-            source="measured",
-        )
-        exposure_feature.register_test(
-            conn, override_id=override_id, exercise_id=exercise_id,
-            performed_on=on_date,
-            test_type=exposure_feature.test_type_for_reps(reps),
-            note=body.get("reason") or f"{reps}RM test",
-        )
-        return self._state(conn)
-
-    def _save_exposure(self, conn, body: dict) -> dict:
-        day = str(body.get("date") or datetime.date.today().isoformat())
-        kind = str(body.get("kind") or "unplanned")
-        region = str(body.get("region_load") or "unknown")
-        intensity = str(body.get("intensity_class") or "near_max")
-        if kind == "test":
-            raise ValueError("use the test form to record a test")
-        exposure_feature.log_manual(
-            conn,
-            performed_on=day,
-            kind=kind,
-            region_load=region,
-            exercise_id=_field_call(
-                validation.optional_exercise_id, "exercise_id", body.get("exercise_id")
-            ),
-            intensity_class=intensity,
-            axial_cost=body.get("axial_cost"),
-            test_type=body.get("test_type") or None,
-            session_id=body.get("session_id") or None,
-            set_id=body.get("set_id") or None,
-            note=body.get("note") or None,
-        )
-        return exposure_feature.status(conn, day).as_dict()
 
     def _save_block(self, conn, body: dict) -> dict:
         current = queries.athlete_profile(conn)

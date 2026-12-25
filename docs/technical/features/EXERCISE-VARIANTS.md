@@ -64,7 +64,7 @@ generated from it. `python tools/catalogue.py` names every missing key in one pa
 | `config/exercises/taxonomy.v1.yaml` | identity, log names, pattern, muscles, `vbt_family` | hand |
 | `config/exercises/demands.v1.yaml` | optional demand claims and evidence ids | hand |
 | `config/templates/session-types.v1.yaml` | a slot, if the lift is programmed | hand |
-| `config/rules/programme.v1.yaml` | rule collections such as `$primary_compounds` | hand |
+| `config/rules/programme.v1.yaml` | explicit rule collections other than the taxonomy property scopes | hand |
 | `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, load basis, comparability pairs, inference membership | hand (the source) |
 | `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
 | `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |

@@ -71,7 +71,7 @@ def unfreeze(value: Any) -> Any:
 
     The document's containers are `MappingProxyType`, `tuple` and `frozenset`, none of which a
     `json.dumps` call accepts as a mapping. Build output that carries a document value (the
-    cadence report reaches `notes["test_cadence"]`) unwraps a copy at that boundary: the
+    recovery guard reaches `notes["recovery_guard"]`) unwraps a copy at that boundary: the
     document stays frozen and the stored plan stays plain data, and neither aliases the other.
     """
     if isinstance(value, Mapping):
@@ -128,11 +128,9 @@ class ConfigBundle:
     # can tell at a glance which document a value came from, and so a missing one fails loudly.
     deload: Mapping[str, Any]
     decay: Mapping[str, Any]
-    calibration: Mapping[str, Any]
     continuity: Mapping[str, Any]
     fatigue: Mapping[str, Any]
-    test_cadence: Mapping[str, Any]
-    exposure: Mapping[str, Any]
+    guard: Mapping[str, Any]
     # Rep- scheme and acute:chronic exposure documents, also read by name today.
     schemes: Mapping[str, Any]
     exposure_ratio: Mapping[str, Any]
@@ -259,12 +257,6 @@ class DerivedInputs:
 
     #: The required positive session-time target (`time_fit.required_target`).
     required_minutes: int
-    #: The high-intensity exposure guard status for the date.
-    exposure_status: Any = None
-    #: The measured-test cadence status for the date.
-    test_cadence: Any = None
-    #: The e1RM calibration factors, keyed by exercise.
-    e1rm_factors: Any = None
     #: The session recorded on the build date, if any (a revision).
     same_date_sessions: Any = None
     #: The athlete profile in force on the date, or None when none is recorded.
@@ -316,8 +308,6 @@ class DerivedInputs:
     volume_exemptions: Sequence[dict] = field(default_factory=list)
     #: Training days for the schedule's rolling choice.
     training_days: Sequence[dict] = field(default_factory=list)
-    #: Recent high-intensity exposures inside the guard's lookback window.
-    high_intensity_exposures: Sequence[dict] = field(default_factory=list)
     #: The most recent non-voided session date strictly before the build date.
     last_session_before: str | None = None
     #: Non-voided session dates up to and including the build date.

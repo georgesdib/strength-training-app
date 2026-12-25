@@ -252,14 +252,13 @@ def relative_intensity_distribution(
     config: MonitoringConfig | None = None,
     *,
     taxonomy: Mapping[str, Mapping[str, Any]] | None = None,
-    excluded_set_kinds: Mapping[int, str] | None = None,
 ) -> dict[str, Any]:
     """Band counts for working sets with an explicit exclusion and denominator audit.
 
-    Power-classified sets and set-linked high-intensity exposures are not silently skipped:
-    they are counted in the exclusion block. A set with no load base is counted as unknown and
-    as a missing denominator. The band counts therefore sum to the included count, and
-    included + unknown + excluded_total equals n.
+    Power-classified sets are not silently skipped: they are counted in the exclusion block.
+    A set with no load base is counted as unknown and as a missing denominator. The band
+    counts therefore sum to the included count, and included + unknown + excluded_total
+    equals n.
     """
     cfg = config if config is not None else MonitoringConfig.load()
     props_by_exercise = taxonomy or {
@@ -272,9 +271,7 @@ def relative_intensity_distribution(
             "included": 0,
             "missing_load_base": 0,
             "excluded_power": 0,
-            "excluded_high_intensity": 0,
             "excluded_total": 0,
-            "excluded_by_kind": {},
             "n": 0,
         }
     )
@@ -289,20 +286,6 @@ def relative_intensity_distribution(
             counts["excluded_power"] += 1
             counts["excluded_total"] += 1
             continue
-        if excluded_set_kinds:
-            try:
-                raw_set_id = row.get("set_id")
-                set_id = None if raw_set_id is None else int(raw_set_id)
-            except (TypeError, ValueError):
-                set_id = None
-            if set_id is not None and set_id in excluded_set_kinds:
-                kind = str(excluded_set_kinds[set_id])
-                counts["excluded_high_intensity"] += 1
-                counts["excluded_total"] += 1
-                by_kind = dict(counts["excluded_by_kind"])
-                by_kind[kind] = by_kind.get(kind, 0) + 1
-                counts["excluded_by_kind"] = by_kind
-                continue
 
         raw_base = load_base_by_exercise.get(exercise_id)
         base = _number(getattr(raw_base, "kg", raw_base))

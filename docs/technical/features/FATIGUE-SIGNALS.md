@@ -43,10 +43,9 @@ ledger's definition). RIR 6 is a warm-up and is excluded. A working set with no 
 **unknown**, not hard and not easy: it enters the denominator of the coverage check, never the
 numerator.
 
-**Exposures count.** High-intensity exposure rows (tests, max attempts, competition,
-unplanned near-max work) are added to the same ledger, because they are real hard work. To
-avoid double counting, an exposure row that references a `set_id` is dropped when that set is
-already counted; only free-standing exposures add.
+There is no separate exposure ledger: qualifying primary-compound sets are already working
+sets under this definition and are counted once. The advisory recovery guard reads them separately; it does not
+add a second hard-set count.
 
 **Windows** (evaluation date `d`, ISO dates, inclusive):
 

@@ -38,8 +38,6 @@ class Thresholds:
     back_flare_erector_added_kg: float
     back_flare_main_rir: int
     back_flare_mild_main_rir: int
-    test_min_interval_days: int = 28
-    test_max_single_min_interval_days: int = 56
     continuity_short_days: int = 14
     continuity_medium_days: int = 28
     continuity_long_days: int = 56
@@ -71,7 +69,6 @@ class Thresholds:
         raw = raw or {}
         load = raw.get("load") or {}
         modifiers = raw.get("modifiers") or {}
-        testing = raw.get("testing") or {}
         continuity = raw.get("continuity") or {}
         plausibility = raw.get("plausibility") or {}
         if str(load.get("rounding", "down")) != "down":
@@ -118,10 +115,6 @@ class Thresholds:
             back_flare_mild_main_rir=int(
                 modifiers.get("back_flare_mild_main_rir", 2)
             ),
-            test_min_interval_days=int(testing.get("min_interval_days", 28)),
-            test_max_single_min_interval_days=int(
-                testing.get("max_single_min_interval_days", 56)
-            ),
             continuity_short_days=int(continuity.get("short_gap_days", 14)),
             continuity_medium_days=int(continuity.get("medium_gap_days", 28)),
             continuity_long_days=int(continuity.get("long_gap_days", 56)),
@@ -159,8 +152,6 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "back_flare_erector_added_kg": thresholds.back_flare_erector_added_kg,
         "back_flare_main_rir": thresholds.back_flare_main_rir,
         "back_flare_mild_main_rir": thresholds.back_flare_mild_main_rir,
-        "test_min_interval_days": thresholds.test_min_interval_days,
-        "test_max_single_min_interval_days": thresholds.test_max_single_min_interval_days,
         "continuity_short_days": thresholds.continuity_short_days,
         "continuity_medium_days": thresholds.continuity_medium_days,
         "continuity_long_days": thresholds.continuity_long_days,

@@ -572,10 +572,16 @@ def _top_set(
     value: Any, where: str, entities: Mapping[str, Any] | None = None
 ) -> TopSetPolicy:
     body = _mapping(value, f"{where}: top_set")
-    _unknown_keys(body, {"eligible_lifts", "exceptions"}, f"{where}: top_set")
+    _unknown_keys(body, {"exceptions"}, f"{where}: top_set")
     entities = entities if entities is not None else exercises.taxonomy().entities
-    eligible = _main_lift_list(
-        body.get("eligible_lifts", ()), f"{where}: top_set.eligible_lifts", entities
+    # Eligibility is the taxonomy primary-compound property; there is no second ID list.
+    # The session's primary-main-lift check in top_set.plan_top_set still narrows it.
+    eligible = tuple(
+        sorted(
+            exercise_id
+            for exercise_id, entity in entities.items()
+            if entity.get("primary_compound")
+        )
     )
     exceptions_body = _mapping(body.get("exceptions", {}), f"{where}: top_set.exceptions")
     exceptions: dict[str, str] = {}
@@ -629,19 +635,6 @@ def _exercise_list(
         out.append(exercise_id)
     return tuple(out)
 
-
-def _main_lift_list(
-    value: Any, where: str, entities: Mapping[str, Any]
-) -> tuple[str, ...]:
-    out = _exercise_list(value, where, entities)
-    for exercise_id in out:
-        entity = entities[exercise_id]
-        if not (entity.get("main_lift") or entity.get("primary_compound")):
-            raise ResolverPolicyError(
-                f"{where}: {exercise_id!r} is not a main lift "
-                "(main_lift or primary_compound)"
-            )
-    return out
 
 
 def _known_patterns(entities: Mapping[str, Any] | None = None) -> set[str]:
