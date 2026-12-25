@@ -22,11 +22,14 @@ def _isolate_taxonomy_cache():
 def _root(tmp_path, monkeypatch):
     taxonomy = paths.taxonomy_yaml()
     catalogue = paths.config_dir("catalogue.v1.yaml")
+    exceptions = paths.config_dir("catalogue-exceptions.yaml")
     monkeypatch.setattr(paths, "repo_root", lambda: tmp_path)
     cfg = tmp_path / "config"
     (cfg / "exercises").mkdir(parents=True)
     shutil.copy(taxonomy, cfg / "exercises/taxonomy.v1.yaml")
     shutil.copy(catalogue, cfg / "catalogue.v1.yaml")
+    if exceptions.exists():
+        shutil.copy(exceptions, cfg / "catalogue-exceptions.yaml")
     exercises.reload_taxonomy()
     return tmp_path
 
@@ -182,6 +185,22 @@ def test_update_failure_rolls_both_files_back(tmp_path, monkeypatch):
         )
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
     assert catalogue_path.read_text(encoding="utf-8") == catalogue_before
+
+
+def test_adding_tax_removes_the_stale_missing_tax_exception(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    exception_path = tmp_path / "config/catalogue-exceptions.yaml"
+    before = yaml.safe_load(exception_path.read_text(encoding="utf-8"))
+    assert "lying_leg_curls" in before["missing_tax"]
+    exercise_add.update(
+        "lying_leg_curls", {}, tax={"axial": 1, "systemic": 1, "skill": 1, "rom": 1},
+    )
+    catalogue = yaml.safe_load(
+        (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+    )
+    assert catalogue["tax"]["lying_leg_curls"]["axial"] == 1
+    exceptions = yaml.safe_load(exception_path.read_text(encoding="utf-8"))
+    assert "lying_leg_curls" not in exceptions["missing_tax"]
 
 
 def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):

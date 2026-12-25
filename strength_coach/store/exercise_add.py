@@ -24,6 +24,7 @@ TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
 _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 _SECTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
+_EXCEPTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s")
 _LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
 
 
@@ -226,6 +227,32 @@ def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str,
             if not has_items:
                 comment = " " + group.group(3) if group.group(3) else ""
                 kept[index] = f"  {group.group(1)}: []{comment}"
+    return "\n".join(kept) + "\n", removed
+
+
+def _remove_exception(text: str, section: str, item: str) -> tuple[str, bool]:
+    """Remove one keyed exception line while preserving the file's comments."""
+    lines = text.splitlines()
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == f"{section}:"),
+        None,
+    )
+    if start is None:
+        return text, False
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line and not line.startswith(" ") and _TOP_LEVEL.match(line):
+            end = index
+            break
+    kept: list[str] = []
+    removed = False
+    for index, line in enumerate(lines):
+        match = _EXCEPTION_ENTITY.match(line) if start < index < end else None
+        if match and match.group(1) == item:
+            removed = True
+            continue
+        kept.append(line)
     return "\n".join(kept) + "\n", removed
 
 
@@ -454,7 +481,9 @@ def update(
 
     Omitted keyword arguments leave the catalogue untouched. `tax=None`/`tax={}` removes the
     tax entry; `pools` with `None` or `{}` removes pool membership (otherwise it is the complete
-    desired membership mapping); `load_basis=None` removes the load-basis group.
+    desired membership mapping); `load_basis=None` removes the load-basis group. Adding a
+    complete tax entry also removes that id's stale `missing_tax` exception, which would
+    otherwise make the catalogue check reject the edit.
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _update_locked(
@@ -513,6 +542,10 @@ def _update_locked(
 
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
+    exceptions_path = paths.config_dir("catalogue-exceptions.yaml")
+    exceptions_before = (
+        exceptions_path.read_text(encoding="utf-8") if exceptions_path.exists() else ""
+    )
     taxonomy_path = paths.taxonomy_yaml()
     taxonomy_before = taxonomy_path.read_text(encoding="utf-8")
     text = catalogue_before
@@ -532,16 +565,25 @@ def _update_locked(
         except yaml.YAMLError as exc:
             raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
 
+    exceptions_text = exceptions_before
+    if tax_values not in (_UNSET, None):
+        exceptions_text, _ = _remove_exception(exceptions_text, "missing_tax", entity_id)
+
     catalogue_changed = text != catalogue_before
+    exceptions_changed = exceptions_text != exceptions_before
     taxonomy_written: list[str] = []
     catalogue_written: str | None = None
+    exceptions_written: str | None = None
     refresh_attempted = False
     try:
         result = exercise_admin._save(entity_id, props, taxonomy_written)
         if catalogue_changed:
             config_write.atomic_write_text(catalogue_path, text)
             catalogue_written = text
-        if regenerate and catalogue_changed:
+        if exceptions_changed:
+            config_write.atomic_write_text(exceptions_path, exceptions_text)
+            exceptions_written = exceptions_text
+        if regenerate and (catalogue_changed or exceptions_changed):
             refresh_attempted = True
             problems = _refresh_outputs()
             if problems:
@@ -555,6 +597,10 @@ def _update_locked(
         _restore_if_unchanged(
             catalogue_path, catalogue_before, catalogue_written,
             "the catalogue source", notes,
+        )
+        _restore_if_unchanged(
+            exceptions_path, exceptions_before, exceptions_written,
+            "the catalogue exceptions", notes,
         )
         if refresh_attempted:
             try:
