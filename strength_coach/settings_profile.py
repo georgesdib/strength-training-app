@@ -39,6 +39,10 @@ RETIRED_OVERRIDE_KEYS = frozenset({
     # Top-set preservation is now an invariant, not a setting. Historical false values are
     # intentionally ignored rather than left as a hidden way to change set arithmetic.
     "resolver.top_set.preserve_total_sets",
+    # The high-intensity exposure ledger was retired (DEC-EXPOSURE-03) in favour of the
+    # derived recovery guard; its override key is superseded by "recovery_guard.override".
+    # Historical profiles keep loading; the key has no effect and cannot be set again.
+    "high_intensity.override",
 })
 
 

@@ -473,3 +473,36 @@ def test_top_set_mode_rejects_the_legacy_values_on_a_new_write() -> None:
                 )
     finally:
         store.close()
+
+
+def test_stored_high_intensity_override_is_retired_and_profile_still_loads() -> None:
+    """Issue #66: the retired exposure ledger's override key must not break old profiles."""
+    store = _store()
+    try:
+        conn = store.connection
+        repositories.append_settings_profile(
+            conn,
+            effective_from="2026-10-26",
+            overrides={
+                "undulation.cycle_weeks": 3,
+                "high_intensity.override": {"windows_hours": {"upper": 12}},
+            },
+        )
+        latest = settings_profile.latest(conn, "2026-10-26")
+        state = settings_profile.state(conn, "2026-10-26")
+        resolved = settings_profile.feature_settings(conn, "2026-10-26")
+        with pytest.raises(ValueError, match="retired"):
+            settings_profile.save(
+                conn,
+                set_values={"high_intensity.override": {"windows_hours": {"upper": 12}}},
+                effective_from="2026-10-27",
+                guard_confirmed=True,
+                reason="guard review",
+            )
+    finally:
+        store.close()
+    assert latest["overrides"] == {"undulation.cycle_weeks": 3}
+    assert "high_intensity.override" not in state["overrides"]
+    assert "high_intensity.override" not in state["resolved"]
+    # The successor setting is untouched: the guard resolves from the document defaults.
+    assert resolved.guard.windows["upper"] == 24

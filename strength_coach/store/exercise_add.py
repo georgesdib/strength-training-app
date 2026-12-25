@@ -9,11 +9,8 @@ the generated catalogue files. It never invents a tax ordinal, pool position or 
 
 from __future__ import annotations
 
-import contextlib
-import os
 import re
 import sys
-import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -21,7 +18,7 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import config_write, exercises, paths
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
@@ -168,18 +165,6 @@ def _validate_tax(tax: Mapping[str, Any]) -> dict[str, int]:
     return out
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent), text=True)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-
 def _refresh_outputs() -> list[str]:
     """Regenerate the catalogue-derived files and return any remaining semantic problems."""
     root = paths.repo_root()
@@ -190,6 +175,38 @@ def _refresh_outputs() -> list[str]:
 
     build_catalogue.write()
     return list(catalogue_tool.problems())
+
+
+def _restore_if_unchanged(
+    path: Path, before: str, written: str | None, label: str, notes: list[str],
+) -> None:
+    """Roll one file back to `before`, but only over the exact text this add wrote.
+
+    If the file no longer holds what this operation wrote, someone else edited it
+    during the add (another process; in-process writers hold the config-write lock),
+    and restoring the pre-add snapshot would erase that edit. Leave it standing and
+    say so on the raised error instead.
+    """
+    if written is None:
+        return
+    try:
+        current: str | None = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        current = None
+    except OSError as exc:
+        notes.append(f"rollback could not read {label} ({path}) to restore it: {exc}")
+        return
+    if current == written:
+        if current != before:
+            try:
+                config_write.atomic_write_text(path, before)
+            except Exception as exc:
+                notes.append(f"rollback could not restore {label} ({path}): {exc}")
+    elif current != before:
+        notes.append(
+            f"rollback left {label} ({path}) as it now stands: it changed during "
+            "the add, so restoring the pre-add snapshot would erase that edit"
+        )
 
 
 def add(
@@ -208,7 +225,28 @@ def add(
     `tax` is required when a pool is supplied because that makes the id reachable and the
     catalogue check requires the four ordinals. Tax values, pool names/positions, load-basis
     names and inference keys are validated before either file is written.
+
+    The whole validate-snapshot-write-regenerate sequence (and any rollback) runs under
+    the shared config-write lock, so a concurrent exercise/template edit or generated-doc
+    refresh in this process cannot interleave with it.
     """
+    with config_write.CONFIG_WRITE_LOCK:
+        return _add_locked(
+            entity_id, props, tax=tax, pools=pools, load_basis=load_basis,
+            inference=inference, regenerate=regenerate,
+        )
+
+
+def _add_locked(
+    entity_id: str,
+    props: Mapping[str, Any],
+    *,
+    tax: Mapping[str, Any] | None,
+    pools: Mapping[str, int | None] | None,
+    load_basis: str | None,
+    inference: Sequence[str],
+    regenerate: bool,
+) -> dict[str, Any]:
     entity_id = str(entity_id).strip()
     if not exercise_admin.ID_RE.match(entity_id):
         raise ValueError("id must be lower snake case and start with a letter or digit")
@@ -265,22 +303,53 @@ def add(
             raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
 
     catalogue_changed = text != catalogue_before
+    taxonomy_written: list[str] = []
+    catalogue_written: str | None = None
+    refresh_attempted = False
     try:
-        result = exercise_admin.save(entity_id, props)
+        result = exercise_admin._save(entity_id, props, taxonomy_written)
         if catalogue_changed:
-            _atomic_write(catalogue_path, text)
+            config_write.atomic_write_text(catalogue_path, text)
+            catalogue_written = text
         if regenerate:
+            refresh_attempted = True
             problems = _refresh_outputs()
             if problems:
                 raise ValueError("catalogue check failed after add:\n  " + "\n  ".join(problems))
-    except Exception:
-        _atomic_write(taxonomy_path, taxonomy_before)
-        if catalogue_changed:
-            _atomic_write(catalogue_path, catalogue_before)
-            if regenerate:
-                with contextlib.suppress(Exception):
-                    _refresh_outputs()
-        exercises.reload_taxonomy()
+    except Exception as exc:
+        notes: list[str] = []
+        _restore_if_unchanged(
+            taxonomy_path, taxonomy_before,
+            taxonomy_written[-1] if taxonomy_written else None, "the taxonomy", notes,
+        )
+        _restore_if_unchanged(
+            catalogue_path, catalogue_before, catalogue_written,
+            "the catalogue source", notes,
+        )
+        if refresh_attempted:
+            # The failed refresh may already have rewritten generated files from the
+            # added exercise; regenerate from the restored sources so they agree again.
+            # A failure here is surfaced as a note, never suppressed: the generated
+            # files may then be stale until the next refresh.
+            try:
+                problems = _refresh_outputs()
+            except Exception as refresh_exc:
+                notes.append(
+                    "regenerating the catalogue outputs after rollback failed, so the "
+                    f"generated files may be inconsistent: {refresh_exc}"
+                )
+            else:
+                if problems:
+                    notes.append(
+                        "the catalogue check still fails after rollback, so the generated "
+                        "files may be inconsistent:\n  " + "\n  ".join(problems)
+                    )
+        try:
+            exercises.reload_taxonomy()
+        except Exception as reload_exc:
+            notes.append(f"reloading the taxonomy after rollback failed: {reload_exc}")
+        for note in notes:
+            exc.add_note(note)
         raise
     if catalogue_changed:
         exercises.reload_taxonomy()
