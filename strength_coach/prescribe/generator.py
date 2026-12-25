@@ -534,6 +534,7 @@ def _assemble_generated_session(
             replace(slot, exercise=selected[slot.id], variants=())
             for slot in template.slots if slot.id in selected
         ),
+        choose_one=(),
         primary_exercise=(
             selected.get(main_slot.id, template.primary_exercise) if main_slot is not None else template.primary_exercise
         ),
@@ -1775,6 +1776,10 @@ def _assignment_pattern_sets(
 ) -> Counter[str]:
     totals: Counter[str] = Counter()
     for slot in template.slots:
+        # Unchosen choose_one alternatives emit no slot, so their defaults must not
+        # count toward required-pattern coverage.
+        if template.group_of(slot.id) is not None and slot.id not in selected:
+            continue
         exercise_id = selected.get(slot.id) or _default_id(slot)
         if exercise_id is None:
             continue

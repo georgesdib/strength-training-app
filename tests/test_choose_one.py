@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from strength_coach.prescribe import evaluator, pattern_admin, schemes, templates
-from strength_coach.utils import pattern_registry
+from strength_coach.prescribe import (
+    evaluator,
+    generator,
+    pattern_admin,
+    resolver,
+    schemes,
+    templates,
+)
+from strength_coach.prescribe.models import Prescription
+from strength_coach.utils import exercises, pattern_registry
 
 
 def test_shipped_groups() -> None:
@@ -71,6 +81,42 @@ def test_dup_accessory_scheme_applies_to_chosen_alternative() -> None:
         "accessory", exercise_id="plank", essential=chosen.essential
     )
     assert (scheme_set.get("accessory").reps_low, scheme_set.get("accessory").reps_high) == (8, 12)
+
+
+def test_assignment_pattern_sets_count_only_chosen_group_alternative() -> None:
+    """Unchosen choose_one alternatives must not cover required patterns."""
+    template = templates.SessionTemplate.load("squat")
+    taxonomy = exercises.taxonomy().entities
+    selected = {
+        slot.id: slot.exercises[0]
+        for slot in template.slots if template.group_of(slot.id) is None
+    }
+    chosen = next(slot for slot in template.slots if slot.id == "core_isometric")
+    selected[chosen.id] = chosen.exercises[0]
+    totals = generator._assignment_pattern_sets(template, selected, taxonomy)
+    assert totals["core"] == chosen.sets
+
+
+def test_resolver_pool_warnings_reach_prescription_warnings() -> None:
+    prescription = Prescription(
+        for_date="2026-11-01",
+        session_type="squat",
+        fallback_level="full",
+        rule_document_version="test",
+        items=(),
+    )
+    result = resolver._apply_resolver_notes(
+        prescription=prescription,
+        modification_note=None,
+        shape=None,
+        requested_inputs=SimpleNamespace(top_set_intent=None),
+        metadata={
+            "pool_warnings": [
+                "slot x: skipped; every permitted pattern is disabled"
+            ]
+        },
+    )
+    assert "slot x: skipped; every permitted pattern is disabled" in result.warnings
 
 
 def test_registry_families_cover_reachability() -> None:

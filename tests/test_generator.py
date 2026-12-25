@@ -502,6 +502,7 @@ def test_pattern_flexibility_can_change_a_core_slot() -> None:
         assert len(core) == 1
         assert core[0].exercise_id == "pallof_press"
         assert core[0].pattern == "core_stability"
+        assert session.template.choose_one == ()
     finally:
         store.close()
 

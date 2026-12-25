@@ -948,6 +948,12 @@ def _apply_resolver_notes(
         notes["minimum_session"] = note
     notes["resolver"] = metadata
     warnings = tuple(prescription.warnings)
+    # Pattern-enablement/disablement diagnostics are produced while building the
+    # candidate pools. Surface them on the same warning list the UI already renders.
+    for warning in metadata.get("pool_warnings") or ():
+        text = str(warning)
+        if text not in warnings:
+            warnings += (text,)
     injury_modification = notes.get("injury_modified")
     neutral_modification = notes.get("modified_session")
     applied_modification = injury_modification or neutral_modification

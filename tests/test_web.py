@@ -4359,7 +4359,7 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
         assert source["tax"]["ssb_squat"]["axial"] == 3
         assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
         assert "ssb_squat" in source["pools"]["accessory_vertical_press"]["exercises"]
-        assert "ssb_squat" not in source["pools"]["squat_main"]
+        assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
         assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     exercises.reload_taxonomy()
 
