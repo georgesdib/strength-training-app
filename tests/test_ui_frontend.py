@@ -150,7 +150,6 @@ def test_monitoring_analysis_is_in_performance_view() -> None:
     assert "/api/monitoring-analysis" in source
     assert "Run the analysis" in page
     assert "exploratory observational associations" in page
-    assert "historical calibration state is not reconstructed" in source
 
 
 def test_removed_phase5a_review_actions_are_not_exposed() -> None:
@@ -486,7 +485,6 @@ def test_checkbox_states_are_read_from_checked_not_value() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "Boolean(values.max)" not in app
     assert "Boolean(values.force)" not in app
-    assert "[data-test=\"max\"]" in app
     assert "[data-block=\"force\"]" in app
 
 
@@ -934,13 +932,6 @@ renderMonitoringAnalysis({
     session_load_vs_next_e1rm: {n: 2, r: null, status: "insufficient"},
     hard_sets_points: [{x: 1, y: 100}, {x: 2, y: 110}, {x: 3, y: 120}],
     session_load_points: [{x: 100, y: 100}, {x: 200, y: 110}]}],
-  calibration: {as_of: "2024-01-31", method_version: "epley_rir_v1",
-    historical_state_reconstructable: false,
-    note: "Current as-of state.", observations: [{performed_on: "2024-01-20",
-    calibration_context_as_of: "2024-01-31", exercise_id: "squat", measured_kg: 120,
-    prior_raw_e1rm_kg: 110, prior_raw_method: "epley_plus_rir",
-    prior_raw_method_version: "epley_rir_v1", existing_calibration_factor: 1.0,
-    existing_factor_applied: false, calibration_ci_low: null, calibration_ci_high: null}]},
   limitations: []
 });
 var html = global.__target.innerHTML;
@@ -951,7 +942,6 @@ if (html.indexOf("squat training dose over time") < 0) throw new Error("per-exer
 if (html.indexOf("Hard sets") < 0) throw new Error("scatter x axis title missing");
 if (html.indexOf("click to enlarge") < 0) throw new Error("expand hint missing");
 if (html.indexOf("Insufficient observations for squat session load vs next e1RM") < 0) throw new Error("insufficient chart state");
-if (html.indexOf("2024-01-31") < 0) throw new Error("calibration context date");
 if (html.indexOf("Unavailable") < 0) throw new Error("missing tonnage shown as unavailable");
 if (html.indexOf("0 kg (observed_zero)") < 0) throw new Error("genuine zero lost");
 """
@@ -1512,27 +1502,16 @@ def test_step5_report_controls_are_wired() -> None:
     source = (STATIC / "app.js").read_text(encoding="utf-8")
     settings = (STATIC / "settings.js").read_text(encoding="utf-8")
     for marker in (
-        'id="state-e1rm-calibration-window"',
-        'id="state-e1rm-coverage-window"',
         'id="volume-weeks"',
         'id="volume-date"',
         'id="continuity-date"',
         'id="fatigue-date"',
         'id="validation-max-dates"',
         'id="state-symptom-history"',
-        'id="state-test-cadence"',
     ):
         assert marker in page
-    assert "/api/e1rm/" in source
-    assert 'coverage" ? "tests-needed" : "calibration"' in source
     assert "/api/symptoms/history" in source
-    assert "/api/test-cadence" in source
     assert "Show all " in source
-    assert "Measured-test coverage:" in source
-    assert "Record a strength test" in source
-    assert "state-test-record" in source
-    assert "Show calibration details" in source
-    assert "calibration-details" in source
     assert "Session time cap min" not in settings
     assert "Session target comes from the Athlete profile" in settings
 

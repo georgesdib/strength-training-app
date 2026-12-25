@@ -134,7 +134,7 @@ A per-lift model needs:
 | input | what the app has | problem |
 |---|---|---|
 | session load | sets × reps × load × RIR | no consensus metric; volume load ignores proximity to failure, RIR is ordinal |
-| performance observation | e1RM from working sets; measured test every ~8–12 weeks | e1RM is itself an estimate with RIR error; tests are sparse |
+| performance observation | e1RM from working sets; no independent measured criterion after 2026-12-25 | e1RM is itself an estimate with RIR error |
 | training dates | yes | 3 sessions/week, little within-week variation |
 | fatigue observation | self-reported readiness | global, not per lift; not a performance measure |
 
@@ -219,6 +219,10 @@ way to make a future model identifiable if that work is ever reopened.
 
 ## 6. e1RM calibration — a separate, smaller question
 
+**Retired 2026-12-25.** The measured-test calibration report and the bounded correction were
+removed. e1RM is the raw Epley+RIR formula plus decay; only a manual override replaces it.
+The historical design below is retained for context and is not live.
+
 **Applied 2026-10-20:** a report comparing measured tests with the pre-test formula estimate,
 per lift (median ratio, mean bias, MAE), and a **bounded correction** when ≥3 tests and the
 95% bootstrap CI excludes 1.0 (`DEC-E1RM-CAL-01/02`, `MOD-E1RM-001`). `e1rm calibrate` and the
@@ -240,7 +244,7 @@ the report shows a consistent per-lift bias over several tests, add a config-lev
 with an assumption, not a learned model.
 ### 6.1 The load base, end to end
 
-Five steps stand between a logged set and a number on the bar. They answer different
+Four steps stand between a logged set and a number on the bar. They answer different
 questions, and mixing them up is how a plausible-sounding rule turns into a controller:
 
 | step | question | mechanism | can it change a load? |
@@ -248,10 +252,9 @@ questions, and mixing them up is how a plausible-sounding rule turns into a cont
 | formula | what does this set imply for a single? | Epley with RIR folded in | it defines the units |
 | selection | which estimate represents the athlete now? | `best_usable` / `median` / `most_recent` (`DEC-E1RM-SOURCE-01`) | yes |
 | decay | how much is the estimate worth today? | 1%/week after 21 days, capped 10% (`MOD-E1RM-DECAY-001`) | yes |
-| calibration | is the formula hot or cold for this lift? | bounded ±10% ratio from measured tests (`MOD-E1RM-001`) | yes |
 | plausibility | is this number believable against recent work? | advisory only (`DEC-E1RM-PLAUS-01`) | **no** |
 
-**Selection, decay and calibration correct the estimate. The plausibility check only speaks.**
+**Selection and decay correct the estimate. The plausibility check only speaks.**
 It exists because a robust selector cannot see a single-point error: a measured override set
 far above history, a best-of-window estimate after a config flip, or a median that fell back
 to the older window when the recent one was empty.

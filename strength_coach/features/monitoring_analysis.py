@@ -15,9 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from strength_coach.domain.e1rm import E1RM_METHOD_VERSION
 from strength_coach.features import (
-    calibration_observations,
     derived,
     exposure,
     monitoring,
@@ -122,7 +120,6 @@ def build_analysis(
     allowed_sessions = strength_trend._session_ids(
         conn, "1900-01-01", as_of, None, True
     )
-    excluded_sets = strength_trend._excluded_sets(conn)
     # Feedback is merged once per session. A session with no feedback is unavailable below,
     # never treated as zero load.
     feedback_by_session = {
@@ -160,7 +157,6 @@ def build_analysis(
             conn, exercise_id, "1900-01-01", as_of,
             frame=None if derived_sets else sets_by_exercise.get(exercise_id, empty_sets),
             session_ids=allowed_sessions,
-            excluded=excluded_sets,
         )
         if len(observations) < 2:
             continue
@@ -209,17 +205,6 @@ def build_analysis(
             ],
         })
 
-    calibration = calibration_observations.observations(conn, to_date=as_of)
-    calibration_block = {
-        "as_of": as_of,
-        "method_version": E1RM_METHOD_VERSION,
-        "historical_state_reconstructable": False,
-        "note": (
-            "The factor and CI are the state available as of the selected date. "
-            "They are not necessarily the factor that was available on each historical test date."
-        ),
-        "observations": [item.as_dict() for item in calibration],
-    }
     return {
         "meta": {
             "analysis_version": ANALYSIS_VERSION,
@@ -241,13 +226,11 @@ def build_analysis(
         },
         "dose": dose_rows,
         "associations": associations,
-        "calibration": calibration_block,
         "limitations": [
             "Dose-response and lagged associations are observational and descriptive.",
             "Small n and missing feedback make many associations insufficient.",
             "Correlation does not establish causation or validate a predictive model.",
             "No model, prescription recommendation or causal claim is produced.",
-            "Calibration context is current-as-of; historical factor state is not reconstructed.",
         ],
     }
 
@@ -312,29 +295,6 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| {row['exercise_id']} | {row['observations']} | "
             f"{hard['status']} (n={hard['n']}, r={hard['r']}) | "
             f"{load['status']} (n={load['n']}, r={load['r']}) |"
-        )
-    lines.extend([
-        "",
-        "## Calibration transparency",
-        "",
-        f"- As of: {report['calibration']['as_of']}",
-        f"- Method version: {report['calibration']['method_version']}",
-        f"- Historical state reconstructable: {report['calibration']['historical_state_reconstructable']}",
-        f"- {report['calibration']['note']}",
-        "",
-        "| test date | exercise | measured | prior raw | factor | applied | CI |",
-        "|---|---|---|---|---|---|---|",
-    ])
-    for row in report["calibration"]["observations"]:
-        ci = (
-            "Unavailable" if row["calibration_ci_low"] is None
-            else f"{row['calibration_ci_low']}–{row['calibration_ci_high']}"
-        )
-        prior = "Unavailable" if row["prior_raw_e1rm_kg"] is None else row["prior_raw_e1rm_kg"]
-        lines.append(
-            f"| {row['performed_on']} | {row['exercise_id']} | {row['measured_kg']} | "
-            f"{prior} | {row['existing_calibration_factor']} | "
-            f"{row['existing_factor_applied']} | {ci} |"
         )
     lines.extend(["", "## Limitations", ""])
     lines.extend(f"- {item}" for item in report["limitations"])

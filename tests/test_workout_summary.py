@@ -87,7 +87,6 @@ def test_summary_has_completion_strength_dose_special_and_feedback(conn):
     assert summary["basis"] == {
         "performance": "raw_formula_epley_rir",
         "decay": "not_applied",
-        "calibration": "not_applied",
     }
     assert summary["feedback"]["srpe"] == 7.0
     assert summary["feedback"]["duration_min"] == 50.0

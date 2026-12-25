@@ -18,11 +18,9 @@ import yaml
 
 from strength_coach.features import continuity_calibration as continuity_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
-from strength_coach.features import high_intensity_exposure as exposure_feature
-from strength_coach.features import test_cadence as cadence_feature
 from strength_coach.features.deload import DeloadConfig
-from strength_coach.features.e1rm_calibration import E1RMCalibrationConfig
 from strength_coach.features.e1rm_decay import DecayConfig
+from strength_coach.features.recovery_guard import RecoveryGuardConfig
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import undulation as undulation_mod
@@ -232,23 +230,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.decay.max_decay", "e1RM", "Maximum decay", "float", 0.10,
            "e1rm-decay.v1.yaml", "prescription_policy", "Decay ceiling.",
            minimum=0.0, maximum=0.5),
-        _d("e1rm.calibration.apply", "e1RM", "Calibration", "bool", True,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Apply calibrated e1RM."),
-        _d("e1rm.calibration.min_tests", "e1RM", "Calibration tests", "int", 3,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Measured tests required.",
-           minimum=1, maximum=20),
-        _d("e1rm.calibration.confidence", "e1RM", "Calibration confidence", "float", 0.95,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Confidence level.",
-           minimum=0.5, maximum=0.999),
-        _d("e1rm.calibration.max_correction", "e1RM", "Calibration bound", "float", 0.10,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Maximum correction.",
-           minimum=0.0, maximum=0.5),
-        _d("e1rm.calibration.bootstrap_samples", "e1RM", "Bootstrap samples", "int", 2000,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Bootstrap draws.",
-           minimum=100, maximum=20000),
-        _d("e1rm.calibration.seed", "e1RM", "Calibration seed", "int", 20261020,
-           "e1rm-calibration.v1.yaml", "prescription_policy", "Deterministic seed.",
-           minimum=0, maximum=2147483647),
         _d("vbt.window_days", "VBT", "Recency window days", "int", _profile_default("vbt.window_days"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "Calibration window; a sparse lift falls back to full history.",
@@ -355,13 +336,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("fatigue.pooling_k", "Fatigue", "Pooling k", "float", 10.0,
            "fatigue-fitness.v1.yaml", "display", "Partial-pooling strength.",
            minimum=0.0, maximum=1000.0),
-        _d("test_cadence.enabled", "Test cadence", "Test cadence", "bool", True,
-           "test-cadence.v1.yaml", "prescription_policy", "Enable strength-test prompts."),
-        _d("test_cadence.every_weeks", "Test cadence", "Every weeks", "int", 10,
-           "test-cadence.v1.yaml", "prescription_policy", "Test interval.",
-           minimum=1, maximum=104),
-        _d("test_cadence.schemes", "Test cadence", "Schemes", "list", [],
-           "test-cadence.v1.yaml", "prescription_policy", "Test scheme list."),
         _d("warmup.enabled", "Warmup", "Warmup ramp", "bool", True,
            "warmup.v1.yaml", "prescription_policy", "Attach ramp sets."),
         _d("warmup.percents", "Warmup", "Percents", "list", [],
@@ -370,9 +344,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "warmup.v1.yaml", "prescription_policy", "Ramp reps."),
         _d("warmup.apply_to_essential", "Warmup", "Essential only", "bool", True,
            "warmup.v1.yaml", "prescription_policy", "Only main lifts get ramps."),
-        _d("high_intensity.override", "Exposure", "Exposure guard", "table", {},
-           "high-intensity-exposure.v1.yaml", "guarded_safety",
-           "Guarded lookback, symptom window and per-kind exposure windows."),
+        _d("high_intensity.override", "Recovery guard", "Guard windows", "table", {},
+           "recovery-guard.v1.yaml", "guarded_safety",
+           "Guarded lookback, symptom window and RIR-0 recovery windows."),
         # Resolver scalar tunables. Structural pools/patterns live in
         # config/template-resolver.v1.yaml; these values are append-only profile settings so a
         # change is effective-dated and auditable. The generator reads them when the flag is
@@ -577,12 +551,10 @@ def _snapshot_values() -> dict[str, Any]:
     volume = VolumeConfig.load()
     thresholds = Thresholds.load()
     decay = DecayConfig.load()
-    calibration = E1RMCalibrationConfig.load()
     continuity = continuity_feature.CalibrationConfig.load()
     fatigue = fatigue_feature.ModelConfig.load()
-    cadence = cadence_feature.CadenceConfig.load()
     warmup = warmup_feature.WarmupConfig.load()
-    exposure = exposure_feature.ExposureConfig.load()
+    exposure = RecoveryGuardConfig.load()
     values: dict[str, Any] = {
         "undulation.enabled": bool(undulation.enabled),
         "undulation.cycle_weeks": int(undulation.cycle_weeks),
@@ -621,12 +593,6 @@ def _snapshot_values() -> dict[str, Any]:
         "e1rm.decay.grace_days": int(decay.grace_days),
         "e1rm.decay.weekly_decay": float(decay.weekly_decay),
         "e1rm.decay.max_decay": float(decay.max_decay),
-        "e1rm.calibration.apply": bool(calibration.apply),
-        "e1rm.calibration.min_tests": int(calibration.min_tests),
-        "e1rm.calibration.confidence": float(calibration.confidence),
-        "e1rm.calibration.max_correction": float(calibration.max_correction),
-        "e1rm.calibration.bootstrap_samples": int(calibration.bootstrap_samples),
-        "e1rm.calibration.seed": int(calibration.seed),
         "continuity.enabled": bool(continuity.enabled),
         "continuity.apply": bool(continuity.apply),
         "continuity.min_returns_per_band": int(continuity.min_returns_per_band),
@@ -648,9 +614,6 @@ def _snapshot_values() -> dict[str, Any]:
         "fatigue.min_r2": float(fatigue.min_r2),
         "fatigue.max_condition": float(fatigue.max_condition),
         "fatigue.pooling_k": float(fatigue.pooling_k),
-        "test_cadence.enabled": bool(cadence.enabled),
-        "test_cadence.every_weeks": int(cadence.every_weeks),
-        "test_cadence.schemes": list(cadence.schemes),
         "warmup.enabled": bool(warmup.enabled),
         "warmup.percents": list(warmup.percents),
         "warmup.reps": list(warmup.reps),

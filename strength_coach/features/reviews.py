@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from strength_coach.domain.symptoms import flare_from
-from strength_coach.features import afc_gate, injury_signal, test_cadence
+from strength_coach.features import afc_gate, injury_signal
 from strength_coach.store import queries
 from strength_coach.utils import config_io
 
@@ -76,8 +76,6 @@ def _task(conn, key: str, on_date: str, config: dict) -> ReviewTask:
     cfg = config.get(key) or {}
     if key == "fatigue_signals":
         return _periodic_task(conn, on_date, "fatigue_signals", cfg, "Fatigue signals")
-    if key == "strength_test":
-        return _test_task(conn, on_date, cfg)
     if key == "srpe_coverage":
         return _srpe_task(conn, on_date, cfg)
     if key == "back_pattern":
@@ -159,21 +157,6 @@ def _afc5a_task(conn, on_date: str, cfg: dict) -> ReviewTask:
         str(cfg.get("why", "")), tuple(cfg.get("steps") or ()),
         tuple(cfg.get("dont") or ()), str(cfg.get("doc", "")), False,
         {"gate": gate},
-    )
-
-
-def _test_task(conn, on_date: str, cfg: dict) -> ReviewTask:
-    report = test_cadence.status(conn, on_date)
-    status = "due" if report.get("due") else "not_due"
-    summary = (
-        f"{report.get('next_scheme')} due by {report.get('next_due')}."
-        if status == "due" else f"Not due; next {report.get('next_scheme')} by {report.get('next_due')}."
-    )
-    return ReviewTask(
-        "strength_test", str(cfg.get("label", "3RM/5RM strength test")),
-        "data", status, report.get("next_due"), summary, str(cfg.get("why", "")),
-        tuple(cfg.get("steps") or ()), tuple(cfg.get("dont") or ()),
-        str(cfg.get("doc", "")), False, report,
     )
 
 
@@ -291,7 +274,7 @@ def status(conn, on_date: str) -> dict:
     tasks = []
     for key in (
         "fatigue_signals",
-        "strength_test", "srpe_coverage",
+        "srpe_coverage",
         "back_pattern", "afc_5a_historical",
     ):
         task = _task(conn, key, on_date, config).as_dict()

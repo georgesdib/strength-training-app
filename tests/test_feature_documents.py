@@ -25,13 +25,11 @@ from strength_coach.features import (
     continuity_calibration,
     deload,
     demands,
-    e1rm_calibration,
     e1rm_decay,
     exposure,
     fatigue_fitness,
-    high_intensity_exposure,
     recent_stress,
-    test_cadence,
+    recovery_guard,
     volume,
 )
 from strength_coach.prescribe import schemes, selection, volume_budget
@@ -43,11 +41,6 @@ from strength_coach.utils import paths, yaml_files
 DOCUMENT_LOADS = [
     pytest.param(
         deload.DeloadConfig, paths.config_dir("deload.v1.yaml"), id="deload",
-    ),
-    pytest.param(
-        e1rm_calibration.E1RMCalibrationConfig,
-        paths.e1rm_calibration_yaml(),
-        id="e1rm-calibration",
     ),
     pytest.param(
         e1rm_decay.DecayConfig, paths.e1rm_decay_yaml(), id="e1rm-decay",
@@ -64,13 +57,9 @@ DOCUMENT_LOADS = [
         recent_stress.StressConfig, paths.stress_yaml(), id="stress",
     ),
     pytest.param(
-        test_cadence.CadenceConfig, paths.config_dir("test-cadence.v1.yaml"),
-        id="test-cadence",
-    ),
-    pytest.param(
-        high_intensity_exposure.ExposureConfig,
-        paths.config_dir("high-intensity-exposure.v1.yaml"),
-        id="exposure",
+        recovery_guard.RecoveryGuardConfig,
+        paths.config_dir("recovery-guard.v1.yaml"),
+        id="recovery-guard",
     ),
 ]
 
@@ -291,10 +280,8 @@ def test_features_from_documents_applies_stored_overrides() -> None:
                 "volume.landmarks.squat.mev": 8,
                 "e1rm.window_days": 70,
                 "e1rm.decay.weekly_decay": 0.02,
-                "e1rm.calibration.min_tests": 4,
                 "continuity.factor_floor": 0.8,
                 "fatigue.pooling_k": 12,
-                "test_cadence.every_weeks": 8,
                 "warmup.percents": [0.5, 0.75, 0.9],
                 "high_intensity.override": {"lookback_days": 10},
                 "budget": {"tolerance": 0.15},
@@ -330,8 +317,8 @@ def test_features_from_documents_applies_stored_overrides() -> None:
 def _without_sources(settings) -> dict:
     """Drop `source_path` so a file-built and document-built value compare on content."""
     fields = (
-        "undulation", "deload", "volume", "thresholds", "decay", "calibration",
-        "continuity", "fatigue", "test_cadence", "warmup", "exposure", "budget",
+        "undulation", "deload", "volume", "thresholds", "decay",
+        "continuity", "fatigue", "warmup", "guard", "budget",
     )
     out = {name: getattr(settings, name) for name in fields}
     return {

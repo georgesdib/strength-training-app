@@ -101,6 +101,18 @@ def test_unknown_when_no_primary_compound_was_trained(document):
     assert verdict.verdict == "unknown"
 
 
+def test_rir_scope_follows_the_taxonomy_primary_compound_flag(document):
+    # Front squat is a primary compound but was not in the retired ID list; the property
+    # scope must still evaluate its sets.
+    ctx = context([{
+        "Date": "2024-01-01", "Exercise": "Front Squat", "Weight_Used": "100",
+        "RIR": "5", "Reps_Done": "5",
+    }])
+    verdict = evaluate(document, ctx, rule_ids=["PRG-RIR-001"]).verdict("PRG-RIR-001")
+    assert verdict.verdict == "pass"
+    assert verdict.details["above_ceiling"] == 1
+
+
 def test_max_single_is_judged_against_multi_rep_history(document):
     rows = [bench("2", date="2024-01-01") for _ in range(4)]
     rows.append(bench("3", date="2024-01-02", reps="1", weight="95"))

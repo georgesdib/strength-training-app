@@ -106,21 +106,39 @@ decisions:
   DEC-E1RM-02:
     status: active
   DEC-E1RM-CAL-01:
-    status: partial
+    status: superseded
     changes:
     - kind: superseded
       by: DEC-E1RM-CAL-02
       clause: "report-only calibration"
+    - kind: superseded
+      by: DEC-E1RM-CAL-03
   DEC-E1RM-CAL-02:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-E1RM-CAL-03
+  DEC-E1RM-CAL-03:
     status: active
   DEC-E1RM-COVERAGE-01:
-    status: active
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-E1RM-CAL-03
   DEC-E1RM-DECAY-01:
     status: active
   DEC-E1RM-PLAUS-01:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-E1RM-CAL-03
+      clause: "calibration ownership"
   DEC-E1RM-PLAUS-02:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-E1RM-CAL-03
+      clause: "calibration ownership"
   DEC-E1RM-SOURCE-01:
     status: active
   DEC-EVAL-01:
@@ -142,8 +160,17 @@ decisions:
   DEC-EVAL-09:
     status: active
   DEC-EXPOSURE-01:
-    status: active
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-EXPOSURE-03
   DEC-EXPOSURE-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-EXPOSURE-03
+      clause: "test/max exposure inclusion"
+  DEC-EXPOSURE-03:
     status: active
   DEC-FFM-01:
     status: active
@@ -399,7 +426,10 @@ decisions:
   DEC-PROGRAMME-06:
     status: active
   DEC-PROGRAMME-07:
-    status: active
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-TEST-02
   DEC-PROGRAMME-08:
     status: active
   DEC-PROGRAMME-09:
@@ -695,6 +725,12 @@ decisions:
   DEC-RIR-05:
     status: active
   DEC-RIR-06:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-TEST-02
+      clause: "declared 3RM/5RM test"
+  DEC-RIR-07:
     status: active
   DEC-RUBRIC-01:
     status: active
@@ -845,6 +881,11 @@ decisions:
   DEC-TECH-01:
     status: active
   DEC-TEST-01:
+    status: superseded
+    changes:
+    - kind: superseded
+      by: DEC-TEST-02
+  DEC-TEST-02:
     status: active
   DEC-TIME-01:
     status: active

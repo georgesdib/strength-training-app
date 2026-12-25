@@ -368,7 +368,6 @@ def test_5c_feature_settings_and_guarded_exposure_override():
             set_values={
                 "continuity.apply": False,
                 "warmup.percents": [0.5, 0.8],
-                "test_cadence.schemes": ["3RM"],
                 "high_intensity.override": {
                     "lookback_days": 3,
                     "windows_hours": {"upper": 12},
@@ -383,9 +382,8 @@ def test_5c_feature_settings_and_guarded_exposure_override():
         store.close()
     assert resolved.continuity.apply is False
     assert resolved.warmup.percents == (0.5, 0.8)
-    assert resolved.test_cadence.schemes == ("3RM",)
-    assert resolved.exposure.lookback_days == 3
-    assert resolved.exposure.windows["upper"] == 12
+    assert resolved.guard.lookback_days == 3
+    assert resolved.guard.windows["upper"] == 12
 
 
 def test_effective_set_accounting_is_profile_backed():

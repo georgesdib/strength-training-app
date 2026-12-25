@@ -45,11 +45,11 @@ def test_selection_and_high_intensity_are_not_plain_toggles():
         by_id = {row["id"]: row for row in modalities.state(conn, "2026-10-26")["modules"]}
         assert by_id["selection"]["enabled_source"] == "per_request"
         assert by_id["selection"]["toggleable"] is False
-        assert by_id["high_intensity_exposure"]["class"] == "guarded_safety"
-        assert by_id["high_intensity_exposure"]["toggleable"] is False
+        assert by_id["recovery_guard"]["class"] == "guarded_safety"
+        assert by_id["recovery_guard"]["toggleable"] is False
         with pytest.raises(ValueError, match="guarded"):
             modalities.update(
-                conn, "high_intensity_exposure",
+                conn, "recovery_guard",
                 factors={"high_intensity.override": {"lookback_days": 3}},
                 effective_from="2026-10-26",
             )

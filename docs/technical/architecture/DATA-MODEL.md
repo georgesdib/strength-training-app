@@ -78,26 +78,14 @@ fragments on one `occurred_on` date and groups them virtually by date. Attendanc
 budget and scheduling count training days; e1RM uses one day-level observation. A day may
 contain more than one fragment, but only one fragment is active at a time.
 
-## 3b. `high_intensity_exposure` — near-max work outside volume
+## 3b. Recovery guard (derived, no table)
 
-| column | notes |
-|---|---|
-| exposure_id PK | UUID |
-| performed_on | date |
-| kind | `test` \| `max_attempt` \| `competition` \| `unplanned` \| `other` |
-| exercise_id | nullable for mixed/unknown events |
-| session_id / set_id | optional link to an already-counted set; never double-counted |
-| region_load | `upper` \| `lower` \| `axial` \| `mixed` \| `unknown` |
-| intensity_class | `near_max` \| `high` \| `moderate` \| `unknown` |
-| axial_cost | existing taxonomy `spinal_cost` where available |
-| novelty | `familiar` \| `novel` \| `unknown` |
-| test_type | `1RM` \| `3RM` \| `5RM` \| `other`; tests only |
-| source | `test_record` \| `set_link` \| `manual` |
-| source_id / supersedes_id | idempotency and append-only correction |
-| note | optional |
-
-This table is not part of the volume ledger. Tests auto-create a `test_record` exposure; a
-set-linked PR stays in volume and uses the exposure only for the recovery guard.
+The former `high_intensity_exposure` table was dropped in migration `0102`. There is no stored
+exposure ledger: the guard reads clean working sets whose exercise carries the taxonomy
+`primary_compound` property, whose RIR is exactly 0, whose reps are 1-5 and whose e1RM is valid.
+The windows are policy config (`recovery-guard.v1.yaml`); the result is advisory and never
+changes a load, set or RIR. A qualifying set is also an ordinary e1RM observation and is never
+excluded from the e1RM series.
 
 ## 3c. `prescription_modifier` — modifier provenance
 

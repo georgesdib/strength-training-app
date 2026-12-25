@@ -25,11 +25,8 @@ import pandas as pd
 
 from strength_coach import settings_profile
 from strength_coach.features import dwell as dwell_feature
-from strength_coach.features import e1rm_calibration as e1rm_calibration_feature
 from strength_coach.features import exposure as exposure_feature
-from strength_coach.features import high_intensity_exposure as high_intensity_feature
 from strength_coach.features import injury_signal as injury_signal_feature
-from strength_coach.features import test_cadence as test_cadence_feature
 from strength_coach.features import training_day as training_day_feature
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import generated as generated_mod
@@ -178,9 +175,6 @@ class StoreView:
         """Every override row, newest first within each lift."""
         return queries.e1rm_overrides(self.conn)
 
-    def high_intensity_exposures(self, *, end: str | None = None, days: int = 7) -> list[dict]:
-        return queries.high_intensity_exposures(self.conn, end=end, days=days)
-
     def training_days(
         self,
         *,
@@ -292,25 +286,6 @@ class StoreView:
     def injury_signal(self, ramp_week: int | None = None) -> injury_signal_feature.InjurySignal:
         return injury_signal_feature.compute(
             self.conn, self.for_date, ramp_week=ramp_week,
-        )
-
-    def exposure_status(self) -> Any:
-        return high_intensity_feature.status(
-            self.conn, self.for_date, config=self.features.exposure,
-        )
-
-    def test_cadence_status(self) -> Any:
-        return test_cadence_feature.status(
-            self.conn, self.for_date, config=self.features.test_cadence,
-        )
-
-    def e1rm_factors(self, *, window_days: int) -> Mapping[str, Any]:
-        return e1rm_calibration_feature.factors(
-            self.conn,
-            self.for_date,
-            window_days=window_days,
-            config=self.features.calibration,
-            decay_config=self.features.decay,
         )
 
     def selection(self, context: RuleContext, session_type: str) -> Any:
@@ -492,9 +467,6 @@ class DocumentView:
     def e1rm_overrides(self) -> list[dict]:
         return list(self.derived.e1rm_overrides)
 
-    def high_intensity_exposures(self, *, end: str | None = None, days: int = 7) -> list[dict]:
-        return list(self.derived.high_intensity_exposures)
-
     def training_days(
         self,
         *,
@@ -584,15 +556,6 @@ class DocumentView:
 
     def injury_signal(self, ramp_week: int | None = None) -> injury_signal_feature.InjurySignal:
         return replace(self.derived.injury_signal, ramp_week=ramp_week)
-
-    def exposure_status(self) -> Any:
-        return self.derived.exposure_status
-
-    def test_cadence_status(self) -> Any:
-        return self.derived.test_cadence
-
-    def e1rm_factors(self, *, window_days: int) -> Mapping[str, Any]:
-        return self.derived.e1rm_factors
 
     def selection(self, context: RuleContext, session_type: str) -> Any:
         """Rank variant slots from the document's config, dated state and history."""

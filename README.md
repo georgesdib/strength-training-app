@@ -29,9 +29,9 @@ where the data supports them.
 
 Delivered in v0.2/v0.3: readiness score and overrides, wearable/HRV/RHR baselines, injury signal,
 continuity calibration, cardio capture, measurements, session RPE/length, recent stress,
-per-lift readiness, e1RM calibration/decay, rolling session types, readiness volume valve,
+per-lift readiness, e1RM decay (the measured-test calibration was retired on 2026-12-25), rolling session types, readiness volume valve,
 weekly volume ledger/MRV cap, exercise selection with A/B/C *variant* comparability, and the local web UI
-with import, state, Programme, Exercises and calibration reports (the Terminal page was removed in 2026-10-28, `DEC-WEB-02`). v0.3 and v0.4 are
+with import, state, Programme and Exercises (the Terminal page was removed in 2026-10-28, `DEC-WEB-02`). v0.3 and v0.4 are
 complete. v0.4 packaged the audit, documentation and form closeout. **v1.0 beta** packaged the
 workable app and guided Workflow UI for user testing. **v1.1 beta** adds the raw Performance
 view, configured relative-strength ratios, read-only monitoring analysis and the Phase 5A

@@ -139,30 +139,3 @@ def test_best_usable_flags_the_outlier_that_the_median_ignores():
 
     assert advisories(by_median) == []
     assert advisories(by_best)
-
-def test_a_measured_calibration_widens_the_band():
-    # A measured-test calibration is evidence, not an error: the advisory must not tell the
-    # athlete to distrust the one correction that is checked against reality.
-    import pandas as pd
-
-    from strength_coach.prescribe.engine import _e1rm_plausibility
-    from strength_coach.rules import RuleContext
-    from strength_coach.utils import exercises
-
-    rows = pd.DataFrame([
-        {"date": pd.Timestamp(day), "exercise_id": "trap_bar_deadlift",
-         "e1rm_kg": 185.0, "is_working_set": True}
-        for day in ("2024-01-04", "2024-01-11", "2024-01-18")
-    ])
-    context = RuleContext(
-        sets=rows, sessions=pd.DataFrame(), entities=exercises.taxonomy().entities,
-    )
-    thresholds = config.Thresholds.load()
-    # 203.5 is exactly 10% above the recent median of 185.
-    assert _e1rm_plausibility(
-        context, "trap_bar_deadlift", 203.5, "2024-01-22", thresholds
-    )
-    assert _e1rm_plausibility(
-        context, "trap_bar_deadlift", 203.5, "2024-01-22", thresholds,
-        calibration_factor=1.10,
-    ) is None

@@ -124,15 +124,12 @@ def test_relative_intensity_exclusions_and_counts_are_explicit():
         data,
         {"squat": 100.0},
         taxonomy=taxonomy,
-        excluded_set_kinds={3: "max_attempt"},
     )
 
     assert result["n"] == 5
-    assert result["included"] == 1
+    assert result["included"] == 2
     assert result["excluded_power"] == 1
-    assert result["excluded_high_intensity"] == 1
-    assert result["excluded_by_kind"] == {"max_attempt": 1}
-    assert result["excluded_total"] == 2
+    assert result["excluded_total"] == 1
     assert result["missing_load_base"] == 1
     assert result["unknown"] == 2
     assert result["included"] + result["unknown"] + result["excluded_total"] == result["n"]

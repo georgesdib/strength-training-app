@@ -1,0 +1,12 @@
+# Recovery guard. These are policy assumptions, not measured recovery constants. The guard is
+# advisory and derived from RIR-0 primary-compound sets; it never changes a load, RIR or set.
+schema_version: "1.0.0"
+
+lookback_days: 7
+active_back_symptom_days: 14
+
+windows_hours:
+  upper: 24
+  lower_3rm_5rm: 24
+  lower_1rm: 48
+  active_back_symptom: 72

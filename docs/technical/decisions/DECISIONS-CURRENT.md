@@ -4,7 +4,7 @@
 
 This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.
 
-**374 current decisions** — 320 active, 54 partially superseded or withdrawn; **15 historical** (superseded or withdrawn) remain in the log only.
+**372 current decisions** — 315 active, 57 partially superseded or withdrawn; **21 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -91,13 +91,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 
 ## DEC-E1RM-CAL
 
-- **`DEC-E1RM-CAL-01`** (2026-10-20) — Add an **e1RM calibration report**: measured tests vs the formula estimate the app would have used, per-lift median ratio, bias and MAE; no auto-correction (superseded by `DEC-E1RM-CAL-02` for the bounded correction)
-  - Superseded in part: report-only calibration → `DEC-E1RM-CAL-02`
-- **`DEC-E1RM-CAL-02`** (2026-10-20) — **Apply** the e1RM calibration factor when a lift has ≥3 measured tests, the 95% bootstrap CI of measured/formula excludes 1.0, and the median bias is within ±10%; factor = median ratio clamped to ±10%. Measured overrides are never adjusted. Config flag `apply`; modifier `MOD-E1RM-001`; constitution **1.5.0**
-
-## DEC-E1RM-COVERAGE
-
-- **`DEC-E1RM-COVERAGE-01`** (2026-10-23) — Record `e1rm_source_sets` on each prescription item: the usable set count behind a formula e1RM, `NULL` for overrides/fallbacks/non-e1RM items. Migration 0027, API/UI display
+- **`DEC-E1RM-CAL-03`** (2026-12-25) — Retire measured-test e1RM calibration: no calibration factor, report, coverage or tests-needed surface. e1RM is the raw Epley+RIR formula plus age decay; only a manual override replaces it. Supersedes `DEC-E1RM-CAL-01/02` and `DEC-E1RM-COVERAGE-01`.
 
 ## DEC-E1RM-DECAY
 
@@ -106,7 +100,9 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 ## DEC-E1RM-PLAUS
 
 - **`DEC-E1RM-PLAUS-01`** (2026-10-25) — Add a display-only **e1RM plausibility advisory**: warn when the e1RM behind a main-lift load exceeds the decayed median working-set e1RM for that lift over the last 28 days by more than 5% (minimum 3 reference sets). It changes no load, no set and no verdict, has no modifier id, and is not persisted with the prescription
+  - Superseded in part: calibration ownership → `DEC-E1RM-CAL-03`
 - **`DEC-E1RM-PLAUS-02`** (2026-12-05) — Accept LIM-43 as a design choice: the e1RM plausibility advisory stays display-only, generation-time, non-persisted, requires at least three reference sets, and does not detect systematic level bias. `MOD-E1RM-001` keeps owning calibration against measured tests
+  - Superseded in part: calibration ownership → `DEC-E1RM-CAL-03`
 
 ## DEC-E1RM-SOURCE
 
@@ -126,8 +122,9 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 
 ## DEC-EXPOSURE
 
-- **`DEC-EXPOSURE-01`** (2026-10-23) — Record tests/max attempts/competition/unplanned near-max work as high-intensity exposures, separate from volume. Tests auto-register an exposure. Guard windows: upper 24 h; lower 3RM/5RM 24 h; lower 1RM 48 h; competition/axial 72 h; active back symptom 72 h minimum. Block another test/near-max; caution on a prescribed maximal scheme; never auto-change load/RIR/sets
 - **`DEC-EXPOSURE-02`** (2026-10-28) — Rolling hard-set exposure is an **ACWR-shaped descriptive ratio**: acute 7 days divided by (the preceding 28 days divided by 4). A hard set is a working set with RIR ≤ 4 or a max/test exposure, deduped by `set_id`. The signal abstains on thin history (<8 sessions), RIR coverage < 80 %, zero baseline, a chronic-window gap ≥ 10 days, a scheduled deload in the window, or an active break. Default is report-only; `exposure_trim_enabled` (default **off**) permits one downward action on non-essential accessory sets only (≤ 1 set per item, ≤ 2 per session, floor 1, never main lifts, never an item already reduced or topped up). It amends the never-veto clause of `DEC-ACWR-01` for this explicit opt-in only; the ratio is never an injury-risk rule
+  - Superseded in part: test/max exposure inclusion → `DEC-EXPOSURE-03`
+- **`DEC-EXPOSURE-03`** (2026-12-25) — Retire the high-intensity exposure ledger and all manual, test, competition and set-linked logging. The recovery guard is derived from clean RIR-0 working sets on taxonomy `primary_compound` lifts with 1-5 reps: upper 24 h, lower/axial 2-5 reps 24 h, lower/axial 1 rep 48 h, active back symptom 72 h. It is advisory only; no table, no stored exposures and no hard block. Supersedes `DEC-EXPOSURE-01` and the test/max exposure-inclusion clause of `DEC-EXPOSURE-02`.
 
 ## DEC-FFM
 
@@ -286,7 +283,6 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 - **`DEC-PROGRAMME-05`** (2026-10-20) — Add a scheduled low-volume deload week every 6 weeks from `block_start_date`, alongside the two reactive triggers. A deload removes one set per item (minimum two), reduces load 10% and adds one RIR under `MOD-DELOAD-001`
   - Superseded in part: reactive-override clause only → `DEC-PROGRAMME-17`
 - **`DEC-PROGRAMME-06`** (2026-10-20) — Add a standardised 3-set main-lift warm-up ramp at ~50/70/85% of the working load (5/3/2 reps), stored with each essential item. Warm-up sets are not working volume
-- **`DEC-PROGRAMME-07`** (2026-10-20) — Add a 3RM/5RM test reminder every 10 weeks, alternating schemes. It is a reminder only; no automatic test is written
 - **`DEC-PROGRAMME-08`** (2026-10-25) — bench+squat's squat support is the **competition squat** (4×3–5), not a second SSB exposure. The squat session keeps SSB as its main lift; set count and squat-pattern volume are unchanged
 - **`DEC-PROGRAMME-09`** (2026-10-28) — Clamp the programme horizon to **1–26 weeks** in the request parser and the core builder, and allow **one running background programme job per database**; further job requests are refused with 409
 - **`DEC-PROGRAMME-10`** (2026-11-24) — Promote `competition_squat` to a taxonomy main lift: `main_lift: true`, still `primary_compound: true`, with the bench+squat support role, `high_fatigue_spinal` and spinal cost unchanged. Add it to the constitution's `main_lifts` collection and bump the constitution to 1.22.0. Its explicit top-set eligibility is unchanged, so no load, set, RIR or spinal-cap rule changes
@@ -439,6 +435,8 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 - **`DEC-RIR-04`** (2026-10-25) — Remove `MOD-FAT-001`'s `first_set_rir_drop.vs_prior_session >= 1` branch from the constitution (1.13.0). RIR still reaches the load through the per-lift mean-RIR component
 - **`DEC-RIR-05`** (2026-11-19) — `RIR 6` is the warm-up sentinel as an equivalence: every warm-up is logged at RIR 6, an RIR-6 row is never working volume, and a stored working flag that disagrees is a data-quality anomaly. An import must not map a working set to RIR 6.
 - **`DEC-RIR-06`** (2026-11-26) — RIR 0 stops being a rule violation: the allowed window on primary compounds becomes **0-4**, so RIR 0 can be logged, enter VBT calibration and carry a declared 3RM/5RM test. It remains `suspect` in `domain.rir`, PRG-RIR-001 still discourages it, prescriptions still target 2-3, and max singles stay forbidden
+  - Superseded in part: declared 3RM/5RM test → `DEC-TEST-02`
+- **`DEC-RIR-07`** (2026-12-25) — Scope `PRG-RIR-001` and the new recovery guard by the taxonomy `primary_compound` property instead of the hand-maintained `primary_compounds` collection. Top-set eligibility likewise follows `primary_compound`; the separate `top_set.eligible_lifts` list is removed. The flag set will be trimmed as a follow-up taxonomy change.
 
 ## DEC-RUBRIC
 
@@ -545,7 +543,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 
 ## DEC-TEST
 
-- **`DEC-TEST-01`** (2026-10-17) — A strength test is a declared assessment: 3RM/5RM by default, a true 1RM only with `--max` plus confirmation and a minimum interval, recorded as a `measured` e1RM override and never as a training set
+- **`DEC-TEST-02`** (2026-12-25) — Retire the strength-test interface, the measured-override source, the test CLI/API, the test cadence and the Today reminder. There is no declared assessment or test-type distinction; routine RIR-0 primary-compound sets remain training data and are the only high-intensity event source. Supersedes `DEC-TEST-01`.
 
 ## DEC-TIME
 

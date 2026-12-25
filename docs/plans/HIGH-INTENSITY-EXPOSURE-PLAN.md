@@ -1,7 +1,10 @@
 # HIGH-INTENSITY EXPOSURE — evidence, model and implementation plan
 
-**Status:** Phase 1 (record/display) and Phase 2 (deterministic guard) implemented 2026-10-23.
-Phase 3 (prospective review) is pending. No automatic load, RIR or set change was added.
+**Status:** **Superseded 2026-12-25** by `DEC-EXPOSURE-03`: the ledger, test/manual/set-linked
+logging and the hard block were removed. Phase 1 (record/display) and Phase 2 (deterministic
+guard) were implemented 2026-10-23; Phase 3 was pending. The guard is now derived from clean
+RIR-0 primary-compound sets and is advisory. This file is retained as the historical design
+record; no automatic load, RIR or set change was ever added.
 **Supersedes:** the narrower [`TEST-FATIGUE-PLAN.md`](../archive/TEST-FATIGUE-PLAN.md) proposal.
 **Question:** how should the app represent a very hard exposure that is not ordinary working
 volume — a test, a max attempt, a competition lift, or unplanned heavy work — without inventing

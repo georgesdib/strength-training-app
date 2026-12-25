@@ -7,8 +7,7 @@ comparison, and never changes a prescription unless the athlete explicitly enabl
 accessory trim (DEC-EXPOSURE-02, docs/technical/features/FATIGUE-SIGNALS.md).
 
 Definitions:
-* hard set = a working set with RIR <= effort_max_rir, or a max/test exposure;
-* exposures that reference a counted set are deduped by set_id;
+* hard set = a working set with RIR <= effort_max_rir;
 * the chronic window is the 28 days immediately before the acute window (non-overlapping);
 * a missing RIR is unknown, never easy and never hard: it lowers coverage instead.
 """
@@ -283,21 +282,6 @@ def compute(conn, on_date: str, config: ExposureConfig | None = None) -> Exposur
     chronic_hard = _count(frame, chronic_start, chronic_end, cfg)
     sessions = _sessions_in(frame, chronic_start, chronic_end)
     coverage = _coverage_in(frame, chronic_start, chronic_end)
-
-    # Max/test exposures are hard work; a row pointing at an already-counted set is skipped
-    # so one set is never counted twice.
-    known_sets = {int(value) for value in frame["set_id"]} if not frame.empty else set()
-    for row in queries.high_intensity_exposures(
-        conn, end=acute_end.isoformat(), days=(acute_end - chronic_start).days + 1,
-    ):
-        performed = dt.date.fromisoformat(str(row["performed_on"])[:10])
-        if not (chronic_start <= performed <= acute_end):
-            continue
-        if row.get("set_id") is not None and int(row["set_id"]) in known_sets:
-            continue
-        chronic_hard += 1
-        if acute_start <= performed <= acute_end:
-            acute_hard += 1
 
     ratio = _ratio(acute_hard, chronic_hard, cfg)
     baseline = chronic_hard / (cfg.chronic_days / 7.0) if chronic_hard else 0.0

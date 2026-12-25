@@ -2,8 +2,7 @@
 
 The prescription engine's e1RM selector is extracted here so monitoring code can describe the
 load base without importing the engine. This module intentionally has no store or prescribe
-imports: the caller supplies the enriched set frame, any override, the calibration factor and
-the decay function.
+imports: the caller supplies the enriched set frame, any override and the decay function.
 
 The selector semantics are preserved exactly from the engine. A manual override wins; otherwise
 one of best_usable, median or most_recent selects an age-decayed set in the window. The median
@@ -25,7 +24,6 @@ class LoadBaseEstimate:
 
     kg: float
     ref: str
-    calibrated: bool
     decayed: bool
     coverage: int | None
     decay: float
@@ -43,15 +41,13 @@ def select_load_base(
     robust_window_days: int,
     source: str,
     override: Mapping[str, Any] | None,
-    calibration_factor: float,
     decay_factor: Callable[[float], float],
     history_equivalents: Sequence[str],
 ) -> LoadBaseEstimate | None:
     """Select the prescription load base, exactly as the engine does.
 
     The decay callable receives age in days and is supplied by the engine so the long-gap
-    continuity exception remains owned by the engine. The function never fits or applies a
-    calibration factor; it receives the factor already in force for this lift.
+    continuity exception remains owned by the engine.
     """
     day = pd.Timestamp(for_date)
 
@@ -61,7 +57,6 @@ def select_load_base(
         return LoadBaseEstimate(
             kg=float(override["e1rm_kg"]) * decay,
             ref=f"e1rm_override:{override['override_id']}",
-            calibrated=False,
             decayed=decay != 1.0,
             coverage=None,
             decay=decay,
@@ -89,7 +84,6 @@ def select_load_base(
     usable = usable.assign(_age_days=(day - usable["date"]).dt.days)
     usable["_decay"] = [float(decay_factor(age)) for age in usable["_age_days"]]
     usable["_effective"] = usable["e1rm_kg"] * usable["_decay"]
-    factor = float(calibration_factor)
 
     if source == "median":
         robust_start = day - pd.Timedelta(days=robust_window_days)
@@ -107,9 +101,8 @@ def select_load_base(
         )
         quality = "degraded" if qualities.astype(str).eq("degraded").any() else "ok"
         return LoadBaseEstimate(
-            kg=effective_median * factor,
+            kg=effective_median,
             ref=f"set:{row['session_id']}/{int(row['set_id'])}",
-            calibrated=factor != 1.0,
             decayed=decay < 1.0 - 1e-9,
             coverage=int(len(pool)),
             decay=float(decay),
@@ -123,9 +116,8 @@ def select_load_base(
         decay = float(row["_decay"])
         quality = str(row.get("e1rm_quality", "ok"))
         return LoadBaseEstimate(
-            kg=float(row["e1rm_kg"]) * factor * decay,
+            kg=float(row["e1rm_kg"]) * decay,
             ref=f"set:{row['session_id']}/{int(row['set_id'])}",
-            calibrated=factor != 1.0,
             decayed=decay != 1.0,
             coverage=int(len(usable)),
             decay=decay,
@@ -141,9 +133,8 @@ def select_load_base(
     decay = float(row["_decay"])
     quality = str(row.get("e1rm_quality", "ok"))
     return LoadBaseEstimate(
-        kg=float(row["e1rm_kg"]) * factor * decay,
+        kg=float(row["e1rm_kg"]) * decay,
         ref=f"set:{row['session_id']}/{int(row['set_id'])}",
-        calibrated=factor != 1.0,
         decayed=decay != 1.0,
         coverage=int(len(usable)),
         decay=decay,

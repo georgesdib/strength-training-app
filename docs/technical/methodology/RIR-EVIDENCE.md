@@ -52,8 +52,8 @@ RIR 1-4. The fatigue and technique-degradation argument is plausible but is reas
 `PRG-RIR-001` now:
 
 - **allows RIR 0-4** on primary compounds;
-- **permits RIR 0 but discourages it**: it is legal to log, enters VBT calibration and carries a declared 3RM/5RM test, is still surfaced as suspect, and is never a prescription target (DEC-RIR-06);
-- keeps **max singles and 1RM testing inside a block forbidden**, except a declared test
+- **permits RIR 0 but discourages it**: it is legal to log, enters VBT calibration, is still surfaced as suspect, and is never a prescription target (DEC-RIR-06);
+- keeps **max singles and 1RM testing inside a block forbidden**
   session (see `docs/technical/methodology/TRAINING-DYNAMICS.md`);
 - keeps **2-3 as the default target** — the prescription aims there, and the menu's
   "harder"/"easier" options move within 1-4.

@@ -207,28 +207,24 @@ def test_slot_pools_validate_session_slot_and_exercise() -> None:
         ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
 
 
-def test_top_set_eligible_lifts_must_exist() -> None:
+def test_top_set_eligibility_comes_from_primary_compound() -> None:
+    from strength_coach.utils import exercises
+
+    policy = ResolverPolicy.load()
+    expected = {
+        exercise_id
+        for exercise_id, entity in exercises.taxonomy().entities.items()
+        if entity.get("primary_compound")
+    }
+    assert set(policy.top_set.eligible_lifts) == expected
+    assert "conventional_deadlift" in policy.top_set.eligible_lifts
+
+
+def test_top_set_rejects_a_second_eligible_list() -> None:
     raw = yaml.safe_load(_base_text())
-    raw["top_set"]["eligible_lifts"].append("not_an_exercise")
-    with pytest.raises(ResolverPolicyError, match="unknown exercise"):
+    raw.setdefault("top_set", {})["eligible_lifts"] = ["ssb_squat"]
+    with pytest.raises(ResolverPolicyError, match="unknown key"):
         ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
-
-
-def test_top_set_eligible_lifts_must_be_main_lifts() -> None:
-    raw = yaml.safe_load(_base_text())
-    raw["top_set"]["eligible_lifts"].append("ab_wheel")
-    with pytest.raises(ResolverPolicyError, match="not a main lift"):
-        ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
-
-
-def test_top_set_accepts_a_classified_primary_compound() -> None:
-    # DEC-RESOLVER-08: a primary compound passes the classification gate; the explicit list
-    # is what opts it in. Belt squat is classified but not shipped in the list.
-    raw = yaml.safe_load(_base_text())
-    raw["top_set"]["eligible_lifts"].append("belt_squat")
-    policy = ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
-    assert "belt_squat" in policy.top_set.eligible_lifts
-    assert "belt_squat" not in ResolverPolicy.from_text(_base_text()).top_set.eligible_lifts
 
 
 def test_candidate_catalogue_must_have_the_expected_structure(tmp_path) -> None:

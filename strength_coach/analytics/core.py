@@ -75,15 +75,6 @@ CORE_SPEC = spec()
 REGISTRY.setdefault(CORE_SPEC.family, CORE_SPEC)
 
 
-def _excluded_sets(conn: sqlite3.Connection) -> dict[int, str]:
-    return {
-        int(row["set_id"]): str(row["kind"])
-        for row in conn.execute(
-            "SELECT set_id, kind FROM high_intensity_exposure WHERE set_id IS NOT NULL"
-        )
-    }
-
-
 def _insert_set(
     conn: sqlite3.Connection,
     row: dict,
@@ -157,7 +148,6 @@ def materialise_session(conn: sqlite3.Connection, session_id: str) -> None:
 
     rows = queries.session_clean_sets(conn, sid)
     entities = exercises.taxonomy().entities
-    excluded = _excluded_sets(conn)
     aggregates: dict[str, dict] = defaultdict(
         lambda: {"best": None, "working": 0, "tonnage": 0.0, "reps": 0, "loads": []}
     )
@@ -194,9 +184,7 @@ def materialise_session(conn: sqlite3.Connection, session_id: str) -> None:
                 estimate = float(value.value_kg)
                 usable = True
 
-        observation = strength_observations.raw_set_e1rm(
-            row, props, excluded_set_kinds=excluded
-        )
+        observation = strength_observations.raw_set_e1rm(row, props)
         strength_json = (
             json.dumps(
                 {

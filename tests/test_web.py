@@ -258,15 +258,7 @@ def test_ui_linked_docs_have_related_footer(server):
         "unknown", "insufficient", "active", "monitoring", "review"
     }
     assert state["constraints"][0]["forbidden_exercises"] == ["back_extension"]
-    assert isinstance(state["e1rm_calibration"], list)
     assert isinstance(state["e1rm_override_ledger"], list)
-    # P1 coverage is part of the same payload so the page cannot show one without the other.
-    assert isinstance(state["e1rm_tests_needed"], list)
-    assert {"ssb_squat", "bench_press", "trap_bar_deadlift"} <= {
-        row["exercise_id"] for row in state["e1rm_tests_needed"]
-    }
-    assert all(row["min_tests"] == 3 and row["needed"] >= 0
-               for row in state["e1rm_tests_needed"])
 
 
 def test_form_trend_endpoint_is_read_only(server):
@@ -555,9 +547,6 @@ def test_state_can_be_edited(server):
     post(server, "/api/state/e1rm", {
         "exercise_id": "ssb_squat", "e1rm_kg": 155, "reason": "test",
     })
-    post(server, "/api/state/test", {
-        "exercise_id": "ssb_squat", "kg": 120, "reps": 3, "date": "2024-01-01",
-    })
     post(server, "/api/state/symptom", {
         "region": "low_back", "level": 1, "settled": "yes",
     })
@@ -566,7 +555,6 @@ def test_state_can_be_edited(server):
     assert any(c["forbidden_exercises"] == ["good_morning"] for c in state["constraints"])
     assert state["suitability"]["ssb_squat"]["can_do"] == 1
     assert state["e1rm_overrides"]
-    assert any(row["source"] == "measured" for row in state["e1rm_overrides"])
     assert state["symptoms"]
 
 
@@ -677,15 +665,6 @@ def test_exercise_catalogue_is_served(server):
     assert rows["plank"]["time_based"] is True
     assert rows["bench_press"]["time_based"] is False
 
-def test_e1rm_calibration_preview_includes_vbt_columns(server):
-    js = client_js(server)
-    assert "vbt_per_rep_e1rm" in js
-    assert "vbt_pooled_e1rm" in js
-    assert "e1rm-calibration-table" in js
-    # The preview table also renders the preview-window formula/override e1RM per lift.
-    assert "e1rmPairCell" in js
-
-
 def test_panel_index_groups_indexed_panels_by_area(server):
     status, body = get(server, "/api/panels")
     assert status == 200
@@ -699,7 +678,7 @@ def test_panel_index_groups_indexed_panels_by_area(server):
     # A panel on a settings sub-page and one on the Athlete metrics page are both reachable.
     assert "state-metrics" in views
     targets = {panel["target"] for panel in views["state-metrics"]["panels"]}
-    assert "state-report-windows" in targets
+    assert targets
     for group in data["groups"]:
         assert group["label"]
         for view in group["views"]:
@@ -2141,24 +2120,6 @@ def test_workout_csv_import_preview_and_apply(server):
     assert all(row["status"] == "insufficient" for row in analysis["correlations"])
 
 
-def test_test_recording_auto_registers_an_exposure_and_blocks_a_second(server):
-    data = post(server, "/api/state/test", {
-        "exercise_id": "bench_press", "kg": 100, "reps": 3, "date": "2024-01-08",
-    })
-    assert data["profile"] is not None or data["injury_signal"]
-
-    status, body = get(server, "/api/exposures?date=2024-01-08")
-    assert status == 200
-    report = json.loads(body)
-    assert report["status"] == "blocked"
-    assert any(row["kind"] == "test" for row in report["exposures"])
-
-    code, _ = post_status(server, "/api/state/test", {
-        "exercise_id": "bench_press", "kg": 95, "reps": 5, "date": "2024-01-08",
-    })
-    assert code == 400
-
-
 def test_outcomes_endpoint_is_read_only(server):
     status, body = get(server, "/api/outcomes?weeks=4&date=2024-01-31")
     assert status == 200
@@ -2522,15 +2483,6 @@ def test_phone_plan_and_workout_stats_panels_are_read_only(server):
     assert "startBody.issued_plan_id" in workout_js
 
 
-def test_the_athlete_page_shows_the_tests_needed_table(server):
-    # The table is rendered from the same /api/state payload the CLI builds; the browser
-    # adds no gate logic of its own.
-    js = client_js(server)
-    assert "e1rm_tests_needed" in js
-    assert "Measured tests needed" in js
-    assert "#docs?doc=ROADMAP.md" in js
-
-
 def test_the_symptom_form_links_the_workflow(server):
     # The retired settlement field is gone; the workflow it belonged to is still reachable.
     js = client_js(server)
@@ -2647,9 +2599,7 @@ def test_the_athlete_page_exposes_declared_breaks(server):
 def test_the_post_workout_screen_offers_an_e1rm(server):
     status, js = get(server, "/static/workout.js")
     assert status == 200
-    assert 'id="post-test-form"' in js
     assert 'id="post-e1rm-form"' in js
-    assert "/api/state/test" in js
     assert "/api/state/e1rm" in js
     # LIM-47: the ended screen shows target, estimate and measured duration together.
     assert "minimum_session" in js and "Minimum session (MOD-MIN-001)" in js
@@ -2966,8 +2916,6 @@ def test_monitoring_analysis_api_structure_and_date_validation(server):
     assert payload["meta"]["read_only"] is True
     assert "database_fingerprint" in payload["meta"]
     assert "dose" in payload and "associations" in payload
-    assert payload["calibration"]["historical_state_reconstructable"] is False
-    assert isinstance(payload["calibration"]["observations"], list)
 
     try:
         get(server, "/api/monitoring-analysis?as_of=not-a-date")
@@ -3162,60 +3110,6 @@ def test_relationship_crud_api_enforces_revision_and_reset(server, tmp_path, mon
     )
     assert all(item["id"] != added["id"] for item in removed_local["relationships"])
     assert all(item["id"] != added["id"] for item in removed_local["hidden"])
-
-
-def test_step5_report_window_endpoints(server):
-    calibration = json.loads(get(
-        server, "/api/e1rm/calibration?window_days=30"
-    )[1])
-    assert calibration["window_days"] == 30
-    assert calibration["preview"] is True
-    assert calibration["active_window_days"] == 84
-    assert "calibration" in calibration and "active_calibration" in calibration
-
-    coverage = json.loads(get(
-        server, "/api/e1rm/tests-needed?window_days=30"
-    )[1])
-    assert coverage["window_days"] == 30
-    assert coverage["preview"] is True
-    assert isinstance(coverage["tests_needed"], list)
-
-    for path in (
-        "/api/e1rm/calibration?window_days=3",
-        "/api/e1rm/tests-needed?window_days=400",
-    ):
-        try:
-            get(server, path)
-        except urllib.error.HTTPError as exc:
-            assert exc.code == 400
-            exc.close()
-        else:
-            raise AssertionError(path + " should be rejected")
-
-    cadence = json.loads(get(server, "/api/test-cadence")[1])
-    assert "due" in cadence and "next_due" in cadence
-
-
-def test_e1rm_coverage_preview_propagates_window(monkeypatch):
-    captured = {}
-
-    def fake_build(conn, *, window_days):
-        captured["build"] = window_days
-        return []
-
-    def fake_coverage(conn, *, report, window_days):
-        captured["coverage"] = window_days
-        return []
-
-    monkeypatch.setattr(web_server.e1rm_calibration_feature, "build", fake_build)
-    monkeypatch.setattr(web_server.e1rm_calibration_feature, "coverage", fake_coverage)
-    monkeypatch.setattr(
-        web_server.e1rm_calibration_feature, "coverage_as_dict",
-        lambda rows: [{"note": "window " + str(captured["coverage"]) + " days"}],
-    )
-    result = web_server.Handler._e1rm_tests_needed_response(None, object(), 30)
-    assert captured == {"build": 30, "coverage": 30}
-    assert "30 days" in result["tests_needed"][0]["note"]
 
 
 def test_volume_week_bounds_are_enforced(server):

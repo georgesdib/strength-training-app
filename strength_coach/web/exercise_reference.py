@@ -55,7 +55,6 @@ def performance_e1rm(conn, query: dict, *, session_ids: set[str] | None = None) 
         },
         "basis": "raw_formula_epley_rir",
         "decay": "not_applied",
-        "calibration": "not_applied",
         "points": [
             {
                 "date": point.date,

@@ -303,23 +303,6 @@ def e1rm_override(conn, exercise_id: str, on_date: str) -> dict | None:
     return dict(row)
 
 
-def last_measured_override(conn, exercise_id: str) -> dict | None:
-    """The most recent *test-derived* override, regardless of its effective window.
-
-    Used to enforce the testing interval: an expired override still proves the test happened.
-    """
-    row = conn.execute(
-        """
-        SELECT * FROM e1rm_override
-         WHERE exercise_id = ? AND source = 'measured'
-         ORDER BY effective_from DESC, override_id DESC
-         LIMIT 1
-        """,
-        (str(exercise_id),),
-    ).fetchone()
-    return dict(row) if row is not None else None
-
-
 def e1rm_overrides(conn) -> list[dict]:
     return [
         dict(row)
@@ -993,23 +976,6 @@ def latest_maintenance_review(conn, task_key: str) -> dict | None:
         (str(task_key),),
     ).fetchone()
     return dict(row) if row is not None else None
-
-
-def high_intensity_exposures(conn, end: str | None = None,
-                            days: int = 7) -> list[dict]:
-    """Recent exposures, newest first, within a calendar-day lookback."""
-    params: list[object] = []
-    where = ""
-    if end is not None:
-        where = "WHERE performed_on <= ? AND performed_on >= date(?, ?)"
-        params.extend((str(end), str(end), f"-{int(days)} day"))
-    rows = conn.execute(
-        f"SELECT * FROM high_intensity_exposure {where} "
-        "ORDER BY performed_on DESC, created_at DESC",
-        params,
-    ).fetchall()
-    return [dict(row) for row in rows]
-
 
 
 def shadow_decisions(conn, *, since: str | None = None,
