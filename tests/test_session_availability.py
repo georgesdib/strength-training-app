@@ -21,6 +21,7 @@ from strength_coach.prescribe import (
 )
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, repositories
+from strength_coach.utils import exercises
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
 
@@ -33,6 +34,25 @@ ROWS = [
     {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "140",
      "RIR": "2", "Reps_Done": "5"},
 ]
+def _candidate_history() -> list[dict[str, str]]:
+    """One row per taxonomy exercise so resolver alternatives have an executable load."""
+    rows: list[dict[str, str]] = []
+    for entity in exercises.taxonomy().entities.values():
+        names = entity.get("log_names") or []
+        if not names:
+            continue
+        rows.append({
+            "Date": "2024-01-01",
+            "Exercise": str(names[0]).strip(),
+            "Weight_Used": "0" if entity.get("bodyweight_type") else "20",
+            "RIR": "2",
+            "Reps_Done": "10",
+        })
+    return rows
+
+
+CANDIDATE_HISTORY = _candidate_history()
+
 # The knee-flexion slot's default changed to this lift; lower-body minimum-session
 # tests need one history row so the slot has a resolvable load.
 KNEE_HISTORY = [
@@ -49,7 +69,7 @@ def _seed(
     conn, *, block_mains: bool = False, constraint: bool = True,
     extra_rows: tuple[dict[str, str], ...] = (),
 ) -> None:
-    training = make_training(ROWS + list(extra_rows))
+    training = make_training(ROWS + CANDIDATE_HISTORY + list(extra_rows))
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),
@@ -251,8 +271,6 @@ def test_minimum_session_omits_the_blocked_support_slot(conn_with_knee_history):
 def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(
     conn_with_knee_history,
 ):
-    from strength_coach.utils import exercises
-
     conn = conn_with_knee_history
     prescription = build_prescription(conn, for_date=DAY, session_type="squat")
     # A contraindication is a hard constraint, not an active injury reading: neutral label.
@@ -295,7 +313,6 @@ def test_omission_does_not_blame_an_injury_when_the_candidate_only_needs_confirm
     from dataclasses import replace
 
     from strength_coach.prescribe.resolver_settings import ResolverSettings
-    from strength_coach.utils import exercises
 
     store = db.Store(":memory:")
     try:

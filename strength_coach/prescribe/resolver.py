@@ -160,7 +160,7 @@ def _prune_empty_slots(
         for slot in omitted
     ]
     note = _modification_payload(omitted_slots, sorted(dropped))
-    return replace(template, slots=tuple(kept)), new_policy, note
+    return template.pruned({slot.id for slot in kept}), new_policy, note
 
 
 def _stage_evaluator(
@@ -265,7 +265,7 @@ def _snapshot_slots(pools, assignment: tuple[tuple[str, str], ...]) -> list[dict
             "power": slot.power,
             "quality_stop": slot.quality_stop,
         }
-        for slot in pools.template.slots
+        for slot in pools.template.slots if slot.id in selected
     ]
 
 
@@ -402,6 +402,7 @@ def _resolver_setup(
             entities=entities,
             templates_body=inputs.config.session_types,
             catalogue_document=inputs.config.variants,
+            patterns_document=inputs.config.patterns,
         )
         if inputs.config is not None else resolver_policy.ResolverPolicy.load()
     )
@@ -517,7 +518,7 @@ def _apply_minimum_session_shape(
             ]
             shape = replace(
                 shape,
-                template=replace(shape.template, slots=tuple(kept_slots)),
+                template=shape.template.pruned({slot.id for slot in kept_slots}),
                 note={
                     **shape.note,
                     "omitted_slots": omitted_slots,
@@ -852,6 +853,12 @@ def _generated_session_snapshot(
     is what the prescription note carries.
     """
     generated_session = {
+        "choose_one": {
+            group: next(
+                (alt for alt in alternatives if alt in dict(best.assignment)), None
+            )
+            for group, alternatives in pools.template.choose_one
+        },
         "for_date": for_date,
         "session_type": session_type,
         "assignment": dict(best.assignment),
@@ -901,6 +908,8 @@ def _generated_session_snapshot(
         "evaluator": best.as_dict(),
         "top_set": best.prescription.notes.get("top_set"),
         "pending_ratings": pending_ratings,
+        "choose_one": generated_session["choose_one"],
+        "pool_warnings": list(pools.warnings),
         "generated_session": generated_session,
     }
     return generated_session, metadata
@@ -939,6 +948,12 @@ def _apply_resolver_notes(
         notes["minimum_session"] = note
     notes["resolver"] = metadata
     warnings = tuple(prescription.warnings)
+    # Pattern-enablement/disablement diagnostics are produced while building the
+    # candidate pools. Surface them on the same warning list the UI already renders.
+    for warning in metadata.get("pool_warnings") or ():
+        text = str(warning)
+        if text not in warnings:
+            warnings += (text,)
     injury_modification = notes.get("injury_modified")
     neutral_modification = notes.get("modified_session")
     applied_modification = injury_modification or neutral_modification

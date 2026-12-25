@@ -395,6 +395,8 @@ decisions:
     status: active
   DEC-OUTCOME-01:
     status: archived
+  DEC-PATTERN-01:
+    status: active
   DEC-PORT-01:
     status: archived
   DEC-POWER-01:

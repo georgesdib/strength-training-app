@@ -65,6 +65,15 @@ squat:
     rir_target: 2
     rest_s: 90
     essential: false
+  - exercise_id: dumbell_curl_alternating
+    sets: 3
+    reps_low: 8
+    reps_high: 12
+    load_kg: 12.0
+    load_basis: external
+    rir_target: 2
+    rest_s: 60
+    essential: false
 hinge:
   executable: true
   fallback_level: full
@@ -150,6 +159,15 @@ hinge:
     rir_target: 2
     rest_s: 90
     essential: false
+  - exercise_id: dumbell_curl_alternating
+    sets: 3
+    reps_low: 8
+    reps_high: 12
+    load_kg: 12.0
+    load_basis: external
+    rir_target: 2
+    rest_s: 60
+    essential: false
 bench_squat:
   executable: true
   fallback_level: full
@@ -207,6 +225,15 @@ bench_squat:
     load_basis: bodyweight_total
     rir_target: 2
     rest_s: 90
+    essential: false
+  - exercise_id: dumbell_curl_alternating
+    sets: 3
+    reps_low: 8
+    reps_high: 12
+    load_kg: 12.0
+    load_basis: external
+    rir_target: 2
+    rest_s: 60
     essential: false
 bench_hinge:
   executable: true
@@ -266,12 +293,21 @@ bench_hinge:
     rir_target: 2
     rest_s: 90
     essential: false
-  - exercise_id: hanging_leg_raise
+  - exercise_id: ab_wheel
     sets: 4
-    reps_low: 8
-    reps_high: 12
+    reps_low: 6
+    reps_high: 10
     load_kg: 0.0
     load_basis: bodyweight_total
     rir_target: 2
     rest_s: 90
+    essential: false
+  - exercise_id: dumbell_curl_alternating
+    sets: 3
+    reps_low: 8
+    reps_high: 12
+    load_kg: 12.0
+    load_basis: external
+    rir_target: 2
+    rest_s: 60
     essential: false

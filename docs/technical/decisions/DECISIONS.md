@@ -470,6 +470,8 @@ which those decisions were recorded. The current implementation status is tracke
 See `docs/technical/reference/OPEN-QUESTIONS.md`. Each has a documented default so work can continue without an
 answer.
 
+| `DEC-PATTERN-01` | 2026-12-25 | **Fine patterns stay the history/analytics labels; coarse families, per-pattern enablement and choose_one slot groups are the selection layer.** `config/patterns.v1.yaml` maps every taxonomy pattern to one family with an enabled flag; a disabled pattern is eligible nowhere and its required coverage is ignored with a warning. Pools are structured `{exercises, families}` with deterministic expansion; `allowed_families` unions into permitted patterns. `choose_one` groups emit exactly one adjacent alternative with its own scheme; prescriptions stay on slots, never on patterns/families. Every pattern must be reachable through some slot | Only 16 of 34 patterns were reachable and a pool could not express mutually exclusive schemes (ab-wheel reps vs plank seconds). Keeping fine patterns preserves history identity while families/groups make the rest selectable without moving dose onto patterns | `config/patterns.v1.yaml`, `config/catalogue.v1.yaml`, `config/templates/session-types.v1.yaml`, `strength_coach/utils/pattern_registry.py`, `tests/test_choose_one.py` |
+
 ## Superseded
 
 | id | superseded by | date | why |

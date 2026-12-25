@@ -607,7 +607,10 @@ def test_a_substituted_session_ranks_equally_from_the_document() -> None:
             "squat", document.config.session_types,
         )
         pools = {slot.id: [slot.exercises[0]] for slot in base.slots}
-        assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+        skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
+        assignment = {
+            slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+        }
 
         adapter = evaluator.evaluate_assignment(
             StoreView.from_connection(instance.connection, "2024-01-15"),
@@ -1422,7 +1425,7 @@ def test_a_resolver_document_round_trips_a_feasible_assignment(store, monkeypatc
         slot for slot in base.slots if slot.id in {"power", "squat_main"}
     )
     pools = generator.CandidatePools(
-        template=replace(base, slots=slots),
+        template=base.pruned({slot.id for slot in slots}),
         pools={"power": ("box_jump",), "squat_main": ("ssb_squat",)},
         main_slot=next(slot for slot in slots if slot.id == "squat_main"),
         policy_digest="p" * 64,

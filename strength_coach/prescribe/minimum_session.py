@@ -256,10 +256,16 @@ def build_resolver_shape(
             for slot in base
         ]
     chosen_optional = []
+    chosen_groups: set[str] = set()
     for slot in ranked_optional:
+        group = template.group_of(slot.id)
+        if group is not None and group in chosen_groups:
+            continue
         trial = selection_base + chosen_optional + [slot]
         if estimate_minutes(trial, cfg) <= target_minutes:
             chosen_optional.append(slot)
+            if group is not None:
+                chosen_groups.add(group)
     chosen = base + chosen_optional
     chosen_ids = {slot.id for slot in chosen}
     ordered = [slot for slot in template.slots if slot.id in chosen_ids]
@@ -345,7 +351,7 @@ def build_resolver_shape(
         ],
     }
     return ResolverMinimumShape(
-        template=replace(template, slots=tuple(resized)),
+        template=replace(template.pruned(chosen_ids), slots=tuple(resized)),
         note=note,
         retained_patterns=retained_patterns,
     )

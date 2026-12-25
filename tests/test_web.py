@@ -4323,7 +4323,7 @@ def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tm
         source = yaml.safe_load(
             (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
         )
-        assert source["pools"]["accessory_row"][-1] == "web_added_row"
+        assert source["pools"]["accessory_row"]["exercises"][-1] == "web_added_row"
         assert source["tax"]["web_added_row"] == {
             "axial": 1, "systemic": 2, "skill": 2, "rom": 2,
         }
@@ -4357,9 +4357,9 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
             (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
         )
         assert source["tax"]["ssb_squat"]["axial"] == 3
-        assert source["pools"]["accessory_row"][0] == "ssb_squat"
-        assert "ssb_squat" in source["pools"]["accessory_vertical_press"]
-        assert "ssb_squat" not in source["pools"]["squat_main"]
+        assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
+        assert "ssb_squat" in source["pools"]["accessory_vertical_press"]["exercises"]
+        assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
         assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     exercises.reload_taxonomy()
 
@@ -4469,7 +4469,7 @@ def test_web_pool_order_edit_writes_the_source(server, monkeypatch, tmp_path):
         source = yaml.safe_load(
             (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
         )
-        assert source["pools"]["squat_main"] == reordered
+        assert source["pools"]["squat_main"]["exercises"] == reordered
         status, _ = post_status(server, "/api/catalogue/pools/order", {
             "pool": "squat_main", "members": reordered[:-1],
         })

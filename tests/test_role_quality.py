@@ -60,7 +60,9 @@ def _snapshot_with(
             assignment[slot.id],
             intensity=0.85 if index == 1 else None,
         )
-        for index, slot in enumerate(base.slots)
+        for index, slot in enumerate(
+            slot for slot in base.slots if slot.id in assignment
+        )
     )
     notes = {"volume_panel": panel} if panel is not None else {}
     prescription = Prescription(
@@ -85,7 +87,10 @@ def _snapshot_with(
 
 def _snapshot(*, band_penalty=0, intent_penalty=0):
     base = templates.SessionTemplate.load("squat")
-    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
+    assignment = {
+        slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+    }
     return _snapshot_with(
         base=base,
         assignment=assignment,
@@ -102,7 +107,7 @@ def _snapshot(*, band_penalty=0, intent_penalty=0):
 def _reduced_template(*slot_ids: str) -> templates.SessionTemplate:
     base = templates.SessionTemplate.load("squat")
     slots = tuple(slot for slot in base.slots if slot.id in set(slot_ids))
-    return replace(base, slots=slots)
+    return base.pruned({slot.id for slot in slots})
 
 
 def _secondary_assignment(support: str, accessory: str) -> tuple[templates.SessionTemplate, dict[str, str]]:
@@ -394,7 +399,10 @@ def test_accessory_snapshot_reports_its_own_pattern_as_uncovered() -> None:
     # warning is absent there. A selected accessory without tax still reports it.
     assert role_quality.STIMULUS_MISSING not in snapshot.limitations
     base = templates.SessionTemplate.load("squat")
-    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
+    assignment = {
+        slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+    }
     assignment["accessory_knee_flexion"] = "nordic_curl"
     missing = _snapshot_with(
         base=base,

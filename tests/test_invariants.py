@@ -53,6 +53,9 @@ HISTORY = [
      "RIR": "2", "Reps_Done": "8"},
     {"Date": "2024-01-01", "Exercise": "Single Leg DB RDL", "Weight_Used": "20",
      "RIR": "2", "Reps_Done": "8"},
+    # Issue #72: the accessory_optional default needs a starting load too.
+    {"Date": "2024-01-01", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
+     "RIR": "2", "Reps_Done": "10"},
 ]
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")

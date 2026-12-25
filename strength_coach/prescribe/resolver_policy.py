@@ -94,13 +94,15 @@ class ResolverPolicy:
         entities: Mapping[str, Any] | None = None,
         templates_body: str | None = None,
         catalogue_document: Mapping[str, Any] | None = None,
+        patterns_document: Mapping[str, Any] | None = None,
     ) -> ResolverPolicy:
         """Parse a policy document; a document build injects taxonomy, templates and catalogue."""
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         if entities is None and templates_body is None and catalogue_document is None:
             return _parse(body, Path(source_path), digest)
         return _parse_impl(
-            body, Path(source_path), digest, entities, templates_body, catalogue_document
+            body, Path(source_path), digest, entities, templates_body,
+            catalogue_document, patterns_document,
         )
 
 
@@ -253,6 +255,7 @@ def _parse_impl(
     entities: Mapping[str, Any] | None,
     templates_body: str | None = None,
     catalogue_document: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
 ) -> ResolverPolicy:
     """Parse one policy document, rejecting unknown keys before they silently do nothing."""
     raw = _load_yaml(body, source_path.name)
@@ -288,10 +291,13 @@ def _parse_impl(
         raw.get("allowed_patterns"), source_path.name, entities, templates_by_session,
     )
     allowed_families = _allowed_families(
-        raw.get("allowed_families"), source_path.name, entities, templates_by_session,
+        raw.get("allowed_families"), source_path.name, entities,
+        templates_by_session, patterns_document,
     )
     # Effective permitted set unions fine patterns with family patterns.
-    allowed = _union_family_patterns(allowed, allowed_families, entities)
+    allowed = _union_family_patterns(
+        allowed, allowed_families, entities, patterns_document
+    )
     candidate = _candidate_catalogue(
         raw.get("candidate_catalogue"), source_path.name, allowed, entities,
         templates_by_session, catalogue_document,
@@ -482,12 +488,14 @@ def _allowed_patterns(
     return out
 
 
-def _allowed_families(value, where, entities=None, templates_by_session=None):
+def _allowed_families(value, where, entities=None, templates_by_session=None, patterns_document=None):
     if value is None:
         return {}
     body = _mapping(value, f"{where}: allowed_families")
     slot_ids = _slot_ids(templates_by_session)
-    registry = pattern_registry.PatternRegistry.load(entities=entities)
+    registry = pattern_registry.registry_from_config(
+        patterns_document, entities=entities
+    )
     known = set(registry.families())
     out = {}
     for slot_id, families in body.items():
@@ -516,10 +524,12 @@ def _allowed_families(value, where, entities=None, templates_by_session=None):
     return out
 
 
-def _union_family_patterns(allowed, allowed_families, entities=None):
+def _union_family_patterns(allowed, allowed_families, entities=None, patterns_document=None):
     if not allowed_families:
         return allowed
-    registry = pattern_registry.PatternRegistry.load(entities=entities)
+    registry = pattern_registry.registry_from_config(
+        patterns_document, entities=entities
+    )
     out = dict(allowed)
     for slot, families in allowed_families.items():
         patterns = list(out.get(slot, ()))

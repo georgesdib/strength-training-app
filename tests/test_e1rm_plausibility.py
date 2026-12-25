@@ -55,6 +55,8 @@ def history(loads=None):
                          "RIR": "2", "Reps_Done": "8"})
             rows.append({"Date": day, "Exercise": "Single Leg DB RDL", "Weight_Used": "20",
                          "RIR": "2", "Reps_Done": "8"})
+            rows.append({"Date": day, "Exercise": "Dumbell Curl (alternating)",
+                         "Weight_Used": "12", "RIR": "2", "Reps_Done": "10"})
     return rows
 
 
