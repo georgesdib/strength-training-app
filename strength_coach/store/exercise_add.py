@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import config_write, exercises, paths
+from strength_coach.utils import catalogue_pools, config_write, exercises, paths
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
@@ -59,9 +59,12 @@ def choices() -> dict[str, Any]:
     return {
         "pools": sorted(str(name) for name in pools),
         "pool_members": {
-            str(name): [str(exercise_id) for exercise_id in members]
+            str(name): list(catalogue_pools.parse_pool(str(name), members).exercises)
             for name, members in pools.items()
-            if isinstance(members, list)
+        },
+        "pool_families": {
+            str(name): list(catalogue_pools.parse_pool(str(name), members).families)
+            for name, members in pools.items()
         },
         "pool_usage": {name: sorted(values) for name, values in usage.items()},
         "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
@@ -87,8 +90,9 @@ def catalogue_rows() -> dict[str, dict[str, Any]]:
         rows.setdefault(str(exercise_id), {})["tax"] = {
             axis: tax.get(axis) for axis in TAX_AXES if isinstance(tax, dict)
         }
-    for pool, ids in (doc.get("pools") or {}).items():
-        for position, exercise_id in enumerate(ids or (), start=1):
+    for pool, raw_pool in (doc.get("pools") or {}).items():
+        ids = catalogue_pools.parse_pool(str(pool), raw_pool).exercises
+        for position, exercise_id in enumerate(ids, start=1):
             rows.setdefault(str(exercise_id), {}).setdefault("pools", []).append({
                 "pool": str(pool), "position": position,
             })
@@ -162,6 +166,21 @@ def _insert_list_item(
         if " #" in lines[header]:
             comment = lines[header][lines[header].index(" #"):]
         lines[header] = f"  {group}:{comment}"
+    if section == "pools":
+        # Structured pool: descend into its exercises: sub-list, creating it
+        # ahead of any families: entry when absent.
+        sub = next(
+            (i for i in range(header + 1, end)
+             if lines[i].strip() == "exercises:" or lines[i].strip().startswith("exercises: [")),
+            None,
+        )
+        if sub is None:
+            lines.insert(header + 1, "    exercises:")
+            end += 1
+            sub = header + 1
+        elif "[]" in lines[sub]:
+            lines[sub] = "    exercises:"
+        header = sub
     items: list[tuple[int, str, str]] = []
     index = header + 1
     while index < end:
@@ -186,7 +205,7 @@ def _insert_list_item(
         insert_at = items[-1][0] + 1 if items else header + 1
     else:
         insert_at = items[position - 1][0]
-    prefix = items[0][1] if items else "  - "
+    prefix = items[0][1] if items else ("    - " if section == "pools" else "  - ")
     lines.insert(insert_at, f"{prefix}{item}")
     return "\n".join(lines) + "\n"
 
@@ -255,7 +274,7 @@ def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str,
             removed = True
             continue
         kept.append(line)
-    if removed:
+    if removed and section != "pools":
         start, end = _section_bounds(kept, section)
         group_re = re.compile(r"^  ([A-Za-z0-9_]+):\s*(\[\])?\s*(#.*)?$")
         for index in range(start + 1, end):
@@ -562,7 +581,21 @@ def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
     item_indices = [
         index for index in range(header + 1, block_end)
         if _LIST_ITEM.match(lines[index])
+        and not lines[index].strip().startswith("- core")
     ]
+    # Family entries are not explicit members; only exercises: items reorder.
+    exercises_at = next(
+        (i for i in range(header + 1, block_end)
+         if lines[i].strip() == "exercises:" or lines[i].strip().startswith("exercises: [")),
+        None,
+    )
+    families_at = next(
+        (i for i in range(header + 1, block_end)
+         if lines[i].strip().startswith("families:")),
+        block_end,
+    )
+    if exercises_at is not None:
+        item_indices = [i for i in item_indices if exercises_at < i < families_at]
     if item_indices:
         first = _LIST_ITEM.match(lines[item_indices[0]])
         prefix = f"{first.group(1)}-{first.group(2)}" if first else "  - "
@@ -571,9 +604,13 @@ def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
             del lines[index]
         lines[insert_at:insert_at] = [f"{prefix}{member}" for member in members]
     else:
-        if "[]" in lines[header]:
-            lines[header] = f"  {pool}:" + _trailing_comment(lines[header])
-        lines[header + 1:header + 1] = [f"  - {member}" for member in members]
+        insert_at = (exercises_at + 1) if exercises_at is not None else header + 1
+        if exercises_at is None:
+            lines[insert_at:insert_at] = ["    exercises:"]
+            insert_at += 1
+        elif "[]" in lines[exercises_at]:
+            lines[exercises_at] = "    exercises:"
+        lines[insert_at:insert_at] = [f"    - {member}" for member in members]
     return "\n".join(lines) + "\n"
 
 
@@ -601,9 +638,9 @@ def _set_pool_order_locked(
     if pool_name not in pools:
         known = ", ".join(sorted(str(key) for key in pools))
         raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
-    current = pools.get(pool_name)
-    if not isinstance(current, list):
-        raise ValueError(f"candidate pool {pool_name!r} is not a list")
+    current = list(
+        catalogue_pools.parse_pool(pool_name, pools.get(pool_name)).exercises
+    )
     desired = [str(item).strip() for item in members]
     if any(not item for item in desired):
         raise ValueError("pool order cannot contain a blank exercise id")

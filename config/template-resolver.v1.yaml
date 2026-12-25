@@ -52,6 +52,13 @@ required_patterns:
     - vertical_push
     - core_flexion
 
+# Family flexibility by slot role: allowed_families entries union the family's
+# fine patterns into the slot's permitted set (issue #72). Example:
+#   allowed_families:
+#     accessory_row: [pull]
+# Keep main-lift slots precise; do not mix rep-based and time-based patterns
+# in one slot scheme.
+#
 # Pattern flexibility by slot role. A slot with no entry keeps its blueprint patterns.
 # Main and secondary/support slots are intentionally absent: the main lift stays inside the
 # session pattern family and the secondary inside its support pattern (DEC-RESOLVER-01).

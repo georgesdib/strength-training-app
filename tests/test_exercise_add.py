@@ -53,7 +53,7 @@ def test_add_updates_taxonomy_catalogue_and_inference(tmp_path, monkeypatch):
     )
     assert any(row["id"] == "added_row" for row in result["entities"])
     catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert catalogue["pools"]["accessory_row"][1] == "added_row"
+    assert catalogue["pools"]["accessory_row"]["exercises"][1] == "added_row"
     assert catalogue["tax"]["added_row"] == TAX
     assert catalogue["load_basis"]["dumbbell"][-1] == "added_row"
     assert "added_row" in catalogue["inference"]["hinge_support_lifts"]
@@ -152,8 +152,8 @@ def test_update_moves_existing_catalogue_fields(tmp_path, monkeypatch):
     assert source["tax"]["ssb_squat"] == {
         "axial": 3, "systemic": 3, "skill": 3, "rom": 3,
     }
-    assert "ssb_squat" not in source["pools"]["squat_main"]
-    assert source["pools"]["accessory_row"][0] == "ssb_squat"
+    assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
+    assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
     assert "ssb_squat" not in source["load_basis"]["safety_bar"]
     assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
 
@@ -164,7 +164,7 @@ def test_update_can_clear_memberships_without_touching_unmentioned_fields(tmp_pa
     before = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     exercise_add.update("ssb_squat", {}, pools={})
     middle = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert all("ssb_squat" not in ids for ids in middle["pools"].values())
+    assert all("ssb_squat" not in pool["exercises"] for pool in middle["pools"].values())
     assert middle["tax"] == before["tax"]
     assert middle["load_basis"] == before["load_basis"]
     exercise_add.update("ssb_squat", {}, tax=None, load_basis=None)
@@ -224,7 +224,7 @@ def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):
     source = yaml.safe_load(
         (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
     )
-    assert source["pools"]["accessory_row"][2] == "cli_added_row"
+    assert source["pools"]["accessory_row"]["exercises"][2] == "cli_added_row"
     assert source["tax"]["cli_added_row"] == TAX
 
 
@@ -267,9 +267,9 @@ def test_update_replaces_multiple_pool_memberships(tmp_path, monkeypatch):
         pools={"accessory_row": 1, "accessory_vertical_press": None},
     )
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["pools"]["accessory_row"][0] == "ssb_squat"
-    assert "ssb_squat" in source["pools"]["accessory_vertical_press"]
-    assert "ssb_squat" not in source["pools"]["squat_main"]
+    assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
+    assert "ssb_squat" in source["pools"]["accessory_vertical_press"]["exercises"]
+    assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
 
 
 def test_pool_order_permutes_existing_members(tmp_path, monkeypatch):
@@ -279,7 +279,7 @@ def test_pool_order_permutes_existing_members(tmp_path, monkeypatch):
     reordered = list(reversed(current))
     exercise_add.set_pool_order("squat_main", reordered)
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["pools"]["squat_main"] == reordered
+    assert source["pools"]["squat_main"]["exercises"] == reordered
 
 
 def test_pool_order_refuses_invalid_requests_and_keeps_source(tmp_path, monkeypatch):
@@ -333,7 +333,7 @@ def test_slot_mapping_removing_the_last_entry_keeps_an_empty_mapping(
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     catalogue_path.write_text(
-        "pools:\n  squat_main:\n  - ssb_squat\n"
+        "pools:\n  squat_main:\n    exercises: [ssb_squat]\n"
         "slots:\n  squat:\n    squat_main: squat_main\n"
         "tax: {}\n",
         encoding="utf-8",
@@ -422,8 +422,8 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert source["tax"]["ssb_squat"] == TAX
-    assert source["pools"]["accessory_row"][0] == "ssb_squat"
-    assert "ssb_squat" not in source["pools"]["squat_main"]
+    assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
+    assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
     assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     assert "ssb_squat" in source["inference"]["bench_lifts"]
 
@@ -435,7 +435,7 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
     assert code == 0
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert "ssb_squat" not in source["tax"]
-    assert all("ssb_squat" not in values for values in source["pools"].values())
+    assert all("ssb_squat" not in pool["exercises"] for pool in source["pools"].values())
     assert all("ssb_squat" not in values for values in source["load_basis"].values())
     assert all(
         "ssb_squat" not in values

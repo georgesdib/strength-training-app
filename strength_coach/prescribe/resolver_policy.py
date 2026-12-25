@@ -23,7 +23,7 @@ import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from strength_coach.prescribe import templates
-from strength_coach.utils import config_io, exercises
+from strength_coach.utils import config_io, exercises, pattern_registry
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
 CANDIDATE_MODES = ("reference",)
@@ -68,6 +68,7 @@ class ResolverPolicy:
     candidate_catalogue: CandidateCatalogue
     required_patterns: Mapping[str, tuple[str, ...]]
     allowed_patterns: Mapping[str, tuple[str, ...]]
+    allowed_families: Mapping[str, tuple[str, ...]]
     slot_pools: Mapping[str, Mapping[str, tuple[str, ...]]]
     redundancy: RedundancyPolicy
     top_set: TopSetPolicy
@@ -264,6 +265,7 @@ def _parse_impl(
             "candidate_catalogue",
             "required_patterns",
             "allowed_patterns",
+            "allowed_families",
             "slot_pools",
             "redundancy",
             "top_set",
@@ -285,6 +287,11 @@ def _parse_impl(
     allowed = _allowed_patterns(
         raw.get("allowed_patterns"), source_path.name, entities, templates_by_session,
     )
+    allowed_families = _allowed_families(
+        raw.get("allowed_families"), source_path.name, entities, templates_by_session,
+    )
+    # Effective permitted set unions fine patterns with family patterns.
+    allowed = _union_family_patterns(allowed, allowed_families, entities)
     candidate = _candidate_catalogue(
         raw.get("candidate_catalogue"), source_path.name, allowed, entities,
         templates_by_session, catalogue_document,
@@ -301,6 +308,7 @@ def _parse_impl(
         candidate_catalogue=candidate,
         required_patterns=MappingProxyType(dict(required)),
         allowed_patterns=MappingProxyType(dict(allowed)),
+        allowed_families=MappingProxyType(dict(allowed_families)),
         slot_pools=MappingProxyType(
             {session: MappingProxyType(dict(slots)) for session, slots in pools.items()}
         ),
@@ -471,6 +479,55 @@ def _allowed_patterns(
         out[slot] = _pattern_list(
             patterns, f"{where}: allowed_patterns.{slot}", known
         )
+    return out
+
+
+def _allowed_families(value, where, entities=None, templates_by_session=None):
+    if value is None:
+        return {}
+    body = _mapping(value, f"{where}: allowed_families")
+    slot_ids = _slot_ids(templates_by_session)
+    registry = pattern_registry.PatternRegistry.load(entities=entities)
+    known = set(registry.families())
+    out = {}
+    for slot_id, families in body.items():
+        slot = str(slot_id)
+        if slot not in slot_ids:
+            raise ResolverPolicyError(
+                f"{where}: allowed_families has unknown slot {slot!r}"
+            )
+        if not isinstance(families, (list, tuple)) or not families:
+            raise ResolverPolicyError(
+                f"{where}: allowed_families.{slot} must be a non-empty list"
+            )
+        parsed = []
+        for family in families:
+            name = _non_empty_str(family, f"{where}: allowed_families.{slot}")
+            if name not in known:
+                raise ResolverPolicyError(
+                    f"{where}: allowed_families.{slot} unknown family {name!r}"
+                )
+            if name in parsed:
+                raise ResolverPolicyError(
+                    f"{where}: allowed_families.{slot} duplicate family {name!r}"
+                )
+            parsed.append(name)
+        out[slot] = tuple(parsed)
+    return out
+
+
+def _union_family_patterns(allowed, allowed_families, entities=None):
+    if not allowed_families:
+        return allowed
+    registry = pattern_registry.PatternRegistry.load(entities=entities)
+    out = dict(allowed)
+    for slot, families in allowed_families.items():
+        patterns = list(out.get(slot, ()))
+        for family in families:
+            for pattern in registry.patterns_in_family(family):
+                if pattern not in patterns:
+                    patterns.append(pattern)
+        out[slot] = tuple(patterns)
     return out
 
 

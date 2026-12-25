@@ -894,9 +894,13 @@ function renderCataloguePoolOrder() {
         <button class="ghost" type="button" data-catalogue-pool-move="down" data-index="${index}"${index === last ? " disabled" : ""}>↓</button>
       </div></td>
     </tr>`).join("");
+  const families = window.__exerciseCatalog?.catalogue?.pool_families?.[cataloguePoolOrderPool] || [];
   host.innerHTML = `<div class="table-scroll"><table>
-    <thead><tr><th>#</th><th>Exercise</th><th></th></tr></thead>
-    <tbody>${body}</tbody></table></div>`;
+    <thead><tr><th>#</th><th>Exercise (explicit)</th><th></th></tr></thead>
+    <tbody>${body}</tbody></table></div>` +
+    (families.length
+      ? `<p class="muted">Plus every exercise in families: ${esc(families.join(", "))} (expanded after explicit entries, by pattern then id).</p>`
+      : "");
 }
 
 async function saveCataloguePoolOrder() {
