@@ -390,9 +390,10 @@ def test_accessory_snapshot_reports_its_own_pattern_as_uncovered() -> None:
     assert by_slot["accessory_row"]["coverage"] == CFG.coverage.value("uncovered")
     assert by_slot["accessory_knee_flexion"]["coverage"] == CFG.coverage.value("uncovered")
     assert role_quality.STIMULUS_PROVISIONAL in snapshot.limitations
-    # Every exercise selected by the default assignment has a tax entry, so the missing-input
-    # warning is absent there. A selected accessory without tax still reports it.
-    assert role_quality.STIMULUS_MISSING not in snapshot.limitations
+    # The default assignment's power slot selects box_jump, which is deliberately unrated
+    # (catalogue-exceptions missing_tax: no substitution suggestion is offered for it), so
+    # the missing-input warning is present. A selected accessory without tax reports it too.
+    assert role_quality.STIMULUS_MISSING in snapshot.limitations
     base = templates.SessionTemplate.load("squat")
     assignment = {slot.id: slot.exercises[0] for slot in base.slots}
     assignment["accessory_knee_flexion"] = "nordic_curl"
