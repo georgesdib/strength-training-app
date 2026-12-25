@@ -1,4 +1,4 @@
-# Current-status manifest for the append-only decision register (DECISIONS.md).
+# Current-status manifest for the invariant decisions in the append-only register (DECISIONS.md).
 # One entry per primary DEC-* row. Status is active | partial | superseded | withdrawn.
 # Each change is superseded (by the new ID, with source: portfolio when it lives
 # outside this register) or withdrawn. A clause marks a specific part; a

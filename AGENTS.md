@@ -7,7 +7,7 @@ Lean entry point for agents editing the Python server. Read the workspace-level
 - docs/agent/AGENT-MIGRATIONS.md — append-only and schema/migration rules.
 - docs/agent/AGENT-DEBUGGING.md — logs, failure triage, data quarantine and long-running tests.
 
-ROADMAP.md holds open and future work only; completed roadmap history is in `docs/archive/ROADMAP-DONE.md` and retired/decided-against work is in `docs/archive/ROADMAP-RETIRED.md`, both read only for an audit or a past-deliverable question. docs/technical/decisions/DECISIONS-CURRENT.md holds the current expensive-to-reverse decisions, and docs/technical/decisions/DECISIONS.md is the append-only full record. Do not duplicate any of them here.
+ROADMAP.md holds open and future work only; completed roadmap history is in `docs/archive/ROADMAP-DONE.md` and retired/decided-against work is in `docs/archive/ROADMAP-RETIRED.md`, both read only for an audit or a past-deliverable question. docs/technical/decisions/DECISIONS-CURRENT.md holds the current invariant decisions, and docs/technical/decisions/DECISIONS.md is the append-only full record. Do not duplicate any of them here.
 
 Output discipline and high-risk approval rules are defined by the workspace `../AGENTS.md`.
 
@@ -20,6 +20,17 @@ must not define training policy.
 
 "The web UI" and "the UI" mean this server's browser UI under `strength_coach/web/static/`
 (served by `run-web.sh`), never the GUI of an agent harness the session runs in.
+
+## Decisions
+
+Record a `DEC-*` row only for an invariant or contract: a choice that is expensive to reverse
+or that an agent might silently undo. Do not record configuration — values or defaults
+(including which exercise variant is the default or the candidate order), thresholds,
+landmarks, totals, set/rep/RIR/rest numbers, tax ordinals, file inventories, implementation
+steps or feature status. Those live in the owning config, tests, feature docs and `ROADMAP.md`;
+a configuration change does not need a new decision while the invariant stands. Keep rows
+short. The bar and the do-not-record list are in `docs/technical/decisions/DECISIONS.md`; a
+decision row is not a specification.
 
 ## Typing
 

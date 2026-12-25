@@ -12,7 +12,7 @@ progression and scoring.
 
 Read only what the task needs:
 - `ROADMAP.md` — open work and next actions only. Completed history is in `docs/archive/ROADMAP-DONE.md` and retired/decided-against work is in `docs/archive/ROADMAP-RETIRED.md`; read the archives only for an audit or a past-deliverable question.
-- `docs/technical/decisions/DECISIONS-CURRENT.md` — current expensive-to-reverse decisions (generated). `DECISIONS.md` is the append-only full record, including superseded and withdrawn decisions.
+- `docs/technical/decisions/DECISIONS-CURRENT.md` — current invariant decisions (generated). `DECISIONS.md` is the append-only full record, including superseded and withdrawn decisions; config values quoted in old rows are historical, not constraints. The recording bar and do-not-record list are in the log header.
 - `docs/technical/reference/OPEN-QUESTIONS-CURRENT.md` — current ambiguities and defaults; `OPEN-QUESTIONS.md` is the full register including closed questions.
 - `docs/technical/reference/LIMITATIONS-CURRENT.md` — current limitations; `LIMITATIONS-REGISTER.md` is the full register including closed and retired items.
 - `docs/technical/architecture/DATA-MODEL.md` — canonical schema.

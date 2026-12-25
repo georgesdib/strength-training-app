@@ -584,7 +584,7 @@ def render() -> str:
         "",
         "# CURRENT DECISIONS",
         "",
-        "This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.",
+        "This is the current invariant-decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every recorded decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log. Config values quoted in an old row are historical context: the owning config, rules document and tests are authoritative, and changing them does not require a new decision.",
         "",
         f"**{len(current)} current decisions** — {counts['active']} active, "
         f"{counts['partial']} partially superseded or withdrawn; **{historical} historical** "
