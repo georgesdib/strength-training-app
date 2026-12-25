@@ -755,6 +755,14 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: database-transfer
+  path: docs/operations/DATABASE-TRANSFER.md
+  title: DATABASE TRANSFER FROM THE WEB UI
+  description: 'Settings → Database Save DB and Restore DB: unencrypted DB-only archive, streaming upload, strict running-code schema preflight, restart-and-resume restore, pre-transfer backup, fail-closed service/WAL checks and manual ODROID acceptance checklist'
+  category: operations
+  status: canonical
+  audience: public
+  nav: true
 - id: production-deployment
   path: docs/operations/PRODUCTION-DEPLOYMENT.md
   title: PRODUCTION DEPLOYMENT — DERIVED ANALYTICS AND MCP CUTOVER

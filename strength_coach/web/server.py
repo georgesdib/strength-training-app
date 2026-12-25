@@ -147,6 +147,7 @@ from strength_coach.store import (
 )
 from strength_coach.utils import config_write, docs_manifest, exercises, io_utils, paths
 from strength_coach.web import (
+    database_transfer,
     exercise_reference,
     ios_plan_worker,
     markdown,
@@ -1207,6 +1208,7 @@ class Handler(BaseHTTPRequestHandler):
     """HTTP request handler that delegates operations to the shared server services."""
 
     db_path: str | Path = db.default_db_path()
+    service_controller: database_transfer.ServiceController | None = None
     server_version = "strength-coach-web"
 
     # --- plumbing ---------------------------------------------------------
@@ -1252,7 +1254,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error(
         self, status: int, message: str, fields: dict[str, str] | None = None,
-        code: str | None = None,
+        code: str | None = None, details: dict[str, Any] | None = None,
     ) -> None:
         # A 4xx is a client contract violation, and the phone cannot show us its request. Logging
         # the message is what makes a rejected sync diagnosable from the server side.
@@ -1268,7 +1270,71 @@ class Handler(BaseHTTPRequestHandler):
             payload["code"] = code
         if fields:
             payload["fields"] = fields
+        if details:
+            payload["details"] = details
         self._json(status, payload)
+
+    def _database_controller(self) -> database_transfer.ServiceController:
+        """Return the systemd controller, or the test-injected controller."""
+        return self.service_controller or database_transfer.SystemdServiceController()
+
+    def _database_transfer_error(self, exc: Exception) -> None:
+        """Render a transfer utility or web-service error with its code and details."""
+        status, message, code, details = database_transfer.error_response(exc)
+        self._error(status, message, code=code, details=details or None)
+
+    def _database_restore_upload(self) -> None:
+        """Stream one raw binary restore upload to private staging and preflight it."""
+        # A rejected upload can leave unread request bytes, so this endpoint never reuses
+        # the connection. The body is streamed to disk; nothing is buffered in memory.
+        self.close_connection = True
+        if self.headers.get("Transfer-Encoding"):
+            raise RequestError(400, "Transfer-Encoding is not supported", close=True)
+        values = self.headers.get_all("Content-Length") or []
+        if not values:
+            raise RequestError(411, "Content-Length is required", close=True)
+        if len(values) != 1:
+            raise RequestError(400, "multiple Content-Length headers", close=True)
+        raw_length = values[0].strip()
+        if (not raw_length or len(raw_length) > 20
+                or not raw_length.isascii() or not raw_length.isdigit()):
+            raise RequestError(400, "invalid Content-Length", close=True)
+        media_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if media_type != "application/octet-stream":
+            raise RequestError(415, "Content-Type must be application/octet-stream", close=True)
+        result = database_transfer.receive_and_preflight_restore(
+            self.db_path, self.rfile, int(raw_length),
+        )
+        self._json(200, result)
+
+    def _serve_download(self, path: Path) -> None:
+        """Stream a private export archive as an attachment without exposing its path."""
+        try:
+            size = path.stat().st_size
+        except OSError:
+            self._error(404, "export archive not found")
+            return
+        self._response_sent = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/gzip")
+        self.send_header("Content-Length", str(size))
+        self.send_header(
+            "Content-Disposition",
+            f'attachment; filename="{path.name}"',
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            with path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            LOGGER.warning("database export download was interrupted")
 
     @staticmethod
     def _is_database_busy(exc: BaseException) -> bool:
@@ -4977,7 +5043,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception as exc:
-            self._unhandled(exc, f"GET {self.path}")
+            if database_transfer.is_transfer_error(exc):
+                self._database_transfer_error(exc)
+            else:
+                self._unhandled(exc, f"GET {self.path}")
 
     def do_DELETE(self) -> None:
         path = unquote(urlparse(self.path).path)
@@ -5003,6 +5072,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._response_sent = False
         try:
+            if path == "/api/database/restore":
+                self._database_restore_upload()
+                return
             body = self._body()
             # --- import, deload and workout mutations ---
             if self._dispatch_post_0(path, body) or self._response_sent:
@@ -5029,7 +5101,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError) as exc:
             self._error(400, str(exc))
         except Exception as exc:
-            self._unhandled(exc, f"POST {self.path}")
+            if database_transfer.is_transfer_error(exc):
+                self._database_transfer_error(exc)
+            else:
+                self._unhandled(exc, f"POST {self.path}")
 
     def _dispatch_get_0(self, path: str) -> bool:
         """Dispatch one group of browser routes; True when a branch handled the path."""
@@ -5040,6 +5115,11 @@ class Handler(BaseHTTPRequestHandler):
                              mimetypes.guess_type(path)[0] or "application/octet-stream")
         elif path == "/api/settings":
             self._json(200, self._with_conn(lambda c: self._settings(c)))
+        elif path == "/api/database/status":
+            self._json(200, database_transfer.status_payload(self.db_path))
+        elif path.startswith("/api/database/exports/"):
+            name = path[len("/api/database/exports/"):]
+            self._serve_download(database_transfer.download_path(self.db_path, name))
         # --- settings, resolver policy and prescription jobs ---
         elif path == "/api/settings/ios":
             self._json(200, ios_config.describe_config())
@@ -5944,6 +6024,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch_post_3(self, path: str, body: dict) -> bool:
         """Dispatch one group of browser routes; True when a branch handled the path."""
+        if path == "/api/database/export":
+            self._json(201, database_transfer.create_export(self.db_path))
+            return True
+        if path == "/api/database/restore/confirm":
+            token = body.get("token")
+            if not isinstance(token, str) or not token:
+                raise FieldError("token is required", {"token": "required"})
+            self._json(202, database_transfer.confirm_restore(
+                self.db_path, token, controller=self._database_controller(),
+            ))
+            return True
+        if path == "/api/database/restore/cancel":
+            token = body.get("token")
+            if not isinstance(token, str) or not token:
+                raise FieldError("token is required", {"token": "required"})
+            self._json(200, database_transfer.cancel_restore(self.db_path, token))
+            return True
         if path == "/api/catalogue/slots":
             raw_pool = body.get("pool")
             pool = None if raw_pool in (None, "") else str(raw_pool).strip()
@@ -9391,6 +9488,14 @@ def create_server(db_path: str | Path | None = None, host: str = "127.0.0.1",
 
 def serve(db_path: str | Path | None = None, host: str = "0.0.0.0", port: int = 8000,
           open_browser: bool = False) -> None:
+    # A confirmed restore waits for the service restart so the replacement runs before this
+    # new process opens SQLite or starts any background job. A failure is recorded for the UI
+    # and must never keep the service from coming back up.
+    restore_path = db.default_db_path() if db_path is None else db_path
+    try:
+        database_transfer.apply_pending_restore(restore_path)
+    except Exception:
+        LOGGER.exception("database restore startup hook failed")
     server = create_server(db_path, host=host, port=port)
     # Start the in-memory reference bundle while the server is still booting. A cold build
     # takes about a minute on the ODROID and the phone's first request only retries for

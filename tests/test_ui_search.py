@@ -243,7 +243,7 @@ def test_settings_is_split_into_wired_subsections():
     assert views == [
         "settings", "settings-ios", "settings-training",
         "settings-resolver", "settings-reports", "settings-profile",
-        "settings-panels",
+        "settings-database", "settings-panels",
     ]
     for view in views:
         assert f'<section id="view-{view}"' in text, view
@@ -257,7 +257,7 @@ def test_settings_is_split_into_wired_subsections():
     for heading in (
         "Appearance", "Language model", "iOS settings", "Prescribe defaults",
         "Volume budget", "Monitoring &amp; reports", "Modules", "Resolver",
-        "Settings profile", "Programme cache", "App",
+        "Settings profile", "Programme cache", "App", "Database",
     ):
         assert joined.count(f"<h2>{heading}</h2>") == 1, heading
 

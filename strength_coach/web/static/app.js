@@ -87,6 +87,7 @@ const VIEW_LOADERS = {
   "settings-resolver": () => loadSettings(),
   "settings-reports": () => loadSettings(),
   "settings-profile": () => loadSettings(),
+  "settings-database": () => loadSettings(),
   "settings-panels": () => loadPanelsIndex(),
   explain: () => { loadExplainStatus(); loadExplainSettings(); },
   history: () => loadHistory(),

@@ -1644,6 +1644,209 @@ async function saveDwellCount(exerciseId, value) {
   }
 }
 
+/* --- Database save and restore panel ------------------------------------ */
+let databasePollTimer = null;
+let databasePollAttempts = 0;
+
+function formatTransferBytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MiB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KiB";
+  return Math.round(n) + " B";
+}
+
+function stopDatabasePolling() {
+  if (databasePollTimer) {
+    clearTimeout(databasePollTimer);
+    databasePollTimer = null;
+  }
+}
+
+function queueDatabasePoll(delay) {
+  if (databasePollTimer) clearTimeout(databasePollTimer);
+  databasePollTimer = setTimeout(databasePollTick, delay);
+}
+
+function startDatabasePolling() {
+  if (databasePollTimer) return;
+  databasePollAttempts = 0;
+  queueDatabasePoll(2000);
+}
+
+function renderPendingDatabase(pending) {
+  const box = $("#settings-db-restore-confirm-box");
+  const progress = $("#settings-db-restore-progress");
+  if (!box) return;
+  if (!pending) {
+    box.hidden = true;
+    box.innerHTML = "";
+    if (progress) progress.textContent = "";
+    return;
+  }
+  if (pending.state === "awaiting_confirmation") {
+    box.hidden = false;
+    box.innerHTML = "<p>Archive checked. Archive schema <code>" + esc(pending.source_latest) +
+      "</code> · running code schema <code>" + esc(pending.code_latest) + "</code> · " +
+      esc(formatTransferBytes(pending.db_bytes)) + " database · uploaded " +
+      esc(pending.uploaded_at || "—") + ".</p>" +
+      "<p class='muted'>Confirming replaces the live database and briefly restarts the web " +
+      "service. A pre-restore backup is kept. This action cannot be undone from the UI.</p>" +
+      "<button class='primary' type='button' id='settings-db-restore-confirm'>Replace database and restart</button> " +
+      "<button class='ghost' type='button' id='settings-db-restore-cancel'>Cancel</button>";
+    const confirmButton = box.querySelector("#settings-db-restore-confirm");
+    if (confirmButton) confirmButton.addEventListener("click", () => confirmDatabaseRestore(pending.token));
+    const cancelButton = box.querySelector("#settings-db-restore-cancel");
+    if (cancelButton) cancelButton.addEventListener("click", () => cancelDatabaseRestore(pending.token));
+    if (progress) progress.textContent = "The archive passed preflight and is waiting for your confirmation.";
+    stopDatabasePolling();
+    return;
+  }
+  if (pending.state === "scheduled" || pending.state === "running") {
+    box.hidden = false;
+    box.innerHTML = "<p>Restore " + (pending.state === "scheduled" ? "scheduled" : "running") +
+      " · schema <code>" + esc(pending.source_latest) + "</code>.</p>";
+    if (progress) {
+      progress.textContent = "The web service is restarting; this page will reconnect and reload when the restore finishes.";
+    }
+    startDatabasePolling();
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = "<p class='warnbox'>Restore request is in an unrecognized state: " +
+    esc(pending.state || "unknown") + "</p>";
+}
+
+function renderDatabaseStatus(data) {
+  const badge = $("#settings-database-status");
+  const last = $("#settings-db-last-result");
+  const pending = data.pending || null;
+  const result = data.last_result || null;
+  const current = data.state || "idle";
+  let label = "ready";
+  let cls = "badge";
+  if (current === "awaiting_confirmation") {
+    label = "awaiting confirmation";
+    cls = "badge warn";
+  } else if (current === "restarting" || current === "running") {
+    label = current;
+    cls = "badge warn";
+  } else if (current === "failure" || current === "restore_state_unknown") {
+    label = "state error";
+    cls = "badge warn";
+  } else if (result) {
+    if (result.state === "success") { label = "last restore succeeded"; }
+    else if (result.state === "failure") { label = "last restore failed"; cls = "badge warn"; }
+    else if (result.state === "canceled") { label = "last restore canceled"; }
+  }
+  if (badge) {
+    badge.textContent = label;
+    badge.className = cls;
+  }
+  if (last) {
+    let html = "";
+    if (current === "failure" && data.message) {
+      html += "<p class='warnbox'>" + esc(data.message) + "</p>";
+    }
+    if (result) {
+      html += "<p class='" + (result.state === "failure" ? "warnbox" : "muted") + "'>" +
+        esc(result.message || "") + " <span class='muted'>" + esc(result.timestamp || "") + "</span></p>";
+      if (result.backup) {
+        html += "<p class='muted'>Pre-restore backup: <code>" + esc(result.backup) + "</code></p>";
+      }
+    }
+    last.innerHTML = html;
+  }
+  renderPendingDatabase(pending);
+  if (current === "restarting" || current === "running") startDatabasePolling();
+}
+
+async function loadDatabaseStatus() {
+  try {
+    renderDatabaseStatus(await api("/api/database/status"));
+  } catch (error) {
+    const badge = $("#settings-database-status");
+    if (badge) { badge.textContent = "error"; badge.className = "badge warn"; }
+    const last = $("#settings-db-last-result");
+    if (last) last.innerHTML = "<p class='warnbox'>Database status failed: " + esc(error.message) + "</p>";
+  }
+}
+
+async function databasePollTick() {
+  databasePollTimer = null;
+  databasePollAttempts += 1;
+  let data;
+  try {
+    data = await api("/api/database/status");
+  } catch (error) {
+    const progress = $("#settings-db-restore-progress");
+    if (databasePollAttempts < 90) {
+      queueDatabasePoll(2000);
+    } else if (progress) {
+      progress.textContent = "The web service did not return; reload the page or check the server logs.";
+    }
+    return;
+  }
+  renderDatabaseStatus(data);
+  const current = data.state || "idle";
+  if (current === "restarting" || current === "running") {
+    if (databasePollAttempts < 90) queueDatabasePoll(2000);
+    return;
+  }
+  const result = data.last_result;
+  if (result && result.restored) {
+    if (result.state === "success") {
+      notify("Database restored. Reloading…");
+    } else {
+      notify("Database restored, but a service warning was reported. Reloading…", "error");
+    }
+    setTimeout(() => window.location.reload(), 800);
+  } else if (result && result.state === "failure") {
+    notify("Database restore failed.", "error");
+  }
+}
+
+async function confirmDatabaseRestore(token) {
+  if (!window.confirm("Replace the live database with this archive and restart the web service? " +
+      "A pre-restore backup is kept.")) return;
+  const box = $("#settings-db-restore-confirm-box");
+  const progress = $("#settings-db-restore-progress");
+  const msg = $("#settings-db-restore-msg");
+  if (box) box.hidden = true;
+  if (progress) progress.textContent = "Restarting the web service…";
+  try {
+    await api("/api/database/restore/confirm", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+    if (progress) progress.textContent = "Service restarting; waiting for the restore result…";
+  } catch (error) {
+    if (error.status) {
+      if (progress) progress.textContent = "";
+      if (msg) msg.textContent = "Restore was not scheduled: " + error.message;
+      notify("Restore was not scheduled.", "error");
+      await loadDatabaseStatus();
+      return;
+    }
+    if (progress) progress.textContent = "Service restarting; waiting for the restore result…";
+  }
+  startDatabasePolling();
+}
+
+async function cancelDatabaseRestore(token) {
+  const msg = $("#settings-db-restore-msg");
+  try {
+    await api("/api/database/restore/cancel", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+    if (msg) msg.textContent = "Uploaded archive discarded.";
+    notify("Uploaded archive discarded.");
+    await loadDatabaseStatus();
+  } catch (error) {
+    if (msg) msg.textContent = "Cancel failed: " + error.message;
+    notify("Cancel failed.", "error");
+  }
+}
+
 async function loadSettings() {
   let data;
   try {
@@ -1688,6 +1891,7 @@ async function loadSettings() {
     $("#settings-ios-status").textContent = "error";
     $("#settings-ios-msg").textContent = "iOS settings failed: " + error.message;
   }
+  await loadDatabaseStatus();
   try {
     const modalityData = await api("/api/modalities");
     renderModalities(modalityData);
@@ -1765,4 +1969,68 @@ $("#settings-defaults-save").addEventListener("click", () => {
   applyStoredUiDefaults();
   $("#settings-defaults-msg").textContent = "Saved in this browser.";
   notify("Prescribe defaults saved in this browser.");
+});
+
+const databaseExportButton = $("#settings-db-export");
+if (databaseExportButton) databaseExportButton.addEventListener("click", async () => {
+  const msg = $("#settings-db-export-msg");
+  const resultBox = $("#settings-db-export-result");
+  if (msg) msg.textContent = "Creating archive…";
+  try {
+    const result = await api("/api/database/export", { method: "POST", body: "{}" });
+    if (msg) msg.textContent = "Archive created.";
+    if (resultBox) {
+      resultBox.innerHTML = "<p>Schema <code>" + esc(result.schema_latest) + "</code> · " +
+        esc(formatTransferBytes(result.bytes)) + " · <a class='button-link' href='" +
+        esc(result.download_url) + "' download='" + esc(result.name) + "'>Download " +
+        esc(result.name) + "</a></p><p class='warnbox'>" + esc(result.warning) + "</p>";
+    }
+    notify("Database archive created.");
+  } catch (error) {
+    if (msg) msg.textContent = "";
+    if (resultBox) {
+      resultBox.innerHTML = "<p class='warnbox'>Save DB failed: " + esc(error.message) + "</p>";
+    }
+    notify("Save DB failed.", "error");
+  }
+});
+
+const databaseRestoreButton = $("#settings-db-restore-upload");
+if (databaseRestoreButton) databaseRestoreButton.addEventListener("click", async () => {
+  const input = $("#settings-db-restore-file");
+  const msg = $("#settings-db-restore-msg");
+  const box = $("#settings-db-restore-confirm-box");
+  const progress = $("#settings-db-restore-progress");
+  const file = input && input.files ? input.files[0] : null;
+  if (!file) {
+    if (msg) msg.textContent = "Choose a Save DB archive (.tar.gz) first.";
+    return;
+  }
+  if (msg) msg.textContent = "Uploading and checking…";
+  if (box) { box.hidden = true; box.innerHTML = ""; }
+  if (progress) progress.textContent = "";
+  databaseRestoreButton.disabled = true;
+  try {
+    const response = await fetch("/api/database/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    const text = await response.text();
+    let data;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
+    if (!response.ok) {
+      const error = new Error(data.error || response.statusText);
+      error.status = response.status;
+      throw error;
+    }
+    if (msg) msg.textContent = "Archive checked; confirm the restore below.";
+    renderPendingDatabase(data.pending);
+    notify("Archive checked; confirm the restore.");
+  } catch (error) {
+    if (msg) msg.textContent = "Upload rejected: " + (error.message || "unknown error");
+    notify("Restore upload rejected.", "error");
+  } finally {
+    databaseRestoreButton.disabled = false;
+  }
 });

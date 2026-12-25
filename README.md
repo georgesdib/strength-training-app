@@ -164,6 +164,19 @@ and it is deliberately conservative. Anything the fill cannot prove safe aborts 
 target is touched. The archive contains personal health data and is not encrypted, so
 transfer it over SSH or an encrypted disk.
 
+The local web UI exposes the common single-host case under **Settings → Database**. **Save DB**
+creates an unencrypted DB-only archive (no local config) from the live database and offers it as
+an attachment; **Restore DB** streams a Save DB archive to private staging, requires the
+archive's migration set to equal the running code's migration set (no upgrade), asks for
+explicit confirmation, restarts `strength-coach-web.service` and replaces the database before
+the restarted process opens SQLite. The utility's `coach.db.pre-transfer-*` backup is kept, and
+staging files are removed. The web restore does not accept `.tar.gz.gpg`, local config or
+`--upgrade`/`--upgrade-fill`; the scheduled encrypted whole-repository backup described below
+is separate and unchanged. On macOS, Save DB and its download work, but restore is CLI-only
+because the in-page confirmation needs the Linux systemd service; the Restore DB panel shows the
+stop-then-`tools/db_transfer.py import --strict-code-schema` commands. See
+[`docs/operations/DATABASE-TRANSFER.md`](docs/operations/DATABASE-TRANSFER.md).
+
 The whole-project backup lives in the portfolio repository:
 [`scripts/backup_app.py`](https://github.com/georgesdib/strength-app/blob/main/scripts/backup_app.py).
 It archives the portfolio, this repository and the iOS client together, adds a consistent

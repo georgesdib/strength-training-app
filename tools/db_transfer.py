@@ -34,6 +34,11 @@ safely. App-owned operational state (the scheduler's `scheduled_job` rows) is ex
 that merge and rebuilt by the app, because timestamps and leases legitimately differ between
 machines. It never overwrites an existing row.
 
+--strict-code-schema is the exact-schema restore used by the web UI: the archive's migration
+set must equal the running code's migration set, regardless of the current target database,
+and no upgrade is performed. `preflight_archive()` runs the same archive, checksum, integrity,
+local-config and strict-code-schema checks without opening the live target.
+
 --create allows a missing target. The target is created at the local code's schema only after
 all archive, schema and --force checks pass; a dry run never creates it. A created target has
 no prior data, so no backup is written for it.
@@ -80,6 +85,20 @@ OPERATIONAL_FILL_EXCLUSIONS = frozenset({"scheduled_job"})
 
 class TransferError(RuntimeError):
     """A transfer cannot proceed without risking the target database."""
+
+    code = "transfer_error"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        details: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        self.details = dict(details or {})
 
 
 @dataclass(frozen=True)
@@ -139,6 +158,21 @@ class ImportResult:
     filled_rows: int = 0
     local_config: tuple[str, ...] = ()
     config_backup: Path | None = None
+
+
+@dataclass(frozen=True)
+class ArchivePreflight:
+    """Validated archive metadata checked against the running code's schema."""
+
+    archive: Path
+    source: SchemaFingerprint
+    code: SchemaFingerprint
+    format_version: int
+    app_version: str
+    created_at: str
+    source_name: str
+    db_sha256: str
+    db_bytes: int
 
 
 def _sha256(path: Path) -> str:
@@ -307,9 +341,15 @@ def _fingerprint_from_connection(conn: sqlite3.Connection, where: Path) -> Schem
             "SELECT version, checksum FROM schema_migration ORDER BY version"
         ).fetchall()
     except sqlite3.Error as exc:
-        raise TransferError(f"{where} is not a Strength Coach database: {exc}") from exc
+        raise TransferError(
+            f"{where} is not a Strength Coach database: {exc}",
+            code="not_database",
+        ) from exc
     if not rows:
-        raise TransferError(f"{where} has no applied migrations; refusing to transfer an empty schema")
+        raise TransferError(
+            f"{where} has no applied migrations; refusing to transfer an empty schema",
+            code="not_database",
+        )
     migrations = tuple((str(row[0]), str(row[1])) for row in rows)
     return SchemaFingerprint(migrations)
 
@@ -317,7 +357,7 @@ def _fingerprint_from_connection(conn: sqlite3.Connection, where: Path) -> Schem
 def read_fingerprint(path: Path) -> SchemaFingerprint:
     """Read the migration set without modifying the database."""
     if not path.is_file():
-        raise TransferError(f"database not found: {path}")
+        raise TransferError(f"database not found: {path}", code="not_found")
     with contextlib.closing(_connect_read_only(path)) as conn:
         return _fingerprint_from_connection(conn, path)
 
@@ -332,6 +372,11 @@ def _sidecar_paths(db_path: Path) -> tuple[Path, Path]:
 def _local_fingerprint() -> SchemaFingerprint:
     migrations = store_db.discover_migrations()
     return SchemaFingerprint(tuple((item.version, item.checksum) for item in migrations))
+
+
+def local_fingerprint() -> SchemaFingerprint:
+    """Return the migration set embedded in the running code."""
+    return _local_fingerprint()
 
 
 def _is_ancestor(older: SchemaFingerprint, newer: SchemaFingerprint) -> bool:
@@ -624,30 +669,71 @@ def _extract_archive(archive: Path, destination: Path) -> tuple[Path, dict]:
             for member in tar.getmembers():
                 expected = member.name in {ARCHIVE_DB, ARCHIVE_MANIFEST}
                 if not expected and not _safe_config_member(member.name):
-                    raise TransferError(f"unexpected archive member: {member.name!r}")
+                    raise TransferError(
+                        f"unexpected archive member: {member.name!r}",
+                        code="invalid_archive",
+                    )
                 if not member.isfile():
-                    raise TransferError(f"archive member is not a regular file: {member.name!r}")
+                    raise TransferError(
+                        f"archive member is not a regular file: {member.name!r}",
+                        code="invalid_archive",
+                    )
                 if member.name in members:
-                    raise TransferError(f"duplicate archive member: {member.name!r}")
+                    raise TransferError(
+                        f"duplicate archive member: {member.name!r}",
+                        code="invalid_archive",
+                    )
                 members[member.name] = member
             if not {ARCHIVE_DB, ARCHIVE_MANIFEST}.issubset(members):
-                raise TransferError("archive must contain coach.db and manifest.json")
+                raise TransferError(
+                    "archive must contain coach.db and manifest.json",
+                    code="invalid_archive",
+                )
             for name, member in members.items():
                 handle = tar.extractfile(member)
                 if handle is None:
-                    raise TransferError(f"cannot read archive member: {name}")
+                    raise TransferError(
+                        f"cannot read archive member: {name}",
+                        code="invalid_archive",
+                    )
                 target = destination / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(handle.read())
     except tarfile.TarError as exc:
-        raise TransferError(f"archive is not a valid .tar.gz: {exc}") from exc
+        if _looks_like_gpg(archive):
+            raise TransferError(
+                "GPG-encrypted archives are not supported; upload an unencrypted Save DB .tar.gz",
+                code="encrypted_archive",
+            ) from exc
+        raise TransferError(
+            f"archive is not a valid .tar.gz: {exc}",
+            code="invalid_archive",
+        ) from exc
     try:
         manifest = json.loads((destination / ARCHIVE_MANIFEST).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise TransferError("manifest.json is not valid JSON") from exc
+        raise TransferError(
+            "manifest.json is not valid JSON",
+            code="invalid_manifest",
+        ) from exc
     if not isinstance(manifest, dict):
-        raise TransferError("manifest.json must contain a JSON object")
+        raise TransferError(
+            "manifest.json must contain a JSON object",
+            code="invalid_manifest",
+        )
     return destination / ARCHIVE_DB, manifest
+
+
+def _looks_like_gpg(archive: Path) -> bool:
+    """True for ASCII-armored or binary OpenPGP input that is not a transfer tarball."""
+    try:
+        with archive.open("rb") as handle:
+            header = handle.read(64)
+    except OSError:
+        return False
+    if header.startswith(b"-----BEGIN PGP"):
+        return True
+    return bool(header) and header[0] >= 0x80
 
 
 def _validate_local_config_manifest(
@@ -708,29 +794,53 @@ def _validate_manifest(
     archive_root: Path,
 ) -> list[dict[str, object]]:
     if manifest.get("format") != FORMAT:
-        raise TransferError(f"not a {FORMAT} archive")
+        raise TransferError(f"not a {FORMAT} archive", code="not_transfer_archive")
     format_version = manifest.get("format_version")
     if format_version not in SUPPORTED_FORMAT_VERSIONS:
-        raise TransferError(f"unsupported archive format version: {format_version!r}")
+        raise TransferError(
+            f"unsupported archive format version: {format_version!r}",
+            code="unsupported_format_version",
+        )
     if manifest.get("db_sha256") != _sha256(db_path):
-        raise TransferError("database checksum does not match the manifest")
+        raise TransferError(
+            "database checksum does not match the manifest",
+            code="checksum_mismatch",
+        )
     if manifest.get("db_bytes") != db_path.stat().st_size:
-        raise TransferError("database size does not match the manifest")
+        raise TransferError(
+            "database size does not match the manifest",
+            code="checksum_mismatch",
+        )
     schema = manifest.get("schema")
     if not isinstance(schema, dict) or not isinstance(schema.get("migrations"), list):
-        raise TransferError("manifest has no schema migration list")
+        raise TransferError(
+            "manifest has no schema migration list",
+            code="invalid_manifest",
+        )
     try:
         recorded = tuple(
             (str(row["version"]), str(row["checksum"])) for row in schema["migrations"]
         )
     except (KeyError, TypeError) as exc:
-        raise TransferError("manifest schema entries are malformed") from exc
+        raise TransferError(
+            "manifest schema entries are malformed",
+            code="invalid_manifest",
+        ) from exc
     if recorded != fingerprint.migrations:
-        raise TransferError("manifest schema does not match the database inside the archive")
+        raise TransferError(
+            "manifest schema does not match the database inside the archive",
+            code="invalid_manifest",
+        )
     if schema.get("latest") != fingerprint.latest:
-        raise TransferError("manifest schema latest version does not match the archive")
+        raise TransferError(
+            "manifest schema latest version does not match the archive",
+            code="invalid_manifest",
+        )
     if schema.get("fingerprint_sha256") != fingerprint.digest:
-        raise TransferError("manifest schema fingerprint does not match the archive")
+        raise TransferError(
+            "manifest schema fingerprint does not match the archive",
+            code="invalid_manifest",
+        )
     return _validate_local_config_manifest(manifest, archive_root, int(format_version))
 
 
@@ -753,7 +863,45 @@ def _require_same_schema(source: SchemaFingerprint, target: SchemaFingerprint) -
         details.append(f"only target: {', '.join(only_target)}")
     if changed:
         details.append(f"checksum differs: {', '.join(changed)}")
-    raise TransferError("database schema mismatch: " + "; ".join(details))
+    raise TransferError(
+        "database schema mismatch: " + "; ".join(details),
+        code="schema_mismatch",
+        details={
+            "archive_schema": source.latest,
+            "target_schema": target.latest,
+        },
+    )
+
+
+def _require_code_schema(source: SchemaFingerprint, code: SchemaFingerprint) -> None:
+    """Require the archive's migration set to equal the running code's set."""
+    if source.migrations == code.migrations:
+        return
+    source_map = dict(source.migrations)
+    code_map = dict(code.migrations)
+    only_archive = sorted(set(source_map) - set(code_map))
+    only_code = sorted(set(code_map) - set(source_map))
+    changed = sorted(
+        version
+        for version in set(source_map) & set(code_map)
+        if source_map[version] != code_map[version]
+    )
+    details = [f"archive latest {source.latest}, code latest {code.latest}"]
+    if only_archive:
+        details.append(f"only archive: {', '.join(only_archive)}")
+    if only_code:
+        details.append(f"only code: {', '.join(only_code)}")
+    if changed:
+        details.append(f"checksum differs: {', '.join(changed)}")
+    raise TransferError(
+        "archive schema mismatch (strict code schema): " + "; ".join(details)
+        + "; restore requires an exact match and never upgrades",
+        code="schema_mismatch",
+        details={
+            "archive_schema": source.latest,
+            "code_schema": code.latest,
+        },
+    )
 
 
 def _require_not_in_use(db_path: Path) -> None:
@@ -763,8 +911,14 @@ def _require_not_in_use(db_path: Path) -> None:
         sidecar = db_path.with_name(db_path.name + suffix)
         if sidecar.exists():
             raise TransferError(
-                f"target database is in use ({sidecar.name} exists); stop the app before import"
+                f"target database is in use ({sidecar.name} exists); stop the app before import",
+                code="database_in_use",
             )
+
+
+def require_not_in_use(db_path: Path) -> None:
+    """Public WAL-sidecar guard used by the web restore helper."""
+    _require_not_in_use(db_path)
 
 
 def _backup_target(db_path: Path, backup_dir: Path | None) -> Path:
@@ -801,6 +955,71 @@ def _verify_database(path: Path, expected: SchemaFingerprint, temp_dir: Path) ->
         raise TransferError(f"database integrity check failed: {result[0] if result else 'no result'}")
 
 
+def _verify_archive_integrity(db_path: Path) -> None:
+    """Run SQLite's integrity check on the archive's extracted database."""
+    with contextlib.closing(_connect_read_only(db_path)) as conn:
+        try:
+            result = conn.execute("PRAGMA integrity_check").fetchone()
+        except sqlite3.Error as exc:
+            raise TransferError(
+                f"archive database integrity check failed: {exc}",
+                code="integrity_failed",
+            ) from exc
+    if not result or result[0] != "ok":
+        raise TransferError(
+            f"archive database integrity check failed: {result[0] if result else 'no result'}",
+            code="integrity_failed",
+        )
+
+
+def preflight_archive(
+    archive: Path,
+    *,
+    code_fingerprint: SchemaFingerprint | None = None,
+) -> ArchivePreflight:
+    """Validate a DB-only archive against the running code without opening the target.
+
+    The checks match import's archive validation plus an integrity check and the strict code
+    schema rule: the archive's migration set must equal the running code's migration set.
+    Local-config archives and encrypted archives are rejected. The live target database is
+    never opened or modified.
+    """
+    archive = archive.expanduser().resolve()
+    if not archive.is_file():
+        raise TransferError(f"archive not found: {archive}", code="not_found")
+    code = code_fingerprint or _local_fingerprint()
+    with tempfile.TemporaryDirectory(prefix="strength-db-preflight-") as temp_dir:
+        temp = Path(temp_dir)
+        source_db, manifest = _extract_archive(archive, temp)
+        source_fingerprint = read_fingerprint(source_db)
+        local_config = _validate_manifest(manifest, source_db, source_fingerprint, temp)
+        if local_config:
+            raise TransferError(
+                "archive contains local config; only DB-only Save DB archives are accepted",
+                code="local_config_not_allowed",
+            )
+        _verify_archive_integrity(source_db)
+        _require_code_schema(source_fingerprint, code)
+        format_version = manifest.get("format_version")
+        db_bytes = manifest.get("db_bytes")
+        if not isinstance(format_version, int) or not isinstance(db_bytes, int):
+            raise TransferError(
+                "manifest metadata is malformed",
+                code="invalid_manifest",
+            )
+        return ArchivePreflight(
+            archive=archive,
+            source=source_fingerprint,
+            code=code,
+            format_version=format_version,
+            app_version=str(manifest.get("app_version") or "unknown"),
+            created_at=str(manifest.get("created_at") or ""),
+            source_name=str(manifest.get("source_name") or ""),
+            db_sha256=str(manifest.get("db_sha256") or ""),
+            db_bytes=db_bytes,
+        )
+
+
 def import_database(
     archive: Path,
     db_path: Path,
@@ -813,6 +1032,7 @@ def import_database(
     create: bool = False,
     include_local_config: bool = False,
     config_dir: Path | None = None,
+    strict_code_schema: bool = False,
 ) -> ImportResult:
     """Verify an archive and replace the target database if every check passes."""
     archive = archive.expanduser().resolve()
@@ -829,6 +1049,11 @@ def import_database(
         )
     if fill and not upgrade:
         upgrade = True
+    if strict_code_schema and (upgrade or fill):
+        raise TransferError(
+            "--strict-code-schema cannot be combined with --upgrade or --upgrade-fill",
+            code="invalid_options",
+        )
 
     _require_not_in_use(db_path)
     with tempfile.TemporaryDirectory(prefix="strength-db-import-") as temp_dir:
@@ -838,23 +1063,33 @@ def import_database(
         local_config = _validate_manifest(
             manifest, source_db, source_fingerprint, temp
         )
+        if strict_code_schema and local_config:
+            raise TransferError(
+                "archive contains local config; strict code-schema restore does not restore local config",
+                code="local_config_not_allowed",
+            )
         if local_config and not include_local_config:
             raise TransferError(
-                "archive contains local config; pass --include-local-config to restore it"
+                "archive contains local config; pass --include-local-config to restore it",
+                code="local_config_not_allowed",
             )
         if local_config:
             _validate_config_targets(config_root, local_config)
+        local_code = _local_fingerprint()
+        if strict_code_schema:
+            _require_code_schema(source_fingerprint, local_code)
         # A missing target has the local code's schema: it will be created at that schema if
         # the transfer succeeds. A dry run checks against that same fingerprint without
         # creating the file or a backup.
-        target_fingerprint = (
-            _local_fingerprint() if target_missing else _read_fingerprint_copy(db_path, temp)
-        )
+        if target_missing or strict_code_schema:
+            target_fingerprint = local_code
+        else:
+            target_fingerprint = _read_fingerprint_copy(db_path, temp)
 
         upgraded_from = None
         filled_rows = 0
         if upgrade:
-            code = _local_fingerprint()
+            code = local_code
             _require_ancestor(source_fingerprint, code, "source")
             _require_ancestor(target_fingerprint, code, "target")
             if fill and target_fingerprint != code:
@@ -867,7 +1102,8 @@ def import_database(
             if fill and not target_missing:
                 filled_rows = _fill_from_target(source_db, db_path, temp)
         else:
-            _require_same_schema(source_fingerprint, target_fingerprint)
+            if not strict_code_schema:
+                _require_same_schema(source_fingerprint, target_fingerprint)
         _require_not_in_use(db_path)
 
         config_paths = tuple(str(entry["path"]) for entry in local_config)
@@ -957,7 +1193,9 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Default import requires exact schema equality. --upgrade applies missing local "
             "migrations to an older source and fails on downgrade. --upgrade-fill also copies "
-            "target-only rows and fails if any row cannot be merged safely. Use "
+            "target-only rows and fails if any row cannot be merged safely. "
+            "--strict-code-schema requires the archive schema to equal the running code's "
+            "migration set and never upgrades. Use "
             "--include-local-config to carry git-ignored local overlays; import requires it "
             "when the archive contains them. Import is destructive: stop the app, verify the "
             "source, and pass --force. Use --dry-run to check everything without replacing "
@@ -1006,6 +1244,14 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="upgrade, then copy target-only rows; fail if the merge is not safe",
     )
+    mode.add_argument(
+        "--strict-code-schema",
+        action="store_true",
+        help=(
+            "require the archive schema to equal the running code's migration set; "
+            "never upgrade (used by the web UI restore)"
+        ),
+    )
     return parser
 
 
@@ -1043,6 +1289,7 @@ def main(argv: list[str] | None = None) -> int:
             fill=args.upgrade_fill,
             create=args.create,
             include_local_config=args.include_local_config,
+            strict_code_schema=args.strict_code_schema,
         )
         print(f"Source schema: {result.source.latest}")
         print(f"Target schema: {result.target.latest}")
