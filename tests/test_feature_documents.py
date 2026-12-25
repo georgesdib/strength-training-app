@@ -283,7 +283,7 @@ def test_features_from_documents_applies_stored_overrides() -> None:
                 "continuity.factor_floor": 0.8,
                 "fatigue.pooling_k": 12,
                 "warmup.percents": [0.5, 0.75, 0.9],
-                "high_intensity.override": {"lookback_days": 10},
+                "recovery_guard.override": {"lookback_days": 10},
                 "budget": {"tolerance": 0.15},
             },
             effective_from="2026-01-01",

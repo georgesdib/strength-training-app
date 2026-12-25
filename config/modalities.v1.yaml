@@ -188,7 +188,7 @@ modules:
     toggleable: false
     dependencies: [spinal]
     citations: []
-    factors: [high_intensity.override]
+    factors: [recovery_guard.override]
     doc: docs/plans/HIGH-INTENSITY-EXPOSURE-PLAN.md
 
   - id: selection

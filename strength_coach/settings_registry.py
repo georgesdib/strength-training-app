@@ -344,9 +344,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "warmup.v1.yaml", "prescription_policy", "Ramp reps."),
         _d("warmup.apply_to_essential", "Warmup", "Essential only", "bool", True,
            "warmup.v1.yaml", "prescription_policy", "Only main lifts get ramps."),
-        _d("high_intensity.override", "Recovery guard", "Guard windows", "table", {},
+        _d("recovery_guard.override", "Recovery guard", "Guard windows", "table", {},
            "recovery-guard.v1.yaml", "guarded_safety",
-           "Guarded lookback, symptom window and RIR-0 recovery windows."),
+           "Guarded lookback, symptom window and recovery windows."),
         # Resolver scalar tunables. Structural pools/patterns live in
         # config/template-resolver.v1.yaml; these values are append-only profile settings so a
         # change is effective-dated and auditable. The generator reads them when the flag is
@@ -554,7 +554,7 @@ def _snapshot_values() -> dict[str, Any]:
     continuity = continuity_feature.CalibrationConfig.load()
     fatigue = fatigue_feature.ModelConfig.load()
     warmup = warmup_feature.WarmupConfig.load()
-    exposure = RecoveryGuardConfig.load()
+    guard = RecoveryGuardConfig.load()
     values: dict[str, Any] = {
         "undulation.enabled": bool(undulation.enabled),
         "undulation.cycle_weeks": int(undulation.cycle_weeks),
@@ -618,10 +618,10 @@ def _snapshot_values() -> dict[str, Any]:
         "warmup.percents": list(warmup.percents),
         "warmup.reps": list(warmup.reps),
         "warmup.apply_to_essential": bool(warmup.apply_to_essential),
-        "high_intensity.override": {
-            "lookback_days": int(exposure.lookback_days),
-            "active_back_symptom_days": int(exposure.active_back_symptom_days),
-            "windows_hours": dict(exposure.windows or {}),
+        "recovery_guard.override": {
+            "lookback_days": int(guard.lookback_days),
+            "active_back_symptom_days": int(guard.active_back_symptom_days),
+            "windows_hours": dict(guard.windows),
         },
     }
     # Profile-backed defaults live in config/settings-defaults.v1.yaml. A user override is

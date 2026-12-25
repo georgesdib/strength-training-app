@@ -855,7 +855,6 @@ var base = {
   special: {power: {sets: 2, reps: 8,
                     mean_velocity_change: [{exercise_id: "jump_squats", load_kg: 20,
                                             n: 2, change_pct: -10.0}]},
-            high_intensity: [],
             quality_stop: {status: "not_recorded"},
             spinal: {label: "ordinal exposure", weekly_cost: 1, weekly_cap: 6,
                      heavy_sets: {total_sets: 1, rir_max: 1},

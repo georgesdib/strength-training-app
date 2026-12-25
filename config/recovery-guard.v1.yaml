@@ -1,12 +1,35 @@
 # Recovery guard. These are policy assumptions, not measured recovery constants. The guard is
-# advisory and derived from RIR-0 primary-compound sets; it never changes a load, RIR or set.
-schema_version: "1.0.0"
+# advisory and derived from qualifying primary-compound sets; it never changes a load, RIR or
+# set. `qualifying` is the default RIR-0 / 1-5 rep definition.
+schema_version: "1.1.0"
 
 lookback_days: 7
 active_back_symptom_days: 14
 
+qualifying:
+  rir: 0
+  min_reps: 1
+  max_reps: 5
+
+patterns:
+  axial:
+    - hinge
+    - hinge_unilateral
+    - hinge_ballistic
+    - squat
+    - squat_unilateral
+    - erector_extension
+  upper:
+    - horizontal_push
+    - horizontal_push_bw
+    - vertical_push
+    - horizontal_pull
+    - vertical_pull
+    - elbow_flexion
+
 windows_hours:
   upper: 24
-  lower_3rm_5rm: 24
+  unknown: 24
+  lower_2rm_5rm: 24
   lower_1rm: 48
   active_back_symptom: 72

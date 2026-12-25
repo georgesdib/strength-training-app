@@ -140,19 +140,32 @@ def _validate_overrides(
                 for k, v in costs.items()
             ):
                 raise ValueError("spinal costs must be a map of numbers")
-        if key == "high_intensity.override":
+        if key == "recovery_guard.override":
             if not isinstance(value, dict):
-                raise ValueError("high_intensity.override must be an object")
+                raise ValueError("recovery_guard.override must be an object")
+            unknown = sorted(
+                set(value) - {"lookback_days", "active_back_symptom_days", "windows_hours"}
+            )
+            if unknown:
+                raise ValueError(
+                    "recovery_guard.override has unsupported keys: " + ", ".join(unknown)
+                )
             if int(value.get("lookback_days", 1)) < 1:
-                raise ValueError("high-intensity lookback must be positive")
+                raise ValueError("recovery-guard lookback must be positive")
             if int(value.get("active_back_symptom_days", 0)) < 0:
-                raise ValueError("high-intensity symptom window must be non-negative")
+                raise ValueError("recovery-guard symptom window must be non-negative")
             windows = value.get("windows_hours") or {}
             if not isinstance(windows, dict) or not all(
                 isinstance(k, str) and isinstance(v, int) and v >= 1
                 for k, v in windows.items()
             ):
-                raise ValueError("high-intensity windows must be a map of positive hours")
+                raise ValueError("recovery-guard windows must be a map of positive hours")
+            unknown_windows = sorted(set(windows) - set(guard_feature.WINDOW_KEYS))
+            if unknown_windows:
+                raise ValueError(
+                    "recovery_guard.override windows_hours has unsupported keys: "
+                    + ", ".join(unknown_windows)
+                )
         clean[str(key)] = value
     if "budget" in clean:
         from strength_coach.prescribe.volume_budget import BudgetConfig
@@ -488,19 +501,19 @@ def features_from_documents(
     )
 
     guard = guard_feature.RecoveryGuardConfig.from_document(config.guard)
-    exposure_override = overrides.get("high_intensity.override") or {}
-    if exposure_override:
-        windows = {str(k): int(v) for k, v in (guard.windows or {}).items()}
+    guard_override = overrides.get("recovery_guard.override") or {}
+    if guard_override:
+        windows = {str(k): int(v) for k, v in guard.windows.items()}
         windows.update({
             str(k): int(v)
-            for k, v in (exposure_override.get("windows_hours") or {}).items()
+            for k, v in (guard_override.get("windows_hours") or {}).items()
         })
         guard = replace(
             guard,
-            lookback_days=int(exposure_override.get("lookback_days", guard.lookback_days)),
+            lookback_days=int(guard_override.get("lookback_days", guard.lookback_days)),
             active_back_symptom_days=int(
-                exposure_override.get("active_back_symptom_days",
-                                     guard.active_back_symptom_days)
+                guard_override.get("active_back_symptom_days",
+                                   guard.active_back_symptom_days)
             ),
             windows=windows,
         )

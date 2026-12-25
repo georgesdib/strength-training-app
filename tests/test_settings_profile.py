@@ -359,7 +359,7 @@ def test_guarded_settings_require_confirmation_and_reason():
     assert resolved.spinal_costs["rdl"] == 1
 
 
-def test_5c_feature_settings_and_guarded_exposure_override():
+def test_5c_feature_settings_and_guarded_recovery_override():
     store = _store()
     try:
         conn = store.connection
@@ -368,14 +368,14 @@ def test_5c_feature_settings_and_guarded_exposure_override():
             set_values={
                 "continuity.apply": False,
                 "warmup.percents": [0.5, 0.8],
-                "high_intensity.override": {
+                "recovery_guard.override": {
                     "lookback_days": 3,
                     "windows_hours": {"upper": 12},
                 },
             },
             effective_from="2026-10-26",
             guard_confirmed=True,
-            reason="exposure review",
+            reason="guard review",
         )
         resolved = settings_profile.feature_settings(conn, "2026-10-26")
     finally:
@@ -384,6 +384,22 @@ def test_5c_feature_settings_and_guarded_exposure_override():
     assert resolved.warmup.percents == (0.5, 0.8)
     assert resolved.guard.lookback_days == 3
     assert resolved.guard.windows["upper"] == 12
+
+
+def test_guard_override_rejects_unsupported_keys():
+    store = _store()
+    try:
+        conn = store.connection
+        with pytest.raises(ValueError, match="unsupported keys"):
+            settings_profile.save(
+                conn,
+                set_values={"recovery_guard.override": {"qualifying": {"rir": 0}}},
+                effective_from="2026-10-26",
+                guard_confirmed=True,
+                reason="guard review",
+            )
+    finally:
+        store.close()
 
 
 def test_effective_set_accounting_is_profile_backed():

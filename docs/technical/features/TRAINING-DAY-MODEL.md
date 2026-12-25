@@ -92,7 +92,7 @@ second fragment shares the day's plan, block state and duration rules only.
 
 ## 11. Recovery guard
 
-- The advisory recovery guard reads qualifying RIR-0 primary-compound working sets; there is no stored exposure row or test record to reconcile with the day grouping.
+- The advisory recovery guard reads qualifying primary-compound working sets; there is no stored exposure row or test record to reconcile with the day grouping.
 - Its windows use the set dates as logged; the training-day grouping does not collapse or duplicate them.
 
 ## 12. Data migration and compatibility

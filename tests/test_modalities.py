@@ -38,7 +38,7 @@ def test_modalities_cli_list_and_set(tmp_path, capsys):
     assert "deload: off" in capsys.readouterr().out
 
 
-def test_selection_and_high_intensity_are_not_plain_toggles():
+def test_selection_and_recovery_guard_are_not_plain_toggles():
     store = db.Store(":memory:")
     try:
         conn = store.connection
@@ -50,7 +50,7 @@ def test_selection_and_high_intensity_are_not_plain_toggles():
         with pytest.raises(ValueError, match="guarded"):
             modalities.update(
                 conn, "recovery_guard",
-                factors={"high_intensity.override": {"lookback_days": 3}},
+                factors={"recovery_guard.override": {"lookback_days": 3}},
                 effective_from="2026-10-26",
             )
     finally:

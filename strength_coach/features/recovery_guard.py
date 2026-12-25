@@ -1,10 +1,10 @@
-"""Advisory recovery guard derived from RIR-0 sets on primary compounds.
+"""Advisory recovery guard derived from qualifying sets on primary compounds.
 
-There is no exposure ledger: a qualifying set is a clean working set on a primary compound,
-logged at RIR exactly 0 with 1-5 reps, so it also produces a valid e1RM observation. The guard
-only reports that another near-maximal exposure should wait; it never changes a load, set or
-RIR. Sets above five reps are ordinary hard training and are left to the existing readiness,
-volume and fatigue rules.
+There is no exposure ledger: a qualifying set is a clean working set on a primary compound
+whose RIR and rep range match the guard config, so it also produces a valid e1RM observation.
+The guard only reports that another near-maximal exposure should wait; it never changes a load,
+set or RIR. Sets outside the configured range are ordinary hard training and are left to the
+existing readiness, volume and fatigue rules.
 """
 
 from __future__ import annotations
@@ -22,52 +22,164 @@ from strength_coach.features import derived
 from strength_coach.store import queries
 from strength_coach.utils import config_io, exercises
 
-AXIAL_PATTERNS = {
-    "hinge", "hinge_unilateral", "hinge_ballistic", "squat", "squat_unilateral",
-    "erector_extension",
-}
-UPPER_PATTERNS = {
-    "horizontal_push", "horizontal_push_bw", "vertical_push", "horizontal_pull",
-    "vertical_pull", "elbow_flexion",
-}
+WINDOW_KEYS = ("upper", "unknown", "lower_2rm_5rm", "lower_1rm", "active_back_symptom")
+PATTERN_GROUPS = ("axial", "upper")
+
+
+@dataclass(frozen=True)
+class GuardPatterns:
+    """Taxonomy movement-pattern groups that select a recovery window."""
+
+    axial: tuple[str, ...]
+    upper: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class QualifyingSet:
+    """RIR and rep bounds that make a working set a guard observation."""
+
+    rir: int
+    min_reps: int
+    max_reps: int
 
 
 @dataclass(frozen=True)
 class RecoveryGuardConfig:
-    """Lookback and recovery-window policy for the advisory guard."""
+    """Lookback, qualifying set and recovery-window policy for the advisory guard."""
 
-    lookback_days: int = 7
-    active_back_symptom_days: int = 14
-    windows: dict[str, int] | None = None
+    lookback_days: int
+    active_back_symptom_days: int
+    windows: dict[str, int]
+    patterns: GuardPatterns
+    qualifying: QualifyingSet
     source_path: Path = Path()
 
     @classmethod
     def from_document(
-        cls, raw: Mapping[str, Any] | None, *, source: Path | None = None,
+        cls, raw: Mapping[str, Any], *, source: Path | None = None,
     ) -> RecoveryGuardConfig:
-        """Build from an already-parsed document so the core reads no file."""
-        raw = raw or {}
+        """Build from an already-parsed document; every policy field is required."""
+        if not isinstance(raw, Mapping):
+            raise ValueError("recovery guard config must be an object")
+        lookback = _required_int(raw, "lookback_days", minimum=1)
+        symptom_days = _required_int(raw, "active_back_symptom_days", minimum=0)
+        windows = _windows(raw)
+        patterns = _patterns(raw)
+        qualifying = _qualifying(raw)
         return cls(
-            lookback_days=int(raw.get("lookback_days", 7)),
-            active_back_symptom_days=int(raw.get("active_back_symptom_days", 14)),
-            windows={str(k): int(v) for k, v in (raw.get("windows_hours") or {}).items()},
+            lookback_days=lookback,
+            active_back_symptom_days=symptom_days,
+            windows=windows,
+            patterns=patterns,
+            qualifying=qualifying,
             source_path=source or Path(),
         )
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> RecoveryGuardConfig:
-        """Load the guard policy through the config layer."""
+        """Load the guard policy through the config layer and validate its patterns."""
         raw, source = config_io.load_yaml("recovery_guard", path)
-        return cls.from_document(raw, source=source)
+        config = cls.from_document(raw, source=source)
+        config.validate_against(exercises.taxonomy().entities)
+        return config
 
-    def hours(self, key: str, default: int) -> int:
-        """Return a configured window in hours."""
-        return int((self.windows or {}).get(key, default))
+    def validate_against(
+        self, entities: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        """Reject pattern names the taxonomy does not define."""
+        known = {
+            str(props.get("pattern")) for props in entities.values()
+            if isinstance(props, Mapping) and props.get("pattern") is not None
+        }
+        configured = set(self.patterns.axial) | set(self.patterns.upper)
+        unknown = sorted(configured - known)
+        if unknown:
+            raise ValueError(
+                "recovery guard patterns are not in the taxonomy: " + ", ".join(unknown)
+            )
+
+    def hours(self, key: str) -> int:
+        """Return a required configured window in hours."""
+        if key not in self.windows:
+            raise ValueError(f"recovery guard config is missing window {key!r}")
+        return int(self.windows[key])
+
+
+def _required_int(raw: Mapping[str, Any], key: str, *, minimum: int) -> int:
+    if key not in raw:
+        raise ValueError(f"recovery guard config is missing {key!r}")
+    value = raw[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"recovery guard {key} must be an integer")
+    if value < minimum:
+        raise ValueError(f"recovery guard {key} must be at least {minimum}")
+    return value
+
+
+def _windows(raw: Mapping[str, Any]) -> dict[str, int]:
+    windows = raw.get("windows_hours")
+    if not isinstance(windows, Mapping):
+        raise ValueError("recovery guard config is missing windows_hours")
+    missing = [key for key in WINDOW_KEYS if key not in windows]
+    extra = [str(key) for key in windows if key not in WINDOW_KEYS]
+    if missing or extra:
+        raise ValueError(
+            "recovery guard windows_hours must contain exactly "
+            f"{list(WINDOW_KEYS)}; missing={missing}, unexpected={extra}"
+        )
+    return {key: _required_int(windows, key, minimum=1) for key in WINDOW_KEYS}
+
+
+def _pattern_group(raw: Mapping[str, Any], group: str) -> tuple[str, ...]:
+    patterns = raw.get("patterns")
+    if not isinstance(patterns, Mapping):
+        raise ValueError("recovery guard config is missing patterns")
+    if group not in patterns:
+        raise ValueError(f"recovery guard config is missing pattern group {group!r}")
+    values = patterns[group]
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError(f"recovery guard pattern group {group!r} must be a non-empty list")
+    if any(not isinstance(value, str) or not value for value in values):
+        raise ValueError(f"recovery guard pattern group {group!r} must contain strings")
+    return tuple(dict.fromkeys(str(value) for value in values))
+
+
+def _patterns(raw: Mapping[str, Any]) -> GuardPatterns:
+    patterns = raw.get("patterns")
+    if not isinstance(patterns, Mapping):
+        raise ValueError("recovery guard config is missing patterns")
+    extra = [str(key) for key in patterns if key not in PATTERN_GROUPS]
+    if extra:
+        raise ValueError(f"recovery guard patterns has unexpected groups: {extra}")
+    axial = _pattern_group(raw, "axial")
+    upper = _pattern_group(raw, "upper")
+    overlap = sorted(set(axial) & set(upper))
+    if overlap:
+        raise ValueError(f"recovery guard pattern groups overlap: {overlap}")
+    return GuardPatterns(axial=axial, upper=upper)
+
+
+def _qualifying(raw: Mapping[str, Any]) -> QualifyingSet:
+    qualifying = raw.get("qualifying")
+    if not isinstance(qualifying, Mapping):
+        raise ValueError("recovery guard config is missing qualifying")
+    keys = ("rir", "min_reps", "max_reps")
+    missing = [key for key in keys if key not in qualifying]
+    extra = [str(key) for key in qualifying if key not in keys]
+    if missing or extra:
+        raise ValueError(
+            "recovery guard qualifying must contain exactly "
+            f"{list(keys)}; missing={missing}, unexpected={extra}"
+        )
+    rir = _required_int(qualifying, "rir", minimum=0)
+    min_reps = _required_int(qualifying, "min_reps", minimum=1)
+    max_reps = _required_int(qualifying, "max_reps", minimum=min_reps)
+    return QualifyingSet(rir=rir, min_reps=min_reps, max_reps=max_reps)
 
 
 @dataclass(frozen=True)
 class RecoveryGuardSet:
-    """One recent qualifying RIR-0 set and its advisory window."""
+    """One recent qualifying set and its advisory window."""
 
     performed_on: str
     exercise_id: str
@@ -116,18 +228,22 @@ class RecoveryGuardStatus:
 
 
 def region_for_exercise(
-    exercise_id: str | None, entities: Mapping[str, Mapping[str, Any]] | None = None,
+    exercise_id: str | None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    config: RecoveryGuardConfig | None = None,
 ) -> str:
     """Classify a lift for the guard by its taxonomy movement pattern."""
     if not exercise_id:
         return "unknown"
     if entities is None:
         entities = exercises.taxonomy().entities
+    cfg = config if config is not None else RecoveryGuardConfig.load()
     entity = entities.get(str(exercise_id)) or {}
     pattern = entity.get("pattern")
-    if pattern in AXIAL_PATTERNS:
+    if pattern in cfg.patterns.axial:
         return "axial"
-    if pattern in UPPER_PATTERNS:
+    if pattern in cfg.patterns.upper:
         return "upper"
     return "unknown"
 
@@ -175,15 +291,17 @@ def _window_hours(
     active_back: bool,
     config: RecoveryGuardConfig,
 ) -> int:
-    if region == "upper" or region == "unknown":
-        return config.hours("upper", 24)
+    if region == "upper":
+        return config.hours("upper")
+    if region == "unknown":
+        return config.hours("unknown")
     base = (
-        config.hours("lower_1rm", 48)
+        config.hours("lower_1rm")
         if reps == 1
-        else config.hours("lower_3rm_5rm", 24)
+        else config.hours("lower_2rm_5rm")
     )
     if active_back:
-        return max(config.hours("active_back_symptom", 72), base)
+        return max(config.hours("active_back_symptom"), base)
     return base
 
 
@@ -206,7 +324,7 @@ def status_from_sets(
     cfg = config if config is not None else RecoveryGuardConfig.load()
     if sets is None or sets.empty:
         return RecoveryGuardStatus(
-            "clear", "no recent RIR-0 primary-compound set", None,
+            "clear", "no recent qualifying primary-compound set", None,
             bool(active_back), (),
         )
     if entities is None:
@@ -215,7 +333,7 @@ def status_from_sets(
     required = {"date", "exercise_id", "is_working_set", "rir", "reps", "e1rm_kg"}
     if not required.issubset(sets.columns):
         return RecoveryGuardStatus(
-            "clear", "no recent RIR-0 primary-compound set", None,
+            "clear", "no recent qualifying primary-compound set", None,
             bool(active_back), (),
         )
     frame = sets.copy()
@@ -227,26 +345,29 @@ def status_from_sets(
         for exercise_id, props in entities.items()
         if props.get("primary_compound")
     }
+    qualifying = cfg.qualifying
     frame = frame[
         frame["exercise_id"].astype(str).isin(primary)
         & frame["date"].notna()
         & (frame["date"] >= cutoff)
         & (frame["date"] <= pd.Timestamp(on_date))
         & frame["is_working_set"].astype(bool)
-        & pd.to_numeric(frame["rir"], errors="coerce").eq(0)
-        & pd.to_numeric(frame["reps"], errors="coerce").between(1, 5)
+        & pd.to_numeric(frame["rir"], errors="coerce").eq(qualifying.rir)
+        & pd.to_numeric(frame["reps"], errors="coerce").between(
+            qualifying.min_reps, qualifying.max_reps,
+        )
         & frame["e1rm_kg"].notna()
     ].copy()
     if frame.empty:
         return RecoveryGuardStatus(
-            "clear", "no recent RIR-0 primary-compound set", None,
+            "clear", "no recent qualifying primary-compound set", None,
             bool(active_back), (),
         )
     rows: list[RecoveryGuardSet] = []
     for row in frame.sort_values(["date", "set_id"], kind="stable").to_dict("records"):
         performed = pd.Timestamp(row["date"]).date().isoformat()
         reps = int(row["reps"])
-        region = region_for_exercise(str(row["exercise_id"]), entities)
+        region = region_for_exercise(str(row["exercise_id"]), entities, config=cfg)
         hours = _window_hours(
             reps=reps, region=region, active_back=bool(active_back), config=cfg,
         )
@@ -271,7 +392,7 @@ def status_from_sets(
         latest = max(active_rows, key=lambda item: (item.performed_on, item.guard_until))
         guard_until = max(item.guard_until for item in active_rows)
         reason = (
-            f"RIR-0 {latest.exercise_id} on {latest.performed_on}; "
+            f"RIR-{cfg.qualifying.rir} {latest.exercise_id} on {latest.performed_on}; "
             f"avoid another near-maximal exposure before {guard_until}"
         )
         status = "recent"

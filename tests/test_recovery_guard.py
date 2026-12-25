@@ -1,6 +1,8 @@
-"""The advisory guard derived from RIR-0 primary-compound working sets."""
+"""The advisory guard derived from qualifying primary-compound working sets."""
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pandas as pd
 import pytest
@@ -12,6 +14,7 @@ ENTITIES = {
     "bench": {"primary_compound": True, "pattern": "horizontal_push"},
     "curl": {"primary_compound": False, "pattern": "elbow_flexion"},
 }
+CONFIG = recovery_guard.RecoveryGuardConfig.load()
 
 
 def row(date: str, *, exercise: str = "squat", reps: int = 3, rir: int = 0,
@@ -34,9 +37,30 @@ def status(rows: list[dict], on_date: str, *, active_back: bool = False):
         pd.DataFrame(rows),
         on_date,
         entities=ENTITIES,
-        config=recovery_guard.RecoveryGuardConfig.from_document({}),
+        config=CONFIG,
         active_back=active_back,
     )
+
+
+def test_the_qualifying_range_is_read_from_config() -> None:
+    config = replace(CONFIG, qualifying=replace(CONFIG.qualifying, rir=1))
+    report = recovery_guard.status_from_sets(
+        pd.DataFrame([row("2024-01-01", rir=1)]), "2024-01-01",
+        entities=ENTITIES, config=config,
+    )
+    assert report.status == "recent"
+
+
+def test_guard_config_requires_every_policy_field() -> None:
+    with pytest.raises(ValueError, match="missing"):
+        recovery_guard.RecoveryGuardConfig.from_document({})
+
+
+def test_guard_config_patterns_must_exist_in_the_taxonomy() -> None:
+    from strength_coach.utils import exercises
+
+    config = recovery_guard.RecoveryGuardConfig.load()
+    config.validate_against(exercises.taxonomy().entities)
 
 
 def test_rir_zero_on_a_primary_compound_is_recent_for_24_hours() -> None:
@@ -99,7 +123,7 @@ def test_the_lookback_limits_the_listed_sets() -> None:
 ])
 def test_back_symptom_window(level, on, expected) -> None:
     assert recovery_guard.active_back_symptom(
-        level, on, "2024-01-02", recovery_guard.RecoveryGuardConfig.from_document({}),
+        level, on, "2024-01-02", CONFIG,
     ) is expected
 
 

@@ -178,7 +178,6 @@ function renderWorkoutSummary(summary) {
     "<p>Power: " + (special.power ? special.power.sets + " sets, " + special.power.reps + " reps" : "Unavailable") +
     " · Mean velocity change: " + esc(summaryPowerVelocity((special.power || {}).mean_velocity_change)) + "</p>" +
     "<p>Quality stop: " + esc(summaryQualityStop(special.quality_stop)) + "</p>" +
-    "<p>High-intensity records: " + ((special.high_intensity || []).length) + "</p>" +
     "<p>Spinal: " + esc(spinal.label || "ordinal exposure") + " · weekly cost " +
     summaryValue(spinal.weekly_cost) + " / cap " + summaryValue(spinal.weekly_cap) + "</p>" +
     "<p>Heavy spinal sets: " + esc(summaryHeavy(spinal.heavy_sets)) + "</p>" +

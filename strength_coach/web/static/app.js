@@ -3086,7 +3086,7 @@ async function loadRecoveryGuard() {
       <tr><td>${esc(row.performed_on)}</td><td>${esc(row.exercise_id)}</td>
       <td>${esc(row.reps)}</td><td>${row.load_kg == null ? "—" : esc(fmt(row.load_kg, 1)) + " kg"}</td>
       <td>${esc(row.region)}</td><td>${esc(row.guard_until)}${row.active ? " (active)" : ""}</td></tr>`).join("") + "</tbody></table>" :
-      "<p class='muted'>No RIR-0 primary-compound set in the lookback window.</p>";
+      "<p class='muted'>No qualifying primary-compound set in the lookback window.</p>";
     box.innerHTML = `<p><span class="badge ${badge}">${esc(data.status)}</span>
       ${esc(data.reason)}${data.guard_until ? " · window to " + esc(data.guard_until) : ""}</p>${rows}`;
   } catch (error) {
@@ -3552,7 +3552,7 @@ function renderStateForms(data) {
       <p class="muted">Counts by reported RIR; no threshold or training decision.</p>
     </div>
 
-    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Recovery guard</h2><span class="muted">recent RIR-0 primary-compound sets</span></div>
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Recovery guard</h2><span class="muted">recent qualifying primary-compound sets</span></div>
       <div id="exposure-status"><p class="muted">Loading…</p></div>
       <p class="muted">Derived from logged sets; advisory only. It never changes a load, RIR or set.</p>
     </div>

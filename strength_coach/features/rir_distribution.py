@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 
 from strength_coach.features import derived
+from strength_coach.features import recovery_guard as recovery_guard_feature
 from strength_coach.store import queries
 from strength_coach.utils import exercises
 
@@ -68,10 +69,12 @@ def _bucket(value: Any) -> str:
 
 def compute(
     conn, on_date: str, *, window_days: int = 84,
+    guard_config: recovery_guard_feature.RecoveryGuardConfig | None = None,
 ) -> list[RirDistributionRow]:
     """Compute one row per exercise with at least one working set in the window."""
     if not 7 <= int(window_days) <= 365:
         raise ValueError("window_days must be between 7 and 365")
+    cfg = guard_config if guard_config is not None else recovery_guard_feature.RecoveryGuardConfig.load()
     end = dt.date.fromisoformat(str(on_date))
     start = end - dt.timedelta(days=int(window_days))
     raw = queries.clean_sets(conn, start=start.isoformat(), end=end.isoformat())
@@ -89,11 +92,14 @@ def compute(
         total = int(len(group))
         numeric = pd.to_numeric(group["rir"], errors="coerce").dropna()
         median = float(numeric.median()) if not numeric.empty else None
+        qualifying = cfg.qualifying
         guard = int(
             (
                 bool(entity.get("primary_compound"))
-                & pd.to_numeric(group["rir"], errors="coerce").eq(0)
-                & pd.to_numeric(group["reps"], errors="coerce").between(1, 5)
+                & pd.to_numeric(group["rir"], errors="coerce").eq(qualifying.rir)
+                & pd.to_numeric(group["reps"], errors="coerce").between(
+                    qualifying.min_reps, qualifying.max_reps,
+                )
                 & group["e1rm_kg"].notna()
             ).sum()
         )
@@ -113,13 +119,19 @@ def compute(
     return rows
 
 
-def report(conn, on_date: str, *, window_days: int = 84) -> dict[str, Any]:
+def report(
+    conn, on_date: str, *, window_days: int = 84,
+    guard_config: recovery_guard_feature.RecoveryGuardConfig | None = None,
+) -> dict[str, Any]:
     """API/CLI payload for the RIR distribution table."""
+    cfg = guard_config if guard_config is not None else recovery_guard_feature.RecoveryGuardConfig.load()
     end = dt.date.fromisoformat(str(on_date))
     start = end - dt.timedelta(days=int(window_days))
     return {
         "as_of": end.isoformat(),
         "from": start.isoformat(),
         "window_days": int(window_days),
-        "rows": [row.as_dict() for row in compute(conn, on_date, window_days=window_days)],
+        "rows": [row.as_dict() for row in compute(
+            conn, on_date, window_days=window_days, guard_config=cfg,
+        )],
     }

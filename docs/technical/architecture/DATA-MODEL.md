@@ -82,8 +82,9 @@ contain more than one fragment, but only one fragment is active at a time.
 
 The former `high_intensity_exposure` table was dropped in migration `0102`. There is no stored
 exposure ledger: the guard reads clean working sets whose exercise carries the taxonomy
-`primary_compound` property, whose RIR is exactly 0, whose reps are 1-5 and whose e1RM is valid.
-The windows are policy config (`recovery-guard.v1.yaml`); the result is advisory and never
+`primary_compound` property, whose RIR and rep range match the guard's qualifying block and
+whose e1RM is valid. The pattern groups, qualifying range, lookback, symptom window and
+recovery windows are policy config (`recovery-guard.v1.yaml`); the result is advisory and never
 changes a load, set or RIR. A qualifying set is also an ordinary e1RM observation and is never
 excluded from the e1RM series.
 
