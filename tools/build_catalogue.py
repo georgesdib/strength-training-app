@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
-from strength_coach.utils import config_write  # noqa: E402
+from strength_coach.utils import catalogue_pools, config_write, exercises, pattern_registry  # noqa: E402
 
 SOURCE = "config/catalogue.v1.yaml"
 TAX = "config/selection-tax.v1.yaml"
@@ -92,6 +92,13 @@ def _emit_tax(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _expanded_pools(data: dict) -> dict:
+    """Structured pools expanded: explicit, then family members (pattern, id)."""
+    entities = exercises.taxonomy().entities
+    registry = pattern_registry.PatternRegistry.load(entities=entities)
+    return catalogue_pools.expanded_pools(data, entities=entities, registry=registry)
+
+
 def _emit_variants(data: dict) -> str:
     lines = [VARIANTS_HEADER, "", "slots:"]
     defined: set[str] = set()
@@ -103,7 +110,7 @@ def _emit_variants(data: dict) -> str:
                 continue
             defined.add(pool)
             lines.append(f"    {slot}: &{pool}")
-            for exercise_id in (data.get("pools") or {}).get(pool, ()):
+            for exercise_id in _expanded_pools(data).get(pool, ()):
                 lines.append(f"    - {exercise_id}")
     return "\n".join(lines) + "\n"
 

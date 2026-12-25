@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import config_write, exercises, paths
+from strength_coach.utils import catalogue_pools, config_write, exercises, paths
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
@@ -59,9 +59,12 @@ def choices() -> dict[str, Any]:
     return {
         "pools": sorted(str(name) for name in pools),
         "pool_members": {
-            str(name): [str(exercise_id) for exercise_id in members]
+            str(name): list(catalogue_pools.parse_pool(str(name), members).exercises)
             for name, members in pools.items()
-            if isinstance(members, list)
+        },
+        "pool_families": {
+            str(name): list(catalogue_pools.parse_pool(str(name), members).families)
+            for name, members in pools.items()
         },
         "pool_usage": {name: sorted(values) for name, values in usage.items()},
         "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
@@ -87,8 +90,9 @@ def catalogue_rows() -> dict[str, dict[str, Any]]:
         rows.setdefault(str(exercise_id), {})["tax"] = {
             axis: tax.get(axis) for axis in TAX_AXES if isinstance(tax, dict)
         }
-    for pool, ids in (doc.get("pools") or {}).items():
-        for position, exercise_id in enumerate(ids or (), start=1):
+    for pool, raw_pool in (doc.get("pools") or {}).items():
+        ids = catalogue_pools.parse_pool(str(pool), raw_pool).exercises
+        for position, exercise_id in enumerate(ids, start=1):
             rows.setdefault(str(exercise_id), {}).setdefault("pools", []).append({
                 "pool": str(pool), "position": position,
             })
@@ -144,6 +148,115 @@ def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
     return start, end
 
 
+_POOL_SUBKEY = re.compile(
+    r"^(?P<indent>\s*)(?P<key>exercises|families):(?P<rest>.*)$"
+)
+
+
+def _pool_block_end(lines: list[str], header: int, section_end: int) -> int:
+    """Return the index one past the last line of one pool's mapping."""
+    return next(
+        (
+            index for index in range(header + 1, section_end)
+            if _POOL_HEADER.match(lines[index])
+        ),
+        section_end,
+    )
+
+
+def _pool_key_line(
+    line: str, key: str,
+) -> tuple[str, str | None, str] | None:
+    """Parse a pool's `exercises`/`families` line.
+
+    Returns `(indent, inline_list, comment)`; `inline_list` includes the brackets for
+    an inline flow sequence and is None for a block-style or bare key.
+    """
+    match = _POOL_SUBKEY.match(line)
+    if match is None or match.group("key") != key:
+        return None
+    indent = match.group("indent")
+    rest = match.group("rest")
+    stripped = rest.strip()
+    if stripped.startswith("["):
+        closing = stripped.find("]")
+        if closing == -1:
+            raise ValueError(f"unterminated inline {key} list on {line.strip()!r}")
+        inline = stripped[: closing + 1]
+        tail = stripped[closing + 1 :].strip()
+        comment = tail if tail.startswith("#") else ""
+        return indent, inline, comment
+    comment = rest[rest.index("#") :].strip() if "#" in rest else ""
+    return indent, None, comment
+
+
+def _inline_pool_items(inline: str, where: str) -> list[str]:
+    """Parse one inline flow list of pool member names."""
+    try:
+        value = yaml.safe_load(inline)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{where}: inline list is not valid YAML: {exc}") from exc
+    if not isinstance(value, list):
+        raise ValueError(f"{where}: inline list must be a list")
+    items: list[str] = []
+    for raw in value:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError(f"{where}: entries must be non-empty strings")
+        items.append(raw.strip())
+    return items
+
+
+def _pool_exercises_index(
+    lines: list[str], header: int, block_end: int,
+) -> int | None:
+    """Return the pool's `exercises:` line index, if it has one."""
+    return next(
+        (
+            index for index in range(header + 1, block_end)
+            if _pool_key_line(lines[index], "exercises") is not None
+        ),
+        None,
+    )
+
+
+def _normalize_pool_exercises(
+    lines: list[str], header: int, block_end: int, pool: str,
+) -> tuple[int, int]:
+    """Give one pool a block-style exercises list; return its line and new block end.
+
+    Inline flow lists are rewritten to block form at the key's indentation, keeping
+    the header's trailing comment. This lets the text editors treat every explicit
+    member uniformly without changing the families list.
+    """
+    index = _pool_exercises_index(lines, header, block_end)
+    if index is None:
+        lines.insert(header + 1, "    exercises:")
+        return header + 1, block_end + 1
+    parsed = _pool_key_line(lines[index], "exercises")
+    assert parsed is not None
+    indent, inline, comment = parsed
+    if inline is None:
+        return index, block_end
+    items = _inline_pool_items(inline, f"pools.{pool}.exercises")
+    header_text = f"{indent}exercises:" + (f" {comment}" if comment else "")
+    replacement = [header_text] + [f"{indent}- {item}" for item in items]
+    lines[index : index + 1] = replacement
+    return index, block_end + len(items)
+
+
+def _pool_exercises_stop(
+    lines: list[str], exercises_at: int, block_end: int,
+) -> int:
+    """Return where a pool's explicit exercises block ends."""
+    return next(
+        (
+            index for index in range(exercises_at + 1, block_end)
+            if _pool_key_line(lines[index], "families") is not None
+        ),
+        block_end,
+    )
+
+
 def _insert_list_item(
     text: str, section: str, group: str, item: str, position: int | None,
 ) -> str:
@@ -162,9 +275,18 @@ def _insert_list_item(
         if " #" in lines[header]:
             comment = lines[header][lines[header].index(" #"):]
         lines[header] = f"  {group}:{comment}"
+    scan_end = end
+    if section == "pools":
+        # Structured pool: descend into its own exercises: sub-list, bounded by the
+        # next pool so an absent list can never be borrowed from a later pool.
+        block_end = _pool_block_end(lines, header, end)
+        header, block_end = _normalize_pool_exercises(
+            lines, header, block_end, group
+        )
+        scan_end = block_end
     items: list[tuple[int, str, str]] = []
     index = header + 1
-    while index < end:
+    while index < scan_end:
         match = _LIST_ITEM.match(lines[index])
         if match:
             items.append((
@@ -186,7 +308,7 @@ def _insert_list_item(
         insert_at = items[-1][0] + 1 if items else header + 1
     else:
         insert_at = items[position - 1][0]
-    prefix = items[0][1] if items else "  - "
+    prefix = items[0][1] if items else ("    - " if section == "pools" else "  - ")
     lines.insert(insert_at, f"{prefix}{item}")
     return "\n".join(lines) + "\n"
 
@@ -243,8 +365,69 @@ def _replace_tax_entry(text: str, entity_id: str, tax: Mapping[str, int] | None)
     return "\n".join(updated) + "\n"
 
 
+def _remove_pool_exercises(text: str, item: str) -> tuple[str, bool]:
+    """Remove one exercise from every pool's explicit exercises list.
+
+    Both block and inline exercises lists are handled; a families list is never
+    treated as explicit members. Inline lists are rewritten as block lists when an
+    item is actually removed.
+    """
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "pools")
+    removed = False
+    index = start + 1
+    while index < end:
+        header_match = _POOL_HEADER.match(lines[index])
+        if header_match is None:
+            index += 1
+            continue
+        pool = header_match.group(1)
+        block_end = _pool_block_end(lines, index, end)
+        exercises_at = _pool_exercises_index(lines, index, block_end)
+        if exercises_at is None:
+            index = block_end
+            continue
+        parsed = _pool_key_line(lines[exercises_at], "exercises")
+        assert parsed is not None
+        indent, inline, comment = parsed
+        if inline is not None:
+            items = _inline_pool_items(inline, f"pools.{pool}.exercises")
+            if item not in items:
+                index = block_end
+                continue
+            remaining = [value for value in items if value != item]
+            header_text = f"{indent}exercises:" + (f" {comment}" if comment else "")
+            replacement = [header_text] + [
+                f"{indent}- {value}" for value in remaining
+            ]
+            lines[exercises_at : exercises_at + 1] = replacement
+            delta = len(replacement) - 1
+            end += delta
+            index = block_end + delta
+            removed = True
+            continue
+        stop = _pool_exercises_stop(lines, exercises_at, block_end)
+        drop = [
+            i for i in range(exercises_at + 1, stop)
+            if (match := _LIST_ITEM.match(lines[i]))
+            and match.group(3).strip() == item
+        ]
+        if drop:
+            for i in reversed(drop):
+                del lines[i]
+            delta = len(drop)
+            end -= delta
+            index = block_end - delta
+            removed = True
+            continue
+        index = block_end
+    return "\n".join(lines) + "\n", removed
+
+
 def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str, bool]:
     """Remove one item from every list group of a top-level section."""
+    if section == "pools":
+        return _remove_pool_exercises(text, item)
     lines = text.splitlines()
     start, end = _section_bounds(lines, section)
     kept: list[str] = []
@@ -378,6 +561,21 @@ def _trailing_comment(line: str) -> str:
     return f" #{tail}" if separator else ""
 
 
+def _validate_catalogue_text(text: str) -> None:
+    """Reject edits whose YAML or structured pools would be invalid."""
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+    if isinstance(document, Mapping):
+        try:
+            catalogue_pools.parse_pools(document)
+        except catalogue_pools.CataloguePoolError as exc:
+            raise ValueError(
+                f"the catalogue edit would leave invalid pools: {exc}"
+            ) from exc
+
+
 def _edit_catalogue_source(mutate: Callable[[str], str], *, regenerate: bool) -> None:
     """Apply one checked catalogue-source edit, with rollback and optional regeneration."""
     path = _catalogue_path()
@@ -385,10 +583,7 @@ def _edit_catalogue_source(mutate: Callable[[str], str], *, regenerate: bool) ->
     after = mutate(before)
     if after == before:
         return
-    try:
-        yaml.safe_load(after)
-    except yaml.YAMLError as exc:
-        raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+    _validate_catalogue_text(after)
 
     written: str | None = None
     refresh_attempted = False
@@ -540,7 +735,7 @@ def _set_slot_pool_locked(
 
 
 def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
-    """Replace one pool's ordered member list while preserving the rest of the source."""
+    """Replace one pool's ordered explicit members while preserving the rest."""
     lines = text.splitlines()
     start, end = _section_bounds(lines, "pools")
     header = next(
@@ -552,28 +747,30 @@ def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
     )
     if header is None:
         raise ValueError(f"catalogue source has no {pool!r} candidate pool")
-    block_end = next(
-        (
-            index for index in range(header + 1, end)
-            if _POOL_HEADER.match(lines[index])
-        ),
-        end,
+    block_end = _pool_block_end(lines, header, end)
+    exercises_at, block_end = _normalize_pool_exercises(
+        lines, header, block_end, pool
     )
+    # Family entries are not explicit members; only exercises: items reorder.
+    stop = _pool_exercises_stop(lines, exercises_at, block_end)
     item_indices = [
-        index for index in range(header + 1, block_end)
+        index for index in range(exercises_at + 1, stop)
         if _LIST_ITEM.match(lines[index])
     ]
     if item_indices:
         first = _LIST_ITEM.match(lines[item_indices[0]])
-        prefix = f"{first.group(1)}-{first.group(2)}" if first else "  - "
+        assert first is not None
+        prefix = f"{first.group(1)}-{first.group(2)}"
         insert_at = item_indices[0]
         for index in reversed(item_indices):
             del lines[index]
         lines[insert_at:insert_at] = [f"{prefix}{member}" for member in members]
     else:
-        if "[]" in lines[header]:
-            lines[header] = f"  {pool}:" + _trailing_comment(lines[header])
-        lines[header + 1:header + 1] = [f"  - {member}" for member in members]
+        parsed = _pool_key_line(lines[exercises_at], "exercises")
+        assert parsed is not None
+        indent = parsed[0]
+        insert_at = exercises_at + 1
+        lines[insert_at:insert_at] = [f"{indent}- {member}" for member in members]
     return "\n".join(lines) + "\n"
 
 
@@ -601,9 +798,9 @@ def _set_pool_order_locked(
     if pool_name not in pools:
         known = ", ".join(sorted(str(key) for key in pools))
         raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
-    current = pools.get(pool_name)
-    if not isinstance(current, list):
-        raise ValueError(f"candidate pool {pool_name!r} is not a list")
+    current = list(
+        catalogue_pools.parse_pool(pool_name, pools.get(pool_name)).exercises
+    )
     desired = [str(item).strip() for item in members]
     if any(not item for item in desired):
         raise ValueError("pool order cannot contain a blank exercise id")
@@ -853,10 +1050,7 @@ def _add_locked(
     for name in inference:
         text = _insert_list_item(text, "inference", name, entity_id, None)
     if text != catalogue_before:
-        try:
-            yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+        _validate_catalogue_text(text)
 
     catalogue_changed = text != catalogue_before
     taxonomy_written: list[str] = []
@@ -1033,10 +1227,7 @@ def _update_locked(
         for name in inference_names:
             text = _insert_list_item(text, "inference", name, entity_id, None)
     if text != catalogue_before:
-        try:
-            yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+        _validate_catalogue_text(text)
 
     exceptions_text = exceptions_before
     if tax_values not in (_UNSET, None):

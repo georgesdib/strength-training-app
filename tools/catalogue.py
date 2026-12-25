@@ -27,7 +27,7 @@ import build_catalogue  # noqa: E402
 
 from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
-from strength_coach.utils import exercises  # noqa: E402
+from strength_coach.utils import catalogue_pools, exercises, pattern_registry  # noqa: E402
 
 SOURCE = build_catalogue.SOURCE
 EXCEPTIONS = "config/catalogue-exceptions.yaml"
@@ -133,6 +133,15 @@ def problems() -> list[str]:
             )
 
     # 5. Generated files must match the source.
+    # 6. Structured pools must parse and expand against taxonomy + registry.
+    try:
+        entities = exercises.taxonomy().entities
+        registry = pattern_registry.PatternRegistry.load(entities=entities)
+        catalogue_pools.expanded_pools(
+            build_catalogue.source(), entities=entities, registry=registry
+        )
+    except Exception as exc:
+        found.append(f"{SOURCE}: {exc}")
     found.extend(build_catalogue.check())
     return found
 
