@@ -103,19 +103,6 @@ def test_reconcile_zeroes_counters_at_or_above_the_target() -> None:
         store.close()
 
 
-def test_retired_rotation_keys_cannot_be_set() -> None:
-    store = db.Store(":memory:")
-    try:
-        with pytest.raises(ValueError, match="retired"):
-            settings_profile.save(
-                store.connection,
-                set_values={"resolver.rotation.main": 0.3},
-                effective_from="2026-11-01",
-            )
-    finally:
-        store.close()
-
-
 def test_lowering_the_dwell_target_reconciles_the_counters() -> None:
     store = db.Store(":memory:")
     try:

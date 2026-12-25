@@ -423,15 +423,6 @@ Profile precedence is profile override > committed config (feature YAML, or
 until the step-5 confirmation flow. The snapshot freezes what a prescription actually used;
 existing prescriptions without a row are not rewritten.
 
-Historical profiles may contain the retired resolver weights
-`resolver.weights.rotation` and `resolver.weights.preference`, or the four retired rotation
-keys `resolver.rotation.main`, `resolver.rotation.accessory`, `resolver.rotation.default`
-and `resolver.rotation.max_dwell`. Reading ignores exactly those keys and leaves the historical
-row untouched; saving an unrelated setting strips inherited retired keys before appending the
-new complete map. They are not active registry keys, defaults, snapshot values or UI controls,
-and an explicit new write of any of them is rejected. The dwell model that replaced the rotation
-keys is documented in [DWELL-AND-ROTATION.md](../methodology/DWELL-AND-ROTATION.md).
-
 ### 11.2 `athlete_constraint` — injuries, contraindications, mobility limits
 
 Stored as `athlete_constraint`: `constraint` is a reserved SQL keyword (`DEC-STATE-01`).

@@ -129,10 +129,6 @@ completion then resets that counter.
 | resolver.dwell.probability | 0.10 | 0-1 | Chance that a slot explores its best alternative instead of keeping its last choice. 0 disables exploration; 1 explores every session. |
 | resolver.weights.dwell | 0.10 | 0-1 | Legacy generator score only; production pool ordering uses the bounded factor and ignores this weight. |
 
-The four retired keys (resolver.rotation.main, resolver.rotation.accessory,
-resolver.rotation.default, resolver.rotation.max_dwell) no longer have any effect. Historical
-profiles still load; the keys cannot be set again.
-
 ## 4.1 Fixed-history ordering comparison
 
 `python -m strength_coach.prescribe.dwell_ab` runs one synthetic squat history through
@@ -203,8 +199,7 @@ counters and target are in Settings -> Resolver -> Dwell counters. A preview rep
 chosen candidate and its candidate pool, but its slot reasons are generic: the production
 resolver does not currently print the dwell counter, target, draw or previous choice there.
 
-Rollback: revert the resolver code and drop exercise_dwell_state. Historical profiles that
-contain the retired keys keep loading (DEC-RESOLVER-11 precedent).
+Rollback: revert the resolver code and drop exercise_dwell_state.
 
 ## Related
 

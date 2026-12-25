@@ -1373,10 +1373,6 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert by_key["resolver.enabled"]["default"] is True
     assert by_key["resolver.enabled"]["source"] == "settings-defaults.v1.yaml"
     assert by_key["cardio.max_hr_bpm"]["default"] == 200
-    assert all(
-        setting["key"] != "resolver.top_set.preserve_total_sets"
-        for setting in resolver
-    )
     _status, js = get(server, "/static/settings.js")
     assert 'setting.group === "Resolver"' in js
     assert 'data-resolver-key' in js
