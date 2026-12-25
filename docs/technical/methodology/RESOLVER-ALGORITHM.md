@@ -498,13 +498,13 @@ neither is covered, so coverage ties at 3. Front squat is high/high = 2; hanging
 moderate/low = 3, so the moderate-stimulus/low-cost candidate wins. This is the
 `accessory_stimulus` A/B row.
 
-The higher-stimulus case uses `lat_pulldown` (stimulus 2, low cost -> moderate/low = 3) and
-`seated_cable_row` (stimulus 3, low cost -> high/low = 4). Both cover an otherwise uncovered
-pattern and both have neutral productive volume, so the higher-stimulus candidate wins; the
-classic key, tied on score, picks the alphabetically earlier `lat_pulldown`. This is the
-`accessory_stimulus_high` A/B row. Missing stimulus (for example a machine exercise with no
-demand profile) or missing tax (for example `lying_leg_curls`) stays neutral 2 and is never
-assumed to be cheaper. Tests:
+The higher-stimulus case uses `dumbbell_row` (stimulus 2, axial 1/skill 2 -> moderate cost,
+moderate/moderate = 2) and `overhead_press_seated` (stimulus 3, axial 1/skill 2 -> moderate
+cost, high/moderate = 3). Both cover an otherwise uncovered pattern and both have neutral
+productive volume, so the higher-stimulus candidate wins; the classic key, tied on score, picks
+the alphabetically earlier `dumbbell_row`. This is the `accessory_stimulus_high` A/B row.
+Missing stimulus (for example an exercise with no rated demand profile) or missing tax stays
+neutral 2 and is never assumed to be cheaper. Tests:
 `tests/test_role_quality.py::test_coverage_excludes_the_candidate_itself`,
 `::test_stimulus_matrix_prefers_dominance_not_a_ratio` and
 `::test_stimulus_to_fatigue_can_decide_between_equally_covering_accessories`.

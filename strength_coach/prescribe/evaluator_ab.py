@@ -280,13 +280,13 @@ CASES: dict[str, dict[str, Any]] = {
             "power": ("medicine_ball_chest_pass",),
             "bench_main": ("bench_press",),
             "squat_support": ("competition_squat",),
-            "accessory_vertical_press": ("lat_pulldown", "seated_cable_row"),
+            "accessory_vertical_press": ("dumbbell_row", "overhead_press_seated"),
         },
         "rows": (
             _history("Competition Bench Press", weight=80)
             + _history("Competition Squat", weight=100)
-            + _history("Lat Pulldown", weight=50)
-            + _history("Seated Cable Row", weight=50)
+            + _history("Dumbbell Row", weight=50)
+            + _history("Overhead Press (seated)", weight=50)
         ),
         "intent": "off",
     },

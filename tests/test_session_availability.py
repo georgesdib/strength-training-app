@@ -33,14 +33,23 @@ ROWS = [
     {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "140",
      "RIR": "2", "Reps_Done": "5"},
 ]
+# The knee-flexion slot's default changed to this lift; lower-body minimum-session
+# tests need one history row so the slot has a resolvable load.
+KNEE_HISTORY = [
+    {"Date": "2024-01-01", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "40",
+     "RIR": "2", "Reps_Done": "10"},
+]
 # Everything an upper-body flare would block: the bench support slot, rows, presses.
 BLOCKED = (
     "horizontal_push", "horizontal_pull", "vertical_push", "vertical_pull",
 )
 
 
-def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
-    training = make_training(ROWS)
+def _seed(
+    conn, *, block_mains: bool = False, constraint: bool = True,
+    extra_rows: tuple[dict[str, str], ...] = (),
+) -> None:
+    training = make_training(ROWS + list(extra_rows))
     importer.import_export(
         conn, training,
         training_sha256=importer.sha256_frame(training),
@@ -67,6 +76,16 @@ def _seed(conn, *, block_mains: bool = False, constraint: bool = True) -> None:
 def conn():
     store = db.Store(":memory:")
     _seed(store.connection)
+    try:
+        yield store.connection
+    finally:
+        store.close()
+
+
+@pytest.fixture()
+def conn_with_knee_history():
+    store = db.Store(":memory:")
+    _seed(store.connection, extra_rows=tuple(KNEE_HISTORY))
     try:
         yield store.connection
     finally:
@@ -201,7 +220,8 @@ def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
     assert calls == {"catalogue": 1, "injury": 1}
 
 
-def test_minimum_session_omits_the_blocked_support_slot(conn):
+def test_minimum_session_omits_the_blocked_support_slot(conn_with_knee_history):
+    conn = conn_with_knee_history
     prescription = build_prescription(
         conn, for_date=DAY, session_type="squat",
         minimum_session=True, minimum_target_minutes=45, minimum_include_main=True,
@@ -228,9 +248,12 @@ def test_minimum_session_omits_the_blocked_support_slot(conn):
     }
 
 
-def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(conn):
+def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(
+    conn_with_knee_history,
+):
     from strength_coach.utils import exercises
 
+    conn = conn_with_knee_history
     prescription = build_prescription(conn, for_date=DAY, session_type="squat")
     # A contraindication is a hard constraint, not an active injury reading: neutral label.
     note = prescription.notes["modified_session"]
@@ -248,7 +271,7 @@ def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(conn):
 def test_an_active_injury_keeps_the_injury_modified_label():
     store = db.Store(":memory:")
     try:
-        _seed(store.connection, constraint=False)
+        _seed(store.connection, constraint=False, extra_rows=tuple(KNEE_HISTORY))
         # A fresh level-3 shoulder reading makes the shoulder region active. That, not a
         # recorded hard constraint, is what may label the omission as injury-modified.
         repositories.append_symptom(

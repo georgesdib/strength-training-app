@@ -22,6 +22,10 @@ no resolver decision or assignment changed.
 
 Regenerated 2026-12-20 for the intended programme change reducing heavy main/support lifts from
 four to three sets and lowering the default weekly volume targets; assignments are unchanged.
+
+Regenerated 2026-12-25 after the stored stimulus ratings became a runtime derivation
+(`DEC-RESOLVER-49`) and the high-stimulus A/B case moved to current taxonomy candidates; only
+that case's resolver rows changed.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ pytestmark = pytest.mark.golden
 RESOLVER_ROWS_SHA256 = {
     "accessory_coverage": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
     "accessory_stimulus": "8c789f853ad88fd83b6d5dc91b98814a90808cb0046fedfcc46b5b56ab00d58e",
-    "accessory_stimulus_high": "13b0cef13066cd42e692453befca14dbf0b2fcfd78c4af952a9556bc114444a4",
+    "accessory_stimulus_high": "2fbe35e5a1d5ce6c2a0d2b05097ce786368d32e91c31d863cbad283a4b3e6344",
     "divergent": "abb91841a03ed15b00e370bbd2bacebe296d0de2b392a1fe0d900f3453c88d83",
     "secondary_complementarity": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
     "secondary_redundancy": "2e20dbb965e22dcfdd491a1e5209abfdcc3175955c3245c2b278d745d3b0542f",
