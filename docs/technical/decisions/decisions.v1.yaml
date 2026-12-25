@@ -79,6 +79,8 @@ decisions:
       clause: "generated `stimulus.ratings` artifact clause only"
   DEC-CATALOGUE-03:
     status: active
+  DEC-CATALOGUE-04:
+    status: active
   DEC-CONTINUITY-01:
     status: active
   DEC-CONTINUITY-02:

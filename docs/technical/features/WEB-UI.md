@@ -190,7 +190,7 @@ ratio inherits its precision limits.
   JSON is under an advanced disclosure. The dialog also has a **Setup note** textarea: it is
   saved in `exercise_note` through `POST /api/exercises` with the optional `note` field and shown
   on the iPhone exercise screen during workouts; leaving it blank clears it. Configuration edits
-  are written to `config/exercises/taxonomy.v1.yaml`; existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
+  are written to `config/exercises/taxonomy.v1.yaml`; existing ids are immutable. A new exercise can also be given its four selection-tax ordinals, one existing candidate pool with an optional position, and a load-basis group; those edits go to `config/catalogue.v1.yaml` through the shared add service. The dialog includes descriptive per-lift e1RM (raw estimates plus
   rolling median), working-set-count-by-training-day, load-by-basis and repetitions-by-recorded-unit
   charts. Choose an inclusive date range or **All history**; summary charts and coverage use the
   complete selected range, while exact records are loaded in pages of 50 sessions until exhausted.

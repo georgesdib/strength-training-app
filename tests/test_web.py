@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import socket
 import sqlite3
 import threading
@@ -15,10 +16,11 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import pytest
+import yaml
 from conftest import make_training
 
 from strength_coach.store import db, importer, repositories
-from strength_coach.utils import paths
+from strength_coach.utils import exercises, paths
 from strength_coach.web import markdown
 from strength_coach.web import server as web_server
 from strength_coach.web.server import analysis_readonly_connection, create_server
@@ -4269,18 +4271,66 @@ def test_generated_doc_refresh_updates_every_generated_block(monkeypatch):
 
 def test_exercise_edit_starts_generated_doc_refresh(server, monkeypatch, tmp_path):
     path = tmp_path / "taxonomy.v1.yaml"
-    path.write_text("before\n", encoding="utf-8")
+    shutil.copy(paths.taxonomy_yaml(), path)
     calls: list[str] = []
-    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: path)
-    monkeypatch.setattr(
-        web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
-    )
+    try:
+        with monkeypatch.context() as scoped:
+            scoped.setattr(paths, "taxonomy_yaml", lambda: path)
+            scoped.setattr(
+                web_server, "_schedule_generated_doc_refresh",
+                lambda: calls.append("refresh"),
+            )
 
-    def save(entity_id: str, props: dict) -> dict:
-        path.write_text("after\n", encoding="utf-8")
-        return {"entities": [{"id": entity_id, "props": {}}]}
+            def save(entity_id: str, props: dict) -> dict:
+                path.write_text(
+                    path.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8",
+                )
+                return {"entities": [{"id": entity_id, "props": {}}]}
 
-    monkeypatch.setattr(web_server.exercise_admin, "save", save)
-    result = post(server, "/api/exercises", {"id": "base_lift", "props": {}})
-    assert result["entities"][0]["id"] == "base_lift"
-    assert calls == ["refresh"]
+            scoped.setattr(web_server.exercise_admin, "save", save)
+            exercises.reload_taxonomy()
+            result = post(server, "/api/exercises", {"id": "base_lift", "props": {}})
+            assert result["entities"][0]["id"] == "base_lift"
+            assert calls == ["refresh"]
+    finally:
+        exercises.reload_taxonomy()
+
+
+def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tmp_path):
+    taxonomy = paths.taxonomy_yaml()
+    catalogue = paths.config_dir("catalogue.v1.yaml")
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(taxonomy, tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(catalogue, tmp_path / "config/catalogue.v1.yaml")
+    calls: list[str] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        scoped.setattr(
+            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+        )
+        exercises.reload_taxonomy()
+        result = post(server, "/api/exercises", {
+            "id": "web_added_row",
+            "props": {
+                "display": "Web Added Row", "log_names": ["Web Added Row"],
+                "pattern": "horizontal_pull", "primary_muscles": ["lats"],
+                "loadable": True,
+            },
+            "catalogue": {
+                "tax": {"axial": 1, "systemic": 2, "skill": 2, "rom": 2},
+                "pools": {"accessory_row": None},
+                "load_basis": "dumbbell",
+            },
+        })
+        assert any(row["id"] == "web_added_row" for row in result["entities"])
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert source["pools"]["accessory_row"][-1] == "web_added_row"
+        assert source["tax"]["web_added_row"] == {
+            "axial": 1, "systemic": 2, "skill": 2, "rom": 2,
+        }
+        assert source["load_basis"]["dumbbell"][-1] == "web_added_row"
+        assert calls == ["refresh"]
+    exercises.reload_taxonomy()

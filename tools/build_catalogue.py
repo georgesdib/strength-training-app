@@ -190,13 +190,22 @@ def check() -> list[str]:
 
 
 def write() -> None:
-    for relative, text in generated().items():
-        path = ROOT / relative
-        if path.read_text(encoding="utf-8") == text:
-            print(f"{relative} is already current")
-            continue
-        path.write_text(text, encoding="utf-8")
-        print(f"updated {relative}")
+    # The demand coverage block computes reachable ids from the on-disk variants file, so a
+    # source change that changes reachability needs a second pass after variants is written.
+    for _attempt in range(3):
+        changed = False
+        for relative, text in generated().items():
+            path = ROOT / relative
+            if path.read_text(encoding="utf-8") == text:
+                continue
+            path.write_text(text, encoding="utf-8")
+            print(f"updated {relative}")
+            changed = True
+        if not changed:
+            if _attempt == 0:
+                for relative in generated():
+                    print(f"{relative} is already current")
+            return
 
 
 def main(argv: list[str] | None = None) -> int:

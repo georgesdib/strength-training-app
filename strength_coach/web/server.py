@@ -135,6 +135,7 @@ from strength_coach.scheduling import JOB_CARDIO_LINK, trigger
 from strength_coach.store import (
     cardio,
     db,
+    exercise_add,
     exercise_admin,
     exercise_notes,
     importer,
@@ -644,6 +645,10 @@ def _exercise_fields(message: str) -> dict[str, str]:
         field = "vbt_family"
     elif "spinal_cost" in text:
         field = "spinal_cost"
+    elif any(token in text for token in (
+        "catalogue", "tax", "pool", "load_basis", "inference",
+    )):
+        field = "catalogue"
     elif "note" in text:
         field = "note"
     else:
@@ -5548,6 +5553,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/exercises/catalog":
             catalogue = demands_feature.load()
             payload = exercise_admin.catalog()
+            payload["catalogue"] = exercise_add.choices()
             notes = self._with_conn(lambda c: exercise_notes.all_notes(c))
             for row in payload["entities"]:
                 row["note"] = notes.get(row["id"], "")
@@ -5942,8 +5948,33 @@ class Handler(BaseHTTPRequestHandler):
                 )
             taxonomy_path = paths.taxonomy_yaml()
             before = taxonomy_path.read_bytes() if taxonomy_path.exists() else b""
+            catalogue = body.get("catalogue")
+            is_new = entity_id not in exercises.taxonomy().entities
+            if catalogue is not None and not is_new:
+                raise FieldError(
+                    "catalogue additions are only supported when creating a new exercise",
+                    {"catalogue": "only for a new exercise"},
+                )
             try:
-                payload = exercise_admin.save(entity_id, props)
+                if catalogue is not None:
+                    if not isinstance(catalogue, dict):
+                        raise ValueError("catalogue must be an object")
+                    pools = catalogue.get("pools") or {}
+                    inference = catalogue.get("inference") or []
+                    if not isinstance(pools, dict):
+                        raise ValueError("catalogue.pools must be an object")
+                    if not isinstance(inference, list):
+                        raise ValueError("catalogue.inference must be a list")
+                    payload = exercise_add.add(
+                        entity_id, props,
+                        tax=catalogue.get("tax") or None,
+                        pools=pools,
+                        load_basis=catalogue.get("load_basis") or None,
+                        inference=[str(item) for item in inference],
+                        regenerate=True,
+                    )
+                else:
+                    payload = exercise_admin.save(entity_id, props)
             except ValueError as exc:
                 raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
             if before != taxonomy_path.read_bytes():

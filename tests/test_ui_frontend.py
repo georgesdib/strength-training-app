@@ -1908,6 +1908,10 @@ def test_exercise_views_are_grouped_and_add_edit_share_one_dialog() -> None:
     assert 'id="exercise-history-start"' in page and 'id="exercise-history-end"' in page
     assert 'id="exercise-history-all"' in page and 'id="exercise-history-more"' in page
     assert 'id="exercise-detail-records"' in page
+    assert 'id="exercise-catalogue-fields"' in page
+    assert 'id="exercise-add-pool"' in page
+    assert 'id="exercise-add-tax-axial"' in page
+    assert 'populateExerciseAddCatalogue' in exercises
     assert page.count('id="exercise-detail-e1rm"') == 1
     assert page.count('id="exercise-trend-e1rm"') == 1
     assert page.count('id="exercise-detail-dose"') == 1

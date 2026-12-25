@@ -4,7 +4,7 @@
 
 This is the current decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every decision whose status is `active` or `partial`; fully superseded and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log.
 
-**374 current decisions** — 315 active, 59 partially superseded or withdrawn; **21 historical** (superseded or withdrawn) remain in the log only.
+**375 current decisions** — 316 active, 59 partially superseded or withdrawn; **21 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -50,6 +50,7 @@ This is the current decision registry, generated from [decisions.v1.yaml](decisi
 - **`DEC-CATALOGUE-02`** (2026-11-22) — **Supersedes the generated-artifact scope of `DEC-CATALOGUE-01`: the list layer is emitted from one source.** `config/catalogue.v1.yaml` holds the tax ordinals, candidate pools with their order, load-basis groups, explicit comparability pairs and inference membership. `tools/build_catalogue.py --write` emits `config/selection-tax.v1.yaml`, `config/variants.v1.yaml`, `config/templates/inference.v1.yaml`, the `load_basis`/`pairs` half of `config/selection-comparability.v1.yaml`, the `stimulus.ratings` block and the coverage block; `--check` fails when any generated file is stale. Generated files keep a header naming the source and no inline rationale. The session templates, the taxonomy, the demand claims and the rule collections remain hand-authored
   - Superseded in part: generated `stimulus.ratings` artifact clause only → `DEC-RESOLVER-49`
 - **`DEC-CATALOGUE-03`** (2026-12-25) — **The Exercises tab edits `config/exercises/taxonomy.v1.yaml` directly, and the UI override file is removed.** Saves are field-level, atomic edits that preserve comments around untouched fields; ids stay immutable. The judgmental `config/catalogue.v1.yaml` (tax ordinals, candidate pools/order, comparability/inference membership) remains hand-authored and is tracked as ROADMAP §4.19 P3. One coalescing background worker regenerates the generated docs after taxonomy or session-template saves (`programme_summary`, `workout_generation_example`, `build_catalogue`); the save returns without waiting for the slow engine example, and `GET /api/templates` exposes `docs_refreshing`.
+- **`DEC-CATALOGUE-04`** (2026-12-25) — **A shared `exercise_add.add` service is the deterministic add-exercise path in both CLI and web.** It writes the taxonomy plus optional tax ordinals, candidate pools (with 1-based positions), load-basis group and inference-list membership to `config/catalogue.v1.yaml`, validates every name/value before writing, regenerates the catalogue outputs, and rolls both files back when the post-write catalogue check fails. The Exercises tab's Add exercise form exposes tax, one pool/position and load basis; `strength-coach exercise add` exposes repeatable pools and inference lists. New pools, slot mappings, comparability pairs and exception editing remain a code edit (ROADMAP P3).
 
 ## DEC-CONTINUITY
 

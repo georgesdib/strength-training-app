@@ -1,0 +1,287 @@
+"""Add one exercise across the taxonomy and the selection-catalogue source.
+
+This is the deterministic path behind `strength-coach exercise add` and the Exercises-tab
+add dialog. It writes the taxonomy with the existing comment-preserving editor, updates
+`config/catalogue.v1.yaml` only for the explicitly supplied judgmental fields (tax ordinals,
+candidate-pool membership and position, load-basis group, inference lists), and can refresh
+the generated catalogue files. It never invents a tax ordinal, pool position or pool name.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from strength_coach.store import exercise_admin
+from strength_coach.utils import exercises, paths
+
+TAX_AXES = ("axial", "systemic", "skill", "rom")
+_TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
+_SECTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
+_LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
+
+
+def _catalogue_path() -> Path:
+    return paths.config_dir("catalogue.v1.yaml")
+
+
+def _read_document() -> dict[str, Any]:
+    path = _catalogue_path()
+    if not path.exists():
+        return {}
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def choices() -> dict[str, Any]:
+    """The pool, load-basis and inference names the add form may choose from."""
+    doc = _read_document()
+    pools = doc.get("pools") or {}
+    slots = doc.get("slots") or {}
+    usage: dict[str, list[str]] = {}
+    for session_type, slot_map in slots.items():
+        for slot, pool in (slot_map or {}).items():
+            usage.setdefault(str(pool), []).append(f"{session_type}/{slot}")
+    return {
+        "pools": sorted(str(name) for name in pools),
+        "pool_usage": {name: sorted(values) for name, values in usage.items()},
+        "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
+        "inference": sorted(
+            str(name) for name, values in (doc.get("inference") or {}).items()
+            if isinstance(values, list)
+        ),
+        "tax_axes": list(TAX_AXES),
+    }
+
+
+def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == f"{section}:"),
+        None,
+    )
+    if start is None:
+        raise ValueError(f"catalogue source has no {section!r} section")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line and not line.startswith(" ") and _TOP_LEVEL.match(line):
+            end = index
+            break
+    return start, end
+
+
+def _insert_list_item(
+    text: str, section: str, group: str, item: str, position: int | None,
+) -> str:
+    """Insert an item into a top-level section's list group, preserving the rest."""
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, section)
+    group_re = re.compile(rf"^  {re.escape(group)}:\s*(?:#.*)?$")
+    header = next(
+        (index for index in range(start + 1, end) if group_re.match(lines[index])),
+        None,
+    )
+    if header is None:
+        raise ValueError(f"unknown {section} entry {group!r}")
+    items: list[tuple[int, str, str]] = []
+    index = header + 1
+    while index < end:
+        match = _LIST_ITEM.match(lines[index])
+        if match:
+            items.append((
+                index, match.group(1) + "-" + match.group(2), match.group(3).strip(),
+            ))
+        elif lines[index].strip() and not lines[index].lstrip().startswith("#"):
+            break
+        index += 1
+    if any(value == item for _index, _prefix, value in items):
+        raise ValueError(f"{item!r} is already in {section}.{group}")
+    if position is not None:
+        if isinstance(position, bool) or not isinstance(position, int):
+            raise ValueError("pool position must be an integer or null")
+        if not 1 <= position <= len(items) + 1:
+            raise ValueError(
+                f"position must be between 1 and {len(items) + 1} for pool {group!r}"
+            )
+    if position is None or position == len(items) + 1:
+        insert_at = items[-1][0] + 1 if items else header + 1
+    else:
+        insert_at = items[position - 1][0]
+    prefix = items[0][1] if items else "  - "
+    lines.insert(insert_at, f"{prefix}{item}")
+    return "\n".join(lines) + "\n"
+
+
+def _insert_tax(text: str, entity_id: str, tax: Mapping[str, int]) -> str:
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "tax")
+    entities: list[tuple[int, str]] = []
+    index = start + 1
+    while index < end:
+        match = _SECTION_ENTITY.match(lines[index])
+        if match:
+            entities.append((index, match.group(1)))
+        index += 1
+    if any(value == entity_id for _index, value in entities):
+        raise ValueError(f"{entity_id!r} already has a tax entry")
+    later = next((at for at, value in entities if value > entity_id), None)
+    block = [f"  {entity_id}:"] + [
+        f"    {axis}: {tax[axis]}" for axis in TAX_AXES
+    ]
+    if later is not None:
+        lines = lines[:later] + block + lines[later:]
+    else:
+        insert_at = end
+        while insert_at > start + 1 and (
+            not lines[insert_at - 1].strip() or lines[insert_at - 1].startswith("#")
+        ):
+            insert_at -= 1
+        lines = lines[:insert_at] + block + [""] + lines[insert_at:]
+    return "\n".join(lines) + "\n"
+
+
+def _validate_tax(tax: Mapping[str, Any]) -> dict[str, int]:
+    if not isinstance(tax, Mapping):
+        raise ValueError("tax must be an object with axial/systemic/skill/rom")
+    unknown = sorted(set(map(str, tax)) - set(TAX_AXES))
+    missing = sorted(set(TAX_AXES) - set(map(str, tax)))
+    if unknown or missing:
+        details = []
+        if missing:
+            details.append("missing " + ", ".join(missing))
+        if unknown:
+            details.append("unknown " + ", ".join(unknown))
+        raise ValueError("tax must have all four axes (axial, systemic, skill, rom): " + "; ".join(details))
+    out: dict[str, int] = {}
+    for axis in TAX_AXES:
+        value = tax[axis]
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3:
+            raise ValueError(f"tax.{axis} must be an integer from 1 to 3")
+        out[axis] = value
+    return out
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent), text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _refresh_outputs() -> list[str]:
+    """Regenerate the catalogue-derived files and return any remaining semantic problems."""
+    root = paths.repo_root()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from tools import build_catalogue
+    from tools import catalogue as catalogue_tool
+
+    build_catalogue.write()
+    return list(catalogue_tool.problems())
+
+
+def add(
+    entity_id: str,
+    props: Mapping[str, Any],
+    *,
+    tax: Mapping[str, Any] | None = None,
+    pools: Mapping[str, int | None] | None = None,
+    load_basis: str | None = None,
+    inference: Sequence[str] = (),
+    regenerate: bool = False,
+) -> dict[str, Any]:
+    """Create a new exercise and its explicitly supplied selection-catalogue entries.
+
+    `pools` maps a candidate-pool name to a 1-based insert position (or None to append).
+    `tax` is required when a pool is supplied because that makes the id reachable and the
+    catalogue check requires the four ordinals. Tax values, pool names/positions, load-basis
+    names and inference keys are validated before either file is written.
+    """
+    entity_id = str(entity_id).strip()
+    if not exercise_admin.ID_RE.match(entity_id):
+        raise ValueError("id must be lower snake case and start with a letter or digit")
+    if entity_id in exercises.taxonomy().entities:
+        raise ValueError(f"exercise id {entity_id!r} already exists")
+    placements = dict(pools or {})
+    tax_values = _validate_tax(tax) if tax is not None else None
+    if placements and tax_values is None:
+        raise ValueError("tax ordinals are required when adding to a candidate pool")
+    doc = _read_document()
+    if load_basis is not None and load_basis not in (doc.get("load_basis") or {}):
+        raise ValueError(
+            "unknown load_basis " + repr(load_basis) + "; known: "
+            + ", ".join(sorted(str(k) for k in (doc.get("load_basis") or {})))
+        )
+    if load_basis is not None and any(
+        entity_id in values for values in (doc.get("load_basis") or {}).values()
+    ):
+        raise ValueError(f"{entity_id!r} is already in a load_basis group")
+    for name in inference:
+        values = (doc.get("inference") or {}).get(name)
+        if values is None:
+            raise ValueError(f"unknown inference key {name!r}")
+        if not isinstance(values, list):
+            raise ValueError(f"inference.{name} is not a list")
+        if entity_id in values:
+            raise ValueError(f"{entity_id!r} is already in inference.{name}")
+    for pool, position in placements.items():
+        if pool not in (doc.get("pools") or {}):
+            known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
+            raise ValueError(f"unknown candidate pool {pool!r}; known: {known}")
+        if position is not None and (
+            isinstance(position, bool) or not isinstance(position, int)
+        ):
+            raise ValueError("pool position must be an integer or null")
+
+    catalogue_path = _catalogue_path()
+    catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
+    taxonomy_path = paths.taxonomy_yaml()
+    taxonomy_before = taxonomy_path.read_text(encoding="utf-8")
+    text = catalogue_before
+    if tax_values is not None:
+        text = _insert_tax(text, entity_id, tax_values)
+    for pool, position in placements.items():
+        text = _insert_list_item(text, "pools", pool, entity_id, position)
+    if load_basis is not None:
+        text = _insert_list_item(text, "load_basis", load_basis, entity_id, None)
+    for name in inference:
+        text = _insert_list_item(text, "inference", name, entity_id, None)
+    if text != catalogue_before:
+        try:
+            yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
+
+    catalogue_changed = text != catalogue_before
+    try:
+        result = exercise_admin.save(entity_id, props)
+        if catalogue_changed:
+            _atomic_write(catalogue_path, text)
+        if regenerate:
+            problems = _refresh_outputs()
+            if problems:
+                raise ValueError("catalogue check failed after add:\n  " + "\n  ".join(problems))
+    except Exception:
+        _atomic_write(taxonomy_path, taxonomy_before)
+        if catalogue_changed:
+            _atomic_write(catalogue_path, catalogue_before)
+            if regenerate:
+                with contextlib.suppress(Exception):
+                    _refresh_outputs()
+        exercises.reload_taxonomy()
+        raise
+    if catalogue_changed:
+        exercises.reload_taxonomy()
+    return result

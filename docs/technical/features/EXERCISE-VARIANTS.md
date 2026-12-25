@@ -9,8 +9,12 @@ The web UI's **Exercises** tab shows every entity and edits
 [`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml) directly. The
 editor is field-level and preserves comments around untouched fields; IDs are immutable. The
 override file was merged into the taxonomy on 2026-12-25 and removed. The judgmental source
-`config/catalogue.v1.yaml` (tax ordinals, candidate pools/order and comparability membership)
-still requires a code edit today and is tracked as a roadmap gap.
+`config/catalogue.v1.yaml` (tax ordinals, candidate pools/order and comparability membership) is
+partly editable through the new-exercise add flow: tax ordinals, one existing candidate pool
+with an optional position, and a load-basis group can be supplied with the taxonomy entry. The
+CLI exposes the same shared service (`exercise add`) including repeatable pools and inference
+lists. New pools, slot mappings, comparability pairs and catalogue exceptions still require a
+code edit and are tracked as a roadmap gap.
 
 ## 1. Add the canonical exercise
 
@@ -50,6 +54,17 @@ One id is referenced in about a dozen places. Judgment lives in one reviewable s
 [`config/catalogue.v1.yaml`](../../../config/catalogue.v1.yaml), and the list-shaped files are
 generated from it. `python tools/catalogue.py` names every missing key in one pass, and
 `tests/test_exercise_catalogue.py` fails on the same list.
+
+For the common case use the shared add path instead of editing all of these by hand:
+
+    strength-coach exercise add --id my_lift --json '{"display":"My Lift","log_names":["My Lift"],"pattern":"squat","primary_muscles":["quadriceps"],"loadable":true}' \
+      --tax '{"axial":2,"systemic":2,"skill":1,"rom":2}' --pool squat_main:2 --load-basis barbell
+
+The Exercises tab's **Add exercise** form calls the same `exercise_add.add` service with tax,
+one candidate pool/position and a load-basis group. Both write the taxonomy and the catalogue
+source atomically, regenerate the catalogue outputs, and let the background docs worker refresh
+the generated docs. The exercise is still not programmed until a session template or eligible
+pool includes it; edit templates with the Session templates editor.
 
 | Place | What it needs | Who writes it |
 |---|---|---|

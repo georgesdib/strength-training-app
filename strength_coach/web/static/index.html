@@ -938,10 +938,10 @@
 
     <section id="view-exercises" class="view">
       <div class="panel">
-        <div class="panel-head"><h2>Exercise catalogue</h2><span class="muted">base taxonomy + local overrides</span></div>
-        <p class="section-help"><span>Shows canonical taxonomy plus local overrides; ids are immutable.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
-        <p class="muted">Every canonical exercise and its properties. Edits are written to
-          <code>config/exercises/overrides.v1.yaml</code>; the checked-in taxonomy stays intact.
+        <div class="panel-head"><h2>Exercise catalogue</h2><span class="muted">canonical taxonomy</span></div>
+        <p class="section-help"><span>Shows the canonical taxonomy; ids are immutable.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
+        <p class="muted">Every canonical exercise and its properties. Edits are written directly to
+          <code>config/exercises/taxonomy.v1.yaml</code> with comments around untouched fields preserved.
           IDs are immutable because history is keyed by them.</p>
         <div class="form-row">
           <label class="grow">Search <input id="exercise-search" placeholder="id, name, log name, pattern"></label>
@@ -1533,6 +1533,21 @@
               <textarea id="exercise-detail-extra" rows="3" spellcheck="false"></textarea></label>
           </details>
         </div>
+        <fieldset id="exercise-catalogue-fields" class="form-row" hidden>
+          <legend>Selection catalogue (new exercise only)</legend>
+          <p class="muted">Optional. Adding a candidate pool makes the exercise reachable through the resolver, so all four tax ordinals are required with it. Leave everything blank for a taxonomy-only entry.</p>
+          <div class="form-row">
+            <label>Candidate pool <select id="exercise-add-pool"><option value="">— none —</option></select></label>
+            <label>Position <input id="exercise-add-position" type="number" min="1" step="1" placeholder="append"></label>
+            <label>Load basis <select id="exercise-add-load-basis"><option value="">— none —</option></select></label>
+          </div>
+          <div class="form-row">
+            <label>Tax — axial <select id="exercise-add-tax-axial"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Tax — systemic <select id="exercise-add-tax-systemic"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Tax — skill <select id="exercise-add-tax-skill"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Tax — ROM <select id="exercise-add-tax-rom"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
+          </div>
+        </fieldset>
         <div class="form-row">
           <div class="grow">
             <h3>Demand profile</h3>

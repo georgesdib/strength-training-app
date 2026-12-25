@@ -80,6 +80,7 @@ from strength_coach.prescribe.evaluator import EvaluationInputs
 from strength_coach.rules import RuleContext
 from strength_coach.store import (
     db,
+    exercise_add,
     exercise_admin,
     importer,
     ios_devices,
@@ -304,6 +305,23 @@ def _build_parser() -> argparse.ArgumentParser:
     editor.add_argument("--id", required=True, help="lower_snake_case canonical id")
     editor.add_argument("--json", required=True, dest="props_json",
                         help='JSON object of properties, e.g. {"pattern":"squat"}')
+    adder = exercise_sub.add_parser(
+        "add", help="add a new exercise and optional selection-catalogue entries"
+    )
+    adder.add_argument("--id", required=True, help="lower_snake_case canonical id")
+    adder.add_argument("--json", required=True, dest="props_json",
+                       help='JSON object of properties, e.g. {"pattern":"squat"}')
+    adder.add_argument("--tax", default=None,
+                       help='JSON object with axial/systemic/skill/rom ordinals 1-3')
+    adder.add_argument(
+        "--pool", action="append", default=[], metavar="NAME[:POSITION]",
+        help="candidate pool to add the new id to; blank position appends (repeatable)",
+    )
+    adder.add_argument("--load-basis", default=None, help="load-basis group")
+    adder.add_argument(
+        "--inference", action="append", default=[],
+        help="inference list to append the new id to (repeatable)",
+    )
     demands_cmd = exercise_sub.add_parser(
         "demands", help="rate or inspect the companion demand catalogue"
     )
@@ -1863,6 +1881,45 @@ def _cmd_exercise(args) -> int:
         catalog = exercise_admin.catalog()
         for row in catalog["entities"]:
             print(f"  {row['id']:<42} {row['pattern']:<22} {row['source']:<8} {row['display']}")
+        return 0
+    if args.action == "add":
+        try:
+            props = json.loads(args.props_json)
+            tax = json.loads(args.tax) if args.tax else None
+        except json.JSONDecodeError as exc:
+            print(f"exercise add: invalid JSON: {exc}")
+            return 2
+        pools: dict[str, int | None] = {}
+        for raw in args.pool:
+            name, separator, position = raw.partition(":")
+            if not name:
+                print("--pool requires a pool name (or name:position)")
+                return 2
+            if separator and position:
+                try:
+                    parsed = int(position)
+                except ValueError:
+                    print(f"--pool position must be an integer: {raw!r}")
+                    return 2
+                pools[name] = parsed
+            else:
+                pools[name] = None
+        inference = [
+            item.strip()
+            for value in args.inference
+            for item in value.split(",")
+            if item.strip()
+        ]
+        try:
+            result = exercise_add.add(
+                args.id, props, tax=tax, pools=pools,
+                load_basis=args.load_basis, inference=inference, regenerate=True,
+            )
+        except ValueError as exc:
+            print(f"exercise add failed: {exc}")
+            return 2
+        row = next(r for r in result["entities"] if r["id"] == args.id)
+        print(f"exercise {args.id}: {row['display']} ({row['pattern']})")
         return 0
     props = json.loads(args.props_json)
     result = exercise_admin.save(args.id, props)

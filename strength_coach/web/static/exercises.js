@@ -97,6 +97,23 @@ function selectedMusclesIn(selector) {
     .map((input) => input.value);
 }
 
+function populateExerciseAddCatalogue() {
+  const catalogue = window.__exerciseCatalog?.catalogue || {};
+  const poolSelect = $("#exercise-add-pool");
+  const basisSelect = $("#exercise-add-load-basis");
+  if (!poolSelect || !basisSelect) return;
+  const pools = catalogue.pools || [];
+  const currentPool = poolSelect.value;
+  poolSelect.innerHTML = '<option value="">— none —</option>' + pools.map((name) =>
+    `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+  poolSelect.value = pools.includes(currentPool) ? currentPool : "";
+  const basis = catalogue.load_basis || [];
+  const currentBasis = basisSelect.value;
+  basisSelect.innerHTML = '<option value="">— none —</option>' + basis.map((name) =>
+    `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+  basisSelect.value = basis.includes(currentBasis) ? currentBasis : "";
+}
+
 let exerciseTrendsGeneration = 0;
 let exerciseHistoryState = null;
 let exerciseHistoryLoading = false;
@@ -292,6 +309,18 @@ function openExerciseDetails(row) {
   $("#exercise-detail-spinal").checked = !!props.high_fatigue_spinal;
   $("#exercise-detail-erector").checked = !!props.erector_family;
   $("#exercise-detail-direct-erector").checked = !!props.direct_erector;
+  const catalogueFields = $("#exercise-catalogue-fields");
+  if (catalogueFields) {
+    catalogueFields.hidden = !isNew;
+    if (isNew) {
+      populateExerciseAddCatalogue();
+      for (const id of [
+        "#exercise-add-pool", "#exercise-add-position", "#exercise-add-load-basis",
+        "#exercise-add-tax-axial", "#exercise-add-tax-systemic",
+        "#exercise-add-tax-skill", "#exercise-add-tax-rom",
+      ]) $(id).value = "";
+    }
+  }
   $("#exercise-detail-day-roles").value = (props.day_roles || []).join(", ");
   const extra = { ...props };
   EXERCISE_KNOWN.forEach((key) => delete extra[key]);
@@ -299,7 +328,7 @@ function openExerciseDetails(row) {
   delete extra.day_roles;
   $("#exercise-detail-extra").value = Object.keys(extra).length
     ? JSON.stringify(extra, null, 2) : "{}";
-  $("#exercise-details-msg").textContent = row ? "source: " + row.source : "New local override entity";
+  $("#exercise-details-msg").textContent = row ? "source: " + row.source : "New taxonomy entity";
   const demands = (row && row.demands) || { rated: 0, dimensions: {} };
   const meta = window.__exerciseCatalog?.demand_catalogue || {};
   const scope = (meta.in_scope || []).length || 4;
@@ -447,10 +476,40 @@ function saveExerciseDetails(event) {
   // day_roles are derived from the session templates by the server; never send or
   // reconstruct them here.
   delete props.day_roles;
+  const isNew = !window.__exerciseDetailsRow;
+  const tax = {};
+  for (const axis of ["axial", "systemic", "skill", "rom"]) {
+    const raw = $(`#exercise-add-tax-${axis}`)?.value || "";
+    if (raw) tax[axis] = Number(raw);
+  }
+  const pool = isNew ? ($("#exercise-add-pool")?.value || "") : "";
+  const positionRaw = isNew ? ($("#exercise-add-position")?.value || "").trim() : "";
+  const loadBasis = isNew ? ($("#exercise-add-load-basis")?.value || "") : "";
+  const taxCount = Object.keys(tax).length;
+  if (pool && taxCount !== 4) {
+    $("#exercise-details-msg").textContent =
+      "All four tax ordinals are required when adding to a candidate pool.";
+    $("#exercise-add-tax-axial").focus();
+    return;
+  }
+  if (!pool && taxCount > 0 && taxCount !== 4) {
+    $("#exercise-details-msg").textContent =
+      "Fill all four tax ordinals or leave all four blank.";
+    $("#exercise-add-tax-axial").focus();
+    return;
+  }
+  const payload = { id, props, note: $("#exercise-detail-note").value };
+  if (isNew && (pool || loadBasis || taxCount)) {
+    payload.catalogue = {
+      tax: taxCount ? tax : null,
+      pools: pool ? { [pool]: positionRaw ? Number(positionRaw) : null } : {},
+      load_basis: loadBasis || null,
+    };
+  }
   $("#exercise-details-msg").textContent = "Saving…";
   api("/api/exercises", {
     method: "POST",
-    body: JSON.stringify({ id, props, note: $("#exercise-detail-note").value }),
+    body: JSON.stringify(payload),
   })
     .then((data) => {
       window.__exerciseCatalog = data;
@@ -469,6 +528,10 @@ function saveExerciseDetails(event) {
       spinal_cost: "#exercise-detail-spinal-cost",
       note: "#exercise-detail-note",
       props: "#exercise-detail-extra",
+      catalogue: "#exercise-add-pool",
+      "catalogue-pool": "#exercise-add-pool",
+      "catalogue-tax": "#exercise-add-tax-axial",
+      "catalogue-load-basis": "#exercise-add-load-basis",
     }));
 }
 
@@ -682,6 +745,7 @@ async function loadExerciseCatalog() {
   try {
     const data = await api("/api/exercises/catalog");
     window.__exerciseCatalog = data;
+    populateExerciseAddCatalogue();
     const select = $("#exercise-filter");
     const current = select.value;
     select.innerHTML = "<option value=''>all patterns</option>" +
