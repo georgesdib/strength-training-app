@@ -28,6 +28,7 @@ _EXCEPTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s")
 _LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
 _SLOT_SESSION = re.compile(r"^  ([a-z0-9][a-z0-9_]*):(?:\s*\{\})?\s*(?:#.*)?$")
 _SLOT_ENTRY = re.compile(r"^    ([a-z0-9][a-z0-9_]*):")
+_POOL_HEADER = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(\[\])?\s*(?:#.*)?$")
 _COMPARABILITY_CLASS = re.compile(
     r"^  ([A-Za-z0-9_]+):\s*(\[\])?\s*(?:#.*)?$"
 )
@@ -57,6 +58,11 @@ def choices() -> dict[str, Any]:
             usage.setdefault(str(pool), []).append(f"{session_type}/{slot}")
     return {
         "pools": sorted(str(name) for name in pools),
+        "pool_members": {
+            str(name): [str(exercise_id) for exercise_id in members]
+            for name, members in pools.items()
+            if isinstance(members, list)
+        },
         "pool_usage": {name: sorted(values) for name, values in usage.items()},
         "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
         "inference": sorted(
@@ -529,6 +535,94 @@ def _set_slot_pool_locked(
         return
     _edit_catalogue_source(
         lambda text: _set_slot_pool_text(text, session_name, slot_name, pool_name),
+        regenerate=regenerate,
+    )
+
+
+def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
+    """Replace one pool's ordered member list while preserving the rest of the source."""
+    lines = text.splitlines()
+    start, end = _section_bounds(lines, "pools")
+    header = next(
+        (
+            index for index in range(start + 1, end)
+            if (match := _POOL_HEADER.match(lines[index])) and match.group(1) == pool
+        ),
+        None,
+    )
+    if header is None:
+        raise ValueError(f"catalogue source has no {pool!r} candidate pool")
+    block_end = next(
+        (
+            index for index in range(header + 1, end)
+            if _POOL_HEADER.match(lines[index])
+        ),
+        end,
+    )
+    item_indices = [
+        index for index in range(header + 1, block_end)
+        if _LIST_ITEM.match(lines[index])
+    ]
+    if item_indices:
+        first = _LIST_ITEM.match(lines[item_indices[0]])
+        prefix = f"{first.group(1)}-{first.group(2)}" if first else "  - "
+        insert_at = item_indices[0]
+        for index in reversed(item_indices):
+            del lines[index]
+        lines[insert_at:insert_at] = [f"{prefix}{member}" for member in members]
+    else:
+        if "[]" in lines[header]:
+            lines[header] = f"  {pool}:" + _trailing_comment(lines[header])
+        lines[header + 1:header + 1] = [f"  - {member}" for member in members]
+    return "\n".join(lines) + "\n"
+
+
+def set_pool_order(
+    pool: str, members: Sequence[str], *, regenerate: bool = False,
+) -> None:
+    """Reorder the existing members of one candidate pool.
+
+    The set of members is unchanged; add or remove membership through the exercise
+    dialog. A no-op when the order already matches.
+    """
+    with config_write.CONFIG_WRITE_LOCK:
+        _set_pool_order_locked(pool, members, regenerate=regenerate)
+
+
+def _set_pool_order_locked(
+    pool: str, members: Sequence[str], *, regenerate: bool,
+) -> None:
+    """Apply one candidate-pool order with the config-write lock already held."""
+    pool_name = str(pool).strip()
+    if isinstance(members, (str, bytes)) or not isinstance(members, Sequence):
+        raise ValueError("members must be a list of exercise ids")
+    doc = _read_document()
+    pools = doc.get("pools") or {}
+    if pool_name not in pools:
+        known = ", ".join(sorted(str(key) for key in pools))
+        raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
+    current = pools.get(pool_name)
+    if not isinstance(current, list):
+        raise ValueError(f"candidate pool {pool_name!r} is not a list")
+    desired = [str(item).strip() for item in members]
+    if any(not item for item in desired):
+        raise ValueError("pool order cannot contain a blank exercise id")
+    if len(desired) != len(set(desired)):
+        raise ValueError("pool order must not repeat an exercise")
+    current_ids = [str(item) for item in current]
+    if set(desired) != set(current_ids):
+        raise ValueError(
+            "pool order must contain exactly the same exercises; use the exercise dialog "
+            "to add or remove membership"
+        )
+    entities = exercises.taxonomy().entities
+    for exercise_id in desired:
+        if exercise_id not in entities:
+            raise ValueError(f"unknown exercise id {exercise_id!r}")
+    if desired == current_ids:
+        return
+    _edit_catalogue_source(
+        lambda text: _set_pool_order_text(text, pool_name, desired),
         regenerate=regenerate,
     )
 

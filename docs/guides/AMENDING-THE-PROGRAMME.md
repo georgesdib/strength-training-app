@@ -9,7 +9,8 @@ not programme edits. Use this guide when you want to change the blueprint itself
 
 Two routes are available:
 
-- **Web UI (recommended):** edit the session templates and the Volume budget panel.
+- **Web UI (recommended):** edit the session templates, the Volume budget panel and the
+  exercise catalogue.
 - **Repository config (maintainer):** edit the YAML and regenerate the checked-in outputs.
 
 Either way, completed workouts and existing prescriptions are not rewritten. A template change
@@ -40,8 +41,9 @@ Within a session you can change:
 - `load_source`;
 
 Outside the template, `Settings → Volume budget` controls weekly targets, session caps, floors,
-landmarks, drop and compensation. The resolver has its own candidate pools and policy in
-`Settings → Resolver`.
+landmarks, drop and compensation. The resolver policy is in `Settings → Resolver`; its candidate
+pool memberships, slot mappings, candidate order and comparability classes are edited on the
+**Exercises** tab (§2.5).
 
 **Accessory** here means a slot with `essential: false`. Power slots are also
 `essential: false` but are not accessories; leave them alone unless you mean to change the power
@@ -138,6 +140,58 @@ preview; it is read-only until **Start**.
 The **Programme** page is a forecast, not a promise. It uses the blueprint; the actual day's
 prescription is rebuilt from current constraints and modifiers.
 
+### 2.5 Edit the exercise catalogue and resolver candidates
+
+The **Exercises** tab edits the judgement layer in `config/catalogue.v1.yaml`: which lifts can
+fill a slot, their selection metadata, and the hints used to recognise imported sessions. It
+does not edit sets, reps, RIR or rest — those are in **Exercises → Session templates** — and it
+does not change any training rule.
+
+Open a lift from **Exercises → Exercise catalogue**. The **Selection catalogue** fieldset in the
+add/edit dialog contains:
+
+- **Candidate pools** — one row per membership, with a 1-based position inside that pool. Add a
+  row for each existing pool the lift should be eligible for; remove the row to remove that
+  membership. A lift in any pool must have all four tax ordinals. Membership makes the lift
+  available to the resolver for the slots mapped to that pool; it does not program the lift in a
+  session by itself.
+- **Load basis** — the implement/load family used by selection comparability.
+- **Inference lists** — hints used only when importing or reconstructing history to infer the
+  session type. They do not affect prescriptions or exercise selection. The singular `hinge_lift`
+  remains hand-authored.
+
+Use candidate-pool rows when a lift should be a candidate in one or more existing pools. Use
+inference lists when an existing or new lift must be recognised by the import's session-type
+inference.
+
+The **Selection catalogue** panel below the catalogue table has three editors:
+
+- **Slot mappings** — maps a session type and slot to an existing candidate pool. Use **Edit** to
+  load a row, then choose the session, enter the slot name and choose the pool, then **Save
+  mapping**; **Remove mapping** deletes it. Slot definitions (sets, reps, RIR, rest) stay in
+  Session templates. Use this when a slot should draw candidates from a different pool.
+- **Candidate pool order** — choose an existing pool, move members up or down, then **Save order**.
+  This only permutes the current members; add or remove membership in the exercise dialog.
+  Order affects the resolver's deterministic candidate preference and tie-breaking, not the
+  lift's quality, volume or load. Use it when two otherwise similar candidates should be tried
+  in a different order, or to restore a known order.
+- **Comparability pairs** — classify two exercises as A (load-comparable, applied automatically),
+  B (near-comparable, confirmation required) or C (different lift, never automatic). **Save pair**
+  sets the pair; if the pair is already in another class it moves; **Remove pair** deletes it.
+  The selected lift's own history still solves the load. Use this only when the default
+  comparison between two lifts is wrong for your programme.
+
+Saving any of these validates the names, rejects duplicate pools or an order that drops or
+repeats a member, regenerates the derived catalogue files, and refreshes generated docs. A
+rejected save leaves the source unchanged. The changes apply to new prescriptions and forecasts;
+existing prescriptions and started workouts keep their frozen plans. Preview the affected
+session in **Workflow → Preview** before relying on a change.
+
+Two parts remain hand-authored in `config/catalogue.v1.yaml` and
+`config/catalogue-exceptions.yaml`: creating, renaming or deleting a candidate pool, and recording
+or editing deliberate catalogue exceptions. Use Route B below for those, then regenerate the
+catalogue files.
+
 ## 3. Route B — repository config
 
 Use this when you are changing the checked-in defaults rather than one athlete's profile.
@@ -154,8 +208,9 @@ Use this when you are changing the checked-in defaults rather than one athlete's
 4. If you changed an exercise **candidate pool**, edit `config/catalogue.v1.yaml` (see
    [Exercise variants](../technical/features/EXERCISE-VARIANTS.md)) and rebuild it; do not edit the generated
    `selection-tax.v1.yaml` or `variants.v1.yaml` by hand. The Exercises tab's **Selection catalogue**
-   panel edits slot-to-pool mappings and comparability pairs through the same shared service, and the
-   exercise dialog covers tax, one existing pool, load basis and inference lists.
+   panel edits slot-to-pool mappings, comparability pairs and member order within existing pools
+   through the same shared service, and the exercise dialog covers tax, multiple existing pools,
+   load basis and inference lists. Candidate-pool definitions remain hand-authored.
 5. Regenerate the checked-in documentation:
 
    ```bash

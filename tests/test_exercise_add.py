@@ -124,6 +124,7 @@ def test_choices_expose_pools_and_lists(tmp_path, monkeypatch):
     )
     assert any(entry["class"] == "B" for entry in values["comparability_pairs"])
     assert "squat" in values["slot_sessions"]
+    assert "ssb_squat" in values["pool_members"]["squat_main"]
     assert "dumbbell" in values["load_basis"]
     assert "hinge_support_lifts" in values["inference"]
     assert values["tax_axes"] == ["axial", "systemic", "skill", "rom"]
@@ -255,6 +256,58 @@ def test_update_refuses_an_invalid_inference_value(tmp_path, monkeypatch):
         exercise_add.update("ssb_squat", {}, inference=["no_such_list"])
     with pytest.raises(ValueError, match="inference must be a list"):
         exercise_add.update("ssb_squat", {}, inference="bench_lifts")
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_update_replaces_multiple_pool_memberships(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    exercise_add.update(
+        "ssb_squat", {},
+        pools={"accessory_row": 1, "accessory_vertical_press": None},
+    )
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["pools"]["accessory_row"][0] == "ssb_squat"
+    assert "ssb_squat" in source["pools"]["accessory_vertical_press"]
+    assert "ssb_squat" not in source["pools"]["squat_main"]
+
+
+def test_pool_order_permutes_existing_members(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    current = list(exercise_add.choices()["pool_members"]["squat_main"])
+    reordered = list(reversed(current))
+    exercise_add.set_pool_order("squat_main", reordered)
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["pools"]["squat_main"] == reordered
+
+
+def test_pool_order_refuses_invalid_requests_and_keeps_source(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    current = list(exercise_add.choices()["pool_members"]["squat_main"])
+    with pytest.raises(ValueError, match="unknown candidate pool"):
+        exercise_add.set_pool_order("no_such_pool", current)
+    with pytest.raises(ValueError, match="same exercises"):
+        exercise_add.set_pool_order("squat_main", current[:-1])
+    with pytest.raises(ValueError, match="must not repeat"):
+        exercise_add.set_pool_order("squat_main", current + [current[0]])
+    with pytest.raises(ValueError, match="members must be a list"):
+        exercise_add.set_pool_order("squat_main", "ssb_squat")
+    assert catalogue_path.read_text(encoding="utf-8") == before
+
+
+def test_pool_order_rolls_back_when_regeneration_fails(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    before = catalogue_path.read_text(encoding="utf-8")
+    current = list(exercise_add.choices()["pool_members"]["squat_main"])
+    monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
+    with pytest.raises(ValueError, match="catalogue check failed"):
+        exercise_add.set_pool_order(
+            "squat_main", list(reversed(current)), regenerate=True,
+        )
     assert catalogue_path.read_text(encoding="utf-8") == before
 
 

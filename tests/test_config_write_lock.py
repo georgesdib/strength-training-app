@@ -143,6 +143,18 @@ def test_comparability_edit_waits_for_the_config_write_lock(tmp_path, monkeypatc
     )
 
 
+def test_pool_order_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
+    _catalogue_root(tmp_path, monkeypatch)
+    current = list(exercise_add.choices()["pool_members"]["squat_main"])
+    _assert_blocked_by_lock(
+        lambda: exercise_add.set_pool_order("squat_main", list(reversed(current)))
+    )
+    source = yaml.safe_load(
+        (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+    )
+    assert source["pools"]["squat_main"] == list(reversed(current))
+
+
 def test_template_write_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     template = tmp_path / "session-types.v1.yaml"
     template.write_text("session_types: {}\n", encoding="utf-8")

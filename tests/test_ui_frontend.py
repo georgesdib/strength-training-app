@@ -1909,7 +1909,8 @@ def test_exercise_views_are_grouped_and_add_edit_share_one_dialog() -> None:
     assert 'id="exercise-history-all"' in page and 'id="exercise-history-more"' in page
     assert 'id="exercise-detail-records"' in page
     assert 'id="exercise-catalogue-fields"' in page
-    assert 'id="exercise-add-pool"' in page
+    assert 'id="exercise-pool-memberships"' in page
+    assert 'id="exercise-add-pool-row"' in page
     assert 'id="exercise-add-tax-axial"' in page
     assert 'populateExerciseAddCatalogue' in exercises
     assert page.count('id="exercise-detail-e1rm"') == 1
@@ -2610,7 +2611,12 @@ def test_exercise_selection_catalogue_editors_are_exposed() -> None:
     assert 'id="catalogue-slot-session"' in page
     assert 'id="catalogue-pair-list"' in page
     assert 'id="catalogue-pair-class"' in page
+    assert 'id="catalogue-pool-select"' in page
+    assert 'id="catalogue-pool-order"' in page
+    assert 'id="catalogue-pool-save-order"' in page
     assert 'id="exercise-add-inference"' in page
+    assert 'id="exercise-pool-memberships"' in page
+    assert 'id="exercise-add-pool-row"' in page
     assert "populateCatalogueEditors" in exercises
     assert "renderCatalogueSlots" in exercises
     assert "renderCataloguePairs" in exercises
@@ -2618,9 +2624,58 @@ def test_exercise_selection_catalogue_editors_are_exposed() -> None:
     assert "data-catalogue-pair-edit" in exercises
     assert "/api/catalogue/slots" in exercises
     assert "/api/catalogue/comparability" in exercises
+    assert "/api/catalogue/pools/order" in exercises
     assert "inferenceChoicesHtml" in exercises
     assert "sameStringSet" in exercises
     assert "catalogue.inference = inference" in exercises
+    assert "renderExercisePoolRows" in exercises
+    assert "readExercisePoolMemberships" in exercises
+    assert "samePoolMemberships" in exercises
+    assert "data-pool-row" in exercises
+    assert "data-pool-name" in exercises
+    assert "data-pool-position" in exercises
+    assert "data-catalogue-pool-move" in exercises
+    assert "multiple pools — leave unchanged" not in exercises
+
+
+def test_exercise_pool_membership_payload_is_built_from_rows() -> None:
+    node = shutil.which("node")
+    if node is None:
+        import pytest
+        pytest.skip("node is not installed")
+    source = (STATIC / "exercises.js").read_text(encoding="utf-8")
+    names = ["readExercisePoolMemberships", "samePoolMemberships"]
+    chunks = []
+    for name in names:
+        match = re.search(
+            r"(?:async )?function " + name + r"\([\s\S]*?^}", source, re.MULTILINE
+        )
+        assert match, f"{name}() not found"
+        chunks.append(match.group(0))
+    script = r"""
+function row(pool, position) {
+  return { querySelector: function (selector) {
+    if (selector === "[data-pool-name]") return { value: pool };
+    if (selector === "[data-pool-position]") return { value: position };
+    return null;
+  } };
+}
+global.document = { querySelectorAll: function () {
+  return [row("squat_main", "1"), row("bench_support", ""),
+    row("squat_main", "2"), row("", "3")];
+} };
+eval(CHUNKS);
+const built = readExercisePoolMemberships();
+if (JSON.stringify(built.memberships) !== JSON.stringify({ squat_main: 1, bench_support: null }))
+  throw new Error("row membership map was not built correctly: " + JSON.stringify(built));
+if (built.duplicates.join(",") !== "squat_main")
+  throw new Error("duplicate pool was not reported");
+if (!samePoolMemberships({ a: 1, b: null }, { a: 1, b: null })) throw new Error("equal maps differ");
+if (samePoolMemberships({ a: 1 }, { a: 2 })) throw new Error("position change was missed");
+if (samePoolMemberships({ a: 1 }, { a: 1, b: null })) throw new Error("membership count change was missed");
+""".replace("CHUNKS", json.dumps("\n".join(chunks)))
+    result = _run_node(script)
+    assert result.returncode == 0, result.stderr
 
 def test_a_started_preview_never_carries_its_build_time() -> None:
     """build_ms is view-only: it must not be frozen into the plan a workout is started from."""

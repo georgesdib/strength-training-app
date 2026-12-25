@@ -166,10 +166,12 @@ The reports do not automatically retune thresholds or training rules.
 ### Amending the programme
 
 To change the programme itself — which exercises fill a session, how many accessory sets they
-receive, the weekly volume targets or the resolver policy — use the template and volume panels
-rather than editing the database. See [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md)
-for the UI route, validation and backups, and the resolver and volume-budget consequences.
-Completed prescriptions and started workouts are not rewritten.
+receive, the weekly volume targets, the resolver policy or the exercise catalogue — use the
+template, volume and Exercises panels rather than editing the database. The **Exercises** tab
+edits multiple candidate-pool memberships, session/slot-to-pool mappings, candidate-pool order,
+comparability pairs and inference lists. See [Amending the programme](docs/guides/AMENDING-THE-PROGRAMME.md),
+especially §2.5, for where and when to use each editor, validation, backups and the resolver and
+volume-budget consequences. Completed prescriptions and started workouts are not rewritten.
 
 ## 6. Understanding what you see
 

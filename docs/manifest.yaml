@@ -54,7 +54,7 @@ documents:
 - id: amending-the-programme
   path: docs/guides/AMENDING-THE-PROGRAMME.md
   title: Amending the programme — user guide
-  description: how to change session templates, accessories, volume targets and resolver policy safely, including validation, backups, required patterns and previews
+  description: how to change session templates, exercise-catalogue memberships and mappings, accessories, volume targets and resolver policy safely, including validation, backups, required patterns and previews
   category: guides
   status: canonical
   audience: public

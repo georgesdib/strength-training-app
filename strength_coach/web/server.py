@@ -5975,6 +5975,23 @@ class Handler(BaseHTTPRequestHandler):
             _schedule_generated_doc_refresh()
             self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
             return True
+        if path == "/api/catalogue/pools/order":
+            raw_members = body.get("members")
+            if not isinstance(raw_members, list):
+                raise FieldError(
+                    "members must be a list of exercise ids", {"members": "must be a list"}
+                )
+            try:
+                exercise_add.set_pool_order(
+                    str(body.get("pool") or ""),
+                    [str(item) for item in raw_members],
+                    regenerate=True,
+                )
+            except ValueError as exc:
+                raise FieldError(str(exc), {"members": str(exc)}) from exc
+            _schedule_generated_doc_refresh()
+            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
+            return True
         if path == "/api/exercises":
             entity_id = str(body.get("id") or "").strip()
             props = body.get("props") or {}

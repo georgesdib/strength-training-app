@@ -106,23 +106,8 @@ function sameTax(left, right) {
 
 function populateExerciseAddCatalogue() {
   const catalogue = window.__exerciseCatalog?.catalogue || {};
-  const poolSelect = $("#exercise-add-pool");
   const basisSelect = $("#exercise-add-load-basis");
-  if (!poolSelect || !basisSelect) return;
-  if (!poolSelect.disabled) {
-    const pools = catalogue.pools || [];
-    const currentPool = poolSelect.value;
-    poolSelect.innerHTML = '<option value="">— none —</option>' + pools.map((name) =>
-      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
-    if (currentPool && !pools.includes(currentPool)) {
-      const legacy = document.createElement("option");
-      legacy.value = currentPool;
-      legacy.textContent = currentPool + " (legacy)";
-      poolSelect.appendChild(legacy);
-    }
-    poolSelect.value = currentPool || "";
-  }
-  if (!basisSelect.disabled) {
+  if (basisSelect) {
     const basis = catalogue.load_basis || [];
     const currentBasis = basisSelect.value;
     basisSelect.innerHTML = '<option value="">— none —</option>' + basis.map((name) =>
@@ -139,6 +124,75 @@ function populateExerciseAddCatalogue() {
   if (inferenceHost && !inferenceHost.children.length) {
     populateExerciseInferenceChoices([]);
   }
+  for (const select of document.querySelectorAll("#exercise-pool-memberships [data-pool-name]")) {
+    const current = select.value;
+    select.innerHTML = exercisePoolOptionHtml(current);
+    select.value = current;
+  }
+}
+
+function exercisePoolOptionHtml(selected) {
+  const pools = (window.__exerciseCatalog?.catalogue?.pools || []).map(String);
+  const chosen = String(selected || "");
+  const values = new Set(pools);
+  let markup = '<option value="">— none —</option>' + pools.map((name) =>
+    `<option value="${esc(name)}"${name === chosen ? " selected" : ""}>${esc(name)}</option>`
+  ).join("");
+  if (chosen && !values.has(chosen)) {
+    markup += `<option value="${esc(chosen)}" selected>${esc(chosen)} (legacy)</option>`;
+  }
+  return markup;
+}
+
+function addExercisePoolRow(pool, position) {
+  const host = $("#exercise-pool-memberships");
+  if (!host) return;
+  const row = document.createElement("div");
+  row.className = "form-row";
+  row.dataset.poolRow = "true";
+  row.innerHTML = `<label>Candidate pool <select data-pool-name>${exercisePoolOptionHtml(pool || "")}</select></label>
+    <label>Position <input data-pool-position type="number" min="1" step="1" placeholder="append"></label>
+    <button class="ghost" type="button" data-remove-pool-row>Remove</button>`;
+  const positionInput = row.querySelector("[data-pool-position]");
+  if (positionInput) positionInput.value = position == null ? "" : String(position);
+  host.appendChild(row);
+}
+
+function renderExercisePoolRows(memberships) {
+  const host = $("#exercise-pool-memberships");
+  if (!host) return;
+  host.innerHTML = "";
+  const entries = Array.isArray(memberships)
+    ? memberships
+    : Object.entries(memberships || {}).map(([pool, position]) => ({ pool, position }));
+  for (const entry of entries) addExercisePoolRow(entry.pool, entry.position);
+  if (!entries.length) addExercisePoolRow("", "");
+}
+
+function readExercisePoolMemberships() {
+  const rows = [...document.querySelectorAll("#exercise-pool-memberships [data-pool-row]")];
+  const memberships = {};
+  const duplicates = [];
+  for (const row of rows) {
+    const name = row.querySelector("[data-pool-name]")?.value || "";
+    if (!name) continue;
+    if (Object.prototype.hasOwnProperty.call(memberships, name)) {
+      duplicates.push(name);
+      continue;
+    }
+    const rawPosition = (row.querySelector("[data-pool-position]")?.value || "").trim();
+    memberships[name] = rawPosition ? Number(rawPosition) : null;
+  }
+  return { memberships, duplicates: [...new Set(duplicates)] };
+}
+
+function samePoolMemberships(left, right) {
+  const a = left || {};
+  const b = right || {};
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) =>
+    Object.prototype.hasOwnProperty.call(b, key) && (a[key] ?? null) === (b[key] ?? null));
 }
 
 function inferenceChoicesHtml(selected) {
@@ -367,15 +421,11 @@ function openExerciseDetails(row) {
     const current = (row && row.catalogue) || {};
     const currentPools = current.pools || [];
     const currentTax = current.tax || {};
-    const poolSelect = $("#exercise-add-pool");
-    const positionInput = $("#exercise-add-position");
     const basisSelect = $("#exercise-add-load-basis");
-    const note = $("#exercise-add-pool-note");
-    poolSelect.disabled = false;
-    positionInput.disabled = false;
     basisSelect.disabled = false;
     populateExerciseAddCatalogue();
     populateExerciseInferenceChoices(isNew ? [] : (current.inference || []));
+    renderExercisePoolRows(isNew ? [] : currentPools);
     for (const axis of TAX_AXES) {
       const value = currentTax[axis];
       $(`#exercise-add-tax-${axis}`).value = value == null ? "" : String(value);
@@ -389,36 +439,8 @@ function openExerciseDetails(row) {
     }
     basisSelect.value = current.load_basis || "";
     if (isNew) {
-      poolSelect.value = "";
-      positionInput.value = "";
       basisSelect.value = "";
       for (const axis of TAX_AXES) $(`#exercise-add-tax-${axis}`).value = "";
-      if (note) note.textContent = "";
-    } else if (currentPools.length > 1) {
-      poolSelect.innerHTML = '<option value="">multiple pools — leave unchanged</option>';
-      poolSelect.value = "";
-      poolSelect.disabled = true;
-      positionInput.value = "";
-      positionInput.disabled = true;
-      if (note) {
-        note.textContent = "Pools: " + currentPools.map((entry) => entry.pool).join(", ")
-          + ". Edit config/catalogue.v1.yaml to change a multi-pool membership.";
-      }
-    } else if (currentPools.length === 1) {
-      const membership = currentPools[0];
-      if (![...poolSelect.options].some((option) => option.value === membership.pool)) {
-        const legacy = document.createElement("option");
-        legacy.value = membership.pool;
-        legacy.textContent = membership.pool + " (legacy)";
-        poolSelect.appendChild(legacy);
-      }
-      poolSelect.value = membership.pool;
-      positionInput.value = String(membership.position);
-      if (note) note.textContent = "";
-    } else {
-      poolSelect.value = "";
-      positionInput.value = "";
-      if (note) note.textContent = "";
     }
   }
   $("#exercise-detail-day-roles").value = (props.day_roles || []).join(", ");
@@ -588,29 +610,35 @@ function saveExerciseDetails(event) {
     if (raw) tax[axis] = Number(raw);
   }
   const taxCount = Object.keys(tax).length;
-  const poolSelect = $("#exercise-add-pool");
-  const multiPool = !isNew && ((rowCatalogue.pools || []).length > 1);
-  const pool = poolSelect && !poolSelect.disabled ? (poolSelect.value || "") : "";
-  const positionRaw = multiPool ? "" : ($("#exercise-add-position")?.value || "").trim();
+  const { memberships: poolMemberships, duplicates: duplicatePools }
+    = readExercisePoolMemberships();
+  const poolCount = Object.keys(poolMemberships).length;
   const loadBasis = $("#exercise-add-load-basis")?.value || "";
   const inference = selectedInferenceIn("#exercise-add-inference");
+  if (duplicatePools.length) {
+    $("#exercise-details-msg").textContent =
+      "Each candidate pool can appear once: " + duplicatePools.join(", ");
+    return;
+  }
   if (taxCount > 0 && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
       "Fill all four tax ordinals or leave all four blank.";
     $("#exercise-add-tax-axial").focus();
     return;
   }
-  if (isNew && pool && taxCount !== 4) {
+  if (isNew && poolCount && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
       "All four tax ordinals are required when adding to a candidate pool.";
     $("#exercise-add-tax-axial").focus();
     return;
   }
   const catalogue = {};
+  const currentPoolMap = {};
+  for (const entry of rowCatalogue.pools || []) currentPoolMap[entry.pool] = entry.position;
   if (isNew) {
-    if (pool || loadBasis || taxCount || inference.length) {
+    if (poolCount || loadBasis || taxCount || inference.length) {
       catalogue.tax = taxCount ? tax : null;
-      catalogue.pools = pool ? { [pool]: positionRaw ? Number(positionRaw) : null } : {};
+      catalogue.pools = poolMemberships;
       catalogue.load_basis = loadBasis || null;
       if (inference.length) catalogue.inference = inference;
     }
@@ -618,17 +646,8 @@ function saveExerciseDetails(event) {
     if (!sameTax(taxCount ? tax : null, rowCatalogue.tax || null)) {
       catalogue.tax = taxCount ? tax : null;
     }
-    if (!multiPool) {
-      const existingPools = rowCatalogue.pools || [];
-      const existing = existingPools[0] || null;
-      const desiredPool = pool || "";
-      const desiredPosition = desiredPool && positionRaw ? Number(positionRaw) : null;
-      const changed = existing
-        ? (desiredPool !== existing.pool || desiredPosition !== existing.position)
-        : Boolean(desiredPool);
-      if (changed) {
-        catalogue.pools = desiredPool ? { [desiredPool]: desiredPosition } : {};
-      }
+    if (!samePoolMemberships(poolMemberships, currentPoolMap)) {
+      catalogue.pools = poolMemberships;
     }
     const existingBasis = rowCatalogue.load_basis || "";
     if ((loadBasis || "") !== existingBasis) {
@@ -664,8 +683,8 @@ function saveExerciseDetails(event) {
       spinal_cost: "#exercise-detail-spinal-cost",
       note: "#exercise-detail-note",
       props: "#exercise-detail-extra",
-      catalogue: "#exercise-add-pool",
-      "catalogue-pool": "#exercise-add-pool",
+      catalogue: "#exercise-pool-memberships",
+      "catalogue-pool": "#exercise-pool-memberships",
       "catalogue-tax": "#exercise-add-tax-axial",
       "catalogue-load-basis": "#exercise-add-load-basis",
       "catalogue-inference": "#exercise-add-inference",
@@ -791,6 +810,9 @@ function renderCataloguePairs() {
     <tbody>${body}</tbody></table></div>`;
 }
 
+let cataloguePoolOrder = [];
+let cataloguePoolOrderPool = "";
+
 function populateCatalogueEditors() {
   const data = window.__exerciseCatalog;
   if (!data) return;
@@ -817,6 +839,15 @@ function populateCatalogueEditors() {
       `<option value="${esc(name)}">${esc(name)}</option>`).join("");
     if (current && pools.includes(current)) poolSelect.value = current;
   }
+  const poolOrderSelect = $("#catalogue-pool-select");
+  const poolMembers = catalogue.pool_members || {};
+  if (poolOrderSelect) {
+    const current = poolOrderSelect.value;
+    const names = Object.keys(poolMembers);
+    poolOrderSelect.innerHTML = names.map((name) =>
+      `<option value="${esc(name)}">${esc(name)}</option>`).join("");
+    if (current && names.includes(current)) poolOrderSelect.value = current;
+  }
   const classSelect = $("#catalogue-pair-class");
   if (classSelect) {
     const current = classSelect.value;
@@ -836,6 +867,57 @@ function populateCatalogueEditors() {
   }
   renderCatalogueSlots();
   renderCataloguePairs();
+  loadCataloguePoolOrder();
+}
+
+function loadCataloguePoolOrder() {
+  const select = $("#catalogue-pool-select");
+  const members = window.__exerciseCatalog?.catalogue?.pool_members || {};
+  cataloguePoolOrderPool = select ? select.value : "";
+  cataloguePoolOrder = (members[cataloguePoolOrderPool] || []).map(String);
+  renderCataloguePoolOrder();
+}
+
+function renderCataloguePoolOrder() {
+  const host = $("#catalogue-pool-order");
+  if (!host) return;
+  if (!cataloguePoolOrderPool || !cataloguePoolOrder.length) {
+    host.innerHTML = "<p class='empty'>Choose a non-empty candidate pool.</p>";
+    return;
+  }
+  const last = cataloguePoolOrder.length - 1;
+  const body = cataloguePoolOrder.map((exerciseId, index) => `<tr>
+      <td>${index + 1}</td>
+      <td><code>${esc(exerciseId)}</code></td>
+      <td><div class="row-actions">
+        <button class="ghost" type="button" data-catalogue-pool-move="up" data-index="${index}"${index === 0 ? " disabled" : ""}>↑</button>
+        <button class="ghost" type="button" data-catalogue-pool-move="down" data-index="${index}"${index === last ? " disabled" : ""}>↓</button>
+      </div></td>
+    </tr>`).join("");
+  host.innerHTML = `<div class="table-scroll"><table>
+    <thead><tr><th>#</th><th>Exercise</th><th></th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+
+async function saveCataloguePoolOrder() {
+  const pool = cataloguePoolOrderPool || $("#catalogue-pool-select")?.value || "";
+  const msg = $("#catalogue-pool-order-msg");
+  if (!pool) {
+    if (msg) msg.textContent = "Choose a candidate pool.";
+    return;
+  }
+  if (msg) msg.textContent = "Saving…";
+  try {
+    await api("/api/catalogue/pools/order", {
+      method: "POST",
+      body: JSON.stringify({ pool, members: cataloguePoolOrder }),
+    });
+    await loadExerciseCatalog();
+    if (msg) msg.textContent = "Pool order saved.";
+    notify("Selection catalogue updated.");
+  } catch (error) {
+    if (msg) msg.innerHTML = `<span class="warnbox">${esc(error.message)}</span>`;
+  }
 }
 
 function loadCatalogueSlotIntoForm(session, slot) {
@@ -1100,6 +1182,27 @@ $("#exercise-search").addEventListener("input", renderExerciseCatalog);
 $("#exercise-filter").addEventListener("change", renderExerciseCatalog);
 $("#exercise-refresh").addEventListener("click", loadExerciseCatalog);
 $("#exercise-add").addEventListener("click", () => openExerciseDetails(null));
+$("#exercise-pool-memberships").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-pool-row]");
+  if (!button) return;
+  const row = button.closest("[data-pool-row]");
+  if (row) row.remove();
+});
+$("#exercise-add-pool-row").addEventListener("click", () => addExercisePoolRow("", ""));
+$("#catalogue-pool-select").addEventListener("change", loadCataloguePoolOrder);
+$("#catalogue-pool-order").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-catalogue-pool-move]");
+  if (!button) return;
+  const index = Number(button.dataset.index);
+  const target = button.dataset.cataloguePoolMove === "up" ? index - 1 : index + 1;
+  if (!Number.isInteger(index) || target < 0 || target >= cataloguePoolOrder.length) return;
+  const [item] = cataloguePoolOrder.splice(index, 1);
+  cataloguePoolOrder.splice(target, 0, item);
+  renderCataloguePoolOrder();
+  const msg = $("#catalogue-pool-order-msg");
+  if (msg) msg.textContent = "Unsaved order.";
+});
+$("#catalogue-pool-save-order").addEventListener("click", saveCataloguePoolOrder);
 $("#catalogue-slot-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-catalogue-slot-edit]");
   if (!button) return;

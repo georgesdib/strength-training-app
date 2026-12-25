@@ -62,9 +62,8 @@ reason in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Both are audi
 | priority | action | status |
 |---|---|---|
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
-| P3 | Complete the web editor for the judgmental exercise-catalogue source (`config/catalogue.v1.yaml`: new candidate pools, slot mappings, comparability pairs, catalogue exceptions and inference membership) | **partly delivered; remaining scope unscheduled** — the Exercises dialog now covers tax ordinals, one existing pool/position, the load-basis group and inference lists for new and existing exercises; the Selection catalogue panel edits slot mappings and comparability pairs; CLI `exercise add`/`exercise edit` cover the per-exercise catalogue fields. Still need code: candidate-pool management (create, rename, reorder, delete and multi-pool membership editing) and catalogue exceptions (pending decision; stale `missing_tax` cleanup is automatic) |
 
-P1 was retired on 2026-12-25 with the strength-test interface and measured-test e1RM calibration (`DEC-TEST-02`, `DEC-E1RM-CAL-03`); no action remains. P2 and P3 keep their labels.
+P1 was retired on 2026-12-25 with the strength-test interface and measured-test e1RM calibration (`DEC-TEST-02`, `DEC-E1RM-CAL-03`); P3 was completed the same day. Candidate-pool definitions and catalogue exceptions remain hand-authored. P2 keeps its label.
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the
 fixed/persistence baseline in a retrospective walk-forward; the current continuity and fatigue

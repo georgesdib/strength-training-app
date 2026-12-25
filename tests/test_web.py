@@ -4346,7 +4346,9 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
             "id": "ssb_squat", "props": {},
             "catalogue": {
                 "tax": {"axial": 3, "systemic": 3, "skill": 3, "rom": 3},
-                "pools": {"accessory_row": 1},
+                "pools": {
+                    "accessory_row": 1, "accessory_vertical_press": None,
+                },
                 "load_basis": "dumbbell",
             },
         })
@@ -4356,6 +4358,7 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
         )
         assert source["tax"]["ssb_squat"]["axial"] == 3
         assert source["pools"]["accessory_row"][0] == "ssb_squat"
+        assert "ssb_squat" in source["pools"]["accessory_vertical_press"]
         assert "ssb_squat" not in source["pools"]["squat_main"]
         assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     exercises.reload_taxonomy()
@@ -4439,6 +4442,39 @@ def test_web_comparability_pair_edit_writes_the_source(server, monkeypatch, tmp_
             for entry in removed["catalogue"]["comparability_pairs"]
         )
         assert calls == ["refresh", "refresh"]
+    exercises.reload_taxonomy()
+
+
+def test_web_pool_order_edit_writes_the_source(server, monkeypatch, tmp_path):
+    (tmp_path / "config/exercises").mkdir(parents=True)
+    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
+    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    calls: list[str] = []
+    with monkeypatch.context() as scoped:
+        scoped.setattr(paths, "repo_root", lambda: tmp_path)
+        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
+        scoped.setattr(
+            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+        )
+        exercises.reload_taxonomy()
+        current = list(
+            web_server.exercise_add.choices()["pool_members"]["squat_main"]
+        )
+        reordered = list(reversed(current))
+        result = post(server, "/api/catalogue/pools/order", {
+            "pool": "squat_main", "members": reordered,
+        })
+        assert result["ok"] is True
+        assert result["catalogue"]["pool_members"]["squat_main"] == reordered
+        source = yaml.safe_load(
+            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
+        )
+        assert source["pools"]["squat_main"] == reordered
+        status, _ = post_status(server, "/api/catalogue/pools/order", {
+            "pool": "squat_main", "members": reordered[:-1],
+        })
+        assert status == 400
+        assert calls == ["refresh"]
     exercises.reload_taxonomy()
 
 
