@@ -4221,3 +4221,22 @@ def test_standing_postponement_moves_the_scheduled_week(server):
     })
     assert shifted["notes"]["deload_suggestion"]["trigger"] == "scheduled"
     assert shifted["scheduled_deload"]["window_starts_on"] == "2024-02-19"
+
+
+def test_rir_distribution_endpoint(server):
+    payload = json.loads(get(
+        server, "/api/rir-distribution?date=2024-01-15&window_days=84"
+    )[1])
+    assert payload["window_days"] == 84
+    assert payload["from"] == "2023-10-23"
+    rows = {row["exercise_id"]: row for row in payload["rows"]}
+    assert "ssb_squat" in rows
+    assert rows["ssb_squat"]["counts"]["2"] >= 1
+    assert rows["ssb_squat"]["main_lift"] is True
+    try:
+        get(server, "/api/rir-distribution?window_days=3")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 400
+        exc.close()
+    else:
+        raise AssertionError("window_days=3 should be rejected")

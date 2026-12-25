@@ -3094,6 +3094,33 @@ async function loadRecoveryGuard() {
   }
 }
 
+async function loadRirDistribution() {
+  const box = $("#rir-distribution");
+  if (!box) return;
+  const select = $("#rir-distribution-window");
+  const days = select ? select.value : "84";
+  try {
+    const data = await api("/api/rir-distribution?window_days=" + encodeURIComponent(days));
+    const rows = data.rows || [];
+    const buckets = [["0", "RIR 0"], ["1", "RIR 1"], ["2", "RIR 2"], ["3", "RIR 3"],
+      ["4", "RIR 4"], ["5_plus", "RIR 5+"], ["missing", "missing"]];
+    const body = rows.map((row) => {
+      const cells = buckets.map(([key, label]) =>
+        `<td title="${esc(label)}">${row.counts[key]} (${row.percent[key]}%)</td>`).join("");
+      return `<tr><td><strong>${esc(row.display)}</strong><div class="muted">${esc(row.exercise_id)}`
+        + `${row.main_lift ? " · main lift" : row.primary_compound ? " · primary compound" : ""}</div></td>`
+        + `<td>${row.total}</td>${cells}<td>${row.median_rir ?? "—"}</td><td>${row.guard_eligible}</td></tr>`;
+    }).join("");
+    box.innerHTML = `<p class="muted">${esc(data.from)} to ${esc(data.as_of)} · ${esc(data.window_days)} days</p>`
+      + (rows ? `<div class="table-scroll"><table><thead><tr><th>Lift</th><th>sets</th>`
+        + buckets.map(([, label]) => `<th>${esc(label)}</th>`).join("")
+        + `<th>median</th><th>guard sets</th></tr></thead><tbody>${body}</tbody></table></div>`
+        : `<p class="empty">No working sets in this window.</p>`);
+  } catch (error) {
+    box.innerHTML = `<p class="warnbox">${esc(error.message)}</p>`;
+  }
+}
+
 async function loadSymptomHistory(allRows) {
   const box = $("#state-symptom-history");
   if (!box) return;
@@ -3230,6 +3257,7 @@ async function loadState() {
       : "";
     renderStateForms(data);
     loadRecoveryGuard();
+    loadRirDistribution();
     const localRows = data.local_deloads || [];
     const localNote = localRows.length
       ? "<div class='warnbox'><strong>Local deload active: " +
@@ -3516,6 +3544,14 @@ function renderStateForms(data) {
       ${e1rmLedgerHtml(data.e1rm_override_ledger || [])}
     </div>
 
+    <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>RIR distribution</h2><span class="muted">working sets; descriptive</span></div>
+      <div class="form-row"><label>Window
+        <select id="rir-distribution-window"><option value="28">28 days</option><option value="84" selected>84 days</option></select></label>
+        <button type="button" class="ghost" id="rir-distribution-run">Refresh</button></div>
+      <div id="rir-distribution"><p class="muted">Loading…</p></div>
+      <p class="muted">Counts by reported RIR; no threshold or training decision.</p>
+    </div>
+
     <div class="panel" data-state-section="metrics"><div class="panel-head"><h2>Recovery guard</h2><span class="muted">recent RIR-0 primary-compound sets</span></div>
       <div id="exposure-status"><p class="muted">Loading…</p></div>
       <p class="muted">Derived from logged sets; advisory only. It never changes a load, RIR or set.</p>
@@ -3683,6 +3719,10 @@ function renderStateForms(data) {
       effective_from: '[data-e1rm="effective_from"]',
     });
   });
+  const rirRun = $("#rir-distribution-run");
+  if (rirRun) rirRun.addEventListener("click", loadRirDistribution);
+  const rirWindow = $("#rir-distribution-window");
+  if (rirWindow) rirWindow.addEventListener("change", loadRirDistribution);
   document.querySelectorAll("[data-e1rm-withdraw]").forEach((button) => {
     button.addEventListener("click", () => {
       withdrawE1rmOverride(

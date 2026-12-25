@@ -101,6 +101,7 @@ from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
 from strength_coach.features import reviews as reviews_feature
+from strength_coach.features import rir_distribution as rir_distribution_feature
 from strength_coach.features import shadow_report as shadow_report_feature
 from strength_coach.features import strength_trend as strength_trend_feature
 from strength_coach.features import vbt_performance as vbt_performance_feature
@@ -5409,6 +5410,15 @@ class Handler(BaseHTTPRequestHandler):
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
             self._json(200, self._with_conn(
                 lambda c: recovery_guard_feature.status(c, day).as_dict()
+            ))
+        elif path == "/api/rir-distribution":
+            query = parse_qs(urlparse(self.path).query)
+            day = query.get("date", [None])[0] or datetime.date.today().isoformat()
+            window = int(query.get("window_days", ["84"])[0])
+            if not 7 <= window <= 365:
+                raise ValueError("window_days must be between 7 and 365")
+            self._json(200, self._with_conn(
+                lambda c: rir_distribution_feature.report(c, day, window_days=window)
             ))
         elif path == "/api/substitution":
             query = parse_qs(urlparse(self.path).query)

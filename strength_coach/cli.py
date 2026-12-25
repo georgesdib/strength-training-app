@@ -55,6 +55,7 @@ from strength_coach.features import recovery_guard as recovery_guard_feature
 from strength_coach.features import regime_change as regime_feature
 from strength_coach.features import relative_strength as relative_strength_feature
 from strength_coach.features import residual as residual_feature
+from strength_coach.features import rir_distribution as rir_distribution_feature
 from strength_coach.features import shadow_report as shadow_report_feature
 from strength_coach.features import strength_trend as strength_trend_feature
 from strength_coach.features import volume as volume_feature
@@ -450,6 +451,11 @@ def _build_parser() -> argparse.ArgumentParser:
     continuity.add_argument("--allow-relax-fixed", choices=("on", "off"), default=None,
                             help="allow calibrated bands to relax the fixed reduction")
 
+    rir = sub.add_parser("rir", help="show the per-lift working-set RIR distribution")
+    rir.add_argument("--date", default=None, help="as-of date (default: today)")
+    rir.add_argument("--window-days", type=int, default=84)
+    rir.add_argument("--json", action="store_true")
+
     fatigue = sub.add_parser("fatigue", help="show the strength fitness-fatigue shadow model")
     fatigue.add_argument("--date", default=None, help="as-of date (default: today)")
 
@@ -601,6 +607,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         "fatigue": _cmd_fatigue,
         "select": _cmd_select,
         "exposure": _cmd_exposure,
+        "rir": _cmd_rir,
         "residual": _cmd_residual,
         "shadow": _cmd_shadow,
         "outcomes": _cmd_outcomes,
@@ -2222,6 +2229,37 @@ def _cmd_residual(args) -> int:
         print(f"  abstained: {reason}")
     for advisory in report.advisories:
         print(f"  advisory: {advisory}")
+    return 0
+
+
+def _cmd_rir(args) -> int:
+    store = db.Store(args.db)
+    try:
+        on_date = args.date or datetime.date.today().isoformat()
+        report = rir_distribution_feature.report(
+            store.connection, on_date, window_days=args.window_days,
+        )
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(
+        f"RIR distribution {report['from']} to {report['as_of']} "
+        f"({report['window_days']} days)"
+    )
+    print(
+        f"  {'lift':<29}{'sets':>5}{'0':>5}{'1':>5}{'2':>5}{'3':>5}{'4':>5}"
+        f"{'5+':>5}{'miss':>5}{'med':>6}{'guard':>6}"
+    )
+    for row in report["rows"]:
+        counts = row["counts"]
+        median = "-" if row["median_rir"] is None else f"{row['median_rir']:g}"
+        print(
+            f"  {row['display']:<29}{row['total']:>5}{counts['0']:>5}{counts['1']:>5}"
+            f"{counts['2']:>5}{counts['3']:>5}{counts['4']:>5}{counts['5_plus']:>5}"
+            f"{counts['missing']:>5}{median:>6}{row['guard_eligible']:>6}"
+        )
     return 0
 
 

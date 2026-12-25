@@ -223,8 +223,9 @@ ratio inherits its precision limits.
   block start and symptoms; the symptom form supports an optional
   athlete-attributed session, performed lift, onset and confidence, with a session picker
   limited by the configured lookback. It shows the current tables, injury signal, a separate
-  athlete-attributed symptoms block, and a read-only **Recovery guard** listing recent RIR-0
-  primary-compound sets and each advisory window. The raw symptom history shows the latest 10
+  athlete-attributed symptoms block, a per-lift **RIR distribution** table (working sets by
+  reported RIR over a selectable window, with median and guard-eligible count), and a read-only
+  **Recovery guard** listing recent RIR-0 primary-compound sets and each advisory window. The raw symptom history shows the latest 10
   with Show all. **VBT** shows the current calibration coverage (recent window vs full-history
   fallback, targets per lift/rep, sample counts and window start), edits the profile-backed
   policy (window, gates, extrapolation margins, RIR ceiling) with an effective date and reason,

@@ -47,6 +47,7 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Injury region policy and mappings | `injury [--region] [--show]` | Athlete → Overview (signal, policies) | same config; the CLI prints mapped-lift counts and ids, the UI shows the signal per region |
 | Deload state | `deload status` | Today card, Programme banner, prescription warnings | same decision objects: scheduled suggestion, full reactive, per-region local, with the narrowed attribution scope named where it applies |
 | Recovery guard status | `exposure status` | Athlete page | same derived guard |
+| RIR distribution | `rir --window-days` | Athlete page table | same report |
 | Exercise selection | `select` | Workflow preview **Apply selection** (fixed-template only; disabled under resolver mode) | same selection engine; dry-run ranking is CLI-only |
 | Retrospective validation | `validate` | Prescribe panel | same report |
 | Fatigue model | `fatigue` | Prescribe panel | same shadow report |
