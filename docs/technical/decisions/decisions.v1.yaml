@@ -72,6 +72,12 @@ decisions:
       by: DEC-CATALOGUE-02
       clause: "generated-artifact scope only"
   DEC-CATALOGUE-02:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-49
+      clause: "generated `stimulus.ratings` artifact clause only"
+  DEC-CATALOGUE-03:
     status: active
   DEC-CONTINUITY-01:
     status: active
@@ -659,7 +665,11 @@ decisions:
       by: DEC-RESOLVER-32
       clause: "stimulus cost-only clause only"
   DEC-RESOLVER-32:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-49
+      clause: "stored `stimulus.ratings` map clause only"
   DEC-RESOLVER-33:
     status: active
   DEC-RESOLVER-34:
@@ -707,6 +717,8 @@ decisions:
   DEC-RESOLVER-47:
     status: active
   DEC-RESOLVER-48:
+    status: active
+  DEC-RESOLVER-49:
     status: active
   DEC-REVIEW-01:
     status: active

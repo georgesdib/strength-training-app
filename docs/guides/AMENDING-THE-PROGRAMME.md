@@ -66,8 +66,10 @@ rules, the four session types, or loads, RIR and velocity targets calculated by 
    session and a positive time cap. An unknown exercise id or a malformed slot is rejected.
 5. A rejected save leaves the current file untouched. A successful save writes atomically and
    keeps the last 20 timestamped backups in `data/template-backups/`.
-6. Choose **Refresh programme summary** after a successful save so
-   [`STRENGTH-PROGRAM-REVIEW.md`](../technical/features/STRENGTH-PROGRAM-REVIEW.md) matches the new template.
+6. A successful save starts the automatic background refresh of
+   [`STRENGTH-PROGRAM-REVIEW.md`](../technical/features/STRENGTH-PROGRAM-REVIEW.md) and the generated example in
+   [`WORKOUT-GENERATION.md`](../technical/methodology/WORKOUT-GENERATION.md). **Refresh programme summary**
+   remains available as a manual retry if the status still says stale.
 7. If the change was a mistake, **Restore last backup** backs up the current file first, validates
    the backup, then restores it.
 
@@ -216,8 +218,8 @@ the slot, add another slot that covers the pattern, or remove the pattern from
 `required_patterns`, then preview again.
 
 **The plan still shows the old sets.** Existing prescriptions and started workouts are frozen.
-Build a new preview or start a new workout. If the programme summary is stale, use **Refresh
-programme summary**.
+Build a new preview or start a new workout. If the programme summary still says stale after the
+automatic refresh, use **Refresh programme summary**.
 
 **An accessory came back.** Check the profile's volume budget. Under-MEV top-up, compensation or
 drop/volume fill can add a set or slot. The profile wins over the committed config; update the

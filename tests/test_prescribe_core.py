@@ -665,6 +665,7 @@ def test_a_substituted_session_ranks_equally_from_the_document() -> None:
                 document.config.selection_tax
             ),
             entities=taxonomy.entities,
+            demands=document.catalogue.demands,
             suitability=document.derived.suitability,
             previous={},
         )
@@ -800,6 +801,7 @@ def test_the_shaped_template_remaps_the_carried_performed_slot() -> None:
                 document.config.selection_tax
             ),
             entities=taxonomy.entities,
+            demands=document.catalogue.demands,
             suitability=document.derived.suitability,
             previous=document.derived.previous_choices,
         )

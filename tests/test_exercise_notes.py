@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 import time
 import urllib.error
@@ -25,10 +26,10 @@ def _isolate_taxonomy_cache():
     exercises.reload_taxonomy()
 
 
-def _temp_overrides(tmp_path, monkeypatch):
-    target = tmp_path / "overrides.v1.yaml"
-    target.write_text("schema_version: '1.0.0'\nentities: {}\n")
-    monkeypatch.setattr(paths, "exercise_overrides_yaml", lambda: target)
+def _temp_taxonomy(tmp_path, monkeypatch):
+    target = tmp_path / "taxonomy.v1.yaml"
+    shutil.copy(paths.taxonomy_yaml(), target)
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: target)
     exercises.reload_taxonomy()
     return target
 
@@ -163,7 +164,7 @@ def _web_request(base, path, *, payload=None):
 
 
 def test_web_exercise_editor_saves_the_note(tmp_path, monkeypatch):
-    _temp_overrides(tmp_path, monkeypatch)
+    _temp_taxonomy(tmp_path, monkeypatch)
     path = tmp_path / "coach.db"
     store = db.Store(path)
     training = make_training([{

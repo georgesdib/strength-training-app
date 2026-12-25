@@ -524,6 +524,7 @@ def evaluate_assignment(
     # `store` may be a connection in unit tests that only need the structural checks; only a
     # real view carries the build's taxonomy.
     store_taxonomy = getattr(store, "taxonomy", None)
+    store_demands = getattr(store, "demands", None)
     policy = build_inputs.resolver_policy or (
         resolver_policy.ResolverPolicy.from_text(
             build_inputs.config.resolver_policy,
@@ -706,6 +707,7 @@ def evaluate_assignment(
             entities=(
                 store_taxonomy.entities if store_taxonomy is not None else None
             ),
+            demands=store_demands,
             suitability=derived.suitability if document_ranked and derived is not None else None,
             previous=derived.previous_choices if document_ranked and derived is not None else None,
             # The carried map is keyed by configured-template position, while `base_template`

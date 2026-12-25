@@ -1,8 +1,9 @@
-"""Read and edit the exercise catalogue without rewriting the commented taxonomy.
+"""Read and edit the exercise catalogue directly, preserving the taxonomy comments.
 
-The UI writes a small override file (`config/exercises/overrides.v1.yaml`); `Taxonomy.load`
-merges it over the checked-in base. Ids are immutable because changing one would orphan the
-history that was just canonicalised under it.
+The UI edits the checked-in `config/exercises/taxonomy.v1.yaml`; an override file is no longer
+the write target. The editor is field-level: a changed scalar replaces its line, an added field
+is appended, and comments around untouched fields stay where they are. Ids are immutable
+because changing one would orphan the history that was just canonicalised under it.
 """
 
 from __future__ import annotations
@@ -18,9 +19,20 @@ import yaml
 
 from strength_coach.utils import exercises, paths
 
-ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+# Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
+# exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 VBT_FAMILY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _SKIP = {"id"}
+_ENTITY_KEY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
+_FIELD_KEY = re.compile(r"^    ([A-Za-z_][A-Za-z0-9_]*):")
+_TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
+_FIELD_ORDER = (
+    "display", "log_names", "pattern", "main_lift", "primary_compound",
+    "primary_muscles", "e1rm_applicable", "bodyweight_type", "direct_erector",
+    "programme_slot_of", "erector_family", "high_fatigue_spinal", "spinal_cost",
+    "vbt_family", "loadable", "time_based", "rep_semantics",
+)
 
 
 def _read(path: Path) -> dict:
@@ -29,11 +41,137 @@ def _read(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-def _override_doc() -> dict:
-    raw = _read(paths.exercise_overrides_yaml())
-    raw.setdefault("schema_version", "1.0.0")
-    raw.setdefault("entities", {})
-    return raw
+def _yaml_field_lines(key: str, value: Any) -> list[str]:
+    """Render one entity property in the inline style the taxonomy mostly uses."""
+    text = yaml.safe_dump(
+        value, default_flow_style=True, allow_unicode=True,
+    ).strip()
+    if text.endswith("\n..."):
+        text = text[:-4]
+    if "\n" not in text:
+        return [f"    {key}: {text}"]
+    dumped = yaml.safe_dump(
+        {key: value}, sort_keys=False, allow_unicode=True,
+    ).rstrip()
+    return ["    " + line if line.strip() else "" for line in dumped.splitlines()]
+
+
+def _field_keys(merged: Mapping[str, Any]) -> list[str]:
+    """Stable field order for a newly appended entity or property."""
+    ordered = [key for key in _FIELD_ORDER if key in merged]
+    return ordered + sorted(key for key in merged if key not in _FIELD_ORDER)
+
+
+def _entities_bounds(lines: list[str]) -> tuple[int, int]:
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == "entities:"),
+        None,
+    )
+    if start is None:
+        raise ValueError("taxonomy has no entities section")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line and not line.startswith(" ") and _TOP_LEVEL.match(line):
+            end = index
+            break
+    return start, end
+
+
+def _entity_bounds(lines: list[str], entity_id: str) -> tuple[int, int] | None:
+    start, section_end = _entities_bounds(lines)
+    for index in range(start + 1, section_end):
+        match = _ENTITY_KEY.match(lines[index])
+        if match and match.group(1) == entity_id:
+            end = index + 1
+            while end < section_end:
+                line = lines[end]
+                if _ENTITY_KEY.match(line):
+                    break
+                if line and not line.startswith(" ") and _TOP_LEVEL.match(line):
+                    break
+                end += 1
+            while end > index + 1 and (
+                not lines[end - 1].strip() or not lines[end - 1].startswith(" ")
+            ):
+                end -= 1
+            return index, end
+    return None
+
+
+def _field_span(lines: list[str], index: int, content_end: int) -> int:
+    end = index + 1
+    while end < content_end:
+        line = lines[end]
+        if not line.strip():
+            break
+        indent = len(line) - len(line.lstrip(" "))
+        if indent <= 4:
+            break
+        end += 1
+    return end
+
+
+def _replace_entity(text: str, entity_id: str, merged: Mapping[str, Any],
+                    base_entity: Mapping[str, Any]) -> str:
+    """Field-level replacement inside one entity block; untouched comments survive."""
+    lines = text.splitlines()
+    bounds = _entity_bounds(lines, entity_id)
+    if bounds is None:
+        raise ValueError(f"unknown exercise id {entity_id!r}")
+    start, content_end = bounds
+    fields: dict[str, tuple[int, int]] = {}
+    index = start + 1
+    while index < content_end:
+        match = _FIELD_KEY.match(lines[index])
+        if match:
+            end = _field_span(lines, index, content_end)
+            fields[match.group(1)] = (index, end)
+            index = end
+        else:
+            index += 1
+
+    replacements: dict[int, list[str]] = {}
+    removed: set[int] = set()
+    for key, (begin, end) in fields.items():
+        if key not in merged:
+            removed.add(begin)
+            for offset in range(begin + 1, end):
+                removed.add(offset)
+        elif base_entity.get(key) != merged[key]:
+            replacements[begin] = _yaml_field_lines(key, merged[key])
+            for offset in range(begin + 1, end):
+                removed.add(offset)
+
+    missing = [key for key in _field_keys(merged) if key not in fields]
+    new_content: list[str] = []
+    index = start + 1
+    while index < content_end:
+        if index in replacements:
+            new_content.extend(replacements[index])
+        elif index not in removed:
+            new_content.append(lines[index])
+        index += 1
+    for key in missing:
+        new_content.extend(_yaml_field_lines(key, merged[key]))
+    updated = lines[: start + 1] + new_content + lines[content_end:]
+    return "\n".join(updated) + "\n"
+
+
+def _append_entity(text: str, entity_id: str, merged: Mapping[str, Any]) -> str:
+    """Append a new entity block at the end of the entities mapping."""
+    lines = text.splitlines()
+    start, section_end = _entities_bounds(lines)
+    insert_at = section_end
+    while insert_at > start + 1 and (
+        not lines[insert_at - 1].strip() or lines[insert_at - 1].startswith("#")
+    ):
+        insert_at -= 1
+    block = [f"  {entity_id}:"]
+    for key in _field_keys(merged):
+        block.extend(_yaml_field_lines(key, merged[key]))
+    updated = lines[:insert_at] + [""] + block + [""] + lines[insert_at:]
+    return "\n".join(updated) + "\n"
 
 
 def _as_list(value: Any, field: str) -> list:
@@ -48,7 +186,10 @@ def _as_list(value: Any, field: str) -> list:
 
 def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, Any]) -> dict:
     if not ID_RE.match(entity_id):
-        raise ValueError("id must be lower_snake_case, start with a letter, and contain only a-z, 0-9, _")
+        raise ValueError(
+            "id must use lowercase letters, digits and underscores, "
+            "and start with a letter or digit"
+        )
     if not isinstance(props, Mapping):
         raise ValueError("properties must be an object")
 
@@ -190,19 +331,9 @@ def _derived_day_roles() -> dict[str, list[str]]:
 
 
 def catalog() -> dict[str, Any]:
-    """Every entity, its source (base/override) and the full property mapping."""
+    """Every entity, its source and the full property mapping."""
     base = _read(paths.taxonomy_yaml()).get("entities") or {}
-    overrides = _override_doc().get("entities") or {}
-    entities: dict[str, dict] = {}
-    sources: dict[str, str] = {}
-    for entity_id, entity in base.items():
-        entities[str(entity_id)] = dict(entity)
-        sources[str(entity_id)] = "base"
-    for entity_id, patch in overrides.items():
-        merged = dict(entities.get(str(entity_id), {}))
-        merged.update(dict(patch or {}))
-        entities[str(entity_id)] = merged
-        sources[str(entity_id)] = "override" if str(entity_id) in base else "new"
+    entities = {str(entity_id): dict(entity) for entity_id, entity in base.items()}
     derived_roles = _derived_day_roles()
     rows = []
     for entity_id in sorted(entities):
@@ -212,7 +343,7 @@ def catalog() -> dict[str, Any]:
             "id": entity_id,
             "display": str(entity.get("display") or entity_id),
             "pattern": entity.get("pattern"),
-            "source": sources[entity_id],
+            "source": "base",
             "props": entity,
         })
     return {
@@ -231,33 +362,29 @@ def catalog() -> dict[str, Any]:
 
 
 def save(entity_id: str, props: Mapping[str, Any]) -> dict[str, Any]:
-    """Create/update one entity in the override file. Ids are immutable."""
+    """Create or update one entity in the commented taxonomy. Ids are immutable."""
     entity_id = str(entity_id).strip()
-    base = _read(paths.taxonomy_yaml()).get("entities") or {}
-    doc = _override_doc()
-    overrides = doc.setdefault("entities", {})
-
+    path = paths.taxonomy_yaml()
+    base_doc = _read(path)
+    base = base_doc.get("entities") or {}
     current = dict(base.get(entity_id, {}))
-    current.update(dict(overrides.get(entity_id, {})))
     merged = _normalise(entity_id, props, current)
 
-    check_entities = {str(k): dict(v) for k, v in base.items()}
-    for other_id, patch in overrides.items():
-        target = dict(check_entities.get(str(other_id), {}))
-        target.update(dict(patch or {}))
-        check_entities[str(other_id)] = target
-    collision = _collision(entity_id, merged["log_names"], check_entities)
+    collision = _collision(entity_id, merged["log_names"], base)
     if collision:
         raise ValueError(collision)
 
-    overrides[entity_id] = merged
-    path = paths.exercise_overrides_yaml()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = (
-        "# Exercise catalogue overrides written by the local UI (Exercises tab).\n"
-        "# `log_names` are exact strings; ids are immutable.\n\n"
-        + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
-    )
+    text = path.read_text(encoding="utf-8")
+    if _entity_bounds(text.splitlines(), entity_id) is None:
+        text = _append_entity(text, entity_id, merged)
+    else:
+        text = _replace_entity(text, entity_id, merged, current)
+    try:
+        parsed = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"the taxonomy edit would not be valid YAML: {exc}") from exc
+    if not isinstance(parsed, Mapping) or entity_id not in (parsed.get("entities") or {}):
+        raise ValueError("the taxonomy edit did not produce the expected entity")
     fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent), text=True)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:

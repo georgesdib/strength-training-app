@@ -1,4 +1,4 @@
-"""Exercise-catalogue edits: overrides merge, validation, no taxonomy rewrite."""
+"""Exercise-catalogue edits: direct taxonomy edit, validation, comment preservation."""
 
 from __future__ import annotations
 
@@ -38,22 +38,40 @@ def _root(tmp_path, monkeypatch):
                 "primary_muscles": ["hamstrings"],
                 "loadable": True,
             },
+            "1_arm_row": {
+                "display": "1 Arm Row",
+                "log_names": ["1 Arm Row"],
+                "pattern": "horizontal_pull",
+                "primary_muscles": ["lats"],
+                "primary_compound": True,
+                "loadable": True,
+            },
         },
     }))
-    (cfg / "overrides.v1.yaml").write_text("schema_version: '1.0.0'\nentities: {}\n")
     exercises.reload_taxonomy()
     return tmp_path
 
 
-def test_edit_base_entity_is_written_as_an_override(tmp_path, monkeypatch):
+def test_edit_base_entity_is_written_directly_to_the_taxonomy(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
+    path = tmp_path / "config/exercises/taxonomy.v1.yaml"
+    text = path.read_text()
+    text = text.replace("  base_lift:\n", "  # keep this entity comment\n  base_lift:\n", 1)
+    text = text.replace(
+        "    pattern: squat\n", "    # keep this field comment\n    pattern: squat\n", 1
+    )
+    path.write_text(text)
     result = exercise_admin.save("base_lift", {"pattern": "hinge"})
     row = next(r for r in result["entities"] if r["id"] == "base_lift")
-    assert row["source"] == "override"
+    assert row["source"] == "base"
     assert row["pattern"] == "hinge"
     assert row["props"]["display"] == "Base Lift"  # untouched fields are preserved
-    base = yaml.safe_load((tmp_path / "config/exercises/taxonomy.v1.yaml").read_text())
-    assert base["entities"]["base_lift"]["pattern"] == "squat"
+    saved = path.read_text()
+    assert "# keep this entity comment" in saved
+    assert "# keep this field comment" in saved
+    base = yaml.safe_load(saved)
+    assert base["entities"]["base_lift"]["pattern"] == "hinge"
+    assert not (tmp_path / "config/exercises/overrides.v1.yaml").exists()
 
 
 def test_add_a_new_exercise_and_resolve_it(tmp_path, monkeypatch):
@@ -67,7 +85,6 @@ def test_add_a_new_exercise_and_resolve_it(tmp_path, monkeypatch):
     })
     tax = exercises.Taxonomy.load(
         tmp_path / "config/exercises/taxonomy.v1.yaml",
-        overrides_path=tmp_path / "config/exercises/overrides.v1.yaml",
     )
     resolved = tax.resolve("New Lift")
     assert resolved.id == "new_lift"
@@ -162,6 +179,20 @@ def test_an_id_cannot_be_changed_or_invalid(tmp_path, monkeypatch):
             "log_names": ["Bad"],
             "pattern": "squat",
         })
+
+
+def test_a_digit_leading_id_can_be_edited_and_created(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    result = exercise_admin.save("1_arm_row", {"primary_compound": False})
+    row = next(r for r in result["entities"] if r["id"] == "1_arm_row")
+    assert row["props"]["primary_compound"] is False
+
+    created = exercise_admin.save("2_arm_row", {
+        "display": "2 Arm Row",
+        "log_names": ["2 Arm Row"],
+        "pattern": "horizontal_pull",
+    })
+    assert any(row["id"] == "2_arm_row" for row in created["entities"])
 
 
 def test_catalogue_day_roles_are_derived_from_templates():

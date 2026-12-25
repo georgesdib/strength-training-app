@@ -370,6 +370,37 @@ def load(path: str | Path | None = None, *,
     )
 
 
+_EFFECTIVE_CACHE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+
+
+def effective_document() -> dict[str, Any]:
+    """The default demand document merged with its local overlay, cached by file stamp.
+
+    This is the adapter-side read for a consumer that needs the current levels without
+    rebuilding the validated catalogue (the role-quality stimulus rating). A document build
+    carries its own merged document through ``CatalogueInputs.demands`` instead, so the core
+    never calls this. An edit to the reviewed file or the local overlay changes the stamp and
+    is read on the next call.
+    """
+    source = config_io.document_path("exercise_demands")
+    overlay = source.with_name("demands.local.yaml")
+
+    def stamp(path: Path) -> tuple[int, int] | None:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return (stat.st_mtime_ns, stat.st_size)
+
+    key = (str(source), stamp(source), str(overlay), stamp(overlay))
+    cached = _EFFECTIVE_CACHE.get("default")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    raw, _digest, _source, _overlay = read_document(source)
+    _EFFECTIVE_CACHE["default"] = (key, raw)
+    return raw
+
+
 def read_document(
     path: str | Path | None = None, *, overlay: str | Path | None = None,
 ) -> tuple[dict[str, Any], str, Path, Path | None]:

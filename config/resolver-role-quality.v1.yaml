@@ -95,10 +95,11 @@ productive_volume:
 
 stimulus:
   # Ordinal productive-stimulus rating for the accessory stimulus-to-fatigue criterion.
-  # Seeded from the evidence-graded local_muscular demand profile
-  # (config/exercises/demands.v1.yaml) plus the taxonomy primary_compound/main_lift flags.
-  # This is an ordinal assumption, not a measurement; an exercise absent here is unknown and
-  # neutral. Reviewed 2026-11-21; see DEC-RESOLVER-32.
+  # Derived at runtime from the evidence-graded local_muscular demand profile
+  # (config/exercises/demands.v1.yaml) plus the current taxonomy primary_compound/main_lift
+  # flags, through the rubric below. There is no stored per-exercise rating; an exercise with
+  # unknown demand or no rubric entry is unknown and neutral. Reviewed 2026-11-21
+  # (DEC-RESOLVER-32); derived from live taxonomy and demands by DEC-RESOLVER-49.
   source: config/exercises/demands.v1.yaml
   reviewed_on: "2026-11-21"
   rubric:
@@ -108,72 +109,6 @@ stimulus:
     moderate_isolation: 1
     low: 1
     unknown: null
-  ratings:
-    1_arm_row: 3
-    ab_wheel: 2
-    back_extension: 2
-    belt_squat: 3
-    bench_press: 3
-    bench_press_elevated_legs: 3
-    bench_press_explosive: 3
-    bench_press_from_pins: 3
-    bench_press_medium_grip: 3
-    bench_press_narrow: 3
-    bench_press_negative: 3
-    bench_press_pause: 3
-    bench_press_reverse_grip: 3
-    bench_press_w_bands: 3
-    bench_press_w_cambered_bar: 3
-    bench_press_w_chains: 3
-    bent_over_row: 3
-    board_press: 3
-    box_jump: 1
-    broad_jump: 2
-    bulgarian_split_squat: 3
-    close_grip_pulldown: 2
-    competition_squat: 3
-    decline_bench_press: 3
-    deep_squat: 3
-    dumbbell_bench_press: 3
-    dumbbell_chest_supported_row: 2
-    dumbbell_press_alternating: 3
-    dumbbell_row: 3
-    floor_press: 3
-    front_squat: 3
-    front_squat_to_box: 3
-    hack_squat: 3
-    hanging_leg_raise: 2
-    high_bar_squat: 3
-    hyperextension: 2
-    incline_db_bench_press: 3
-    incline_press: 3
-    landmine_press: 2
-    landmine_squat: 3
-    lat_pulldown: 2
-    lying_leg_curls: 2
-    medicine_ball_chest_pass: 2
-    nordic_curl: 2
-    overhead_press_behind_the_neck: 3
-    overhead_press_seated: 3
-    pull_up: 2
-    reverse_hyperextension: 1
-    seal_row: 3
-    seated_cable_row: 3
-    side_lunges: 3
-    split_squat: 3
-    squat_2s_pause: 3
-    squat_2s_pause_halfway_down: 3
-    squat_2s_pause_halfway_up: 3
-    squat_from_pins: 3
-    squat_narrow_stance: 3
-    squat_partial_range_of_motion: 3
-    squat_to_box: 3
-    squat_w_bands: 3
-    squat_w_chains: 3
-    ssb_squat: 3
-    sumo_deadlift: 3
-    t_bar_row: 3
-    trap_bar_deadlift: 3
 
 tax:
   # Ordinal fatigue-cost metadata. `lower_is_better` follows DEC-RESOLVER-21; the stimulus
@@ -199,7 +134,7 @@ tax:
 stimulus_to_fatigue:
   # Two ordinal inputs, one class. Higher stimulus and lower mandatory-axis cost are better;
   # the matrix keeps incomparable trade-offs neutral instead of inventing a ratio.
-  stimulus_source: stimulus.ratings
+  stimulus_source: stimulus (derived at runtime from demands and taxonomy)
   fatigue_source: tax.mandatory_axes
   classes:
     high_low: 4

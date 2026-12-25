@@ -67,7 +67,7 @@ entities:
     pattern: squat
     main_lift: true
     primary_compound: true
-    primary_muscles: [quadriceps, glutes, erectors]
+    primary_muscles: [erectors, glutes, quadriceps]
     erector_family: false          # loaded but not *direct* erector work
     # Not counted toward the weekly spinal cap: the SSB is the most upright squat variant
     # (Hecker 2019: trunk flexion -7.3 deg vs a standard bar). See docs/technical/methodology/SPINAL-COST.md.
@@ -75,6 +75,7 @@ entities:
     default_rir_target: [2, 3]
     loadable: true
     time_based: false
+    spinal_cost: 0.5
 
   competition_squat:
     display: "Competition Squat"
@@ -86,10 +87,10 @@ entities:
     # treat it like the other named lifts.
     main_lift: true
     primary_compound: true
-    primary_muscles: [erectors, quadriceps]
+    primary_muscles: [erectors, glutes, quadriceps]
     e1rm_applicable: true
     bodyweight_type: false
-    direct_erector: false
+    direct_erector: true
     programme_slot_of: ssb_squat   # substitute for SSB elsewhere; bench_squat programs it directly (DEC-PROGRAMME-08)
     # DEC-SPINE-05 (2026-10-25): the low-bar competition squat now counts as one high-fatigue
     # spinal exposure. It has the greatest forward lean and erector activity of the squat
@@ -130,6 +131,7 @@ entities:
     default_rir_target: [2, 3]
     loadable: true
     time_based: false
+    primary_muscles: [biceps, chest, front_delts, triceps]
 
   bench_press_pause:
     display: "Bench Press (pause)"
@@ -339,8 +341,9 @@ entities:
     pattern: core_anti_extension
     bodyweight_type: true
     rep_semantics: reps
-    loadable: true                # can be loaded, but usually bodyweight
+    loadable: false
     time_based: false
+    primary_muscles: [abs]
 
   pull_up:
     display: "Pull-up"
@@ -350,6 +353,7 @@ entities:
     rep_semantics: reps
     loadable: true                # added load is possible
     time_based: false
+    primary_muscles: [lats, upper_back, upper_trap]
 
   lat_pulldown:
     display: "Lat Pulldown"
@@ -467,6 +471,8 @@ entities:
     bodyweight_type: true
     rep_semantics: reps
     time_based: false
+    primary_muscles: [abs]
+    loadable: false
 
   # ---- Generic accessories that still need correct unit handling ----------
   lateral_raise:
@@ -483,12 +489,18 @@ entities:
     log_names: ["Split Squat"]
     # Unilateral: one leg bears the load, so it is not a bilateral-squat variant.
     pattern: squat_unilateral
-    primary_compound: true
-    primary_muscles: [quadriceps, glutes]
+    primary_compound: false
+    primary_muscles: [glutes, quadriceps]
     # Own VBT family: unilateral loading and a different velocity profile; do not pool with squat.
     vbt_family: split_squat
     loadable: true
     time_based: false
+    bodyweight_type: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    erector_family: false
+    direct_erector: false
 
   bulgarian_split_squat:
     display: "Bulgarian Split Squat"
@@ -500,12 +512,18 @@ entities:
       - "Bulgarian Split Squats"
       - "Rear-Foot-Elevated Split Squat"
     pattern: squat_unilateral
-    primary_compound: true
-    primary_muscles: [quadriceps, glutes]
+    primary_compound: false
+    primary_muscles: [glutes, quadriceps]
     # Own VBT family: the elevation changes the load-velocity profile, so never pool the two.
     vbt_family: bulgarian_split_squat
     loadable: true
     time_based: false
+    bodyweight_type: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    erector_family: false
+    direct_erector: false
 
 # ---------------------------------------------------------------------------
 # Exact-string overrides. Highest priority; use when a name is ambiguous or
@@ -515,7 +533,7 @@ entities:
     display: "1 Arm Row"
     log_names: ["1 Arm Row"]
     pattern: horizontal_pull
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [upper_back]
     bodyweight_type: false
     loadable: true
@@ -755,13 +773,17 @@ entities:
     display: "Cable Pull Through"
     log_names: ["Cable Pull Through"]
     pattern: hip_extension
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [hamstrings]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: hip_extension
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   deadlift_above_knees_off_blocks:
     display: "Deadlift (above knees, off blocks)"
@@ -1095,13 +1117,17 @@ entities:
     display: "Depth Jumps"
     log_names: ["Depth Jumps"]
     pattern: power_jump
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [quadriceps]
     bodyweight_type: true
     loadable: true
     time_based: false
     vbt_family: power_jump
     erector_family: false
+    e1rm_applicable: false
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   dips:
     display: "Dips"
@@ -1181,13 +1207,17 @@ entities:
     display: "Dumbbell Row"
     log_names: ["Dumbbell Row"]
     pattern: horizontal_pull
-    primary_compound: true
-    primary_muscles: [lats]
+    primary_compound: false
+    primary_muscles: [lats, upper_back]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_pull
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   dumbbell_tricep_extension:
     display: "Dumbbell Tricep Extension"
@@ -1421,7 +1451,7 @@ entities:
     display: "Kettlebell Swing"
     log_names: ["Kettlebell Swing"]
     pattern: hinge_ballistic
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [glutes]
     bodyweight_type: false
     loadable: true
@@ -1432,6 +1462,8 @@ entities:
     high_fatigue_spinal: true
     # Excluded by hinge_ballistic pattern; explicit cost documents the intent.
     spinal_cost: 1
+    e1rm_applicable: true
+    main_lift: false
 
   landmine_press:
     display: "Landmine Press"
@@ -1522,7 +1554,7 @@ entities:
     log_names: ["Overhead Press (seated)"]
     pattern: vertical_push
     primary_compound: true
-    primary_muscles: [front_delts]
+    primary_muscles: [front_delts, triceps]
     bodyweight_type: false
     loadable: true
     time_based: false
@@ -1569,25 +1601,33 @@ entities:
     display: "Pushups (chest emphasis)"
     log_names: ["Pushups (chest emphasis)"]
     pattern: horizontal_push_bw
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [chest]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_push_bw
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   pushups_tricep_emphasis:
     display: "Pushups (tricep emphasis)"
     log_names: ["Pushups (tricep emphasis)"]
     pattern: horizontal_push_bw
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [triceps]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_push_bw
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   rear_lateral_raise:
     display: "Rear Lateral Raise"
@@ -1618,37 +1658,49 @@ entities:
     display: "SL Glute Bridge"
     log_names: ["SL Glute Bridge"]
     pattern: hip_extension
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [glutes]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: hip_extension
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   seal_row:
     display: "Seal Row"
     log_names: ["Seal Row"]
     pattern: horizontal_pull
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [upper_back]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_pull
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   seated_cable_row:
     display: "Seated Cable Row"
     log_names: ["Seated Cable Row"]
     pattern: horizontal_pull
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [upper_back]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_pull
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   seated_calf_raises:
     display: "Seated Calf Raises"
@@ -1690,13 +1742,17 @@ entities:
     display: "Side Lunges"
     log_names: ["Side Lunges"]
     pattern: squat_unilateral
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [quadriceps]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: squat_unilateral
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   single_arm_cable_triceps_kickback:
     display: "Single Arm Cable Triceps Kickback"
@@ -1714,7 +1770,7 @@ entities:
     display: "Single Leg DB RDL"
     log_names: ["Single Leg DB RDL"]
     pattern: hinge_unilateral
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [hamstrings]
     bodyweight_type: false
     loadable: true
@@ -1726,6 +1782,8 @@ entities:
     # Evidence: single-leg RDL changes trunk/hip activation versus bilateral work,
     # but there is no direct lumbar-load comparison. Classified as non-counting, not zero load.
     spinal_cost: 0
+    e1rm_applicable: true
+    main_lift: false
 
   speed_bench_press:
     display: "Speed Bench Press"
@@ -1923,13 +1981,17 @@ entities:
     display: "T Bar Row"
     log_names: ["T Bar Row"]
     pattern: horizontal_pull
-    primary_compound: true
+    primary_compound: false
     primary_muscles: [lats, upper_back]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_pull
     erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   tib_bar_calves:
     display: "Tib Bar Calves"
@@ -2132,4 +2194,3 @@ classification_patterns:
     synthetic: {pattern: squat, erector_family: false, loadable: true, time_based: false}
   - pattern: '(?i)bench|press'
     synthetic: {pattern: horizontal_push, loadable: true, time_based: false}
-

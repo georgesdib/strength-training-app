@@ -6,7 +6,9 @@
 
 Generated files are owned by tools/build_catalogue.py; this tool checks what cannot be
 generated: log-name uniqueness, ids named by hand-authored lists, demand claims outside the
-reachable set, the generated files themselves, and the recorded exceptions.
+reachable set, the generated files themselves, and the recorded exceptions. The role-quality
+stimulus rating is not part of this fan-out: it is derived at runtime from the taxonomy and
+the effective demand document.
 """
 
 from __future__ import annotations
@@ -28,7 +30,6 @@ from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
 from strength_coach.utils import exercises  # noqa: E402
 
 SOURCE = build_catalogue.SOURCE
-ROLE = build_catalogue.ROLE
 EXCEPTIONS = "config/catalogue-exceptions.yaml"
 
 
@@ -114,22 +115,8 @@ def problems() -> list[str]:
                 f"({reason})"
             )
 
-    # 4. The generated ratings must follow the rubric for every reachable id.
+    # 4. Rated demand claims must stay inside the reachable set.
     reachable = set(reachable_ids())
-    expected = build_catalogue.derived_ratings()
-    actual = ((_load(ROLE).get("stimulus") or {}).get("ratings") or {})
-    actual = {str(k): int(v) for k, v in actual.items() if isinstance(v, int)}
-    for exercise_id in sorted(set(expected) | (set(actual) & reachable)):
-        want, have = expected.get(exercise_id), actual.get(exercise_id)
-        if want != have:
-            found.append(f"{ROLE}: stimulus.ratings.{exercise_id} is {have!r}, rubric says {want!r}")
-    for exercise_id in sorted(set(actual) - reachable - set(unreachable_ok)):
-        found.append(
-            f"{ROLE}: stimulus.ratings.{exercise_id} belongs to an id the programme cannot "
-            f"select; remove it or record it in {EXCEPTIONS}"
-        )
-
-    # 5. Rated demand claims must stay inside the reachable set.
     catalogue = _shipped_demands()
     for exercise_id in sorted(catalogue.claims):
         if exercise_id not in reachable and exercise_id not in unreachable_ok:
@@ -145,7 +132,7 @@ def problems() -> list[str]:
                 f"now ({reason})"
             )
 
-    # 6. Generated files must match the source.
+    # 5. Generated files must match the source.
     found.extend(build_catalogue.check())
     return found
 

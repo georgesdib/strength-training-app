@@ -269,6 +269,79 @@ def _write_template(text: str) -> None:
     os.replace(tmp, path)
 
 
+_GENERATED_DOC_COND = threading.Condition()
+_GENERATED_DOC_STATE: dict[str, Any] = {
+    "pending": False, "running": False, "worker": None,
+}
+_GENERATED_DOC_DEBOUNCE_SECONDS = 0.5
+
+
+def _generated_docs_refreshing() -> bool:
+    """Whether a queued or running generated-document refresh is still pending."""
+    with _GENERATED_DOC_COND:
+        return bool(
+            _GENERATED_DOC_STATE["pending"] or _GENERATED_DOC_STATE["running"]
+        )
+
+
+def _refresh_generated_docs() -> None:
+    """Regenerate the mechanical docs that the removable UI config files feed.
+
+    Runs on the shared worker, never on the save thread. The engine example is the slow part
+    (several seconds), so a failed refresh is logged and leaves the docs stale for the next
+    UI save rather than making a successful config save fail.
+    """
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from tools import build_catalogue as catalogue_tool
+        from tools import programme_summary as summary_tool
+        from tools import workout_generation_example as example_tool
+    except Exception:
+        LOGGER.exception("generated documentation tools are unavailable")
+        return
+    for label, refresh in (
+        ("catalogue", catalogue_tool.write),
+        ("programme summary", summary_tool.write),
+        ("workout example", example_tool.write),
+    ):
+        try:
+            refresh()
+        except Exception:
+            LOGGER.exception("%s documentation refresh failed", label)
+
+
+def _generated_doc_worker() -> None:
+    """One coalescing worker: many UI saves become one refresh, then one more if needed."""
+    while True:
+        with _GENERATED_DOC_COND:
+            while not _GENERATED_DOC_STATE["pending"]:
+                _GENERATED_DOC_COND.wait()
+            # Coalesce a burst of UI saves before reading the files the generators use.
+            _GENERATED_DOC_COND.wait(_GENERATED_DOC_DEBOUNCE_SECONDS)
+            _GENERATED_DOC_STATE["pending"] = False
+            _GENERATED_DOC_STATE["running"] = True
+        try:
+            _refresh_generated_docs()
+        finally:
+            with _GENERATED_DOC_COND:
+                _GENERATED_DOC_STATE["running"] = False
+
+
+def _schedule_generated_doc_refresh() -> None:
+    """Mark the generated docs dirty and make sure the one worker is running."""
+    with _GENERATED_DOC_COND:
+        _GENERATED_DOC_STATE["pending"] = True
+        worker = _GENERATED_DOC_STATE.get("worker")
+        if worker is None or not worker.is_alive():
+            worker = threading.Thread(
+                target=_generated_doc_worker, name="generated-doc-refresh", daemon=True,
+            )
+            _GENERATED_DOC_STATE["worker"] = worker
+            worker.start()
+        _GENERATED_DOC_COND.notify()
+
+
 def _json_default(value: Any) -> Any:
     if hasattr(value, "__dict__"):
         return value.__dict__
@@ -5537,6 +5610,7 @@ class Handler(BaseHTTPRequestHandler):
                 "path": str(source.relative_to(ROOT)),
                 "docs": "docs/guides/SESSION-TEMPLATES.md",
                 "summary_stale": current != programme_summary.render(),
+                "docs_refreshing": _generated_docs_refreshing(),
             })
         # --- intelligence knowledge and narrative ---
         elif path == "/api/intelligence/knowledge/status":
@@ -5810,6 +5884,7 @@ class Handler(BaseHTTPRequestHandler):
             templates.validate_text(text)
             _write_template(text)
             templates._parse_session_template.cache_clear()
+            _schedule_generated_doc_refresh()
             self._json(200, {"ok": True, "restored": backups[-1].name})
         elif path == "/api/templates/summary":
             doc = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
@@ -5837,6 +5912,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("unknown exercise ids: " + ", ".join(map(str, unknown)))
             _write_template(text)
             templates._parse_session_template.cache_clear()
+            _schedule_generated_doc_refresh()
             self._json(200, {"ok": True, "path": str(paths.session_types_yaml().relative_to(ROOT))})
         elif path == "/api/exercises/demands":
             self._json(200, self._rate_demand(body))
@@ -5848,7 +5924,7 @@ class Handler(BaseHTTPRequestHandler):
             entity_id = str(body.get("id") or "").strip()
             props = body.get("props") or {}
             if isinstance(props, dict):
-                # Notes live in exercise_note, never in the taxonomy override file.
+                # Notes live in exercise_note, never in the taxonomy.
                 props = {key: value for key, value in props.items() if key != "note"}
             note_present = "note" in body
             note = None
@@ -5864,10 +5940,14 @@ class Handler(BaseHTTPRequestHandler):
                     "day_roles must be canonical session types: "
                     + ", ".join(templates.SESSION_TYPES)
                 )
+            taxonomy_path = paths.taxonomy_yaml()
+            before = taxonomy_path.read_bytes() if taxonomy_path.exists() else b""
             try:
                 payload = exercise_admin.save(entity_id, props)
             except ValueError as exc:
                 raise FieldError(str(exc), _exercise_fields(str(exc))) from exc
+            if before != taxonomy_path.read_bytes():
+                _schedule_generated_doc_refresh()
             if note_present:
                 try:
                     self._with_conn(lambda c: exercise_notes.set_note(

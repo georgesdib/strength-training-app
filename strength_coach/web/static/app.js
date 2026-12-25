@@ -4974,8 +4974,17 @@ function applyStoredUiDefaults() {
   if (settingsTarget) settingsTarget.value = defaults.target;
 }
 
+let templateStatusTimer = null;
+
 async function loadTemplateStatus() {
   const data = await api("/api/templates");
+  clearTimeout(templateStatusTimer);
+  templateStatusTimer = null;
+  if (data.docs_refreshing) {
+    $("#template-summary-status").textContent = "Refreshing generated documentation…";
+    templateStatusTimer = setTimeout(loadTemplateStatus, 2000);
+    return data;
+  }
   $("#template-summary-status").textContent = data.summary_stale
     ? "Programme summary is stale; refresh it after a template change."
     : "Programme summary is current.";

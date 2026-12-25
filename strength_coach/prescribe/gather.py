@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from strength_coach.features import demands as demands_feature
 from strength_coach.prescribe.inputs import (
     CatalogueInputs,
     ConfigBundle,
@@ -150,12 +151,13 @@ def catalogue_inputs() -> CatalogueInputs:
 
     The taxonomy keeps two documents because they have different owners: the reviewed base
     (`catalogue.v1.yaml`) and the athlete's field-wise overrides. `overrides` is the catalogue
-    exception list; the demand overlay is folded into `demands` by the caller that needs it.
+    exception list; the demand document is already merged with its local overlay here, so a
+    document build carries the same levels the adapter would read.
     """
     overrides_source = config_io.document_path("exercise_overrides")
     return CatalogueInputs(
         taxonomy=_read("taxonomy"),
-        demands=_optional("exercise_demands"),
+        demands=demands_feature.effective_document(),
         overrides={
             "taxonomy": _read("exercise_overrides") if overrides_source.exists() else {},
             "exceptions": _optional("catalogue_exceptions"),

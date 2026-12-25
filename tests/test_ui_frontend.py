@@ -270,7 +270,7 @@ def test_format_local_date_uses_the_local_calendar_day() -> None:
 
 def test_constrained_controls_are_not_free_text() -> None:
     page = INDEX.read_text(encoding="utf-8")
-    assert 'id="exercise-detail-id" required pattern="[a-z][a-z0-9_]*"' in page
+    assert 'id="exercise-detail-id" required pattern="[a-z0-9][a-z0-9_]*"' in page
     assert 'id="exercise-detail-pattern" required>' in page
     assert 'id="exercise-detail-muscles" class="choice-list"' in page
     assert '<select id="exercise-detail-vbt"></select>' in page

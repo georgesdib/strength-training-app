@@ -5,20 +5,12 @@ one allowed canonical exercise; the engine picks one, and the shadow selector ca
 
 ## 0. Web Exercises tab
 
-The web UI's **Exercises** tab shows every entity and writes edits/additions to
-[`config/exercises/overrides.v1.yaml`](../../../config/exercises/overrides.v1.yaml). The checked-in
-taxonomy stays intact, so comments and the base audit trail survive. IDs are immutable.
-
-The override file is **empty** as of 2026-11-14: its remaining entries (the rack-pull e1RM flag and
-muscle lists, and the competition-squat and conventional-deadlift muscle lists) were ported into
-the taxonomy, so the taxonomy is the single canonical source again. An edit made in the tab still
-lands in the override file and should be ported the same way once it is settled.
-
-Edits made from the tab accumulated again after that, so on 2026-11-22 the file was reduced to
-field-level differences only: every property that repeated the taxonomy value (the tab writes the
-whole property map) was removed, and entries left with nothing to say were deleted. It now holds ten fields across seven exercises — muscle lists,
-the two `loadable: false` flags and the SSB spinal cost. A field that equals the taxonomy must
-never be re-added: it makes the next edit look intentional when it is only a dump of the defaults.
+The web UI's **Exercises** tab shows every entity and edits
+[`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml) directly. The
+editor is field-level and preserves comments around untouched fields; IDs are immutable. The
+override file was merged into the taxonomy on 2026-12-25 and removed. The judgmental source
+`config/catalogue.v1.yaml` (tax ordinals, candidate pools/order and comparability membership)
+still requires a code edit today and is tracked as a roadmap gap.
 
 ## 1. Add the canonical exercise
 
@@ -69,7 +61,7 @@ generated from it. `python tools/catalogue.py` names every missing key in one pa
 | `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
 | `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |
 | `config/templates/inference.v1.yaml`, `config/selection-comparability.v1.yaml` | inference lists, load-basis groups, explicit pairs | generated from the source |
-| `config/resolver-role-quality.v1.yaml` | `stimulus.ratings` | generated (rubric) |
+| `config/resolver-role-quality.v1.yaml` | stimulus source metadata and rubric; the per-exercise rating is derived at runtime | hand |
 | `docs/technical/features/EXERCISE-DEMANDS.md` | coverage block | generated |
 
     python tools/build_catalogue.py --write   # regenerate the generated files

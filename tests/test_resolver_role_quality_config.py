@@ -11,11 +11,10 @@ from pathlib import Path
 
 import yaml
 
-from strength_coach.utils import exercises
+from strength_coach.prescribe import role_quality
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG = REPO_ROOT / "config" / "resolver-role-quality.v1.yaml"
-DEMANDS = REPO_ROOT / "config" / "exercises" / "demands.v1.yaml"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "resolver_structure"
 
 
@@ -100,43 +99,58 @@ def test_role_quality_config_documents_the_wired_criteria() -> None:
     assert raw["stimulus_to_fatigue"]["missing"] == 2
     assert raw["stimulus"]["source"] == "config/exercises/demands.v1.yaml"
     assert raw["stimulus"]["reviewed_on"] == "2026-11-21"
-
-
-def test_stimulus_ratings_are_seeded_from_the_demand_profiles() -> None:
-    raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-    ratings = raw["stimulus"]["ratings"]
-    demands = yaml.safe_load(DEMANDS.read_text(encoding="utf-8"))["exercises"]
-    taxonomy = exercises.taxonomy().entities
-    assert ratings
-    for exercise_id, rating in ratings.items():
-        assert rating in {1, 2, 3}, exercise_id
-        level = (demands.get(exercise_id, {}).get("local_muscular") or {}).get("level")
-        assert level in {"high", "moderate", "low"}, exercise_id
-        compound = bool(
-            taxonomy.get(exercise_id, {}).get("primary_compound")
-            or taxonomy.get(exercise_id, {}).get("main_lift")
-        )
-        if rating == 3:
-            assert level == "high" and compound, exercise_id
-        elif rating == 2:
-            assert (
-                (level == "high" and not compound)
-                or (level == "moderate" and compound)
-            ), exercise_id
-        else:
-            assert (
-                (level == "moderate" and not compound) or level == "low"
-            ), exercise_id
-    rated = {
-        exercise_id
-        for exercise_id, dims in demands.items()
-        if (dims.get("local_muscular") or {}).get("level") in {"high", "moderate", "low"}
+    assert "ratings" not in raw["stimulus"]
+    assert raw["stimulus"]["rubric"] == {
+        "high_compound": 3,
+        "high_isolation": 2,
+        "moderate_compound": 2,
+        "moderate_isolation": 1,
+        "low": 1,
+        "unknown": None,
     }
-    # Only reachable ids carry a rating: tools/catalogue.py generates the block from the ids the
-    # programme can select, and a rated-but-unreachable lift (rdl, via the compensation slot) is
-    # recorded in config/catalogue-exceptions.yaml instead.
-    from strength_coach.prescribe.demand_scope import reachable_ids
-    assert set(ratings) == rated & set(reachable_ids())
+
+
+def test_stimulus_rating_is_derived_from_demand_and_current_compound_flags() -> None:
+    config = role_quality.RoleQualityConfig.load()
+    entities = {
+        "ranked_compound": {"primary_compound": True},
+        "ranked_isolation": {"primary_compound": False},
+        "main_lift_only": {"main_lift": True},
+        "moderate_compound": {"primary_compound": True},
+        "moderate_isolation": {"primary_compound": False},
+        "low_compound": {"primary_compound": True},
+        "unknown": {},
+    }
+    levels = {
+        "ranked_compound": "high",
+        "ranked_isolation": "high",
+        "main_lift_only": "high",
+        "moderate_compound": "moderate",
+        "moderate_isolation": "moderate",
+        "low_compound": "low",
+    }
+    document = {
+        "exercises": {
+            exercise_id: {"local_muscular": {"level": level}}
+            for exercise_id, level in levels.items()
+        },
+    }
+
+    def rating(exercise_id: str) -> int | None:
+        return role_quality.stimulus_rating(
+            exercise_id, entities=entities, demands=document, config=config,
+        )
+
+    assert rating("ranked_compound") == 3
+    assert rating("ranked_isolation") == 2
+    assert rating("main_lift_only") == 3
+    assert rating("moderate_compound") == 2
+    assert rating("moderate_isolation") == 1
+    assert rating("low_compound") == 1
+    assert rating("unknown") is None
+    # The flag is read at call time, so an edit changes the rating without touching this config.
+    entities["ranked_compound"] = {"primary_compound": False}
+    assert rating("ranked_compound") == 2
 
 
 def test_legacy_fixture_keeps_roles_and_group_sum() -> None:

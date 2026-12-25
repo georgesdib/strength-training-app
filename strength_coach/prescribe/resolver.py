@@ -34,7 +34,7 @@ from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
 
-PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v6"
+PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v7"
 
 
 class _PrescriptionEvaluationError(Exception):
@@ -277,6 +277,7 @@ def prescription_input_fingerprint(
     template_digest: str,
     policy_digest: str,
     catalogue_digest: str,
+    stimulus_digest: str,
     inputs: EvaluationInputs,
     resolved,
     resolver_settings: ResolverSettings,
@@ -303,6 +304,7 @@ def prescription_input_fingerprint(
         "template_digest": template_digest,
         "policy_digest": policy_digest,
         "catalogue_digest": catalogue_digest,
+        "stimulus_digest": stimulus_digest,
         "inputs_digest": content_digest(inputs, path="inputs"),
         "resolved_settings_digest": content_digest(
             resolved, path="resolved_settings"
@@ -796,6 +798,20 @@ def _prescription_input_hash(
         # The build's own settings when they were injected: hashing a fresh copy would let the
         # fingerprint describe settings the prescription was not built from.
         resolved_settings = inputs.features or store.features
+        role_config = role_quality.RoleQualityConfig.from_document(
+            inputs.config.role_quality if inputs.config is not None
+            else store.config.role_quality
+        )
+        entities = (
+            store.taxonomy.entities
+            if store.taxonomy is not None else exercises.taxonomy().entities
+        )
+        stimulus_digest = content_digest(
+            role_quality.stimulus_ratings(
+                entities=entities, demands=store.demands, config=role_config,
+            ),
+            path="stimulus_ratings",
+        )
         return prescription_input_fingerprint(
             for_date=for_date,
             session_type=session_type,
@@ -803,6 +819,7 @@ def _prescription_input_hash(
             template_digest=pools.template.digest,
             policy_digest=pools.policy_digest,
             catalogue_digest=pools.catalogue_digest,
+            stimulus_digest=stimulus_digest,
             inputs=inputs,
             resolved=resolved_settings,
             resolver_settings=settings,

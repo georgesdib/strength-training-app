@@ -73,7 +73,7 @@ The catalogue derives `day_roles` by scanning every template slot and variant:
 - an exercise appears in a session type if it is a slot `exercise` or in
   `exercise_variants`;
 - the result is read-only in exercise details;
-- it is **not** stored in taxonomy or overrides;
+- it is **not** stored in the taxonomy;
 - changing a template changes the derived roles immediately after the cache is cleared.
 
 ## What changing a template changes
@@ -111,9 +111,12 @@ The UI edits runtime config; it never edits test code.
 - An intentional template change therefore needs a reviewed golden-fixture update; an
   unintended one should be restored from backup.
 
-`docs/technical/features/STRENGTH-PROGRAM-REVIEW.md` is generated from the templates. After a template change it is
-stale until **Refresh programme summary** rewrites its generated block. That is documentation,
-not test code.
+`docs/technical/features/STRENGTH-PROGRAM-REVIEW.md` and the worked example in
+`docs/technical/methodology/WORKOUT-GENERATION.md` are generated from the templates. A
+successful save (or backup restore) starts both refreshes automatically on a background thread;
+**Refresh programme summary** remains a manual retry for the summary block. The refresh is
+documentation only: golden fixtures and tests still need the reviewed update a template change
+requires.
 
 ## Safety rules
 

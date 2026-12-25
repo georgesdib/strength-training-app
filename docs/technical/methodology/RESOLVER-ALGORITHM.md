@@ -199,9 +199,10 @@ values and criterion order are in `config/resolver-role-quality.v1.yaml`; the sn
 - productive volume uses the same deficit/target/tolerance rule as volume usefulness. It is not
   a positive-set-count check and does not reward volume materially beyond target.
 - stimulus-to-fatigue compares two ordinals through a config matrix. Stimulus is a provisional
-  1-3 rating in the role-quality config, seeded from the evidence-graded `local_muscular`
-  demand profile plus the taxonomy `primary_compound`/`main_lift` flags; an exercise without
-  a demand profile is unknown and neutral. Fatigue is the highest mandatory tax axis from
+  1-3 rating derived at runtime from the evidence-graded `local_muscular` demand profile plus
+  the current taxonomy `primary_compound`/`main_lift` flags through the rubric in the
+  role-quality config; an exercise without a demand profile is unknown and neutral. Fatigue
+  is the highest mandatory tax axis from
   `config/selection-tax.v1.yaml` (accessory: axial and skill; essential: axial, systemic and
   skill). Higher stimulus and lower cost are better: high/low = 4, high/moderate and
   moderate/low = 3, high/high, moderate/moderate and low/low = 2, moderate/high and
@@ -320,14 +321,16 @@ is not_applicable by design.
 
 ## 11. Fingerprint and generated snapshot
 
-prescription-input-v6 fingerprints the material inputs: date, session type, assignment, template
-and policy digests, catalogue digest, resolved settings, resolver settings, candidate pools,
-beam config, evaluator version and role-quality config digest. Each component is canonicalised
-once and the envelope holds its content digest, so the document-sized inputs are not walked a
-second time. The content digest keeps the canonical tags for non-frame structure and hashes a
-DataFrame from its schema, index and bulk column values instead of every cell (with the
-canonical JSON frame digest as the fallback for exotic dtypes). The hash is audit provenance;
-nothing recomputes it against a stored value.
+prescription-input-v7 fingerprints the material inputs: date, session type, assignment, template
+and policy digests, catalogue digest, a digest of the derived stimulus ratings, resolved
+settings, resolver settings, candidate pools, beam config, evaluator version and role-quality
+config digest. The stimulus digest moves when a taxonomy compound flag or demand level changes,
+even though the rating is no longer stored in the role-quality file. Each component is
+canonicalised once and the envelope holds its content digest, so the document-sized inputs are
+not walked a second time. The content digest keeps the canonical tags for non-frame structure
+and hashes a DataFrame from its schema, index and bulk column values instead of every cell
+(with the canonical JSON frame digest as the fallback for exotic dtypes). The hash is audit
+provenance; nothing recomputes it against a stored value.
 
 The generated_session snapshot carries:
 - assignment and slot specs;
@@ -536,7 +539,7 @@ settings-profile override wins. The resolver is enabled by default.
 | resolver.top_set.mode | off | top-set intent |
 | resolver.top_set.backoff_percent | 0.85 | back-off load |
 | resolver.top_set.fallback_above_rir | 2 | top-set RIR ceiling |
-| config/resolver-role-quality.v1.yaml | role criteria, class scales, stimulus ratings and neutral values | evaluator |
+| config/resolver-role-quality.v1.yaml | role criteria, class scales, stimulus rubric and neutral values | evaluator |
 | config/derived-structure.v1.yaml | load/RIR tolerances, gap, back-off count | analysis only |
 | config/volume.v1.yaml | targets, tolerance 0.10, band_min 1 | volume ledger |
 | config/minimum-session.v1.yaml | floors 2/1, 30 s per set | shaped sessions |

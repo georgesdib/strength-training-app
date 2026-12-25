@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from strength_coach import workout
+from strength_coach.features import demands as demands_feature
 from strength_coach.prescribe import role_quality, selection_tax, templates
 from strength_coach.prescribe.models import Prescription, PrescriptionItem
 from strength_coach.store import db
@@ -15,6 +16,14 @@ from strength_coach.utils import exercises
 CFG = role_quality.RoleQualityConfig.load()
 TAXONOMY = exercises.taxonomy().entities
 TAX = selection_tax.TaxConfig.load()
+DEMANDS = demands_feature.load()
+# Explicit flags keep the rubric tests independent of the current taxonomy trim.
+STIMULUS_ENTITIES = {
+    "ab_wheel": {"primary_compound": False},
+    "dumbbell_row": {"primary_compound": False},
+    "front_squat": {"primary_compound": True},
+    "lying_leg_curls": {"primary_compound": False},
+}
 
 
 def _item(order, slot, exercise, *, intensity=None):
@@ -285,25 +294,39 @@ def test_stimulus_to_fatigue_uses_role_specific_mandatory_tax_axes() -> None:
     assert CFG.tax_mandatory_axes["accessory"] == ("axial", "skill")
     assert CFG.tax_mandatory_axes["essential"] == ("axial", "systemic", "skill")
     # The two inputs are recorded independently, then mapped through the configured matrix.
-    assert role_quality._stimulus_inputs("ab_wheel", False, TAX, CFG) == (2, 1)
+    assert role_quality._stimulus_inputs(
+        "ab_wheel", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
+    ) == (2, 1)
     assert role_quality._stimulus_to_fatigue_class(
-        "ab_wheel", False, TAX, CFG
+        "ab_wheel", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == CFG.stimulus_to_fatigue.value("moderate_low")
     assert role_quality._stimulus_to_fatigue_class(
-        "dumbbell_row", False, TAX, CFG
-    ) == CFG.stimulus_to_fatigue.value("high_moderate")
+        "dumbbell_row", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
+    ) == CFG.stimulus_to_fatigue.value("moderate_moderate")
     assert role_quality._stimulus_to_fatigue_class(
-        "front_squat", False, TAX, CFG
+        "front_squat", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == CFG.stimulus_to_fatigue.value("high_high")
     # Missing tax data is neutral; it is not assumed to be lower cost.
-    assert role_quality._stimulus_inputs("lying_leg_curls", False, TAX, CFG) == (2, None)
+    assert role_quality._stimulus_inputs(
+        "lying_leg_curls", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
+    ) == (2, None)
     assert role_quality._stimulus_to_fatigue_class(
-        "lying_leg_curls", False, TAX, CFG
+        "lying_leg_curls", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == CFG.stimulus_to_fatigue.neutral
     # Missing stimulus is neutral even when the tax is known.
-    assert role_quality._stimulus_inputs("chest_supported_row", False, TAX, CFG) == (None, None)
+    assert role_quality._stimulus_inputs(
+        "chest_supported_row", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
+    ) == (None, None)
     assert role_quality._stimulus_to_fatigue_class(
-        "chest_supported_row", False, TAX, CFG
+        "chest_supported_row", False, TAX, CFG,
+        entities=STIMULUS_ENTITIES, demands=DEMANDS,
     ) == CFG.stimulus_to_fatigue.neutral
 
 

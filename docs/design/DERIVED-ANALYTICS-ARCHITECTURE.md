@@ -302,13 +302,12 @@ Versions are not only per row: a change upstream invalidates every downstream fa
 |---|---|
 | e1RM method (`domain/e1rm.py`, `derived.add_e1rm`) | `derived_set`, `derived_session_exercise`, `derived_week` (intensity factor), every ratio and report that reads them |
 | Set classification (`is_working_set`, effort/velocity flags) | `derived_set` effort/velocity fields, then session/exercise hard-set counts and week rows |
-| Exercise taxonomy (pattern, `spinal_cost`, `high_fatigue_spinal`, e1RM applicability, power classification), including the UI-written overrides file | `derived_set` strength payloads, `derived_week` spinal costs, volume patterns, session/exercise eligibility |
+| Exercise taxonomy (pattern, `spinal_cost`, `high_fatigue_spinal`, e1RM applicability, power classification), which the Exercises tab edits directly | `derived_set` strength payloads, `derived_week` spinal costs, volume patterns, session/exercise eligibility |
 | Spinal rule configuration (costs, excluded patterns, set/intensity factors, cap) | `derived_week`, the deload verdict details and the policy consumers |
 | Volume configuration (targets, landmarks) | volume aggregates and the outcomes/volume reports; not `derived_set` |
 | Any downstream report method (outcomes, monitoring) | that report snapshot or aggregate family only |
 
-For the `core` family the fingerprint includes a digest of both effective taxonomy files
-(`taxonomy.v1.yaml` and the UI-written `overrides.v1.yaml`) and of the spinal-rule YAML files; the
+For the `core` family the fingerprint includes a digest of the taxonomy file and of the spinal-rule YAML files; the
 owner computes the current spec on every readiness/build check, so a taxonomy or spinal-rule edit
 makes existing derived rows non-ready even without a source mutation. The fingerprint is a digest over the ordered dependency versions and
 configuration digests for the family. A family whose fingerprint does not match is not `ready`; it is rebuilt, and no
@@ -499,4 +498,3 @@ Commands used:
 
 The benchmark and profiling method are recorded in `docs/technical/architecture/INTELLIGENCE-IMPLEMENTATION.md` §18.
 No source file, schema, cache or production database was modified for this report.
-

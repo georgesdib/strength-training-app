@@ -566,6 +566,11 @@ def test_reduce_caps_every_item_of_a_filled_group_accessories_first():
     result = volume_budget.cap_session_sets(
         rows, completed={"squat": 10}, effective={"squat": 10},
         config=volume_budget.BudgetConfig(), policy="reduce",
+        entities={
+            "ssb_squat": {"main_lift": True},
+            "box_jump": {},
+            "split_squat": {"primary_compound": True},
+        },
     )
     # Remaining is zero: each squat item stops at its compound floor, the power set is untouched.
     assert [row["sets"] for row in result["rows"]] == [2, 3, 2]
@@ -584,6 +589,10 @@ def test_the_cap_trims_accessories_before_compounds():
     result = volume_budget.cap_session_sets(
         rows, completed={"horizontal_pull": 9}, effective={"horizontal_pull": 9},
         config=volume_budget.BudgetConfig(), policy="reduce",
+        entities={
+            "dumbbell_row": {"primary_compound": True},
+            "dumbbell_chest_supported_row": {},
+        },
     )
     # The plain accessory reaches its one-set floor before the primary compound is touched.
     assert [row["sets"] for row in result["rows"]] == [2, 1]

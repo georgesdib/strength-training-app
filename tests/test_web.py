@@ -4240,3 +4240,47 @@ def test_rir_distribution_endpoint(server):
         exc.close()
     else:
         raise AssertionError("window_days=3 should be rejected")
+
+
+def test_template_save_starts_generated_doc_refresh(server, monkeypatch):
+    calls: list[str] = []
+    monkeypatch.setattr(web_server, "_write_template", lambda text: None)
+    monkeypatch.setattr(
+        web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+    )
+    payload = {"yaml": paths.session_types_yaml().read_text(encoding="utf-8")}
+    result = post(server, "/api/templates", payload)
+    assert result["ok"] is True
+    assert calls == ["refresh"]
+
+
+def test_generated_doc_refresh_updates_every_generated_block(monkeypatch):
+    from tools import build_catalogue as catalogue_tool
+    from tools import programme_summary as summary_tool
+    from tools import workout_generation_example as example_tool
+
+    calls: list[str] = []
+    monkeypatch.setattr(catalogue_tool, "write", lambda: calls.append("catalogue"))
+    monkeypatch.setattr(summary_tool, "write", lambda: calls.append("summary"))
+    monkeypatch.setattr(example_tool, "write", lambda: calls.append("example"))
+    web_server._refresh_generated_docs()
+    assert calls == ["catalogue", "summary", "example"]
+
+
+def test_exercise_edit_starts_generated_doc_refresh(server, monkeypatch, tmp_path):
+    path = tmp_path / "taxonomy.v1.yaml"
+    path.write_text("before\n", encoding="utf-8")
+    calls: list[str] = []
+    monkeypatch.setattr(paths, "taxonomy_yaml", lambda: path)
+    monkeypatch.setattr(
+        web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
+    )
+
+    def save(entity_id: str, props: dict) -> dict:
+        path.write_text("after\n", encoding="utf-8")
+        return {"entities": [{"id": entity_id, "props": {}}]}
+
+    monkeypatch.setattr(web_server.exercise_admin, "save", save)
+    result = post(server, "/api/exercises", {"id": "base_lift", "props": {}})
+    assert result["entities"][0]["id"] == "base_lift"
+    assert calls == ["refresh"]

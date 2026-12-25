@@ -18,6 +18,7 @@ from typing import Any
 
 from strength_coach.domain import plan_identity
 from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.features import demands as demands_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.prescribe.models import Prescription
@@ -92,7 +93,7 @@ class RoleQualityConfig:
     productive_volume: ClassScale
     tax: ClassScale
     tax_mandatory_axes: Mapping[str, tuple[str, ...]]
-    stimulus_ratings: Mapping[str, int]
+    stimulus_rubric: Mapping[str, int]
     stimulus_to_fatigue: ClassScale
 
     @classmethod
@@ -111,7 +112,7 @@ class RoleQualityConfig:
         age = exposure.get("e1rm_age_days") or {}
         suitability = raw.get("suitability") or {}
         tax_axes = (raw.get("tax") or {}).get("mandatory_axes") or {}
-        stimulus_ratings = (raw.get("stimulus") or {}).get("ratings") or {}
+        stimulus_rubric = (raw.get("stimulus") or {}).get("rubric") or {}
         return cls(
             role_priority=tuple(raw.get("role_priority") or ("main", "secondary", "accessory")),
             criteria={
@@ -137,9 +138,10 @@ class RoleQualityConfig:
                 str(role): tuple(str(axis) for axis in (axes or ()))
                 for role, axes in tax_axes.items()
             },
-            stimulus_ratings={
-                str(exercise_id): int(value)
-                for exercise_id, value in stimulus_ratings.items()
+            stimulus_rubric={
+                str(key): int(value)
+                for key, value in stimulus_rubric.items()
+                if isinstance(value, int)
             },
             stimulus_to_fatigue=_scale(raw, "stimulus_to_fatigue"),
         )
@@ -536,16 +538,88 @@ _STIMULUS_LABELS = {3: "high", 2: "moderate", 1: "low"}
 _FATIGUE_LABELS = {3: "low", 2: "moderate", 1: "high"}
 
 
+def _local_muscular_level(
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None,
+    exercise_id: str,
+) -> str:
+    """Read the local-muscular level from a validated catalogue or a merged document."""
+    if demands is None:
+        return "unknown"
+    level = getattr(demands, "level", None)
+    if callable(level):
+        return str(level(exercise_id, "local_muscular"))
+    if isinstance(demands, Mapping):
+        raw_exercises = demands.get("exercises")
+        entry = (
+            raw_exercises.get(exercise_id)
+            if isinstance(raw_exercises, Mapping)
+            else None
+        )
+        claim = entry.get("local_muscular") if isinstance(entry, Mapping) else None
+        value = claim.get("level") if isinstance(claim, Mapping) else None
+        return str(value) if value else "unknown"
+    return "unknown"
+
+
+def stimulus_rating(
+    exercise_id: str,
+    *,
+    entities: Mapping[str, Mapping[str, Any]],
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None,
+    config: RoleQualityConfig,
+) -> int | None:
+    """Derive one provisional 1-3 stimulus rating from the current catalogue.
+
+    The rating is a rubric function of the evidence-graded ``local_muscular`` demand level and
+    the taxonomy compound flags. It is not stored per exercise, so a taxonomy or demand edit
+    changes the next snapshot without a regeneration step. Unknown demand or an absent rubric
+    entry is unknown (None), never a guessed default.
+    """
+    level = _local_muscular_level(demands, exercise_id)
+    if level not in ("low", "moderate", "high"):
+        return None
+    entity = entities.get(exercise_id) or {}
+    compound = bool(entity.get("primary_compound") or entity.get("main_lift"))
+    if level == "high":
+        key = "high_compound" if compound else "high_isolation"
+    elif level == "moderate":
+        key = "moderate_compound" if compound else "moderate_isolation"
+    else:
+        key = "low"
+    rating = config.stimulus_rubric.get(key)
+    return rating if rating in _STIMULUS_LABELS else None
+
+
+def stimulus_ratings(
+    *,
+    entities: Mapping[str, Mapping[str, Any]],
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None,
+    config: RoleQualityConfig,
+) -> dict[str, int]:
+    """Every rated entity id, sorted, for the resolver input fingerprint."""
+    ratings: dict[str, int] = {}
+    for exercise_id in sorted(entities):
+        rating = stimulus_rating(
+            str(exercise_id), entities=entities, demands=demands, config=config,
+        )
+        if rating is not None:
+            ratings[str(exercise_id)] = rating
+    return ratings
+
+
 def _stimulus_inputs(
     exercise_id: str,
     essential: bool,
     tax_config: selection_tax.TaxConfig,
     config: RoleQualityConfig,
+    *,
+    entities: Mapping[str, Mapping[str, Any]],
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None,
 ) -> tuple[int | None, int | None]:
     """Return (stimulus rating, worst mandatory tax axis), or None when unavailable."""
-    stimulus = config.stimulus_ratings.get(exercise_id)
-    if stimulus not in _STIMULUS_LABELS:
-        stimulus = None
+    stimulus = stimulus_rating(
+        exercise_id, entities=entities, demands=demands, config=config,
+    )
     tax = tax_config.for_exercise(exercise_id)
     if tax is None:
         return stimulus, None
@@ -594,16 +668,21 @@ def _stimulus_to_fatigue_class(
     essential: bool,
     tax_config: selection_tax.TaxConfig,
     config: RoleQualityConfig,
+    *,
+    entities: Mapping[str, Mapping[str, Any]],
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None,
 ) -> int:
     """Rank productive stimulus against the role-specific mandatory tax axes.
 
-    The stimulus rating is the ordinal `stimulus.ratings` block, seeded from the
-    evidence-graded local-muscular demand profile and the taxonomy's primary-compound flag;
-    it is provisional, not a measured magnitude. The fatigue side reuses the mandatory tax
-    axes (accessory: axial and skill; essential: axial, systemic and skill). Missing either
-    input is neutral.
+    The stimulus rating is derived from the evidence-graded local-muscular demand profile and
+    the taxonomy's primary-compound flag; it is provisional, not a measured magnitude. The
+    fatigue side reuses the mandatory tax axes (accessory: axial and skill; essential: axial,
+    systemic and skill). Missing either input is neutral.
     """
-    stimulus, fatigue = _stimulus_inputs(exercise_id, essential, tax_config, config)
+    stimulus, fatigue = _stimulus_inputs(
+        exercise_id, essential, tax_config, config,
+        entities=entities, demands=demands,
+    )
     return _stimulus_to_fatigue_from_inputs(stimulus, fatigue, config)
 
 
@@ -636,6 +715,7 @@ def snapshot(
     config: RoleQualityConfig | None = None,
     tax_config: selection_tax.TaxConfig | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    demands: Mapping[str, Any] | demands_feature.DemandCatalogue | None = None,
     suitability: Mapping[str, Any] | None = None,
     previous: Mapping[int, str] | None = None,
     previous_slot_ids: tuple[str, ...] | None = None,
@@ -662,6 +742,7 @@ def snapshot(
     """
     config = config if config is not None else RoleQualityConfig.load()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
+    demand_data = demands if demands is not None else demands_feature.effective_document()
     tax_config = tax_config if tax_config is not None else selection_tax.TaxConfig.load()
     panel = prescription.notes.get("volume_panel") or {}
     if suitability is None:
@@ -770,7 +851,8 @@ def snapshot(
                 else config.productive_volume.neutral
             )
             stimulus, fatigue = _stimulus_inputs(
-                exercise_id, slot.essential, tax_config, config
+                exercise_id, slot.essential, tax_config, config,
+                entities=taxonomy, demands=demand_data,
             )
             classes = {
                 "coverage": _coverage_class(

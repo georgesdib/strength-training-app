@@ -7,7 +7,7 @@ this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); work that was retired or decided against lives in
 [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
-Last updated: 2026-12-18 · forward work only. The v1.x releases, the resolver structure
+Last updated: 2026-12-25 · forward work only. The v1.x releases, the resolver structure
 WP0–WP9, the read-only Training Intelligence layer, AFC-2–AFC-4 and the closed Phase 5A
 validation are recorded in [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); withdrawn or retired work,
 including Phase 5B, is in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md).
@@ -63,6 +63,7 @@ reason in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Both are audi
 |---|---|---|
 | P1 | Record **≥3 measured tests per main lift** so `MOD-E1RM-001` can calibrate the formula (the bias question is data-starved, not mechanism-starved) | **next** — `e1rm tests-needed` reports counted tests per main lift against the gate (the Athlete page shows the same table); `e1rm calibrate` shows the ratio and CI; record from the Athlete page, an Exercises row or the post-workout panel |
 | P2 | Weakness/injury-targeted selection | deferred to after v1.3 / ~April 2027; gates in §4.20.3 and `DEC-SELECT-05` |
+| P3 | Add a web editor for the judgmental exercise-catalogue source (`config/catalogue.v1.yaml`: tax ordinals, candidate pools and order, load-basis/comparability/inference membership) so adding an exercise does not require hand-editing YAML and re-running `tools/catalogue.py` | **wanted; unscheduled** — the Exercises tab edits taxonomy directly, but this source is still code-only |
 
 **Standing validation gate:** no model enters a frozen prospective period until it beats the
 fixed/persistence baseline in a retrospective walk-forward; the current continuity and fatigue

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from strength_coach import settings_profile
+from strength_coach.features import demands as demands_feature
 from strength_coach.features import dwell as dwell_feature
 from strength_coach.features import exposure as exposure_feature
 from strength_coach.features import injury_signal as injury_signal_feature
@@ -60,6 +61,11 @@ class StoreView:
     #: The exercise taxonomy the build reads. A document build replaces this with the one
     #: rebuilt from its own catalogue, so no file is read.
     taxonomy: exercises.Taxonomy | None = None
+
+    @property
+    def demands(self) -> Mapping[str, Any]:
+        """The effective demand document for adapter reads, cached by file stamp."""
+        return demands_feature.effective_document()
 
     @classmethod
     def from_connection(
@@ -334,6 +340,7 @@ class DocumentView:
     derived: Any
     dated: Any = None
     taxonomy: exercises.Taxonomy | None = None
+    demands: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         # The whole point of this type: a document build cannot reach a database. Holding a
@@ -381,6 +388,7 @@ class DocumentView:
             derived=inputs.derived,
             dated=inputs.dated,
             taxonomy=taxonomy,
+            demands=inputs.catalogue.demands,
         )
 
     # --- dated read-throughs, served from the document -----------------------

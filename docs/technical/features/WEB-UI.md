@@ -190,7 +190,7 @@ ratio inherits its precision limits.
   JSON is under an advanced disclosure. The dialog also has a **Setup note** textarea: it is
   saved in `exercise_note` through `POST /api/exercises` with the optional `note` field and shown
   on the iPhone exercise screen during workouts; leaving it blank clears it. Configuration edits
-  are written to `config/exercises/overrides.v1.yaml`; existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
+  are written to `config/exercises/taxonomy.v1.yaml`; existing ids are immutable. The dialog includes descriptive per-lift e1RM (raw estimates plus
   rolling median), working-set-count-by-training-day, load-by-basis and repetitions-by-recorded-unit
   charts. Choose an inclusive date range or **All history**; summary charts and coverage use the
   complete selected range, while exact records are loaded in pages of 50 sessions until exhausted.
@@ -324,7 +324,7 @@ behaviour still require a physical-device pass.
 - Remaining first-class parity gaps (bulk review, state YAML import, report window controls)
   are listed in `docs/technical/reference/UI-CLI-PARITY.md`.
 - Workout mode is UI-first for start; CLI covers status/add/update/remove/end/import. Completed workouts materialise into `session`/`clean_set`; review/rubric is built.
-- State editing is available; the taxonomy itself and programme rules remain config/CLI.
+- State editing is available; the taxonomy is edited in the Exercises tab, while programme rules remain config/CLI.
 - The **Logs** page shows the in-memory application/HTTP tail (`/api/logs`); it is a local
   diagnostic surface and resets when the web process restarts.
 - Selection is deterministic; no model chooses exercises.
