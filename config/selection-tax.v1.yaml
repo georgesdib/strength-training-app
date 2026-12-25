@@ -331,7 +331,7 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   barbell_calf_raises:
     axial: 1
     systemic: 1
@@ -341,12 +341,12 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   bench_dips:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   bird_dog:
     axial: 1
     systemic: 1
@@ -356,17 +356,17 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   carry:
-    axial: 1
-    systemic: 1
+    axial: 2
+    systemic: 2
     skill: 1
     rom: 1
   dips:
     axial: 1
-    systemic: 1
-    skill: 1
-    rom: 1
+    systemic: 2
+    skill: 2
+    rom: 2
   dumbbell_kickbacks:
     axial: 1
     systemic: 1
@@ -376,62 +376,62 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   dumbbell_tricep_extension:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   dumbell_curl_alternating:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   face_pull:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   flat_bench_sit_ups:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   flat_dumbbell_flyes:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   french_press:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   front_raise:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   high_to_low_cable_chop:
     axial: 1
     systemic: 1
-    skill: 1
-    rom: 1
+    skill: 2
+    rom: 2
   incline_sit_ups:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   kettlebell_swing:
     axial: 1
-    systemic: 1
-    skill: 1
-    rom: 1
+    systemic: 2
+    skill: 2
+    rom: 2
   lateral_raise:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   leg_extension:
     axial: 1
     systemic: 1
@@ -441,7 +441,7 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   pallof_press:
     axial: 1
     systemic: 1
@@ -451,27 +451,27 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   pushups_chest_emphasis:
     axial: 1
-    systemic: 1
+    systemic: 2
     skill: 1
-    rom: 1
+    rom: 2
   pushups_tricep_emphasis:
     axial: 1
-    systemic: 1
+    systemic: 2
     skill: 1
-    rom: 1
+    rom: 2
   rear_lateral_raise:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   reverse_nordic_curl:
     axial: 1
-    systemic: 1
-    skill: 1
-    rom: 1
+    systemic: 2
+    skill: 2
+    rom: 2
   seated_calf_raises:
     axial: 1
     systemic: 1
@@ -481,7 +481,7 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   shoulder_shrugs:
     axial: 1
     systemic: 1
@@ -496,17 +496,17 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   straight_arm_pulldown:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   straight_bar_cable_curl:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   tib_bar_calves:
     axial: 1
     systemic: 1
@@ -516,9 +516,9 @@ exercises:
     axial: 1
     systemic: 1
     skill: 1
-    rom: 1
+    rom: 2
   upright_row:
     axial: 1
     systemic: 1
-    skill: 1
-    rom: 1
+    skill: 2
+    rom: 2
