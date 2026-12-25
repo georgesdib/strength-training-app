@@ -30,6 +30,7 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | Area | CLI | UI | Notes |
 |---|---|---|---|
 | Import CSVs | `import` | Import page | same importer |
+| Database save/restore | `tools/db_transfer.py export/import` (including `--strict-code-schema`) | Settings → Database **Save DB** / **Restore DB**; `/api/database/*` | same utility for export and strict import; the UI omits local config and upgrade/fill and restarts the web service for the replacement; the CLI keeps those explicit opt-ins |
 | Illness episode | no CLI command | Today panel | the retired `readiness illness` command was replaced by the Today panel; the episode service is shared |
 | Workout start/perform | CLI subset | Workout page | UI-first start; both write the same workout |
 | Workout sets/update/remove/end/abandon/import | `workout ...` | Workout page | same workout functions |

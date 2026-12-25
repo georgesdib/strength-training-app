@@ -91,6 +91,12 @@ page behaviour and UI surfaces are in [WEB-UI.md](../features/WEB-UI.md).
 | `POST /api/nudge` | `{action: dismiss\|snooze, key, evidence_id?, date?}` -> append-only suppression and the remaining list (`nudges`, with `nudge` = first); dismiss is permanent for that evidence window, snooze hides the key through `date + 14 days` inclusive and returns the following day |
 | `GET /api/regime?weeks=N&date=N` | retired informational-only, read-only main-lift/substitute regime check (Legacy panel) |
 | `GET /api/settings` | masked LLM settings, drop settings, config/database paths and app version |
+| `GET /api/database/status` | current database restore state (`idle`, `awaiting_confirmation`, `restarting`, `running`), public pending-request metadata without server paths, last restore result (success/failure message, timestamp, backup name), and the running code schema; does not open the database |
+| `POST /api/database/export` | create an unencrypted DB-only archive of the live database with no local config, private mode `0600`, under `data/exports/`; returns name, size, schema, checksum and download URL |
+| `GET /api/database/exports/<name>` | stream one `coach-db-*.tar.gz` export as an attachment (`Content-Disposition`, `Cache-Control: no-store`); any other name or path is 404 |
+| `POST /api/database/restore` | raw binary `application/octet-stream` upload with `Content-Length` (size cap, streamed to mode-`0600` private staging, never buffered in memory); preflight rejects wrong format/version, checksum/integrity failure, local config, GPG archives and any archive schema not equal to the running code migration set; returns a confirmation token and archive/code versions without changing the database or service |
+| `POST /api/database/restore/confirm` | `{token}` -> require the current awaiting-confirmation upload, re-preflight it, schedule the web-service restart and return 202; a restart failure returns 503 and leaves the pending upload for retry; no DB change before the restarted process resumes |
+| `POST /api/database/restore/cancel` | `{token}` -> discard an awaiting-confirmation upload and its staging file without changing the database or service |
 | `GET /api/settings/ios` | effective `ios.v1.yaml` values, defaults, ranges, labels, descriptions, path/source and per-request reload semantics |
 | `POST /api/settings/ios` | validate and atomically update only the known `ios.v1.yaml` keys; the next request uses the new values, no restart |
 | `GET /api/settings/volume?date=N` | consolidated volume panel: effective budget, volume policy, landmarks, athlete-level values, profile source and local-overlay warning |
@@ -859,7 +865,8 @@ authentication**. The accepted risk is `LIM-57`. Never expose it to the public i
 What remains:
 
 - `Content-Type: application/json` is required for mutation bodies, so a `text/plain` simple
-  request cannot be used as a JSON body;
+  request cannot be used as a JSON body (the database restore upload is the one raw
+  `application/octet-stream` exception);
 - request bodies are capped at 64 MiB;
 - `/api/ios/v1/` is the only authenticated surface (per-device bearer token); every
   unversioned route remains unauthenticated as described above;
@@ -872,6 +879,9 @@ What remains:
 - A request body is capped at **64 MiB** (`MAX_BODY_BYTES`) before it is read. This covers two
   20 MiB decoded CSVs plus JSON escaping and keys. The per-file limit remains **20 MiB** on the
   decoded UTF-8 text (`MAX_IMPORT_FILE_BYTES`).
+- The database restore upload is capped at **2 GiB** (`MAX_RESTORE_BYTES`), requires a single
+  `Content-Length` and `application/octet-stream`, and streams in 1 MiB chunks to private staging;
+  it never loads the archive into memory and closes the connection on every outcome.
 - Oversized bodies return **413** before `rfile.read`; a missing length returns **411**;
   invalid, negative or duplicate lengths and chunked transfer return **400**. The connection is
   closed on every framing rejection. The browser maps 411/413 to plain next-action copy:
@@ -904,7 +914,7 @@ No build step and no bundler. The scripts load in this order:
 
 1. `core.js` — API requests, HTML escaping, formatting, notices and local dates.
 2. `adherence.js` — original/final prescription adherence rendering for history details.
-3. `settings.js` — Settings panels: LLM, iOS, profile, volume, modalities and monitoring.
+3. `settings.js` — Settings panels: LLM, iOS, profile, volume, modalities, monitoring and database save/restore.
 4. `app.js` — navigation, routing, boot and the shared views.
 5. `exercises.js` — exercise catalogue, editor and e1RM override.
 6. `history.js` — history list, session details, corrections and VBT backfill.

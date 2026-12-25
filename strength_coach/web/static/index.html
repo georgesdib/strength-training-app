@@ -94,6 +94,7 @@
               <button data-view="settings-resolver">Resolver</button>
               <button data-view="settings-reports">Monitoring &amp; reports</button>
               <button data-view="settings-profile">Profile &amp; cache</button>
+              <button data-view="settings-database">Database</button>
               <button data-view="settings-panels">Panels</button>
             </div>
           </details>
@@ -1164,6 +1165,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
@@ -1181,6 +1183,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
@@ -1255,6 +1258,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-ios-panel">
@@ -1287,6 +1291,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
@@ -1341,6 +1346,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-resolver-panel">
@@ -1432,6 +1438,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel" id="settings-monitoring-panel">
@@ -1462,6 +1469,7 @@
         <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
         <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
         <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
         <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
       </nav>
       <div class="panel">
@@ -1496,6 +1504,63 @@
           are not touched.</p>
       </div>
 
+    </section>
+
+    <section id="view-settings-database" class="view">
+      <nav class="subnav" aria-label="Settings sections">
+        <a href="#settings" data-view-link="settings">General</a>
+        <a href="#settings-ios" data-view-link="settings-ios">iOS</a>
+        <a href="#settings-training" data-view-link="settings-training">Training defaults</a>
+        <a href="#settings-resolver" data-view-link="settings-resolver">Resolver</a>
+        <a href="#settings-reports" data-view-link="settings-reports">Monitoring &amp; reports</a>
+        <a href="#settings-profile" data-view-link="settings-profile">Profile &amp; cache</a>
+        <a href="#settings-database" data-view-link="settings-database">Database</a>
+        <a href="#settings-panels" data-view-link="settings-panels">Panels</a>
+      </nav>
+      <div class="panel" id="settings-database-panel">
+        <div class="panel-head"><h2>Database</h2>
+          <span class="badge" id="settings-database-status">loading…</span></div>
+        <p class="section-help"><span>Save an unencrypted DB-only transfer archive, or restore one with an exact code-schema check and a short service restart.</span> <a class="doc-link" href="#docs?doc=docs/operations/DATABASE-TRANSFER.md">Database transfer</a></p>
+        <p class="muted">Save DB creates a consistent SQLite snapshot archive. Restore replaces the whole
+          live database; it is not a merge. The scheduled whole-repository encrypted backup is
+          separate from this panel.</p>
+        <div class="panel" style="margin:0 0 10px">
+          <h3>Save DB</h3>
+          <div class="warnbox">The downloaded archive is <strong>unencrypted</strong> and contains personal health data. Store it privately and delete it when no longer needed.</div>
+          <div class="form-row">
+            <button class="primary" type="button" id="settings-db-export">Save DB</button>
+            <span class="muted" id="settings-db-export-msg" role="status" aria-live="polite"></span>
+          </div>
+          <div id="settings-db-export-result" class="muted"></div>
+        </div>
+        <div class="panel" style="margin:0 0 10px">
+          <h3>Restore DB</h3>
+          <div class="warnbox">Restore replaces the live database and briefly restarts the web service.
+            Only an archive produced by Save DB with the <strong>same running code migration set</strong>
+            is accepted; older or newer schemas are rejected and never upgraded. The server keeps an
+            automatic pre-restore backup. Do not upload a <code>.tar.gz.gpg</code> full backup.</div>
+          <div class="warnbox"><strong>On macOS</strong>, Save DB and the download work normally, but the in-page
+            Restore DB confirmation needs the Linux systemd service. Stop the web server first
+            (Ctrl-C in its terminal), then restore on the command line from the repository root:
+            <pre class="muted"><code>.venv/bin/python tools/db_transfer.py import --archive &lt;path-to-save-db.tar.gz&gt; --db data/coach.db --dry-run --strict-code-schema
+.venv/bin/python tools/db_transfer.py import --archive &lt;path-to-save-db.tar.gz&gt; --db data/coach.db --force --strict-code-schema</code></pre>
+            The first command checks the archive and schema without changing anything; the second
+            replaces the database and keeps the automatic <code>coach.db.pre-transfer-*</code> backup.
+            A Save DB archive has no local config, so do not add <code>--include-local-config</code>.
+            Replace <code>data/coach.db</code> with the path shown in Settings → General if the server
+            uses another database. If import reports that <code>coach.db-wal</code> or
+            <code>coach.db-shm</code> exists, make sure the web server is stopped, then remove those two
+            stale sidecar files and rerun; never remove them while a server is running.</div>
+          <div class="form-row">
+            <label class="grow">Archive <input type="file" id="settings-db-restore-file" accept=".tar.gz,application/gzip"></label>
+            <button class="primary" type="button" id="settings-db-restore-upload">Upload and check</button>
+            <span class="muted" id="settings-db-restore-msg" role="status" aria-live="polite"></span>
+          </div>
+          <div id="settings-db-restore-confirm-box" class="warnbox" hidden></div>
+          <div id="settings-db-restore-progress" class="muted" role="status" aria-live="polite"></div>
+        </div>
+        <div id="settings-db-last-result" class="muted"></div>
+      </div>
     </section>
 
     <section id="view-logs" class="view">

@@ -208,6 +208,10 @@ The resolver is **on by default**. **Settings → Resolver** can disable it; whe
 
 The model is optional. Without it, deterministic prescriptions and reports still work. The model can narrate results or select among permitted alternatives; it cannot calculate or change loads, RIR or velocity targets, and cannot veto a rule. A narrative should never be treated as more authoritative than the underlying prescription and its cited rules.
 
+### Saving and restoring the database
+
+**Settings → Database** can **Save DB** an archive of the live database and **Restore DB** a Save DB archive. Save DB creates an unencrypted, DB-only transfer archive (no local config) and offers it for download; the file contains personal health data, so store it privately and delete it when no longer needed. Restore DB streams the upload to private staging, checks the archive format, checksum, integrity and that its migration set exactly equals the running code's migration set, then asks for explicit confirmation. It then restarts the web service briefly, replaces the whole database (not a merge), keeps an automatic `coach.db.pre-transfer-*` backup, and reports success or failure in the panel after the page reconnects. Older or newer schemas are rejected, and archives containing local config or GPG encryption are rejected; there is no upgrade or local-config restore from the UI. The scheduled encrypted whole-repository backup is separate and unchanged. On macOS, Save DB and the download still work, but restore is done on the command line after stopping the web server; the Restore DB panel shows the two `tools/db_transfer.py import --strict-code-schema` commands (dry run, then `--force`), and a Save DB archive needs no `--include-local-config`. See [Database transfer from the web UI](docs/operations/DATABASE-TRANSFER.md) for the full checks and the manual acceptance checklist.
+
 ## 7. Troubleshooting and common questions
 
 **Why did import quarantine a row?** Common causes include a missing date or an exercise name the taxonomy cannot resolve. Inspect the import report and the schema in [`data/README.md`](data/README.md).
