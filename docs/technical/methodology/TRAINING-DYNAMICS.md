@@ -1,7 +1,7 @@
 # TRAINING DYNAMICS — testing, rep ranges, and undulation
 
 > **Strength-test retirement, 2026-12-25.** The test interface, measured-test e1RM calibration, test
-> cadence and the 3RM/5RM reminder were removed. Routine RIR-0 primary-compound sets are e1RM
+> cadence and the 3RM/5RM reminder were removed. Routine qualifying primary-compound sets are e1RM
 > observations and drive the advisory recovery guard; there is no test command, measured
 > override source, or declared assessment. The testing evidence and recommendations below are
 > retained as historical design context only.
