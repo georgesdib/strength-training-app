@@ -4,7 +4,7 @@
 
 Generated from [limitations.v1.yaml](limitations.v1.yaml) and the full [limitations register](LIMITATIONS-REGISTER.md). It lists limitations whose status is open, accepted, documented or mitigated; closed and retired limitations remain in the full register.
 
-**39 current limitations** — 1 open, 34 accepted, 3 documented, 1 mitigated; **42 closed or retired** remain in the full register only.
+**38 current limitations** — 0 open, 34 accepted, 3 documented, 1 mitigated; **43 closed or retired** remain in the full register only.
 
 | ID | limitation | status | source | revisit when |
 |---|---|---|---|---|
@@ -16,7 +16,6 @@ Generated from [limitations.v1.yaml](limitations.v1.yaml) and the full [limitati
 | LIM-12 | Last-working-load fallback is not decayed; continuity handles the gap separately | accepted (design choice) | W2 | keep continuity as the gap adjustment; revisit only with evidence for decaying the fallback |
 | LIM-15 | Exact-cap weeks do not trigger the reactive deload; only two consecutive over-cap weeks do | accepted (policy choice) | W9 | intentional conservative policy; reopen only for a different reactive policy |
 | LIM-21 | Power dose (3×3–5 box jump, broad jump or medicine-ball chest pass) is practice; function evidence is moderate/low and throw-specific evidence is sparse | accepted (policy choice) | W4, STRENGTH-PROGRAM-REVIEW, JUMP-VARIANTS, THROW-VARIANTS | keep the low-volume practice dose; revisit with dose-specific power evidence |
-| LIM-23 | The recovery guard's pattern groups, qualifying range, lookback and windows are policy config and have no prospective review; the guard is advisory, derived from qualifying primary-compound sets, and does not change loads | open | W4, HIGH-INTENSITY-EXPOSURE-PLAN, DEC-EXPOSURE-03 | prospective review of the derived guard |
 | LIM-24 | e1RM/formula precision overstates the underlying RIR/measurement precision. The default selector is now a 28-day median (`DEC-E1RM-SOURCE-01`), which counters best-of-window optimism but does not fix the RIR-adjusted Epley bias itself | accepted (design decision) | W4, STRENGTH-PROGRAM-REVIEW / DEC-E1RM-SOURCE-01 | intentional: the solved kg is a starting estimate; revisit only for a calibration/measurement study |
 | LIM-26 | Single-athlete observational data cannot support causal claims | accepted (design choice) | W4/W5, METHODOLOGY | keep descriptive language; a causal claim needs a controlled/prospective design |
 | LIM-27 | **Accepted as a design choice (2026-11-13):** bulk athlete-state import (`state --import FILE`) stays CLI-only — the UI offers individual state forms, not a YAML loader, because the file is a new-athlete/portability path rather than a routine page. The Programme forecast cache stays UI-transport only (the CLI rebuilds through `programme`; there is no cached-forecast command). The LLM proposal surface was removed on 2026-11-17 (CLI/UI parity); chat suggestions are display-only. The `review --pending` half closed with the rubric (`DEC-EVAL-09`), and the earlier report-control gaps were closed by Step 5 in v1.1.0b2 | accepted (design choice) 2026-11-13; amended 2026-11-17 | UI-CLI-PARITY, WEB-UI, Programme job/cache, `DEC-WEB-02` | reopen only if bulk onboarding becomes a frequent workflow, or if the forecast cache is promoted to a core feature with CLI access |
