@@ -295,28 +295,38 @@ def validate_assignment(
     and every selection must appear in that slot's explicit eligible pool. Blueprint defaults
     are never substituted here.
     """
-    expected = tuple(slot.id for slot in base.slots)
+    grouped = {slot for _g, alts in base.choose_one for slot in alts}
+    expected = tuple(slot.id for slot in base.slots if slot.id not in grouped)
     expected_set = set(expected)
     assignment_keys = set(assignment)
     missing = sorted(expected_set - assignment_keys)
-    unknown = sorted(assignment_keys - expected_set)
-    if missing or unknown:
+    unknown = sorted(assignment_keys - {slot.id for slot in base.slots})
+    group_errors = []
+    for group, alternatives in base.choose_one:
+        chosen = [slot for slot in alternatives if slot in assignment_keys]
+        if len(chosen) != 1:
+            group_errors.append(f"{group}: chose {chosen}")
+    if missing or unknown or group_errors:
         raise ValueError(
-            "assignment must cover every slot exactly; "
-            f"missing {missing}, unknown {unknown}"
+            "assignment must cover every slot exactly (one alternative per "
+            f"choose_one group); missing {missing}, unknown {unknown}, "
+            f"groups {group_errors}"
         )
 
     pool_keys = set(candidate_pools)
-    missing_pools = sorted(expected_set - pool_keys)
-    unknown_pools = sorted(pool_keys - expected_set)
+    all_slots = {slot.id for slot in base.slots}
+    missing_pools = sorted(assignment_keys - pool_keys)
+    unknown_pools = sorted(pool_keys - all_slots)
     if missing_pools or unknown_pools:
         raise ValueError(
-            "candidate pools must cover every slot exactly; "
+            "candidate pools must cover every assigned slot; "
             f"missing {missing_pools}, unknown {unknown_pools}"
         )
 
     validated: list[tuple[str, str]] = []
     for slot in base.slots:
+        if slot.id not in assignment:
+            continue
         exercise_id = assignment[slot.id]
         if not isinstance(exercise_id, str) or not exercise_id.strip():
             raise ValueError(f"slot {slot.id!r}: exercise id must be a non-empty string")
@@ -351,10 +361,11 @@ def assignment_template(
         base,
         slots=tuple(
             replace(slot, exercise=selected[slot.id], variants=())
-            for slot in base.slots
+            for slot in base.slots if slot.id in selected
         ),
+        choose_one=(),
         primary_exercise=(
-            selected[main.id] if main is not None else base.primary_exercise
+            selected.get(main.id, base.primary_exercise) if main is not None else base.primary_exercise
         ),
     )
 
@@ -533,6 +544,7 @@ def evaluate_assignment(
             ),
             templates_body=build_inputs.config.session_types,
             catalogue_document=build_inputs.config.variants,
+            patterns_document=build_inputs.config.patterns,
         )
         if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
     )

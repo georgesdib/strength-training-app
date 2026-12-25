@@ -4,7 +4,6 @@ reviewed_on: "2026-12-18"
 
 # Rated demand claims for ids the programme cannot select today.
 unreachable_rated:
-  carry: "taxonomy exercise only; no template slot, candidate pool or resolver pool selects it"
 
 # Reachable ids with no selection-tax ordinal. Absence is legal (it only blocks a
 # less-taxing claim), but it should be a recorded choice, not an oversight.

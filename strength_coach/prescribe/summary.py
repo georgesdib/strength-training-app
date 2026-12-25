@@ -42,7 +42,12 @@ LIFT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("single-leg RDL", ("single_leg_db_rdl",)),
     ("hip extension", ("hip_thrust",)),
     ("knee-flexion hamstrings", ("lying_leg_curls", "nordic_curl", "seated_cable_leg_curl")),
-    ("core", ("ab_wheel", "hanging_leg_raise")),
+    ("core", ("ab_wheel", "hanging_leg_raise", "plank", "side_plank", "bird_dog",
+              "pallof_press", "flat_bench_sit_ups", "high_to_low_cable_chop",
+              "incline_sit_ups", "carry")),
+    ("optional accessory", ("dumbell_curl_alternating", "lateral_raise",
+                            "barbell_calf_raises", "face_pull", "leg_extension",
+                            "pushups_chest_emphasis", "kettlebell_swing")),
     ("power", ("box_jump", "broad_jump", "medicine_ball_chest_pass")),
 )
 
@@ -127,6 +132,12 @@ def _session_spinal_cost(
     return total
 
 
+def _emitted_slots(template):
+    """First alternative per choose_one group; the summary counts emitted work once."""
+    skip = {alt for _g, alts in template.choose_one for alt in alts[1:]}
+    return [slot for slot in template.slots if slot.id not in skip]
+
+
 def session_rows() -> list[SessionRow]:
     entities = exercises.taxonomy().entities
     costs, excluded, _cap = _spinal_costs()
@@ -136,9 +147,11 @@ def session_rows() -> list[SessionRow]:
         rows.append(
             SessionRow(
                 session_type=session_type,
-                work=[_slot_work(slot, entities) for slot in template.slots],
-                sets=sum(int(slot.sets) for slot in template.slots),
-                spinal_cost=_session_spinal_cost(template.slots, entities, costs, excluded),
+                work=[_slot_work(slot, entities) for slot in _emitted_slots(template)],
+                sets=sum(int(slot.sets) for slot in _emitted_slots(template)),
+                spinal_cost=_session_spinal_cost(
+                    _emitted_slots(template), entities, costs, excluded
+                ),
             )
         )
     return rows
@@ -156,7 +169,7 @@ def weekly_sets() -> dict[str, float]:
     totals: dict[str, float] = {label: 0.0 for label, _members in LIFT_GROUPS}
     for session_type in CYCLE:
         template = templates.SessionTemplate.load(session_type)
-        for slot in template.slots:
+        for slot in _emitted_slots(template):
             exercise_id = _exercise_id(slot)
             label = group_for(exercise_id)
             if label is None:

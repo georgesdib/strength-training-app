@@ -65,6 +65,14 @@ evidence:
     outcome: "eccentric strength and range of motion fell for 3-4 days, soreness peaked on days 2-3, with a repeated-bout effect"
     applicability: "Nordic curl; direct evidence of acute eccentric damage, not of long-term injury risk"
     confidence: supported
+  EV-ELLESTAD-2024:
+    citation: "Ellestad SH, Holcomb TP, Swiergol AM, Holmstrup ME, Dicus JR. The Quantification of Muscle Activation During the Loaded Carry Movement Pattern. Int J Exerc Sci, 2024;17(4):480-490."
+    doi: "10.70252/nwue9985"
+    study_type: biomechanical
+    population: "participants in a time- and intensity-matched loaded carry comparison"
+    outcome: "farmer's and suitcase carries produced high bilateral trunk EMG"
+    applicability: "loaded carries as trunk-stability work; EMG activity is not a fatigue or injury-risk claim"
+    confidence: supported
 
 exercises:
   # --- squat family -------------------------------------------------------
@@ -1004,7 +1012,224 @@ exercises:
       confidence: provisional
       reason: All body workout very tiring
   carry:
-    trunk_stability:
-      level: moderate
-      confidence: provisional
-      reason: stabilise trunk while walking
+    axial_spinal: {level: moderate, confidence: provisional, reason: "loaded walking transmits load through the trunk, but not at maximal axial levels"}
+    trunk_stability: {level: high, confidence: supported, reason: "farmer's and suitcase carries produced high bilateral trunk EMG", evidence: [EV-ELLESTAD-2024]}
+    technical: {level: low, confidence: provisional, reason: "simple walking and bracing pattern with a load"}
+    local_muscular: {level: high, confidence: provisional, reason: "sustained load on grip, trunk and postural muscles"}
+
+  # Issue #72: reviewed 2026-12-25; expert classification, supported only where cited.
+  1_arm_tricep_pushdown:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  barbell_calf_raises:
+    axial_spinal: {level: moderate, confidence: provisional, reason: "standing calf work with a bar on the back; meaningful trunk loading but not limiting"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static during the leg isolation"}
+    technical: {level: low, confidence: provisional, reason: "simple fixed knee or ankle path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct lower-body work at the prescribed effort"}
+  barbell_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  bench_dips:
+    axial_spinal: {level: low, confidence: provisional, reason: "bodyweight is carried through the arms; no external spinal compression"}
+    trunk_stability: {level: low, confidence: provisional, reason: "feet and bench support the torso; the trunk is not the working structure"}
+    technical: {level: low, confidence: provisional, reason: "small bodyweight press range with support"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "supported bodyweight chest and triceps work"}
+  bird_dog:
+    axial_spinal: {level: low, confidence: provisional, reason: "quadruped bodyweight; the spine is not compressed"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "anti-extension and anti-rotation on all fours"}
+    technical: {level: low, confidence: provisional, reason: "simple contralateral reach"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct trunk work at bodyweight"}
+  cable_bent_over_triceps_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  dips:
+    axial_spinal: {level: low, confidence: provisional, reason: "bodyweight is carried through the arms; no external spinal compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "bars support the body, but the trunk must stay controlled"}
+    technical: {level: moderate, confidence: provisional, reason: "bodyweight dip needs shoulder and scapular position"}
+    local_muscular: {level: high, confidence: provisional, reason: "large-range multi-joint upper-body push at bodyweight"}
+  dumbbell_kickbacks:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "short-range elbow extension with direct triceps work"}
+  dumbbell_pullover:
+    axial_spinal: {level: low, confidence: provisional, reason: "supine bench isolation; no axial compression"}
+    trunk_stability: {level: low, confidence: provisional, reason: "bench-supported"}
+    technical: {level: low, confidence: provisional, reason: "slow shoulder-extension path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "single-joint shoulder extension over a large range"}
+  dumbbell_tricep_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  dumbell_curl_alternating:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  face_pull:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing cable rear-delt pull with a light lever arm"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk remains static during the shoulder movement"}
+    technical: {level: low, confidence: provisional, reason: "simple shoulder elevation or rotation path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct rear-delt and scapular work at the prescribed effort"}
+  flat_bench_sit_ups:
+    axial_spinal: {level: low, confidence: provisional, reason: "bench-supported bodyweight trunk flexion"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "the trunk moves through flexion under control"}
+    technical: {level: low, confidence: provisional, reason: "simple sit-up path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct trunk flexion at bodyweight"}
+  flat_dumbbell_flyes:
+    axial_spinal: {level: low, confidence: provisional, reason: "bench-supported isolation"}
+    trunk_stability: {level: low, confidence: provisional, reason: "bench-supported"}
+    technical: {level: low, confidence: provisional, reason: "single-joint chest fly path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct chest isolation at the prescribed effort"}
+  french_press:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple elbow extension with the shoulder overhead"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  front_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing or seated shoulder isolation with a short lever arm"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk remains static during the shoulder movement"}
+    technical: {level: low, confidence: provisional, reason: "simple shoulder elevation or rotation path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct shoulder work at the prescribed effort"}
+  high_to_low_cable_chop:
+    axial_spinal: {level: low, confidence: provisional, reason: "cable rotational work without axial compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "rotational trunk control against cable resistance"}
+    technical: {level: moderate, confidence: provisional, reason: "rotational cable path with a stable base"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct trunk rotation work"}
+  hip_thrust:
+    axial_spinal: {level: low, confidence: provisional, reason: "bench-supported hip extension; no external spinal compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "bench supports the torso, but the pelvis and trunk must stay controlled"}
+    technical: {level: low, confidence: provisional, reason: "simple supported hip-extension path"}
+    local_muscular: {level: high, confidence: provisional, reason: "large-range hip extension with meaningful glute and hamstring work"}
+  incline_sit_ups:
+    axial_spinal: {level: low, confidence: provisional, reason: "bench-supported bodyweight trunk flexion"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "the incline adds gravity demand while the trunk flexes under control"}
+    technical: {level: low, confidence: provisional, reason: "simple incline sit-up path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct trunk flexion at bodyweight"}
+  kettlebell_swing:
+    axial_spinal: {level: moderate, confidence: provisional, reason: "ballistic hip hinge loads the trunk, but not at maximal axial levels"}
+    trunk_stability: {level: high, confidence: provisional, reason: "standing dynamic hip hinge; the trunk must stay controlled through the swing"}
+    technical: {level: moderate, confidence: provisional, reason: "ballistic hip-hinge timing and bell path"}
+    local_muscular: {level: high, confidence: provisional, reason: "large-range hip extension at speed"}
+  lateral_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing or seated shoulder isolation with a short lever arm"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk remains static during the shoulder movement"}
+    technical: {level: low, confidence: provisional, reason: "simple shoulder elevation or rotation path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct shoulder work at the prescribed effort"}
+  leg_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "lower-leg or knee isolation without meaningful spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static during the leg isolation"}
+    technical: {level: low, confidence: provisional, reason: "simple fixed knee or ankle path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct quadriceps knee-extension work at the prescribed effort"}
+  overhead_tricep_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple elbow extension with the shoulder overhead"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  pallof_press:
+    axial_spinal: {level: low, confidence: provisional, reason: "cable anti-rotation; the spine is not compressed"}
+    trunk_stability: {level: high, confidence: provisional, reason: "standing anti-rotation hold; the trunk is the working structure"}
+    technical: {level: low, confidence: provisional, reason: "simple press-out hold with a fixed cable"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct trunk and oblique work at the prescribed effort"}
+  plank:
+    axial_spinal: {level: low, confidence: provisional, reason: "floor isometric; the spine is not compressed"}
+    trunk_stability: {level: high, confidence: provisional, reason: "isometric anti-extension; trunk position is the point"}
+    technical: {level: low, confidence: provisional, reason: "simple floor hold"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "30-60 s isometric holds are a moderate local dose, not a maximal-duration hold"}
+  preacher_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the upper arm is supported on the preacher pad; the trunk stays still"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  pushups_chest_emphasis:
+    axial_spinal: {level: low, confidence: provisional, reason: "bodyweight is carried through the arms; no external spinal compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "prone plank position; the trunk must stay rigid"}
+    technical: {level: low, confidence: provisional, reason: "simple push-up path with a stable floor"}
+    local_muscular: {level: high, confidence: provisional, reason: "large-range multi-joint upper-body push at bodyweight"}
+  pushups_tricep_emphasis:
+    axial_spinal: {level: low, confidence: provisional, reason: "bodyweight is carried through the arms; no external spinal compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "prone plank position; the trunk must stay rigid"}
+    technical: {level: low, confidence: provisional, reason: "simple push-up path with a stable floor"}
+    local_muscular: {level: high, confidence: provisional, reason: "triceps-biased bodyweight push-up with the same trunk demand"}
+  rear_lateral_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing or seated shoulder isolation with a short lever arm"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk remains static during the shoulder movement"}
+    technical: {level: low, confidence: provisional, reason: "simple shoulder elevation or rotation path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct shoulder work at the prescribed effort"}
+  reverse_nordic_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "kneeling bodyweight knee extension; no axial compression"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "kneeling hip and trunk must stay extended through the eccentric"}
+    technical: {level: moderate, confidence: provisional, reason: "kneeling eccentric knee extension needs hip and patellar control"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "single-joint bodyweight knee extension; an eccentric quadriceps accessory rather than a large multi-joint lift"}
+  seated_cable_leg_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "lower-leg or knee isolation without meaningful spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static during the leg isolation"}
+    technical: {level: low, confidence: provisional, reason: "simple fixed knee or ankle path"}
+    local_muscular: {level: high, confidence: provisional, reason: "direct hamstring knee-flexion work at the prescribed effort"}
+  seated_calf_raises:
+    axial_spinal: {level: low, confidence: provisional, reason: "seated calf work; no meaningful spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static during the leg isolation"}
+    technical: {level: low, confidence: provisional, reason: "simple fixed knee or ankle path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct calf work at the prescribed effort"}
+  seated_dumbbell_external_rotation:
+    axial_spinal: {level: low, confidence: provisional, reason: "seated isolation; no spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "seated and supported"}
+    technical: {level: low, confidence: provisional, reason: "simple external-rotation path"}
+    local_muscular: {level: low, confidence: provisional, reason: "small rotator-cuff isolation over a short range"}
+  shoulder_shrugs:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing shrug with a short range; not a spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static"}
+    technical: {level: low, confidence: provisional, reason: "simple shoulder elevation"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct upper-trap work at the prescribed effort"}
+  side_plank:
+    axial_spinal: {level: low, confidence: provisional, reason: "floor side-bridge; no axial compression"}
+    trunk_stability: {level: high, confidence: provisional, reason: "anti-lateral flexion; the side-bridge position is the demand"}
+    technical: {level: low, confidence: provisional, reason: "simple side hold"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "bodyweight lateral trunk hold"}
+  single_arm_cable_triceps_kickback:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  single_leg_db_rdl:
+    axial_spinal: {level: low, confidence: provisional, reason: "unilateral dumbbell hinge with a light absolute load; accepted as non-counting for spinal fatigue"}
+    trunk_stability: {level: high, confidence: provisional, reason: "standing unilateral free-weight hinge; trunk position must be actively controlled"}
+    technical: {level: moderate, confidence: provisional, reason: "balance and hip-hinge position while standing on one leg"}
+    local_muscular: {level: high, confidence: provisional, reason: "large-range hip extension at the prescribed effort"}
+  standing_single_arm_cable_curls_shoulder_flexed:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  straight_arm_pulldown:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing cable isolation; no meaningful spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still"}
+    technical: {level: low, confidence: provisional, reason: "single-joint shoulder-extension path"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct lat work over a useful range"}
+  straight_bar_cable_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  tib_bar_calves:
+    axial_spinal: {level: low, confidence: provisional, reason: "lower-leg or knee isolation without meaningful spinal load"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays static during the leg isolation"}
+    technical: {level: low, confidence: provisional, reason: "simple fixed knee or ankle path"}
+    local_muscular: {level: low, confidence: provisional, reason: "small tibialis anterior isolation over a short range"}
+  tricep_pushdown:
+    axial_spinal: {level: low, confidence: provisional, reason: "arm isolation; the load is far below a meaningful spinal limit"}
+    trunk_stability: {level: low, confidence: provisional, reason: "the trunk stays still while the elbow and forearm do the work"}
+    technical: {level: low, confidence: provisional, reason: "simple single-joint elbow path with little positional risk"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct elbow flexor/extensor work at the prescribed effort"}
+  upright_row:
+    axial_spinal: {level: low, confidence: provisional, reason: "standing but the bar load is not a spinal limit"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "standing free-weight pull; the trunk must hold position"}
+    technical: {level: moderate, confidence: provisional, reason: "bar path and shoulder position need control"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "direct upper-back and shoulder work at the prescribed effort"}

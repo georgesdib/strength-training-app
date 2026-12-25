@@ -4,7 +4,7 @@
 
 This is the current invariant-decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every recorded decision whose status is `active` or `partial`; archived legacy records, fully superseded decisions and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log. Config values quoted in an old row are historical context: the owning config, rules document and tests are authoritative, and changing them does not require a new decision.
 
-**33 current decisions** — 29 active, 4 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
+**34 current decisions** — 30 active, 4 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -57,6 +57,10 @@ This is the current invariant-decision registry, generated from [decisions.v1.ya
 ## DEC-NULLDATE
 
 - **`DEC-NULLDATE-01`** (2026-10-17) — Rows with a null date are **quarantined**, not deleted
+
+## DEC-PATTERN
+
+- **`DEC-PATTERN-01`** (2026-12-25) — **Fine patterns stay the history/analytics labels; coarse families, per-pattern enablement and choose_one slot groups are the selection layer.** `config/patterns.v1.yaml` maps every taxonomy pattern to one family with an enabled flag; a disabled pattern is eligible nowhere and its required coverage is ignored with a warning. Pools are structured `{exercises, families}` with deterministic expansion; `allowed_families` unions into permitted patterns. `choose_one` groups emit exactly one adjacent alternative with its own scheme; prescriptions stay on slots, never on patterns/families. Every pattern must be reachable through some slot
 
 ## DEC-PRIVACY
 

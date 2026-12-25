@@ -62,6 +62,11 @@ required_patterns:
 # Pattern flexibility by slot role. A slot with no entry keeps its blueprint patterns.
 # Main and secondary/support slots are intentionally absent: the main lift stays inside the
 # session pattern family and the secondary inside its support pattern (DEC-RESOLVER-01).
+allowed_families:
+  accessory_arms: [arms]
+  accessory_shoulder: [shoulder]
+  accessory_lower_leg: [lower_leg]
+
 allowed_patterns:
   accessory_row:
     - horizontal_pull
@@ -81,10 +86,26 @@ allowed_patterns:
     - erector_extension
   core_anti_extension:
     - core_anti_extension
-    - core_stability
+  core_isometric:
+    - core_isometric
   core_flexion:
     - core_flexion
+  core_stability:
     - core_stability
+  core_dynamic:
+    - core
+  core_carry:
+    - carry
+  accessory_pull_isolation:
+    - rear_delt_pull
+    - lat_isolation
+  accessory_knee_extension:
+    - knee_extension
+  accessory_push_isolation:
+    - horizontal_push_bw
+    - horizontal_push_isolation
+  accessory_hinge_ballistic:
+    - hinge_ballistic
   accessory_split_squat:
     - squat_unilateral
   accessory_hinge_unilateral:

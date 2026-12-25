@@ -51,15 +51,14 @@ def test_shipped_catalogue_pools_structured() -> None:
     doc = yaml.safe_load(paths.config_dir("catalogue.v1.yaml").read_text())
     pools = catalogue_pools.parse_pools(doc)
     assert pools["squat_main"].exercises[0] == "ssb_squat"
-    assert all(pool.exercises for pool in pools.values())
+    assert all(pool.exercises or pool.families for pool in pools.values())
 
 
 def test_allowed_families_unioned_with_allowed_patterns() -> None:
     body = __import__("pathlib").Path("config/template-resolver.v1.yaml").read_text(encoding="utf-8")
     body = body.replace(
-        "allowed_patterns:\n",
-        "allowed_families:\n  accessory_row: [pull]\nallowed_patterns:\n",
-        1,
+        "\nallowed_families:\n",
+        "\nallowed_families:\n  accessory_row: [pull]\n", 1,
     )
     policy = resolver_policy.ResolverPolicy.from_text(body)
     assert policy.allowed_families["accessory_row"] == ("pull",)
@@ -71,14 +70,14 @@ def test_allowed_families_unioned_with_allowed_patterns() -> None:
 def test_allowed_families_rejects_unknown_family_and_slot() -> None:
     body = __import__("pathlib").Path("config/template-resolver.v1.yaml").read_text(encoding="utf-8")
     bad = body.replace(
-        "allowed_patterns:\n",
-        "allowed_families:\n  accessory_row: [nope]\nallowed_patterns:\n", 1,
+        "\nallowed_families:\n",
+        "\nallowed_families:\n  accessory_row: [nope]\n", 1,
     )
     with pytest.raises(resolver_policy.ResolverPolicyError, match="unknown family"):
         resolver_policy.ResolverPolicy.from_text(bad)
     bad = body.replace(
-        "allowed_patterns:\n",
-        "allowed_families:\n  nope_slot: [pull]\nallowed_patterns:\n", 1,
+        "\nallowed_families:\n",
+        "\nallowed_families:\n  nope_slot: [pull]\n", 1,
     )
     with pytest.raises(resolver_policy.ResolverPolicyError, match="unknown slot"):
         resolver_policy.ResolverPolicy.from_text(bad)

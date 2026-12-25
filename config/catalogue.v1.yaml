@@ -110,6 +110,28 @@ pools:
     exercises:
     - single_leg_db_rdl
     - rdl
+  core_isometric:
+    exercises: [plank, side_plank]
+  core_stability:
+    exercises: [bird_dog, pallof_press]
+  core_dynamic:
+    exercises: [flat_bench_sit_ups, high_to_low_cable_chop, incline_sit_ups]
+  core_carry:
+    exercises: [carry]
+  accessory_arms:
+    families: [arms]
+  accessory_shoulder:
+    families: [shoulder]
+  accessory_lower_leg:
+    families: [lower_leg]
+  accessory_pull_isolation:
+    exercises: [face_pull, rear_lateral_raise, dumbbell_pullover, straight_arm_pulldown]
+  accessory_knee_extension:
+    exercises: [leg_extension, reverse_nordic_curl]
+  accessory_push_isolation:
+    exercises: [pushups_chest_emphasis, pushups_tricep_emphasis, dips, bench_dips, flat_dumbbell_flyes]
+  accessory_hinge_ballistic:
+    exercises: [kettlebell_swing]
 slots:
   squat:
     squat_main: squat_main
@@ -122,6 +144,17 @@ slots:
     accessory_knee_flexion: accessory_knee_flexion
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
+    core_isometric: core_isometric
+    core_stability: core_stability
+    core_dynamic: core_dynamic
+    core_carry: core_carry
+    accessory_arms: accessory_arms
+    accessory_shoulder: accessory_shoulder
+    accessory_lower_leg: accessory_lower_leg
+    accessory_pull_isolation: accessory_pull_isolation
+    accessory_knee_extension: accessory_knee_extension
+    accessory_push_isolation: accessory_push_isolation
+    accessory_hinge_ballistic: accessory_hinge_ballistic
   hinge:
     hinge_main: hinge_main
     accessory_hinge_unilateral: accessory_hinge
@@ -134,6 +167,13 @@ slots:
     accessory_knee_flexion: accessory_knee_flexion
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
+    accessory_arms: accessory_arms
+    accessory_shoulder: accessory_shoulder
+    accessory_lower_leg: accessory_lower_leg
+    accessory_pull_isolation: accessory_pull_isolation
+    accessory_knee_extension: accessory_knee_extension
+    accessory_push_isolation: accessory_push_isolation
+    accessory_hinge_ballistic: accessory_hinge_ballistic
   bench_squat:
     bench_main: bench_main
     squat_support: squat_main
@@ -144,6 +184,17 @@ slots:
     accessory_split_squat: accessory_split_squat
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
+    core_isometric: core_isometric
+    core_stability: core_stability
+    core_dynamic: core_dynamic
+    core_carry: core_carry
+    accessory_arms: accessory_arms
+    accessory_shoulder: accessory_shoulder
+    accessory_lower_leg: accessory_lower_leg
+    accessory_pull_isolation: accessory_pull_isolation
+    accessory_knee_extension: accessory_knee_extension
+    accessory_push_isolation: accessory_push_isolation
+    accessory_hinge_ballistic: accessory_hinge_ballistic
   bench_hinge:
     bench_main: bench_main
     hinge_support: hinge_support
@@ -154,6 +205,17 @@ slots:
     accessory_split_squat: accessory_split_squat
     core_anti_extension: core_anti_extension
     core_flexion: core_flexion
+    core_isometric: core_isometric
+    core_stability: core_stability
+    core_dynamic: core_dynamic
+    core_carry: core_carry
+    accessory_arms: accessory_arms
+    accessory_shoulder: accessory_shoulder
+    accessory_lower_leg: accessory_lower_leg
+    accessory_pull_isolation: accessory_pull_isolation
+    accessory_knee_extension: accessory_knee_extension
+    accessory_push_isolation: accessory_push_isolation
+    accessory_hinge_ballistic: accessory_hinge_ballistic
 tax:
   1_arm_row:
     axial: 1
@@ -513,6 +575,201 @@ tax:
   trap_bar_deadlift:
     axial: 2
     systemic: 3
+    skill: 2
+    rom: 2
+  1_arm_tricep_pushdown:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  barbell_calf_raises:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  barbell_curl:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  bench_dips:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  bird_dog:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  cable_bent_over_triceps_extension:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  carry:
+    axial: 2
+    systemic: 2
+    skill: 1
+    rom: 1
+  dips:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  dumbbell_kickbacks:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  dumbbell_pullover:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  dumbbell_tricep_extension:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  dumbell_curl_alternating:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  face_pull:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  flat_bench_sit_ups:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  flat_dumbbell_flyes:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  french_press:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  front_raise:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  high_to_low_cable_chop:
+    axial: 1
+    systemic: 1
+    skill: 2
+    rom: 2
+  incline_sit_ups:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  kettlebell_swing:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  lateral_raise:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  leg_extension:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  overhead_tricep_extension:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  pallof_press:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  preacher_curl:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  pushups_chest_emphasis:
+    axial: 1
+    systemic: 2
+    skill: 1
+    rom: 2
+  pushups_tricep_emphasis:
+    axial: 1
+    systemic: 2
+    skill: 1
+    rom: 2
+  rear_lateral_raise:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  reverse_nordic_curl:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  seated_calf_raises:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  seated_dumbbell_external_rotation:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  shoulder_shrugs:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  single_arm_cable_triceps_kickback:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  standing_single_arm_cable_curls_shoulder_flexed:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  straight_arm_pulldown:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  straight_bar_cable_curl:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  tib_bar_calves:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  tricep_pushdown:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 2
+  upright_row:
+    axial: 1
+    systemic: 1
     skill: 2
     rom: 2
 load_basis:

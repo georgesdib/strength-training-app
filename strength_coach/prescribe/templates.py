@@ -70,9 +70,34 @@ class SessionTemplate:
     slots: tuple[Slot, ...]
     schema_version: str
     primary_exercise: str | None = None
+    # choose_one groups: (group_id, alternative slot ids in config order).
+    # Exactly one alternative is emitted; alternatives are adjacent slots.
+    choose_one: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # SHA-256 of the shipped YAML body; provenance can identify the blueprint without a
     # database copy of the file.
     digest: str = ""
+
+    def group_of(self, slot_id: str) -> str | None:
+        """Return the choose_one group containing `slot_id`, or None."""
+        for group, alternatives in self.choose_one:
+            if slot_id in alternatives:
+                return group
+        return None
+
+    def pruned(self, kept_ids: set[str]) -> SessionTemplate:
+        """Template restricted to kept slots; groups shrink/dissolve cleanly."""
+        from dataclasses import replace as _replace
+
+        groups = []
+        for group, alternatives in self.choose_one:
+            kept = tuple(item for item in alternatives if item in kept_ids)
+            if len(kept) >= 2:
+                groups.append((group, kept))
+        return _replace(
+            self,
+            slots=tuple(slot for slot in self.slots if slot.id in kept_ids),
+            choose_one=tuple(groups),
+        )
 
     def rep_ranges(self) -> dict[str, tuple[int, int]]:
         """Map every exercise in the template to its slot's inclusive rep range."""
@@ -127,6 +152,7 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
     if not slots:
         raise TemplateError(f"session type {session_type!r} has an empty prescription block")
     _check_ids(slots)
+    choose_one = _parse_choose_one(block.get("choose_one"), slots, session_type)
     return SessionTemplate(
         session_type=session_type,
         label=str(types[session_type].get("label", session_type)),
@@ -138,6 +164,7 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
             else next((s.exercise for s in slots if s.essential and s.exercise), None)
         ),
         digest=digest,
+        choose_one=choose_one,
     )
 
 
@@ -275,3 +302,44 @@ def _check_ids(slots: tuple[Slot, ...]) -> None:
         if slot.id in seen:
             raise TemplateError(f"duplicate slot id {slot.id!r}")
         seen.add(slot.id)
+
+
+def _parse_choose_one(raw, slots, session_type):
+    """Validate choose_one groups: unique ids, refs exist, >=2 alternatives,
+    each slot in at most one group, alternatives adjacent in the slot list."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, Mapping):
+        raise TemplateError(f"{session_type}: choose_one must be a mapping")
+    positions = {slot.id: index for index, slot in enumerate(slots)}
+    seen_slots: set[str] = set()
+    groups = []
+    for group_id, alternatives in raw.items():
+        group = str(group_id)
+        if not group.strip():
+            raise TemplateError(f"{session_type}: choose_one group id must be non-empty")
+        if not isinstance(alternatives, (list, tuple)) or len(alternatives) < 2:
+            raise TemplateError(
+                f"{session_type}: choose_one.{group} needs at least two alternatives"
+            )
+        ids = tuple(str(item) for item in alternatives)
+        if len(set(ids)) != len(ids):
+            raise TemplateError(f"{session_type}: choose_one.{group} repeats a slot")
+        for slot_id in ids:
+            if slot_id not in positions:
+                raise TemplateError(
+                    f"{session_type}: choose_one.{group} references unknown slot {slot_id!r}"
+                )
+            if slot_id in seen_slots:
+                raise TemplateError(
+                    f"{session_type}: slot {slot_id!r} belongs to more than one choose_one group"
+                )
+            seen_slots.add(slot_id)
+        indices = [positions[slot_id] for slot_id in ids]
+        if indices != list(range(min(indices), min(indices) + len(ids))):
+            raise TemplateError(
+                f"{session_type}: choose_one.{group} alternatives must be adjacent "
+                "in the slot list, in config order"
+            )
+        groups.append((group, ids))
+    return tuple(groups)

@@ -130,6 +130,7 @@ def _required_pattern_issues(
         entities=taxonomy.entities,
         templates_body=inputs.config.session_types,
         catalogue_document=inputs.config.variants,
+        patterns_document=inputs.config.patterns,
     )
     raw_required = tuple(policy.required_patterns.get(prescription.session_type, ()))
     if not raw_required:

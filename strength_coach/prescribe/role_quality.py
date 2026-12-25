@@ -780,8 +780,18 @@ def snapshot(
             if slot.id in by_slot_id
         }
     main_slot = _main_slot(base)
-    items = {item.order_index: item for item in prescription.items}
     selected_by_slot = {slot.id: assignment.get(slot.id) for slot in base.slots}
+    # Prescription items are positional over emitted slots only; choose_one
+    # alternatives that were not chosen emit no item and must not shift positions.
+    emitted = [slot for slot in base.slots if selected_by_slot.get(slot.id)]
+    items_by_slot = {
+        slot.id: item
+        for slot, item in zip(
+            emitted,
+            sorted(prescription.items, key=lambda item: item.order_index),
+            strict=False,
+        )
+    }
     roles_by_slot = {slot.id: _slot_role(slot, main_slot) for slot in base.slots}
     main_exercise = selected_by_slot.get(main_slot.id) if main_slot is not None else None
     main_pattern = _pattern(main_exercise, taxonomy)
@@ -796,7 +806,7 @@ def snapshot(
         exercise_id = selected_by_slot.get(slot.id)
         if exercise_id is None:
             continue
-        item = items.get(position)
+        item = items_by_slot.get(slot.id)
         if item is None:
             limitations.add("missing_item")
             continue

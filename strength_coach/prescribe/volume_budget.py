@@ -566,13 +566,23 @@ def template_rows(
     return _rows_for_template(template, entities)
 
 
+def _blueprint_slots(template) -> list:
+    """Slots the fixed-template path can emit: first alternative per choose_one group."""
+    skip = {
+        alternative
+        for _group, alternatives in template.choose_one
+        for alternative in alternatives[1:]
+    }
+    return [slot for slot in template.slots if slot.id not in skip]
+
+
 def _rows_for_template(
     template, entities: Mapping[str, Any] | None = None
 ) -> list[dict[str, Any]]:
     """Budget rows for an already loaded session template."""
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
     rows: list[dict[str, Any]] = []
-    for slot in template.slots:
+    for slot in _blueprint_slots(template):
         exercise_id = slot.exercise or (slot.variants[0] if slot.variants else None)
         if exercise_id is None:
             continue
@@ -1591,7 +1601,7 @@ def plan_drop_from_store(
     }
     removed = []
     base = []
-    for slot in template.slots:
+    for slot in _blueprint_slots(template):
         groups = {pattern_key(exercise) for exercise in slot.exercises}
         if groups & filled:
             removed.append(slot)

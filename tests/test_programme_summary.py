@@ -35,8 +35,8 @@ def test_the_weekly_totals_are_the_documented_cycle():
     assert totals["single-leg RDL"] == 3
     assert totals["hip extension"] == 3
     assert totals["knee-flexion hamstrings"] == 6
-    assert sum(totals.values()) == 67.5
-    assert summary.render().count("**67.5 working sets/week**") == 1
+    assert sum(totals.values()) == 76.5  # issue #72 optional accessory + core scheme
+    assert summary.render().count("**76.5 working sets/week**") == 1
 
 
 def test_the_spinal_costs_match_the_cycle():

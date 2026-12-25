@@ -516,12 +516,17 @@ def test_record_exemptions_writes_the_safety_cut():
 def _profile(
     conn, *, enabled: bool, policy: str = "preserve", sessions: int = 3,
     competition: str | None = None, max_minutes: int = 80,
+    budget: dict | None = None,
 ):
     repositories.append_athlete_profile(
         conn, effective_from=TODAY, competition_date=competition,
         sessions_per_week_target=sessions, max_session_minutes=max_minutes,
         block_start_date=None, volume_budget_enabled=enabled, main_lift_policy=policy,
     )
+    if budget is not None:
+        settings_profile.save(
+            conn, set_values={"budget": budget}, effective_from=TODAY,
+        )
 
 
 def test_budget_time_cap_follows_a_raised_profile_session_target():
@@ -845,7 +850,7 @@ def test_compensation_applies_the_selected_slot_with_a_real_load():
     store = store_with(rows)
     try:
         _profile(store.connection, enabled=True, policy="preserve", sessions=1,
-                 max_minutes=60)
+                 max_minutes=60, budget={"session_cap": {"total": 33}})
         prescription = build_prescription(
             store.connection, for_date="2026-10-29", session_type="hinge",
         )
@@ -874,7 +879,7 @@ def test_compensation_refuses_without_an_executable_load():
     store = store_with(rows)
     try:
         _profile(store.connection, enabled=True, policy="preserve", sessions=1,
-                 max_minutes=60)
+                 max_minutes=60, budget={"session_cap": {"total": 33}})
         prescription = build_prescription(
             store.connection, for_date="2026-10-29", session_type="hinge",
         )
@@ -900,7 +905,7 @@ def test_compensation_falls_back_to_a_recorded_e1rm():
             effective_from="2026-10-26", reason="test compensation",
         )
         _profile(store.connection, enabled=True, policy="preserve", sessions=1,
-                 max_minutes=60)
+                 max_minutes=60, budget={"session_cap": {"total": 33}})
         prescription = build_prescription(
             store.connection, for_date="2026-10-29", session_type="hinge",
         )

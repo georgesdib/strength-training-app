@@ -42,7 +42,7 @@ def test_default_policy_loads_and_hashes() -> None:
         "horizontal_pull", "vertical_pull", "rear_delt_pull"
     )
     assert policy.allowed_patterns["core_anti_extension"] == (
-        "core_anti_extension", "core_stability"
+        "core_anti_extension",
     )
     assert policy.slot_pools["hinge"]["hinge_main"] == (
         "trap_bar_deadlift",
@@ -167,7 +167,7 @@ def test_allowed_patterns_need_a_known_slot() -> None:
 
 def test_allowed_patterns_and_slot_pools_accept_valid_values() -> None:
     raw = yaml.safe_load(_base_text())
-    raw["allowed_patterns"] = {"accessory_row": ["horizontal_pull", "vertical_pull"]}
+    raw["allowed_patterns"]["accessory_row"] = ["horizontal_pull", "vertical_pull"]
     raw["slot_pools"] = {"squat": {"squat_main": ["ssb_squat", "competition_squat"]}}
     policy = ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
     assert policy.allowed_patterns["accessory_row"] == ("horizontal_pull", "vertical_pull")
@@ -183,7 +183,7 @@ def test_slot_pool_candidate_must_match_the_slot_pattern() -> None:
 
 def test_explicit_allowed_patterns_permit_flexibility() -> None:
     raw = yaml.safe_load(_base_text())
-    raw["allowed_patterns"] = {"squat_main": ["squat", "horizontal_push"]}
+    raw["allowed_patterns"]["squat_main"] = ["squat", "horizontal_push"]
     raw["slot_pools"] = {"squat": {"squat_main": ["bench_press"]}}
     policy = ResolverPolicy.from_text(yaml.safe_dump(raw, sort_keys=False))
     assert policy.slot_pools["squat"]["squat_main"] == ("bench_press",)

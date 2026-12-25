@@ -87,7 +87,7 @@ def _pools(session_type: str = "squat"):
     slots = tuple(slot for slot in base.slots if slot.id in {"power", main_id})
     main_exercise = "ssb_squat" if session_type == "squat" else "trap_bar_deadlift"
     return generator.CandidatePools(
-        template=replace(base, slots=slots),
+        template=base.pruned({slot.id for slot in slots}),
         pools={
             "power": ("box_jump",),
             main_id: (main_exercise,),
@@ -312,8 +312,10 @@ def test_level_one_back_flare_prefers_the_low_axial_squat() -> None:
         )
         assert "ssb_squat" in pools.pools["squat_support"]
         assert "belt_squat" in pools.pools["squat_support"]
+        skip = {alt for _g, alts in pools.template.choose_one for alt in alts[1:]}
         base = {
-            slot.id: pools.pools[slot.id][0] for slot in pools.template.slots
+            slot.id: pools.pools[slot.id][0]
+            for slot in pools.template.slots if slot.id not in skip
         }
         ssb = {**base, "squat_support": "ssb_squat"}
         belt = {**base, "squat_support": "belt_squat"}
@@ -361,10 +363,13 @@ def test_required_top_set_on_the_safer_primary_compound_has_no_usable_load() -> 
         # template; the point under test is the top-set decision, not slot omission.
         full = templates.SessionTemplate.load("squat")
         slots = tuple(slot for slot in full.slots if slot.id != "erector")
-        base = replace(full, slots=slots)
+        base = full.pruned({slot.id for slot in slots})
         pools = {slot.id: tuple(slot.exercises) for slot in slots}
         pools["squat_main"] = ("ssb_squat", "belt_squat")
-        assignment = {slot.id: pools[slot.id][0] for slot in slots}
+        skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
+        assignment = {
+            slot.id: pools[slot.id][0] for slot in slots if slot.id not in skip
+        }
         assignment["squat_main"] = "belt_squat"
         evaluated = evaluator.evaluate_assignment(
             instance.connection,

@@ -49,7 +49,7 @@ RESOLVER_ROWS_SHA256 = {
     "accessory_stimulus_high": "2fbe35e5a1d5ce6c2a0d2b05097ce786368d32e91c31d863cbad283a4b3e6344",
     "divergent": "abb91841a03ed15b00e370bbd2bacebe296d0de2b392a1fe0d900f3453c88d83",
     "secondary_complementarity": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
-    "secondary_redundancy": "2e20dbb965e22dcfdd491a1e5209abfdcc3175955c3245c2b278d745d3b0542f",
+    "secondary_redundancy": "776713f9647394f1f6d3ec8d7827d531688cc4e3ab67a8ebf6928d79ca9d1ffb",
     "straight": "692f0cc0828de54e76950fa008fda08646317368c0b5ecb86d2ea6b2fe41d1bd",
     "substitution": "2c65c8a074febab44ac3c11afc7eec54139e7621c4cb5189aacfb0e38592ad6c",
     "top_set": "dd2ad6949610c3e1340b4a2a87ab94a6f86067c7c6907bf0e4eed69eb38503ab",

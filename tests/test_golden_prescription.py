@@ -30,11 +30,12 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # Regenerated 2026-12-06 for the readiness removal (resolver weights renormalised).
 # Regenerated 2026-12-19 to drop the inert time_cap_s metadata key from prescription rows.
 # Regenerated 2026-12-20 for the owner's 3-set main/support lift reduction (DEC-PROGRAMME-22).
+# Regenerated 2026-12-25 for issue #72 choose_one core/accessory_optional groups.
 GOLDEN_ROWS_SHA256 = {
-    "squat": "895c301f254733bba0f86449f123708c4d19b8bfdcf972ae248ae7e0d58e79dc",
-    "hinge": "dfeb9414c8ca64c83eb556846da7c21ba1fc5b325286b0bdcfa7c918ff116238",
-    "bench_squat": "d57e88b8f5fa494a72d769e70c4a87e2cbc94f92b5a72fa4d0f36fbce65c5620",
-    "bench_hinge": "9ed80323ce68f038287effe8aa97a5868d2aee369ceba2b6d3c921d6a5c7c5b4",
+    "squat": "d2880ff0615b78472857cf041b7fa4ddfaea3fd4dfe7f5f0e8c8641d090ea7a9",
+    "hinge": "20b5aee6e6e9da24f31cf455f93440beca97ce810bcb4dbe1172ac6224a53ae4",
+    "bench_squat": "03680e29f37133c06ff356ef6a301cd917cc9da9211c6a1fa6eafee2b01919ac",
+    "bench_hinge": "b53223d8269d21a1f84953943bbade76423cae1cc942206a87ded6d9c578fec7",
 }
 
 
@@ -81,6 +82,9 @@ def history_rows_all_days() -> list[dict]:
              "RIR": "2", "Reps_Done": "5"},
             {"Date": day, "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
              "RIR": "2", "Reps_Done": "5"},
+            # Issue #72: the accessory_optional choose_one group needs a starting load.
+            {"Date": day, "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
+             "RIR": "2", "Reps_Done": "10"},
         ]
     return rows
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from types import MappingProxyType
 
 from conftest import make_training
@@ -122,3 +123,29 @@ def test_undulation_can_be_disabled():
     bench = item(prescription, "bench_press_narrow")
     assert (bench.reps_low, bench.reps_high) == (3, 5)
     assert not any("DUP" in warning for warning in prescription.warnings)
+
+
+def test_dup_overrides_a_chosen_choose_one_alternative() -> None:
+    """The accessory DUP scheme applies to the alternative the group actually chose."""
+    from strength_coach.prescribe import gather
+
+    bundle = gather.load_config_bundle()
+    document = dict(bundle.patterns or {})
+    body = dict(document.get("patterns") or {})
+    body["core_anti_extension"] = {
+        **body["core_anti_extension"], "enabled": False,
+    }
+    document["patterns"] = body
+    bundle = replace(bundle, patterns=document)
+    with store_with("2024-01-01") as store:
+        # 2024-01-08 is week 2: accessories use the volume scheme (6-8 reps).
+        prescription = build_prescription(
+            store.connection, for_date="2024-01-08", session_type="squat",
+            config=bundle, use_resolver=False,
+        )
+
+    plank = item(prescription, "plank")
+    assert (plank.reps_low, plank.reps_high) == (6, 8)
+    assert not any(
+        entry.exercise_id == "ab_wheel" for entry in prescription.items
+    )

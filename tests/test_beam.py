@@ -36,7 +36,11 @@ def store():
 
 
 def pools(template):
-    return {slot.id: [slot.exercises[0]] for slot in template.slots}
+    skip = {alt for _g, alts in template.choose_one for alt in alts[1:]}
+    return {
+        slot.id: ([] if slot.id in skip else [slot.exercises[0]])
+        for slot in template.slots
+    }
 
 
 def snapshot(conn):

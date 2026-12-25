@@ -525,7 +525,10 @@ def test_an_evaluation_returns_targets_instead_of_sharing_the_sink() -> None:
 
     base = templates.SessionTemplate.load("squat")
     pool_map = {slot.id: [slot.exercises[0]] for slot in base.slots}
-    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    skip = {alt for _group, alts in base.choose_one for alt in alts[1:]}
+    assignment = {
+        slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+    }
     shared: list = []
     with store_with(rows_with_velocity()) as store:
         result = evaluator.evaluate_assignment(

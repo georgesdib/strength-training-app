@@ -78,7 +78,105 @@ session_types:
           rest_s: 90
           essential: false
           load_source: double_progression
-
+        - id: core_isometric
+          exercise: plank
+          sets: 3
+          reps: {low: 30, high: 60}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_flexion
+          exercise: hanging_leg_raise
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 90
+          essential: false
+          load_source: double_progression
+        - id: core_stability
+          exercise: bird_dog
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_dynamic
+          exercise: flat_bench_sit_ups
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_carry
+          exercise: carry
+          sets: 3
+          reps: {low: 30, high: 45}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_arms
+          exercise: dumbell_curl_alternating
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_shoulder
+          exercise: lateral_raise
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_lower_leg
+          exercise: barbell_calf_raises
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_pull_isolation
+          exercise: face_pull
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_knee_extension
+          exercise: leg_extension
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_push_isolation
+          exercise: pushups_chest_emphasis
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_hinge_ballistic
+          exercise: kettlebell_swing
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+      choose_one:
+        core: [core_anti_extension, core_isometric, core_flexion, core_stability, core_dynamic, core_carry]
+        accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   hinge:
     label: "Hinge emphasis"
     primary_exercise: trap_bar_deadlift
@@ -169,7 +267,64 @@ session_types:
           rest_s: 90
           essential: false
           load_source: double_progression
-
+        - id: accessory_arms
+          exercise: dumbell_curl_alternating
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_shoulder
+          exercise: lateral_raise
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_lower_leg
+          exercise: barbell_calf_raises
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_pull_isolation
+          exercise: face_pull
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_knee_extension
+          exercise: leg_extension
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_push_isolation
+          exercise: pushups_chest_emphasis
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_hinge_ballistic
+          exercise: kettlebell_swing
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+      choose_one:
+        accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_squat:
     label: "Bench + squat support"
     primary_exercise: bench_press
@@ -229,7 +384,105 @@ session_types:
           rest_s: 90
           essential: false
           load_source: double_progression
-
+        - id: core_isometric
+          exercise: plank
+          sets: 3
+          reps: {low: 30, high: 60}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_flexion
+          exercise: hanging_leg_raise
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 90
+          essential: false
+          load_source: double_progression
+        - id: core_stability
+          exercise: bird_dog
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_dynamic
+          exercise: flat_bench_sit_ups
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_carry
+          exercise: carry
+          sets: 3
+          reps: {low: 30, high: 45}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_arms
+          exercise: dumbell_curl_alternating
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_shoulder
+          exercise: lateral_raise
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_lower_leg
+          exercise: barbell_calf_raises
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_pull_isolation
+          exercise: face_pull
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_knee_extension
+          exercise: leg_extension
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_push_isolation
+          exercise: pushups_chest_emphasis
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_hinge_ballistic
+          exercise: kettlebell_swing
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+      choose_one:
+        core: [core_anti_extension, core_isometric, core_flexion, core_stability, core_dynamic, core_carry]
+        accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_hinge:
     label: "Bench + hinge support"
     primary_exercise: bench_press
@@ -290,6 +543,22 @@ session_types:
           rest_s: 90
           essential: false
           load_source: double_progression
+        - id: core_anti_extension
+          exercise: ab_wheel
+          sets: 3
+          reps: {low: 6, high: 10}
+          rir: {low: 2, high: 3}
+          rest_s: 90
+          essential: false
+          load_source: double_progression
+        - id: core_isometric
+          exercise: plank
+          sets: 3
+          reps: {low: 30, high: 60}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
         - id: core_flexion
           exercise: hanging_leg_raise
           sets: 3
@@ -298,3 +567,86 @@ session_types:
           rest_s: 90
           essential: false
           load_source: double_progression
+        - id: core_stability
+          exercise: bird_dog
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_dynamic
+          exercise: flat_bench_sit_ups
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: core_carry
+          exercise: carry
+          sets: 3
+          reps: {low: 30, high: 45}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_arms
+          exercise: dumbell_curl_alternating
+          sets: 3
+          reps: {low: 8, high: 12}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_shoulder
+          exercise: lateral_raise
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_lower_leg
+          exercise: barbell_calf_raises
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_pull_isolation
+          exercise: face_pull
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_knee_extension
+          exercise: leg_extension
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_push_isolation
+          exercise: pushups_chest_emphasis
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+        - id: accessory_hinge_ballistic
+          exercise: kettlebell_swing
+          sets: 3
+          reps: {low: 10, high: 15}
+          rir: {low: 2, high: 3}
+          rest_s: 60
+          essential: false
+          load_source: double_progression
+      choose_one:
+        core: [core_anti_extension, core_isometric, core_flexion, core_stability, core_dynamic, core_carry]
+        accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]

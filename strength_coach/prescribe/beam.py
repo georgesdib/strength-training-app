@@ -186,7 +186,39 @@ def _prepare_slot_specs(
     slot_specs = []
     candidate_ids_removed = 0
     candidate_cap_applied = False
+    grouped = {}
+    for group, alternatives in getattr(base_template, "choose_one", ()):
+        for alt in alternatives:
+            grouped[alt] = (group, alternatives)
+    emitted_groups: set[str] = set()
     for slot in base_template.slots:
+        if slot.id in grouped:
+            group, alternatives = grouped[slot.id]
+            if group in emitted_groups:
+                continue
+            emitted_groups.add(group)
+            # One spec per group: candidates encoded "slot_id:exercise_id",
+            # interleaved by within-alternative rank then alternative order,
+            # capped per alternative so every alternative stays reachable.
+            per_alt = []
+            for alt_id in alternatives:
+                alt_slot = next(s for s in base_template.slots if s.id == alt_id)
+                if not candidates.get(alt_id):
+                    per_alt.append((alt_id, ()))
+                    continue
+                alt_candidates, removed, capped = _slot_candidates(
+                    alt_slot, candidates, config.max_candidates_per_slot, structure
+                )
+                candidate_ids_removed += removed
+                candidate_cap_applied = candidate_cap_applied or capped
+                per_alt.append((alt_id, alt_candidates))
+            encoded = []
+            for rank in range(max((len(c) for _a, c in per_alt), default=0)):
+                for alt_id, alt_candidates in per_alt:
+                    if rank < len(alt_candidates):
+                        encoded.append(f"{alt_id}:{alt_candidates[rank]}")
+            slot_specs.append((slot, tuple(encoded)))
+            continue
         slot_candidates, removed, capped = _slot_candidates(
             slot, candidates, config.max_candidates_per_slot, structure
         )
@@ -198,11 +230,17 @@ def _prepare_slot_specs(
     capped_lookup: dict[str, dict[str, str | None]] = {}
     if structure is not None:
         for slot, slot_candidates in slot_specs:
-            candidate_patterns = structure.patterns_by_slot.get(slot.id, {})
-            capped_lookup[slot.id] = {
-                exercise_id: candidate_patterns.get(exercise_id)
-                for exercise_id in slot_candidates
-            }
+            capped_lookup[slot.id] = {}
+            for exercise_id in slot_candidates:
+                if ":" in exercise_id:
+                    alt_id, bare = exercise_id.split(":", 1)
+                    capped_lookup[slot.id][exercise_id] = (
+                        structure.patterns_by_slot.get(alt_id, {}).get(bare)
+                    )
+                else:
+                    capped_lookup[slot.id][exercise_id] = (
+                        structure.patterns_by_slot.get(slot.id, {}).get(exercise_id)
+                    )
             capped_patterns[slot.id] = {
                 pattern
                 for pattern in capped_lookup[slot.id].values()
@@ -252,9 +290,14 @@ def _run_beam(
                             ):
                                 covered = covered | {required_index}
                                 break
+                if ":" in exercise_id:
+                    alt_id, bare = exercise_id.split(":", 1)
+                    pair = (alt_id, bare)
+                else:
+                    pair = (slot.id, exercise_id)
                 expanded.append(
                     _Partial(
-                        partial.assignment + ((slot.id, exercise_id),),
+                        partial.assignment + (pair,),
                         partial.order_cost + rank,
                         partial.ranks + (rank,),
                         covered,
@@ -263,7 +306,7 @@ def _run_beam(
         if structure is not None:
             future_patterns = {
                 future.id: capped_patterns[future.id]
-                for future in base_template.slots[position + 1:]
+                for future, _c in slot_specs[position + 1:]
             }
             viable: list[_Partial] = []
             for item in expanded:

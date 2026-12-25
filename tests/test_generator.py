@@ -182,9 +182,13 @@ def test_generates_the_blueprint_defaults_when_defaults_are_rated() -> None:
             settings=_strict(),
         )
         template = templates.SessionTemplate.load("squat")
-        assert session.exercise_ids == tuple(
-            slot.exercises[0] for slot in template.slots
+        grouped = {alt for _g, alts in template.choose_one for alt in alts}
+        assert session.exercise_ids[:6] == tuple(
+            slot.exercises[0] for slot in template.slots if slot.id not in grouped
         )
+        chosen = [slot.slot_id for slot in session.slots]
+        for _group, alternatives in template.choose_one:
+            assert len([slot for slot in chosen if slot in alternatives]) == 1
         assert session.template.primary_exercise == "ssb_squat"
         assert session.pending_ratings == ()
         assert len(session.policy_digest) == 64
@@ -472,29 +476,33 @@ def test_bench_hinge_support_can_choose_the_trap_bar() -> None:
 
 
 def test_pattern_flexibility_can_change_a_core_slot() -> None:
-    raw = yaml.safe_load(paths.template_resolver_yaml().read_text(encoding="utf-8"))
-    raw["slot_pools"] = {
-        "squat": {"core_anti_extension": ["ab_wheel", "pallof_press"]}
-    }
-    policy = resolver_policy.ResolverPolicy.from_text(
-        yaml.safe_dump(raw, sort_keys=False)
-    )
+    """choose_one: with other core alternatives unrated, core_stability is chosen."""
     store = db.Store(":memory:")
     try:
-        _rate_defaults(store.connection, "squat", skip=("ab_wheel",))
+        _rate_defaults(
+            store.connection, "squat",
+            skip=("ab_wheel", "plank", "hanging_leg_raise", "bird_dog",
+                  "flat_bench_sit_ups", "carry"),
+        )
         _rate(store.connection, "pallof_press")
+        for blocked in ("ab_wheel", "plank", "hanging_leg_raise", "bird_dog",
+                        "flat_bench_sit_ups", "carry", "side_plank",
+                        "high_to_low_cable_chop", "incline_sit_ups"):
+            _rate(store.connection, blocked, will_do=False)
         session = generator.generate(
             store.connection,
             for_date="2026-11-01",
             session_type="squat",
-            policy=policy,
             settings=_strict(),
         )
-        core = next(
-            slot for slot in session.slots if slot.slot_id == "core_anti_extension"
-        )
-        assert core.exercise_id == "pallof_press"
-        assert core.pattern == "core_stability"
+        core = [
+            slot for slot in session.slots
+            if slot.slot_id.startswith("core_")
+        ]
+        assert len(core) == 1
+        assert core[0].exercise_id == "pallof_press"
+        assert core[0].pattern == "core_stability"
+        assert session.template.choose_one == ()
     finally:
         store.close()
 

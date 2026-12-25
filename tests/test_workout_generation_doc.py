@@ -55,6 +55,7 @@ def test_the_example_pins_the_current_hinge_result():
         ("hip_thrust", 4, 60.0, 2),
         ("split_squat", 4, 30.0, 2),
         ("lying_leg_curls", 4, 30.0, 2),
+        ("dumbell_curl_alternating", 3, 12.0, 2),
     ]
     # The extra accessory set comes from the under-MEV rule, not from the template.
     assert "MOD-VOL-002" in next(
