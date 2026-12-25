@@ -21,7 +21,7 @@ session_types:
 ```
 
 - **`schema_version`** — must be `1.0.0`; a mismatch fails loudly.
-- **`session_types`** — exactly the four canonical types. No A/B/C day labels.
+- **`session_types`** — exactly the four canonical types.
 - Each type has a **`label`** and a **`prescription`** block.
 
 ## Prescription block
