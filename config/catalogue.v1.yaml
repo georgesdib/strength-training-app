@@ -90,6 +90,26 @@ pools:
     exercises:
     - bench_press
     - bench_press_pause
+  # Mirrors the resolver slot_pools hinge pools so the variants/load catalogue
+  # shipped to the phone offers hinge substitutes offline. Rank order matches
+  # template-resolver.v1.yaml; keep the two in step.
+  hinge_main:
+    exercises:
+    - trap_bar_deadlift
+    - sumo_deadlift
+    - conventional_deadlift
+    - deadlift_w_bands
+    - deadlift_w_chains
+    - deadlift_w_chains_off_blocks
+    - deficit_deadlift_w_chains
+  hinge_support:
+    exercises:
+    - sumo_deadlift
+    - trap_bar_deadlift
+  accessory_hinge:
+    exercises:
+    - single_leg_db_rdl
+    - rdl
   core_isometric:
     exercises: [plank, side_plank]
   core_stability:
@@ -136,6 +156,8 @@ slots:
     accessory_push_isolation: accessory_push_isolation
     accessory_hinge_ballistic: accessory_hinge_ballistic
   hinge:
+    hinge_main: hinge_main
+    accessory_hinge_unilateral: accessory_hinge
     bench_support: bench_support
     accessory_pull_up: accessory_pull_up
     accessory_row: accessory_row
@@ -175,6 +197,7 @@ slots:
     accessory_hinge_ballistic: accessory_hinge_ballistic
   bench_hinge:
     bench_main: bench_main
+    hinge_support: hinge_support
     accessory_row: accessory_row
     accessory_pull_up: accessory_pull_up
     erector: erector
@@ -289,6 +312,31 @@ tax:
     systemic: 1
     skill: 1
     rom: 2
+  conventional_deadlift:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_w_bands:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_w_chains:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_w_chains_off_blocks:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_w_chains:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
   competition_squat:
     axial: 2
     systemic: 2
@@ -409,6 +457,11 @@ tax:
     systemic: 2
     skill: 2
     rom: 2
+  rdl:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
   reverse_hyperextension:
     axial: 1
     systemic: 1
@@ -458,6 +511,11 @@ tax:
     axial: 1
     systemic: 2
     skill: 2
+    rom: 2
+  sumo_deadlift:
+    axial: 3
+    systemic: 3
+    skill: 3
     rom: 2
   squat_2s_pause:
     axial: 2
@@ -512,6 +570,11 @@ tax:
   t_bar_row:
     axial: 1
     systemic: 2
+    skill: 2
+    rom: 2
+  trap_bar_deadlift:
+    axial: 2
+    systemic: 3
     skill: 2
     rom: 2
   1_arm_tricep_pushdown:

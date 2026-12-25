@@ -129,6 +129,17 @@ slots:
     accessory_hinge_ballistic: &accessory_hinge_ballistic
     - kettlebell_swing
   hinge:
+    hinge_main: &hinge_main
+    - trap_bar_deadlift
+    - sumo_deadlift
+    - conventional_deadlift
+    - deadlift_w_bands
+    - deadlift_w_chains
+    - deadlift_w_chains_off_blocks
+    - deficit_deadlift_w_chains
+    accessory_hinge_unilateral: &accessory_hinge
+    - single_leg_db_rdl
+    - rdl
     bench_support: *bench_support
     accessory_pull_up: *accessory_pull_up
     accessory_row: *accessory_row
@@ -170,6 +181,9 @@ slots:
     accessory_hinge_ballistic: *accessory_hinge_ballistic
   bench_hinge:
     bench_main: *bench_main
+    hinge_support: &hinge_support
+    - sumo_deadlift
+    - trap_bar_deadlift
     accessory_row: *accessory_row
     accessory_pull_up: *accessory_pull_up
     erector: *erector

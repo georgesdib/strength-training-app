@@ -133,7 +133,7 @@ def test_day_b_template_has_no_erector_work():
         "broad_jump", "trap_bar_deadlift", "bench_press_narrow", "bench_press_pause",
         "split_squat", "bulgarian_split_squat", "pull_up", "lat_pulldown",
         "dumbbell_row", "lying_leg_curls", "nordic_curl", "seated_cable_leg_curl",
-        "single_leg_db_rdl", "hip_thrust",
+        "single_leg_db_rdl", "rdl", "hip_thrust",
         # Issue #72 accessory_optional alternatives (hinge has no core group).
         "dumbell_curl_alternating", "lateral_raise", "barbell_calf_raises",
         "face_pull", "leg_extension", "pushups_chest_emphasis", "kettlebell_swing",

@@ -41,3 +41,28 @@ def test_the_generated_files_are_current() -> None:
         "generated catalogue files are stale:\n  " + "\n  ".join(stale)
         + "\n\nrun: ./check.sh docs (or python tools/build_catalogue.py --write)"
     )
+
+
+def test_hinge_pools_reach_variants_and_rdl_has_an_accessory_route() -> None:
+    """Offline substitution needs hinge candidates in variants, not just the resolver."""
+    import yaml
+
+    variants = yaml.safe_load((ROOT / "config/variants.v1.yaml").read_text())
+    sessions = variants["slots"]
+    hinge = sessions["hinge"]
+    assert hinge["hinge_main"][:3] == [
+        "trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift",
+    ]
+    assert "rdl" in hinge["accessory_hinge_unilateral"]
+    assert sessions["bench_hinge"]["hinge_support"] == ["sumo_deadlift", "trap_bar_deadlift"]
+
+    tax = yaml.safe_load((ROOT / "config/selection-tax.v1.yaml").read_text())
+    entries = tax["exercises"]
+    assert entries["rdl"] == {"axial": 2, "systemic": 2, "skill": 2, "rom": 2}
+    assert entries["conventional_deadlift"] == {
+        "axial": 3, "systemic": 3, "skill": 3, "rom": 3,
+    }
+    assert entries["trap_bar_deadlift"] == {
+        "axial": 2, "systemic": 3, "skill": 2, "rom": 2,
+    }
+    assert entries["sumo_deadlift"] == {"axial": 3, "systemic": 3, "skill": 3, "rom": 2}

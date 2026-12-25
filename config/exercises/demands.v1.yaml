@@ -864,6 +864,134 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: If the technique is wrong, you hurt the back
+    local_muscular:
+      level: high
+      confidence: supported
+      reason: Demanding lift
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: Need to keep back straight
+    systemic:
+      level: high
+      confidence: provisional
+      reason: All body workout very tiring
+  deadlift_w_bands:
+    axial_spinal:
+      level: high
+      confidence: supported
+      reason: It directly loads the back more than sumo
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: If the technique is wrong, you hurt the back
+    local_muscular:
+      level: high
+      confidence: supported
+      reason: Demanding lift
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: Need to keep back straight
+    systemic:
+      level: high
+      confidence: provisional
+      reason: All body workout very tiring
+  deadlift_w_chains:
+    axial_spinal:
+      level: high
+      confidence: supported
+      reason: It directly loads the back more than sumo
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: If the technique is wrong, you hurt the back
+    local_muscular:
+      level: high
+      confidence: supported
+      reason: Demanding lift
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: Need to keep back straight
+    systemic:
+      level: high
+      confidence: provisional
+      reason: All body workout very tiring
+  deadlift_w_chains_off_blocks:
+    axial_spinal:
+      level: high
+      confidence: supported
+      reason: It directly loads the back more than sumo
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
+    technical:
+      level: moderate
+      confidence: provisional
+      reason: If the technique is wrong, you hurt the back
+    local_muscular:
+      level: high
+      confidence: supported
+      reason: Demanding lift
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: Need to keep back straight
+    systemic:
+      level: high
+      confidence: provisional
+      reason: All body workout very tiring
+  deficit_deadlift_w_chains:
+    axial_spinal:
+      level: high
+      confidence: supported
+      reason: It directly loads the back more than sumo
+      evidence:
+      - EV-CHOLEWICKI-1991
+      - EV-YANAGISAWA-2020
+    trunk_stability:
+      level: high
+      confidence: provisional
+      reason: "free-weight hinge with a large bracing demand; the bar in front increases the trunk moment versus the trap bar"
     technical:
       level: moderate
       confidence: provisional

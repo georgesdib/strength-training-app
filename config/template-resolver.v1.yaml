@@ -108,9 +108,12 @@ allowed_patterns:
     - hinge_ballistic
   accessory_split_squat:
     - squat_unilateral
+  accessory_hinge_unilateral:
+    - hinge_unilateral
+    - hinge
 
-# Explicit pools are used instead of the catalogue for that slot. The hinge main lift needs
-# this because the catalogue has no hinge_main entry: the accepted main pool is trap bar, sumo
+# Explicit pools are used instead of the catalogue for that slot. The catalogue now mirrors
+# these hinge pools for offline substitution; keep the two in step. Accepted main pool: trap bar, sumo
 # and conventional deadlift. Conventional is a taxonomy primary_compound, not a main lift: the
 # role distinction and its programme accounting are unchanged (DEC-RESOLVER-13).
 #
