@@ -243,27 +243,29 @@ def status_from_sets(
             bool(active_back), (),
         )
     rows: list[RecoveryGuardSet] = []
-    for row in frame.sort_values(["date", "set_id"], kind="stable").itertuples(index=False):
-        performed = pd.Timestamp(row.date).date().isoformat()
-        reps = int(row.reps)
-        region = region_for_exercise(str(row.exercise_id), entities)
+    for row in frame.sort_values(["date", "set_id"], kind="stable").to_dict("records"):
+        performed = pd.Timestamp(row["date"]).date().isoformat()
+        reps = int(row["reps"])
+        region = region_for_exercise(str(row["exercise_id"]), entities)
         hours = _window_hours(
             reps=reps, region=region, active_back=bool(active_back), config=cfg,
         )
         until = _guard_until(performed, hours)
+        session_id = row.get("session_id")
+        set_id = row.get("set_id")
+        load = row.get("load_kg")
         rows.append(RecoveryGuardSet(
             performed_on=performed,
-            exercise_id=str(row.exercise_id),
-            session_id=str(row.session_id) if hasattr(row, "session_id") and row.session_id is not None else None,
-            set_id=int(row.set_id) if hasattr(row, "set_id") and row.set_id is not None else None,
+            exercise_id=str(row["exercise_id"]),
+            session_id=None if session_id is None else str(session_id),
+            set_id=None if set_id is None else int(set_id),
             reps=reps,
-            load_kg=None if pd.isna(row.load_kg) else float(row.load_kg),
+            load_kg=None if pd.isna(load) else float(load),
             region=region,
             guard_until=until,
             active=str(on_date) < until,
         ))
-    # A set is active on the requested date when that date is before its guard end; the
-    # performed-on comparison is only a guard for malformed future rows.
+    # A set is active on the requested date when that date is before its guard end.
     active_rows = [row for row in rows if row.active]
     if active_rows:
         latest = max(active_rows, key=lambda item: (item.performed_on, item.guard_until))
