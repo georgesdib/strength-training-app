@@ -1,5 +1,6 @@
 # Current-status manifest for the invariant decisions in the append-only register (DECISIONS.md).
-# One entry per primary DEC-* row. Status is active | partial | superseded | withdrawn.
+# One entry per primary DEC-* row. Status is active | partial | superseded | withdrawn | archived.
+# `archived` is a legacy record kept for reference only; it is not a current decision.
 # Each change is superseded (by the new ID, with source: portfolio when it lives
 # outside this register) or withdrawn. A clause marks a specific part; a
 # clause-less change supersedes or withdraws the whole decision.
@@ -80,9 +81,9 @@ decisions:
   DEC-CATALOGUE-03:
     status: active
   DEC-CATALOGUE-04:
-    status: active
+    status: archived
   DEC-CATALOGUE-05:
-    status: active
+    status: archived
   DEC-CONTINUITY-01:
     status: active
   DEC-CONTINUITY-02:
@@ -150,7 +151,7 @@ decisions:
       by: DEC-E1RM-CAL-03
       clause: "calibration ownership"
   DEC-E1RM-SOURCE-01:
-    status: active
+    status: archived
   DEC-EVAL-01:
     status: active
   DEC-EVAL-02:
@@ -298,7 +299,7 @@ decisions:
   DEC-LLM-02:
     status: active
   DEC-LLM-03:
-    status: active
+    status: archived
   DEC-LLM-04:
     status: withdrawn
     changes:
@@ -404,7 +405,7 @@ decisions:
   DEC-POWER-02:
     status: active
   DEC-POWER-03:
-    status: active
+    status: archived
   DEC-POWER-04:
     status: active
   DEC-POWER-05:
@@ -536,7 +537,7 @@ decisions:
   DEC-READINESS-21:
     status: active
   DEC-READINESS-22:
-    status: active
+    status: archived
   DEC-READINESS-23:
     status: active
   DEC-READINESS-24:
@@ -718,7 +719,7 @@ decisions:
   DEC-RESOLVER-44:
     status: active
   DEC-RESOLVER-45:
-    status: active
+    status: archived
   DEC-RESOLVER-46:
     status: partial
     changes:
@@ -726,7 +727,7 @@ decisions:
       by: DEC-RESOLVER-48
       clause: "selection-exclusion clause only"
   DEC-RESOLVER-47:
-    status: active
+    status: archived
   DEC-RESOLVER-48:
     status: active
   DEC-RESOLVER-49:
@@ -1050,11 +1051,11 @@ decisions:
   DEC-VOLUME-17:
     status: active
   DEC-VOLUME-18:
-    status: active
+    status: archived
   DEC-VOLUME-19:
     status: active
   DEC-VOLUME-20:
-    status: active
+    status: archived
   DEC-VOLUME-21:
     status: active
   DEC-VOLUME-22:
@@ -1066,7 +1067,7 @@ decisions:
   DEC-VOLUME-23:
     status: active
   DEC-VOLUME-24:
-    status: active
+    status: archived
   DEC-VOLUME-25:
     status: active
   DEC-VOLUME-26:
