@@ -442,3 +442,66 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
         for values in source["inference"].values()
         if isinstance(values, list)
     )
+
+
+_INLINE_POOLS_CATALOGUE = """schema_version: 1.0.0
+pools:
+  inline:
+    exercises: [ab_wheel, hanging_leg_raise]
+  family_only:
+    families: [arms]
+  next_pool:
+    exercises: [carry]
+  solo:
+    exercises: [plank]
+slots: {}
+tax:
+"""
+
+
+def test_pool_edits_handle_inline_lists_and_family_only_pools(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+
+    catalogue_path.write_text(_INLINE_POOLS_CATALOGUE, encoding="utf-8")
+    exercise_add.set_pool_order("inline", ["hanging_leg_raise", "ab_wheel"])
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["pools"]["inline"]["exercises"] == [
+        "hanging_leg_raise", "ab_wheel",
+    ]
+
+    catalogue_path.write_text(_INLINE_POOLS_CATALOGUE, encoding="utf-8")
+    exercise_add.update("ab_wheel", {}, pools={})
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["pools"]["inline"]["exercises"] == ["hanging_leg_raise"]
+    assert source["pools"]["next_pool"]["exercises"] == ["carry"]
+
+    catalogue_path.write_text(_INLINE_POOLS_CATALOGUE, encoding="utf-8")
+    exercise_add.add("new_row", PROPS, tax=TAX, pools={"family_only": None})
+    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
+    assert source["pools"]["family_only"]["exercises"] == ["new_row"]
+    assert source["pools"]["family_only"]["families"] == ["arms"]
+    assert source["pools"]["next_pool"]["exercises"] == ["carry"]
+
+
+@pytest.mark.parametrize(
+    "solo",
+    [
+        "  solo:\n    exercises: [carry]\n",
+        "  solo:\n    exercises:\n    - carry\n",
+    ],
+)
+def test_removing_last_pool_member_is_rejected_before_writing(
+    tmp_path, monkeypatch, solo: str,
+) -> None:
+    _root(tmp_path, monkeypatch)
+    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
+    catalogue_path.write_text(
+        "schema_version: 1.0.0\npools:\n" + solo
+        + "  other:\n    exercises: [ab_wheel]\nslots: {}\ntax: {}\n",
+        encoding="utf-8",
+    )
+    before = catalogue_path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="solo.*needs exercises and/or families"):
+        exercise_add.update("carry", {}, pools={})
+    assert catalogue_path.read_text(encoding="utf-8") == before
