@@ -164,7 +164,7 @@ def test_update_can_clear_memberships_without_touching_unmentioned_fields(tmp_pa
     before = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     exercise_add.update("ssb_squat", {}, pools={})
     middle = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert all("ssb_squat" not in pool["exercises"] for pool in middle["pools"].values())
+    assert all("ssb_squat" not in pool.get("exercises", []) for pool in middle["pools"].values())
     assert middle["tax"] == before["tax"]
     assert middle["load_basis"] == before["load_basis"]
     exercise_add.update("ssb_squat", {}, tax=None, load_basis=None)
@@ -435,7 +435,7 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
     assert code == 0
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert "ssb_squat" not in source["tax"]
-    assert all("ssb_squat" not in pool["exercises"] for pool in source["pools"].values())
+    assert all("ssb_squat" not in pool.get("exercises", []) for pool in source["pools"].values())
     assert all("ssb_squat" not in values for values in source["load_basis"].values())
     assert all(
         "ssb_squat" not in values

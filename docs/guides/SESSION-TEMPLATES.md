@@ -137,3 +137,29 @@ requires.
 - **Roadmap:** [ROADMAP.md](../../ROADMAP.md)
 - [Volume modulation](../archive/VOLUME-MODULATION-PLAN.md) — how prescribed sets feed the volume budget.
 - [Methodology](../technical/methodology/METHODOLOGY.md) — change-control rules.
+
+## choose_one groups, pattern families and enablement
+
+A `prescription.choose_one` mapping names groups of adjacent alternative slots;
+exactly one alternative is emitted, with its own sets/reps/RIR/rest scheme:
+
+```yaml
+prescription:
+  slots: [ ... ]
+  choose_one:
+    core: [core_anti_extension, core_isometric, core_flexion]
+```
+
+Group ids are unique, alternatives must exist, be adjacent in config order and
+belong to at most one group. The resolver searches alternatives jointly; the
+fixed-template path picks the first usable alternative. If none is usable the
+group is skipped with a warning.
+
+Fine patterns remain the history/analytics labels. `config/patterns.v1.yaml`
+maps each pattern to a coarse family and an `enabled` flag (Exercises →
+Patterns in the web UI). A disabled pattern is eligible nowhere; required
+coverage for a disabled pattern is ignored with a warning. Candidate pools in
+`config/catalogue.v1.yaml` are structured `{exercises, families}`; family
+members expand after explicit entries, ordered by `(pattern, exercise_id)`.
+`allowed_families` in `config/template-resolver.v1.yaml` unions a family's
+patterns into a slot's permitted set.

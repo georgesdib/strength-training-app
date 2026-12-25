@@ -311,7 +311,15 @@ def _select_slots(
     )
     suggestions: list[str] = []
 
+    chosen_alternatives: dict[str, str] = {}
     for index, slot in enumerate(template.slots):
+        group = template.group_of(slot.id)
+        if (
+            group is not None
+            and group in chosen_alternatives
+            and chosen_alternatives[group] != slot.id
+        ):
+            continue
         role = _slot_role(slot, main_slot)
         pool = pools[slot.id]
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
@@ -341,6 +349,43 @@ def _select_slots(
             default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
             state.registry,
         )
+        if group is not None and group not in chosen_alternatives:
+            # Exactly one alternative: the usable one whose best candidate ranks
+            # best (score, then config order). Others are skipped below.
+            alternatives = dict(template.choose_one)[group]
+            best_alt, best_score = None, None
+            for alt_id in alternatives:
+                alt_slot = next(item for item in template.slots if item.id == alt_id)
+                alt_permitted = _permitted_patterns(
+                    alt_slot, _slot_role(alt_slot, main_slot), policy, main_slot, taxonomy
+                )
+                alt_auto, _s, _e = _classify_candidates(
+                    pools[alt_id], alt_permitted, vetoed, active_linked,
+                    suitability, settings, taxonomy, state.registry,
+                )
+                if not alt_auto:
+                    alt_auto = [i for i in _s if i not in suitability]
+                if not alt_auto:
+                    continue
+                ranked_alt = _rank(
+                    alt_auto, alt_slot, selected, template, accounting, injury,
+                    stress, stress_config, suitability, dwell_counts, settings,
+                    volume_config, policy, rule, taxonomy, current_spinal,
+                    spinal_cap, None, week_start, week_end,
+                )
+                score_alt = ranked_alt[0].score if ranked_alt else float("inf")
+                if best_score is None or score_alt < best_score:
+                    best_alt, best_score = alt_id, score_alt
+            if best_alt is None:
+                warnings.append(
+                    f"choose_one {group}: skipped; no usable alternative"
+                )
+                chosen_alternatives[group] = ""
+                continue
+            chosen_alternatives[group] = best_alt
+            warnings.append(f"choose_one {group}: chose {best_alt}")
+            if best_alt != slot.id:
+                continue
         unrated_suggestions = [item for item in slot_suggestions if item not in suitability]
         if not auto and unrated_suggestions:
             # Carry only unrated suggestions into the preview; pending_rating remains true
@@ -753,6 +798,7 @@ def _policy_for_store(store, policy=None):
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
             templates_body=store.config.session_types,
             catalogue_document=store.config.variants,
+            patterns_document=store.config.patterns,
         )
     return resolver_policy.ResolverPolicy.load()
 
@@ -913,7 +959,7 @@ def candidate_pools_from_store(
             continue
         kept_slots.append(slot)
     if len(kept_slots) != len(template.slots):
-        template = replace(template, slots=tuple(kept_slots))
+        template = template.pruned({slot.id for slot in kept_slots})
         ordered = {slot.id: ordered[slot.id] for slot in kept_slots}
 
     return CandidatePools(
@@ -1046,7 +1092,7 @@ def _structure_check(
                 slot, pools[slot.id], permitted, registry, taxonomy
             ):
                 continue
-            if empty_slot is None:
+            if empty_slot is None and template.group_of(slot.id) is None:
                 empty_slot = slot.id
             continue
         if not slot.power:
@@ -1061,14 +1107,23 @@ def _structure_check(
             f"slot {empty_slot!r}: no automatically eligible candidate",
             auto_by_slot,
         )
-    patterns_by_slot = {
-        slot_id: {
-            key
-            for exercise_id in auto
-            if (key := _pattern_key(exercise_id, taxonomy)) is not None
-        }
-        for slot_id, auto in auto_by_slot.items()
-    }
+    patterns_by_slot = {}
+    for slot_id, auto in auto_by_slot.items():
+        group = template.group_of(slot_id)
+        key_id = f"choose_one:{group}" if group else slot_id
+        bucket = patterns_by_slot.setdefault(key_id, set())
+        for exercise_id in auto:
+            key = _pattern_key(exercise_id, taxonomy)
+            if key is not None:
+                bucket.add(key)
+    # A group with no usable alternative at all is an empty slot.
+    for group, alternatives in template.choose_one:
+        if not any(auto_by_slot.get(alt) for alt in alternatives):
+            return (
+                False,
+                f"choose_one group {group!r}: no automatically eligible candidate",
+                auto_by_slot,
+            )
     required = _required_pattern_keys(policy, template.session_type, registry)
     if not _patterns_assignable(required, patterns_by_slot):
         missing = [

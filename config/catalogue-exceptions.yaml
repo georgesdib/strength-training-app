@@ -4,7 +4,6 @@ reviewed_on: "2026-12-18"
 
 # Rated demand claims for ids the programme cannot select today.
 unreachable_rated:
-  carry: "taxonomy exercise only; no template slot, candidate pool or resolver pool selects it"
   conventional_deadlift: "resolver-mode hinge pool only; not a shipped-template or variants candidate"
   rdl: "prescribable only through the compensation slot, never a template or candidate id"
 

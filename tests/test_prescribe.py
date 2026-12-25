@@ -80,6 +80,8 @@ BASE_HISTORY = [
     # DEC-PROGRAMME-12: hinge-day accessories need a starting load in the fixture.
     {"Date": "2024-01-01", "Exercise": "Hip Thrust", "Weight_Used": "60", "RIR": "2", "Reps_Done": "8"},
     {"Date": "2024-01-01", "Exercise": "Single Leg DB RDL", "Weight_Used": "20", "RIR": "2", "Reps_Done": "8"},
+    # Issue #72 accessory_optional default needs a starting load.
+    {"Date": "2024-01-01", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12", "RIR": "2", "Reps_Done": "10"},
 ]
 
 
@@ -132,6 +134,9 @@ def test_day_b_template_has_no_erector_work():
         "split_squat", "bulgarian_split_squat", "pull_up", "lat_pulldown",
         "dumbbell_row", "lying_leg_curls", "nordic_curl", "seated_cable_leg_curl",
         "single_leg_db_rdl", "hip_thrust",
+        # Issue #72 accessory_optional alternatives (hinge has no core group).
+        "dumbell_curl_alternating", "lateral_raise", "barbell_calf_raises",
+        "face_pull", "leg_extension", "pushups_chest_emphasis", "kettlebell_swing",
     }
     assert template.rep_ranges()["split_squat"] == (8, 10)
 
@@ -289,6 +294,8 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
         # under test (continuity is covered in test_continuity.py).
         {"Date": "2024-01-07", "Exercise": "Competition Bench Press", "Weight_Used": "90",
          "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-07", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
+         "RIR": "2", "Reps_Done": "10"},
     ]
     with store_with(rows) as store:
         prescription = build_prescription(store.connection, for_date="2024-01-08",
@@ -411,17 +418,14 @@ def test_accessories_progress_by_double_progression():
 
 
 def test_core_work_is_prescribed_on_the_strength_days_only():
-    # DEC-CORE-01 / docs/technical/methodology/CORE-TRAINING.md: two reps-based core slots, never on the hinge day,
-    # and never time-based (progressing a plank "top of range" would mean holding longer).
-    squat = [e for slot in SessionTemplate.load("squat").slots for e in slot.exercises]
-    bench_squat = [e for slot in SessionTemplate.load("bench_squat").slots
-                    for e in slot.exercises]
-    bench_hinge = [e for slot in SessionTemplate.load("bench_hinge").slots
-                    for e in slot.exercises]
-    assert "ab_wheel" in squat and "ab_wheel" in bench_squat
-    assert "hanging_leg_raise" in bench_hinge
-    assert "ab_wheel" not in bench_hinge and "hanging_leg_raise" not in squat
-    assert "plank" not in squat + bench_squat + bench_hinge
+    # Issue #72: core is a choose_one group on squat/bench days, never hinge.
+    for session in ("squat", "bench_squat", "bench_hinge"):
+        template = SessionTemplate.load(session)
+        groups = dict(template.choose_one)
+        assert groups["core"][0] == "core_anti_extension"
+        assert "core_flexion" in groups["core"]
+    hinge = SessionTemplate.load("hinge")
+    assert "core" not in dict(hinge.choose_one)
 
 
 def test_rep_ranges_are_pooled_across_every_day():
@@ -829,6 +833,8 @@ def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
         {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
         {"Date": "2024-01-01", "Exercise": "Lying Leg Curls", "Weight_Used": "30",
+         "RIR": "2", "Reps_Done": "10"},
+        {"Date": "2024-01-01", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
          "RIR": "2", "Reps_Done": "10"},
     ]
     with store_with(history) as store:

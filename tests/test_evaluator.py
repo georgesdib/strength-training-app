@@ -46,7 +46,12 @@ def pools(template):
 
 
 def defaults(pool_map):
-    return {slot_id: values[0] for slot_id, values in pool_map.items()}
+    skip = set()
+    for session in templates.SESSION_TYPES:
+        for _group, alternatives in templates.SessionTemplate.load(session).choose_one:
+            skip.update(alternatives[1:])
+    return {slot_id: values[0] for slot_id, values in pool_map.items()
+            if slot_id not in skip}
 
 
 def snapshot(conn):
@@ -146,7 +151,8 @@ def _parity(
 
 
 def _default_assignment(base):
-    return {slot.id: slot.exercises[0] for slot in base.slots}
+    skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
+    return {slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip}
 
 
 def test_required_patterns_are_checked_on_the_complete_assignment() -> None:

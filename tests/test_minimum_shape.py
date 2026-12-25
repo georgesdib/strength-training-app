@@ -80,7 +80,9 @@ def test_least_recent_optional_patterns_are_retained_first():
         )
     retained = set(shape.note["retained_slots"])
     # Ab Wheel is outside the 84-day window and is treated as least recently trained.
-    assert {"core_anti_extension", "accessory_knee_flexion"} <= retained
+    assert "core_anti_extension" in retained
+    # Issue #72 optional alternatives have no history, so one is retained first.
+    assert retained & {"accessory_arms", "accessory_shoulder", "accessory_lower_leg"}
     assert "accessory_row" not in retained
     assert "erector" not in retained
 
@@ -232,5 +234,5 @@ def test_optional_slots_are_ordered_by_least_recent_pattern():
     # With no history every optional slot ties; the retained list must still be deterministic.
     assert shape.note["retained_slots"] == [
         "squat_main", "bench_support", "erector", "accessory_row",
-        "accessory_knee_flexion", "core_anti_extension",
+        "accessory_knee_flexion", "core_anti_extension", "accessory_arms",
     ]

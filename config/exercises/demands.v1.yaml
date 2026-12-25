@@ -880,3 +880,220 @@ exercises:
       level: moderate
       confidence: provisional
       reason: stabilise trunk while walking
+
+  # Issue #72: provisional profiles for newly reachable exercises; owner review pending.
+  1_arm_tricep_pushdown:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  barbell_calf_raises:
+    axial_spinal: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  barbell_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  bench_dips:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  bird_dog:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  cable_bent_over_triceps_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  dips:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  dumbbell_kickbacks:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  dumbbell_pullover:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  dumbbell_tricep_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  dumbell_curl_alternating:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  face_pull:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  flat_bench_sit_ups:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  flat_dumbbell_flyes:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  french_press:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  front_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  high_to_low_cable_chop:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  hip_thrust:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  incline_sit_ups:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  kettlebell_swing:
+    axial_spinal: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  lateral_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  leg_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  overhead_tricep_extension:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  pallof_press:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  plank:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  preacher_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  pushups_chest_emphasis:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  pushups_tricep_emphasis:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  rear_lateral_raise:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  reverse_nordic_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  seated_cable_leg_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  seated_calf_raises:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  seated_dumbbell_external_rotation:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  shoulder_shrugs:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  side_plank:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  single_arm_cable_triceps_kickback:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  single_leg_db_rdl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  standing_single_arm_cable_curls_shoulder_flexed:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  straight_arm_pulldown:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  straight_bar_cable_curl:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  tib_bar_calves:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  tricep_pushdown:
+    axial_spinal: {level: low, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}
+  upright_row:
+    axial_spinal: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; isolation/accessory work without heavy axial loading"}
+    trunk_stability: {level: low, confidence: provisional, reason: "provisional issue #72 profile"}
+    technical: {level: low, confidence: provisional, reason: "provisional issue #72 profile; simple accessory execution"}
+    local_muscular: {level: moderate, confidence: provisional, reason: "provisional issue #72 profile; direct accessory work at prescribed effort"}

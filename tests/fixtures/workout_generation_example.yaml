@@ -18,6 +18,7 @@ history:
   - {Date: "2024-01-01", Exercise: "Lying Leg Curls", Weight_Used: "30", RIR: "2", Reps_Done: "10"}
   - {Date: "2024-01-01", Exercise: "Hip Thrust", Weight_Used: "60", RIR: "2", Reps_Done: "8"}
   - {Date: "2024-01-01", Exercise: "Single Leg DB RDL", Weight_Used: "20", RIR: "2", Reps_Done: "8"}
+  - {Date: "2024-01-01", Exercise: "Dumbell Curl (alternating)", Weight_Used: "12", RIR: "2", Reps_Done: "10"}
 # No readiness row for the prescription date: the engine must report unknown, not invent a score.
 readiness:
   - {}

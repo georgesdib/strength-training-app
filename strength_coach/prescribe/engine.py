@@ -447,7 +447,33 @@ def _build_items_from_template(
     """
     items: list[PrescriptionItem] = []
     item_warnings: list[str] = []
-    for index, slot in enumerate(template.slots):
+    chosen_alternatives: dict[str, str] = {}
+    for slot in template.slots:
+        group = template.group_of(slot.id)
+        if group is not None:
+            if group not in chosen_alternatives:
+                # Fixed path: first usable alternative in config order.
+                alternatives = dict(template.choose_one)[group]
+                usable_alt = None
+                for alt_id in alternatives:
+                    alt_slot = next(
+                        item for item in template.slots if item.id == alt_id
+                    )
+                    if registry is None or any(
+                        registry.exercise_enabled(item, context.entities)
+                        for item in alt_slot.exercises
+                    ):
+                        usable_alt = alt_id
+                        break
+                chosen_alternatives[group] = usable_alt or ""
+                if usable_alt:
+                    item_warnings.append(f"choose_one {group}: chose {usable_alt}")
+                else:
+                    item_warnings.append(
+                        f"choose_one {group}: skipped; no usable alternative"
+                    )
+            if chosen_alternatives[group] != slot.id:
+                continue
         if registry is not None:
             usable = [
                 exercise_id for exercise_id in slot.exercises
@@ -490,7 +516,8 @@ def _build_items_from_template(
                 if note is not None:
                     note["blocked_reason"] = blocked
         item, slot_warnings = build_item_from_store(
-            derived, context, slot, index, thresholds, for_date, decisions, template,
+            derived, context, slot, len(items), thresholds, for_date, decisions,
+            template,
             exercise_id=selected_exercise,
         )
         if selected_exercise is not None:
@@ -768,6 +795,7 @@ def _apply_top_set_stage(
                     ),
                     templates_body=config.session_types,
                     catalogue_document=config.variants,
+                    patterns_document=config.patterns,
                 )
                 if config is not None else resolver_policy.ResolverPolicy.load()
             )

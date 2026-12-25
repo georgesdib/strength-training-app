@@ -153,7 +153,7 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../../../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../../../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:02facd1049115fdd -->
+<!-- source:sha256:03339cfe87fb9f29 -->
 
 ### 12.1 Inputs
 
@@ -173,6 +173,7 @@ The block below is rendered from the actual `build_prescription` output by [`too
 | Lying Leg Curls | 30 kg | 10 | 2 | 2024-01-01 |
 | Hip Thrust | 60 kg | 8 | 2 | 2024-01-01 |
 | Single Leg DB RDL | 20 kg | 8 | 2 | 2024-01-01 |
+| Dumbell Curl (alternating) | 12 kg | 10 | 2 | 2024-01-01 |
 
 The Lateral Raise row is part of the shared fixture but has no slot in the `hinge` template, so it does not enter this session. Its presence also shows that the engine selects by template rather than prescribing every recorded exercise.
 
@@ -194,8 +195,9 @@ The Lateral Raise row is part of the shared fixture but has no slot in the `hing
 | 7 | Hip Thrust | 4 | 8–12 | RIR 2 | 60 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/8, MOD-VOL-002 |
 | 8 | Split Squat | 4 | 8–10 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/4, MOD-VOL-002 |
 | 9 | Lying Leg Curls | 4 | 8–12 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/7, MOD-VOL-002 |
+| 10 | Dumbell Curl (alternating) | 3 | 8–12 | RIR 2 | 12 kg | Double progression | 60 s | — | PRG-DP-001, set:2024-01-01/10 |
 
-Required target: **90 min** from Athlete → Profile. Engine estimate: **78.5 min**; already within target, so no time-fit trim. The target is a planning ceiling, not a measured duration.
+Required target: **90 min** from Athlete → Profile. Engine estimate: **83.0 min**; already within target, so no time-fit trim. The target is a planning ceiling, not a measured duration.
 Spinal cost: **1.9549999999999998** against a cap of **6.0** (week 2024-W02).
 
 Executable: **True**. Issues: none.

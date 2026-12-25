@@ -86,7 +86,7 @@ def _pools() -> CandidatePools:
     slots = tuple(slot for slot in base.slots if slot.id in {"power", "squat_main"})
     main = next(slot for slot in slots if slot.id == "squat_main")
     return CandidatePools(
-        template=replace(base, slots=slots),
+        template=base.pruned({slot.id for slot in slots}),
         pools={"power": ("box_jump",), "squat_main": ("ssb_squat", "competition_squat")},
         main_slot=main,
         policy_digest="p" * 64,
@@ -99,7 +99,7 @@ def _full_pools(case: dict[str, Any]) -> CandidatePools:
     slots_by_id = {slot.id: slot for slot in base.slots}
     slots = tuple(slots_by_id[slot_id] for slot_id in case["slots"])
     return CandidatePools(
-        template=replace(base, slots=slots),
+        template=base.pruned({slot.id for slot in slots}),
         pools={slot_id: tuple(pool) for slot_id, pool in case["pools"].items()},
         main_slot=slots_by_id[case["main_slot"]],
         policy_digest="p" * 64,
