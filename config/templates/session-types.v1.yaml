@@ -1,6 +1,6 @@
 # Session types for the rolling two-week emphasis cycle.
 #
-# Session types are the canonical identity; there is no legacy day override.
+# Session types are the canonical identity.
 #
 # Back-extension rule: only the squat-emphasis session carries direct erector work. The hinge
 # session and the bench+hinge session must not; the bench+squat session also omits it.
@@ -59,9 +59,7 @@ session_types:
           essential: false
           load_source: double_progression
         # DEC-KNEEFLEX-01: a hip-dominant hinge does not train knee-flexion hamstrings, so
-        # without this slot the hamstrings get no direct work at all. Lying leg curl is the
-        # default because it is loadable and already has history; the Nordic curl stays an
-        # explicit selection candidate rather than the default.
+        # without this slot the hamstrings get no direct work at all.
         - id: accessory_knee_flexion
           exercise_variants: [seated_cable_leg_curl, lying_leg_curls, nordic_curl]
           sets: 3

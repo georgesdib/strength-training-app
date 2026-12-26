@@ -28,11 +28,11 @@ pools:
     - squat_w_bands
   bench_support:
     exercises:
+    - bench_press_w_bands
+    - bench_press_w_chains
     - bench_press_narrow
     - bench_press_pause
     - bench_press_from_pins
-    - bench_press_w_chains
-    - bench_press_w_bands
     - bench_press_w_cambered_bar
     - bench_press_elevated_legs
     - bench_press_medium_grip
@@ -56,8 +56,8 @@ pools:
     - 1_arm_row
   accessory_pull_up:
     exercises:
-    - pull_up
     - lat_pulldown
+    - pull_up
     - close_grip_pulldown
   erector:
     exercises:
@@ -72,14 +72,14 @@ pools:
     - overhead_press_behind_the_neck
   accessory_split_squat:
     exercises:
+    - bulgarian_split_squat
     - split_squat
     - side_lunges
-    - bulgarian_split_squat
   accessory_knee_flexion:
     exercises:
+    - seated_cable_leg_curl
     - lying_leg_curls
     - nordic_curl
-    - seated_cable_leg_curl
   core_anti_extension:
     exercises:
     - ab_wheel
@@ -108,10 +108,12 @@ pools:
     - trap_bar_deadlift
   accessory_hinge:
     exercises:
-    - single_leg_db_rdl
     - rdl
+    - single_leg_db_rdl
   core_isometric:
-    exercises: [plank, side_plank]
+    exercises:
+    - side_plank
+    - plank
   core_stability:
     exercises: [bird_dog, pallof_press]
   core_dynamic:
