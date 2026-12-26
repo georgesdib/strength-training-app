@@ -17,15 +17,23 @@ top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-plus `needs_load_basis`, never invented. Schema version is **3** (P2
-broke v2: modifier inputs/constants, continuity anchors, top-set
-blockers/top RIR, load output fields; clean-slate, no shims). The P3
+plus `needs_load_basis`, never invented. Schema version is **5**
+(issue #88 broke v3 clean-slate: the invented readiness/deload/taper
+core modifiers and per-lift adjustment fields are removed — readiness
+is retired (DEC-READINESS-25) and deload/taper/adjustment are
+Python-owned; v5 exports the role-quality thresholds/classes that
+were compiled constants, so a config edit moves Rust as it moves
+Python; see the stage ownership table below. P2 broke v2:
+modifier inputs/constants, continuity anchors, top-set blockers/top
+RIR, load output fields; no shims either time). The P3
 harness has run on synthetic history only; the real-corpus verdict
 awaits the owner's odroid-1 run (commands below) — no real data has
 been through it yet, and its report is shared, never committed.
 
 Canonical reference for the principles:
-`docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80.
+`docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80. Mechanism as implemented, stage ownership and
+deliberate divergences from Python:
+`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
 
 ## Why this exists
 
@@ -78,7 +86,7 @@ looks plausible.
 - **Dwell.** Python uses a bounded factor + deterministic SHA-256 draw +
   demote-last-choice: three mechanisms for one job. Rust mechanism
   (implemented): one seeded weighted draw within pattern class, weight
-  `0.10 + (1 - exp(-count/tau))`, last choice folded into the weighting
+  `exploration_floor + (1 - exp(-count/tau))`, last choice folded into the weighting
   (weight × `1 - probability`), recorded in diagnostics. Seeded in
   tests, free otherwise — and the seed actually used is always reported,
   so any ordering can be reproduced by pinning it. Cap semantics carry
@@ -88,9 +96,10 @@ looks plausible.
 - **Role quality.** The hierarchy is hard-coded as types — a typed quality
   key with derived `Ord` (`evaluator::QualityKey`, field order *is* the
   hierarchy) — so adding a criterion in the wrong place is a visible type
-  change. Only criterion *order* per role is configurable
-  (`settings.role_quality_criteria`); unknown criterion names are skipped
-  with a limitation, never guessed. Class values are code, not YAML.
+  change. Role priority, criterion order, thresholds and
+  ordinal class values are supplied in `settings.role_quality`
+  (exported from `resolver-role-quality.v1.yaml`, schema v5); unknown
+  criterion names are skipped with a limitation, never guessed.
 - **Search.** Exhaustive DFS over complete assignments, units assigned
   most-constrained-first, with spinal / required-pattern / lexicographic
   prefix pruning (below). A node budget (`settings.node_budget`) is the
@@ -200,7 +209,8 @@ Cap first: at/above `settings.dwell.target` rotates out
 pool is kept whole, `all_at_cap` set, `dwell_all_at_cap` warning.
 Then one weighted draw **within pattern class** — classes keep
 first-appearance catalogue order, dwell never moves a candidate
-across a class. Weight is `0.10 + f(count)` with the bounded factor
+across a class. Weight is `exploration_floor + f(count)` (supplied from
+`resolver.dwell.exploration_floor` YAML) with the bounded factor
 `f(c) = 1 - exp(-c/tau)` (exploration floor keeps zero-dwell lifts
 reachable; incumbents are sticky). The slot's last choice (most
 recent `last_choice_date` among eligible, else the previous choice
@@ -325,7 +335,8 @@ unquantised values in the breakdown. Missing data is neutral plus a
 named limitation (`code:slot_id` in `diagnostics.limitations` and
 `quality_key.limitations`), never optimistic.
 
-Role classes (§6.1, class values are code):
+Role classes (§6.1; class values and thresholds supplied from
+`resolver-role-quality.v1.yaml`, schema v5):
 
 - **Main specificity:** same lift 3, same lift-group family 2, same
   pattern 1, another permitted pattern 0; unknown previous choice
@@ -365,7 +376,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 3 (`schema_version: 3`). Unknown versions are rejected with
+Schema version 5 (`schema_version: 5`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -378,12 +389,13 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `2`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `5`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (default `[]`) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
-| `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, warm-up, time. |
+| `modifiers` | object | Core-owned modifier inputs: `flare_level` only (schema v4/v5). Readiness is retired; deload/taper/per-lift adjustment are Python-owned and have no core field. |
+| `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, warm-up, time. |
 
 ### `session`
 
@@ -467,20 +479,24 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `top_set.intent` | `off`\|`preferred`\|`required`. Required-unsatisfied ranks below applied. |
 | `top_set.backoff_percent` | Back-off load fraction of top set, e.g. 0.85. |
 | `top_set.fallback_above_rir` | Ceiling for top-set RIR. |
+| `top_set.top_rir` | Supplied top-set RIR (exporter pins 1 in a competition peak week, else the strength scheme value). Capped at `fallback_above_rir`; no readiness raise. |
+| `top_set.blockers` | Structure-only blocker facts: `deload` (stamped by the adapter when a deload decision is active; the reduction itself is the Python reducer), `taper` (exporter-resolved competition window; blocks structure only, no load multiplier), `flare`. |
+| `modifiers.flare_level` | Back-flare level 0–2 or `null` unknown (neutral). The only core modifier input in schema v4/v5. |
 
 ### `settings`
 
 | Field | Semantics |
 |---|---|
 | `dwell.target` | Cap: at/above rotate out unless all are. |
-| `dwell.tau` / `dwell.probability` | Bounded-factor scale / last-choice fold probability. |
+| `dwell.tau` / `dwell.probability` / `dwell.exploration_floor` | Bounded-factor scale / last-choice fold probability / draw weight floor (`resolver.dwell.exploration_floor` YAML, distinct from probability). |
 | `dwell.seed` | Optional seed pinning draw for tests; absent = free draw, seed used reported in diagnostics. Reproducibility not required. |
 | `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 250,000 from the profile setting `rust_resolver.node_budget` (web UI Settings → Resolver → Rust resolver; see P3 corpus result below). |
-| `role_quality_criteria` | Criterion order per role (`main`/`secondary`/`accessory`). Only order configurable; hierarchy/class values are code. |
+| `role_quality.*` | Role priority, criterion order per role, exposure heavy band + e1RM age thresholds, suitability classes, per-criterion class scales (specificity/complementarity/volume/redundancy/coverage/productive-volume/stimulus-to-fatigue, each with neutral missing value; volume scales carry tolerance), mandatory tax axes. Exported from `resolver-role-quality.v1.yaml`; core compiles in no class value. |
 | `eligibility.require_can_do` | Governs unrated only: on = unrated not assignable, off = unrated assignable. Rated `can_do=false` always excludes. |
 | `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
 | `eligibility.will_do_blocks` / `feels_bad_blocks` | Whether those ratings are suggestion-only (true) or hidden (false) in Python; neither is assignable here. |
 | `injury_preference.*` | Soft regional penalty, never filter/feasibility: `enabled`, `active_regions`, `level_values` (level→risk), `region_weights` (region→dimension→weight). Weights only when enabled. |
+| `modifiers.*` | Core modifier constants: flare multiplier/RIR floors, continuity gap thresholds/multipliers/RIR bump/anchor excess, combined-factor `min_factor`/`max_factor` (`max_factor` 1.0: no core modifier raises a load). No readiness/deload/taper constants — those stages are not core-owned. |
 | `warmup.*` | `enabled`, `percents` ramp fractions, `reps` per rung, `bar_kg`, `bar_reps`, `apply_to_essential`. |
 | `time.set_seconds` / `warmup_estimate_minutes` | Time-estimate constants. |
 
@@ -493,8 +509,9 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `2`. |
+| `schema_version` | Output version, currently `5`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, `sets`, `reps_low/high`, `rir_low/high`, `load_kg` (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg`, `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups). |
+| `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Scheme sets only; no indirect/effective sets. |
 | `time_estimate_minutes` | Scheme sets/rest + warm-up allowance estimate. |
 | `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`. |
@@ -527,7 +544,7 @@ soft hierarchy components, never infeasibility.) Successful output
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[1]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[5]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -540,7 +557,12 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `2`.
+- One integer `schema_version` for input and output; currently `5`.
+  Issue #88 bumped 4 → 5: `settings.role_quality_criteria` replaced by
+  `settings.role_quality` (role priority, thresholds, class scales,
+  mandatory tax axes exported from config). Issue #88 also bumped 3 → 4: readiness/deload/taper/adjustment modifier
+  inputs, constants and blockers removed clean-slate (readiness
+  retired; the rest Python-owned), `max_factor` 1.0.
   P2 bumped 2 → 3: modifier inputs/constants, continuity anchors,
   top-set blockers/top RIR, warm-up-set seconds, load output fields.
   P1 bumped 1 → 2: required-field adds/renames (`previous_choice`,
@@ -786,7 +808,7 @@ handles it. Stage-by-stage ownership is the table below; deliberate
 drops are explicit in the prescription notes, never silently absent,
 and notes keys match the Python path (plus `volume_ledger`/`resolver`).
 
-## Stage ownership (issue #88 audit, PR1)
+## Stage ownership (issue #88 audit)
 
 One owner per stage; nothing runs twice. Stages are (a) in the Rust
 flow, (b) Python post-conversion reducers, or (c) explicitly dropped
@@ -803,7 +825,9 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Selection, eligibility, dwell, choose-one | (a) Rust core | Vetoed/ineligible candidates are hard-excluded in core. |
 | Required-pattern coverage | (a) Rust core + checker | One `covers` semantics everywhere (search, relaxation, validity excuse): volume-target key or raw pattern, so mapped patterns (`squat_unilateral`→`squat`, `hamstring_eccentric`→`knee_flexion`, `power_throw`→`power_jump`) cover their key. |
 | Volume band/ledger, spinal cap (per-exposure) | (a) Rust core | Weekly volume decided in selection; ledger is the core's pre-trim record. |
-| Flare modifier (load/RIR floor) | (a) Rust core | Exporter supplies `flare_level`; readiness/deload/taper/adjustment modifier inputs are exported neutral (removal is PR2). |
+| Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare_level` is the only core modifier input (schema v4/v5). |
+| Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier, as in Python); peak pins top RIR 1. |
+| Readiness | — | Retired (DEC-READINESS-25); no field anywhere in schema v4/v5. |
 | Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Gaps vs Python: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss, session-gap vs per-exercise-gap trigger differs. `continuity_calibration` note says not-applied. |
 | Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
 | Injury ceiling + per-lift adjustment | (b) Python reducer (added) | Same stage/order as Python; top-set groups reconciled, warm-ups rebuilt. |
@@ -817,7 +841,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core + rebuilds | Ramps rebuilt when a reducer moves a load. |
 | VBT, technique throttle, minimum session, time fit, finalise | (b) Python reducers | As before, Python order. |
-| Deload | (b) Python reducer | Scoped reduction post-conversion; adapter stamps top-set blocker only, core deload input neutral — no double-apply. |
+| Deload | (b) Python reducer | Scoped reduction post-conversion; adapter stamps top-set blocker only — no core deload modifier, no double-apply. |
 
 ## P2 load design (clean-slate modifiers)
 
@@ -826,14 +850,14 @@ copy of the Python stack; load solved at **reps-low** everywhere;
 unknown e1RM → null + `needs_load_basis`; minimum-session deferred;
 exporter supplies blocker facts; time constants supplied. Standing
 principle: no backward-compatibility debt — schema breaks freely.
+Issue #88 (schema v4/v5) removed the P2-invented readiness/deload/taper
+core modifiers: readiness is retired, deload is the scoped Python
+reducer, taper only blocks the top set in Python — none of them may
+move a core load, and no core modifier raises one (`max_factor` 1.0).
 
 Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
 → `top_set.rs` → `warmup.rs`; `volume.rs`/`time.rs` account):
 
-- **Readiness:** bounded steps either way (`readiness_step_fraction`
-  per step, clamped to `readiness_max_steps`).
-- **Deload:** intensity multiplier + RIR add. **Taper:** smaller
-  multiplier. Easier session, same structure.
 - **Flare:** level ≥ 2 reduces main/spinal-loading lifts and floors
   RIR; mild flare only floors main-lift RIR.
 - **Continuity:** medium/long gaps scale down, add RIR, and cap
@@ -844,11 +868,12 @@ Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
   `modifier_reasons` entry; unknown inputs are neutral limitations.
 - **Load:** `e1RM / (1 + (reps_low + effective_RIR)/30)`, rounded
   **down** to the candidate increment.
-- **Top set:** main slot, ≥2 sets, usable load, no blocker
-  (deload/taper/adjustment/two-step readiness drop/flare). Blocked =
+- **Top set:** main slot, ≥2 sets, usable load, supplied
+  `top_set_would_apply` not false, no blocker (deload/taper/flare —
+  structure-only facts; none scales the load). Blocked =
   `fallback` (preferred) / `unsatisfied` (required);
   safety-override = `fallback`/`safety_override` under either intent.
-  Top RIR is supplied, raised ≤1 readiness step, capped at
+  Top RIR is supplied (peak week pins 1), capped at
   `fallback_above_rir`. Groups ordered top then back-offs; not extra
   volume.
 - **Warm-ups:** supplied percents/reps of heaviest group load, rounded
@@ -859,8 +884,9 @@ Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
   `Σ sets×(set_seconds+rest) + warmup_sets×warmup_set_seconds`.
 
 All policy constants are supplied in `settings.modifiers` /
-`settings.warmup` / `settings.time`; core owns arithmetic only.
-
+`settings.warmup` / `settings.time`; core owns arithmetic only. A
+missing `injury_preference.level_values` entry reads the neutral
+unknown value, never 0.0.
 
 ## P3 corpus harness (implemented; owner run pending)
 
@@ -917,8 +943,9 @@ their required patterns (above); re-run: 15 `different_valid`,
 injury-emptied — both sides correctly refuse). Dwell counters are
 reconstructed from distinct working training days before the date,
 modulo the dwell target (exact while the target is unchanged and no
-counter was hand-edited). Readiness/deload/taper still export as
-unknown/neutral. Sessions predating the athlete-profile session
+counter was hand-edited). Schema v4/v5: readiness has no field
+(retired); taper/peak resolve in the exporter and deload is the
+Python reducer, so neither is a core modifier in the document. Sessions predating the athlete-profile session
 target (`max_session_minutes` unset as-of) classify as `pre_profile`
 and are excluded from statistics — no resolver history to judge.
 Infeasible sessions dump per-candidate exclusion reasons into the
@@ -1020,6 +1047,10 @@ and the owner judged "it works" (2026-12-26).
   reps-low, round down), top-set/back-offs, warm-ups, volume ledger
   with deficit/surplus, time from supplied constants, schema v3.
   Minimum-session rules deferred to P3 judgement (owner decision).
+- **Issue #88 part A:** schema v5 (invented readiness/deload/taper
+  core modifiers removed), Python-owned stages wired post-conversion
+  with the ownership table above, seed reuse on regeneration,
+  validity-checker structural hardening, local rust check lane.
 - **P3 (this; owner corpus run pending):** corpus harness vs Python
   over the last 36 actual sessions: independent validity checker,
   divergence categories (noting the per-exposure spinal unit
@@ -1034,15 +1065,17 @@ Each phase a PR to `development`.
 
 ## Known P2 stubs / open modelling questions
 
-- Readiness/deload/taper/adjustment state exports as null (unknown,
-  neutral, named in limitations): no single resolved exporter source
-  yet. Flare level and continuity gap/anchor are real. Top-set
-  blockers derive from exported inputs, so an unexported deload does
-  not block structure in the document — P3 corpus work.
+- Undulation (DUP) scheme not exported/applied in the Rust path:
+  template scheme and strength top-set RIR stand (ownership table).
+- Volume budget/compensation shaping and under-MEV set addition are
+  deliberate drops in the Rust path (core volume band owns weekly
+  volume); continuity calibration relaxation likewise (core
+  continuity stands). All explicit in prescription notes.
 - `top_set_safety_override` always false from the exporter (safety
   selection not resolved there); core honours it when supplied.
 - Double-progression/bodyweight/power slots carry null load with a
-  reason: P2 solves e1RM-sourced loads only.
+  reason: P2 solves e1RM-sourced loads only. The Python item builder
+  supplies those loads after conversion, as in the Python path.
 - `equipment` always null: no taxonomy field.
 - `node_budget` default is now 250,000 (owner decision after the
   first real corpus; see above). It still binds on synthetic
@@ -1052,14 +1085,28 @@ Each phase a PR to `development`.
   misses.
 - Volume ledger/time are scheme-fact accounting: no indirect or
   effective sets, no load-dependent structure, rest defaults to 0
-  only when the scheme carries none.
-- Minimum-session shaping not exported (deferred).
+  only when the scheme carries none. Post-conversion trims make the
+  ledger the core's pre-trim record.
+- Minimum-session shaping runs as the Python reducer post-conversion;
+  it is not exported into the core document.
 - Exposure intensity is a scheme-ratio estimate, not the built
   item's set-weighted intensity; P2 modifiers are not reflected in
   the P1 exposure class.
 - Injury load counts only linked exercises with exported weights;
-  Python additionally pre-orders pools by per-exercise risk so the
-  beam cannot prune the safer lift — exhaustive search needs no
-  pre-ordering, but dwell rank (tie-break) does not reflect risk.
+  a missing level value reads neutral, never zero. Python additionally
+  pre-orders pools by per-exercise risk so the beam cannot prune the
+  safer lift — exhaustive search needs no pre-ordering, but dwell rank
+  (tie-break) does not reflect risk.
+- Substitution load resolution (issue #88 part B) is not in this
+  schema: amend/substitution re-resolution stays Python.
+- Compiled-constant audit (issue #88): dwell
+  target/tau/probability/exploration_floor, modifier constants
+  (incl. clamp bounds `core_min_factor`/`core_max_factor` and
+  `continuity.anchor_max_excess` from `thresholds.v1.yaml`), spinal
+  cap/costs, warm-up/time constants and (v5) role-quality
+  thresholds/classes are all YAML-owned and supplied. The Python
+  automatic load-stack floor (`automatic_load_stack_floor` 0.80) is a
+  distinct, stricter post-stage guard governing both paths; the core
+  clamp (0.75) bounds core modifiers only.
 - Exporter reuses private `generator` helpers; public boundary
   follow-up.
