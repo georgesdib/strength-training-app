@@ -512,6 +512,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 | `schema_version` | Output version, currently `5`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, `sets`, `reps_low/high`, `rir_low/high`, `load_kg` (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg`, `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups). |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
+| `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Scheme sets only; no indirect/effective sets. |
 | `time_estimate_minutes` | Scheme sets/rest + warm-up allowance estimate. |
 | `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`. |
@@ -527,6 +528,36 @@ Constraint values P1 emits: `no_eligible_candidate` (essential slot),
 `top_set_intent` remain in the enum for later phases; in P1 those are
 soft hierarchy components, never infeasibility.) Successful output
 (CLI exit 0), not an error: caller decides fallback.
+
+### Snapshot metadata parity (issue #88)
+
+The persisted generated-session snapshot and the resolver metadata
+carry the same `candidate_pools`: the **eligible dwell-ordered pools**
+from `diagnostics.dwell_ordering`, not the raw input pools. Slots
+with no ordered pool are omitted from the map; a non-chosen
+choose-one alternative with eligible candidates is included (it is an
+alternative, not an omission). Preview rank/alternatives derive only
+from these ordered eligible pools.
+
+`omitted_slots` lists every omitted slot — not assigned and no
+eligible ordered pool — including each empty choose-one alternative.
+Excluded counts use the Python omission vocabulary
+(`pattern_disabled`, `pattern_not_permitted`, `constraint_veto`,
+`active_injury`, `unrated_pending_confirmation`/`unrated_excluded`,
+`cannot_do`, `will_do_preference`, `feels_bad_preference`);
+`dwell_cap` and eligible candidates are never counted. Cause/reason
+match Python's `_omission_diagnostic`: the injury-modified label
+appears only when an injury-excluded candidate would otherwise have
+been eligible. Structural `omitted_required_patterns` is carried
+into the `injury_modified`/`modified_session` note.
+
+The snapshot `rust` block persists full diagnostics
+(`exclusions`, `dwell_ordering`, `search_order`, `search`,
+`limitations`, `quality_key`) plus per-slot assignment details
+(`modifier_reasons`, `load_unknown_reason`, `adjusted_e1rm_kg`,
+`effective_rir`), alongside seed/source, schema version, CLI name,
+volume ledger, time estimate and warnings. The input document itself
+is not persisted; only its hash travels.
 
 ### Diagnostics
 
@@ -767,14 +798,18 @@ prescribe-failure style. The Python resolver is not consulted as a
 rescue and there is no accessory-only rescue. To return to Python,
 disable the flag. No extra logging and no shadow records/tables.
 
-**Seed semantics.** A fresh prescribe draws entropy; the seed used is
-stored in the generated-session snapshot (`generated_session.rust.seed`,
-with `seed_source` entropy/override/stored). A regeneration passing the
-stored seed reproduces the assignment; amendments copy the snapshot, so
-the seed carries over, and amend/substitution re-resolution stays
-Python in v1. The UI override pins the seed for debugging. Seeds are
-53-bit so every consumer (Python, Swift, web UI) round-trips them
-exactly in JSON.
+**Seed semantics.** Precedence: the UI seed override pins the seed
+for debugging and wins over everything; otherwise a regeneration or
+rebuild of the same date and session type reuses the seed stored in
+the latest stored plan's snapshot (`generated_session.rust.seed` on
+the prescription row — CLI `run --force` — or the issued-plan row —
+web publish for today, iOS plan worker, pre-generation), looked up in
+the `build_prescription` adapter every production entry point funnels
+through; otherwise a fresh prescribe draws entropy. `seed_source`
+records entropy/override/stored. Amendments copy the snapshot, so the
+seed carries over, and amend/substitution re-resolution stays Python
+in v1. Seeds are 53-bit so every consumer (Python, Swift, web UI)
+round-trips them exactly in JSON.
 
 **Conversion.** Items, ordered set groups (top set before back-offs),
 warm-up ramps (logged downstream at the RIR 6 warm-up sentinel), the
@@ -841,6 +876,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core + rebuilds | Ramps rebuilt when a reducer moves a load. |
 | VBT, technique throttle, minimum session, time fit, finalise | (b) Python reducers | As before, Python order. |
+| Seed | Adapter | UI override > stored snapshot seed (same date/type, via `build_prescription`: web prescribe, CLI `--force`, iOS worker, pre-generation) > entropy. |
 | Deload | (b) Python reducer | Scoped reduction post-conversion; adapter stamps top-set blocker only — no core deload modifier, no double-apply. |
 
 ## P2 load design (clean-slate modifiers)
