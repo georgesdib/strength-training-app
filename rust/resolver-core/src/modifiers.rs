@@ -1,13 +1,11 @@
 //! Clean load modifiers (P2, issue #80 option B).
 //!
-//! Principles, implemented from scratch — not a port of the Python
-//! modifier stack. Ownership is split (issue #88, schema v4): the core
-//! owns only the modifiers below. Readiness was retired in Python
-//! (DEC-READINESS-25) and has no core field; deload and per-lift
-//! adjustment/injury ceiling are Python reducers that run after
+//! Principles per RESOLVER-ALGORITHM.md / AS-IMPLEMENTED.md. Ownership is split (issue #88, schema v4): the core
+//! owns only the modifiers below. Readiness is retired (DEC-READINESS-25) and has no core field; deload and per-lift
+//! adjustment/injury ceiling are adapter reducers that run after
 //! conversion, and competition taper only blocks top-set structure —
 //! a core load multiplier for any of those would double-apply or
-//! invent policy Python does not have.
+//! invent undocumented policy.
 //!
 //! * **Flare** reduces main/spinal-loading lifts and floors RIR; a mild
 //!   flare only floors RIR on the main lift.
@@ -189,7 +187,7 @@ mod tests {
 
     #[test]
     fn no_core_modifier_raises_load() {
-        // Schema v4 removed the readiness raise (retired in Python) and
+        // Schema v4 removed the readiness raise (retired, DEC-READINESS-25) and
         // the invented deload/taper multipliers: flare/continuity only
         // ever reduce, and the supplied max bound is 1.0.
         let (mut doc, slot, cand) = setup();

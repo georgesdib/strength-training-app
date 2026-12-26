@@ -2,7 +2,7 @@
 //!
 //! Eligibility: main role, at least two sets, usable adjusted load, no
 //! blocker (deload/competition taper/flare — structure only; the
-//! deload reduction and per-lift adjustment are Python-owned and run
+//! deload reduction and per-lift adjustment are adapter-owned and run
 //! after conversion, issue #88).
 //! Unexpected blockers are `fallback` under preferred intent and
 //! `unsatisfied` under required; the injury-preference safety override
@@ -98,7 +98,7 @@ pub fn decide(
     // to 1 in the exporter), capped at the fallback ceiling. No
     // readiness raise: readiness is retired (DEC-READINESS-25); a
     // one-step per-lift adjustment is absorbed after conversion by
-    // the Python reducer, exactly as in the Python pipeline.
+    // the adapter reducer after conversion.
     let top_rir = constraint.top_rir.min(constraint.fallback_above_rir);
     let inc = candidate
         .load_increment_kg
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn taper_blocker_withholds_structure_without_load_multiplier() {
-        // Competition taper (issue #88): Python taper only blocks the
+        // Competition taper (issue #88) only blocks the
         // top set; there is no core taper load multiplier to apply.
         let (mut doc, s, c) = setup(TopSetIntent::Preferred);
         doc.constraints.top_set.blockers.taper = true;

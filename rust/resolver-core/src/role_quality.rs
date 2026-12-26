@@ -5,7 +5,7 @@
 //! criterion order and role priority are supplied in
 //! `settings.role_quality` (exported from
 //! `resolver-role-quality.v1.yaml`, schema v5): a config edit moves
-//! this comparison exactly as it moves Python's. Missing data returns
+//! this comparison; YAML is authoritative. Missing data returns
 //! the scale's neutral class and records a limitation — never
 //! evidence of a deficit, a surplus or a complement, and never an
 //! optimistic guess.
@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn supplied_thresholds_and_classes_move_the_class() {
-        // Issue #88: a config edit must move Rust exactly as Python.
+        // Issue #88: a supplied config edit must move the class.
         // Heavy band 0.80 -> 0.90 drops a 0.85 exposure below band;
         // volume tolerance 0.15 -> 0.50 turns a past-tolerance fill
         // into fills_deficit; a class edit renames the ordinal.
