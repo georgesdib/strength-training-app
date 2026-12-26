@@ -485,7 +485,7 @@ def validate_output(
         emitted = [s for s in group.get("slot_ids") or [] if s in seen_slots]
         alternatives = [slot_by_id[s] for s in group.get("slot_ids") or [] if s in slot_by_id]
         any_eligible = any(_eligible(slot, eligibility) for slot in alternatives)
-        essential = any(slot.get("essential") for slot in alternatives)
+        has_main = any(slot.get("role") == "main" for slot in alternatives)
         if len(emitted) > 1:
             fail(
                 "choose_one_exactly_one",
@@ -497,16 +497,20 @@ def validate_output(
                 f"group {group['id']} emitted none although an alternative "
                 "has eligible candidates",
             )
-        elif not emitted and essential:
+        elif not emitted and has_main:
             fail(
                 "choose_one_exactly_one",
-                f"essential group {group['id']} empty in a resolved output; "
+                f"main group {group['id']} empty in a resolved output; "
                 "that is typed infeasibility, not a skip",
             )
     for slot in slots:
         if slot["id"] in seen_slots or slot["id"] in grouped:
             continue
-        if slot.get("essential"):
+        if slot.get("role") == "main" or (
+            slot.get("essential") and _eligible(slot, eligibility)
+        ):
+            # Main always; essential non-main only when it had eligible
+            # candidates (empty pool = injury-modified omission).
             fail(
                 "essential_slot_missing",
                 f"essential slot {slot['id']} missing from a resolved output",
@@ -749,6 +753,18 @@ def validate_output(
 
     required = constraints.get("required_patterns") or []
     uncovered = _uncovered_required(required, [c for _s, c, _e in chosen])
+    if uncovered and any(
+        w.get("code") == "required_patterns_relaxed_omitted_slots"
+        for w in output.get("warnings") or []
+    ):
+        # Excused only for patterns no eligible candidate in any
+        # remaining slot could cover (omitted-slot relaxation).
+        coverable = {
+            c.get("pattern")
+            for slot in slots
+            for c in _eligible(slot, eligibility)
+        }
+        uncovered = [p for p in uncovered if p in coverable]
     if uncovered:
         fail(
             "required_pattern_uncovered",

@@ -255,15 +255,19 @@ infeasibility when no complete assignment was reached. Prune counts
 (`pruned_spinal`, `pruned_required_pattern`, `pruned_bound`) are in
 diagnostics.
 
-Empty pools: a non-essential slot/group with no eligible candidate
-is skipped with a warning (`slot_skipped_no_eligible_candidate` /
-`choose_one_group_skipped_no_eligible_candidate`) — never a voluntary
-skip when options exist. Typed infeasibility is reserved for
-essential structure: essential slot empty
-(`no_eligible_candidate`), essential choose-one group empty
-(`choose_one_unsatisfiable`), required pattern uncoverable
-(`required_pattern_uncovered`), spinal cap (`spinal_cap`), or budget
-exhaustion with no assignment. A skipped slot that was the only
+Empty pools: a non-main slot/group with no eligible candidate is
+omitted with a warning (`slot_skipped_no_eligible_candidate` /
+`choose_one_group_skipped_no_eligible_candidate`) — essential flag
+or not, never a voluntary skip when options exist. This is the
+injury-modified-session principle (DEC-RESOLVER-38): the athlete
+keeps the main lift and every safe slot; required patterns only
+omitted slots could cover are relaxed with a
+`required_patterns_relaxed_omitted_slots` warning. Typed
+infeasibility is reserved for the main lift: main slot empty
+(`no_eligible_candidate`), main choose-one group empty
+(`choose_one_unsatisfiable`), required pattern uncoverable by the
+remaining slots (`required_pattern_uncovered`), spinal cap
+(`spinal_cap`), or budget exhaustion with no assignment. A skipped slot that was the only
 cover for a required pattern therefore still yields
 `required_pattern_uncovered`, not a quiet omission.
 
@@ -740,9 +744,15 @@ Per session, as-of its date and type:
 As-of semantics: history, suitability, previous choices, injury and
 flare are as-of the session date. Injury/flare are *known-as-of*: a
 symptom reading entered after the export date does not vote on that
-date even if dated before it — the first real corpus run had a
-current injury emptying `bench_support` for sessions before it
-existed (`rust_infeasible_python_ok` ×3). Dwell counters are
+date even if dated before it. The December 2026
+`rust_infeasible_python_ok` ×3 turned out not to be that leak: a
+mild (level-1) shoulder flare genuinely active 2–12 Dec emptied
+`bench_support`, Python omitted the slot (injury-modified session),
+and Rust initially treated the essential support slot as typed
+infeasibility. Core now omits empty non-main slots and relaxes
+their required patterns (above); re-run: 15 `different_valid`,
+0 `rust_infeasible_python_ok`, 1 `both_failed` (main lift itself
+injury-emptied — both sides correctly refuse). Dwell counters are
 reconstructed from distinct working training days before the date,
 modulo the dwell target (exact while the target is unchanged and no
 counter was hand-edited). Readiness/deload/taper still export as
@@ -755,9 +765,10 @@ report. Spinal divergence carries the per-exposure unit difference
 
 ### First real corpus result (2026-12-26) and the 250k budget
 
-16 comparable sessions (20 `pre_profile`): 12 `different_valid`,
-0 `rust_invalid`, 3 `rust_infeasible_python_ok` (the injury leak
-above), 1 `both_failed`. Rust median 2.29 s on odroid-1 vs Python
+16 comparable sessions (20 `pre_profile`): initially 12
+`different_valid`, 0 `rust_invalid`, 3
+`rust_infeasible_python_ok` (the omission gap above, since fixed;
+re-run 15/0/1 `both_failed`). Rust median 2.29 s on odroid-1 vs Python
 23.87 s. Budget bound 7/16 at 200,000; raised re-runs matched
 best-so-far 7/7, with exhaustive counts typically 219–223k (outliers
 558k/911k). Owner decision: default budget **250,000** — proof on
@@ -779,6 +790,14 @@ Applied to the measured primary runs, in order:
   not run ⇒ **`beam_fallback_design`**: exhaustive at an affordable
   budget is not proven to reproduce best-so-far, so design the bounded
   beam fallback (or a larger budget with measured cost).
+
+Measured caveat (2026-12-26 re-run): at 250,000 the budget binds
+3/16 and raised re-runs changed the selection in 2 — but both
+changes were a single accessory swap (hyperextension →
+back_extension in the erector slot), main/secondary identical.
+The verdict rule therefore overstates the materiality; keeping
+250,000 with best-so-far is defensible, and a beam fallback is
+not justified by accessory-level differences alone.
 
 ### Running it on odroid-1 (owner)
 
