@@ -498,8 +498,13 @@ pub struct ModifierSettings {
 pub struct DwellSettings {
     /// Cap: candidates at or above this dwell count rotate out (unless all are).
     pub target: u32,
-    /// Bounded-factor scale: weight is `0.10 + 1 - exp(-count/tau)`.
+    /// Bounded-factor scale: weight is
+    /// `exploration_floor + 1 - exp(-count/tau)`.
     pub tau: f64,
+    /// Weight floor so a zero-dwell candidate stays reachable.
+    /// Supplied from `resolver.dwell.exploration_floor` YAML; distinct
+    /// from `probability` (last-choice fold).
+    pub exploration_floor: f64,
     /// Last-choice fold: the last choice's weight is multiplied by
     /// `1 - probability`.
     pub probability: f64,

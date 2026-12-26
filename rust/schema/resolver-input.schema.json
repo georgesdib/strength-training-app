@@ -514,6 +514,11 @@
         "dwell": {
           "additionalProperties": false,
           "properties": {
+            "exploration_floor": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
             "probability": {
               "maximum": 1,
               "minimum": 0,
@@ -538,6 +543,7 @@
             "target",
             "tau",
             "probability",
+            "exploration_floor",
             "seed"
           ],
           "type": "object"
