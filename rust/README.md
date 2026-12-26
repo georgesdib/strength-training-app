@@ -842,9 +842,7 @@ projected forecast items, and the weekly volume-drop shape. Internal
 builds that name a template or force `use_resolver=False` (evaluator
 candidates, forecast, amend substitution) stay Python by design.
 
-Known limitations carried over from the experiment: undulation (DUP)
-scheme changes are not applied in this path (template scheme stands,
-explicit in notes/warning when a plan would have applied),
+Known limitations carried over from the experiment:
 `top_set_safety_override` is always false from the exporter, spinal
 arithmetic is per-exposure rather than Python's set/intensity scaling,
 and a chosen exercise with no e1RM basis and no earlier working load
@@ -878,10 +876,10 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Injury ceiling + per-lift adjustment | (b) Python reducer (added) | Same stage/order as Python; top-set groups reconciled, warm-ups rebuilt. |
 | Back-flare effort hold + erector dose | (b) Python reducer (added) | Core already floors covered items (hold reviews, never a second cut); dose ceiling and uncovered essential holds are Python's. |
 | Automatic load-stack cap (20%) | (b) Python reducer (added) | Over cumulative core×injury/lift factor; decay already in e1RM basis. |
-| Weekly volume budget / compensation | (c) Dropped | Core band/ledger owns weekly volume; compensation adds an exercise the core never selected. Enabled flags + not-applied status in notes. |
-| Under-MEV progression | (c) Dropped | Additive: would invalidate ledger/time and re-add accounted volume. Explicit note when enabled. |
+| Weekly volume budget / compensation | (c) Dropped | Not equivalent: core only *selects* among fixed-set slots so done+session total lands in the weekly band (symmetric closeness); it cannot move/add/trim sets per group, project remaining sessions, add a compensation exercise, or run the drop template. Python budget does all of those. Enabled flags + not-applied status in notes. |
+| Under-MEV progression | (c) Dropped | Not covered by the band: multi-week below-landmark detection plus one added accessory set. Core band is this-week total only. Explicit note when enabled. |
 | Exposure trim, MRV volume cap, spinal trim | (b) Python reducers (added) | One-directional trims of non-essential work, Python order. |
-| Undulation (DUP) | (c) Dropped | Scheme applicability + Python load rebuild would overwrite Rust loads/scheme/snapshot. Template scheme stands; warning + note when a plan would have applied. |
+| Undulation (DUP) | (b) Python reducer (added, owner decision) | Same YAML cycle/schemes and applicability as Python; converted loads rescale to scheme reps at the same RIR (core modifiers preserved once, no Python solver rebuild). `undulation`/`undulation_week` notes and DUP warning match the Python path. |
 | Recovery guard, same-date session | (b) Python reporting (added) | Advisory notes/warnings, no item change. |
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core + rebuilds | Ramps rebuilt when a reducer moves a load. |
