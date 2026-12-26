@@ -7948,7 +7948,57 @@ class Handler(BaseHTTPRequestHandler):
             top_set_intent=top_set_intent,
         )
         build_started = time.perf_counter()
+        rust_enabled = bool(
+            (settings_profile.state(conn, for_date).get("resolved") or {}).get(
+                "rust_resolver.enabled"
+            )
+        )
         try:
+            if rust_enabled:
+                # Preview must show what generation will do: with the
+                # Rust flag on that is the Rust build (issue #80).
+                from strength_coach.prescribe import rust_prescriber
+
+                prescription = build_prescription(
+                    conn,
+                    for_date=for_date,
+                    session_type=session_type,
+                    minimum_session=minimum_session,
+                    minimum_target_minutes=target_minutes,
+                    minimum_include_main=minimum_include_main,
+                    technique_throttle=technique_throttle,
+                    technique_throttle_pattern=technique_patterns,
+                    deload_decision=deload_decision,
+                    deload_diagnostics=deload_diagnostics,
+                    drop_confirmed=_truth(body.get("drop_confirmed")),
+                    top_set_intent=top_set_intent,
+                )
+                parts = rust_prescriber.preview_parts(prescription)
+                payload = prescription_dict(prescription)
+                payload["ok"] = True
+                payload["build_ms"] = _elapsed_ms(build_started)
+                payload["choices"] = parts["choices"]
+                payload["pending_ratings"] = list(
+                    (prescription.notes.get("resolver") or {}).get(
+                        "pending_ratings"
+                    )
+                    or []
+                )
+                payload["beam"] = parts["beam"]
+                payload["projected_week"] = prescription.notes.get("volume_budget")
+                payload["session_time"] = prescription.notes.get("session_time")
+                payload["policy_digest"] = parts["policy_digest"]
+                payload["catalogue_digest"] = parts["catalogue_digest"]
+                payload["template_digest"] = parts["template_digest"]
+                payload["input_hash"] = parts["input_hash"]
+                payload["scheduled_suggestion"] = (
+                    deload_feature.suggestion_copy(
+                        scheduled_suggestion, reactive,
+                        config=resolved_settings.deload,
+                    )
+                    if scheduled_suggestion is not None else None
+                )
+                return payload
             resolved = resolver.build_resolved(
                 conn,
                 for_date=for_date,

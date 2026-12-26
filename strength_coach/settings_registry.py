@@ -425,9 +425,20 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "settings-defaults.v1.yaml", "prescription_policy",
            "Deterministic final ordering after the score.",
            choices=("least_recent", "canonical", "blueprint")),
-        # Rust resolver experiment (issue #80): its own section in the web
-        # UI. The node budget caps exhaustive search in the Rust core; the
-        # exporter reads this profile value into settings.node_budget.
+        # Rust resolver (issue #80): its own section in the web UI. The
+        # flag switches server-side generation to export -> Rust CLI ->
+        # validity check -> conversion; a Rust failure then fails the
+        # prescribe with no Python fallback. The node budget caps
+        # exhaustive search in the Rust core; the exporter reads it into
+        # settings.node_budget.
+        _d("rust_resolver.enabled", "Rust resolver", "Use Rust resolver", "bool",
+           _profile_default("rust_resolver.enabled"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Generate prescriptions with the Rust resolver instead of the "
+           "Python resolver. If the Rust CLI is missing, times out, "
+           "returns invalid output or reports infeasible, the prescribe "
+           "fails — there is no Python fallback. Amendments and "
+           "substitutions stay on the Python solver."),
         _d("rust_resolver.node_budget", "Rust resolver", "Search node budget", "int",
            _profile_default("rust_resolver.node_budget"),
            "settings-defaults.v1.yaml", "prescription_policy",
@@ -436,6 +447,26 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "binds). 250,000 from the P3 corpus: typical exhaustive counts "
            "219-223k, best-so-far matched the winner 7/7 at 200k.",
            minimum=1000, maximum=5000000),
+        _d("rust_resolver.cli_path", "Rust resolver", "CLI path", "str",
+           _profile_default("rust_resolver.cli_path"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Path to the resolver-cli binary (cargo build --release in "
+           "rust/). A relative path resolves against the server working "
+           "directory. Only read when the Rust resolver is enabled."),
+        _d("rust_resolver.timeout_seconds", "Rust resolver", "CLI timeout (seconds)",
+           "int", _profile_default("rust_resolver.timeout_seconds"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Hard bound on one Rust CLI run. A timeout fails the "
+           "prescribe; it never falls back to the Python resolver.",
+           minimum=1, maximum=300),
+        _d("rust_resolver.seed_override", "Rust resolver", "Seed override (-1 = entropy)",
+           "int", _profile_default("rust_resolver.seed_override"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Debugging: -1 draws a fresh entropy seed per prescribe "
+           "(stored in the prescription snapshot); any other value pins "
+           "the dwell seed so the same inputs reproduce the same "
+           "selection.",
+           minimum=-1, maximum=9007199254740991),
         _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "off builds straight sets; preferred accepts a straight-set fallback; required marks "

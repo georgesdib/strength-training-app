@@ -47,6 +47,11 @@ class ResolverSettings:
     competition_peak_weeks: int
     competition_taper_days: int
     rust_node_budget: int = 250_000
+    rust_enabled: bool = False
+    rust_cli_path: str = "rust/target/release/resolver-cli"
+    rust_timeout_seconds: int = 30
+    # -1 = entropy per fresh prescribe; >= 0 pins the dwell seed.
+    rust_seed_override: int = -1
 
     @classmethod
     def load(cls, conn, on_date: str) -> ResolverSettings:
@@ -94,5 +99,11 @@ class ResolverSettings:
             # .get: input documents recorded before this setting existed
             # replay with the corpus-derived default.
             rust_node_budget=int(values.get("rust_resolver.node_budget", 250_000)),
+            rust_enabled=bool(values.get("rust_resolver.enabled", False)),
+            rust_cli_path=str(
+                values.get("rust_resolver.cli_path", "rust/target/release/resolver-cli")
+            ),
+            rust_timeout_seconds=int(values.get("rust_resolver.timeout_seconds", 30)),
+            rust_seed_override=int(values.get("rust_resolver.seed_override", -1)),
         )
 

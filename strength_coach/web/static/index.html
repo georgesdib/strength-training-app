@@ -1410,8 +1410,11 @@
         </div>
         <div id="settings-resolver-fields"><p class="empty">Loading resolver settings…</p></div>
         <div class="panel-head"><h3>Rust resolver</h3></div>
-        <p class="section-help">Experimental Rust resolver (issue #80). The search node budget
-          caps exhaustive search; when it binds, the best-so-far assignment is returned and
+        <p class="section-help">Rust resolver (issue #80). When enabled, server-side generation
+          (app requests, web, 02:00 pre-generation) runs the Rust CLI and converts its result to
+          the usual prescription; if Rust fails the prescribe fails — there is no Python
+          fallback. Amendments and substitutions stay on the Python solver. The node budget caps
+          exhaustive search; when it binds, the best-so-far assignment is returned and
           diagnostics say so. Saved with the resolver settings below.</p>
         <div id="settings-rust-resolver-fields"><p class="empty">Loading Rust resolver settings…</p></div>
         <div class="panel-head"><h3>Dwell counters</h3>
