@@ -1231,9 +1231,9 @@ async function loadPatterns() {
   try {
     const data = await api("/api/patterns");
     patternRows = data.patterns || [];
-    host.innerHTML = "<table><thead><tr><th>Pattern</th><th>Family</th><th>Enabled</th><th>Reachable</th></tr></thead><tbody>" +
+    host.innerHTML = "<table><thead><tr><th>Pattern</th><th>Family <span class='muted'>read-only</span></th><th>Enabled</th><th>Reachable</th></tr></thead><tbody>" +
       patternRows.map((row) => `<tr><td>${esc(row.pattern)}</td>` +
-        `<td><input data-pattern-family="${esc(row.pattern)}" value="${esc(row.family)}"></td>` +
+        `<td><code>${esc(row.family)}</code></td>` +
         `<td><input type="checkbox" data-pattern-enabled="${esc(row.pattern)}"${row.enabled ? " checked" : ""}></td>` +
         `<td>${row.reachable ? "yes" : "<strong>unreachable</strong>"}</td></tr>`).join("") +
       "</tbody></table>" +
@@ -1248,7 +1248,7 @@ async function savePatterns() {
   const updates = {};
   for (const row of patternRows) {
     updates[row.pattern] = {
-      family: document.querySelector(`[data-pattern-family="${row.pattern}"]`)?.value || row.family,
+      family: row.family,
       enabled: Boolean(document.querySelector(`[data-pattern-enabled="${row.pattern}"]`)?.checked),
     };
   }

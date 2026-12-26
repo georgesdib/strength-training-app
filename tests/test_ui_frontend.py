@@ -2604,6 +2604,15 @@ def test_exercise_save_reports_why_it_did_not_send() -> None:
     assert "loadExerciseCatalog().then" in exercises
 
 
+def test_pattern_family_is_read_only_in_the_patterns_panel() -> None:
+    page = INDEX.read_text(encoding="utf-8")
+    exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")
+    assert "Family <span class='muted'>read-only</span>" in exercises
+    assert "data-pattern-family" not in exercises
+    assert "family: row.family" in exercises
+    assert "read-only here: change it together with" in page
+
+
 def test_exercise_selection_catalogue_editors_are_exposed() -> None:
     page = INDEX.read_text(encoding="utf-8")
     exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")

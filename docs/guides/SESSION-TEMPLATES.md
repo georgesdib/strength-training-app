@@ -157,7 +157,9 @@ group is skipped with a warning.
 
 Fine patterns remain the history/analytics labels. `config/patterns.v1.yaml`
 maps each pattern to a coarse family and an `enabled` flag (Exercises →
-Patterns in the web UI). A disabled pattern is eligible nowhere; required
+Patterns in the web UI). The panel shows the family read-only and edits only
+`enabled`; change a family in the file together with the corresponding
+`allowed_families` and pool `families` references. A disabled pattern is eligible nowhere; required
 coverage for a disabled pattern is ignored with a warning. Candidate pools in
 `config/catalogue.v1.yaml` are structured `{exercises, families}`; family
 members expand after explicit entries, ordered by `(pattern, exercise_id)`.
