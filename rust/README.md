@@ -731,19 +731,10 @@ Rust/Python/future Swift — keep synthetic.
 ## Tests, lints, CI
 
 ```sh
-./check.sh rust   # fmt --check, clippy -D warnings, cargo test --locked,
-                  # RUSTDOCFLAGS=-D warnings cargo doc, release CLI build;
-                  # skips cleanly when cargo is absent
 cargo test --manifest-path rust/Cargo.toml --locked
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 cargo doc --manifest-path rust/Cargo.toml --no-deps
 ```
-
-The Python real-CLI tests hard-code
-`rust/target/release/resolver-cli` and skip when it is absent; the
-rust lane (and the `full` lane, when cargo is present) builds it
-first and sets `REQUIRE_RUST_CLI=1`, under which a missing binary
-fails instead of skipping (`CI=true` also requires it).
 
 Clippy `all`+`pedantic` workspace lints; test modules allow pedantic.
 Tests: per-module unit tests (eligibility reasons/precedence, dwell
@@ -761,12 +752,9 @@ incl. gaps, harness end-to-end against the release CLI when built
 classification/load-bucket/budget-verdict units.
 
 CI: `rust resolver` job in `.github/workflows/ci.yml` (owner-added in
-`b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache,
-on `main` per branch policy (no development-branch CI). Development
-PRs are therefore gated locally: `./check.sh full` is required before
-push (it builds the release CLI and sets `REQUIRE_RUST_CLI=1` when
-cargo is present); the pre-push hook (`tools/check.py install-hook`)
-runs the fast lane.
+`b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache.
+Triggers unchanged: workflow runs on `main` PRs/pushes per branch policy,
+so Rust lane does not run on `development` pushes until policy changes.
 
 ## Relationship to Python resolver
 
@@ -875,7 +863,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare_level` is the only core modifier input (schema v4/v5). |
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier, as in Python); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in schema v4/v5. |
-| Continuity (gap scaling, anchor cap) | (a) Rust core | Python calibration relaxation (c) dropped: core factor stands; `continuity_calibration` note says not-applied. |
+| Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Gaps vs Python: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss, session-gap vs per-exercise-gap trigger differs. `continuity_calibration` note says not-applied. |
 | Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
 | Injury ceiling + per-lift adjustment | (b) Python reducer (added) | Same stage/order as Python; top-set groups reconciled, warm-ups rebuilt. |
 | Back-flare effort hold + erector dose | (b) Python reducer (added) | Core already floors covered items (hold reviews, never a second cut); dose ceiling and uncovered essential holds are Python's. |
