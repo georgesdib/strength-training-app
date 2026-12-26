@@ -981,7 +981,9 @@ def _build_with_rust(
     # (core flare/continuity x injury/lift here; decay is already in
     # the exported e1RM basis, so it is not in this factor).
     before_cap = items
-    capped_items, stack_warnings = _cap_automatic_load_stack(tuple(items))
+    capped_items, stack_warnings = _cap_automatic_load_stack(
+        tuple(items), floor=resolved_thresholds.automatic_load_stack_floor
+    )
     warnings.extend(stack_warnings)
     items = reconcile(before_cap, list(capped_items))
 
@@ -2814,7 +2816,9 @@ def _build_on_store(
         context, items, thresholds, resolved, fallback_level, reduction_factors,
     )
     warnings.extend(continuity_warnings)
-    capped_items, stack_warnings = _cap_automatic_load_stack(tuple(items))
+    capped_items, stack_warnings = _cap_automatic_load_stack(
+        tuple(items), floor=thresholds.automatic_load_stack_floor
+    )
     items = list(capped_items)
     warnings.extend(stack_warnings)
 
@@ -3561,7 +3565,7 @@ def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
 
 
 def _cap_automatic_load_stack(
-    items: tuple[PrescriptionItem, ...], *, floor: float = 0.80,
+    items: tuple[PrescriptionItem, ...], *, floor: float,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...]]:
     """Keep automatic load reductions (decay/adjustment/continuity) at or above the floor.
 
@@ -3590,7 +3594,8 @@ def _cap_automatic_load_stack(
         dropped.append(item.exercise_id)
     if dropped:
         warnings.append(
-            "automatic load stack capped at 20% reduction: " + ", ".join(dropped)
+            f"automatic load stack capped at {(1.0 - floor) * 100:.0f}% reduction: "
+            + ", ".join(dropped)
         )
     return tuple(out), tuple(warnings)
 

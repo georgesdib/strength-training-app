@@ -76,6 +76,18 @@ modifiers:
   # Mild flare (level 1): effort only -- hold at RIR 2-4, leave the erector dose alone
   # (DEC-SYMPTOM-07). Softer than a full flare, still more conservative than training as written.
   back_flare_mild_main_rir: 2
+  # Rust core combined-modifier clamp (flare x continuity in core load
+  # solving). Distinct from automatic_load_stack_floor below: the core
+  # clamp bounds core modifiers only, before Python injury/lift stages.
+  core_min_factor: 0.75
+  # No core modifier raises a load (readiness raise retired,
+  # DEC-READINESS-25), so the ceiling is 1.0.
+  core_max_factor: 1.0
+  # Python automatic load-stack floor: decay/adjustment/continuity
+  # reductions together may not exceed 20% before planned deload /
+  # technique throttle. Governs both Python and Rust flag-on paths
+  # (post-conversion reducer), hence stricter than core_min_factor.
+  automatic_load_stack_floor: 0.80
 
 continuity:
   # Detraining evidence: two weeks of cessation already reduces fast/eccentric strength, and
@@ -87,3 +99,8 @@ continuity:
   medium_load_multiplier: 0.95
   long_load_multiplier: 0.90
   rir_bump: 1
+  # Rust continuity anchor: after a medium/long gap, adjusted e1RM may
+  # not exceed the last-performance anchor e1RM by more than this
+  # fraction. 0.0 = never above the anchor on return. Python continuity
+  # has no anchor cap; this is Rust-core policy, config-owned here.
+  anchor_max_excess: 0.0

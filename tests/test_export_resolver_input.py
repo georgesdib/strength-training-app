@@ -159,6 +159,9 @@ def test_exports_full_document_for_synthetic_session() -> None:
         "deload_load_multiplier", "deload_rir_add", "taper_load_multiplier",
     } & set(settings["modifiers"])
     assert settings["modifiers"]["max_factor"] == 1.0
+    assert settings["modifiers"]["min_factor"] == 0.75
+    assert settings["modifiers"]["continuity_anchor_max_excess"] == 0.0
+    assert settings["dwell"]["exploration_floor"] == 0.10
     assert settings["modifiers"]["continuity_long_gap_days"] == 56
     assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
@@ -556,3 +559,38 @@ def test_role_quality_config_change_reaches_document() -> None:
     assert changed["exposure"]["e1rm_full_days"] == 7
     assert changed["volume_usefulness"]["tolerance"] == 0.50
     assert changed["specificity"]["classes"]["same_lift"] == 9
+
+
+def test_yaml_owned_constants_mutation() -> None:
+    """#88: clamp/anchor/stack-floor/dwell-floor are YAML, not code."""
+    from strength_coach.prescribe.config import Thresholds
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("thresholds")
+    baseline = Thresholds.from_document(raw)
+    assert baseline.core_min_factor == 0.75
+    assert baseline.core_max_factor == 1.0
+    assert baseline.automatic_load_stack_floor == 0.80
+    assert baseline.continuity_anchor_max_excess == 0.0
+
+    mutated = json.loads(json.dumps(raw))
+    mutated["modifiers"]["core_min_factor"] = 0.70
+    mutated["modifiers"]["core_max_factor"] = 1.02
+    mutated["modifiers"]["automatic_load_stack_floor"] = 0.85
+    mutated["continuity"]["anchor_max_excess"] = 0.03
+    changed = Thresholds.from_document(mutated)
+    assert changed.core_min_factor == 0.70
+    assert changed.core_max_factor == 1.02
+    assert changed.automatic_load_stack_floor == 0.85
+    assert changed.continuity_anchor_max_excess == 0.03
+
+    # Dwell exploration floor is its own YAML key, distinct from the
+    # last-choice probability that happens to share the 0.1 default.
+    defaults, _src = config_io.load_yaml("settings_defaults")
+    values = dict(defaults["defaults"])
+    assert ResolverSettings.from_values(values).dwell_exploration_floor == 0.10
+    values["resolver.dwell.exploration_floor"] = 0.25
+    settings = ResolverSettings.from_values(values)
+    assert settings.dwell_exploration_floor == 0.25
+    assert settings.dwell_probability == 0.1

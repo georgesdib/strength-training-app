@@ -258,6 +258,7 @@ pub fn input() -> ResolverInput {
                 target: 7,
                 tau: 0.5,
                 probability: 0.10,
+                exploration_floor: 0.10,
                 seed: Some(42),
             },
             node_budget: 200_000,
