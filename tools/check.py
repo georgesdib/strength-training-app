@@ -9,6 +9,7 @@
     python tools/check.py full            # exactly what CI runs: ruff + typing + pyright + pytest
     python tools/check.py typing [--deep]  # standard audit; --deep adds library source types
     python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
+    python tools/check.py rust            # cargo fmt/clippy/test/doc + release CLI build (skips without cargo)
     python tools/check.py install-hook    # optional pre-push hook running the fast lane
 
 Why this exists: the default pytest selection is ~2,500 tests and takes ~11 minutes, so running
@@ -19,6 +20,8 @@ that actually cover it. Run `full` once before a push (or let CI do it); never r
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -66,9 +69,9 @@ DEFAULT_TESTS = (
 )
 
 
-def _run(args: list[str], *, what: str) -> int:
+def _run(args: list[str], *, what: str, env: dict[str, str] | None = None) -> int:
     print(f"$ {' '.join(args)}", flush=True)
-    completed = subprocess.run(args, cwd=ROOT)
+    completed = subprocess.run(args, cwd=ROOT, env=env)
     if completed.returncode != 0:
         print(f"FAILED: {what}", file=sys.stderr)
     return completed.returncode
@@ -158,8 +161,19 @@ def lane_full() -> int:
     code = lane_deprecations()
     if code != 0:
         return code
+    # Build the release resolver CLI so the flag-on Python tests run
+    # instead of skipping, and require it: a missing binary after a
+    # successful build is a failure, not a skip (issue #88). Without
+    # cargo the lane stays Python-only and the tests skip as before
+    # (unless CI/REQUIRE_RUST_CLI already demands the binary).
+    env = None
+    if _cargo() is not None:
+        code = _build_release_cli()
+        if code != 0:
+            return code
+        env = {**os.environ, "REQUIRE_RUST_CLI": "1"}
     args = [_python(), "-m", "pytest", "-m", MARKERS, "--ignore=" + CI_IGNORE[0]]
-    return _run(args, what="CI selection")
+    return _run(args, what="CI selection", env=env)
 
 
 def lane_lint(files: list[str]) -> int:
@@ -202,6 +216,63 @@ def lane_docs() -> int:
                 what="docs tests")
 
 
+def _cargo() -> str | None:
+    """Cargo on PATH, else the usual rustup location, else None."""
+    found = shutil.which("cargo")
+    if found:
+        return found
+    candidate = Path.home() / ".cargo" / "bin" / "cargo"
+    return str(candidate) if candidate.is_file() and os.access(candidate, os.X_OK) else None
+
+
+def _build_release_cli() -> int:
+    """Build rust/target/release/resolver-cli for the Python tests."""
+    cargo = _cargo()
+    assert cargo is not None
+    return _run(
+        [cargo, "build", "--manifest-path", "rust/Cargo.toml",
+         "--release", "--locked", "-p", "resolver-cli"],
+        what="cargo build --release -p resolver-cli",
+    )
+
+
+def lane_rust() -> int:
+    """Rust resolver checks: fmt, clippy, tests, docs, release CLI (#88).
+
+    Local lane only. Without cargo it skips cleanly (exit 0 with a
+    message) so Python-only machines and the fast/full lanes are
+    unaffected; with cargo every step must pass.
+    """
+    cargo = _cargo()
+    if cargo is None:
+        print("rust lane: cargo not found (PATH or ~/.cargo/bin); skipping")
+        return 0
+    manifest = "rust/Cargo.toml"
+    steps: tuple[tuple[list[str], str, dict[str, str] | None], ...] = (
+        ([cargo, "fmt", "--manifest-path", manifest, "--check"], "cargo fmt", None),
+        (
+            [cargo, "clippy", "--manifest-path", manifest, "--all-targets",
+             "--locked", "--", "-D", "warnings"],
+            "cargo clippy",
+            None,
+        ),
+        ([cargo, "test", "--manifest-path", manifest, "--locked"], "cargo test", None),
+        (
+            [cargo, "doc", "--manifest-path", manifest, "--no-deps", "--locked"],
+            "cargo doc",
+            {**os.environ, "RUSTDOCFLAGS": "-D warnings"},
+        ),
+    )
+    for args, what, env in steps:
+        code = _run(args, what=what, env=env)
+        if code != 0:
+            return code
+    # The Python real-CLI tests hard-code the release binary path;
+    # build it here so a following pytest run exercises the flag-on
+    # path instead of skipping it.
+    return _build_release_cli()
+
+
 HOOK = """#!/bin/sh
 # Installed by `make hook`. Fast lane only: a push should not cost eleven minutes.
 set -e
@@ -222,7 +293,7 @@ def install_hook() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("lane", nargs="?",
-                        choices=("fast", "lint", "docs", "full", "install-hook", "typing", "deprecations"),
+                        choices=("fast", "lint", "docs", "full", "install-hook", "typing", "deprecations", "rust"),
                         default="fast")
     parser.add_argument("--deep", action="store_true",
                         help="for the typing and deprecations lanes: also analyze library source types")
@@ -240,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
         return lane_lint(args.files)
     if args.lane == "install-hook":
         return install_hook()
+    if args.lane == "rust":
+        return lane_rust()
     return lane_fast(args.files)
 
 
