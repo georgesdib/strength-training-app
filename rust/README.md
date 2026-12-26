@@ -1116,8 +1116,6 @@ Each phase a PR to `development`.
 
 ## Known P2 stubs / open modelling questions
 
-- Undulation (DUP) scheme not exported/applied in the Rust path:
-  template scheme and strength top-set RIR stand (ownership table).
 - Volume budget/compensation shaping and under-MEV set addition are
   deliberate drops in the Rust path (core volume band owns weekly
   volume); continuity calibration relaxation likewise (core

@@ -332,10 +332,10 @@ resolver's, because app/watch/offline/amend consume it unchanged:
   it (fmt/clippy/test/doc/release) and the full lane sets
   `REQUIRE_RUST_CLI=1` so a missing binary fails instead of skipping.
 - **Gating:** GitHub CI triggers on `main` only (owner branch policy;
-  no development-branch CI). The `quality` job must build or receive
-  the release binary — building in the separate Rust job alone leaves
-  flag-on tests skipping on a different runner; the workflow YAML for
-  this is owner-applied. Until then, and for `development` generally,
-  the gate is a required local `./check.sh full` before merge. A
-  green CI that never exercised export → CLI → validity → conversion
-  proves nothing about the flag-on path.
+  no development-branch CI). The `quality` job installs the Rust
+  toolchain, builds `rust/target/release/resolver-cli`, and sets
+  `REQUIRE_RUST_CLI=1` before pytest (applied in PR #92), so a missing
+  binary fails instead of skipping on that runner. For `development`
+  generally, the gate remains local: run `./check.sh full` before
+  merge. A green CI that never exercised export → CLI → validity →
+  conversion proves nothing about the flag-on path.
