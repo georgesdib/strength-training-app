@@ -89,7 +89,10 @@ def _request(base: str, path: str, *, method: str = "GET", body: dict | None = N
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        finally:
+            exc.close()
         raise SystemExit(f"{method} {path} -> HTTP {exc.code}: {detail}") from exc
 
 

@@ -165,7 +165,10 @@ def _urllib_transport(
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
             return response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        finally:
+            exc.close()
         raise LLMError(f"HTTP {exc.code} from {url}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise LLMError(f"could not reach {url}: {exc.reason}") from exc

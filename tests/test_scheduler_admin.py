@@ -53,7 +53,10 @@ def _post(base: str, path: str, payload: dict) -> tuple[int, dict]:
         with urllib.request.urlopen(request) as response:
             return response.status, json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode())
+        try:
+            return exc.code, json.loads(exc.read().decode())
+        finally:
+            exc.close()
 
 
 def _job(body: dict, key: str) -> dict:

@@ -143,7 +143,10 @@ def _get(base: str, path: str) -> tuple[int, bytes, dict[str, str]]:
         with urllib.request.urlopen(base + path) as response:
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(), dict(exc.headers)
+        try:
+            return exc.code, exc.read(), dict(exc.headers)
+        finally:
+            exc.close()
 
 
 def _get_json(base: str, path: str) -> tuple[int, dict]:
@@ -162,7 +165,10 @@ def _post_json(base: str, path: str, payload: dict) -> tuple[int, dict]:
         with urllib.request.urlopen(request) as response:
             return response.status, json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode() or "{}")
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        finally:
+            exc.close()
 
 
 def _post_upload(base: str, data: bytes) -> tuple[int, dict]:
@@ -176,7 +182,10 @@ def _post_upload(base: str, data: bytes) -> tuple[int, dict]:
         with urllib.request.urlopen(request) as response:
             return response.status, json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode() or "{}")
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        finally:
+            exc.close()
 
 
 @pytest.fixture
