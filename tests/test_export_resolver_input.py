@@ -1,4 +1,4 @@
-"""P1 exporter (issue #80): synthetic database in, resolver input document out.
+"""P2 exporter (issue #80): synthetic database in, resolver input document out.
 
 All data here is invented: an in-memory store, a synthetic profile and
 synthetic ratings. No real history is read or committed.
@@ -62,7 +62,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 2
+    assert document["schema_version"] == 3
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -109,6 +109,8 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert ssb["e1rm_basis"] is None
     assert ssb["load_increment_kg"] is not None
     assert ssb["equipment"] is None
+    assert ssb["continuity"] is None  # no last-used date in synthetic store
+    assert ssb["top_set_safety_override"] is False
 
     # Unrated candidates export as null suitability, distinct from a rating.
     unrated = [c for c in main["candidates"] if c["suitability"] is None]
@@ -123,6 +125,13 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["spinal"] == {"cap": 6.0, "spent": 0.0}
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
+    assert constraints["top_set"]["top_rir"] >= 0
+    assert set(constraints["top_set"]["blockers"]) == {
+        "deload", "taper", "adjustment", "readiness_drop_steps", "flare"
+    }
+    # Modifier inputs: unknown stays null, never assumed favourable.
+    assert document["modifiers"]["readiness_step"] is None
+    assert document["modifiers"]["deload"] is None
     volume_groups = {row["group"]: row for row in constraints["volume"]["groups"]}
     assert volume_groups["squat"]["done_sets"] == 0.0
     assert volume_groups["squat"]["target_sets"] > 0
@@ -138,6 +147,9 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert settings["node_budget"] == exporter.DEFAULT_NODE_BUDGET
     assert settings["role_quality_criteria"]["main"][0] == "specificity"
     assert settings["eligibility"]["unrated_mode"] in ("confirm", "exclude")
+    assert settings["modifiers"]["deload_load_multiplier"] == 0.90
+    assert settings["modifiers"]["continuity_long_gap_days"] == 56
+    assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
     assert settings["time"]["set_seconds"] > 0
 

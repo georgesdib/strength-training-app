@@ -29,7 +29,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 2);
+    assert_eq!(document["schema_version"], 3);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -46,14 +46,23 @@ fn valid_fixture_input_yields_resolved_selection() {
             "synthetic_ab_wheel"
         ]
     );
+    // P2: SSB squat e1RM 140, reps-low 3 @ RIR 2 -> 120.0 kg;
+    // top set @ RIR 1 -> 123.5, back-offs 104.5.
+    assert_eq!(document["assignment"][1]["load_kg"], 120.0);
+    assert_eq!(document["assignment"][1]["needs_load_basis"], false);
+    assert_eq!(document["assignment"][1]["top_set"]["status"], "applied");
     assert_eq!(
-        document["assignment"][1]["load_kg"],
-        serde_json::Value::Null
+        document["assignment"][1]["top_set"]["top_set"]["load_kg"],
+        123.5
     );
     assert_eq!(
-        document["assignment"][1]["load_unknown_reason"],
-        "loads_stubbed_p2"
+        document["assignment"][1]["top_set"]["back_offs"][0]["load_kg"],
+        104.5
     );
+    assert!(!document["assignment"][1]["warmups"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(document["diagnostics"]["search"]["budget_bound"], false);
     assert_eq!(document["diagnostics"]["search"]["exhaustive"], true);
     assert_eq!(
@@ -75,7 +84,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([2]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([3]));
 }
 
 #[test]

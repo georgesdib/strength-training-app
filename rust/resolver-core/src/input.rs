@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The only input schema version this build understands.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 2;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +32,10 @@ pub struct ResolverInput {
     pub choose_one_groups: Vec<ChooseOneGroup>,
     /// Hard constraints and targets for this session/week.
     pub constraints: Constraints,
+    /// Session-level modifier inputs (readiness/deload/taper/flare/
+    /// adjustment). `None` fields are unknown and neutral, never assumed
+    /// favourable; each unknown that could matter is named in diagnostics.
+    pub modifiers: ModifierInputs,
     /// Algorithm settings; only criterion order is configurable policy,
     /// hierarchy and class values are code.
     pub settings: Settings,
@@ -302,6 +306,15 @@ pub struct Candidate {
     /// list means no active region loads it. Never a filter: hard
     /// injury exclusion is `injury_excluded` above.
     pub injury_regions: Vec<String>,
+    /// Continuity anchor: gap since this exercise was last performed and
+    /// the load/e1RM actually achieved then, if known. Feeds the clean
+    /// continuity modifier; `None` is neutral, never a fresh-start guess.
+    pub continuity: Option<ContinuityAnchor>,
+    /// The injury-preference safety override selected this candidate as a
+    /// lower-load primary lift. When true and top-set structure cannot
+    /// apply, the outcome is fallback/`safety_override` under either
+    /// intent: safety outranks optional structure.
+    pub top_set_safety_override: bool,
     /// Equipment label, if the exporter knows it. Currently always `None`:
     /// the taxonomy carries no equipment field (documented stub).
     pub equipment: Option<String>,
@@ -384,6 +397,51 @@ pub struct TopSetConstraint {
     pub backoff_percent: f64,
     /// Ceiling for the top-set RIR.
     pub fallback_above_rir: u32,
+    /// Resolved top-set RIR for the main scheme/competition window,
+    /// before the bounded readiness raise and fallback cap in core.
+    pub top_rir: u32,
+    /// Session blockers that prevent top-set structure, resolved by the
+    /// exporter (deload/taper/adjustment/readiness-drop/flare).
+    pub blockers: TopSetBlockers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Session facts that block top-set structure. All false/zero = no blocker.
+// Independent facts, not a state machine (same rationale as Candidate).
+#[allow(clippy::struct_excessive_bools)]
+pub struct TopSetBlockers {
+    pub deload: bool,
+    pub taper: bool,
+    pub adjustment: bool,
+    /// Readiness drop in steps; two or more blocks top-set structure.
+    pub readiness_drop_steps: u32,
+    pub flare: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Session-level modifier inputs. Unknown (`None`) is neutral.
+#[allow(clippy::struct_excessive_bools)]
+pub struct ModifierInputs {
+    /// Readiness step: negative = worse than baseline, positive = better.
+    /// Core clamps it to the supplied bound; it never moves load unbounded.
+    pub readiness_step: Option<i32>,
+    pub deload: Option<bool>,
+    pub taper: Option<bool>,
+    /// Symptom flare level 0..=3, if a reading exists.
+    pub flare_level: Option<u8>,
+    /// A per-lift/session adjustment is active.
+    pub adjustment: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Last-performance anchor for the continuity modifier.
+pub struct ContinuityAnchor {
+    pub gap_days: Option<u32>,
+    pub anchor_load_kg: Option<f64>,
+    pub anchor_e1rm_kg: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -407,6 +465,37 @@ pub struct Settings {
     pub warmup: WarmupSettings,
     /// Time-estimate settings.
     pub time: TimeSettings,
+    /// Modifier policy constants, supplied — core owns arithmetic only.
+    pub modifiers: ModifierSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Clean modifier policy constants (P2). Every number that can move a
+/// load is here, supplied in the document, never buried in core code.
+pub struct ModifierSettings {
+    /// Load fraction per readiness step, e.g. 0.025.
+    pub readiness_step_fraction: f64,
+    /// Bound on readiness steps applied in either direction.
+    pub readiness_max_steps: i32,
+    pub deload_load_multiplier: f64,
+    pub deload_rir_add: u32,
+    pub taper_load_multiplier: f64,
+    /// Full-flare (level >= 2) multiplier for main/spinal-loading lifts.
+    pub flare_load_multiplier: f64,
+    pub flare_rir_floor: u32,
+    pub mild_flare_rir_floor: u32,
+    pub continuity_medium_gap_days: u32,
+    pub continuity_long_gap_days: u32,
+    pub continuity_medium_multiplier: f64,
+    pub continuity_long_multiplier: f64,
+    pub continuity_rir_bump: u32,
+    /// After a medium/long gap, adjusted e1RM may not exceed the anchor
+    /// e1RM by more than this fraction.
+    pub continuity_anchor_max_excess: f64,
+    /// Hard bounds on the combined modifier factor, whatever stacks.
+    pub min_factor: f64,
+    pub max_factor: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -506,5 +595,9 @@ pub struct TimeSettings {
     /// Assumed execution seconds per working set.
     pub set_seconds: f64,
     /// Flat warm-up allowance in the time estimate, in minutes.
+    /// Retained for the P1 search-time component; the P2 output estimate
+    /// counts actual warm-up sets at `warmup_set_seconds`.
     pub warmup_estimate_minutes: f64,
+    /// Assumed seconds per warm-up set in the P2 time estimate.
+    pub warmup_set_seconds: f64,
 }

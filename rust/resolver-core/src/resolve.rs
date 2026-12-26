@@ -11,24 +11,22 @@
 //! complete assignment was reached. A non-essential slot/group with
 //! an empty eligible pool is skipped with a warning instead.
 //!
-//! Loads are stubbed until P2, clearly: every assignment carries a
-//! null load with reason `loads_stubbed_p2`, no warm-ups and no
-//! top-set block, and a `loads_stubbed_p2` warning is emitted. The
-//! volume ledger and time estimate are computed from scheme facts
-//! (the band gate and time-over components need them in P1); they do
-//! not model indirect/effective sets or load-dependent structure.
+//! P2 computes modifiers, loads, top-set structure and warm-ups once
+//! for the winning assignment — never inside search evaluation
+//! (benchmark constraint). Unknown e1RM is a null load plus
+//! `needs_load_basis`, never invented.
 
-use crate::dwell;
 use crate::eligibility;
 use crate::evaluator;
 use crate::input::{ResolverInput, SUPPORTED_SCHEMA_VERSION};
 use crate::output::{
-    BandPosition, Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint,
-    ResolverOutput, SearchStats, SlotAssignment, VolumeLedgerEntry, Warning,
+    Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
+    SearchStats, SlotAssignment, Warning,
 };
 use crate::role_quality::Chosen;
 use crate::search;
 use crate::ResolveError;
+use crate::{dwell, loads, modifiers, time, top_set, volume, warmup};
 
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
@@ -215,6 +213,45 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         "time.warmup_estimate_minutes",
         input.settings.time.warmup_estimate_minutes,
     )?;
+    check_finite(
+        "time.warmup_set_seconds",
+        input.settings.time.warmup_set_seconds,
+    )?;
+    let m = &input.settings.modifiers;
+    for (name, value) in [
+        (
+            "modifiers.readiness_step_fraction",
+            m.readiness_step_fraction,
+        ),
+        ("modifiers.deload_load_multiplier", m.deload_load_multiplier),
+        ("modifiers.taper_load_multiplier", m.taper_load_multiplier),
+        ("modifiers.flare_load_multiplier", m.flare_load_multiplier),
+        (
+            "modifiers.continuity_medium_multiplier",
+            m.continuity_medium_multiplier,
+        ),
+        (
+            "modifiers.continuity_long_multiplier",
+            m.continuity_long_multiplier,
+        ),
+        ("modifiers.min_factor", m.min_factor),
+        ("modifiers.max_factor", m.max_factor),
+    ] {
+        check_finite(name, value)?;
+        if value <= 0.0 {
+            return Err(invalid(format!("{name} must be positive")));
+        }
+    }
+    if m.min_factor > m.max_factor {
+        return Err(invalid(
+            "modifiers.min_factor exceeds max_factor".to_string(),
+        ));
+    }
+    if let Some(level) = input.modifiers.flare_level {
+        if level > 3 {
+            return Err(invalid("modifiers.flare_level must be 0..=3".to_string()));
+        }
+    }
     Ok(())
 }
 
@@ -360,48 +397,6 @@ fn searchable_units(
     Ok(searchable)
 }
 
-/// Weekly volume ledger from the winning evaluation's session sets.
-fn volume_ledger(
-    input: &ResolverInput,
-    evaluation: &evaluator::Evaluation,
-) -> Vec<VolumeLedgerEntry> {
-    let volume_ledger: Vec<VolumeLedgerEntry> = input
-        .constraints
-        .volume
-        .groups
-        .iter()
-        .map(|group| {
-            let session = evaluation
-                .session_sets
-                .get(&group.group)
-                .copied()
-                .unwrap_or(0.0);
-            let after = group.done_sets + session;
-            let half_width = (input.constraints.volume.tolerance * group.target_sets)
-                .max(input.constraints.volume.band_min_sets);
-            let band_low = group.target_sets - half_width;
-            let band_high = group.target_sets + half_width;
-            VolumeLedgerEntry {
-                group: group.group.clone(),
-                target_sets: group.target_sets,
-                done_before_sets: group.done_sets,
-                session_sets: session,
-                after_sets: after,
-                band_low_sets: band_low,
-                band_high_sets: band_high,
-                position: if after < band_low - evaluator::EPSILON {
-                    BandPosition::Under
-                } else if after > band_high + evaluator::EPSILON {
-                    BandPosition::Over
-                } else {
-                    BandPosition::Within
-                },
-            }
-        })
-        .collect();
-    volume_ledger
-}
-
 /// Classify why no feasible assignment exists: budget, required
 /// coverage (ignoring spinal), or the spinal cap.
 fn classify_infeasibility(
@@ -510,6 +505,7 @@ fn evaluate_best(
 /// [`ResolveError::InvalidInput`] for a structurally malformed
 /// document. Hard-constraint failure is *not* an error: it is the
 /// `infeasible` output variant.
+#[allow(clippy::too_many_lines)]
 pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
     if input.schema_version != SUPPORTED_SCHEMA_VERSION {
         return Err(ResolveError::UnsupportedSchemaVersion {
@@ -558,43 +554,84 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     slot_id: None,
                 });
         }
-        warnings.push(Warning {
-            code: "loads_stubbed_p2".to_string(),
-            message:
-                "selection is real (P1); loads, warm-ups and top-set structure are stubbed until P2"
-                    .to_string(),
-            slot_id: None,
-        });
         warnings.extend(evaluation.warnings.iter().cloned());
 
-        let assignment: Vec<SlotAssignment> = choices
-            .iter()
-            .map(|choice| {
-                let slot = &input.slots[choice.slot_index];
-                let candidate = &slot.candidates[choice.candidate_index];
-                SlotAssignment {
-                    slot_id: slot.id.clone(),
-                    exercise_id: candidate.exercise_id.clone(),
-                    sets: slot.scheme.sets,
-                    reps_low: slot.scheme.reps_low,
-                    reps_high: slot.scheme.reps_high,
-                    rir_low: slot.scheme.rir_low,
-                    rir_high: slot.scheme.rir_high,
-                    // P2 stub: never invented, always explained.
-                    load_kg: None,
-                    load_unknown_reason: Some("loads_stubbed_p2".to_string()),
-                    warmups: Vec::new(),
-                    top_set: None,
+        // P2: modifiers/loads/top-set/warm-ups once, for the winner only.
+        let mut assignment: Vec<SlotAssignment> = Vec::new();
+        let mut emitted: Vec<(&crate::input::SlotInput, usize)> = Vec::new();
+        let mut load_limitations: Vec<String> = Vec::new();
+        for choice in &choices {
+            let slot = &input.slots[choice.slot_index];
+            let candidate = &slot.candidates[choice.candidate_index];
+            let adjusted = candidate.e1rm_basis.as_ref().map(|basis| {
+                modifiers::adjust(
+                    basis.kg,
+                    slot,
+                    candidate,
+                    &input.modifiers,
+                    &input.settings.modifiers,
+                )
+            });
+            if let Some(adj) = &adjusted {
+                for limitation in &adj.limitations {
+                    load_limitations.push(format!("{limitation}:{}", slot.id));
                 }
-            })
-            .collect();
-        let volume_ledger = volume_ledger(input, &evaluation);
-        let limitations = evaluation.breakdown.limitations.clone();
+            }
+            let top = top_set::decide(
+                slot,
+                candidate,
+                &input.constraints.top_set,
+                &input.modifiers,
+                adjusted.as_ref(),
+            );
+            let solved = loads::solve(slot, candidate, adjusted);
+            if solved.needs_load_basis {
+                warnings.push(Warning {
+                    code: "needs_load_basis".to_string(),
+                    message: format!(
+                        "slot {} ({}) has no e1RM basis; load unknown, not invented",
+                        slot.id, candidate.exercise_id
+                    ),
+                    slot_id: Some(slot.id.clone()),
+                });
+            }
+            let heaviest = top
+                .as_ref()
+                .and_then(|t| t.top_set.as_ref())
+                .and_then(|g| g.load_kg)
+                .or(solved.load_kg);
+            let warmups = warmup::ramp(slot, candidate, heaviest, &input.settings.warmup);
+            emitted.push((slot, warmups.len()));
+            assignment.push(SlotAssignment {
+                slot_id: slot.id.clone(),
+                exercise_id: candidate.exercise_id.clone(),
+                sets: slot.scheme.sets,
+                reps_low: slot.scheme.reps_low,
+                reps_high: slot.scheme.reps_high,
+                rir_low: slot.scheme.rir_low,
+                rir_high: slot.scheme.rir_high,
+                load_kg: solved.load_kg,
+                load_unknown_reason: solved.unknown_reason,
+                needs_load_basis: solved.needs_load_basis,
+                adjusted_e1rm_kg: solved.adjusted.as_ref().map(|a| a.e1rm_kg),
+                effective_rir: solved.effective_rir,
+                modifier_reasons: solved
+                    .adjusted
+                    .as_ref()
+                    .map_or_default(|a| a.reasons.clone()),
+                warmups,
+                top_set: top,
+            });
+        }
+        let time_estimate = time::estimate_minutes(&emitted, &input.settings.time);
+        let volume_ledger = volume::ledger(input, &evaluation.session_sets);
+        let mut limitations = evaluation.breakdown.limitations.clone();
+        limitations.extend(load_limitations);
         Ok(ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             assignment,
             volume_ledger,
-            time_estimate_minutes: evaluation.breakdown.time_estimate_minutes,
+            time_estimate_minutes: time_estimate,
             diagnostics: diagnostics_base(Some(evaluation.breakdown), limitations),
             warnings,
         })
@@ -744,7 +781,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_are_stubbed_clearly_and_selection_is_real() {
+    fn unknown_basis_is_needs_load_basis_and_selection_is_real() {
         let doc = input();
         match resolve_document(&doc).unwrap() {
             ResolverOutput::Resolved {
@@ -757,11 +794,14 @@ mod tests {
                 assert_eq!(assignment[0].load_kg, None);
                 assert_eq!(
                     assignment[0].load_unknown_reason.as_deref(),
-                    Some("loads_stubbed_p2")
+                    Some("no_e1rm_basis")
                 );
                 assert!(assignment[0].warmups.is_empty());
-                assert!(assignment[0].top_set.is_none());
-                assert!(warnings.iter().any(|w| w.code == "loads_stubbed_p2"));
+                assert_eq!(
+                    assignment[0].top_set.as_ref().unwrap().status,
+                    crate::output::TopSetStatus::NotApplicable
+                );
+                assert!(warnings.iter().any(|w| w.code == "needs_load_basis"));
                 assert!(diagnostics.quality_key.is_some());
                 assert_eq!(diagnostics.search_order, vec!["main"]);
                 assert!(diagnostics.search.exhaustive);

@@ -466,6 +466,27 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "needs_load_basis": {
+          "type": "boolean"
+        },
+        "adjusted_e1rm_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "effective_rir": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "modifier_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -479,7 +500,11 @@
         "load_kg",
         "load_unknown_reason",
         "warmups",
-        "top_set"
+        "top_set",
+        "needs_load_basis",
+        "adjusted_e1rm_kg",
+        "effective_rir",
+        "modifier_reasons"
       ],
       "type": "object"
     },
@@ -513,6 +538,12 @@
         },
         "target_sets": {
           "type": "number"
+        },
+        "deficit_sets": {
+          "type": "number"
+        },
+        "surplus_sets": {
+          "type": "number"
         }
       },
       "required": [
@@ -523,7 +554,9 @@
         "after_sets",
         "band_low_sets",
         "band_high_sets",
-        "position"
+        "position",
+        "deficit_sets",
+        "surplus_sets"
       ],
       "type": "object"
     },
@@ -568,7 +601,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 2
+          "const": 3
         },
         "status": {
           "const": "resolved"
@@ -639,7 +672,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 2
+          "const": 3
         },
         "status": {
           "const": "infeasible"

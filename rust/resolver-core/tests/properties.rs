@@ -17,6 +17,59 @@ use resolver_core::input::*;
 use resolver_core::output::{InfeasibleConstraint, ResolverOutput};
 use resolver_core::{resolve, SUPPORTED_SCHEMA_VERSION};
 
+fn modifier_inputs() -> ModifierInputs {
+    ModifierInputs {
+        readiness_step: Some(0),
+        deload: Some(false),
+        taper: Some(false),
+        flare_level: Some(0),
+        adjustment: Some(false),
+    }
+}
+fn modifier_settings() -> ModifierSettings {
+    ModifierSettings {
+        readiness_step_fraction: 0.025,
+        readiness_max_steps: 2,
+        deload_load_multiplier: 0.90,
+        deload_rir_add: 1,
+        taper_load_multiplier: 0.95,
+        flare_load_multiplier: 0.90,
+        flare_rir_floor: 3,
+        mild_flare_rir_floor: 2,
+        continuity_medium_gap_days: 28,
+        continuity_long_gap_days: 56,
+        continuity_medium_multiplier: 0.95,
+        continuity_long_multiplier: 0.90,
+        continuity_rir_bump: 1,
+        continuity_anchor_max_excess: 0.0,
+        min_factor: 0.75,
+        max_factor: 1.05,
+    }
+}
+
+proptest! {
+    /// P2: rounding is always down and load never exceeds Epley-implied.
+    #[test]
+    fn load_rounding_down_and_bounded(e1rm in 20.0f64..400.0, reps in 1u32..15, rir in 0u32..6, inc in prop::sample::select(vec![0.5f64, 1.0, 2.5, 5.0])) {
+        let raw = resolver_core::loads::epley_load(e1rm, reps, rir);
+        let rounded = resolver_core::loads::round_down(raw, inc);
+        prop_assert!(rounded <= raw + 1e-9);
+        prop_assert!(raw - rounded < inc + 1e-9);
+        prop_assert!(rounded <= e1rm);
+    }
+    /// P2: warm-up ramps ascend and stay below working load.
+    #[test]
+    fn warmup_ascending_below_working(working in 30.0f64..300.0) {
+        let doc = document_single_slot();
+        let slot = &doc.slots[0];
+        let cand = &slot.candidates[0];
+        let rungs = resolver_core::warmup::ramp(slot, cand, Some(working), &doc.settings.warmup);
+        let loads: Vec<f64> = rungs.iter().filter_map(|r| r.load_kg).collect();
+        prop_assert!(loads.windows(2).all(|w| w[0] < w[1]));
+        prop_assert!(loads.iter().all(|l| *l < working));
+    }
+}
+
 const PATTERNS: [&str; 4] = ["squat", "hinge", "horizontal_push", "core"];
 
 fn candidate(
@@ -64,6 +117,8 @@ fn candidate(
         exposure: None,
         top_set_would_apply: None,
         injury_regions: Vec::new(),
+        continuity: None,
+        top_set_safety_override: false,
         equipment: None,
     }
 }
@@ -203,8 +258,17 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             intent: TopSetIntent::Off,
                             backoff_percent: 0.85,
                             fallback_above_rir: 2,
+                            top_rir: 1,
+                            blockers: TopSetBlockers {
+                                deload: false,
+                                taper: false,
+                                adjustment: false,
+                                readiness_drop_steps: 0,
+                                flare: false,
+                            },
                         },
                     },
+                    modifiers: modifier_inputs(),
                     settings: Settings {
                         dwell: DwellSettings {
                             target: 7,
@@ -241,7 +305,9 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                         time: TimeSettings {
                             set_seconds: 30.0,
                             warmup_estimate_minutes: 5.0,
+                            warmup_set_seconds: 30.0,
                         },
+                        modifiers: modifier_settings(),
                     },
                 }
             },
@@ -478,8 +544,17 @@ fn document_single_slot() -> ResolverInput {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
+                top_rir: 1,
+                blockers: TopSetBlockers {
+                    deload: false,
+                    taper: false,
+                    adjustment: false,
+                    readiness_drop_steps: 0,
+                    flare: false,
+                },
             },
         },
+        modifiers: modifier_inputs(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,
@@ -516,7 +591,9 @@ fn document_single_slot() -> ResolverInput {
             time: TimeSettings {
                 set_seconds: 30.0,
                 warmup_estimate_minutes: 5.0,
+                warmup_set_seconds: 30.0,
             },
+            modifiers: modifier_settings(),
         },
     };
     input.slots[0].candidates[0].dwell_count = 1;

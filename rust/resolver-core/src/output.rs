@@ -3,9 +3,9 @@
 //! exclusion, the dwell ordering, search statistics and the quality-key
 //! breakdown must be reconstructible from the output alone.
 //!
-//! P1 resolves selection for real; loads, warm-ups and the top-set
-//! structure are stubbed (null loads with a reason, empty warm-ups, no
-//! top-set block) until P2, and a `loads_stubbed_p2` warning says so.
+//! P2 resolves selection, modifiers, loads, top-set structure, warm-ups,
+//! volume ledger and time. Unknown e1RM yields a null load with
+//! `needs_load_basis`, never an invented number.
 //! Infeasibility is a successful output naming the hard constraint and
 //! slot — the caller decides the fallback. It is never an error document.
 //! Full reference: `rust/README.md`.
@@ -70,6 +70,15 @@ pub struct SlotAssignment {
     pub load_kg: Option<f64>,
     /// Why the load is unknown, when it is.
     pub load_unknown_reason: Option<String>,
+    /// True when an e1RM-sourced slot has no usable basis: caller should
+    /// prompt for a load basis. Session is still returned.
+    pub needs_load_basis: bool,
+    /// e1RM target after clean modifiers, kg; `None` without a basis.
+    pub adjusted_e1rm_kg: Option<f64>,
+    /// Effective RIR target after modifier RIR adds/floors.
+    pub effective_rir: Option<u32>,
+    /// Modifier reasons that moved (or bounded) this load, in apply order.
+    pub modifier_reasons: Vec<String>,
     /// Warm-up ramp.
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
@@ -156,6 +165,10 @@ pub struct VolumeLedgerEntry {
     pub band_high_sets: f64,
     /// Band position.
     pub position: BandPosition,
+    /// Sets short of target after this session (0 when at/over target).
+    pub deficit_sets: f64,
+    /// Sets over target after this session (0 when at/under target).
+    pub surplus_sets: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
