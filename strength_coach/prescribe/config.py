@@ -44,6 +44,10 @@ class Thresholds:
     continuity_medium_multiplier: float = 0.95
     continuity_long_multiplier: float = 0.90
     continuity_rir_bump: int = 1
+    continuity_anchor_max_excess: float = 0.0
+    core_min_factor: float = 0.75
+    core_max_factor: float = 1.0
+    automatic_load_stack_floor: float = 0.80
     e1rm_robust_window_days: int = 28
     # Advisory only: these never alter a load, so they are grouped and named explicitly rather
     # than sitting among the load arithmetic (DEC-E1RM-PLAUS-01).
@@ -125,6 +129,14 @@ class Thresholds:
                 continuity.get("long_load_multiplier", 0.90)
             ),
             continuity_rir_bump=int(continuity.get("rir_bump", 1)),
+            continuity_anchor_max_excess=float(
+                continuity.get("anchor_max_excess", 0.0)
+            ),
+            core_min_factor=float(modifiers.get("core_min_factor", 0.75)),
+            core_max_factor=float(modifiers.get("core_max_factor", 1.0)),
+            automatic_load_stack_floor=float(
+                modifiers.get("automatic_load_stack_floor", 0.80)
+            ),
             source_path=source or Path(),
         )
 
@@ -158,4 +170,8 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "continuity_medium_multiplier": thresholds.continuity_medium_multiplier,
         "continuity_long_multiplier": thresholds.continuity_long_multiplier,
         "continuity_rir_bump": thresholds.continuity_rir_bump,
+        "continuity_anchor_max_excess": thresholds.continuity_anchor_max_excess,
+        "core_min_factor": thresholds.core_min_factor,
+        "core_max_factor": thresholds.core_max_factor,
+        "automatic_load_stack_floor": thresholds.automatic_load_stack_floor,
     }

@@ -25,10 +25,13 @@ SPEC.loader.exec_module(exporter)
 FOR_DATE = "2026-11-02"
 
 
-def _synthetic_store() -> db.Store:
+def _synthetic_store(competition_date: str | None = None) -> db.Store:
     store = db.Store(":memory:")
     repositories.append_athlete_profile(
-        store.connection, effective_from="2026-01-01", max_session_minutes=90
+        store.connection,
+        effective_from="2026-01-01",
+        max_session_minutes=90,
+        competition_date=competition_date,
     )
     repositories.append_exercise_suitability(
         store.connection,
@@ -62,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 3
+    assert document["schema_version"] == 5
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -126,12 +129,14 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
     assert constraints["top_set"]["top_rir"] >= 0
-    assert set(constraints["top_set"]["blockers"]) == {
-        "deload", "taper", "adjustment", "readiness_drop_steps", "flare"
+    # Schema v4/v5 (#88): blockers are structure-only facts; readiness is
+    # retired and deload/taper/adjustment have no core modifier field.
+    assert constraints["top_set"]["blockers"] == {
+        "deload": False, "taper": False, "flare": False
     }
-    # Modifier inputs: unknown stays null, never assumed favourable.
-    assert document["modifiers"]["readiness_step"] is None
-    assert document["modifiers"]["deload"] is None
+    # Core-owned modifier input only; unknown flare stays null, never
+    # assumed favourable.
+    assert document["modifiers"] == {"flare_level": None}
     volume_groups = {row["group"]: row for row in constraints["volume"]["groups"]}
     assert volume_groups["squat"]["done_sets"] == 0.0
     assert volume_groups["squat"]["target_sets"] > 0
@@ -145,9 +150,18 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # Seed is optional: absent unless the caller pins it.
     assert settings["dwell"]["seed"] is None
     assert settings["node_budget"] == exporter.DEFAULT_NODE_BUDGET
-    assert settings["role_quality_criteria"]["main"][0] == "specificity"
+    assert settings["role_quality"]["criteria"]["main"][0] == "specificity"
+    assert settings["role_quality"]["exposure"]["heavy_band"] == 0.80
     assert settings["eligibility"]["unrated_mode"] in ("confirm", "exclude")
-    assert settings["modifiers"]["deload_load_multiplier"] == 0.90
+    # No invented deload/taper/readiness constants reach the core.
+    assert not {
+        "readiness_step_fraction", "readiness_max_steps",
+        "deload_load_multiplier", "deload_rir_add", "taper_load_multiplier",
+    } & set(settings["modifiers"])
+    assert settings["modifiers"]["max_factor"] == 1.0
+    assert settings["modifiers"]["min_factor"] == 0.75
+    assert settings["modifiers"]["continuity_anchor_max_excess"] == 0.0
+    assert settings["dwell"]["exploration_floor"] == 0.10
     assert settings["modifiers"]["continuity_long_gap_days"] == 56
     assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
@@ -475,3 +489,108 @@ def test_e1rm_basis_uses_window_not_whole_history() -> None:
     # 100 kg x 5 @ RIR 2 is ~123 kg e1RM before decay; the old 200 kg
     # set would put it near 246 kg if the window bound leaked it in.
     assert 100.0 < basis["kg"] < 140.0
+
+
+def test_competition_taper_blocks_top_set_without_load_multiplier() -> None:
+    """#88: Python taper only withholds top-set structure. The exporter
+    wires the blocker from the competition window; no taper modifier
+    or load multiplier exists in the document to move a load."""
+    store = _synthetic_store(competition_date="2026-11-08")  # 6 days out
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    assert document["constraints"]["top_set"]["blockers"]["taper"] is True
+    assert "taper" not in document["modifiers"]
+    assert "taper_load_multiplier" not in document["settings"]["modifiers"]
+
+
+def test_competition_peak_pins_top_rir_to_one() -> None:
+    """#88: peak window resolves top-set RIR 1, as Python does."""
+    store = _synthetic_store(competition_date="2026-11-20")  # 18 days out
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    top_set = document["constraints"]["top_set"]
+    assert top_set["blockers"]["taper"] is False
+    assert top_set["top_rir"] == 1
+
+
+def test_no_competition_date_is_neutral() -> None:
+    store = _synthetic_store()
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    top_set = document["constraints"]["top_set"]
+    assert top_set["blockers"]["taper"] is False
+    assert top_set["top_rir"] >= 1
+
+
+def test_role_quality_config_change_reaches_document() -> None:
+    """#88 schema v5: thresholds/classes export from config, not compiled in."""
+    from strength_coach.prescribe import role_quality, rust_export
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("role_quality")
+    baseline = rust_export._role_quality_settings(
+        role_quality.RoleQualityConfig.from_document(raw)
+    )
+    assert baseline["exposure"]["heavy_band"] == 0.80
+    assert baseline["volume_usefulness"]["tolerance"] == 0.15
+    assert baseline["role_priority"] == ["main", "secondary", "accessory"]
+
+    mutated = json.loads(json.dumps(raw))
+    mutated["exposure"]["heavy_band"] = 0.90
+    mutated["exposure"]["e1rm_age_days"]["full"] = 7
+    mutated["volume_usefulness"]["tolerance"] = 0.50
+    mutated["specificity"]["classes"]["same_lift"] = 9
+    changed = rust_export._role_quality_settings(
+        role_quality.RoleQualityConfig.from_document(mutated)
+    )
+    assert changed["exposure"]["heavy_band"] == 0.90
+    assert changed["exposure"]["e1rm_full_days"] == 7
+    assert changed["volume_usefulness"]["tolerance"] == 0.50
+    assert changed["specificity"]["classes"]["same_lift"] == 9
+
+
+def test_yaml_owned_constants_mutation() -> None:
+    """#88: clamp/anchor/stack-floor/dwell-floor are YAML, not code."""
+    from strength_coach.prescribe.config import Thresholds
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("thresholds")
+    baseline = Thresholds.from_document(raw)
+    assert baseline.core_min_factor == 0.75
+    assert baseline.core_max_factor == 1.0
+    assert baseline.automatic_load_stack_floor == 0.80
+    assert baseline.continuity_anchor_max_excess == 0.0
+
+    mutated = json.loads(json.dumps(raw))
+    mutated["modifiers"]["core_min_factor"] = 0.70
+    mutated["modifiers"]["core_max_factor"] = 1.02
+    mutated["modifiers"]["automatic_load_stack_floor"] = 0.85
+    mutated["continuity"]["anchor_max_excess"] = 0.03
+    changed = Thresholds.from_document(mutated)
+    assert changed.core_min_factor == 0.70
+    assert changed.core_max_factor == 1.02
+    assert changed.automatic_load_stack_floor == 0.85
+    assert changed.continuity_anchor_max_excess == 0.03
+
+    # Dwell exploration floor is its own YAML key, distinct from the
+    # last-choice probability that happens to share the 0.1 default.
+    defaults, _src = config_io.load_yaml("settings_defaults")
+    values = dict(defaults["defaults"])
+    assert ResolverSettings.from_values(values).dwell_exploration_floor == 0.10
+    values["resolver.dwell.exploration_floor"] = 0.25
+    settings = ResolverSettings.from_values(values)
+    assert settings.dwell_exploration_floor == 0.25
+    assert settings.dwell_probability == 0.1

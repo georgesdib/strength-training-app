@@ -52,6 +52,7 @@ class ResolverSettings:
     rust_timeout_seconds: int = 30
     # -1 = entropy per fresh prescribe; >= 0 pins the dwell seed.
     rust_seed_override: int = -1
+    dwell_exploration_floor: float = 0.10
 
     @classmethod
     def load(cls, conn, on_date: str) -> ResolverSettings:
@@ -72,6 +73,9 @@ class ResolverSettings:
             dwell_target=int(values["resolver.dwell.target"]),
             dwell_tau=float(values["resolver.dwell.tau"]),
             dwell_probability=float(values["resolver.dwell.probability"]),
+            dwell_exploration_floor=float(
+                values.get("resolver.dwell.exploration_floor", 0.10)
+            ),
             full_evaluations=int(values["resolver.full_evaluations"]),
             require_can_do=bool(values["resolver.eligibility.auto_requires_can_do"]),
             unrated_mode=str(values["resolver.eligibility.unrated_mode"]),

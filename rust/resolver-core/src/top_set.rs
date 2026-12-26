@@ -1,7 +1,9 @@
 //! Top-set + back-offs structure (P2).
 //!
 //! Eligibility: main role, at least two sets, usable adjusted load, no
-//! blocker (deload/taper/adjustment/two-step readiness drop/flare).
+//! blocker (deload/competition taper/flare — structure only; the
+//! deload reduction and per-lift adjustment are Python-owned and run
+//! after conversion, issue #88).
 //! Unexpected blockers are `fallback` under preferred intent and
 //! `unsatisfied` under required; the injury-preference safety override
 //! is always `fallback`/`safety_override` — safety outranks structure.
@@ -54,14 +56,10 @@ pub fn decide(
     }
     let safety = candidate.top_set_safety_override;
     let b = &constraint.blockers;
-    let blocker = if b.deload || modifiers.deload == Some(true) {
+    let blocker = if b.deload {
         Some("deload")
-    } else if b.taper || modifiers.taper == Some(true) {
+    } else if b.taper {
         Some("taper")
-    } else if b.adjustment || modifiers.adjustment == Some(true) {
-        Some("adjustment")
-    } else if b.readiness_drop_steps >= 2 || modifiers.readiness_step.is_some_and(|s| s <= -2) {
-        Some("readiness_drop")
     } else if b.flare || modifiers.flare_level.is_some_and(|l| l >= 2) {
         Some("flare")
     } else {
@@ -96,10 +94,12 @@ pub fn decide(
             "no_usable_load",
         ));
     };
-    // Top RIR: resolved scheme value, raised by at most one readiness
-    // step, capped at the fallback ceiling.
-    let raise = u32::from(modifiers.readiness_step.is_some_and(|s| s < 0));
-    let top_rir = (constraint.top_rir + raise).min(constraint.fallback_above_rir);
+    // Top RIR: the supplied resolved value (competition peak resolves
+    // to 1 in the exporter), capped at the fallback ceiling. No
+    // readiness raise: readiness is retired (DEC-READINESS-25); a
+    // one-step per-lift adjustment is absorbed after conversion by
+    // the Python reducer, exactly as in the Python pipeline.
+    let top_rir = constraint.top_rir.min(constraint.fallback_above_rir);
     let inc = candidate
         .load_increment_kg
         .filter(|i| *i > 0.0)

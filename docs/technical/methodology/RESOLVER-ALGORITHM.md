@@ -2,6 +2,10 @@
 
 **Status:** canonical production reference for exercise selection, prescription structure and
 the resolver's supporting analysis. WP9 closeout, 2026-11-21.
+**Rust path:** when `rust_resolver.enabled` is on, selection/loads run in
+the Rust core instead; mechanism as implemented (and where it deliberately
+differs from this document) is
+[`RUST-RESOLVER-AS-IMPLEMENTED.md`](RUST-RESOLVER-AS-IMPLEMENTED.md).
 **Code:** strength_coach/prescribe/resolver.py (production entry), generator.py (pools),
 beam.py (search), evaluator.py and role_quality.py (finalist hierarchy).
 

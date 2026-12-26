@@ -58,13 +58,60 @@ pub enum TopSetGate {
 }
 
 /// Role classes flattened per role in template-slot order, criteria in
-/// configured order. Derived `Ord` compares main, then secondary,
-/// then accessory, lexicographically within each.
+/// configured order, role vectors in the supplied `role_priority`
+/// order. Derived `Ord` compares role vectors in that order,
+/// lexicographically within each.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RoleClasses {
-    pub main: Vec<i32>,
-    pub secondary: Vec<i32>,
-    pub accessory: Vec<i32>,
+    pub ordered: Vec<Vec<i32>>,
+}
+
+impl RoleClasses {
+    /// Empty vectors in the input's supplied role-priority order
+    /// (unknown/missing roles appended in canonical order).
+    #[must_use]
+    pub fn empty(input: &ResolverInput) -> Self {
+        Self {
+            ordered: vec![Vec::new(); role_order(input).len()],
+        }
+    }
+
+    /// Extend the vector for `role` (power has none).
+    pub fn extend(&mut self, input: &ResolverInput, role: Role, values: Vec<i32>) {
+        if let Some(index) = role_index(input, role) {
+            self.ordered[index].extend(values);
+        }
+    }
+}
+
+/// Roles in supplied priority order; canonical roles missing from the
+/// list are appended, unknown names ignored.
+#[must_use]
+pub fn role_order(input: &ResolverInput) -> Vec<Role> {
+    let mut order: Vec<Role> = Vec::new();
+    for name in &input.settings.role_quality.role_priority {
+        let role = match name.as_str() {
+            "main" => Some(Role::Main),
+            "secondary" => Some(Role::Secondary),
+            "accessory" => Some(Role::Accessory),
+            _ => None,
+        };
+        if let Some(role) = role {
+            if !order.contains(&role) {
+                order.push(role);
+            }
+        }
+    }
+    for role in [Role::Main, Role::Secondary, Role::Accessory] {
+        if !order.contains(&role) {
+            order.push(role);
+        }
+    }
+    order
+}
+
+fn role_index(input: &ResolverInput, role: Role) -> Option<usize> {
+    role_order(input).iter().position(|&r| r == role)
 }
 
 /// The typed lexicographic quality key. Greater is better; field
@@ -458,11 +505,7 @@ fn role_classes_and_entries(
     after: &BTreeMap<String, f64>,
 ) -> (RoleClasses, Vec<RoleClassEntry>, Vec<String>) {
     let mut limitations = Vec::new();
-    let mut role_classes = RoleClasses {
-        main: Vec::new(),
-        secondary: Vec::new(),
-        accessory: Vec::new(),
-    };
+    let mut role_classes = RoleClasses::empty(input);
     let mut role_entries: Vec<RoleClassEntry> = Vec::new();
     for (position, chosen) in assignment.iter().enumerate() {
         if chosen.slot.role == Role::Power {
@@ -472,12 +515,7 @@ fn role_classes_and_entries(
             role_quality::classes_for(input, assignment, position, after);
         limitations.extend(class_limitations);
         let values: Vec<i32> = criteria.iter().map(|entry| entry.class).collect();
-        match chosen.slot.role {
-            Role::Main => role_classes.main.extend(values),
-            Role::Secondary => role_classes.secondary.extend(values),
-            Role::Accessory => role_classes.accessory.extend(values),
-            Role::Power => {}
-        }
+        role_classes.extend(input, chosen.slot.role, values);
         role_entries.push(RoleClassEntry {
             slot_id: chosen.slot.id.clone(),
             role: chosen.slot.role,
@@ -649,11 +687,7 @@ fn role_classes_core(
     assignment: &[Chosen<'_>],
     after: &[f64],
 ) -> RoleClasses {
-    let mut role_classes = RoleClasses {
-        main: Vec::new(),
-        secondary: Vec::new(),
-        accessory: Vec::new(),
-    };
+    let mut role_classes = RoleClasses::empty(input);
     for (position, chosen) in assignment.iter().enumerate() {
         if chosen.slot.role == Role::Power {
             continue;
@@ -665,12 +699,7 @@ fn role_classes_core(
             after,
             prepared.criteria(chosen.slot.role),
         );
-        match chosen.slot.role {
-            Role::Main => role_classes.main.extend(values),
-            Role::Secondary => role_classes.secondary.extend(values),
-            Role::Accessory => role_classes.accessory.extend(values),
-            Role::Power => {}
-        }
+        role_classes.extend(input, chosen.slot.role, values);
     }
     role_classes
 }

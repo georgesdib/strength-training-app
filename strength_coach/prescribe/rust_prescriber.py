@@ -217,9 +217,11 @@ def export_document(
 
     The exporter resolves template/pools/history facts; two request facts
     it cannot see are stamped here: the top-set intent override and an
-    active deload decision (as a top-set blocker; the deload load/set
-    reduction itself is applied by the existing Python reducer after
-    conversion, so its scope rules are preserved exactly).
+    active deload decision (as a top-set blocker only — schema v4/v5 has
+    no core deload modifier, so nothing can double-apply; the deload
+    load/set reduction itself is applied by the existing Python
+    reducer after conversion, so its scope rules are preserved
+    exactly). Competition taper/peak are exporter-resolved.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -291,7 +293,7 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
     # Rust blocker codes map onto the Python reason-code contract:
     # design blocks are not_applicable/fallback by intent in Rust already;
     # the code names the class, the prose names the blocker.
-    design_blockers = {"deload", "taper", "adjustment", "readiness_drop", "flare"}
+    design_blockers = {"deload", "taper", "flare"}
     if reason in design_blockers:
         reason_code = "blocked_by_design"
         text = f"{str(reason).replace('_', ' ')}: straight sets"

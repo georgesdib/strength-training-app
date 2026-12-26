@@ -69,13 +69,24 @@ Known stubs (also in rust/README.md):
   per distinct (session, exercise) exposure already performed this week,
   with no set-count or intensity factor. Divergence reports must note the
   unit difference.
-* P2 modifier facts: continuity gap/anchor per candidate (from last-used
-  date and e1RM basis), flare level from dated symptom state, modifier
-  constants from thresholds/deload config, top-set blockers derived from
-  exported modifier inputs, warm-up/time config. Readiness, deload,
-  taper and adjustment state have no single resolved exporter source yet
-  and export as null (unknown, neutral in core, named as limitations);
-  minimum-session shaping remains deferred.
+* Modifier facts (schema v4/v5, issue #88): continuity gap/anchor per
+  candidate (from last-used date and e1RM basis), flare level from
+  dated symptom state, flare/continuity constants from thresholds,
+  warm-up/time config. Modifier ownership is split: the core owns
+  flare/continuity only. Readiness is retired (DEC-READINESS-25) and
+  has no field; competition taper/peak resolve here from the athlete
+  profile via `top_set.competition_window` (taper blocks top-set
+  structure only, peak sets top RIR 1 — Python has no taper load
+  multiplier); deload and per-lift adjustment/injury ceiling are
+  Python reducers after conversion (the adapter stamps the deload
+  top-set blocker; the core never multiplies a deload factor, so the
+  scoped Python deload cannot double-apply). Minimum-session shaping
+  remains deferred.
+* Role-quality policy (schema v5, issue #88): role priority, criterion
+  order, thresholds and ordinal class values are exported from
+  `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
+  edit moves the Rust comparison exactly as it moves Python's; the
+  core compiles in no class value. Defaults live here/config only.
 
     python tools/export_resolver_input.py --db /path/to/coach.db \
         --date 2027-01-04 --session-type squat --out /tmp/resolver-input.json
@@ -103,6 +114,7 @@ from strength_coach.prescribe import (
     selection_tax,
     summary,
     templates,
+    top_set,
     volume_budget,
 )
 from strength_coach.prescribe.config import Thresholds
@@ -111,7 +123,7 @@ from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.utils import exercises
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 # Corpus-derived default (P3, issue #80): exhaustive node counts on the
 # owner's real sessions were typically 219-223k and best-so-far matched
 # the exhaustive winner 7/7 at 200k, so 250k buys proof on nearly every
@@ -127,6 +139,71 @@ _LIFT_GROUP_FAMILY: dict[str, str] = {}
 for _label, _members in summary.LIFT_GROUPS:
     for _member in _members:
         _LIFT_GROUP_FAMILY.setdefault(_member, _label)
+
+
+def _scale_document(scale: Any) -> dict[str, Any]:
+    return {
+        "classes": {str(k): int(v) for k, v in scale.classes.items()},
+        "missing": int(scale.neutral),
+        "tolerance": float(scale.tolerance),
+    }
+
+
+def _role_quality_settings(config: Any) -> dict[str, Any]:
+    """Role-quality policy document from the parsed config (schema v5).
+
+    Every threshold/class the core compares with is supplied here;
+    defaults are the config layer's (`RoleQualityConfig.from_document`)
+    plus the exposure class ordinals Python's evaluator uses, which
+    the YAML does not carry as classes.
+    """
+    specificity = {
+        "same_lift": 3,
+        "same_lift_group": 2,
+        "same_pattern": 1,
+        "other_permitted_pattern": 0,
+        **{str(k): int(v) for k, v in config.specificity.items()},
+    }
+    return {
+        "role_priority": [str(role) for role in config.role_priority],
+        "criteria": {
+            role: [str(c) for c in config.criteria.get(role) or ()]
+            for role in ("main", "secondary", "accessory")
+        },
+        "specificity": {"classes": specificity, "missing": 2, "tolerance": 0.0},
+        "exposure": {
+            "heavy_band": float(config.heavy_band),
+            "e1rm_full_days": int(config.e1rm_full_days),
+            "e1rm_partial_days": int(config.e1rm_partial_days),
+            "full": 2,
+            "partial": 1,
+            "below_band": 0,
+            "missing": 1,
+        },
+        "suitability": {
+            "explicit_positive": int(config.suitability_positive),
+            "unrated": int(config.suitability_unrated),
+            "eligible_with_caution": int(config.suitability_caution),
+        },
+        "complementarity": _scale_document(config.complementarity),
+        "volume_usefulness": _scale_document(config.volume_usefulness),
+        "redundancy": _scale_document(config.redundancy),
+        "coverage": _scale_document(config.coverage),
+        "productive_volume": _scale_document(config.productive_volume),
+        "stimulus_to_fatigue": _scale_document(config.stimulus_to_fatigue),
+        "tax_mandatory_axes": {
+            "essential": [
+                str(axis)
+                for axis in config.tax_mandatory_axes.get("essential")
+                or ("axial", "systemic", "skill")
+            ],
+            "accessory": [
+                str(axis)
+                for axis in config.tax_mandatory_axes.get("accessory")
+                or ("axial", "skill")
+            ],
+        },
+    }
 
 
 def _lift_group_family(exercise_id: str) -> str | None:
@@ -710,9 +787,16 @@ def build_document(
     panel = volume_budget.week_panel_from_store(
         view, for_date, [], session_type=session_type
     )
-    criteria = view.config.role_quality.get("criteria") or {}
     flare_level = _flare_level_as_of(conn, for_date=for_date)
-    deload_cfg = (view.config.deload or {}).get("prescription") or {}
+    # Competition window, resolved exactly as the Python top-set stage
+    # resolves it: athlete profile as-of the date + resolver settings.
+    # Taper withholds top-set structure (blocker below); peak pins the
+    # top-set RIR to 1. Neither moves a load — Python has no taper or
+    # peak load multiplier, so the core must not invent one (#88).
+    profile = view.athlete_profile(as_of=for_date) or {}
+    competition = top_set.competition_window(
+        profile.get("competition_date"), for_date, settings
+    )
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
@@ -752,29 +836,31 @@ def build_document(
                 "intent": str(settings.top_set_mode),
                 "backoff_percent": float(settings.top_set_backoff_percent),
                 "fallback_above_rir": int(settings.top_set_fallback_above_rir),
-                "top_rir": int(settings.top_set_rir_strength),
+                # Peak resolves to RIR 1 (top_set.resolved_top_set_rir);
+                # otherwise the strength-scheme value, as before — the
+                # undulation scheme itself is not exported (stub).
+                "top_rir": 1 if competition == "peak" else int(settings.top_set_rir_strength),
                 "blockers": {
+                    # Deload is stamped by the adapter when a deload
+                    # decision is active (rust_prescriber.export_document);
+                    # the exporter alone does not resolve deload state.
                     "deload": False,
-                    "taper": False,
-                    "adjustment": False,
-                    "readiness_drop_steps": 0,
+                    "taper": competition == "taper",
                     "flare": bool(flare_level is not None and flare_level >= 2),
                 },
             },
         },
         "modifiers": {
-            # No single resolved source yet: unknown, neutral in core.
-            "readiness_step": None,
-            "deload": None,
-            "taper": None,
+            # Core-owned modifier input only (schema v4/v5). Unknown
+            # flare stays null, never assumed favourable.
             "flare_level": flare_level,
-            "adjustment": None,
         },
         "settings": {
             "dwell": {
                 "target": int(settings.dwell_target),
                 "tau": float(settings.dwell_tau),
                 "probability": float(settings.dwell_probability),
+                "exploration_floor": float(settings.dwell_exploration_floor),
                 # Optional: reproducibility is not required; a seed only
                 # pins the dwell draw when the caller wants it pinned.
                 "seed": seed,
@@ -784,10 +870,7 @@ def build_document(
                 if node_budget is not None
                 else getattr(settings, "rust_node_budget", DEFAULT_NODE_BUDGET)
             ),
-            "role_quality_criteria": {
-                role: [str(c) for c in criteria.get(role) or []]
-                for role in ("main", "secondary", "accessory")
-            },
+            "role_quality": _role_quality_settings(role_quality_config),
             "eligibility": {
                 "require_can_do": bool(settings.require_can_do),
                 "unrated_mode": str(settings.unrated_mode),
@@ -830,14 +913,13 @@ def build_document(
             "time": {
                 "set_seconds": float(view.budget.set_seconds),
                 "warmup_estimate_minutes": float(view.budget.warmup_estimate_minutes),
-                "warmup_set_seconds": 30.0,
+                "warmup_set_seconds": float(
+                    (view.config.minimum_session or {}).get(
+                        "warmup_set_seconds", 30
+                    )
+                ),
             },
             "modifiers": {
-                "readiness_step_fraction": 0.025,
-                "readiness_max_steps": 2,
-                "deload_load_multiplier": float(deload_cfg.get("load_multiplier", 0.90)),
-                "deload_rir_add": int(deload_cfg.get("rir_add", 1)),
-                "taper_load_multiplier": 0.95,
                 "flare_load_multiplier": float(thresholds.fatigue_load_multiplier),
                 "flare_rir_floor": int(thresholds.back_flare_main_rir),
                 "mild_flare_rir_floor": int(thresholds.back_flare_mild_main_rir),
@@ -846,9 +928,11 @@ def build_document(
                 "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),
                 "continuity_long_multiplier": float(thresholds.continuity_long_multiplier),
                 "continuity_rir_bump": int(thresholds.continuity_rir_bump),
-                "continuity_anchor_max_excess": 0.0,
-                "min_factor": 0.75,
-                "max_factor": 1.05,
+                "continuity_anchor_max_excess": float(
+                    thresholds.continuity_anchor_max_excess
+                ),
+                "min_factor": float(thresholds.core_min_factor),
+                "max_factor": float(thresholds.core_max_factor),
             },
         },
     }

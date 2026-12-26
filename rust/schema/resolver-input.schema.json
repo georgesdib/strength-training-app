@@ -514,6 +514,11 @@
         "dwell": {
           "additionalProperties": false,
           "properties": {
+            "exploration_floor": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
             "probability": {
               "maximum": 1,
               "minimum": 0,
@@ -538,6 +543,7 @@
             "target",
             "tau",
             "probability",
+            "exploration_floor",
             "seed"
           ],
           "type": "object"
@@ -609,32 +615,297 @@
           "minimum": 0,
           "type": "integer"
         },
-        "role_quality_criteria": {
+        "role_quality": {
           "additionalProperties": false,
           "properties": {
-            "accessory": {
+            "complementarity": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
+            },
+            "coverage": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
+            },
+            "criteria": {
+              "additionalProperties": false,
+              "properties": {
+                "accessory": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "main": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "secondary": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "main",
+                "secondary",
+                "accessory"
+              ],
+              "type": "object"
+            },
+            "exposure": {
+              "additionalProperties": false,
+              "properties": {
+                "below_band": {
+                  "type": "integer"
+                },
+                "e1rm_full_days": {
+                  "type": "integer"
+                },
+                "e1rm_partial_days": {
+                  "type": "integer"
+                },
+                "full": {
+                  "type": "integer"
+                },
+                "heavy_band": {
+                  "type": "number"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "partial": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "below_band",
+                "e1rm_full_days",
+                "e1rm_partial_days",
+                "full",
+                "heavy_band",
+                "missing",
+                "partial"
+              ],
+              "type": "object"
+            },
+            "productive_volume": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
+            },
+            "redundancy": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
+            },
+            "role_priority": {
               "items": {
                 "type": "string"
               },
               "type": "array"
             },
-            "main": {
-              "items": {
-                "type": "string"
+            "specificity": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
               },
-              "type": "array"
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
             },
-            "secondary": {
-              "items": {
-                "type": "string"
+            "stimulus_to_fatigue": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
               },
-              "type": "array"
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
+            },
+            "suitability": {
+              "additionalProperties": false,
+              "properties": {
+                "eligible_with_caution": {
+                  "type": "integer"
+                },
+                "explicit_positive": {
+                  "type": "integer"
+                },
+                "unrated": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "eligible_with_caution",
+                "explicit_positive",
+                "unrated"
+              ],
+              "type": "object"
+            },
+            "tax_mandatory_axes": {
+              "additionalProperties": false,
+              "properties": {
+                "accessory": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "essential": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "accessory",
+                "essential"
+              ],
+              "type": "object"
+            },
+            "volume_usefulness": {
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "missing": {
+                  "type": "integer"
+                },
+                "tolerance": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "classes",
+                "missing",
+                "tolerance"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "main",
-            "secondary",
-            "accessory"
+            "complementarity",
+            "coverage",
+            "criteria",
+            "exposure",
+            "productive_volume",
+            "redundancy",
+            "role_priority",
+            "specificity",
+            "stimulus_to_fatigue",
+            "suitability",
+            "tax_mandatory_axes",
+            "volume_usefulness"
           ],
           "type": "object"
         },
@@ -705,7 +976,7 @@
       "required": [
         "dwell",
         "node_budget",
-        "role_quality_criteria",
+        "role_quality",
         "eligibility",
         "injury_preference",
         "warmup",
@@ -864,43 +1135,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "readiness_step": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "deload": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "taper": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "flare_level": {
           "type": [
             "integer",
             "null"
           ]
-        },
-        "adjustment": {
-          "type": [
-            "boolean",
-            "null"
-          ]
         }
       },
       "required": [
-        "readiness_step",
-        "deload",
-        "taper",
-        "flare_level",
-        "adjustment"
+        "flare_level"
       ]
     },
     "continuityAnchor": {
@@ -942,12 +1185,6 @@
         "taper": {
           "type": "boolean"
         },
-        "adjustment": {
-          "type": "boolean"
-        },
-        "readiness_drop_steps": {
-          "type": "integer"
-        },
         "flare": {
           "type": "boolean"
         }
@@ -955,8 +1192,6 @@
       "required": [
         "deload",
         "taper",
-        "adjustment",
-        "readiness_drop_steps",
         "flare"
       ]
     },
@@ -964,15 +1199,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "readiness_step_fraction": {
-          "type": "number"
-        },
-        "deload_load_multiplier": {
-          "type": "number"
-        },
-        "taper_load_multiplier": {
-          "type": "number"
-        },
         "flare_load_multiplier": {
           "type": "number"
         },
@@ -991,12 +1217,6 @@
         "max_factor": {
           "type": "number"
         },
-        "readiness_max_steps": {
-          "type": "integer"
-        },
-        "deload_rir_add": {
-          "type": "integer"
-        },
         "flare_rir_floor": {
           "type": "integer"
         },
@@ -1014,17 +1234,12 @@
         }
       },
       "required": [
-        "readiness_step_fraction",
-        "deload_load_multiplier",
-        "taper_load_multiplier",
         "flare_load_multiplier",
         "continuity_medium_multiplier",
         "continuity_long_multiplier",
         "continuity_anchor_max_excess",
         "min_factor",
         "max_factor",
-        "readiness_max_steps",
-        "deload_rir_add",
         "flare_rir_floor",
         "mild_flare_rir_floor",
         "continuity_medium_gap_days",
@@ -1049,7 +1264,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 3
+      "const": 5
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -1075,6 +1290,6 @@
     "modifiers",
     "settings"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 1)",
+  "title": "Rust resolver input document (issue #80, schema_version 5)",
   "type": "object"
 }

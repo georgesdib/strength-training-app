@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The only input schema version this build understands.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 3;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,12 +32,15 @@ pub struct ResolverInput {
     pub choose_one_groups: Vec<ChooseOneGroup>,
     /// Hard constraints and targets for this session/week.
     pub constraints: Constraints,
-    /// Session-level modifier inputs (readiness/deload/taper/flare/
-    /// adjustment). `None` fields are unknown and neutral, never assumed
-    /// favourable; each unknown that could matter is named in diagnostics.
+    /// Session-level modifier inputs the core owns (flare only, schema
+    /// v4: readiness was retired in Python, DEC-READINESS-25, and
+    /// deload/taper/per-lift adjustment are Python-owned — see
+    /// `rust/README.md` modifier ownership). `None` is unknown and
+    /// neutral, never assumed favourable; it is named in diagnostics.
     pub modifiers: ModifierInputs,
-    /// Algorithm settings; only criterion order is configurable policy,
-    /// hierarchy and class values are code.
+    /// Algorithm settings, all supplied: criterion order, role-quality
+    /// thresholds/classes, modifier constants. The hierarchy shape is
+    /// code; every number that can move a comparison is in the document.
     pub settings: Settings,
 }
 
@@ -298,8 +301,8 @@ pub struct Candidate {
     /// exported facts (eligible lift, essential RIR scheme, at least two
     /// sets, usable e1RM basis)? `None` = not a main candidate or
     /// unknown, which is neutral for top-set intent. Session blockers
-    /// the exporter does not carry (deload, taper, adjustment) are not
-    /// reflected; see `rust/README.md` stubs.
+    /// are not reflected in this supplied fact; the core applies
+    /// `constraints.top_set.blockers` itself.
     pub top_set_would_apply: Option<bool>,
     /// Active injury regions this exercise is linked to. The soft
     /// injury-preference load only counts linked exercises; an empty
@@ -397,11 +400,14 @@ pub struct TopSetConstraint {
     pub backoff_percent: f64,
     /// Ceiling for the top-set RIR.
     pub fallback_above_rir: u32,
-    /// Resolved top-set RIR for the main scheme/competition window,
-    /// before the bounded readiness raise and fallback cap in core.
+    /// Resolved top-set RIR for the main scheme/competition window
+    /// (competition peak resolves to 1 in the exporter), before the
+    /// fallback cap in core.
     pub top_rir: u32,
     /// Session blockers that prevent top-set structure, resolved by the
-    /// exporter (deload/taper/adjustment/readiness-drop/flare).
+    /// exporter/adapter (deload, competition taper, flare). These only
+    /// withhold structure in core; the deload load/set reduction itself
+    /// is Python-owned and runs after conversion.
     pub blockers: TopSetBlockers,
 }
 
@@ -413,26 +419,19 @@ pub struct TopSetConstraint {
 pub struct TopSetBlockers {
     pub deload: bool,
     pub taper: bool,
-    pub adjustment: bool,
-    /// Readiness drop in steps; two or more blocks top-set structure.
-    pub readiness_drop_steps: u32,
     pub flare: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Session-level modifier inputs. Unknown (`None`) is neutral.
-#[allow(clippy::struct_excessive_bools)]
+/// Session-level modifier inputs the core owns. Unknown (`None`) is
+/// neutral. Deload, taper and per-lift adjustment deliberately have no
+/// field here: Python owns them (deload/per-lift reducers run after
+/// conversion; taper only blocks top-set structure), so a core load
+/// multiplier for any of them would double-apply or invent policy.
 pub struct ModifierInputs {
-    /// Readiness step: negative = worse than baseline, positive = better.
-    /// Core clamps it to the supplied bound; it never moves load unbounded.
-    pub readiness_step: Option<i32>,
-    pub deload: Option<bool>,
-    pub taper: Option<bool>,
     /// Symptom flare level 0..=3, if a reading exists.
     pub flare_level: Option<u8>,
-    /// A per-lift/session adjustment is active.
-    pub adjustment: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -446,17 +445,19 @@ pub struct ContinuityAnchor {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Algorithm settings. Only criterion order is configurable
-/// policy; hierarchy and class values are code.
+/// Algorithm settings. Hierarchy shape is code; thresholds, class
+/// values and constants are supplied (schema v5: role-quality settings
+/// exported from `resolver-role-quality.v1.yaml`, so a config edit
+/// moves the Rust comparison exactly as it moves Python's).
 pub struct Settings {
     /// Dwell settings.
     pub dwell: DwellSettings,
     /// Search safety valve: maximum search nodes before the search stops and
     /// reports `budget_bound` in diagnostics.
     pub node_budget: u64,
-    /// Role-quality criterion order per role. The hierarchy and class values
-    /// are code (typed quality key), only this order is configurable.
-    pub role_quality_criteria: RoleQualityCriteria,
+    /// Role-quality policy: role priority, criterion order, thresholds
+    /// and ordinal class values, all supplied.
+    pub role_quality: RoleQualitySettings,
     /// Eligibility settings.
     pub eligibility: EligibilitySettings,
     /// Soft injury-preference settings.
@@ -474,13 +475,6 @@ pub struct Settings {
 /// Clean modifier policy constants (P2). Every number that can move a
 /// load is here, supplied in the document, never buried in core code.
 pub struct ModifierSettings {
-    /// Load fraction per readiness step, e.g. 0.025.
-    pub readiness_step_fraction: f64,
-    /// Bound on readiness steps applied in either direction.
-    pub readiness_max_steps: i32,
-    pub deload_load_multiplier: f64,
-    pub deload_rir_add: u32,
-    pub taper_load_multiplier: f64,
     /// Full-flare (level >= 2) multiplier for main/spinal-loading lifts.
     pub flare_load_multiplier: f64,
     pub flare_rir_floor: u32,
@@ -504,8 +498,13 @@ pub struct ModifierSettings {
 pub struct DwellSettings {
     /// Cap: candidates at or above this dwell count rotate out (unless all are).
     pub target: u32,
-    /// Bounded-factor scale: weight is `0.10 + 1 - exp(-count/tau)`.
+    /// Bounded-factor scale: weight is
+    /// `exploration_floor + 1 - exp(-count/tau)`.
     pub tau: f64,
+    /// Weight floor so a zero-dwell candidate stays reachable.
+    /// Supplied from `resolver.dwell.exploration_floor` YAML; distinct
+    /// from `probability` (last-choice fold).
+    pub exploration_floor: f64,
     /// Last-choice fold: the last choice's weight is multiplied by
     /// `1 - probability`.
     pub probability: f64,
@@ -524,6 +523,109 @@ pub struct RoleQualityCriteria {
     pub secondary: Vec<String>,
     /// Accessory-role criteria in comparison order.
     pub accessory: Vec<String>,
+}
+
+/// One ordinal class scale: named class values plus the neutral
+/// (missing-data) value. Supplied, never compiled in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClassScale {
+    /// Class name -> ordinal value, higher is better.
+    pub classes: BTreeMap<String, i32>,
+    /// Missing-data class: neutral, never optimistic.
+    pub missing: i32,
+    /// Volume scales only: deficit-fill tolerance fraction.
+    #[serde(default)]
+    pub tolerance: f64,
+}
+
+impl ClassScale {
+    /// Class value for `name`, or the neutral missing value.
+    #[must_use]
+    pub fn value(&self, name: &str) -> i32 {
+        self.classes.get(name).copied().unwrap_or(self.missing)
+    }
+
+    /// Highest class on the scale (search bound).
+    #[must_use]
+    pub fn max(&self) -> i32 {
+        self.classes
+            .values()
+            .copied()
+            .chain([self.missing])
+            .max()
+            .unwrap_or(self.missing)
+    }
+}
+
+/// Exposure band thresholds and classes (main role).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExposureSettings {
+    /// Heavy-band intensity fraction of e1RM.
+    pub heavy_band: f64,
+    /// e1RM age (days) for full credit with `ok` quality.
+    pub e1rm_full_days: i64,
+    /// e1RM age (days) for partial credit.
+    pub e1rm_partial_days: i64,
+    /// Class: heavy with full quality/age.
+    pub full: i32,
+    /// Class: heavy with partial age.
+    pub partial: i32,
+    /// Class: below the heavy band (or stale).
+    pub below_band: i32,
+    /// Class: missing inputs (partial reading, never full credit).
+    pub missing: i32,
+}
+
+/// Suitability classes (main role); filters stay eligibility's job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuitabilityClasses {
+    pub explicit_positive: i32,
+    pub unrated: i32,
+    pub eligible_with_caution: i32,
+}
+
+/// Mandatory selection-tax axes per slot essentiality.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaxMandatoryAxes {
+    pub essential: Vec<String>,
+    pub accessory: Vec<String>,
+}
+
+/// Role-quality policy exported from `resolver-role-quality.v1.yaml`
+/// (schema v5, issue #88): before this, thresholds/classes were
+/// compiled constants and a config edit silently did not move Rust.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleQualitySettings {
+    /// Role comparison order, e.g. `["main", "secondary", "accessory"]`.
+    pub role_priority: Vec<String>,
+    /// Criterion order per role.
+    pub criteria: RoleQualityCriteria,
+    /// Specificity scale (`same_lift`/`same_lift_group`/`same_pattern`/
+    /// `other_permitted_pattern` + missing).
+    pub specificity: ClassScale,
+    /// Exposure band settings.
+    pub exposure: ExposureSettings,
+    /// Suitability classes.
+    pub suitability: SuitabilityClasses,
+    /// Complementarity scale (`same_pattern`/`same_family`/`complementary`).
+    pub complementarity: ClassScale,
+    /// Volume-usefulness scale + tolerance.
+    pub volume_usefulness: ClassScale,
+    /// Redundancy scale (`duplicate`/`partial_overlap`/`complementary`).
+    pub redundancy: ClassScale,
+    /// Coverage scale (`uncovered`/`covered`).
+    pub coverage: ClassScale,
+    /// Productive-volume scale + tolerance.
+    pub productive_volume: ClassScale,
+    /// Stimulus-to-fatigue matrix scale (`high_low` .. `low_high`).
+    pub stimulus_to_fatigue: ClassScale,
+    /// Mandatory tax axes for the fatigue side of the matrix.
+    pub tax_mandatory_axes: TaxMandatoryAxes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

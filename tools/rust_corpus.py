@@ -938,8 +938,9 @@ def render_markdown(report: dict[str, Any], *, sample_count: int = 4) -> str:
         "- As-of: history, suitability, previous choices, injury/flare "
         "(known-as-of: readings entered after the date do not vote) and "
         "dwell counters (reconstructed from training days before the "
-        "date) are as-of each session date; readiness/deload/taper "
-        "export as unknown (neutral) until an exporter source exists. "
+        "date) are as-of each session date; schema v4/v5 has no readiness "
+        "field (retired), taper/peak resolve in the exporter and deload "
+        "is the Python reducer, so none is a core modifier. "
         "`pre_profile` sessions predate the athlete profile session "
         "target and are excluded from statistics.",
         "",
