@@ -425,6 +425,17 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "settings-defaults.v1.yaml", "prescription_policy",
            "Deterministic final ordering after the score.",
            choices=("least_recent", "canonical", "blueprint")),
+        # Rust resolver experiment (issue #80): its own section in the web
+        # UI. The node budget caps exhaustive search in the Rust core; the
+        # exporter reads this profile value into settings.node_budget.
+        _d("rust_resolver.node_budget", "Rust resolver", "Search node budget", "int",
+           _profile_default("rust_resolver.node_budget"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Exhaustive-search nodes before the Rust resolver returns its "
+           "best-so-far assignment (diagnostics flag when the budget "
+           "binds). 250,000 from the P3 corpus: typical exhaustive counts "
+           "219-223k, best-so-far matched the winner 7/7 at 200k.",
+           minimum=1000, maximum=5000000),
         _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "off builds straight sets; preferred accepts a straight-set fallback; required marks "

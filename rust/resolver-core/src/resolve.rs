@@ -4,12 +4,16 @@
 //! returns a valid assignment with first-class diagnostics, or a
 //! typed infeasibility naming the hard constraint and slot — the
 //! caller decides the fallback; the algorithm never quietly
-//! improvises. Infeasibility is reserved for essential structure: an
-//! essential slot (or choose-one group with an essential alternative)
-//! with no eligible candidate, a required pattern that cannot be
-//! covered, the spinal cap, or a node budget that bound before any
-//! complete assignment was reached. A non-essential slot/group with
-//! an empty eligible pool is skipped with a warning instead.
+//! improvises. Infeasibility is reserved for the main lift: a
+//! main-role slot/group with no eligible candidate, a required
+//! pattern that cannot be covered by the slots that remain, the
+//! spinal cap, or a node budget that bound before any complete
+//! assignment was reached. A non-main slot/group with an empty
+//! eligible pool is omitted with a warning instead — the
+//! injury-modified-session principle (DEC-RESOLVER-38): the athlete
+//! keeps the main lift and every safe slot, and required patterns
+//! only the omitted slots could cover are relaxed with a warning,
+//! never silently.
 //!
 //! P2 computes modifiers, loads, top-set structure and warm-ups once
 //! for the winning assignment — never inside search evaluation
@@ -18,7 +22,7 @@
 
 use crate::eligibility;
 use crate::evaluator;
-use crate::input::{ResolverInput, SUPPORTED_SCHEMA_VERSION};
+use crate::input::{ResolverInput, Role, SUPPORTED_SCHEMA_VERSION};
 use crate::output::{
     Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
     SearchStats, SlotAssignment, Warning,
@@ -301,17 +305,21 @@ fn eligibility_and_dwell(
     (ordered, exclusions, dwell_ordering, warnings)
 }
 
-/// Apply the empty-pool rules: essential empty units are typed
-/// infeasibility (returned as `Err` output, not an error); non-essential
-/// empty units are skipped with a warning. Searchable units remain.
+/// Apply the empty-pool rules: a main-role empty unit is typed
+/// infeasibility (returned as `Err` output, not an error); any other
+/// empty unit is omitted with a warning, essential flag or not —
+/// essential marks non-negotiable structure when candidates exist,
+/// it does not hold the session hostage when injury/veto empties a
+/// support pool. Returns searchable units and omitted slot indices.
 fn searchable_units(
     input: &ResolverInput,
     units: &[search::Unit],
     exclusions: &[Exclusion],
     dwell_ordering: &[DwellOrdering],
     warnings: &mut Vec<Warning>,
-) -> Result<Vec<search::Unit>, Box<ResolverOutput>> {
+) -> Result<(Vec<search::Unit>, Vec<usize>), Box<ResolverOutput>> {
     let mut searchable: Vec<search::Unit> = Vec::new();
+    let mut omitted: Vec<usize> = Vec::new();
     for unit in units {
         if !unit.options.is_empty() {
             searchable.push(unit.clone());
@@ -325,7 +333,7 @@ fn searchable_units(
         let essential = unit
             .slot_indices
             .iter()
-            .any(|&index| input.slots[index].essential);
+            .any(|&index| input.slots[index].role == Role::Main);
         if essential {
             let (constraint, slot_id, detail) = if is_group {
                 (
@@ -345,7 +353,7 @@ fn searchable_units(
                 (
                     InfeasibleConstraint::NoEligibleCandidate,
                     Some(unit.id.clone()),
-                    format!("essential slot {} has no eligible candidate", unit.id),
+                    format!("main slot {} has no eligible candidate", unit.id),
                 )
             };
             return Err(Box::new(ResolverOutput::Infeasible {
@@ -375,6 +383,7 @@ fn searchable_units(
                 warnings: warnings.clone(),
             }));
         }
+        omitted.extend(unit.slot_indices.iter().copied());
         warnings.push(Warning {
             code: if is_group {
                 "choose_one_group_skipped_no_eligible_candidate".to_string()
@@ -382,7 +391,7 @@ fn searchable_units(
                 "slot_skipped_no_eligible_candidate".to_string()
             },
             message: format!(
-                "non-essential {} {} skipped: no eligible candidate",
+                "{} {} omitted: no eligible candidate (modified session)",
                 if is_group { "choose-one group" } else { "slot" },
                 unit.id
             ),
@@ -394,7 +403,7 @@ fn searchable_units(
         });
     }
 
-    Ok(searchable)
+    Ok((searchable, omitted))
 }
 
 /// Classify why no feasible assignment exists: budget, required
@@ -518,11 +527,58 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     let (ordered, exclusions, dwell_ordering, mut warnings) = eligibility_and_dwell(input);
 
     let units = search::build_units(input, &ordered);
-    let searchable =
+    let (searchable, omitted) =
         match searchable_units(input, &units, &exclusions, &dwell_ordering, &mut warnings) {
-            Ok(searchable) => searchable,
+            Ok(pair) => pair,
             Err(output) => return Ok(*output),
         };
+    // Relax required patterns only omitted slots could cover
+    // (injury-modified session): keep as many occurrences as the
+    // searchable units can cover with distinct slots.
+    let mut effective_owned: Option<ResolverInput> = None;
+    if !omitted.is_empty() {
+        let mut kept: Vec<String> = Vec::new();
+        let mut relaxed: Vec<String> = Vec::new();
+        for pattern in &input.constraints.required_patterns {
+            let coverable = searchable
+                .iter()
+                .filter(|unit| {
+                    unit.options.iter().any(|option| {
+                        input.slots[option.slot_index].candidates[option.candidate_index]
+                            .pattern
+                            .as_deref()
+                            == Some(pattern.as_str())
+                    })
+                })
+                .count();
+            let already = kept.iter().filter(|p| *p == pattern).count();
+            let omitted_could_cover = omitted.iter().any(|&index| {
+                input.slots[index]
+                    .permitted_patterns
+                    .iter()
+                    .any(|p| p == pattern)
+            });
+            if already < coverable || !omitted_could_cover {
+                kept.push(pattern.clone());
+            } else {
+                relaxed.push(pattern.clone());
+            }
+        }
+        if !relaxed.is_empty() {
+            warnings.push(Warning {
+                code: "required_patterns_relaxed_omitted_slots".to_string(),
+                message: format!(
+                    "required pattern(s) {} relaxed: only omitted slot(s) could cover them",
+                    relaxed.join(", ")
+                ),
+                slot_id: None,
+            });
+            let mut owned = input.clone();
+            owned.constraints.required_patterns = kept;
+            effective_owned = Some(owned);
+        }
+    }
+    let input: &ResolverInput = effective_owned.as_ref().unwrap_or(input);
 
     let result = search::search(input, &searchable);
     let diagnostics_base = |quality_key, limitations| Diagnostics {
@@ -678,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn essential_empty_is_typed_infeasible_non_essential_skips() {
+    fn main_empty_is_typed_infeasible_non_main_skips() {
         let mut doc = input();
         let mut vetoed = candidate("a", "squat");
         vetoed.vetoed = true;
@@ -709,7 +765,29 @@ mod tests {
     }
 
     #[test]
-    fn choose_one_group_essential_empty_is_typed() {
+    fn secondary_essential_empty_omits_and_relaxes_required() {
+        // Injury-modified session: an essential secondary slot whose
+        // pool is emptied (e.g. injury) is omitted with a warning and
+        // its required pattern relaxed; the session still resolves.
+        let mut doc = input();
+        let mut excluded = candidate("bench", "horizontal_push");
+        excluded.injury_excluded = true;
+        doc.slots
+            .push(slot("bench_support", Role::Secondary, true, vec![excluded]));
+        doc.slots[1].permitted_patterns = vec!["horizontal_push".into()];
+        doc.constraints.required_patterns = vec!["squat".into(), "horizontal_push".into()];
+        let (assignment, _, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(assignment.len(), 1);
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "slot_skipped_no_eligible_candidate"));
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "required_patterns_relaxed_omitted_slots"));
+    }
+
+    #[test]
+    fn choose_one_group_non_main_empty_skips() {
         let mut doc = input();
         let mut vetoed_a = candidate("x", "core");
         vetoed_a.vetoed = true;
@@ -723,15 +801,11 @@ mod tests {
             id: "core".into(),
             slot_ids: vec!["core_a".into(), "core_b".into()],
         }];
-        match resolve_document(&doc).unwrap() {
-            ResolverOutput::Infeasible { infeasibility, .. } => {
-                assert_eq!(
-                    infeasibility.constraint,
-                    InfeasibleConstraint::ChooseOneUnsatisfiable
-                );
-            }
-            other => panic!("expected infeasible, got {other:?}"),
-        }
+        let (assignment, _, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(assignment.len(), 1);
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "choose_one_group_skipped_no_eligible_candidate"));
     }
 
     #[test]

@@ -276,3 +276,92 @@ def test_previous_choice_carries_specificity_facts() -> None:
         exporter._previous_choice(None, taxonomy=taxonomy, registry=_Registry())
         is None
     )
+
+
+def _shoulder_flare_store(created_at: str) -> db.Store:
+    store = _synthetic_store()
+    store.connection.execute(
+        "INSERT INTO symptom_log (logged_on, timing, region, level, created_at) "
+        "VALUES ('2026-11-01', 'pre_session', 'shoulder', 2, ?)",
+        (created_at,),
+    )
+    store.connection.commit()
+    return store
+
+
+def test_injury_entered_after_export_date_does_not_exclude() -> None:
+    """Issue #80 P3: a current injury must not empty a past session's pool.
+
+    The flare is dated before the export date but was entered after it;
+    known-as-of semantics keep it out of the retrospective document.
+    """
+    store = _shoulder_flare_store("2026-12-20T09:00:00Z")
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    bench = _slot(document, "bench_support")
+    assert bench["candidates"]
+    assert not any(c["injury_excluded"] for c in bench["candidates"])
+    assert document["settings"]["injury_preference"]["active_regions"] == []
+
+
+def test_injury_known_on_export_date_still_excludes() -> None:
+    store = _shoulder_flare_store("2026-11-01T09:00:00Z")
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    bench = _slot(document, "bench_support")
+    assert bench["candidates"]
+    assert all(c["injury_excluded"] for c in bench["candidates"])
+
+
+def test_node_budget_default_is_corpus_value() -> None:
+    assert exporter.DEFAULT_NODE_BUDGET == 250_000
+    store = _synthetic_store()
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    assert document["settings"]["node_budget"] == 250_000
+
+
+def test_dwell_counts_reconstructed_as_of() -> None:
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE session (session_id TEXT, voided INTEGER);
+        CREATE TABLE clean_set (
+            set_id INTEGER, session_id TEXT, exercise_id TEXT,
+            occurred_on TEXT, is_working_set INTEGER, voided INTEGER,
+            supersedes_id INTEGER
+        );
+        INSERT INTO session VALUES ('s1', 0), ('s2', 0), ('s3', 1);
+        INSERT INTO clean_set VALUES
+            (1, 's1', 'bench_press', '2026-10-01', 1, 0, NULL),
+            (2, 's1', 'bench_press', '2026-10-01', 1, 0, NULL),
+            (3, 's2', 'bench_press', '2026-10-08', 1, 0, NULL),
+            (4, 's2', 'bench_press', '2026-12-01', 1, 0, NULL),
+            (5, 's3', 'bench_press', '2026-10-15', 1, 0, NULL);
+        """
+    )
+    counts = exporter._dwell_counts_as_of(
+        conn, before_date="2026-11-02", target=7
+    )
+    # Two training days before the date; the December day and the
+    # voided session do not vote.
+    assert counts == {"bench_press": 2}
+    wrapped = exporter._dwell_counts_as_of(
+        conn, before_date="2026-11-02", target=2
+    )
+    assert wrapped == {"bench_press": 0}

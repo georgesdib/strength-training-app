@@ -135,3 +135,29 @@ def test_prescription_snapshot_includes_resolver_keys() -> None:
         assert decoded["registry"]["resolver.top_set.mode"] == "off"
     finally:
         store.close()
+
+
+def test_rust_node_budget_profile_round_trip_and_bounds() -> None:
+    store = db.Store(path=":memory:")
+    try:
+        assert (
+            ResolverSettings.load(store.connection, "2026-12-26").rust_node_budget
+            == 250_000
+        )
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.node_budget": 400_000},
+            effective_from="2026-12-26",
+        )
+        assert (
+            ResolverSettings.load(store.connection, "2026-12-26").rust_node_budget
+            == 400_000
+        )
+        with pytest.raises(ValueError, match="rust_resolver.node_budget"):
+            settings_profile.save(
+                store.connection,
+                set_values={"rust_resolver.node_budget": 10},
+                effective_from="2026-12-27",
+            )
+    finally:
+        store.close()

@@ -343,7 +343,7 @@ proptest! {
     #[test]
     fn pool_containment_hard_constraints_and_choose_one(input in document()) {
         let output = resolve(&input).expect("generated document is valid");
-        if let ResolverOutput::Resolved { assignment, diagnostics, .. } = &output {
+        if let ResolverOutput::Resolved { assignment, diagnostics, warnings, .. } = &output {
             // Pool containment, no duplicate emitted slot.
             let mut emitted: Vec<&str> = Vec::new();
             let mut spinal_total = input.constraints.spinal.spent;
@@ -383,8 +383,14 @@ proptest! {
                 chosen_patterns.push(candidate.volume_target_key.clone());
             }
             prop_assert!(spinal_total <= input.constraints.spinal.cap + 1e-9);
-            // Required patterns covered by distinct slots.
-            prop_assert!(covers_all(&input.constraints.required_patterns, &chosen_patterns));
+            // Required patterns covered by distinct slots, unless
+            // relaxed because only omitted slots could cover them.
+            let relaxed = warnings
+                .iter()
+                .any(|w| w.code == "required_patterns_relaxed_omitted_slots");
+            prop_assert!(
+                covers_all(&input.constraints.required_patterns, &chosen_patterns) || relaxed
+            );
             // Choose-one: exactly one alternative emitted, unless the
             // group was skipped as non-essential-empty (warning).
             for group in &input.choose_one_groups {
@@ -392,18 +398,29 @@ proptest! {
                     .filter(|id| emitted.contains(&id.as_str())).count();
                 prop_assert!(count <= 1);
                 if count == 0 {
-                    let all_non_essential = group.slot_ids.iter().all(|id| {
-                        !input.slots.iter().find(|s| &s.id == id).unwrap().essential
+                    let no_main = group.slot_ids.iter().all(|id| {
+                        input.slots.iter().find(|s| &s.id == id).unwrap().role
+                            != resolver_core::input::Role::Main
                     });
-                    prop_assert!(all_non_essential);
+                    prop_assert!(no_main);
                 }
             }
-            // Every non-grouped essential slot is emitted.
+            // Every non-grouped main slot is emitted; a non-main
+            // essential slot may be omitted only with a warning.
             let grouped: Vec<&str> = input.choose_one_groups.iter()
                 .flat_map(|g| g.slot_ids.iter().map(|s| s.as_str())).collect();
             for slot in &input.slots {
-                if slot.essential && !grouped.contains(&slot.id.as_str()) {
+                if grouped.contains(&slot.id.as_str()) {
+                    continue;
+                }
+                if slot.role == resolver_core::input::Role::Main {
                     prop_assert!(emitted.contains(&slot.id.as_str()));
+                } else if slot.essential && !emitted.contains(&slot.id.as_str()) {
+                    let warned = warnings.iter().any(|w| {
+                        w.code == "slot_skipped_no_eligible_candidate"
+                            && w.slot_id.as_deref() == Some(slot.id.as_str())
+                    });
+                    prop_assert!(warned);
                 }
             }
             prop_assert!(diagnostics.search.exhaustive);
@@ -419,22 +436,23 @@ proptest! {
     }
 
     #[test]
-    fn infeasibility_is_only_essential_or_required(input in document()) {
+    fn infeasibility_is_only_main_or_required(input in document()) {
         let output = resolve(&input).expect("valid");
         if let ResolverOutput::Infeasible { infeasibility, .. } = &output {
             match infeasibility.constraint {
                 InfeasibleConstraint::NoEligibleCandidate => {
                     let slot_id = infeasibility.slot_id.as_ref().expect("slot named");
                     let slot = input.slots.iter().find(|s| &s.id == slot_id).unwrap();
-                    prop_assert!(slot.essential);
+                    prop_assert_eq!(slot.role, resolver_core::input::Role::Main);
                 }
                 InfeasibleConstraint::ChooseOneUnsatisfiable => {
-                    let any_essential = input.choose_one_groups.iter().any(|group| {
+                    let any_main = input.choose_one_groups.iter().any(|group| {
                         group.slot_ids.iter().any(|id| {
-                            input.slots.iter().find(|s| &s.id == id).unwrap().essential
+                            input.slots.iter().find(|s| &s.id == id).unwrap().role
+                                == resolver_core::input::Role::Main
                         })
                     });
-                    prop_assert!(any_essential);
+                    prop_assert!(any_main);
                 }
                 InfeasibleConstraint::RequiredPatternUncovered
                 | InfeasibleConstraint::SpinalCap => {}

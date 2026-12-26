@@ -35,3 +35,27 @@ def test_snapshot_matches_every_definition_and_validates():
     assert snap.get("volume.landmarks.knee_flexion.mev") == 3.0
     assert snap.get("volume.landmarks.hip_extension.mev") == 3.0
     assert snap.get("cardio.max_hr_bpm") == 200
+
+
+def test_rust_resolver_node_budget_setting_and_ui_section() -> None:
+    from strength_coach import settings_registry
+
+    setting = next(
+        s for s in settings_registry.SETTINGS
+        if s.key == "rust_resolver.node_budget"
+    )
+    assert setting.group == "Rust resolver"
+    assert setting.kind == "int"
+    assert setting.default == 250_000
+    assert setting.minimum == 1000
+    assert setting.maximum == 5_000_000
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "strength_coach/web/static/index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "<h3>Rust resolver</h3>" in html
+    assert 'id="settings-rust-resolver-fields"' in html
+    js = (root / "strength_coach/web/static/settings.js").read_text(
+        encoding="utf-8"
+    )
+    assert '"Rust resolver"' in js

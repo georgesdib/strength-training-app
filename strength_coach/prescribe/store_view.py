@@ -289,9 +289,12 @@ class StoreView:
         """The athlete's required maximum session time for this date."""
         return time_fit_mod.required_target_from_store(self, self.for_date)
 
-    def injury_signal(self, ramp_week: int | None = None) -> injury_signal_feature.InjurySignal:
+    def injury_signal(
+        self, ramp_week: int | None = None, *, known_as_of: bool = False
+    ) -> injury_signal_feature.InjurySignal:
         return injury_signal_feature.compute(
             self.conn, self.for_date, ramp_week=ramp_week,
+            known_as_of=known_as_of,
         )
 
     def selection(self, context: RuleContext, session_type: str) -> Any:

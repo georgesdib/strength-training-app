@@ -571,3 +571,58 @@ def test_harness_cli_writes_report_and_is_read_only(tmp_path) -> None:
     assert len(report["sessions"]) == 4
     assert (out_dir / "report.md").exists()
     assert db_path.read_bytes() == before  # read-only: database untouched
+
+
+def test_pre_profile_excluded_from_stats_and_exclusions_rendered() -> None:
+    records = [
+        {
+            "date": "2025-08-27", "session_type": "squat",
+            "category": "pre_profile", "export_seconds": 5.0,
+            "rust": None, "python": None,
+        },
+        {
+            "date": "2026-12-07", "session_type": "squat",
+            "category": "rust_infeasible_python_ok", "export_seconds": 1.0,
+            "rust": {
+                "seconds": 0.02, "status": "infeasible", "selection": [],
+                "assignment": [], "search": {"nodes_visited": 0, "node_budget": 250000},
+                "violations": [],
+                "infeasibility": {
+                    "constraint": "no_eligible_candidate",
+                    "slot_id": "bench_support",
+                    "detail": "essential slot bench_support has no eligible candidate",
+                },
+                "exclusions": [
+                    {
+                        "slot_id": "bench_support",
+                        "exercise_id": "bench_press_pause",
+                        "reason": "injury_excluded",
+                        "detail": "active injury region",
+                    }
+                ],
+            },
+            "python": {"seconds": 20.0, "ok": True, "items": []},
+            "load_comparisons": [],
+            "entropy_repeats": [],
+            "raised_budget": None,
+            "distinct_selections_with_entropy": 1,
+            "gap_days_from_previous_actual": 5,
+        },
+    ]
+    summary = corpus.summarise(records)
+    assert summary["categories"]["pre_profile"] == 1
+    assert summary["export_seconds"]["count"] == 1
+    report = {
+        "generated_at": "2026-12-26T00:00:00+00:00", "seed": 42,
+        "entropy_repeats": 0, "raised_budget_multiplier": 25,
+        "corpus": {
+            "requested": 2, "actual_total": 2, "excluded": {},
+            "sessions": records,
+        },
+        "sessions": records, "summary": summary,
+    }
+    markdown = corpus.render_markdown(report)
+    assert "Infeasible sessions: exclusion reasons" in markdown
+    assert "bench_press_pause" in markdown
+    assert "injury_excluded" in markdown
+    assert "pre_profile" in markdown

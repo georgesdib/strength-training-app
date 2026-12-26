@@ -46,6 +46,7 @@ class ResolverSettings:
     competition_override_enabled: bool
     competition_peak_weeks: int
     competition_taper_days: int
+    rust_node_budget: int = 250_000
 
     @classmethod
     def load(cls, conn, on_date: str) -> ResolverSettings:
@@ -90,5 +91,8 @@ class ResolverSettings:
             competition_override_enabled=bool(values["resolver.competition.override_enabled"]),
             competition_peak_weeks=int(values["resolver.competition.peak_weeks"]),
             competition_taper_days=int(values["resolver.competition.taper_days"]),
+            # .get: input documents recorded before this setting existed
+            # replay with the corpus-derived default.
+            rust_node_budget=int(values.get("rust_resolver.node_budget", 250_000)),
         )
 

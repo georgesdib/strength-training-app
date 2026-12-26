@@ -520,14 +520,29 @@ def irritant_exercises(
 
 
 def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
-            ramp_week: int | None = None) -> InjurySignal:
-    """Build the general signal and one per configured region."""
+            ramp_week: int | None = None,
+            known_as_of: bool = False) -> InjurySignal:
+    """Build the general signal and one per configured region.
+
+    ``known_as_of`` additionally requires each symptom entry to have been
+    recorded on or before ``on_date`` (by ``created_at``), not merely
+    dated on or before it: a reading entered today about last week was
+    not knowledge available to a retrospective build for last week, and
+    letting it vote there empties pools the athlete actually trained
+    from (issue #80 P3 corpus). Default off preserves production
+    semantics, where the declared ``logged_on`` date governs.
+    """
     cfg = config if config is not None else InjuryConfig.load()
     if not cfg.regions:
         return InjurySignal(
             STATUS_UNKNOWN, "no injury regions are configured", (), ramp_week
         )
     entries = queries.symptom_entries(conn)
+    if known_as_of:
+        entries = [
+            entry for entry in entries
+            if str(entry.get("created_at") or "")[:10] <= str(on_date)[:10]
+        ]
     taxonomy = exercises.taxonomy()
     signals = tuple(
         _region_signal(conn, rule, entries, on_date, taxonomy)
