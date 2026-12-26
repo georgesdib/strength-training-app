@@ -473,3 +473,28 @@ def test_notes_keys_parity_flag_on_vs_off(synthetic):
     assert on.notes["recovery_guard"]["status"]
     assert on.notes["drop"] is None
     _disable(conn)
+
+
+@requires_cli
+def test_deload_blocks_top_set_and_reduces_once(synthetic):
+    from strength_coach.features.deload import DeloadDecision
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    engine.clear_prescription_cache()
+    prescription = build_prescription(
+        conn,
+        for_date=FOR_DATE,
+        session_type="bench_hinge",
+        deload_decision=DeloadDecision(reason="test deload", trigger="scheduled"),
+    )
+    main = next(i for i in prescription.items if i.exercise_id == "bench_press")
+    assert prescription.notes["top_set"]["status"] == "fallback"
+    assert "deload" in prescription.notes["top_set"]["reason"]
+    assert main.set_groups == ()
+    assert prescription.notes["deload"]["load_multiplier"] == pytest.approx(0.9)
+    # Core continuity factor 0.9 stands; the Python deload reducer is
+    # the only deload cut (no core deload modifier to square it).
+    assert main.load_factor == pytest.approx(0.9)
+    _save(conn, {"resolver.top_set.mode": "off"})

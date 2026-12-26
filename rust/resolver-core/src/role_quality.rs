@@ -1,11 +1,14 @@
 //! Role-quality classes: hierarchy step 3 of the evaluator.
 //!
 //! Every class is a small ordinal, higher is better, computed exactly
-//! as `RESOLVER-ALGORITHM.md` §6.1 specifies. Class values are code,
-//! not configuration; only the criterion *order* per role comes from
-//! `settings.role_quality_criteria`. Missing data returns the neutral
-//! class and records a limitation — never evidence of a deficit, a
-//! surplus or a complement, and never an optimistic guess.
+//! as `RESOLVER-ALGORITHM.md` §6.1 specifies. Thresholds, class values,
+//! criterion order and role priority are supplied in
+//! `settings.role_quality` (exported from
+//! `resolver-role-quality.v1.yaml`, schema v5): a config edit moves
+//! this comparison exactly as it moves Python's. Missing data returns
+//! the scale's neutral class and records a limitation — never
+//! evidence of a deficit, a surplus or a complement, and never an
+//! optimistic guess.
 //!
 //! One owner per signal: dwell owns repetition/variation, so nothing
 //! here reads dwell counts or last-choice dates. The evaluator owns
@@ -18,20 +21,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::input::{Candidate, ResolverInput, Role, SlotInput};
+use crate::input::{Candidate, ResolverInput, Role, RoleQualitySettings, SlotInput};
 use crate::output::CriterionClass;
 
-/// Neutral class for missing data (every scale's missing value).
+/// Fallback neutral class when a criterion is unknown (filtered out
+/// before evaluation; this only guards the search bound).
 pub const NEUTRAL: i32 = 2;
-/// Volume usefulness/productive-volume tolerance: a deficit filled to
-/// within 15% of target is a genuine fill; beyond it is not rewarded.
-pub const VOLUME_TOLERANCE: f64 = 0.15;
-/// Exposure heavy band: intensity at or above this fraction of e1RM.
-pub const HEAVY_BAND: f64 = 0.80;
-/// e1RM age (days) for full exposure credit with `ok` quality.
-pub const E1RM_FULL_DAYS: i64 = 14;
-/// e1RM age (days) for partial exposure credit.
-pub const E1RM_PARTIAL_DAYS: i64 = 45;
 
 /// One chosen slot/candidate pair, borrowed from the input document.
 #[derive(Debug, Clone, Copy)]
@@ -63,9 +58,9 @@ pub fn default_criteria(role: Role) -> &'static [&'static str] {
 #[must_use]
 pub fn criteria_for(input: &ResolverInput, role: Role) -> (Vec<String>, Vec<String>) {
     let configured = match role {
-        Role::Main => &input.settings.role_quality_criteria.main,
-        Role::Secondary => &input.settings.role_quality_criteria.secondary,
-        Role::Accessory => &input.settings.role_quality_criteria.accessory,
+        Role::Main => &input.settings.role_quality.criteria.main,
+        Role::Secondary => &input.settings.role_quality.criteria.secondary,
+        Role::Accessory => &input.settings.role_quality.criteria.accessory,
         Role::Power => return (Vec::new(), Vec::new()),
     };
     let known = default_criteria(role);
@@ -115,12 +110,26 @@ pub fn classes_for(
 /// class never exceeds these, so an optimistic vector built from them
 /// is lexicographically at least any completion's.
 #[must_use]
-pub fn criterion_max(criterion: &str) -> i32 {
+pub fn criterion_max(settings: &RoleQualitySettings, criterion: &str) -> i32 {
     match criterion {
-        "specificity" | "suitability" | "complementarity" | "volume_usefulness" | "redundancy"
-        | "coverage" | "productive_volume" => 3,
-        "exposure" => 2,
-        "stimulus_to_fatigue" => 4,
+        "specificity" => settings.specificity.max(),
+        "exposure" => settings
+            .exposure
+            .full
+            .max(settings.exposure.partial)
+            .max(settings.exposure.below_band)
+            .max(settings.exposure.missing),
+        "suitability" => settings
+            .suitability
+            .explicit_positive
+            .max(settings.suitability.unrated)
+            .max(settings.suitability.eligible_with_caution),
+        "complementarity" => settings.complementarity.max(),
+        "volume_usefulness" => settings.volume_usefulness.max(),
+        "redundancy" => settings.redundancy.max(),
+        "coverage" => settings.coverage.max(),
+        "productive_volume" => settings.productive_volume.max(),
+        "stimulus_to_fatigue" => settings.stimulus_to_fatigue.max(),
         _ => NEUTRAL,
     }
 }
@@ -130,11 +139,15 @@ pub fn criterion_max(criterion: &str) -> i32 {
 /// assignment), so search can use it in its bound before the whole
 /// assignment exists.
 #[must_use]
-pub fn main_criterion_class(chosen: Chosen<'_>, criterion: &str) -> i32 {
+pub fn main_criterion_class(
+    settings: &RoleQualitySettings,
+    chosen: Chosen<'_>,
+    criterion: &str,
+) -> i32 {
     match criterion {
-        "specificity" => specificity(chosen).0,
-        "exposure" => exposure(chosen.candidate).0,
-        "suitability" => suitability(chosen.candidate),
+        "specificity" => specificity(settings, chosen).0,
+        "exposure" => exposure(settings, chosen.candidate).0,
+        "suitability" => suitability(settings, chosen.candidate),
         _ => NEUTRAL,
     }
 }
@@ -142,8 +155,12 @@ pub fn main_criterion_class(chosen: Chosen<'_>, criterion: &str) -> i32 {
 /// Exact complementarity class for `assignment[position]`; exact once
 /// the main lift is known, which is when search's bound uses it.
 #[must_use]
-pub fn complementarity_class(assignment: &[Chosen<'_>], position: usize) -> i32 {
-    complementarity(assignment, position).0
+pub fn complementarity_class(
+    settings: &RoleQualitySettings,
+    assignment: &[Chosen<'_>],
+    position: usize,
+) -> i32 {
+    complementarity(settings, assignment, position).0
 }
 
 /// Class values only (no entries, no limitation strings), with
@@ -172,11 +189,12 @@ fn class_value(
     criterion: &str,
     volume_after: &[f64],
 ) -> i32 {
+    let settings = &input.settings.role_quality;
     match criterion {
-        "specificity" => specificity(assignment[position]).0,
-        "exposure" => exposure(assignment[position].candidate).0,
-        "suitability" => suitability(assignment[position].candidate),
-        "complementarity" => complementarity(assignment, position).0,
+        "specificity" => specificity(settings, assignment[position]).0,
+        "exposure" => exposure(settings, assignment[position].candidate).0,
+        "suitability" => suitability(settings, assignment[position].candidate),
+        "complementarity" => complementarity(settings, assignment, position).0,
         "volume_usefulness" | "productive_volume" => {
             let after = assignment[position]
                 .candidate
@@ -191,11 +209,11 @@ fn class_value(
                         .position(|group| &group.group == key)
                 })
                 .and_then(|index| volume_after.get(index).copied());
-            volume_contribution(input, assignment[position], after).0
+            volume_contribution(input, criterion, assignment[position], after).0
         }
-        "redundancy" => redundancy(assignment, position).0,
-        "coverage" => coverage(assignment, position).0,
-        "stimulus_to_fatigue" => stimulus_to_fatigue(assignment[position]).0,
+        "redundancy" => redundancy(settings, assignment, position).0,
+        "coverage" => coverage(settings, assignment, position).0,
+        "stimulus_to_fatigue" => stimulus_to_fatigue(settings, assignment[position]).0,
         _ => NEUTRAL,
     }
 }
@@ -207,13 +225,15 @@ fn class_for(
     criterion: &str,
     volume_after: &BTreeMap<String, f64>,
 ) -> (i32, Option<&'static str>) {
+    let settings = &input.settings.role_quality;
     match criterion {
-        "specificity" => specificity(assignment[position]),
-        "exposure" => exposure(assignment[position].candidate),
-        "suitability" => (suitability(assignment[position].candidate), None),
-        "complementarity" => complementarity(assignment, position),
+        "specificity" => specificity(settings, assignment[position]),
+        "exposure" => exposure(settings, assignment[position].candidate),
+        "suitability" => (suitability(settings, assignment[position].candidate), None),
+        "complementarity" => complementarity(settings, assignment, position),
         "volume_usefulness" | "productive_volume" => volume_contribution(
             input,
+            criterion,
             assignment[position],
             assignment[position]
                 .candidate
@@ -221,80 +241,86 @@ fn class_for(
                 .as_ref()
                 .and_then(|key| volume_after.get(key).copied()),
         ),
-        "redundancy" => redundancy(assignment, position),
-        "coverage" => coverage(assignment, position),
-        "stimulus_to_fatigue" => stimulus_to_fatigue(assignment[position]),
+        "redundancy" => redundancy(settings, assignment, position),
+        "coverage" => coverage(settings, assignment, position),
+        "stimulus_to_fatigue" => stimulus_to_fatigue(settings, assignment[position]),
         // criteria_for filters unknown names before this point.
         _ => (NEUTRAL, Some("unknown_criterion")),
     }
 }
 
-/// Main: same lift 3, same lift-group family 2, same pattern 1,
-/// another permitted pattern 0; unknown previous choice neutral 2.
-fn specificity(chosen: Chosen<'_>) -> (i32, Option<&'static str>) {
+/// Main: same lift / same lift-group family / same pattern / another
+/// permitted pattern, on the supplied specificity scale; unknown
+/// previous choice is the scale's neutral.
+fn specificity(settings: &RoleQualitySettings, chosen: Chosen<'_>) -> (i32, Option<&'static str>) {
+    let scale = &settings.specificity;
     let Some(previous) = &chosen.slot.previous_choice else {
-        return (NEUTRAL, Some("specificity_previous_unknown"));
+        return (scale.missing, Some("specificity_previous_unknown"));
     };
     let candidate = chosen.candidate;
     if candidate.exercise_id == previous.exercise_id {
-        return (3, None);
+        return (scale.value("same_lift"), None);
     }
     if candidate.lift_group_family.is_some()
         && candidate.lift_group_family == previous.lift_group_family
     {
-        return (2, None);
+        return (scale.value("same_lift_group"), None);
     }
     match (&candidate.pattern, &previous.pattern) {
         (Some(pattern), Some(previous_pattern)) => {
             if pattern == previous_pattern {
-                (1, None)
+                (scale.value("same_pattern"), None)
             } else {
-                (0, None)
+                (scale.value("other_permitted_pattern"), None)
             }
         }
-        _ => (NEUTRAL, Some("specificity_pattern_unknown")),
+        _ => (scale.missing, Some("specificity_pattern_unknown")),
     }
 }
 
-/// Main: heavy-band intensity with full e1RM quality/age 2, partial 1,
-/// missing 1, below the heavy band 0. A band check, not a point
-/// estimate; missing inputs are the partial/neutral reading, never
-/// full credit.
-fn exposure(candidate: &Candidate) -> (i32, Option<&'static str>) {
+/// Main: heavy-band intensity with full e1RM quality/age, partial,
+/// missing, below the heavy band — thresholds and classes supplied.
+/// A band check, not a point estimate; missing inputs are the
+/// partial/neutral reading, never full credit.
+fn exposure(settings: &RoleQualitySettings, candidate: &Candidate) -> (i32, Option<&'static str>) {
+    let cfg = &settings.exposure;
     let Some(inputs) = &candidate.exposure else {
-        return (1, Some("exposure_missing"));
+        return (cfg.missing, Some("exposure_missing"));
     };
     let (Some(intensity), Some(quality)) = (inputs.intensity, &inputs.e1rm_quality) else {
-        return (1, Some("exposure_missing"));
+        return (cfg.missing, Some("exposure_missing"));
     };
-    if intensity < HEAVY_BAND {
-        return (0, None);
+    if intensity < cfg.heavy_band {
+        return (cfg.below_band, None);
     }
     if quality == "ok"
         && inputs
             .e1rm_age_days
-            .is_some_and(|age| age <= E1RM_FULL_DAYS)
+            .is_some_and(|age| age <= cfg.e1rm_full_days)
     {
-        return (2, None);
+        return (cfg.full, None);
     }
     if inputs
         .e1rm_age_days
-        .is_some_and(|age| age <= E1RM_PARTIAL_DAYS)
+        .is_some_and(|age| age <= cfg.e1rm_partial_days)
     {
-        return (1, None);
+        return (cfg.partial, None);
     }
-    (0, None)
+    (cfg.below_band, None)
 }
 
-/// Main: explicit positive 3, unrated 2, eligible with caution 1.
+/// Main: explicit positive / unrated / eligible with caution,
+/// supplied classes.
 /// Injury/can/will/feels-bad remain pass/fail filters, never points;
 /// a candidate that reached evaluation with a caution rating is one
 /// eligibility deliberately admitted.
-fn suitability(candidate: &Candidate) -> i32 {
+fn suitability(settings: &RoleQualitySettings, candidate: &Candidate) -> i32 {
     match candidate.suitability {
-        None => NEUTRAL,
-        Some(rating) if rating.can_do && rating.will_do && !rating.feels_bad => 3,
-        Some(_) => 1,
+        None => settings.suitability.unrated,
+        Some(rating) if rating.can_do && rating.will_do && !rating.feels_bad => {
+            settings.suitability.explicit_positive
+        }
+        Some(_) => settings.suitability.eligible_with_caution,
     }
 }
 
@@ -307,30 +333,35 @@ fn main_chosen<'a>(assignment: &[Chosen<'a>]) -> Option<Chosen<'a>> {
 
 /// Secondary: relative to the main lift actually selected. Sharing the
 /// main lift's pattern, volume-target key or lift-group family is
-/// redundant (1); a different permitted pattern is complementary (3);
-/// missing taxonomy on either side is neutral (2).
-fn complementarity(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'static str>) {
+/// redundant; a different permitted pattern is complementary; missing
+/// taxonomy on either side is neutral. Classes supplied.
+fn complementarity(
+    settings: &RoleQualitySettings,
+    assignment: &[Chosen<'_>],
+    position: usize,
+) -> (i32, Option<&'static str>) {
+    let scale = &settings.complementarity;
     let candidate = assignment[position].candidate;
     let Some(main) = main_chosen(assignment) else {
-        return (NEUTRAL, Some("complementarity_no_main"));
+        return (scale.missing, Some("complementarity_no_main"));
     };
     let (Some(pattern), Some(main_pattern)) = (&candidate.pattern, &main.candidate.pattern) else {
-        return (NEUTRAL, Some("complementarity_missing_taxonomy"));
+        return (scale.missing, Some("complementarity_missing_taxonomy"));
     };
     if pattern == main_pattern {
-        return (1, None);
+        return (scale.value("same_pattern"), None);
     }
     if candidate.volume_target_key.is_some()
         && candidate.volume_target_key == main.candidate.volume_target_key
     {
-        return (1, None);
+        return (scale.value("same_pattern"), None);
     }
     if candidate.lift_group_family.is_some()
         && candidate.lift_group_family == main.candidate.lift_group_family
     {
-        return (1, None);
+        return (scale.value("same_family"), None);
     }
-    (3, None)
+    (scale.value("complementary"), None)
 }
 
 /// Secondary volume usefulness / accessory productive volume: the
@@ -341,11 +372,18 @@ fn complementarity(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&
 /// The weekly band gate is separate and is not re-scored here.
 fn volume_contribution(
     input: &ResolverInput,
+    criterion: &str,
     chosen: Chosen<'_>,
     volume_after: Option<f64>,
 ) -> (i32, Option<&'static str>) {
+    let settings = &input.settings.role_quality;
+    let scale = if criterion == "productive_volume" {
+        &settings.productive_volume
+    } else {
+        &settings.volume_usefulness
+    };
     let Some(key) = &chosen.candidate.volume_target_key else {
-        return (NEUTRAL, Some("volume_target_key_missing"));
+        return (scale.missing, Some("volume_target_key_missing"));
     };
     let Some(group) = input
         .constraints
@@ -354,23 +392,23 @@ fn volume_contribution(
         .iter()
         .find(|group| &group.group == key)
     else {
-        return (NEUTRAL, Some("volume_group_missing"));
+        return (scale.missing, Some("volume_group_missing"));
     };
     let Some(after) = volume_after else {
-        return (NEUTRAL, Some("volume_group_missing"));
+        return (scale.missing, Some("volume_group_missing"));
     };
     let target = group.target_sets;
     let contribution = f64::from(chosen.slot.scheme.sets);
     if target <= 0.0 || after <= 0.0 || contribution <= 0.0 {
-        return (NEUTRAL, Some("volume_group_unusable"));
+        return (scale.missing, Some("volume_group_unusable"));
     }
     let before = (after - contribution).max(0.0);
     if before >= target {
-        (1, None)
-    } else if after <= target * (1.0 + VOLUME_TOLERANCE) {
-        (3, None)
+        (scale.value("redundant"), None)
+    } else if after <= target * (1.0 + scale.tolerance) {
+        (scale.value("fills_deficit"), None)
     } else {
-        (2, None)
+        (scale.value("within_target"), None)
     }
 }
 
@@ -390,17 +428,22 @@ fn others<'a>(assignment: &[Chosen<'a>], position: usize) -> Vec<Chosen<'a>> {
 /// selected non-power exercises: duplicate pattern/key/family 1,
 /// shared primary muscle without a duplicate 2, complementary 3,
 /// missing classification neutral 2.
-fn redundancy(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'static str>) {
+fn redundancy(
+    settings: &RoleQualitySettings,
+    assignment: &[Chosen<'_>],
+    position: usize,
+) -> (i32, Option<&'static str>) {
+    let scale = &settings.redundancy;
     let candidate = assignment[position].candidate;
     if candidate.pattern.is_none() && candidate.lift_group_family.is_none() {
-        return (NEUTRAL, Some("redundancy_missing_taxonomy"));
+        return (scale.missing, Some("redundancy_missing_taxonomy"));
     }
     let mut comparable = false;
     let mut partial = false;
     for other in others(assignment, position) {
         let other = other.candidate;
         if other.exercise_id == candidate.exercise_id {
-            return (1, None);
+            return (scale.value("duplicate"), None);
         }
         if candidate.pattern.is_some() && other.pattern.is_some() {
             comparable = true;
@@ -408,13 +451,13 @@ fn redundancy(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'stat
                 || (candidate.volume_target_key.is_some()
                     && candidate.volume_target_key == other.volume_target_key)
             {
-                return (1, None);
+                return (scale.value("duplicate"), None);
             }
         }
         if candidate.lift_group_family.is_some() && other.lift_group_family.is_some() {
             comparable = true;
             if candidate.lift_group_family == other.lift_group_family {
-                return (1, None);
+                return (scale.value("duplicate"), None);
             }
         }
         if !candidate.primary_muscles.is_empty() && !other.primary_muscles.is_empty() {
@@ -429,11 +472,11 @@ fn redundancy(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'stat
         }
     }
     if !comparable {
-        (NEUTRAL, Some("redundancy_missing_taxonomy"))
+        (scale.missing, Some("redundancy_missing_taxonomy"))
     } else if partial {
-        (2, None)
+        (scale.value("partial_overlap"), None)
     } else {
-        (3, None)
+        (scale.value("complementary"), None)
     }
 }
 
@@ -442,10 +485,15 @@ fn redundancy(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'stat
 /// uncovered pattern is 3. Missing candidate taxonomy is neutral, and
 /// missing taxonomy on every other exercise cannot establish a new
 /// uncovered pattern. Symmetric: multiple accessories see each other.
-fn coverage(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'static str>) {
+fn coverage(
+    settings: &RoleQualitySettings,
+    assignment: &[Chosen<'_>],
+    position: usize,
+) -> (i32, Option<&'static str>) {
+    let scale = &settings.coverage;
     let candidate = assignment[position].candidate;
     let Some(pattern) = &candidate.pattern else {
-        return (NEUTRAL, Some("coverage_missing_taxonomy"));
+        return (scale.missing, Some("coverage_missing_taxonomy"));
     };
     let mut comparable = false;
     for other in others(assignment, position) {
@@ -454,18 +502,18 @@ fn coverage(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'static
             comparable = true;
         }
         if other.pattern.as_ref() == Some(pattern) {
-            return (1, None);
+            return (scale.value("covered"), None);
         }
         if candidate.lift_group_family.is_some()
             && candidate.lift_group_family == other.lift_group_family
         {
-            return (1, None);
+            return (scale.value("covered"), None);
         }
     }
     if comparable {
-        (3, None)
+        (scale.value("uncovered"), None)
     } else {
-        (NEUTRAL, Some("coverage_missing_taxonomy"))
+        (scale.missing, Some("coverage_missing_taxonomy"))
     }
 }
 
@@ -475,29 +523,50 @@ fn coverage(assignment: &[Chosen<'_>], position: usize) -> (i32, Option<&'static
 /// axial, systemic and skill). Higher stimulus and lower cost are
 /// better; incomparable trade-offs share a class instead of inventing
 /// a ratio. Missing either input is neutral 2 with a limitation.
-fn stimulus_to_fatigue(chosen: Chosen<'_>) -> (i32, Option<&'static str>) {
+fn stimulus_to_fatigue(
+    settings: &RoleQualitySettings,
+    chosen: Chosen<'_>,
+) -> (i32, Option<&'static str>) {
+    let scale = &settings.stimulus_to_fatigue;
     let candidate = chosen.candidate;
     let (Some(stimulus), Some(tax)) = (candidate.stimulus_rating, candidate.selection_tax) else {
-        return (NEUTRAL, Some("stimulus_to_fatigue_missing_rating"));
+        return (scale.missing, Some("stimulus_to_fatigue_missing_rating"));
     };
     if !(1..=3).contains(&stimulus) {
-        return (NEUTRAL, Some("stimulus_to_fatigue_missing_rating"));
+        return (scale.missing, Some("stimulus_to_fatigue_missing_rating"));
     }
-    let fatigue = if chosen.slot.essential {
-        tax.axial.max(tax.systemic).max(tax.skill)
+    let axes = if chosen.slot.essential {
+        &settings.tax_mandatory_axes.essential
     } else {
-        tax.axial.max(tax.skill)
+        &settings.tax_mandatory_axes.accessory
     };
+    let fatigue = axes
+        .iter()
+        .map(|axis| match axis.as_str() {
+            "axial" => tax.axial,
+            "systemic" => tax.systemic,
+            "skill" => tax.skill,
+            "rom" => tax.rom,
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0);
     // Rows: stimulus high/moderate/low. Columns: fatigue cost
-    // low (tax 1) / moderate (2) / high (3+).
-    let class = match (stimulus, fatigue) {
-        (3, 0 | 1) => 4,
-        (3, 2) | (2, 0 | 1) => 3,
-        (3, _) | (2, 2) | (1, 0 | 1) => 2,
-        (2, _) | (1, 2) => 1,
-        _ => 0,
+    // low (tax 1) / moderate (2) / high (3+). Matrix values supplied.
+    let stimulus_name = match stimulus {
+        3 => "high",
+        2 => "moderate",
+        _ => "low",
     };
-    (class, None)
+    let fatigue_name = match fatigue {
+        0 | 1 => "low",
+        2 => "moderate",
+        _ => "high",
+    };
+    (
+        scale.value(&format!("{stimulus_name}_{fatigue_name}")),
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -505,7 +574,7 @@ fn stimulus_to_fatigue(chosen: Chosen<'_>) -> (i32, Option<&'static str>) {
 mod tests {
     use super::*;
     use crate::input::{ExposureInputs, PreviousChoice, SelectionTax, Suitability};
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, role_quality_settings, slot};
 
     fn chosen<'a>(slot: &'a SlotInput, candidate: &'a Candidate) -> Chosen<'a> {
         Chosen {
@@ -519,7 +588,10 @@ mod tests {
     fn specificity_ladder_and_neutral_unknown() {
         let mut s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
         let cand = candidate("a", "squat");
-        assert_eq!(specificity(chosen(&s, &cand)).0, NEUTRAL);
+        assert_eq!(
+            specificity(&role_quality_settings(), chosen(&s, &cand)).0,
+            NEUTRAL
+        );
         s.previous_choice = Some(PreviousChoice {
             exercise_id: "a".into(),
             pattern: Some("squat".into()),
@@ -528,22 +600,41 @@ mod tests {
             volume_target_key: Some("squat".into()),
             primary_muscles: Vec::new(),
         });
-        assert_eq!(specificity(chosen(&s, &cand)).0, 3, "same lift");
+        assert_eq!(
+            specificity(&role_quality_settings(), chosen(&s, &cand)).0,
+            3,
+            "same lift"
+        );
         let mut family = candidate("b", "squat_unilateral");
         family.lift_group_family = Some("squat".into());
-        assert_eq!(specificity(chosen(&s, &family)).0, 2, "same family");
+        assert_eq!(
+            specificity(&role_quality_settings(), chosen(&s, &family)).0,
+            2,
+            "same family"
+        );
         let mut pattern = candidate("c", "squat");
         pattern.lift_group_family = Some("other".into());
-        assert_eq!(specificity(chosen(&s, &pattern)).0, 1, "same pattern");
+        assert_eq!(
+            specificity(&role_quality_settings(), chosen(&s, &pattern)).0,
+            1,
+            "same pattern"
+        );
         let mut other = candidate("d", "hinge");
         other.lift_group_family = Some("hinge".into());
-        assert_eq!(specificity(chosen(&s, &other)).0, 0, "other pattern");
+        assert_eq!(
+            specificity(&role_quality_settings(), chosen(&s, &other)).0,
+            0,
+            "other pattern"
+        );
     }
 
     #[test]
     fn exposure_band_and_missing() {
         let mut cand = candidate("a", "squat");
-        assert_eq!(exposure(&cand), (1, Some("exposure_missing")));
+        assert_eq!(
+            exposure(&role_quality_settings(), &cand),
+            (1, Some("exposure_missing"))
+        );
         let set = |cand: &mut Candidate, intensity, quality: &str, age| {
             cand.exposure = Some(ExposureInputs {
                 intensity: Some(intensity),
@@ -552,27 +643,31 @@ mod tests {
             });
         };
         set(&mut cand, 0.85, "ok", Some(7));
-        assert_eq!(exposure(&cand).0, 2);
+        assert_eq!(exposure(&role_quality_settings(), &cand).0, 2);
         set(&mut cand, 0.85, "ok", Some(30));
-        assert_eq!(exposure(&cand).0, 1);
+        assert_eq!(exposure(&role_quality_settings(), &cand).0, 1);
         set(&mut cand, 0.85, "stale", Some(90));
-        assert_eq!(exposure(&cand).0, 0);
+        assert_eq!(exposure(&role_quality_settings(), &cand).0, 0);
         set(&mut cand, 0.70, "ok", Some(7));
-        assert_eq!(exposure(&cand).0, 0, "below heavy band");
+        assert_eq!(
+            exposure(&role_quality_settings(), &cand).0,
+            0,
+            "below heavy band"
+        );
     }
 
     #[test]
     fn suitability_classes() {
         let mut cand = candidate("a", "squat");
-        assert_eq!(suitability(&cand), 3);
+        assert_eq!(suitability(&role_quality_settings(), &cand), 3);
         cand.suitability = None;
-        assert_eq!(suitability(&cand), 2);
+        assert_eq!(suitability(&role_quality_settings(), &cand), 2);
         cand.suitability = Some(Suitability {
             can_do: true,
             will_do: true,
             feels_bad: true,
         });
-        assert_eq!(suitability(&cand), 1);
+        assert_eq!(suitability(&role_quality_settings(), &cand), 1);
     }
 
     #[test]
@@ -591,16 +686,28 @@ mod tests {
             chosen(&sec_slot, &split),
             chosen(&acc_slot, &bench),
         ];
-        assert_eq!(complementarity(&assignment, 1).0, 1, "same volume key");
+        assert_eq!(
+            complementarity(&role_quality_settings(), &assignment, 1).0,
+            1,
+            "same volume key"
+        );
         let assignment = vec![
             chosen(&main_slot, &main),
             chosen(&sec_slot, &bench),
             chosen(&acc_slot, &split),
         ];
-        assert_eq!(complementarity(&assignment, 1).0, 3, "different pattern");
-        assert_eq!(coverage(&assignment, 2).0, 1, "family covered by main");
+        assert_eq!(
+            complementarity(&role_quality_settings(), &assignment, 1).0,
+            3,
+            "different pattern"
+        );
+        assert_eq!(
+            coverage(&role_quality_settings(), &assignment, 2).0,
+            1,
+            "family covered by main"
+        );
         // Bench duplicates nothing; muscles differ from squat/split.
-        assert_eq!(redundancy(&assignment, 1).0, 3);
+        assert_eq!(redundancy(&role_quality_settings(), &assignment, 1).0, 3);
     }
 
     #[test]
@@ -609,17 +716,24 @@ mod tests {
         let s = slot("sec", Role::Secondary, true, vec![]);
         let cand = candidate("a", "squat");
         // Target 6, after 6 (3 done + 3 session): fills deficit.
-        assert_eq!(volume_contribution(&doc, chosen(&s, &cand), Some(6.0)).0, 3);
+        assert_eq!(
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(6.0)).0,
+            3
+        );
         // After 12: before this candidate already at target.
         assert_eq!(
-            volume_contribution(&doc, chosen(&s, &cand), Some(12.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(12.0)).0,
             1
         );
         // After 8: deficit filled past 15% tolerance (6.9).
-        assert_eq!(volume_contribution(&doc, chosen(&s, &cand), Some(8.0)).0, 2);
+        assert_eq!(
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            2
+        );
         let mut missing = candidate("b", "hinge");
         missing.volume_target_key = None;
-        let (class, limitation) = volume_contribution(&doc, chosen(&s, &missing), Some(8.0));
+        let (class, limitation) =
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &missing), Some(8.0));
         assert_eq!(class, NEUTRAL);
         assert_eq!(limitation, Some("volume_target_key_missing"));
     }
@@ -638,33 +752,88 @@ mod tests {
             });
         };
         set(&mut cand, 3, 1, 1);
-        assert_eq!(stimulus_to_fatigue(chosen(&s, &cand)).0, 4, "high/low");
+        assert_eq!(
+            stimulus_to_fatigue(&role_quality_settings(), chosen(&s, &cand)).0,
+            4,
+            "high/low"
+        );
         set(&mut cand, 3, 3, 1);
-        assert_eq!(stimulus_to_fatigue(chosen(&s, &cand)).0, 2, "high/high");
+        assert_eq!(
+            stimulus_to_fatigue(&role_quality_settings(), chosen(&s, &cand)).0,
+            2,
+            "high/high"
+        );
         set(&mut cand, 2, 1, 2);
         assert_eq!(
-            stimulus_to_fatigue(chosen(&s, &cand)).0,
+            stimulus_to_fatigue(&role_quality_settings(), chosen(&s, &cand)).0,
             2,
             "moderate/moderate"
         );
         set(&mut cand, 1, 3, 3);
-        assert_eq!(stimulus_to_fatigue(chosen(&s, &cand)).0, 0, "low/high");
+        assert_eq!(
+            stimulus_to_fatigue(&role_quality_settings(), chosen(&s, &cand)).0,
+            0,
+            "low/high"
+        );
         cand.stimulus_rating = None;
         assert_eq!(
-            stimulus_to_fatigue(chosen(&s, &cand)),
+            stimulus_to_fatigue(&role_quality_settings(), chosen(&s, &cand)),
             (NEUTRAL, Some("stimulus_to_fatigue_missing_rating"))
+        );
+    }
+
+    #[test]
+    fn supplied_thresholds_and_classes_move_the_class() {
+        // Issue #88: a config edit must move Rust exactly as Python.
+        // Heavy band 0.80 -> 0.90 drops a 0.85 exposure below band;
+        // volume tolerance 0.15 -> 0.50 turns a past-tolerance fill
+        // into fills_deficit; a class edit renames the ordinal.
+        let mut settings = role_quality_settings();
+        let mut cand = candidate("a", "squat");
+        cand.exposure = Some(ExposureInputs {
+            intensity: Some(0.85),
+            e1rm_quality: Some("ok".to_string()),
+            e1rm_age_days: Some(7),
+        });
+        assert_eq!(exposure(&settings, &cand).0, 2);
+        settings.exposure.heavy_band = 0.90;
+        assert_eq!(exposure(&settings, &cand).0, 0);
+        let mut doc = input();
+        let s = slot("sec", Role::Secondary, true, vec![]);
+        let cand = candidate("a", "squat");
+        assert_eq!(
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            2
+        );
+        doc.settings.role_quality.volume_usefulness.tolerance = 0.50;
+        assert_eq!(
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            3
+        );
+        doc.settings
+            .role_quality
+            .volume_usefulness
+            .classes
+            .insert("fills_deficit".to_string(), 7);
+        assert_eq!(
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            7
+        );
+        assert_eq!(
+            criterion_max(&doc.settings.role_quality, "volume_usefulness"),
+            7
         );
     }
 
     #[test]
     fn criteria_order_is_configurable_and_unknown_is_a_limitation() {
         let mut doc = input();
-        doc.settings.role_quality_criteria.main =
+        doc.settings.role_quality.criteria.main =
             vec!["suitability".into(), "bogus".into(), "specificity".into()];
         let (criteria, limitations) = criteria_for(&doc, Role::Main);
         assert_eq!(criteria, vec!["suitability", "specificity"]);
         assert_eq!(limitations, vec!["unknown_criterion:bogus"]);
-        doc.settings.role_quality_criteria.main = Vec::new();
+        doc.settings.role_quality.criteria.main = Vec::new();
         assert_eq!(
             criteria_for(&doc, Role::Main).0,
             vec!["specificity", "exposure", "suitability"]

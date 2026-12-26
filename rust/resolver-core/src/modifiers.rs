@@ -1,11 +1,14 @@
 //! Clean load modifiers (P2, issue #80 option B).
 //!
 //! Principles, implemented from scratch — not a port of the Python
-//! modifier stack:
+//! modifier stack. Ownership is split (issue #88, schema v4): the core
+//! owns only the modifiers below. Readiness was retired in Python
+//! (DEC-READINESS-25) and has no core field; deload and per-lift
+//! adjustment/injury ceiling are Python reducers that run after
+//! conversion, and competition taper only blocks top-set structure —
+//! a core load multiplier for any of those would double-apply or
+//! invent policy Python does not have.
 //!
-//! * **Readiness** moves load a bounded amount per step, either way.
-//! * **Deload** caps intensity (multiplier) and adds RIR: easier, not a
-//!   different session. **Taper** is a smaller intensity cap.
 //! * **Flare** reduces main/spinal-loading lifts and floors RIR; a mild
 //!   flare only floors RIR on the main lift.
 //! * **Continuity** anchors return-after-gap loads to last performance:
@@ -30,7 +33,7 @@ pub struct Adjusted {
     pub rir_add: u32,
     /// RIR floor, if a flare imposes one.
     pub rir_floor: Option<u32>,
-    /// Reasons in apply order, e.g. `deload:x0.900`.
+    /// Reasons in apply order, e.g. `flare_level_2:x0.900:rir>=3`.
     pub reasons: Vec<String>,
     /// Unknown-input limitations, `code` strings (slot added by caller).
     pub limitations: Vec<String>,
@@ -54,44 +57,6 @@ pub fn adjust(
     let mut rir_floor: Option<u32> = None;
     let mut reasons = Vec::new();
     let mut limitations = Vec::new();
-
-    // Readiness: bounded steps either way.
-    match inputs.readiness_step {
-        Some(step) => {
-            let clamped = step.clamp(
-                -settings.readiness_max_steps.abs(),
-                settings.readiness_max_steps.abs(),
-            );
-            if clamped != 0 {
-                let f = 1.0 + f64::from(clamped) * settings.readiness_step_fraction;
-                factor *= f;
-                reasons.push(format!("readiness_step:{clamped:+}:x{f:.3}"));
-            }
-        }
-        None => limitations.push("readiness_unknown".to_string()),
-    }
-
-    // Deload caps intensity and eases effort; taper is a smaller cap.
-    match inputs.deload {
-        Some(true) => {
-            factor *= settings.deload_load_multiplier;
-            rir_add += settings.deload_rir_add;
-            reasons.push(format!(
-                "deload:x{:.3}:rir+{}",
-                settings.deload_load_multiplier, settings.deload_rir_add
-            ));
-        }
-        Some(false) => {}
-        None => limitations.push("deload_unknown".to_string()),
-    }
-    match inputs.taper {
-        Some(true) => {
-            factor *= settings.taper_load_multiplier;
-            reasons.push(format!("taper:x{:.3}", settings.taper_load_multiplier));
-        }
-        Some(false) => {}
-        None => limitations.push("taper_unknown".to_string()),
-    }
 
     // Flare: full flare reduces main/spinal-loading lifts and floors RIR;
     // mild flare only floors main-lift RIR.
@@ -202,28 +167,36 @@ mod tests {
     }
 
     #[test]
-    fn readiness_is_bounded_both_ways() {
-        let (mut doc, slot, cand) = setup();
-        doc.modifiers.readiness_step = Some(-9);
+    fn flare_and_continuity_stack_but_clamp() {
+        let (mut doc, slot, mut cand) = setup();
+        cand.spinal_cost = Some(2.0);
+        cand.continuity = Some(ContinuityAnchor {
+            gap_days: Some(70),
+            anchor_load_kg: Some(140.0),
+            anchor_e1rm_kg: Some(400.0),
+        });
+        doc.modifiers.flare_level = Some(3);
+        // Tighten the supplied bound so the clamp itself is exercised:
+        // flare x0.90 and long-gap continuity x0.90 stack to x0.81.
+        doc.settings.modifiers.min_factor = 0.85;
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
-        assert!((adj.factor - 0.95).abs() < 1e-9); // clamped to -2 steps
-        doc.modifiers.readiness_step = Some(9);
-        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
-        assert!((adj.factor - 1.05).abs() < 1e-9);
+        assert!((adj.factor - 0.85).abs() < 1e-9);
+        assert_eq!(adj.rir_floor, Some(3));
+        assert!(adj.reasons.iter().any(|r| r.starts_with("flare")));
+        assert!(adj.reasons.iter().any(|r| r.starts_with("continuity")));
+        assert!(adj.reasons.iter().any(|r| r.starts_with("factor_clamped")));
     }
 
     #[test]
-    fn deload_and_flare_stack_but_clamp() {
-        let (mut doc, slot, mut cand) = setup();
-        cand.spinal_cost = Some(2.0);
-        doc.modifiers.deload = Some(true);
-        doc.modifiers.flare_level = Some(3);
-        doc.modifiers.readiness_step = Some(-2);
+    fn no_core_modifier_raises_load() {
+        // Schema v4 removed the readiness raise (retired in Python) and
+        // the invented deload/taper multipliers: flare/continuity only
+        // ever reduce, and the supplied max bound is 1.0.
+        let (mut doc, slot, cand) = setup();
+        doc.modifiers.flare_level = Some(0);
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
-        assert!(adj.factor >= doc.settings.modifiers.min_factor);
-        assert_eq!(adj.rir_floor, Some(3));
-        assert!(adj.reasons.iter().any(|r| r.starts_with("deload")));
-        assert!(adj.reasons.iter().any(|r| r.starts_with("flare")));
+        assert_eq!(adj.factor, 1.0);
+        assert_eq!(doc.settings.modifiers.max_factor, 1.0);
     }
 
     #[test]
@@ -242,10 +215,9 @@ mod tests {
     #[test]
     fn unknown_inputs_are_neutral_limitations() {
         let (mut doc, slot, cand) = setup();
-        doc.modifiers.readiness_step = None;
-        doc.modifiers.deload = None;
+        doc.modifiers.flare_level = None;
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.e1rm_kg, 200.0);
-        assert!(adj.limitations.iter().any(|l| l == "readiness_unknown"));
+        assert!(adj.limitations.iter().any(|l| l == "flare_unknown"));
     }
 }

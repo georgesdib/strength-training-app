@@ -223,12 +223,6 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     )?;
     let m = &input.settings.modifiers;
     for (name, value) in [
-        (
-            "modifiers.readiness_step_fraction",
-            m.readiness_step_fraction,
-        ),
-        ("modifiers.deload_load_multiplier", m.deload_load_multiplier),
-        ("modifiers.taper_load_multiplier", m.taper_load_multiplier),
         ("modifiers.flare_load_multiplier", m.flare_load_multiplier),
         (
             "modifiers.continuity_medium_multiplier",

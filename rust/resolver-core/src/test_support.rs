@@ -5,13 +5,127 @@
 use std::collections::BTreeMap;
 
 use crate::input::{
-    Candidate, Constraints, DemandLevel, DwellSettings, EligibilitySettings,
-    InjuryPreferenceSettings, LoadSource, ModifierInputs, ModifierSettings, Role,
-    RoleQualityCriteria, Scheme, SelectionTax, Session, Settings, SlotInput, SpinalConstraint,
-    Suitability, TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, UnratedMode,
-    VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
+    Candidate, ClassScale, Constraints, DemandLevel, DwellSettings, EligibilitySettings,
+    ExposureSettings, InjuryPreferenceSettings, LoadSource, ModifierInputs, ModifierSettings, Role,
+    RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings, SlotInput,
+    SpinalConstraint, Suitability, SuitabilityClasses, TaxMandatoryAxes, TimeSettings,
+    TopSetBlockers, TopSetConstraint, TopSetIntent, UnratedMode, VolumeConstraint,
+    VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::ResolverInput;
+
+/// Role-quality settings mirroring `resolver-role-quality.v1.yaml`
+/// (the exporter supplies these in production; tests supply them here).
+#[allow(clippy::too_many_lines)]
+pub fn role_quality_settings() -> RoleQualitySettings {
+    fn scale(classes: &[(&str, i32)], missing: i32) -> ClassScale {
+        ClassScale {
+            classes: classes
+                .iter()
+                .map(|(name, value)| ((*name).to_string(), *value))
+                .collect(),
+            missing,
+            tolerance: 0.0,
+        }
+    }
+    fn volume_scale() -> ClassScale {
+        ClassScale {
+            tolerance: 0.15,
+            ..scale(
+                &[("fills_deficit", 3), ("within_target", 2), ("redundant", 1)],
+                2,
+            )
+        }
+    }
+    RoleQualitySettings {
+        role_priority: vec![
+            "main".to_string(),
+            "secondary".to_string(),
+            "accessory".to_string(),
+        ],
+        criteria: RoleQualityCriteria {
+            main: vec![
+                "specificity".to_string(),
+                "exposure".to_string(),
+                "suitability".to_string(),
+            ],
+            secondary: vec![
+                "complementarity".to_string(),
+                "volume_usefulness".to_string(),
+                "redundancy".to_string(),
+            ],
+            accessory: vec![
+                "coverage".to_string(),
+                "productive_volume".to_string(),
+                "stimulus_to_fatigue".to_string(),
+            ],
+        },
+        specificity: scale(
+            &[
+                ("same_lift", 3),
+                ("same_lift_group", 2),
+                ("same_pattern", 1),
+                ("other_permitted_pattern", 0),
+            ],
+            2,
+        ),
+        exposure: ExposureSettings {
+            heavy_band: 0.80,
+            e1rm_full_days: 14,
+            e1rm_partial_days: 45,
+            full: 2,
+            partial: 1,
+            below_band: 0,
+            missing: 1,
+        },
+        suitability: SuitabilityClasses {
+            explicit_positive: 3,
+            unrated: 2,
+            eligible_with_caution: 1,
+        },
+        complementarity: scale(
+            &[
+                ("same_pattern", 1),
+                ("same_family", 1),
+                ("complementary", 3),
+            ],
+            2,
+        ),
+        volume_usefulness: volume_scale(),
+        redundancy: scale(
+            &[
+                ("duplicate", 1),
+                ("partial_overlap", 2),
+                ("complementary", 3),
+            ],
+            2,
+        ),
+        coverage: scale(&[("uncovered", 3), ("covered", 1)], 2),
+        productive_volume: volume_scale(),
+        stimulus_to_fatigue: scale(
+            &[
+                ("high_low", 4),
+                ("high_moderate", 3),
+                ("moderate_low", 3),
+                ("high_high", 2),
+                ("moderate_moderate", 2),
+                ("low_low", 2),
+                ("moderate_high", 1),
+                ("low_moderate", 1),
+                ("low_high", 0),
+            ],
+            2,
+        ),
+        tax_mandatory_axes: TaxMandatoryAxes {
+            essential: vec![
+                "axial".to_string(),
+                "systemic".to_string(),
+                "skill".to_string(),
+            ],
+            accessory: vec!["axial".to_string(), "skill".to_string()],
+        },
+    }
+}
 
 pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
     Candidate {
@@ -132,18 +246,12 @@ pub fn input() -> ResolverInput {
                 blockers: TopSetBlockers {
                     deload: false,
                     taper: false,
-                    adjustment: false,
-                    readiness_drop_steps: 0,
                     flare: false,
                 },
             },
         },
         modifiers: ModifierInputs {
-            readiness_step: Some(0),
-            deload: Some(false),
-            taper: Some(false),
             flare_level: Some(0),
-            adjustment: Some(false),
         },
         settings: Settings {
             dwell: DwellSettings {
@@ -153,23 +261,7 @@ pub fn input() -> ResolverInput {
                 seed: Some(42),
             },
             node_budget: 200_000,
-            role_quality_criteria: RoleQualityCriteria {
-                main: vec![
-                    "specificity".to_string(),
-                    "exposure".to_string(),
-                    "suitability".to_string(),
-                ],
-                secondary: vec![
-                    "complementarity".to_string(),
-                    "volume_usefulness".to_string(),
-                    "redundancy".to_string(),
-                ],
-                accessory: vec![
-                    "coverage".to_string(),
-                    "productive_volume".to_string(),
-                    "stimulus_to_fatigue".to_string(),
-                ],
-            },
+            role_quality: role_quality_settings(),
             eligibility: EligibilitySettings {
                 require_can_do: false,
                 unrated_mode: UnratedMode::Confirm,
@@ -196,11 +288,6 @@ pub fn input() -> ResolverInput {
                 warmup_set_seconds: 30.0,
             },
             modifiers: ModifierSettings {
-                readiness_step_fraction: 0.025,
-                readiness_max_steps: 2,
-                deload_load_multiplier: 0.90,
-                deload_rir_add: 1,
-                taper_load_multiplier: 0.95,
                 flare_load_multiplier: 0.90,
                 flare_rir_floor: 3,
                 mild_flare_rir_floor: 2,
@@ -211,7 +298,7 @@ pub fn input() -> ResolverInput {
                 continuity_rir_bump: 1,
                 continuity_anchor_max_excess: 0.0,
                 min_factor: 0.75,
-                max_factor: 1.05,
+                max_factor: 1.0,
             },
         },
     }

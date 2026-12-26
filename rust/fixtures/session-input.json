@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 5,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat"
@@ -829,18 +829,12 @@
       "blockers": {
         "deload": false,
         "taper": false,
-        "adjustment": false,
-        "readiness_drop_steps": 0,
         "flare": false
       }
     }
   },
   "modifiers": {
-    "readiness_step": 0,
-    "deload": false,
-    "taper": false,
-    "flare_level": 0,
-    "adjustment": false
+    "flare_level": 0
   },
   "settings": {
     "dwell": {
@@ -850,22 +844,123 @@
       "seed": 42
     },
     "node_budget": 250000,
-    "role_quality_criteria": {
-      "main": [
-        "specificity",
-        "exposure",
-        "suitability"
+    "role_quality": {
+      "role_priority": [
+        "main",
+        "secondary",
+        "accessory"
       ],
-      "secondary": [
-        "complementarity",
-        "volume_usefulness",
-        "redundancy"
-      ],
-      "accessory": [
-        "coverage",
-        "productive_volume",
-        "stimulus_to_fatigue"
-      ]
+      "criteria": {
+        "main": [
+          "specificity",
+          "exposure",
+          "suitability"
+        ],
+        "secondary": [
+          "complementarity",
+          "volume_usefulness",
+          "redundancy"
+        ],
+        "accessory": [
+          "coverage",
+          "productive_volume",
+          "stimulus_to_fatigue"
+        ]
+      },
+      "specificity": {
+        "classes": {
+          "same_lift": 3,
+          "same_lift_group": 2,
+          "same_pattern": 1,
+          "other_permitted_pattern": 0
+        },
+        "missing": 2,
+        "tolerance": 0.0
+      },
+      "exposure": {
+        "heavy_band": 0.8,
+        "e1rm_full_days": 14,
+        "e1rm_partial_days": 45,
+        "full": 2,
+        "partial": 1,
+        "below_band": 0,
+        "missing": 1
+      },
+      "suitability": {
+        "explicit_positive": 3,
+        "unrated": 2,
+        "eligible_with_caution": 1
+      },
+      "complementarity": {
+        "classes": {
+          "same_pattern": 1,
+          "same_family": 1,
+          "complementary": 3
+        },
+        "missing": 2,
+        "tolerance": 0.0
+      },
+      "volume_usefulness": {
+        "classes": {
+          "fills_deficit": 3,
+          "within_target": 2,
+          "redundant": 1
+        },
+        "missing": 2,
+        "tolerance": 0.15
+      },
+      "redundancy": {
+        "classes": {
+          "duplicate": 1,
+          "partial_overlap": 2,
+          "complementary": 3
+        },
+        "missing": 2,
+        "tolerance": 0.0
+      },
+      "coverage": {
+        "classes": {
+          "uncovered": 3,
+          "covered": 1
+        },
+        "missing": 2,
+        "tolerance": 0.0
+      },
+      "productive_volume": {
+        "classes": {
+          "fills_deficit": 3,
+          "within_target": 2,
+          "redundant": 1
+        },
+        "missing": 2,
+        "tolerance": 0.15
+      },
+      "stimulus_to_fatigue": {
+        "classes": {
+          "high_low": 4,
+          "high_moderate": 3,
+          "moderate_low": 3,
+          "high_high": 2,
+          "moderate_moderate": 2,
+          "low_low": 2,
+          "moderate_high": 1,
+          "low_moderate": 1,
+          "low_high": 0
+        },
+        "missing": 2,
+        "tolerance": 0.0
+      },
+      "tax_mandatory_axes": {
+        "essential": [
+          "axial",
+          "systemic",
+          "skill"
+        ],
+        "accessory": [
+          "axial",
+          "skill"
+        ]
+      }
     },
     "eligibility": {
       "require_can_do": false,
@@ -911,11 +1006,6 @@
       "warmup_set_seconds": 30.0
     },
     "modifiers": {
-      "readiness_step_fraction": 0.025,
-      "readiness_max_steps": 2,
-      "deload_load_multiplier": 0.9,
-      "deload_rir_add": 1,
-      "taper_load_multiplier": 0.95,
       "flare_load_multiplier": 0.9,
       "flare_rir_floor": 3,
       "mild_flare_rir_floor": 2,
@@ -926,7 +1016,7 @@
       "continuity_rir_bump": 1,
       "continuity_anchor_max_excess": 0.0,
       "min_factor": 0.75,
-      "max_factor": 1.05
+      "max_factor": 1.0
     }
   }
 }

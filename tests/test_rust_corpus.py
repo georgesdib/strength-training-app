@@ -291,7 +291,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 3,
+        "schema_version": 5,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -386,7 +386,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 3,
+        "schema_version": 5,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -734,3 +734,35 @@ def test_validity_malformed_output_never_raises() -> None:
                 continue
         violations = validity.validate_output(document, mutated)
         assert isinstance(violations, list)
+
+
+@pytest.mark.skipif(
+    not RUST_CLI.exists(),
+    reason="release resolver-cli not built (cargo build --release -p resolver-cli)",
+)
+def test_role_quality_yaml_values_change_rust_evaluation() -> None:
+    """#88 PR2: YAML is authoritative — a class value supplied in
+    settings.role_quality (exported from resolver-role-quality.v1.yaml)
+    changes Rust evaluation; no compiled constant overrides it."""
+    import subprocess
+
+    document, _output = _fixture()
+    mutated = copy.deepcopy(document)
+    mutated["settings"]["role_quality"]["specificity"]["classes"]["same_lift"] = 9
+    proc = subprocess.run(
+        [str(RUST_CLI)],
+        input=json.dumps(mutated),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    output = json.loads(proc.stdout)
+    main = next(
+        row for row in output["diagnostics"]["quality_key"]["role_classes"]
+        if row["role"] == "main"
+    )
+    specificity = next(
+        row for row in main["criteria"] if row["criterion"] == "specificity"
+    )
+    assert specificity["class"] == 9

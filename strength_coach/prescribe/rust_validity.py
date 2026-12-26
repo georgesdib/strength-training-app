@@ -31,7 +31,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-SUPPORTED_SCHEMA_VERSION = 3
+SUPPORTED_SCHEMA_VERSION = 5
 EPS = 1e-6
 
 INFEASIBLE_CONSTRAINTS = {
@@ -126,27 +126,17 @@ def _adjusted_e1rm(
     modifiers: dict[str, Any],
     settings: dict[str, Any],
 ) -> tuple[float, int, int | None]:
-    """(adjusted e1RM, RIR add, RIR floor) per the README P2 modifier rules.
+    """(adjusted e1RM, RIR add, RIR floor) per the README modifier rules.
 
-    Readiness bounded steps, deload/taper multipliers, flare reduction and
-    RIR floors, continuity gap scaling with anchor cap, combined factor
-    clamped to the supplied bounds. Unknown inputs are neutral.
+    Core-owned modifiers only (schema v4/v5, issue #88): flare reduction
+    and RIR floors, continuity gap scaling with anchor cap, combined
+    factor clamped to the supplied bounds. Readiness is retired and
+    deload/taper/per-lift adjustment are Python-owned, so none of them
+    may move a core load. Unknown inputs are neutral.
     """
     factor = 1.0
     rir_add = 0
     rir_floor: int | None = None
-
-    step = modifiers.get("readiness_step")
-    if step is not None:
-        max_steps = abs(int(settings.get("readiness_max_steps") or 0))
-        clamped = max(-max_steps, min(max_steps, int(step)))
-        if clamped != 0:
-            factor *= 1.0 + clamped * float(settings["readiness_step_fraction"])
-    if modifiers.get("deload") is True:
-        factor *= float(settings["deload_load_multiplier"])
-        rir_add += int(settings["deload_rir_add"])
-    if modifiers.get("taper") is True:
-        factor *= float(settings["taper_load_multiplier"])
 
     flare = modifiers.get("flare_level")
     spinal_loading = (candidate.get("spinal_cost") or 0) > 0
@@ -261,39 +251,31 @@ def _expected_top_set(
     safety = bool(candidate.get("top_set_safety_override"))
     blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
     blockers = constraint.get("blockers") or {}
-    readiness = modifiers.get("readiness_step")
     flare = modifiers.get("flare_level")
     blocker: str | None = None
-    if blockers.get("deload") or modifiers.get("deload") is True:
+    if blockers.get("deload"):
         blocker = "deload"
-    elif blockers.get("taper") or modifiers.get("taper") is True:
+    elif blockers.get("taper"):
         blocker = "taper"
-    elif blockers.get("adjustment") or modifiers.get("adjustment") is True:
-        blocker = "adjustment"
-    elif int(blockers.get("readiness_drop_steps") or 0) >= 2 or (
-        readiness is not None and int(readiness) <= -2
-    ):
-        blocker = "readiness_drop"
     elif blockers.get("flare") or (flare is not None and int(flare) >= 2):
         blocker = "flare"
     if blocker is not None:
         return block(blocked_status, "safety_override" if safety else blocker)
     # The supplied top_set_would_apply fact is the eligibility
-    # authority (issue #88): false withholds structure even for a
-    # taxonomy main lift, true applies even without the flag, null
-    # (unknown) is neutral and falls back to main_lift.
+    # authority, mirroring core decide and the evaluator gate: false
+    # withholds structure even for a taxonomy main lift, true applies
+    # even without the flag, null (unknown) falls back to main_lift.
     would_apply = candidate.get("top_set_would_apply")
-    eligible = (
-        bool(candidate.get("main_lift")) if would_apply is None else bool(would_apply)
+    outside_policy = (
+        not would_apply if would_apply is not None else not candidate.get("main_lift")
     )
-    if not eligible:
+    if outside_policy:
         return block(blocked_status, "safety_override" if safety else "outside_policy")
     if adjusted is None:
         return block(blocked_status, "no_usable_load")
-    raise_rir = 1 if (readiness is not None and int(readiness) < 0) else 0
-    top_rir = min(
-        int(constraint["top_rir"]) + raise_rir, int(constraint["fallback_above_rir"])
-    )
+    # No readiness raise (retired, DEC-READINESS-25): the supplied
+    # top RIR, capped at the fallback ceiling.
+    top_rir = min(int(constraint["top_rir"]), int(constraint["fallback_above_rir"]))
     increment = _num(candidate.get("load_increment_kg"))
     inc = increment if increment is not None and increment > 0 else 0.01
     top_load = _round_down(

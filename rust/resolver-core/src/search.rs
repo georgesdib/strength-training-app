@@ -361,11 +361,7 @@ impl Searcher<'_> {
         let assigned_only: Vec<Chosen<'_>> =
             assigned_chosen.iter().map(|(_, chosen)| *chosen).collect();
 
-        let mut classes = RoleClasses {
-            main: Vec::new(),
-            secondary: Vec::new(),
-            accessory: Vec::new(),
-        };
+        let mut classes = RoleClasses::empty(self.input);
         for &unit_index in &self.template_units {
             let role = match assigned[unit_index] {
                 Some(choice) => self.input.slots[choice.slot_index].role,
@@ -379,9 +375,11 @@ impl Searcher<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, criterion)| match assigned[unit_index] {
-                    Some(choice) if role == Role::Main => {
-                        role_quality::main_criterion_class(self.chosen_for(choice), criterion)
-                    }
+                    Some(choice) if role == Role::Main => role_quality::main_criterion_class(
+                        &self.input.settings.role_quality,
+                        self.chosen_for(choice),
+                        criterion,
+                    ),
                     Some(_)
                         if role == Role::Secondary
                             && criterion == "complementarity"
@@ -391,18 +389,17 @@ impl Searcher<'_> {
                             .iter()
                             .position(|(assigned_unit, _)| *assigned_unit == unit_index)
                             .expect("assigned unit is in assigned_chosen");
-                        role_quality::complementarity_class(&assigned_only, position)
+                        role_quality::complementarity_class(
+                            &self.input.settings.role_quality,
+                            &assigned_only,
+                            position,
+                        )
                     }
                     None if role == Role::Main => self.main_class_maxima[unit_index][index],
-                    _ => role_quality::criterion_max(criterion),
+                    _ => role_quality::criterion_max(&self.input.settings.role_quality, criterion),
                 })
                 .collect();
-            match role {
-                Role::Main => classes.main.extend(values),
-                Role::Secondary => classes.secondary.extend(values),
-                Role::Accessory => classes.accessory.extend(values),
-                Role::Power => {}
-            }
+            classes.extend(self.input, role, values);
         }
         Some(classes)
     }
@@ -473,9 +470,11 @@ impl Searcher<'_> {
             if optimistic == best_prefix {
                 if let Some(optimistic_roles) = self.optimistic_role_classes(assigned) {
                     let best_roles = &best_core.role_classes;
-                    if optimistic_roles.main.len() == best_roles.main.len()
-                        && optimistic_roles.secondary.len() == best_roles.secondary.len()
-                        && optimistic_roles.accessory.len() == best_roles.accessory.len()
+                    if optimistic_roles
+                        .ordered
+                        .iter()
+                        .map(Vec::len)
+                        .eq(best_roles.ordered.iter().map(Vec::len))
                         && optimistic_roles < *best_roles
                     {
                         self.stats.pruned_bound += 1;
@@ -591,6 +590,7 @@ fn bound_precomputation(
                         .iter()
                         .map(|choice| {
                             role_quality::main_criterion_class(
+                                &input.settings.role_quality,
                                 Chosen {
                                     slot: &input.slots[choice.slot_index],
                                     candidate: &input.slots[choice.slot_index].candidates
@@ -832,7 +832,7 @@ mod tests {
             doc.slots[0].candidates[choices[0].candidate_index].exercise_id,
             "a"
         );
-        assert_eq!(core.role_classes.main[0], 3);
+        assert_eq!(core.role_classes.ordered[0][0], 3);
         assert!(result.stats.pruned_bound >= 1, "{:?}", result.stats);
         assert!(result.stats.exhaustive);
     }
