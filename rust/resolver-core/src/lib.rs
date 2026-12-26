@@ -12,8 +12,10 @@
 //! reproducibility from input is not required, though an optional dwell seed
 //! can pin the draw for tests.
 //!
-//! P0 delivers the schema only: [`resolve`] validates the schema version and
-//! returns a typed `not_implemented` output with empty diagnostics.
+//! P1 delivers the selection core: eligibility, dwell, exhaustive
+//! search and the evaluator/role-quality hierarchy, with typed
+//! infeasibility. Loads, warm-ups and top-set structure are stubbed
+//! (null loads with a reason) until P2.
 //!
 //! # Document contract
 //!
@@ -21,9 +23,8 @@
 //! with finite raw candidate pools, choose-one groups, constraints and
 //! settings. Nothing requires interpreting config, YAML or history. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
-//! Output ([`output::ResolverOutput`]) is a resolved assignment, a typed
-//! infeasibility naming the hard constraint and slot, or (P0 only) an
-//! explicit not-implemented marker. Diagnostics — exclusions with reasons,
+//! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
+//! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,
 //! dwell ordering, search statistics, quality-key breakdown — are
 //! first-class output, reconstructible from the document alone.
 //! Input rejection is a separate [`ErrorDocument`]; infeasibility is a
@@ -32,8 +33,17 @@
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
+pub mod dwell;
+pub mod eligibility;
+pub mod evaluator;
 pub mod input;
 pub mod output;
+pub mod resolve;
+pub mod role_quality;
+pub mod search;
+
+#[cfg(test)]
+mod test_support;
 
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +80,10 @@ impl std::fmt::Display for ResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedSchemaVersion { found, supported } => {
-                write!(f, "unsupported schema_version {found}; supported: {supported:?}")
+                write!(
+                    f,
+                    "unsupported schema_version {found}; supported: {supported:?}"
+                )
             }
             Self::InvalidInput { message } => write!(f, "invalid input: {message}"),
         }
@@ -116,11 +129,12 @@ pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
         serde_json::from_str(json).map_err(|e| ResolveError::InvalidInput {
             message: e.to_string(),
         })?;
-    let found = value.get("schema_version").cloned().ok_or_else(|| {
-        ResolveError::InvalidInput {
+    let found = value
+        .get("schema_version")
+        .cloned()
+        .ok_or_else(|| ResolveError::InvalidInput {
             message: "missing schema_version".to_string(),
-        }
-    })?;
+        })?;
     if found.as_u64() != Some(u64::from(SUPPORTED_SCHEMA_VERSION)) {
         return Err(ResolveError::UnsupportedSchemaVersion {
             found,
@@ -132,31 +146,18 @@ pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
     })
 }
 
-/// Resolve one session.
-///
-/// P0: validates the schema version, then returns a typed
-/// `not_implemented` output with empty diagnostics. Selection, loads and
-/// the volume ledger arrive in P1/P2 (issue #80).
+/// Resolve one session: eligibility, dwell, exhaustive search and
+/// the lexicographic evaluator (P1 selection core; loads stubbed
+/// until P2). See [`resolve::resolve_document`] for the pipeline and
+/// the typed-infeasibility rules.
 ///
 /// # Errors
-/// [`ResolveError::UnsupportedSchemaVersion`] when the input document was
-/// built by hand with an unknown version (parsed documents are already
-/// checked by [`parse_input`]).
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for a structurally malformed
+/// document. Hard-constraint failure is the `infeasible` output
+/// variant, not an error.
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
-    if input.schema_version != SUPPORTED_SCHEMA_VERSION {
-        return Err(ResolveError::UnsupportedSchemaVersion {
-            found: serde_json::json!(input.schema_version),
-            supported: vec![SUPPORTED_SCHEMA_VERSION],
-        });
-    }
-    Ok(ResolverOutput::NotImplemented {
-        schema_version: SUPPORTED_SCHEMA_VERSION,
-        phase: "P1".to_string(),
-        message: "P0 schema only: selection, loads and volume ledger are not implemented yet"
-            .to_string(),
-        diagnostics: output::Diagnostics::empty(),
-        warnings: Vec::new(),
-    })
+    resolve::resolve_document(input)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.
@@ -174,144 +175,14 @@ mod tests {
     use super::*;
     use crate::input::*;
     use crate::output::*;
-    use std::collections::BTreeMap;
 
     const FIXTURE_INPUT: &str = include_str!("../../fixtures/session-input.json");
-    const FIXTURE_OUTPUT: &str =
-        include_str!("../../fixtures/session-output-not-implemented.json");
+    const FIXTURE_OUTPUT: &str = include_str!("../../fixtures/session-output-resolved.json");
     const INPUT_SCHEMA: &str = include_str!("../../schema/resolver-input.schema.json");
     const OUTPUT_SCHEMA: &str = include_str!("../../schema/resolver-output.schema.json");
 
     fn minimal_input() -> ResolverInput {
-        ResolverInput {
-            schema_version: SUPPORTED_SCHEMA_VERSION,
-            session: Session {
-                date: "2027-01-04".to_string(),
-                session_type: "squat".to_string(),
-            },
-            slots: vec![SlotInput {
-                id: "squat_main".to_string(),
-                role: Role::Main,
-                essential: true,
-                scheme: Scheme {
-                    sets: 3,
-                    reps_low: 3,
-                    reps_high: 5,
-                    rir_low: Some(2),
-                    rir_high: Some(3),
-                    rest_seconds: Some(180),
-                    load_source: LoadSource::E1rm,
-                    power: false,
-                    quality_stop: None,
-                },
-                permitted_patterns: vec!["squat".to_string()],
-                previous_exercise_id: None,
-                candidates: vec![Candidate {
-                    exercise_id: "synthetic_squat".to_string(),
-                    pattern: Some("squat".to_string()),
-                    family: Some("squat".to_string()),
-                    volume_group: Some("squat".to_string()),
-                    primary_muscles: vec!["quadriceps".to_string()],
-                    main_lift: true,
-                    primary_compound: true,
-                    loadable: true,
-                    time_based: false,
-                    spinal_cost: Some(0.5),
-                    selection_tax: Some(SelectionTax {
-                        axial: 2,
-                        systemic: 2,
-                        skill: 2,
-                        rom: 2,
-                    }),
-                    demands: BTreeMap::from([(
-                        "axial_spinal".to_string(),
-                        DemandLevel::High,
-                    )]),
-                    dwell_count: 1,
-                    last_choice_date: Some("2026-12-28".to_string()),
-                    suitability: Some(Suitability {
-                        can_do: true,
-                        will_do: true,
-                        feels_bad: false,
-                    }),
-                    vetoed: false,
-                    veto_reason: None,
-                    injury_excluded: false,
-                    pattern_disabled: false,
-                    e1rm_basis: Some(E1rmBasis {
-                        kg: 140.0,
-                        quality: "ok".to_string(),
-                        age_days: Some(7),
-                        selector: "best_usable".to_string(),
-                    }),
-                    load_increment_kg: Some(2.5),
-                    equipment: None,
-                }],
-            }],
-            choose_one_groups: Vec::new(),
-            constraints: Constraints {
-                required_patterns: vec!["squat".to_string()],
-                spinal: SpinalConstraint {
-                    cap: 6.0,
-                    spent: 1.0,
-                },
-                volume: VolumeConstraint {
-                    groups: vec![VolumeGroupConstraint {
-                        group: "squat".to_string(),
-                        target_sets: 7.5,
-                        done_sets: 3.0,
-                    }],
-                    band_low_total_sets: 60.8,
-                    band_high_total_sets: 74.2,
-                    tolerance: 0.10,
-                    band_min_sets: 1.0,
-                },
-                time_target_minutes: Some(90),
-                top_set: TopSetConstraint {
-                    intent: TopSetIntent::Preferred,
-                    backoff_percent: 0.85,
-                    fallback_above_rir: 2,
-                },
-            },
-            settings: Settings {
-                dwell: DwellSettings {
-                    target: 7,
-                    tau: 0.5,
-                    probability: 0.10,
-                    seed: None,
-                },
-                node_budget: 200_000,
-                role_quality_criteria: RoleQualityCriteria {
-                    main: vec!["specificity".to_string()],
-                    secondary: vec!["complementarity".to_string()],
-                    accessory: vec!["coverage".to_string()],
-                },
-                eligibility: EligibilitySettings {
-                    require_can_do: false,
-                    unrated_mode: UnratedMode::Confirm,
-                    will_do_blocks: true,
-                    feels_bad_blocks: true,
-                },
-                injury_preference: InjuryPreferenceSettings {
-                    enabled: true,
-                    active_regions: Vec::new(),
-                    level_values: BTreeMap::new(),
-                    region_weights: BTreeMap::new(),
-                },
-                warmup: WarmupSettings {
-                    enabled: true,
-                    percents: vec![0.5, 0.7, 0.85],
-                    reps: vec![5, 3, 2],
-                    bar_kg: 20.0,
-                    bar_reps: 10,
-                    apply_to_essential: true,
-                },
-                time: TimeSettings {
-                    set_seconds: 30.0,
-                    warmup_estimate_minutes: 5.0,
-                },
-            },
-        }
+        crate::test_support::input()
     }
 
     #[test]
@@ -325,6 +196,7 @@ mod tests {
     #[test]
     fn optional_seed_round_trips_and_defaults_absent() {
         let mut input = minimal_input();
+        input.settings.dwell.seed = None;
         assert_eq!(input.settings.dwell.seed, None);
         input.settings.dwell.seed = Some(42);
         let json = serde_json::to_string(&input).unwrap();
@@ -365,18 +237,21 @@ mod tests {
     }
 
     #[test]
-    fn resolve_returns_typed_not_implemented_with_empty_diagnostics() {
+    fn resolve_returns_real_selection_with_diagnostics() {
         let output = resolve(&minimal_input()).unwrap();
         match output {
-            ResolverOutput::NotImplemented {
+            ResolverOutput::Resolved {
                 schema_version,
+                assignment,
                 diagnostics,
                 warnings,
                 ..
             } => {
                 assert_eq!(schema_version, SUPPORTED_SCHEMA_VERSION);
-                assert!(diagnostics.is_empty());
-                assert!(warnings.is_empty());
+                assert_eq!(assignment.len(), 1);
+                assert!(diagnostics.quality_key.is_some());
+                assert_eq!(diagnostics.search_order, vec!["main"]);
+                assert!(warnings.iter().any(|w| w.code == "loads_stubbed_p2"));
             }
             other => panic!("unexpected output: {other:?}"),
         }
@@ -385,7 +260,7 @@ mod tests {
     #[test]
     fn resolve_rejects_hand_built_unknown_version() {
         let mut input = minimal_input();
-        input.schema_version = 2;
+        input.schema_version = 1;
         assert_eq!(
             resolve(&input).unwrap_err().code(),
             "unsupported_schema_version"
@@ -449,7 +324,15 @@ mod tests {
                 }],
                 dwell_ordering: vec![DwellOrdering {
                     slot_id: "squat_main".to_string(),
-                    ordered_exercise_ids: vec!["synthetic_squat".to_string()],
+                    entries: vec![DwellEntry {
+                        exercise_id: "synthetic_squat".to_string(),
+                        pattern: Some("squat".to_string()),
+                        dwell_count: 1,
+                        weight: 0.96,
+                        draw_key: 0.5,
+                        last_choice: false,
+                        rank: 0,
+                    }],
                     seed_used: Some(42),
                     all_at_cap: false,
                 }],
@@ -459,6 +342,9 @@ mod tests {
                     node_budget: 200_000,
                     budget_bound: false,
                     exhaustive: true,
+                    pruned_spinal: 0,
+                    pruned_required_pattern: 0,
+                    pruned_bound: 0,
                 },
                 quality_key: Some(QualityKeyBreakdown {
                     band_inside: true,
@@ -476,7 +362,14 @@ mod tests {
                     injury_load: None,
                     warning_count: 0,
                     rank_cost: 0,
+                    spinal_total: 1.5,
+                    volume_total_after_sets: 6.0,
+                    time_estimate_minutes: 62.5,
+                    stable_order: vec!["squat_main=synthetic_squat".to_string()],
+                    limitations: Vec::new(),
                 }),
+                search_order: vec!["squat_main".to_string()],
+                limitations: Vec::new(),
             },
             warnings: Vec::new(),
         };
@@ -516,18 +409,54 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_fixture_parses_and_resolves_to_fixture_output() {
+    fn synthetic_fixture_parses_and_resolves_to_fixture_selection() {
+        // Fixed-seed fixture: the selection, exclusions, search stats
+        // and quality classes are exact. Dwell draw floats are not
+        // compared bit-for-bit (exp/powf last bits vary by platform);
+        // the fixture output document is the recorded sample.
         let input = parse_input(FIXTURE_INPUT).unwrap();
         assert_eq!(input.schema_version, SUPPORTED_SCHEMA_VERSION);
         assert!(!input.slots.is_empty());
         assert!(!input.choose_one_groups.is_empty());
         let output = resolve(&input).unwrap();
         let expected: ResolverOutput = serde_json::from_str(FIXTURE_OUTPUT).unwrap();
-        assert_eq!(output, expected);
+        match (output, expected) {
+            (
+                ResolverOutput::Resolved {
+                    assignment,
+                    diagnostics,
+                    warnings,
+                    ..
+                },
+                ResolverOutput::Resolved {
+                    assignment: expected_assignment,
+                    diagnostics: expected_diagnostics,
+                    warnings: expected_warnings,
+                    ..
+                },
+            ) => {
+                assert_eq!(assignment, expected_assignment);
+                assert_eq!(diagnostics.exclusions, expected_diagnostics.exclusions);
+                assert_eq!(diagnostics.search, expected_diagnostics.search);
+                assert_eq!(diagnostics.search_order, expected_diagnostics.search_order);
+                assert_eq!(
+                    diagnostics
+                        .quality_key
+                        .as_ref()
+                        .map(|key| &key.role_classes),
+                    expected_diagnostics
+                        .quality_key
+                        .as_ref()
+                        .map(|key| &key.role_classes)
+                );
+                assert_eq!(warnings, expected_warnings);
+            }
+            other => panic!("unexpected outputs: {other:?}"),
+        }
     }
 
     /// Hand-written JSON schemas stay in sync with the Rust types at the
-    /// level P0 can check cheaply: both parse, name the same required
+    /// level P1 can check cheaply: both parse, name the same required
     /// top-level fields the types require, and the fixture carries every
     /// required input field.
     #[test]
@@ -541,7 +470,13 @@ mod tests {
             .collect();
         assert_eq!(
             required,
-            ["schema_version", "session", "slots", "constraints", "settings"]
+            [
+                "schema_version",
+                "session",
+                "slots",
+                "constraints",
+                "settings"
+            ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
         for field in &required {
@@ -559,6 +494,9 @@ mod tests {
             "exercise_id",
             "pattern",
             "family",
+            "lift_group_family",
+            "volume_target_key",
+            "primary_muscles",
             "spinal_cost",
             "selection_tax",
             "demands",
@@ -570,9 +508,16 @@ mod tests {
             "pattern_disabled",
             "e1rm_basis",
             "load_increment_kg",
+            "stimulus_rating",
+            "exposure",
+            "top_set_would_apply",
+            "injury_regions",
             "equipment",
         ] {
-            assert!(candidate_props.contains_key(field), "candidate missing {field}");
+            assert!(
+                candidate_props.contains_key(field),
+                "candidate missing {field}"
+            );
         }
 
         let output_schema: serde_json::Value = serde_json::from_str(OUTPUT_SCHEMA).unwrap();
@@ -586,6 +531,6 @@ mod tests {
                     .expect("each output variant pins its status")
             })
             .collect();
-        assert_eq!(statuses, ["resolved", "infeasible", "not_implemented"]);
+        assert_eq!(statuses, ["resolved", "infeasible"]);
     }
 }

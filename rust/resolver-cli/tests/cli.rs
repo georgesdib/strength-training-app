@@ -24,13 +24,48 @@ fn run_cli(stdin: &str) -> (i32, serde_json::Value) {
 }
 
 #[test]
-fn valid_fixture_input_yields_not_implemented_document() {
+fn valid_fixture_input_yields_resolved_selection() {
     let fixture = include_str!("../../fixtures/session-input.json");
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
-    assert_eq!(document["status"], "not_implemented");
-    assert_eq!(document["diagnostics"]["exclusions"], serde_json::json!([]));
+    assert_eq!(document["status"], "resolved");
+    assert_eq!(document["schema_version"], 2);
+    let assignment: Vec<&str> = document["assignment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["exercise_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        assignment,
+        vec![
+            "synthetic_box_jump",
+            "synthetic_ssb_squat",
+            "synthetic_narrow_bench",
+            "synthetic_dumbbell_row",
+            "synthetic_ab_wheel"
+        ]
+    );
+    assert_eq!(
+        document["assignment"][1]["load_kg"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        document["assignment"][1]["load_unknown_reason"],
+        "loads_stubbed_p2"
+    );
     assert_eq!(document["diagnostics"]["search"]["budget_bound"], false);
+    assert_eq!(document["diagnostics"]["search"]["exhaustive"], true);
+    assert_eq!(
+        document["diagnostics"]["search_order"],
+        serde_json::json!([
+            "power",
+            "bench_support",
+            "squat_main",
+            "accessory_row",
+            "core"
+        ])
+    );
 }
 
 #[test]
@@ -40,7 +75,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([1]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([2]));
 }
 
 #[test]

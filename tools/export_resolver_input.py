@@ -1,4 +1,4 @@
-"""Export one Rust-resolver input document (issue #80, P0) as JSON.
+"""Export one Rust-resolver input document (issue #80, P1) as JSON.
 
 The Rust experiment consumes a single resolved document: session, slots with
 their finite candidate pools and per-candidate facts, constraints and
@@ -18,7 +18,12 @@ would see:
 * the e1RM basis per candidate is the production load-base selector
   (`features.e1rm_source.select_load_base`) over the rule context, with the
   engine's continuity-aware decay restated (gap >= 28 days: no decay, the
-  continuity modifier owns that absence instead).
+  continuity modifier owns that absence instead);
+* P1 selection facts are resolved the same way: previous choice with its
+  taxonomy facts, lift-group family (`summary.LIFT_GROUPS`), materialised
+  volume-target key, primary muscles, provisional stimulus rating
+  (`role_quality.stimulus_rating`), main-candidate exposure inputs and
+  top-set supplied fact, and active injury regions each candidate loads.
 
 Pools are the *raw* pools (template + catalogue, catalogue order), including
 candidates the Python eligibility layer would exclude: the facts that exclude
@@ -36,14 +41,21 @@ Known stubs (also in rust/README.md):
 
 * `equipment` is always null: the taxonomy carries no equipment field.
 * `settings.node_budget` has no Python counterpart (the beam has width/cap/
-  evaluation budgets instead); it defaults to a P0 placeholder and can be
+  evaluation budgets instead); it defaults to a placeholder and can be
   overridden with `--node-budget`.
-* `spinal_cost` is the base cost of one exposure. The Python weekly rule
-  scales cost by exposure sets; `constraints.spinal.spent` is that rule's
-  authoritative output, and how the Rust search charges a proposed session
-  against the cap is a P1 modelling decision.
+* Spinal arithmetic is per-exposure (P1 decision 1, option B), deliberately
+  simpler than the Python weekly rule: candidate `spinal_cost` is the base
+  cost of one exposure (0.0 when the exercise is known not to count towards
+  the cap, null when it counts but the base cost is unknown), and
+  `constraints.spinal.spent` is converted to the same units — one base cost
+  per distinct (session, exercise) exposure already performed this week,
+  with no set-count or intensity factor. Divergence reports must note the
+  unit difference.
 * Readiness, deload, minimum-session shaping and top-set blockers are not
-  exported in P0: the document describes a normal template session.
+  exported: the document describes a normal template session, and
+  `top_set_would_apply` is the supplied fact on exported facts only
+  (eligible lift, session-main rule, essential RIR scheme, >= 2 sets,
+  usable e1RM basis), not a guarantee against unexported blockers.
 
     python tools/export_resolver_input.py --db /path/to/coach.db \
         --date 2027-01-04 --session-type squat --out /tmp/resolver-input.json
@@ -68,7 +80,7 @@ if str(ROOT) not in sys.path:
 from strength_coach.domain.athlete_state import suitability_values  # noqa: E402
 from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.features import e1rm_decay, e1rm_source, injury_signal, volume  # noqa: E402
-from strength_coach.prescribe import generator, selection_tax, templates, volume_budget  # noqa: E402
+from strength_coach.prescribe import generator, role_quality, selection_tax, summary, templates, volume_budget  # noqa: E402
 from strength_coach.prescribe.config import Thresholds  # noqa: E402
 from strength_coach.prescribe.gather import derived_inputs  # noqa: E402
 from strength_coach.prescribe.inputs import override_in_force  # noqa: E402
@@ -76,9 +88,117 @@ from strength_coach.prescribe.store_view import StoreView  # noqa: E402
 from strength_coach.rules import RuleContext  # noqa: E402
 from strength_coach.utils import exercises  # noqa: E402
 
-SCHEMA_VERSION = 1
-# P0 placeholder: no Python setting maps to a search node budget yet.
+SCHEMA_VERSION = 2
+# Placeholder: no Python setting maps to a search node budget yet.
 DEFAULT_NODE_BUDGET = 200_000
+
+
+def _lift_group_family(exercise_id: str) -> str | None:
+    """Lift-group family label (`summary.LIFT_GROUPS`), if grouped."""
+    for label, members in summary.LIFT_GROUPS:
+        if exercise_id in members:
+            return label
+    return None
+
+
+def _previous_choice(
+    exercise_id: str | None, *, taxonomy: Mapping[str, Any], registry: Any
+) -> dict[str, Any] | None:
+    """Previous performed choice with the facts specificity compares."""
+    if not exercise_id:
+        return None
+    entity = taxonomy.get(exercise_id, {})
+    pattern = entity.get("pattern")
+    pattern = str(pattern) if pattern else None
+    return {
+        "exercise_id": exercise_id,
+        "pattern": pattern,
+        "family": registry.family_of(pattern) if pattern else None,
+        "lift_group_family": _lift_group_family(exercise_id),
+        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
+        "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
+    }
+
+
+def _spinal_base_cost(
+    exercise_id: str,
+    *,
+    entity: Mapping[str, Any],
+    costs: Mapping[str, float],
+    excluded_patterns: Any,
+) -> float | None:
+    """Per-exposure spinal cost (option B) for one exercise.
+
+    0.0 when known not to count towards the cap (not high-fatigue-spinal,
+    or an excluded pattern — the same gates the Python weekly rule uses);
+    the base cost when it counts; None when it counts but no base cost is
+    known, which the core must never read as zero.
+    """
+    if not entity.get("high_fatigue_spinal", False):
+        return 0.0
+    if entity.get("pattern") in set(excluded_patterns or ()):
+        return 0.0
+    base = costs.get(exercise_id, entity.get("spinal_cost"))
+    return float(base) if base is not None else None
+
+
+def _spinal_spent_per_exposure(
+    rows: Any,
+    *,
+    taxonomy: Mapping[str, Any],
+    costs: Mapping[str, float],
+    excluded_patterns: Any,
+) -> float:
+    """Weekly spinal spent in per-exposure units (option B).
+
+    One base cost per distinct (session, exercise) exposure in `rows`
+    (already filtered to this week, before the session date, working
+    sets only), with no set-count or intensity factor — deliberately
+    simpler than the Python weekly rule's scaled total. An exposure
+    whose base cost is unknown contributes nothing here, matching the
+    Python rule's skip; candidate costs still export that unknown as
+    null so a proposed session cannot assume it away.
+    """
+    seen: set[tuple[str, str]] = set()
+    total = 0.0
+    for row in rows:
+        key = (str(row["session_id"]), str(row["exercise_id"]))
+        if key in seen:
+            continue
+        seen.add(key)
+        cost = _spinal_base_cost(
+            key[1],
+            entity=taxonomy.get(key[1], {}),
+            costs=costs,
+            excluded_patterns=excluded_patterns,
+        )
+        if cost is not None:
+            total += cost
+    return total
+
+
+def _exposure_inputs(
+    slot: Any, e1rm_basis: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """Exposure inputs for a main candidate; None for other roles.
+
+    Intensity is the planned Epley ratio at the scheme's reps_low/RIR-low
+    when an e1RM basis exists — a supplied estimate for the heavy-band
+    class, not a load. Without a basis every field is unknown.
+    """
+    if e1rm_basis is None:
+        return None
+    rir_low = slot.rir_low
+    intensity = (
+        1.0 / (1.0 + (int(slot.reps_low) + int(rir_low)) / 30.0)
+        if rir_low is not None
+        else None
+    )
+    return {
+        "intensity": intensity,
+        "e1rm_quality": str(e1rm_basis["quality"]),
+        "e1rm_age_days": e1rm_basis["age_days"],
+    }
 
 
 def _candidate(
@@ -95,6 +215,15 @@ def _candidate(
     dwell_counts: Mapping[str, int],
     last_used: Mapping[str, str],
     e1rm_basis: Mapping[str, Any] | None,
+    role: str,
+    slot: Any,
+    primary_exercise: str | None,
+    settings: Any,
+    eligible_lifts: Any,
+    stimulus_rating: int | None,
+    injury_regions: list[str],
+    spinal_costs: Mapping[str, float],
+    spinal_excluded_patterns: Any,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
@@ -102,20 +231,41 @@ def _candidate(
     pattern = str(pattern) if pattern else None
     rating = suitability.get(exercise_id)
     tax = tax_config.for_exercise(exercise_id)
-    spinal_cost = view.features.spinal_costs.get(
-        exercise_id, entity.get("spinal_cost")
-    )
+    is_main = role == "main"
+    top_set_would_apply = None
+    if is_main:
+        # Supplied fact on exported facts only (see module docstring):
+        # eligible lift, session-main rule, essential RIR scheme, at
+        # least two sets and a usable e1RM basis.
+        top_set_would_apply = bool(
+            exercise_id in eligible_lifts
+            and (
+                settings.top_set_eligible != "session_main"
+                or exercise_id == primary_exercise
+            )
+            and slot.essential
+            and slot.rir_low is not None
+            and int(slot.sets) >= 2
+            and e1rm_basis is not None
+            and entity.get("loadable")
+        )
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
         "family": registry.family_of(pattern) if pattern else None,
-        "volume_group": volume.volume_target_key(pattern) if pattern else None,
+        "lift_group_family": _lift_group_family(exercise_id),
+        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
         "main_lift": bool(entity.get("main_lift")),
         "primary_compound": bool(entity.get("primary_compound")),
         "loadable": bool(entity.get("loadable")),
         "time_based": bool(entity.get("time_based")),
-        "spinal_cost": float(spinal_cost) if spinal_cost is not None else None,
+        "spinal_cost": _spinal_base_cost(
+            exercise_id,
+            entity=entity,
+            costs=spinal_costs,
+            excluded_patterns=spinal_excluded_patterns,
+        ),
         "selection_tax": tax.as_dict() if tax is not None else None,
         "demands": {
             dimension: claim["level"]
@@ -134,10 +284,13 @@ def _candidate(
         "load_increment_kg": (
             thresholds.increment_for(exercise_id) if entity.get("loadable") else None
         ),
+        "stimulus_rating": stimulus_rating,
+        "exposure": _exposure_inputs(slot, e1rm_basis) if is_main else None,
+        "top_set_would_apply": top_set_would_apply,
+        "injury_regions": injury_regions,
         # Stub: the taxonomy has no equipment field to resolve this from.
         "equipment": None,
     }
-
 
 def _e1rm_bases(
     view: StoreView,
@@ -246,6 +399,42 @@ def build_document(
         decay=e1rm_decay.DecayConfig.from_document(view.config.decay),
     )
     e1rm_bases = _e1rm_bases(view, context, thresholds, all_candidates, for_date)
+    role_quality_config = role_quality.RoleQualityConfig.from_document(
+        view.config.role_quality
+    )
+    stimulus_ratings = {
+        exercise_id: role_quality.stimulus_rating(
+            exercise_id,
+            entities=taxonomy,
+            demands=demand_catalogue,
+            config=role_quality_config,
+        )
+        for exercise_id in all_candidates
+    }
+    # Active injury regions and the exercises linked to each: the soft
+    # injury-preference load counts only linked exercises.
+    active_linked = {
+        region.region: set(region.linked_exercises)
+        for region in injury.regions
+        if region.region in injury.active_regions
+    }
+
+    def injury_regions_for(exercise_id: str) -> list[str]:
+        pattern = taxonomy.get(exercise_id, {}).get("pattern")
+        return sorted(
+            region
+            for region, linked in active_linked.items()
+            if exercise_id in linked
+            or (pattern and f"pattern:{pattern}" in linked)
+        )
+
+    spinal_rule = generator._spinal_rule()
+    spinal_params = spinal_rule.params if spinal_rule is not None else {}
+    spinal_costs = {
+        **{str(k): float(v) for k, v in (spinal_params.get("costs") or {}).items()},
+        **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
+    }
+    spinal_excluded_patterns = spinal_params.get("excluded_patterns") or ()
 
     slots = []
     for position, slot in enumerate(template.slots):
@@ -271,7 +460,9 @@ def build_document(
                         slot, role, policy, main_slot, taxonomy
                     )
                 ),
-                "previous_exercise_id": previous.get(position),
+                "previous_choice": _previous_choice(
+                    previous.get(position), taxonomy=taxonomy, registry=registry
+                ),
                 "candidates": [
                     _candidate(
                         exercise_id,
@@ -286,17 +477,40 @@ def build_document(
                         dwell_counts=dwell_counts,
                         last_used=last_used,
                         e1rm_basis=e1rm_bases.get(exercise_id),
+                        role=role,
+                        slot=slot,
+                        primary_exercise=template.primary_exercise,
+                        settings=settings,
+                        eligible_lifts=set(policy.top_set.eligible_lifts),
+                        stimulus_rating=stimulus_ratings.get(exercise_id),
+                        injury_regions=injury_regions_for(exercise_id),
+                        spinal_costs=spinal_costs,
+                        spinal_excluded_patterns=spinal_excluded_patterns,
                     )
                     for exercise_id in raw_pools[slot.id]
                 ],
             }
         )
 
-    spinal_rule = generator._spinal_rule()
     week_start, _week_end = generator._week_bounds(for_date)
-    spinal_spent = generator._weekly_spinal_cost(
-        spinal_rule, context.prior_to(for_date), week_start
-    )
+    # Per-exposure spent (option B): distinct (session, exercise)
+    # exposures already performed this week, base cost each. The
+    # Python weekly rule's set/intensity-scaled total is not used.
+    prior_sets = context.prior_to(for_date).sets
+    if prior_sets.empty:
+        spinal_spent = 0.0
+    else:
+        week_sets = prior_sets[
+            (prior_sets["date"] >= week_start)
+            & (prior_sets["date"] < for_date)
+            & (prior_sets["is_working_set"].astype(bool))
+        ]
+        spinal_spent = _spinal_spent_per_exposure(
+            week_sets.to_dict("records"),
+            taxonomy=taxonomy,
+            costs=spinal_costs,
+            excluded_patterns=spinal_excluded_patterns,
+        )
     panel = volume_budget.week_panel_from_store(
         view, for_date, [], session_type=session_type
     )

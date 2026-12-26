@@ -1,0 +1,871 @@
+//! Exhaustive search over complete assignments, with pruning.
+//!
+//! The search space is the product of dwell-ordered pools, one choice
+//! per *unit*: a slot, or a choose-one group (exactly one alternative
+//! slot, with its own scheme and pool, is emitted). Units are assigned
+//! most-constrained-first (fewest options, ties by template order) and
+//! the order is recorded in diagnostics. Options within a unit are
+//! tried in dwell-rank order, so the first complete assignment found
+//! is already a strong best-so-far if the node budget binds.
+//!
+//! Pruning, all sound (never removes the winner):
+//!
+//! - **Spinal:** the running per-exposure total (distinct exercises
+//!   only) plus already-spent must stay within the cap; a candidate
+//!   with unknown spinal cost is pruned because feasibility cannot be
+//!   proved for it.
+//! - **Required-pattern feasibility:** required patterns must remain
+//!   matchable to distinct units, counting assigned covering units
+//!   and unassigned units that still have a covering option.
+//! - **Lexicographic bounding:** if even the optimistic band/top-set
+//!   prefix (band reachable given remaining units' set ranges;
+//!   top-set not certainly penalised) ranks below the best-so-far's
+//!   prefix, no completion can win, because later hierarchy components
+//!   cannot overcome a prefix deficit. When the optimistic prefix
+//!   only ties the best-so-far, an optimistic role-class vector is
+//!   compared too: exact classes where they are already determined
+//!   (assigned main criteria; secondary complementarity once the main
+//!   lift is assigned; per-criterion maxima over an unassigned main
+//!   unit's options) and scale maxima elsewhere, ignoring the
+//!   interactions (coverage, redundancy, volume) that can only lower
+//!   the actual classes. Component-wise optimism makes the vector
+//!   lexicographically at least any completion's, so pruning when it
+//!   ranks below the best-so-far is sound. The bound is skipped when
+//!   a unit could emit more than one role (its role-vector shape is
+//!   not fixed) or shapes differ from the best-so-far's.
+//!
+//! Leaves are compared by the evaluator's allocation-light
+//! [`evaluator::KeyCore`]; the winning assignment is re-evaluated in
+//! full by the caller for its breakdown. Measured on synthetic
+//! empty-history exporter documents (62–92 candidates, 7–10 units):
+//! exhaustive search is 0.11M–6.57M nodes, so the default 200,000
+//! node budget binds on three of four session types (release build
+//! ~0.3–0.5 s to the budget) — but the dwell-ordered best-so-far
+//! matched the exhaustive winner in all four. The role bound pruned
+//! nothing there: with no history every main candidate shares the
+//! neutral classes, so nothing differentiates subtrees until deep
+//! nodes. With real history (specificity/exposure/suitability
+//! spread) it bites earlier. The right budget is a P3 corpus
+//! measurement, not a P1 guess.
+//!
+//! The node budget is a safety valve, not a search strategy: when it
+//! binds, the search stops, reports `budget_bound`, and returns the
+//! best-so-far (or typed `search_budget_exhausted` infeasibility when
+//! no complete assignment was reached). Beam search remains only a
+//! bounded fallback if exhaustive proves intractable (issue #80).
+
+use std::collections::BTreeMap;
+
+use std::cmp::Ordering;
+
+use crate::evaluator::{self, BandGate, KeyCore, Prepared, RoleClasses, TopSetGate, EPSILON};
+use crate::input::{ResolverInput, Role, TopSetIntent};
+use crate::output::SearchStats;
+use crate::role_quality::{self, Chosen};
+
+/// One assignable option: a candidate in a slot, with its dwell rank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    /// Index into `input.slots`.
+    pub slot_index: usize,
+    /// Index into that slot's candidate pool.
+    pub candidate_index: usize,
+    /// Dwell rank within the slot (0-based).
+    pub rank: u32,
+}
+
+/// One search unit: a single slot, or a choose-one group whose options
+/// span its alternative slots (exactly one option is chosen, so
+/// exactly one alternative is emitted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit {
+    /// Slot id, or choose-one group id.
+    pub id: String,
+    /// Slot indices this unit can emit (one for a plain slot).
+    pub slot_indices: Vec<usize>,
+    /// Options in dwell-rank order (ties by slot template order).
+    pub options: Vec<Choice>,
+    /// Template position of the unit's first slot.
+    pub template_position: usize,
+}
+
+/// Build search units from dwell-ordered pools. Units with no options
+/// are included (empty `options`) so the caller can apply the
+/// essential/non-essential empty-pool rules; the search itself only
+/// receives units with options.
+#[must_use]
+pub fn build_units(input: &ResolverInput, ordered: &[Vec<usize>]) -> Vec<Unit> {
+    let group_of: BTreeMap<usize, usize> = input
+        .choose_one_groups
+        .iter()
+        .enumerate()
+        .flat_map(|(group_index, group)| {
+            group.slot_ids.iter().filter_map(move |slot_id| {
+                input
+                    .slots
+                    .iter()
+                    .position(|slot| &slot.id == slot_id)
+                    .map(|slot_index| (slot_index, group_index))
+            })
+        })
+        .collect();
+
+    let options_for = |slot_index: usize| -> Vec<Choice> {
+        ordered[slot_index]
+            .iter()
+            .enumerate()
+            .map(|(rank, &candidate_index)| Choice {
+                slot_index,
+                candidate_index,
+                #[allow(clippy::cast_possible_truncation)]
+                rank: rank as u32,
+            })
+            .collect()
+    };
+
+    let mut units = Vec::new();
+    let mut emitted_groups: Vec<usize> = Vec::new();
+    for (slot_index, slot) in input.slots.iter().enumerate() {
+        match group_of.get(&slot_index) {
+            None => units.push(Unit {
+                id: slot.id.clone(),
+                slot_indices: vec![slot_index],
+                options: options_for(slot_index),
+                template_position: slot_index,
+            }),
+            Some(&group_index) => {
+                if emitted_groups.contains(&group_index) {
+                    continue;
+                }
+                emitted_groups.push(group_index);
+                let group = &input.choose_one_groups[group_index];
+                let slot_indices: Vec<usize> = group
+                    .slot_ids
+                    .iter()
+                    .filter_map(|slot_id| input.slots.iter().position(|slot| &slot.id == slot_id))
+                    .collect();
+                let mut options: Vec<Choice> = slot_indices
+                    .iter()
+                    .flat_map(|&index| options_for(index))
+                    .collect();
+                options.sort_by_key(|choice| (choice.rank, choice.slot_index));
+                units.push(Unit {
+                    id: group.id.clone(),
+                    slot_indices,
+                    options,
+                    template_position: slot_index,
+                });
+            }
+        }
+    }
+    units
+}
+
+/// Search outcome: best feasible assignment found, if any, plus stats.
+#[derive(Debug)]
+pub struct SearchResult {
+    /// Winning choices (template order) and their quality core. The
+    /// caller re-evaluates in full for the breakdown.
+    pub best: Option<(Vec<Choice>, KeyCore)>,
+    /// Effort, budget and pruning statistics for diagnostics.
+    pub stats: SearchStats,
+    /// Unit ids in assignment order (most-constrained-first).
+    pub order: Vec<String>,
+}
+
+/// Best-so-far assignment: choices, quality core, stable pairs.
+type BestSoFar = (Vec<Choice>, KeyCore, Vec<(String, String)>);
+
+struct Searcher<'a> {
+    input: &'a ResolverInput,
+    units: &'a [Unit],
+    /// Unit indices in assignment order.
+    order: Vec<usize>,
+    /// Suffix min/max managed session sets from each depth.
+    suffix_min_sets: Vec<f64>,
+    suffix_max_sets: Vec<f64>,
+    /// Done volume over constrained groups (band-gate base).
+    done_total: f64,
+    /// Template-first main slot index, for the top-set bound.
+    first_main_slot: Option<usize>,
+    /// Evaluator facts computed once for every leaf.
+    prepared: Prepared,
+    /// Unit indices in template order, for the role-class bound.
+    template_units: Vec<usize>,
+    /// Role every option of a unit emits, when fixed; `None` when a
+    /// choose-one unit could emit more than one role.
+    unit_roles: Vec<Option<Role>>,
+    /// Per unit, per main criterion: best exact class over its
+    /// options (empty unless the unit is a fixed main unit).
+    main_class_maxima: Vec<Vec<i32>>,
+    /// Best-so-far: choices, quality core, stable-order pairs.
+    best: Option<BestSoFar>,
+    stats: SearchStats,
+}
+
+impl Searcher<'_> {
+    fn managed_sets(&self, choice: Choice) -> f64 {
+        let slot = &self.input.slots[choice.slot_index];
+        let candidate = &slot.candidates[choice.candidate_index];
+        match &candidate.volume_target_key {
+            Some(key)
+                if self
+                    .input
+                    .constraints
+                    .volume
+                    .groups
+                    .iter()
+                    .any(|group| &group.group == key) =>
+            {
+                f64::from(slot.scheme.sets)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Required patterns still matchable to distinct units?
+    fn required_feasible(&self, assigned: &[Option<Choice>]) -> bool {
+        let required = &self.input.constraints.required_patterns;
+        if required.is_empty() {
+            return true;
+        }
+        let adjacency: Vec<Vec<usize>> = required
+            .iter()
+            .map(|pattern| {
+                self.units
+                    .iter()
+                    .enumerate()
+                    .filter(|(unit_index, unit)| match assigned[*unit_index] {
+                        Some(choice) => evaluator::covers(
+                            &self.input.slots[choice.slot_index].candidates[choice.candidate_index],
+                            pattern,
+                        ),
+                        None => unit.options.iter().any(|choice| {
+                            evaluator::covers(
+                                &self.input.slots[choice.slot_index].candidates
+                                    [choice.candidate_index],
+                                pattern,
+                            )
+                        }),
+                    })
+                    .map(|(unit_index, _)| unit_index)
+                    .collect()
+            })
+            .collect();
+        evaluator::max_matching(&adjacency, self.units.len())
+            .iter()
+            .all(Option::is_some)
+    }
+
+    /// Optimistic band/top-set prefix from this partial assignment.
+    fn optimistic_prefix(
+        &self,
+        depth: usize,
+        assigned: &[Option<Choice>],
+        managed_sets_so_far: f64,
+    ) -> (BandGate, TopSetGate) {
+        let volume = &self.input.constraints.volume;
+        let band = if volume.groups.is_empty()
+            || volume.groups.iter().map(|g| g.target_sets).sum::<f64>() <= 0.0
+        {
+            BandGate::Inside
+        } else {
+            let low_possible = self.done_total + managed_sets_so_far + self.suffix_min_sets[depth];
+            let high_possible = self.done_total + managed_sets_so_far + self.suffix_max_sets[depth];
+            if high_possible >= volume.band_low_total_sets - EPSILON
+                && low_possible <= volume.band_high_total_sets + EPSILON
+            {
+                BandGate::Inside
+            } else {
+                BandGate::Outside
+            }
+        };
+        let top_set = if self.input.constraints.top_set.intent == TopSetIntent::Required
+            && self.certainly_top_set_blocked(assigned)
+        {
+            TopSetGate::RequiredUnsatisfied
+        } else {
+            TopSetGate::NeutralOrSatisfied
+        };
+        (band, top_set)
+    }
+
+    /// Whether the template-first main slot is certainly filled by a
+    /// candidate whose supplied top-set fact is false.
+    fn certainly_top_set_blocked(&self, assigned: &[Option<Choice>]) -> bool {
+        let Some(main_slot) = self.first_main_slot else {
+            return false;
+        };
+        let assigned_main = assigned
+            .iter()
+            .flatten()
+            .find(|choice| choice.slot_index == main_slot);
+        match assigned_main {
+            Some(choice) => {
+                self.input.slots[choice.slot_index].candidates[choice.candidate_index]
+                    .top_set_would_apply
+                    == Some(false)
+            }
+            None => {
+                // The unit holding the first main slot can only emit
+                // that slot, and every option is a supplied false.
+                self.units.iter().enumerate().any(|(unit_index, unit)| {
+                    assigned[unit_index].is_none()
+                        && unit.slot_indices == [main_slot]
+                        && !unit.options.is_empty()
+                        && unit.options.iter().all(|choice| {
+                            self.input.slots[choice.slot_index].candidates[choice.candidate_index]
+                                .top_set_would_apply
+                                == Some(false)
+                        })
+                })
+            }
+        }
+    }
+
+    fn chosen_for(&self, choice: Choice) -> Chosen<'_> {
+        Chosen {
+            slot: &self.input.slots[choice.slot_index],
+            candidate: &self.input.slots[choice.slot_index].candidates[choice.candidate_index],
+            rank: choice.rank,
+        }
+    }
+
+    /// Optimistic role-class vector for a partial assignment, or
+    /// `None` when a unit's role shape is not fixed. Exact where
+    /// determined, scale maxima where interactions with unassigned
+    /// units could still lower the actual class — see module docs.
+    fn optimistic_role_classes(&self, assigned: &[Option<Choice>]) -> Option<RoleClasses> {
+        // Assigned choices in template order, for exact
+        // complementarity once the template-first main unit is in.
+        let mut assigned_chosen: Vec<(usize, Chosen<'_>)> = self
+            .template_units
+            .iter()
+            .filter_map(|&unit_index| {
+                assigned[unit_index].map(|choice| (unit_index, self.chosen_for(choice)))
+            })
+            .collect();
+        assigned_chosen.sort_by_key(|(_, chosen)| {
+            self.input
+                .slots
+                .iter()
+                .position(|slot| slot.id == chosen.slot.id)
+                .unwrap_or(usize::MAX)
+        });
+        let first_main_unit = self.template_units.iter().copied().find(|&unit_index| {
+            assigned[unit_index].map_or(self.unit_roles[unit_index], |choice| {
+                Some(self.input.slots[choice.slot_index].role)
+            }) == Some(Role::Main)
+        });
+        let main_known = first_main_unit.is_some_and(|unit_index| assigned[unit_index].is_some());
+        let assigned_only: Vec<Chosen<'_>> =
+            assigned_chosen.iter().map(|(_, chosen)| *chosen).collect();
+
+        let mut classes = RoleClasses {
+            main: Vec::new(),
+            secondary: Vec::new(),
+            accessory: Vec::new(),
+        };
+        for &unit_index in &self.template_units {
+            let role = match assigned[unit_index] {
+                Some(choice) => self.input.slots[choice.slot_index].role,
+                None => self.unit_roles[unit_index]?,
+            };
+            if role == Role::Power {
+                continue;
+            }
+            let criteria = self.prepared.criteria(role);
+            let values: Vec<i32> = criteria
+                .iter()
+                .enumerate()
+                .map(|(index, criterion)| match assigned[unit_index] {
+                    Some(choice) if role == Role::Main => {
+                        role_quality::main_criterion_class(self.chosen_for(choice), criterion)
+                    }
+                    Some(_)
+                        if role == Role::Secondary
+                            && criterion == "complementarity"
+                            && main_known =>
+                    {
+                        let position = assigned_chosen
+                            .iter()
+                            .position(|(assigned_unit, _)| *assigned_unit == unit_index)
+                            .expect("assigned unit is in assigned_chosen");
+                        role_quality::complementarity_class(&assigned_only, position)
+                    }
+                    None if role == Role::Main => self.main_class_maxima[unit_index][index],
+                    _ => role_quality::criterion_max(criterion),
+                })
+                .collect();
+            match role {
+                Role::Main => classes.main.extend(values),
+                Role::Secondary => classes.secondary.extend(values),
+                Role::Accessory => classes.accessory.extend(values),
+                Role::Power => {}
+            }
+        }
+        Some(classes)
+    }
+
+    /// Evaluate a complete assignment and keep it if it beats
+    /// the best-so-far (core first, stable order on an exact tie).
+    fn record_leaf(&mut self, assigned: &[Option<Choice>]) {
+        self.stats.assignments_evaluated += 1;
+        let mut choices: Vec<Choice> = assigned.iter().flatten().copied().collect();
+        choices.sort_by_key(|choice| choice.slot_index);
+        let chosen: Vec<Chosen<'_>> = choices
+            .iter()
+            .map(|&choice| self.chosen_for(choice))
+            .collect();
+        // Required coverage is already proved by the pruning
+        // check at this node, so the leaf key may assume it.
+        if let Some(core) = evaluator::key_core(&self.prepared, self.input, &chosen, true) {
+            let better = match &self.best {
+                None => true,
+                Some((_, best_core, best_stable)) => match core.cmp(best_core) {
+                    Ordering::Greater => true,
+                    Ordering::Less => false,
+                    // Exact core tie: smaller stable order wins.
+                    Ordering::Equal => {
+                        chosen
+                            .iter()
+                            .map(|chosen| {
+                                (
+                                    chosen.slot.id.as_str(),
+                                    chosen.candidate.exercise_id.as_str(),
+                                )
+                            })
+                            .cmp(
+                                best_stable
+                                    .iter()
+                                    .map(|(slot, exercise)| (slot.as_str(), exercise.as_str())),
+                            )
+                            == Ordering::Less
+                    }
+                },
+            };
+            if better {
+                let stable = chosen
+                    .iter()
+                    .map(|chosen| (chosen.slot.id.clone(), chosen.candidate.exercise_id.clone()))
+                    .collect();
+                self.best = Some((choices, core, stable));
+            }
+        }
+    }
+
+    /// Lexicographic bound: prune when even the optimistic prefix
+    /// (or, on a prefix tie, optimistic role classes) cannot beat
+    /// the best-so-far.
+    fn bound_prunes(
+        &mut self,
+        depth: usize,
+        assigned: &[Option<Choice>],
+        managed_sets_so_far: f64,
+    ) -> bool {
+        if let Some((_, best_core, _)) = &self.best {
+            let optimistic = self.optimistic_prefix(depth, assigned, managed_sets_so_far);
+            let best_prefix = (best_core.band, best_core.top_set);
+            if optimistic < best_prefix {
+                self.stats.pruned_bound += 1;
+                return true;
+            }
+            if optimistic == best_prefix {
+                if let Some(optimistic_roles) = self.optimistic_role_classes(assigned) {
+                    let best_roles = &best_core.role_classes;
+                    if optimistic_roles.main.len() == best_roles.main.len()
+                        && optimistic_roles.secondary.len() == best_roles.secondary.len()
+                        && optimistic_roles.accessory.len() == best_roles.accessory.len()
+                        && optimistic_roles < *best_roles
+                    {
+                        self.stats.pruned_bound += 1;
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn dfs(
+        &mut self,
+        depth: usize,
+        assigned: &mut Vec<Option<Choice>>,
+        spinal_session_total: f64,
+        charged: &mut Vec<String>,
+        managed_sets_so_far: f64,
+    ) {
+        if self.stats.nodes_visited >= self.stats.node_budget {
+            self.stats.budget_bound = true;
+            return;
+        }
+        self.stats.nodes_visited += 1;
+
+        if !self.required_feasible(assigned) {
+            self.stats.pruned_required_pattern += 1;
+            return;
+        }
+        if depth == self.order.len() {
+            self.record_leaf(assigned);
+            return;
+        }
+
+        if self.bound_prunes(depth, assigned, managed_sets_so_far) {
+            return;
+        }
+
+        let unit_index = self.order[depth];
+        for option in self.units[unit_index].options.clone() {
+            if self.stats.budget_bound {
+                return;
+            }
+            let candidate = &self.input.slots[option.slot_index].candidates[option.candidate_index];
+            // Spinal pruning: unknown cost cannot prove feasibility;
+            // a repeat of an already-charged exercise is one exposure.
+            let marginal = if charged.contains(&candidate.exercise_id) {
+                0.0
+            } else if let Some(cost) = candidate.spinal_cost {
+                cost
+            } else {
+                self.stats.pruned_spinal += 1;
+                continue;
+            };
+            if self.input.constraints.spinal.spent + spinal_session_total + marginal
+                > self.input.constraints.spinal.cap + EPSILON
+            {
+                self.stats.pruned_spinal += 1;
+                continue;
+            }
+            let newly_charged = !charged.contains(&candidate.exercise_id);
+            if newly_charged {
+                charged.push(candidate.exercise_id.clone());
+            }
+            assigned[unit_index] = Some(option);
+            self.dfs(
+                depth + 1,
+                assigned,
+                spinal_session_total + marginal,
+                charged,
+                managed_sets_so_far + self.managed_sets(option),
+            );
+            assigned[unit_index] = None;
+            if newly_charged {
+                charged.pop();
+            }
+        }
+    }
+}
+
+/// Bound precomputation: fixed unit roles, per-main-unit criterion
+/// maxima, and unit indices in template order.
+fn bound_precomputation(
+    input: &ResolverInput,
+    units: &[Unit],
+    prepared: &Prepared,
+) -> (Vec<Option<Role>>, Vec<Vec<i32>>, Vec<usize>) {
+    let unit_roles: Vec<Option<Role>> = units
+        .iter()
+        .map(|unit| {
+            let mut roles = unit
+                .options
+                .iter()
+                .map(|choice| input.slots[choice.slot_index].role);
+            match roles.next() {
+                Some(role) if roles.all(|other| other == role) => Some(role),
+                _ => None,
+            }
+        })
+        .collect();
+    let main_class_maxima: Vec<Vec<i32>> = units
+        .iter()
+        .zip(&unit_roles)
+        .map(|(unit, role)| {
+            if *role != Some(Role::Main) {
+                return Vec::new();
+            }
+            prepared
+                .criteria(Role::Main)
+                .iter()
+                .map(|criterion| {
+                    unit.options
+                        .iter()
+                        .map(|choice| {
+                            role_quality::main_criterion_class(
+                                Chosen {
+                                    slot: &input.slots[choice.slot_index],
+                                    candidate: &input.slots[choice.slot_index].candidates
+                                        [choice.candidate_index],
+                                    rank: choice.rank,
+                                },
+                                criterion,
+                            )
+                        })
+                        .max()
+                        .unwrap_or(role_quality::NEUTRAL)
+                })
+                .collect()
+        })
+        .collect();
+    let mut template_units: Vec<usize> = (0..units.len()).collect();
+    template_units.sort_by_key(|&unit_index| units[unit_index].template_position);
+    (unit_roles, main_class_maxima, template_units)
+}
+
+/// Run the exhaustive search over `units` (all with at least one
+/// option; empty-unit rules are the caller's).
+#[must_use]
+pub fn search(input: &ResolverInput, units: &[Unit]) -> SearchResult {
+    let mut order: Vec<usize> = (0..units.len()).collect();
+    order.sort_by_key(|&unit_index| {
+        (
+            units[unit_index].options.len(),
+            units[unit_index].template_position,
+        )
+    });
+
+    // Suffix managed-set ranges in assignment order, for the bound.
+    let mut suffix_min_sets = vec![0.0; order.len() + 1];
+    let mut suffix_max_sets = vec![0.0; order.len() + 1];
+    for depth in (0..order.len()).rev() {
+        let unit = &units[order[depth]];
+        let managed: Vec<f64> = unit
+            .options
+            .iter()
+            .map(|choice| {
+                let slot = &input.slots[choice.slot_index];
+                let candidate = &slot.candidates[choice.candidate_index];
+                match &candidate.volume_target_key {
+                    Some(key)
+                        if input
+                            .constraints
+                            .volume
+                            .groups
+                            .iter()
+                            .any(|group| &group.group == key) =>
+                    {
+                        f64::from(slot.scheme.sets)
+                    }
+                    _ => 0.0,
+                }
+            })
+            .collect();
+        suffix_min_sets[depth] =
+            suffix_min_sets[depth + 1] + managed.iter().copied().fold(f64::INFINITY, f64::min);
+        suffix_max_sets[depth] =
+            suffix_max_sets[depth + 1] + managed.iter().copied().fold(0.0, f64::max);
+    }
+
+    let prepared = Prepared::new(input);
+    let (unit_roles, main_class_maxima, template_units) =
+        bound_precomputation(input, units, &prepared);
+
+    let mut searcher = Searcher {
+        input,
+        units,
+        order: order.clone(),
+        prepared,
+        template_units,
+        unit_roles,
+        main_class_maxima,
+        suffix_min_sets,
+        suffix_max_sets,
+        done_total: input
+            .constraints
+            .volume
+            .groups
+            .iter()
+            .map(|group| group.done_sets)
+            .sum(),
+        first_main_slot: input.slots.iter().position(|slot| slot.role == Role::Main),
+        best: None,
+        stats: SearchStats {
+            nodes_visited: 0,
+            assignments_evaluated: 0,
+            node_budget: input.settings.node_budget,
+            budget_bound: false,
+            exhaustive: false,
+            pruned_spinal: 0,
+            pruned_required_pattern: 0,
+            pruned_bound: 0,
+        },
+    };
+    let mut assigned: Vec<Option<Choice>> = vec![None; units.len()];
+    searcher.dfs(0, &mut assigned, 0.0, &mut Vec::new(), 0.0);
+    searcher.stats.exhaustive = !searcher.stats.budget_bound;
+    SearchResult {
+        best: searcher
+            .best
+            .map(|(choices, core, _stable)| (choices, core)),
+        stats: searcher.stats,
+        order: order.iter().map(|&index| units[index].id.clone()).collect(),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::pedantic)]
+mod tests {
+    use super::*;
+    use crate::input::{ChooseOneGroup, Role};
+    use crate::test_support::{candidate, input, slot};
+
+    #[test]
+    fn most_constrained_first_and_choose_one_is_one_unit() {
+        let mut doc = input();
+        doc.slots = vec![
+            slot(
+                "main",
+                Role::Main,
+                true,
+                vec![
+                    candidate("a", "squat"),
+                    candidate("b", "squat"),
+                    candidate("c", "squat"),
+                ],
+            ),
+            slot(
+                "core_a",
+                Role::Accessory,
+                false,
+                vec![candidate("x", "core")],
+            ),
+            slot(
+                "core_b",
+                Role::Accessory,
+                false,
+                vec![candidate("y", "core"), candidate("z", "core")],
+            ),
+        ];
+        doc.choose_one_groups = vec![ChooseOneGroup {
+            id: "core".into(),
+            slot_ids: vec!["core_a".into(), "core_b".into()],
+        }];
+        doc.constraints.required_patterns = vec![];
+        let ordered = vec![vec![0, 1, 2], vec![0], vec![0, 1]];
+        let units = build_units(&doc, &ordered);
+        assert_eq!(units.len(), 2);
+        assert_eq!(units[1].id, "core");
+        assert_eq!(units[1].options.len(), 3);
+        let result = search(&doc, &units);
+        // Core unit (3 options, template 1) ties main (3, template 0):
+        // template order breaks the tie.
+        assert_eq!(result.order, vec!["main", "core"]);
+        let (choices, _) = result.best.unwrap();
+        assert_eq!(choices.len(), 2, "exactly one core alternative");
+        assert!(result.stats.exhaustive);
+        assert!(!result.stats.budget_bound);
+    }
+
+    #[test]
+    fn node_budget_binds_and_returns_best_so_far() {
+        let mut doc = input();
+        doc.settings.node_budget = 2;
+        let ordered = vec![vec![0, 1]];
+        let units = build_units(&doc, &ordered);
+        let result = search(&doc, &units);
+        assert!(result.stats.budget_bound);
+        assert!(!result.stats.exhaustive);
+        assert!(result.stats.nodes_visited <= 2);
+    }
+
+    #[test]
+    fn spinal_pruning_skips_over_cap_and_unknown() {
+        let mut doc = input();
+        doc.constraints.spinal.spent = 5.5;
+        let mut heavy = candidate("heavy", "squat");
+        heavy.spinal_cost = Some(1.0);
+        let mut unknown = candidate("unknown", "squat");
+        unknown.spinal_cost = None;
+        let light = candidate("light", "squat");
+        doc.slots[0].candidates = vec![heavy, unknown, light];
+        let ordered = vec![vec![0, 1, 2]];
+        let units = build_units(&doc, &ordered);
+        let result = search(&doc, &units);
+        let (choices, _) = result.best.unwrap();
+        assert_eq!(
+            doc.slots[0].candidates[choices[0].candidate_index].exercise_id,
+            "light"
+        );
+        assert_eq!(result.stats.pruned_spinal, 2);
+    }
+
+    #[test]
+    fn role_class_bound_prunes_worse_main_subtree() {
+        // Main assigned before the accessory unit (fewer options):
+        // once the same-lift main (specificity 3) sets the best, the
+        // other-pattern main (specificity 0) subtree is pruned by the
+        // optimistic role bound instead of evaluating its leaves.
+        let mut doc = input();
+        let mut main_slot = slot(
+            "main",
+            Role::Main,
+            true,
+            vec![candidate("a", "squat"), candidate("b", "hinge")],
+        );
+        main_slot.permitted_patterns = vec!["squat".into(), "hinge".into()];
+        main_slot.previous_choice = Some(crate::input::PreviousChoice {
+            exercise_id: "a".into(),
+            pattern: Some("squat".into()),
+            family: None,
+            lift_group_family: None,
+            volume_target_key: Some("squat".into()),
+            primary_muscles: vec![],
+        });
+        doc.slots = vec![
+            main_slot,
+            slot(
+                "acc",
+                Role::Accessory,
+                false,
+                vec![
+                    candidate("x", "core"),
+                    candidate("y", "core"),
+                    candidate("z", "core"),
+                ],
+            ),
+        ];
+        doc.constraints.required_patterns = vec![];
+        let ordered = vec![vec![0, 1], vec![0, 1, 2]];
+        let units = build_units(&doc, &ordered);
+        let result = search(&doc, &units);
+        let (choices, core) = result.best.unwrap();
+        assert_eq!(
+            doc.slots[0].candidates[choices[0].candidate_index].exercise_id,
+            "a"
+        );
+        assert_eq!(core.role_classes.main[0], 3);
+        assert!(result.stats.pruned_bound >= 1, "{:?}", result.stats);
+        assert!(result.stats.exhaustive);
+    }
+
+    #[test]
+    fn required_pattern_pruning_keeps_covering_option() {
+        let mut doc = input();
+        doc.slots = vec![
+            slot(
+                "acc",
+                Role::Accessory,
+                false,
+                vec![
+                    candidate("row", "horizontal_pull"),
+                    candidate("curl", "arms"),
+                ],
+            ),
+            slot("main", Role::Main, true, vec![candidate("a", "squat")]),
+        ];
+        doc.constraints.required_patterns = vec!["squat".into(), "horizontal_pull".into()];
+        let ordered = vec![vec![1, 0], vec![0]]; // curl ranked first
+        let units = build_units(&doc, &ordered);
+        let result = search(&doc, &units);
+        let (choices, _) = result.best.unwrap();
+        let ids: Vec<_> = choices
+            .iter()
+            .map(|c| {
+                doc.slots[c.slot_index].candidates[c.candidate_index]
+                    .exercise_id
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(ids, vec!["row", "a"]);
+        assert!(result.stats.pruned_required_pattern >= 1);
+    }
+}

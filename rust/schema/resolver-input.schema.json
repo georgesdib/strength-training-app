@@ -28,6 +28,36 @@
             }
           ]
         },
+        "stimulus_rating": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 3
+        },
+        "exposure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/exposureInputs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "top_set_would_apply": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "injury_regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "equipment": {
           "type": [
             "string",
@@ -123,7 +153,13 @@
         "vetoed": {
           "type": "boolean"
         },
-        "volume_group": {
+        "lift_group_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volume_target_key": {
           "type": [
             "string",
             "null"
@@ -134,7 +170,7 @@
         "exercise_id",
         "pattern",
         "family",
-        "volume_group",
+        "volume_target_key",
         "primary_muscles",
         "main_lift",
         "primary_compound",
@@ -152,7 +188,12 @@
         "pattern_disabled",
         "e1rm_basis",
         "load_increment_kg",
-        "equipment"
+        "equipment",
+        "lift_group_family",
+        "stimulus_rating",
+        "exposure",
+        "top_set_would_apply",
+        "injury_regions"
       ],
       "type": "object"
     },
@@ -664,10 +705,14 @@
           },
           "type": "array"
         },
-        "previous_exercise_id": {
-          "type": [
-            "string",
-            "null"
+        "previous_choice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/previousChoice"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "role": {
@@ -683,7 +728,7 @@
         "essential",
         "scheme",
         "permitted_patterns",
-        "previous_exercise_id",
+        "previous_choice",
         "candidates"
       ],
       "type": "object"
@@ -707,6 +752,82 @@
         "feels_bad"
       ],
       "type": "object"
+    },
+    "previousChoice": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "exercise_id",
+        "pattern",
+        "family",
+        "lift_group_family",
+        "volume_target_key",
+        "primary_muscles"
+      ],
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lift_group_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volume_target_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "primary_muscles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "exposureInputs": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "intensity",
+        "e1rm_quality",
+        "e1rm_age_days"
+      ],
+      "properties": {
+        "intensity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "e1rm_quality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "e1rm_age_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
     }
   },
   "$id": "resolver-input.schema.json",
@@ -725,7 +846,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 1
+      "const": 2
     },
     "session": {
       "$ref": "#/$defs/session"
