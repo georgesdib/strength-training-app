@@ -7,8 +7,8 @@
 //! named reason, because preview/suggestion filtering is adapter work
 //! and an automatic assignment must never quietly contain one.
 //!
-//! Precedence is fixed and stable, mirroring the Python
-//! `_candidate_class` order: pattern disabled, pattern not permitted,
+//! Precedence is fixed and stable (documented eligibility order in
+//! `RUST-RESOLVER-AS-IMPLEMENTED.md`): pattern disabled, pattern not permitted,
 //! constraint veto, injury exclusion, then suitability
 //! (unrated, cannot-do, will-do, feels-bad). The first matching reason
 //! is the recorded reason, so a candidate excluded for two reasons is
@@ -35,7 +35,7 @@ pub struct SlotEligibility {
 /// is on, unrated is suggestion-only under `confirm` and excluded
 /// under `exclude` — either way not assignable here).
 /// `will_do_blocks`/`feels_bad_blocks` likewise decide only whether
-/// Python would show the candidate as a suggestion; neither state is
+/// the adapter would show the candidate as a suggestion; neither state is
 /// assignable, so both exclude here and the detail says which.
 #[must_use]
 pub fn eligible_candidates(slot: &SlotInput, settings: EligibilitySettings) -> SlotEligibility {
