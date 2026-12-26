@@ -1,0 +1,771 @@
+{
+  "schema_version": 1,
+  "session": {
+    "date": "2027-01-04",
+    "session_type": "squat"
+  },
+  "slots": [
+    {
+      "id": "power",
+      "role": "power",
+      "essential": false,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 3,
+        "reps_high": 5,
+        "rir_low": null,
+        "rir_high": null,
+        "rest_seconds": 120,
+        "load_source": "bodyweight",
+        "power": true,
+        "quality_stop": "stop when jump height drops"
+      },
+      "permitted_patterns": [
+        "power_jump"
+      ],
+      "previous_exercise_id": null,
+      "candidates": [
+        {
+          "exercise_id": "synthetic_box_jump",
+          "pattern": "power_jump",
+          "family": "power",
+          "volume_group": null,
+          "primary_muscles": [
+            "quadriceps",
+            "glutes"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": false,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": null,
+          "demands": {
+            "technical": "moderate"
+          },
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": null,
+          "equipment": null
+        }
+      ]
+    },
+    {
+      "id": "squat_main",
+      "role": "main",
+      "essential": true,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 3,
+        "reps_high": 5,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_seconds": 180,
+        "load_source": "e1rm",
+        "power": false,
+        "quality_stop": null
+      },
+      "permitted_patterns": [
+        "squat"
+      ],
+      "previous_exercise_id": "synthetic_ssb_squat",
+      "candidates": [
+        {
+          "exercise_id": "synthetic_ssb_squat",
+          "pattern": "squat",
+          "family": "squat",
+          "volume_group": "squat",
+          "primary_muscles": [
+            "erectors",
+            "glutes",
+            "quadriceps"
+          ],
+          "main_lift": true,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 0.5,
+          "selection_tax": {
+            "axial": 2,
+            "systemic": 2,
+            "skill": 2,
+            "rom": 2
+          },
+          "demands": {
+            "axial_spinal": "high",
+            "trunk_stability": "high",
+            "technical": "high",
+            "local_muscular": "high"
+          },
+          "dwell_count": 3,
+          "last_choice_date": "2026-12-28",
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": {
+            "kg": 140.0,
+            "quality": "ok",
+            "age_days": 7,
+            "selector": "best_usable"
+          },
+          "load_increment_kg": 0.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_front_squat",
+          "pattern": "squat",
+          "family": "squat",
+          "volume_group": "squat",
+          "primary_muscles": [
+            "quadriceps",
+            "glutes"
+          ],
+          "main_lift": false,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 1.0,
+          "selection_tax": {
+            "axial": 2,
+            "systemic": 2,
+            "skill": 3,
+            "rom": 3
+          },
+          "demands": {
+            "axial_spinal": "moderate",
+            "technical": "high"
+          },
+          "dwell_count": 7,
+          "last_choice_date": "2026-11-30",
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": {
+            "kg": 110.0,
+            "quality": "ok",
+            "age_days": 21,
+            "selector": "best_usable"
+          },
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_belt_squat",
+          "pattern": "squat",
+          "family": "squat",
+          "volume_group": "squat",
+          "primary_muscles": [
+            "quadriceps",
+            "glutes"
+          ],
+          "main_lift": false,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 0.0,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 2,
+            "skill": 1,
+            "rom": 2
+          },
+          "demands": {
+            "axial_spinal": "low"
+          },
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": null,
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_paused_squat",
+          "pattern": "squat",
+          "family": "squat",
+          "volume_group": "squat",
+          "primary_muscles": [
+            "quadriceps"
+          ],
+          "main_lift": false,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 1.0,
+          "selection_tax": null,
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": false,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_squat_to_box",
+          "pattern": "squat",
+          "family": "squat",
+          "volume_group": "squat",
+          "primary_muscles": [
+            "glutes",
+            "quadriceps"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 1.0,
+          "selection_tax": null,
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": true,
+          "veto_reason": "synthetic constraint veto",
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        }
+      ]
+    },
+    {
+      "id": "bench_support",
+      "role": "secondary",
+      "essential": true,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 3,
+        "reps_high": 5,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_seconds": 180,
+        "load_source": "e1rm",
+        "power": false,
+        "quality_stop": null
+      },
+      "permitted_patterns": [
+        "horizontal_push"
+      ],
+      "previous_exercise_id": "synthetic_narrow_bench",
+      "candidates": [
+        {
+          "exercise_id": "synthetic_narrow_bench",
+          "pattern": "horizontal_push",
+          "family": "push",
+          "volume_group": "horizontal_push",
+          "primary_muscles": [
+            "triceps",
+            "pectorals"
+          ],
+          "main_lift": false,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": 0.0,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 2,
+            "rom": 2
+          },
+          "demands": {
+            "local_muscular": "high"
+          },
+          "dwell_count": 2,
+          "last_choice_date": "2026-12-28",
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": {
+            "kg": 95.0,
+            "quality": "ok",
+            "age_days": 7,
+            "selector": "best_usable"
+          },
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_paused_bench",
+          "pattern": "horizontal_push",
+          "family": "push",
+          "volume_group": "horizontal_push",
+          "primary_muscles": [
+            "pectorals",
+            "triceps"
+          ],
+          "main_lift": false,
+          "primary_compound": true,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 2,
+            "rom": 2
+          },
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": true
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_floor_press",
+          "pattern": "horizontal_push",
+          "family": "push",
+          "volume_group": "horizontal_push",
+          "primary_muscles": [
+            "pectorals"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 1,
+            "rom": 1
+          },
+          "demands": {},
+          "dwell_count": 1,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": true,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        }
+      ]
+    },
+    {
+      "id": "accessory_row",
+      "role": "accessory",
+      "essential": false,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 8,
+        "reps_high": 12,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_seconds": 90,
+        "load_source": "double_progression",
+        "power": false,
+        "quality_stop": null
+      },
+      "permitted_patterns": [
+        "horizontal_pull",
+        "vertical_pull"
+      ],
+      "previous_exercise_id": null,
+      "candidates": [
+        {
+          "exercise_id": "synthetic_dumbbell_row",
+          "pattern": "horizontal_pull",
+          "family": "pull",
+          "volume_group": "horizontal_pull",
+          "primary_muscles": [
+            "lats",
+            "biceps"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 1,
+            "rom": 2
+          },
+          "demands": {
+            "local_muscular": "moderate"
+          },
+          "dwell_count": 4,
+          "last_choice_date": "2026-12-21",
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.0,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_cable_row",
+          "pattern": "horizontal_pull",
+          "family": "pull",
+          "volume_group": "horizontal_pull",
+          "primary_muscles": [
+            "lats"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 1,
+            "rom": 2
+          },
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        },
+        {
+          "exercise_id": "synthetic_lat_pulldown",
+          "pattern": "vertical_pull",
+          "family": "pull",
+          "volume_group": "vertical_pull",
+          "primary_muscles": [
+            "lats"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": true,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 1,
+            "rom": 2
+          },
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": true,
+          "e1rm_basis": null,
+          "load_increment_kg": 2.5,
+          "equipment": null
+        }
+      ]
+    },
+    {
+      "id": "core_anti_extension",
+      "role": "accessory",
+      "essential": false,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 6,
+        "reps_high": 10,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_seconds": 90,
+        "load_source": "bodyweight",
+        "power": false,
+        "quality_stop": null
+      },
+      "permitted_patterns": [
+        "core_anti_extension"
+      ],
+      "previous_exercise_id": null,
+      "candidates": [
+        {
+          "exercise_id": "synthetic_ab_wheel",
+          "pattern": "core_anti_extension",
+          "family": "core",
+          "volume_group": "core",
+          "primary_muscles": [
+            "abdominals"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": false,
+          "time_based": false,
+          "spinal_cost": null,
+          "selection_tax": {
+            "axial": 1,
+            "systemic": 1,
+            "skill": 1,
+            "rom": 1
+          },
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": null,
+          "equipment": null
+        }
+      ]
+    },
+    {
+      "id": "core_isometric",
+      "role": "accessory",
+      "essential": false,
+      "scheme": {
+        "sets": 3,
+        "reps_low": 30,
+        "reps_high": 60,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_seconds": 60,
+        "load_source": "bodyweight",
+        "power": false,
+        "quality_stop": null
+      },
+      "permitted_patterns": [
+        "core_isometric"
+      ],
+      "previous_exercise_id": null,
+      "candidates": [
+        {
+          "exercise_id": "synthetic_plank",
+          "pattern": "core_isometric",
+          "family": "core",
+          "volume_group": "core",
+          "primary_muscles": [
+            "abdominals"
+          ],
+          "main_lift": false,
+          "primary_compound": false,
+          "loadable": false,
+          "time_based": true,
+          "spinal_cost": null,
+          "selection_tax": null,
+          "demands": {},
+          "dwell_count": 0,
+          "last_choice_date": null,
+          "suitability": {
+            "can_do": true,
+            "will_do": true,
+            "feels_bad": false
+          },
+          "vetoed": false,
+          "veto_reason": null,
+          "injury_excluded": false,
+          "pattern_disabled": false,
+          "e1rm_basis": null,
+          "load_increment_kg": null,
+          "equipment": null
+        }
+      ]
+    }
+  ],
+  "choose_one_groups": [
+    {
+      "id": "core",
+      "slot_ids": [
+        "core_anti_extension",
+        "core_isometric"
+      ]
+    }
+  ],
+  "constraints": {
+    "required_patterns": [
+      "squat",
+      "horizontal_push",
+      "horizontal_pull",
+      "core"
+    ],
+    "spinal": {
+      "cap": 6.0,
+      "spent": 1.5
+    },
+    "volume": {
+      "groups": [
+        {
+          "group": "squat",
+          "target_sets": 7.5,
+          "done_sets": 3.0
+        },
+        {
+          "group": "horizontal_push",
+          "target_sets": 9.0,
+          "done_sets": 4.0
+        },
+        {
+          "group": "horizontal_pull",
+          "target_sets": 9.0,
+          "done_sets": 3.0
+        },
+        {
+          "group": "core",
+          "target_sets": 6.0,
+          "done_sets": 2.0
+        }
+      ],
+      "band_low_total_sets": 28.4,
+      "band_high_total_sets": 34.6,
+      "tolerance": 0.1,
+      "band_min_sets": 1.0
+    },
+    "time_target_minutes": 90,
+    "top_set": {
+      "intent": "preferred",
+      "backoff_percent": 0.85,
+      "fallback_above_rir": 2
+    }
+  },
+  "settings": {
+    "dwell": {
+      "target": 7,
+      "tau": 0.5,
+      "probability": 0.1,
+      "seed": 42
+    },
+    "node_budget": 200000,
+    "role_quality_criteria": {
+      "main": [
+        "specificity",
+        "exposure",
+        "suitability"
+      ],
+      "secondary": [
+        "complementarity",
+        "volume_usefulness",
+        "redundancy"
+      ],
+      "accessory": [
+        "coverage",
+        "productive_volume",
+        "stimulus_to_fatigue"
+      ]
+    },
+    "eligibility": {
+      "require_can_do": false,
+      "unrated_mode": "confirm",
+      "will_do_blocks": true,
+      "feels_bad_blocks": true
+    },
+    "injury_preference": {
+      "enabled": true,
+      "active_regions": [],
+      "level_values": {
+        "high": 1.0,
+        "moderate": 0.5,
+        "low": 0.0,
+        "unknown": 0.5
+      },
+      "region_weights": {
+        "low_back": {
+          "axial_spinal": 1.0,
+          "trunk_stability": 0.5
+        }
+      }
+    },
+    "warmup": {
+      "enabled": true,
+      "percents": [
+        0.5,
+        0.7,
+        0.85
+      ],
+      "reps": [
+        5,
+        3,
+        2
+      ],
+      "bar_kg": 20.0,
+      "bar_reps": 10,
+      "apply_to_essential": true
+    },
+    "time": {
+      "set_seconds": 30.0,
+      "warmup_estimate_minutes": 5.0
+    }
+  }
+}

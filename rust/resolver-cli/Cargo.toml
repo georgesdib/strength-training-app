@@ -1,0 +1,14 @@
+[package]
+name = "resolver-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Thin JSON stdin -> JSON stdout shell over resolver-core (issue #80)."
+
+[dependencies]
+resolver-core.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

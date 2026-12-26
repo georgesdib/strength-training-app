@@ -1,0 +1,353 @@
+//! Output document: a valid assignment, a typed infeasibility, or (P0 only)
+//! an explicit not-implemented marker. Diagnostics are first-class: every
+//! exclusion, the dwell ordering, search statistics and the quality-key
+//! breakdown must be reconstructible from the output alone.
+//!
+//! `resolved` and `infeasible` are the real contract (P1/P2);
+//! `not_implemented` is the P0 placeholder and will be removed in P1.
+//! Infeasibility is a successful output naming the hard constraint and
+//! slot — the caller decides the fallback. It is never an error document.
+//! Full reference: `rust/README.md`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::input::Role;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+/// Output document, tagged by `status` in JSON.
+pub enum ResolverOutput {
+    Resolved {
+        schema_version: u32,
+        assignment: Vec<SlotAssignment>,
+        volume_ledger: Vec<VolumeLedgerEntry>,
+        time_estimate_minutes: f64,
+        diagnostics: Diagnostics,
+        warnings: Vec<Warning>,
+    },
+    /// No valid assignment exists under the hard constraints. The caller
+    /// decides the fallback (skip slot, relax, minimum session); the
+    /// algorithm never quietly improvises.
+    Infeasible {
+        schema_version: u32,
+        infeasibility: Infeasibility,
+        diagnostics: Diagnostics,
+        warnings: Vec<Warning>,
+    },
+    /// P0 placeholder: the schema is real, the algorithm is not yet.
+    /// Diagnostics are empty by construction.
+    NotImplemented {
+        schema_version: u32,
+        /// Phase that will implement resolution, e.g. `P1`.
+        phase: String,
+        message: String,
+        diagnostics: Diagnostics,
+        warnings: Vec<Warning>,
+    },
+}
+
+impl ResolverOutput {
+    #[must_use]
+    pub fn schema_version(&self) -> u32 {
+        match self {
+            Self::Resolved { schema_version, .. }
+            | Self::Infeasible { schema_version, .. }
+            | Self::NotImplemented { schema_version, .. } => *schema_version,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Chosen exercise and prescription for one emitted slot.
+pub struct SlotAssignment {
+    /// Slot id.
+    pub slot_id: String,
+    /// Chosen exercise id.
+    pub exercise_id: String,
+    /// Working sets.
+    pub sets: u32,
+    /// Rep range low.
+    pub reps_low: u32,
+    /// Rep range high.
+    pub reps_high: u32,
+    /// RIR low.
+    pub rir_low: Option<u32>,
+    /// RIR high.
+    pub rir_high: Option<u32>,
+    /// Working load in kg. `None` means unknown (no e1RM basis); never invented.
+    pub load_kg: Option<f64>,
+    /// Why the load is unknown, when it is.
+    pub load_unknown_reason: Option<String>,
+    /// Warm-up ramp.
+    pub warmups: Vec<WarmupSet>,
+    /// Present only when a top-set structure applies to this slot.
+    pub top_set: Option<TopSetBlock>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One warm-up ramp rung.
+pub struct WarmupSet {
+    /// Load kg; `None` unknown, never invented.
+    pub load_kg: Option<f64>,
+    /// Reps.
+    pub reps: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Outcome of top-set structuring for a slot.
+pub enum TopSetStatus {
+    Applied,
+    NotApplicable,
+    Fallback,
+    Unsatisfied,
+    BlockedByDesign,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// A group of sets sharing reps/RIR/load (top set or back-offs).
+pub struct SetGroup {
+    /// Working sets.
+    pub sets: u32,
+    /// Rep range low.
+    pub reps_low: u32,
+    /// Rep range high.
+    pub reps_high: u32,
+    /// RIR target.
+    pub rir: Option<u32>,
+    /// Load kg; `None` unknown, never invented.
+    pub load_kg: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Top-set structure for a slot, or why it does not apply.
+pub struct TopSetBlock {
+    /// Top-set outcome.
+    pub status: TopSetStatus,
+    /// Machine-readable reason when not applied, e.g. `no_usable_load`.
+    pub reason: Option<String>,
+    /// Top-set block, if applicable.
+    pub top_set: Option<SetGroup>,
+    /// Back-off set groups.
+    pub back_offs: Vec<SetGroup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Ledger group position relative to its band.
+pub enum BandPosition {
+    Under,
+    Within,
+    Over,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Weekly volume accounting for one group.
+pub struct VolumeLedgerEntry {
+    /// Ledger group.
+    pub group: String,
+    /// Weekly target.
+    pub target_sets: f64,
+    /// Done before session.
+    pub done_before_sets: f64,
+    /// Sets this session.
+    pub session_sets: f64,
+    /// Total after session.
+    pub after_sets: f64,
+    /// Band low.
+    pub band_low_sets: f64,
+    /// Band high.
+    pub band_high_sets: f64,
+    /// Band position.
+    pub position: BandPosition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Structured warning; code first, prose second.
+pub struct Warning {
+    /// Machine-readable warning code.
+    pub code: String,
+    /// Human-readable message.
+    pub message: String,
+    /// Slot id.
+    pub slot_id: Option<String>,
+}
+
+/// Which hard constraint made the session infeasible, and for which slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Infeasibility {
+    /// Hard constraint that failed.
+    pub constraint: InfeasibleConstraint,
+    /// Slot id.
+    pub slot_id: Option<String>,
+    /// Detail for caller/diagnostics.
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InfeasibleConstraint {
+    NoEligibleCandidate,
+    RequiredPatternUncovered,
+    SpinalCap,
+    ChooseOneUnsatisfiable,
+    VolumeBand,
+    TimeTarget,
+    TopSetIntent,
+    SearchBudgetExhausted,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// First-class diagnostics: exclusions, dwell ordering, search
+/// statistics and quality-key breakdown.
+pub struct Diagnostics {
+    /// Every exclusion with reason.
+    pub exclusions: Vec<Exclusion>,
+    /// Dwell order per slot.
+    pub dwell_ordering: Vec<DwellOrdering>,
+    /// Search statistics.
+    pub search: SearchStats,
+    /// Present for a resolved assignment; `None` otherwise.
+    pub quality_key: Option<QualityKeyBreakdown>,
+}
+
+impl Diagnostics {
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            exclusions: Vec::new(),
+            dwell_ordering: Vec::new(),
+            search: SearchStats {
+                nodes_visited: 0,
+                assignments_evaluated: 0,
+                node_budget: 0,
+                budget_bound: false,
+                exhaustive: false,
+            },
+            quality_key: None,
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.exclusions.is_empty()
+            && self.dwell_ordering.is_empty()
+            && self.search.nodes_visited == 0
+            && self.search.assignments_evaluated == 0
+            && self.quality_key.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One excluded candidate and why.
+pub struct Exclusion {
+    /// Slot id.
+    pub slot_id: String,
+    /// Chosen exercise id.
+    pub exercise_id: String,
+    /// Machine-readable reason.
+    pub reason: ExclusionReason,
+    /// Detail for caller/diagnostics.
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Hard-eligibility exclusion reason.
+pub enum ExclusionReason {
+    PatternNotPermitted,
+    PatternDisabled,
+    ConstraintVeto,
+    InjuryExcluded,
+    CannotDo,
+    WillDo,
+    FeelsBad,
+    Unrated,
+    DwellCap,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Eligible candidates in dwell order for one slot.
+pub struct DwellOrdering {
+    /// Slot id.
+    pub slot_id: String,
+    /// Eligible candidates in dwell order (first = most preferred by dwell).
+    pub ordered_exercise_ids: Vec<String>,
+    /// Seed actually used for the draw, when one was pinned in settings.
+    pub seed_used: Option<u64>,
+    /// Every candidate was at the dwell cap, so the pool was kept whole.
+    pub all_at_cap: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Search effort and whether budget bound it.
+pub struct SearchStats {
+    /// Search nodes visited.
+    pub nodes_visited: u64,
+    /// Complete assignments evaluated.
+    pub assignments_evaluated: u64,
+    /// Budget in force.
+    pub node_budget: u64,
+    /// The node budget stopped the search before it exhausted the space.
+    pub budget_bound: bool,
+    /// The search space was fully explored (within hard-constraint pruning).
+    pub exhaustive: bool,
+}
+
+/// Lexicographic quality key, component by component, in comparison order.
+/// There is no composite score; this is the whole comparison, made visible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Lexicographic quality key in comparison order; no composite score.
+pub struct QualityKeyBreakdown {
+    /// Inside volume band.
+    pub band_inside: bool,
+    /// `None` when top-set intent is off / not applicable.
+    pub top_set_intent_satisfied: Option<bool>,
+    /// Per-slot role classes.
+    pub role_classes: Vec<RoleClassEntry>,
+    /// Symmetric volume error inside the band; `None` when not computable.
+    pub volume_error: Option<f64>,
+    /// Minutes over target.
+    pub time_over_target_minutes: f64,
+    /// Active-region injury load, 0-1; `None` when no region is active.
+    pub injury_load: Option<f64>,
+    /// Warnings emitted.
+    pub warning_count: u32,
+    /// Sum of pool ranks; final tie-break component.
+    pub rank_cost: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Role-quality classes for one slot.
+pub struct RoleClassEntry {
+    /// Slot id.
+    pub slot_id: String,
+    /// Slot role.
+    pub role: Role,
+    /// Criterion classes in configured comparison order. Higher is better;
+    /// missing data is the neutral class, never a guess.
+    pub criteria: Vec<CriterionClass>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One criterion ordinal class; higher is better.
+pub struct CriterionClass {
+    /// Criterion name.
+    pub criterion: String,
+    /// Ordinal class; higher better.
+    pub class: i32,
+}
