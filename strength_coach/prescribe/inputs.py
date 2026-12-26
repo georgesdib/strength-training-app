@@ -381,6 +381,10 @@ class PrescriptionInputs:
     apply_drop: bool = True
     projected_items: tuple[Mapping[str, Any], ...] = ()
     projected_sessions: int = 0
+    # Flagged Rust prescriber (issue #80): a stored seed a regeneration
+    # reuses. None draws entropy (or the UI override) at build time when
+    # the Rust resolver is enabled; ignored on the Python paths.
+    rust_seed: int | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:

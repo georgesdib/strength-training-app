@@ -922,7 +922,46 @@ def _cmd_resolver(args) -> int:
                 schedule_mod.next_session_type(conn, for_date)
                 if args.session_type == "auto" else args.session_type
             )
+            rust_enabled = bool(
+                (settings_profile.state(conn, for_date).get("resolved") or {}).get(
+                    "rust_resolver.enabled"
+                )
+            )
             try:
+                if rust_enabled:
+                    from strength_coach.prescribe import rust_prescriber
+
+                    prescription = build_prescription(
+                        conn,
+                        for_date=for_date,
+                        session_type=session_type,
+                        top_set_intent=args.top_set_intent,
+                    )
+                    parts = rust_prescriber.preview_parts(prescription)
+                    if args.json:
+                        print(json.dumps({
+                            "assignment": parts["assignment"],
+                            "choices": parts["choices"],
+                            "beam": parts["beam"],
+                            "policy_digest": parts["policy_digest"],
+                            "catalogue_digest": parts["catalogue_digest"],
+                            "input_hash": parts["input_hash"],
+                            "for_date": prescription.for_date,
+                            "session_type": prescription.session_type,
+                            "top_set": prescription.notes.get("top_set"),
+                        }, indent=2, default=str))
+                        return 0
+                    print(f"resolver preview {for_date} ({prescription.session_type}) [rust]")
+                    for choice in parts["choices"]:
+                        print(
+                            f"  {choice['slot_id']:<22} {choice['chosen']:<28} "
+                            f"alternatives={choice['alternatives']}"
+                        )
+                    print(
+                        f"policy {str(parts['policy_digest'])[:12]} · "
+                        f"input {str(parts['input_hash'])[:12]}"
+                    )
+                    return 0
                 resolved = resolver.build_resolved(
                     conn,
                     for_date=for_date,
