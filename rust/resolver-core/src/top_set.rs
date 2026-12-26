@@ -1,0 +1,181 @@
+//! Top-set + back-offs structure (P2).
+//!
+//! Eligibility: main role, at least two sets, usable adjusted load, no
+//! blocker (deload/taper/adjustment/two-step readiness drop/flare).
+//! Unexpected blockers are `fallback` under preferred intent and
+//! `unsatisfied` under required; the injury-preference safety override
+//! is always `fallback`/`safety_override` — safety outranks structure.
+//! Groups are ordered top set then back-offs; this is set configuration,
+//! not extra volume.
+
+use crate::input::{Candidate, ModifierInputs, Role, SlotInput, TopSetConstraint, TopSetIntent};
+use crate::loads::{epley_load, round_down};
+use crate::modifiers::Adjusted;
+use crate::output::{SetGroup, TopSetBlock, TopSetStatus};
+
+fn block(status: TopSetStatus, reason: &str) -> TopSetBlock {
+    TopSetBlock {
+        status,
+        reason: Some(reason.to_string()),
+        top_set: None,
+        back_offs: Vec::new(),
+    }
+}
+
+fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
+    if safety_override {
+        TopSetStatus::Fallback
+    } else {
+        match intent {
+            TopSetIntent::Required => TopSetStatus::Unsatisfied,
+            _ => TopSetStatus::Fallback,
+        }
+    }
+}
+
+/// Decide top-set structure for the winning slot. `None` for non-main
+/// slots (structure only applies to the main lift).
+#[must_use]
+pub fn decide(
+    slot: &SlotInput,
+    candidate: &Candidate,
+    constraint: &TopSetConstraint,
+    modifiers: &ModifierInputs,
+    adjusted: Option<&Adjusted>,
+) -> Option<TopSetBlock> {
+    if slot.role != Role::Main {
+        return None;
+    }
+    if constraint.intent == TopSetIntent::Off {
+        return Some(block(TopSetStatus::NotApplicable, "intent_off"));
+    }
+    if slot.scheme.sets < 2 {
+        return Some(block(TopSetStatus::NotApplicable, "fewer_than_two_sets"));
+    }
+    let safety = candidate.top_set_safety_override;
+    let b = &constraint.blockers;
+    let blocker = if b.deload || modifiers.deload == Some(true) {
+        Some("deload")
+    } else if b.taper || modifiers.taper == Some(true) {
+        Some("taper")
+    } else if b.adjustment || modifiers.adjustment == Some(true) {
+        Some("adjustment")
+    } else if b.readiness_drop_steps >= 2 || modifiers.readiness_step.is_some_and(|s| s <= -2) {
+        Some("readiness_drop")
+    } else if b.flare || modifiers.flare_level.is_some_and(|l| l >= 2) {
+        Some("flare")
+    } else {
+        None
+    };
+    if let Some(reason) = blocker {
+        let reason = if safety { "safety_override" } else { reason };
+        return Some(block(blocked_status(constraint.intent, safety), reason));
+    }
+    if !candidate.main_lift {
+        let reason = if safety {
+            "safety_override"
+        } else {
+            "outside_policy"
+        };
+        return Some(block(blocked_status(constraint.intent, safety), reason));
+    }
+    let Some(adj) = adjusted else {
+        return Some(block(
+            blocked_status(constraint.intent, safety),
+            "no_usable_load",
+        ));
+    };
+    // Top RIR: resolved scheme value, raised by at most one readiness
+    // step, capped at the fallback ceiling.
+    let raise = u32::from(modifiers.readiness_step.is_some_and(|s| s < 0));
+    let top_rir = (constraint.top_rir + raise).min(constraint.fallback_above_rir);
+    let inc = candidate
+        .load_increment_kg
+        .filter(|i| *i > 0.0)
+        .unwrap_or(0.01);
+    let top_load = round_down(epley_load(adj.e1rm_kg, slot.scheme.reps_low, top_rir), inc);
+    let backoff_load = round_down(top_load * constraint.backoff_percent, inc);
+    Some(TopSetBlock {
+        status: TopSetStatus::Applied,
+        reason: None,
+        top_set: Some(SetGroup {
+            sets: 1,
+            reps_low: slot.scheme.reps_low,
+            reps_high: slot.scheme.reps_high,
+            rir: Some(top_rir),
+            load_kg: Some(top_load),
+        }),
+        back_offs: vec![SetGroup {
+            sets: slot.scheme.sets - 1,
+            reps_low: slot.scheme.reps_low,
+            reps_high: slot.scheme.reps_high,
+            rir: slot.scheme.rir_low,
+            load_kg: Some(backoff_load),
+        }],
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::pedantic)]
+mod tests {
+    use super::*;
+    use crate::input::E1rmBasis;
+    use crate::modifiers;
+    use crate::test_support::{candidate, input, slot};
+
+    fn setup(intent: TopSetIntent) -> (crate::ResolverInput, SlotInput, Candidate) {
+        let mut doc = input();
+        doc.constraints.top_set.intent = intent;
+        let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
+        let mut c = candidate("a", "squat");
+        c.main_lift = true;
+        c.e1rm_basis = Some(E1rmBasis {
+            kg: 200.0,
+            quality: "ok".into(),
+            age_days: None,
+            selector: "median".into(),
+        });
+        (doc, s, c)
+    }
+
+    #[test]
+    fn applied_top_and_backoffs() {
+        let (doc, s, c) = setup(TopSetIntent::Preferred);
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(out.status, TopSetStatus::Applied);
+        assert_eq!(out.top_set.unwrap().load_kg, Some(165.0));
+        assert_eq!(out.back_offs[0].sets, 2);
+        assert_eq!(out.back_offs[0].load_kg, Some(140.0));
+    }
+
+    #[test]
+    fn blocker_fallback_vs_unsatisfied_and_safety_override() {
+        let (mut doc, s, mut c) = setup(TopSetIntent::Preferred);
+        doc.constraints.top_set.blockers.deload = true;
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("deload"))
+        );
+        doc.constraints.top_set.intent = TopSetIntent::Required;
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(out.status, TopSetStatus::Unsatisfied);
+        c.top_set_safety_override = true;
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("safety_override"))
+        );
+    }
+
+    #[test]
+    fn off_and_non_main() {
+        let (doc, s, c) = setup(TopSetIntent::Off);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, None).unwrap();
+        assert_eq!(out.status, TopSetStatus::NotApplicable);
+        let acc = slot("acc", Role::Accessory, false, vec![candidate("x", "core")]);
+        assert!(decide(&acc, &c, &doc.constraints.top_set, &doc.modifiers, None).is_none());
+    }
+}

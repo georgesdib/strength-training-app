@@ -164,6 +164,19 @@
             "string",
             "null"
           ]
+        },
+        "continuity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/continuityAnchor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "top_set_safety_override": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -193,7 +206,9 @@
         "stimulus_rating",
         "exposure",
         "top_set_would_apply",
-        "injury_regions"
+        "injury_regions",
+        "continuity",
+        "top_set_safety_override"
       ],
       "type": "object"
     },
@@ -266,12 +281,20 @@
                 "preferred",
                 "required"
               ]
+            },
+            "top_rir": {
+              "type": "integer"
+            },
+            "blockers": {
+              "$ref": "#/$defs/topSetBlockers"
             }
           },
           "required": [
             "intent",
             "backoff_percent",
-            "fallback_above_rir"
+            "fallback_above_rir",
+            "top_rir",
+            "blockers"
           ],
           "type": "object"
         },
@@ -623,11 +646,15 @@
             },
             "warmup_estimate_minutes": {
               "type": "number"
+            },
+            "warmup_set_seconds": {
+              "type": "number"
             }
           },
           "required": [
             "set_seconds",
-            "warmup_estimate_minutes"
+            "warmup_estimate_minutes",
+            "warmup_set_seconds"
           ],
           "type": "object"
         },
@@ -670,6 +697,9 @@
             "apply_to_essential"
           ],
           "type": "object"
+        },
+        "modifiers": {
+          "$ref": "#/$defs/modifierSettings"
         }
       },
       "required": [
@@ -679,7 +709,8 @@
         "eligibility",
         "injury_preference",
         "warmup",
-        "time"
+        "time",
+        "modifiers"
       ],
       "type": "object"
     },
@@ -828,6 +859,178 @@
           ]
         }
       }
+    },
+    "modifierInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readiness_step": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "deload": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "taper": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "flare_level": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "adjustment": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "readiness_step",
+        "deload",
+        "taper",
+        "flare_level",
+        "adjustment"
+      ]
+    },
+    "continuityAnchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gap_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "anchor_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "anchor_e1rm_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "gap_days",
+        "anchor_load_kg",
+        "anchor_e1rm_kg"
+      ]
+    },
+    "topSetBlockers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deload": {
+          "type": "boolean"
+        },
+        "taper": {
+          "type": "boolean"
+        },
+        "adjustment": {
+          "type": "boolean"
+        },
+        "readiness_drop_steps": {
+          "type": "integer"
+        },
+        "flare": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deload",
+        "taper",
+        "adjustment",
+        "readiness_drop_steps",
+        "flare"
+      ]
+    },
+    "modifierSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readiness_step_fraction": {
+          "type": "number"
+        },
+        "deload_load_multiplier": {
+          "type": "number"
+        },
+        "taper_load_multiplier": {
+          "type": "number"
+        },
+        "flare_load_multiplier": {
+          "type": "number"
+        },
+        "continuity_medium_multiplier": {
+          "type": "number"
+        },
+        "continuity_long_multiplier": {
+          "type": "number"
+        },
+        "continuity_anchor_max_excess": {
+          "type": "number"
+        },
+        "min_factor": {
+          "type": "number"
+        },
+        "max_factor": {
+          "type": "number"
+        },
+        "readiness_max_steps": {
+          "type": "integer"
+        },
+        "deload_rir_add": {
+          "type": "integer"
+        },
+        "flare_rir_floor": {
+          "type": "integer"
+        },
+        "mild_flare_rir_floor": {
+          "type": "integer"
+        },
+        "continuity_medium_gap_days": {
+          "type": "integer"
+        },
+        "continuity_long_gap_days": {
+          "type": "integer"
+        },
+        "continuity_rir_bump": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "readiness_step_fraction",
+        "deload_load_multiplier",
+        "taper_load_multiplier",
+        "flare_load_multiplier",
+        "continuity_medium_multiplier",
+        "continuity_long_multiplier",
+        "continuity_anchor_max_excess",
+        "min_factor",
+        "max_factor",
+        "readiness_max_steps",
+        "deload_rir_add",
+        "flare_rir_floor",
+        "mild_flare_rir_floor",
+        "continuity_medium_gap_days",
+        "continuity_long_gap_days",
+        "continuity_rir_bump"
+      ]
     }
   },
   "$id": "resolver-input.schema.json",
@@ -846,7 +1049,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 2
+      "const": 3
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -859,6 +1062,9 @@
         "$ref": "#/$defs/slot"
       },
       "type": "array"
+    },
+    "modifiers": {
+      "$ref": "#/$defs/modifierInputs"
     }
   },
   "required": [
@@ -866,6 +1072,7 @@
     "session",
     "slots",
     "constraints",
+    "modifiers",
     "settings"
   ],
   "title": "Rust resolver input document (issue #80, schema_version 1)",

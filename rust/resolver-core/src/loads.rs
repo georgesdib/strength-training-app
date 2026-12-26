@@ -1,0 +1,133 @@
+//! Load solving (P2): Epley inversion at reps-low, rounded down.
+//!
+//! `load = e1RM / (1 + (reps_low + RIR) / 30)`, then rounded **down** to
+//! the equipment increment: rounding up would silently exceed the target
+//! RIR. One rule everywhere (owner decision): reps-low, scheme range
+//! preserved in output. Unknown basis is a null load, never invented.
+
+use crate::input::{Candidate, LoadSource, SlotInput};
+use crate::modifiers::{self, Adjusted};
+
+/// Round down to `increment`; non-positive increment leaves value as-is.
+#[must_use]
+pub fn round_down(value: f64, increment: f64) -> f64 {
+    if increment <= 0.0 || !value.is_finite() {
+        return value;
+    }
+    ((value + 1e-9) / increment).floor() * increment
+}
+
+/// Epley inversion: load for `reps` at `rir` from an e1RM target.
+#[must_use]
+pub fn epley_load(e1rm_kg: f64, reps: u32, rir: u32) -> f64 {
+    e1rm_kg / (1.0 + f64::from(reps + rir) / 30.0)
+}
+
+/// Solved load for one winning slot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolvedLoad {
+    pub load_kg: Option<f64>,
+    pub unknown_reason: Option<String>,
+    pub needs_load_basis: bool,
+    pub adjusted: Option<Adjusted>,
+    pub effective_rir: Option<u32>,
+}
+
+/// Solve the working load for the winning candidate. `adjusted` is the
+/// modifier output when a basis exists.
+#[must_use]
+pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>) -> SolvedLoad {
+    let scheme = &slot.scheme;
+    if scheme.power || scheme.rir_low.is_none() {
+        return SolvedLoad {
+            load_kg: None,
+            unknown_reason: Some("power_quality_stop_no_load_target".into()),
+            needs_load_basis: false,
+            adjusted,
+            effective_rir: None,
+        };
+    }
+    if !candidate.loadable || candidate.time_based {
+        return SolvedLoad {
+            load_kg: None,
+            unknown_reason: Some("not_loadable".into()),
+            needs_load_basis: false,
+            adjusted,
+            effective_rir: scheme.rir_low,
+        };
+    }
+    if scheme.load_source != LoadSource::E1rm {
+        return SolvedLoad {
+            load_kg: None,
+            unknown_reason: Some("load_source_not_e1rm".into()),
+            needs_load_basis: false,
+            adjusted,
+            effective_rir: scheme.rir_low,
+        };
+    }
+    let Some(adj) = adjusted else {
+        return SolvedLoad {
+            load_kg: None,
+            unknown_reason: Some("no_e1rm_basis".into()),
+            needs_load_basis: true,
+            adjusted: None,
+            effective_rir: scheme.rir_low,
+        };
+    };
+    let rir = modifiers::effective_rir(scheme.rir_low, &adj).unwrap_or(0);
+    let raw = epley_load(adj.e1rm_kg, scheme.reps_low, rir);
+    let load = match candidate.load_increment_kg {
+        Some(inc) if inc > 0.0 => round_down(raw, inc),
+        _ => (raw * 100.0).floor() / 100.0,
+    };
+    SolvedLoad {
+        load_kg: Some(load),
+        unknown_reason: None,
+        needs_load_basis: false,
+        adjusted: Some(adj),
+        effective_rir: Some(rir),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::pedantic)]
+mod tests {
+    use super::*;
+    use crate::input::{E1rmBasis, Role};
+    use crate::test_support::{candidate, input, slot};
+
+    #[test]
+    fn epley_and_rounding_down() {
+        assert!((epley_load(200.0, 5, 2) - 162.162).abs() < 0.01);
+        assert_eq!(round_down(162.16, 2.5), 160.0);
+        assert_eq!(round_down(100.0, 0.0), 100.0);
+    }
+
+    #[test]
+    fn unknown_basis_needs_load_basis_not_invented() {
+        let doc = input();
+        let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
+        let c = candidate("a", "squat");
+        let solved = solve(&s, &c, None);
+        assert_eq!(solved.load_kg, None);
+        assert!(solved.needs_load_basis);
+        let _ = doc;
+    }
+
+    #[test]
+    fn solved_load_never_exceeds_epley() {
+        let doc = input();
+        let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
+        let mut c = candidate("a", "squat");
+        c.e1rm_basis = Some(E1rmBasis {
+            kg: 200.0,
+            quality: "ok".into(),
+            age_days: Some(1),
+            selector: "median".into(),
+        });
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let solved = solve(&s, &c, Some(adj));
+        assert_eq!(solved.load_kg, Some(160.0));
+        assert!(solved.load_kg.unwrap() <= epley_load(200.0, 5, 2));
+    }
+}

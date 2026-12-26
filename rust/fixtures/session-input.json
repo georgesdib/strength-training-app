@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat"
@@ -61,7 +61,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     },
@@ -150,7 +152,9 @@
           },
           "top_set_would_apply": true,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_front_squat",
@@ -203,7 +207,9 @@
           },
           "top_set_would_apply": false,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_belt_squat",
@@ -242,7 +248,9 @@
           "exposure": null,
           "top_set_would_apply": false,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_paused_squat",
@@ -277,7 +285,9 @@
           "exposure": null,
           "top_set_would_apply": false,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_squat_to_box",
@@ -313,7 +323,9 @@
           "exposure": null,
           "top_set_would_apply": false,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     },
@@ -393,7 +405,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_paused_bench",
@@ -434,7 +448,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_floor_press",
@@ -474,7 +490,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     },
@@ -540,7 +558,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_cable_row",
@@ -580,7 +600,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         },
         {
           "exercise_id": "synthetic_lat_pulldown",
@@ -620,7 +642,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     },
@@ -682,7 +706,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     },
@@ -739,7 +765,9 @@
           "exposure": null,
           "top_set_would_apply": null,
           "injury_regions": [],
-          "equipment": null
+          "equipment": null,
+          "continuity": null,
+          "top_set_safety_override": false
         }
       ]
     }
@@ -796,8 +824,23 @@
     "top_set": {
       "intent": "preferred",
       "backoff_percent": 0.85,
-      "fallback_above_rir": 2
+      "fallback_above_rir": 2,
+      "top_rir": 1,
+      "blockers": {
+        "deload": false,
+        "taper": false,
+        "adjustment": false,
+        "readiness_drop_steps": 0,
+        "flare": false
+      }
     }
+  },
+  "modifiers": {
+    "readiness_step": 0,
+    "deload": false,
+    "taper": false,
+    "flare_level": 0,
+    "adjustment": false
   },
   "settings": {
     "dwell": {
@@ -864,7 +907,26 @@
     },
     "time": {
       "set_seconds": 30.0,
-      "warmup_estimate_minutes": 5.0
+      "warmup_estimate_minutes": 5.0,
+      "warmup_set_seconds": 30.0
+    },
+    "modifiers": {
+      "readiness_step_fraction": 0.025,
+      "readiness_max_steps": 2,
+      "deload_load_multiplier": 0.9,
+      "deload_rir_add": 1,
+      "taper_load_multiplier": 0.95,
+      "flare_load_multiplier": 0.9,
+      "flare_rir_floor": 3,
+      "mild_flare_rir_floor": 2,
+      "continuity_medium_gap_days": 28,
+      "continuity_long_gap_days": 56,
+      "continuity_medium_multiplier": 0.95,
+      "continuity_long_multiplier": 0.9,
+      "continuity_rir_bump": 1,
+      "continuity_anchor_max_excess": 0.0,
+      "min_factor": 0.75,
+      "max_factor": 1.05
     }
   }
 }

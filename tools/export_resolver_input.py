@@ -1,4 +1,4 @@
-"""Export one Rust-resolver input document (issue #80, P1) as JSON.
+"""Export one Rust-resolver input document (issue #80, P2) as JSON.
 
 The Rust experiment consumes a single resolved document: session, slots with
 their finite candidate pools and per-candidate facts, constraints and
@@ -51,11 +51,13 @@ Known stubs (also in rust/README.md):
   per distinct (session, exercise) exposure already performed this week,
   with no set-count or intensity factor. Divergence reports must note the
   unit difference.
-* Readiness, deload, minimum-session shaping and top-set blockers are not
-  exported: the document describes a normal template session, and
-  `top_set_would_apply` is the supplied fact on exported facts only
-  (eligible lift, session-main rule, essential RIR scheme, >= 2 sets,
-  usable e1RM basis), not a guarantee against unexported blockers.
+* P2 modifier facts: continuity gap/anchor per candidate (from last-used
+  date and e1RM basis), flare level from dated symptom state, modifier
+  constants from thresholds/deload config, top-set blockers derived from
+  exported modifier inputs, warm-up/time config. Readiness, deload,
+  taper and adjustment state have no single resolved exporter source yet
+  and export as null (unknown, neutral in core, named as limitations);
+  minimum-session shaping remains deferred.
 
     python tools/export_resolver_input.py --db /path/to/coach.db \
         --date 2027-01-04 --session-type squat --out /tmp/resolver-input.json
@@ -66,6 +68,7 @@ Known stubs (also in rust/README.md):
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import sqlite3
 import sys
@@ -88,7 +91,7 @@ from strength_coach.prescribe.store_view import StoreView  # noqa: E402
 from strength_coach.rules import RuleContext  # noqa: E402
 from strength_coach.utils import exercises  # noqa: E402
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # Placeholder: no Python setting maps to a search node budget yet.
 DEFAULT_NODE_BUDGET = 200_000
 
@@ -201,6 +204,25 @@ def _exposure_inputs(
     }
 
 
+def _continuity(
+    last_used: str | None,
+    e1rm_basis: Mapping[str, Any] | None,
+    for_date: str,
+) -> dict[str, Any] | None:
+    """Continuity anchor: gap since last performed + basis as anchor e1RM."""
+    if not last_used:
+        return None
+    try:
+        gap = (dt.date.fromisoformat(for_date) - dt.date.fromisoformat(last_used)).days
+    except ValueError:
+        return None
+    return {
+        "gap_days": max(gap, 0),
+        "anchor_load_kg": None,
+        "anchor_e1rm_kg": float(e1rm_basis["kg"]) if e1rm_basis else None,
+    }
+
+
 def _candidate(
     exercise_id: str,
     *,
@@ -224,6 +246,7 @@ def _candidate(
     injury_regions: list[str],
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
+    for_date: str,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
@@ -288,6 +311,9 @@ def _candidate(
         "exposure": _exposure_inputs(slot, e1rm_basis) if is_main else None,
         "top_set_would_apply": top_set_would_apply,
         "injury_regions": injury_regions,
+        "continuity": _continuity(last_used.get(exercise_id), e1rm_basis, for_date),
+        # Safety-override selection is not resolved by the exporter yet.
+        "top_set_safety_override": False,
         # Stub: the taxonomy has no equipment field to resolve this from.
         "equipment": None,
     }
@@ -486,6 +512,7 @@ def build_document(
                         injury_regions=injury_regions_for(exercise_id),
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
+                        for_date=for_date,
                     )
                     for exercise_id in raw_pools[slot.id]
                 ],
@@ -515,6 +542,13 @@ def build_document(
         view, for_date, [], session_type=session_type
     )
     criteria = view.config.role_quality.get("criteria") or {}
+    dated = view.dated_state()
+    flare_level = (
+        int(dated.symptom_level)
+        if getattr(dated, "symptom_flare", None) and dated.symptom_level is not None
+        else (0 if getattr(dated, "symptom_flare", None) is False else None)
+    )
+    deload_cfg = (view.config.deload or {}).get("prescription") or {}
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
@@ -554,7 +588,23 @@ def build_document(
                 "intent": str(settings.top_set_mode),
                 "backoff_percent": float(settings.top_set_backoff_percent),
                 "fallback_above_rir": int(settings.top_set_fallback_above_rir),
+                "top_rir": int(settings.top_set_rir_strength),
+                "blockers": {
+                    "deload": False,
+                    "taper": False,
+                    "adjustment": False,
+                    "readiness_drop_steps": 0,
+                    "flare": bool(flare_level is not None and flare_level >= 2),
+                },
             },
+        },
+        "modifiers": {
+            # No single resolved source yet: unknown, neutral in core.
+            "readiness_step": None,
+            "deload": None,
+            "taper": None,
+            "flare_level": flare_level,
+            "adjustment": None,
         },
         "settings": {
             "dwell": {
@@ -612,6 +662,25 @@ def build_document(
             "time": {
                 "set_seconds": float(view.budget.set_seconds),
                 "warmup_estimate_minutes": float(view.budget.warmup_estimate_minutes),
+                "warmup_set_seconds": 30.0,
+            },
+            "modifiers": {
+                "readiness_step_fraction": 0.025,
+                "readiness_max_steps": 2,
+                "deload_load_multiplier": float(deload_cfg.get("load_multiplier", 0.90)),
+                "deload_rir_add": int(deload_cfg.get("rir_add", 1)),
+                "taper_load_multiplier": 0.95,
+                "flare_load_multiplier": float(thresholds.fatigue_load_multiplier),
+                "flare_rir_floor": int(thresholds.back_flare_main_rir),
+                "mild_flare_rir_floor": int(thresholds.back_flare_mild_main_rir),
+                "continuity_medium_gap_days": int(thresholds.continuity_medium_days),
+                "continuity_long_gap_days": int(thresholds.continuity_long_days),
+                "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),
+                "continuity_long_multiplier": float(thresholds.continuity_long_multiplier),
+                "continuity_rir_bump": int(thresholds.continuity_rir_bump),
+                "continuity_anchor_max_excess": 0.0,
+                "min_factor": 0.75,
+                "max_factor": 1.05,
             },
         },
     }

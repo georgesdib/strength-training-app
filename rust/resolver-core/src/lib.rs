@@ -12,10 +12,9 @@
 //! reproducibility from input is not required, though an optional dwell seed
 //! can pin the draw for tests.
 //!
-//! P1 delivers the selection core: eligibility, dwell, exhaustive
-//! search and the evaluator/role-quality hierarchy, with typed
-//! infeasibility. Loads, warm-ups and top-set structure are stubbed
-//! (null loads with a reason) until P2.
+//! P1 delivered the selection core; P2 adds clean modifiers, load
+//! solving, top-set structure, warm-ups, volume ledger and time —
+//! computed once for the winning assignment, never in search.
 //!
 //! # Document contract
 //!
@@ -37,10 +36,16 @@ pub mod dwell;
 pub mod eligibility;
 pub mod evaluator;
 pub mod input;
+pub mod loads;
+pub mod modifiers;
 pub mod output;
 pub mod resolve;
 pub mod role_quality;
 pub mod search;
+pub mod time;
+pub mod top_set;
+pub mod volume;
+pub mod warmup;
 
 #[cfg(test)]
 mod test_support;
@@ -251,7 +256,7 @@ mod tests {
                 assert_eq!(assignment.len(), 1);
                 assert!(diagnostics.quality_key.is_some());
                 assert_eq!(diagnostics.search_order, vec!["main"]);
-                assert!(warnings.iter().any(|w| w.code == "loads_stubbed_p2"));
+                assert!(warnings.iter().any(|w| w.code == "needs_load_basis"));
             }
             other => panic!("unexpected output: {other:?}"),
         }
@@ -281,6 +286,10 @@ mod tests {
                 rir_high: Some(3),
                 load_kg: Some(112.5),
                 load_unknown_reason: None,
+                needs_load_basis: false,
+                adjusted_e1rm_kg: Some(140.0),
+                effective_rir: Some(2),
+                modifier_reasons: Vec::new(),
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
                     reps: 5,
@@ -313,6 +322,8 @@ mod tests {
                 band_low_sets: 6.5,
                 band_high_sets: 8.5,
                 position: BandPosition::Under,
+                deficit_sets: 1.5,
+                surplus_sets: 0.0,
             }],
             time_estimate_minutes: 62.5,
             diagnostics: Diagnostics {
@@ -475,6 +486,7 @@ mod tests {
                 "session",
                 "slots",
                 "constraints",
+                "modifiers",
                 "settings"
             ]
         );

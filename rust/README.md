@@ -7,17 +7,15 @@ it must follow the same principles. Eventually intended for on-device
 ("it works when I say it works"). No production behaviour changes until a
 possible P4, and then only on owner approval.
 
-**Status: P1.** The selection core is real: eligibility, dwell,
-exhaustive search and the evaluator/role-quality hierarchy, with typed
-infeasibility and first-class diagnostics. Loads, warm-ups and top-set
-structure are stubbed until P2 — every assignment carries a null load
-with reason `loads_stubbed_p2`, no warm-ups, no top-set block, and a
-`loads_stubbed_p2` warning. The volume ledger and time estimate are
-computed from scheme facts because the band gate and time-over
-components need them in P1; they do not model indirect/effective sets
-or load-dependent structure. Schema version is **2** (P1 broke v1:
-previous-choice facts, renamed volume key, new candidate facts,
-diagnostics entries; see Schema versioning).
+**Status: P2.** Selection (eligibility, dwell, exhaustive search,
+evaluator/role-quality hierarchy, typed infeasibility) plus clean
+modifiers, load solving, top-set/back-offs, warm-ups, volume ledger
+and time estimate. Loads are computed **once, for the winning
+assignment only** — never inside search evaluation (benchmark
+constraint). Unknown e1RM is a null load plus `needs_load_basis`,
+never invented. Schema version is **3** (P2 broke v2: modifier inputs/
+constants, continuity anchors, top-set blockers/top RIR, load output
+fields; clean-slate, no shims).
 
 Canonical reference for the principles:
 `docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80.
@@ -158,7 +156,7 @@ The core never reads YAML, SQLite or the clock, and never interprets
 config. Everything arrives resolved in the input document — the seam a
 phone adapter would need as much as the server.
 
-## Algorithm (P1 selection core)
+## Algorithm (selection core + P2 loads)
 
 Pipeline: eligibility → dwell → exhaustive search → evaluator.
 `resolve()` either returns a valid assignment with diagnostics, or a
@@ -295,7 +293,7 @@ lexicographic key, greater is better, field order is the hierarchy
    demand at the neutral level value; `null` when off / no active
    region / uncomputable. Assignment warnings are
    `unrated_selected` and `unknown_load_basis`; global warnings
-   (all-at-cap, skipped, budget, loads stub) are constant across
+   (all-at-cap, skipped, budget) are constant across
    assignments and not counted.
 6. **Rank cost** (sum of dwell ranks), then **stable order**
    (`slot=exercise` pairs in template order, smaller wins).
@@ -346,7 +344,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 2 (`schema_version: 2`). Unknown versions are rejected with
+Schema version 3 (`schema_version: 3`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -475,10 +473,10 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 | Field | Semantics |
 |---|---|
 | `schema_version` | Output version, currently `2`. |
-| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, `sets`, `reps_low/high`, `rir_low/high`, `load_kg` (**P2 stub: always `null`**, `load_unknown_reason: "loads_stubbed_p2"`), `warmups[]` (**stub: empty**), `top_set` (**stub: `null`**). Selection, sets and scheme are real. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, `sets`, `reps_low/high`, `rir_low/high`, `load_kg` (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg`, `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups). |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Scheme sets only; no indirect/effective sets. |
 | `time_estimate_minutes` | Scheme sets/rest + warm-up allowance estimate. |
-| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `loads_stubbed_p2`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`. |
+| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`. |
 
 ### `status: "infeasible"`
 
@@ -522,6 +520,8 @@ Infeasibility is not an error and never uses this shape.
 ## Schema versioning policy
 
 - One integer `schema_version` for input and output; currently `2`.
+  P2 bumped 2 → 3: modifier inputs/constants, continuity anchors,
+  top-set blockers/top RIR, warm-up-set seconds, load output fields.
   P1 bumped 1 → 2: required-field adds/renames (`previous_choice`,
   `volume_target_key`, candidate P1 facts, diagnostics entries) and
   removal of `not_implemented` are breaking, and v1 documents are
@@ -577,8 +577,8 @@ cargo run --manifest-path rust/Cargo.toml -p resolver-cli \
     < rust/fixtures/session-input.json
 ```
 
-One JSON document stdin → one JSON document stdout: real P1 selection
-(loads stubbed, see above). Human diagnostics to stderr; stdout always
+One JSON document stdin → one JSON document stdout: real selection
+plus P2 loads/structure. Human diagnostics to stderr; stdout always
 machine-readable. No arguments defined.
 
 | Exit | Meaning | Stdout |
@@ -592,11 +592,11 @@ machine-readable. No arguments defined.
 `fixtures/session-input.json`: synthetic full session (invented data,
 incl. choose-one group, dwell seed pinned at 42), parses under
 `deny_unknown_fields`, validates against input JSON Schema.
-`session-output-resolved.json`: recorded P1 output for it — selection
+`session-output-resolved.json`: recorded P2 output for it — selection
 `synthetic_box_jump`, `synthetic_ssb_squat`, `synthetic_narrow_bench`,
 `synthetic_dumbbell_row`, `synthetic_ab_wheel` (core choose-one picks
 anti-extension on stable order), band inside, top-set satisfied,
-search exhaustive (11 nodes, 4 assignments evaluated, 1 bound prune), loads stubbed. Core test
+search exhaustive (11 nodes), SSB squat 120.0 kg, top set 123.5 kg, back-offs 104.5 kg, warm-ups 20/61.5/86/104.5 kg. Core test
 asserts assignment/exclusions/search/quality classes match exactly;
 dwell draw floats are not compared bit-for-bit (`exp`/`powf` last bits
 vary by platform). Exporter test checks synthetic-DB output shape
@@ -640,17 +640,60 @@ No integration until possible P4: nothing in production calls Rust;
 exporter read-only. P3 compares validity/divergence, not identity. P4
 only on owner approval: shadow flag, Python validity guard, fallback.
 
+## P2 load design (clean-slate modifiers)
+
+Owner decisions: modifiers in core (option B), principles-clean, not a
+copy of the Python stack; load solved at **reps-low** everywhere;
+unknown e1RM → null + `needs_load_basis`; minimum-session deferred;
+exporter supplies blocker facts; time constants supplied. Standing
+principle: no backward-compatibility debt — schema breaks freely.
+
+Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
+→ `top_set.rs` → `warmup.rs`; `volume.rs`/`time.rs` account):
+
+- **Readiness:** bounded steps either way (`readiness_step_fraction`
+  per step, clamped to `readiness_max_steps`).
+- **Deload:** intensity multiplier + RIR add. **Taper:** smaller
+  multiplier. Easier session, same structure.
+- **Flare:** level ≥ 2 reduces main/spinal-loading lifts and floors
+  RIR; mild flare only floors main-lift RIR.
+- **Continuity:** medium/long gaps scale down, add RIR, and cap
+  adjusted e1RM at the anchor e1RM (+ supplied excess) — return loads
+  anchor to last performance, not to a stale best.
+- **Combined bound:** total factor clamped to
+  `[min_factor, max_factor]` whatever stacks. Every rule leaves a
+  `modifier_reasons` entry; unknown inputs are neutral limitations.
+- **Load:** `e1RM / (1 + (reps_low + effective_RIR)/30)`, rounded
+  **down** to the candidate increment.
+- **Top set:** main slot, ≥2 sets, usable load, no blocker
+  (deload/taper/adjustment/two-step readiness drop/flare). Blocked =
+  `fallback` (preferred) / `unsatisfied` (required);
+  safety-override = `fallback`/`safety_override` under either intent.
+  Top RIR is supplied, raised ≤1 readiness step, capped at
+  `fallback_above_rir`. Groups ordered top then back-offs; not extra
+  volume.
+- **Warm-ups:** supplied percents/reps of heaviest group load, rounded
+  down, ascending, below working load, empty-bar rung first when it
+  fits. Not working volume.
+- **Volume/time:** ledger deficit/surplus vs target, band position
+  consistent with the P1 gate; time =
+  `Σ sets×(set_seconds+rest) + warmup_sets×warmup_set_seconds`.
+
+All policy constants are supplied in `settings.modifiers` /
+`settings.warmup` / `settings.time`; core owns arithmetic only.
+
+
 ## Phases
 
 - **P0 (done, PR #81):** schema (types + JSON Schema), exporter,
   fixtures, CI job. `resolve()` returned typed `not_implemented`.
-- **P1 (this):** eligibility + dwell + exhaustive search +
+- **P1 (done, PR #82):** eligibility + dwell + exhaustive search +
   evaluator/role quality (selection; loads stubbed), typed
-  infeasibility, property tests, schema v2. Removes
-  `not_implemented`.
-- **P2:** loads (Epley inversion, rounding), top-set/back-offs,
-  warm-ups, volume ledger (full accounting), time, minimum-session
-  rules.
+  infeasibility, property tests, schema v2.
+- **P2 (this):** clean modifiers in core, loads (Epley at reps-low,
+  round down), top-set/back-offs, warm-ups, volume ledger with
+  deficit/surplus, time from supplied constants, schema v3.
+  Minimum-session rules deferred to P3 judgement (owner decision).
 - **P3:** corpus harness vs Python: validity + divergence categories
   (noting the per-exposure spinal unit difference), sample sessions
   for owner judgement.
@@ -659,12 +702,17 @@ only on owner approval: shadow flag, Python validity guard, fallback.
 
 Each phase a PR to `development`.
 
-## Known P1 stubs / open modelling questions
+## Known P2 stubs / open modelling questions
 
-- Loads/warm-ups/top-set structure stubbed (`loads_stubbed_p2`);
-  top-set *intent* ranking uses the supplied fact, whose exporter
-  computation cannot see unexported blockers (deload, taper,
-  per-lift adjustment, competition window).
+- Readiness/deload/taper/adjustment state exports as null (unknown,
+  neutral, named in limitations): no single resolved exporter source
+  yet. Flare level and continuity gap/anchor are real. Top-set
+  blockers derive from exported inputs, so an unexported deload does
+  not block structure in the document — P3 corpus work.
+- `top_set_safety_override` always false from the exporter (safety
+  selection not resolved there); core honours it when supplied.
+- Double-progression/bodyweight/power slots carry null load with a
+  reason: P2 solves e1RM-sourced loads only.
 - `equipment` always null: no taxonomy field.
 - `node_budget` default 200,000 binds on three of four synthetic
   empty-history exporter documents (exhaustive 0.11M–6.57M nodes;
@@ -674,11 +722,10 @@ Each phase a PR to `development`.
 - Volume ledger/time are scheme-fact accounting: no indirect or
   effective sets, no load-dependent structure, rest defaults to 0
   only when the scheme carries none.
-- Readiness, deload, minimum-session shaping not exported: normal
-  template session only.
+- Minimum-session shaping not exported (deferred).
 - Exposure intensity is a scheme-ratio estimate, not the built
-  item's set-weighted intensity; modifiers (readiness, continuity,
-  flare) are not reflected.
+  item's set-weighted intensity; P2 modifiers are not reflected in
+  the P1 exposure class.
 - Injury load counts only linked exercises with exported weights;
   Python additionally pre-orders pools by per-exercise risk so the
   beam cannot prune the safer lift — exhaustive search needs no

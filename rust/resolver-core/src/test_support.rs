@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use crate::input::{
     Candidate, Constraints, DemandLevel, DwellSettings, EligibilitySettings,
-    InjuryPreferenceSettings, LoadSource, Role, RoleQualityCriteria, Scheme, SelectionTax, Session,
-    Settings, SlotInput, SpinalConstraint, Suitability, TimeSettings, TopSetConstraint,
-    TopSetIntent, UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings,
-    SUPPORTED_SCHEMA_VERSION,
+    InjuryPreferenceSettings, LoadSource, ModifierInputs, ModifierSettings, Role,
+    RoleQualityCriteria, Scheme, SelectionTax, Session, Settings, SlotInput, SpinalConstraint,
+    Suitability, TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, UnratedMode,
+    VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::ResolverInput;
 
@@ -50,6 +50,8 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         exposure: None,
         top_set_would_apply: None,
         injury_regions: Vec::new(),
+        continuity: None,
+        top_set_safety_override: false,
         equipment: None,
     }
 }
@@ -89,6 +91,7 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
 
 /// One main slot (`main`, pattern `squat`, candidates `a`/`b`), spinal
 /// cap 6 spent 0, one volume group, dwell seed pinned. Tests mutate.
+#[allow(clippy::too_many_lines)]
 pub fn input() -> ResolverInput {
     ResolverInput {
         schema_version: SUPPORTED_SCHEMA_VERSION,
@@ -125,7 +128,22 @@ pub fn input() -> ResolverInput {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
+                top_rir: 1,
+                blockers: TopSetBlockers {
+                    deload: false,
+                    taper: false,
+                    adjustment: false,
+                    readiness_drop_steps: 0,
+                    flare: false,
+                },
             },
+        },
+        modifiers: ModifierInputs {
+            readiness_step: Some(0),
+            deload: Some(false),
+            taper: Some(false),
+            flare_level: Some(0),
+            adjustment: Some(false),
         },
         settings: Settings {
             dwell: DwellSettings {
@@ -175,6 +193,25 @@ pub fn input() -> ResolverInput {
             time: TimeSettings {
                 set_seconds: 30.0,
                 warmup_estimate_minutes: 5.0,
+                warmup_set_seconds: 30.0,
+            },
+            modifiers: ModifierSettings {
+                readiness_step_fraction: 0.025,
+                readiness_max_steps: 2,
+                deload_load_multiplier: 0.90,
+                deload_rir_add: 1,
+                taper_load_multiplier: 0.95,
+                flare_load_multiplier: 0.90,
+                flare_rir_floor: 3,
+                mild_flare_rir_floor: 2,
+                continuity_medium_gap_days: 28,
+                continuity_long_gap_days: 56,
+                continuity_medium_multiplier: 0.95,
+                continuity_long_multiplier: 0.90,
+                continuity_rir_bump: 1,
+                continuity_anchor_max_excess: 0.0,
+                min_factor: 0.75,
+                max_factor: 1.05,
             },
         },
     }
