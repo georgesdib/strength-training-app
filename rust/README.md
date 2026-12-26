@@ -731,10 +731,19 @@ Rust/Python/future Swift — keep synthetic.
 ## Tests, lints, CI
 
 ```sh
+./check.sh rust   # fmt --check, clippy -D warnings, cargo test --locked,
+                  # RUSTDOCFLAGS=-D warnings cargo doc, release CLI build;
+                  # skips cleanly when cargo is absent
 cargo test --manifest-path rust/Cargo.toml --locked
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
 cargo doc --manifest-path rust/Cargo.toml --no-deps
 ```
+
+The Python real-CLI tests hard-code
+`rust/target/release/resolver-cli` and skip when it is absent; the
+rust lane (and the `full` lane, when cargo is present) builds it
+first and sets `REQUIRE_RUST_CLI=1`, under which a missing binary
+fails instead of skipping (`CI=true` also requires it).
 
 Clippy `all`+`pedantic` workspace lints; test modules allow pedantic.
 Tests: per-module unit tests (eligibility reasons/precedence, dwell
@@ -752,9 +761,12 @@ incl. gaps, harness end-to-end against the release CLI when built
 classification/load-bucket/budget-verdict units.
 
 CI: `rust resolver` job in `.github/workflows/ci.yml` (owner-added in
-`b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache.
-Triggers unchanged: workflow runs on `main` PRs/pushes per branch policy,
-so Rust lane does not run on `development` pushes until policy changes.
+`b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache,
+on `main` per branch policy (no development-branch CI). Development
+PRs are therefore gated locally: `./check.sh full` is required before
+push (it builds the release CLI and sets `REQUIRE_RUST_CLI=1` when
+cargo is present); the pre-push hook (`tools/check.py install-hook`)
+runs the fast lane.
 
 ## Relationship to Python resolver
 

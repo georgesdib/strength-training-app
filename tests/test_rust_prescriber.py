@@ -28,10 +28,24 @@ RUST_CLI = ROOT / "rust" / "target" / "release" / "resolver-cli"
 FOR_DATE = "2026-09-07"
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 
+REQUIRE_CLI = (
+    os.environ.get("REQUIRE_RUST_CLI") == "1" or os.environ.get("CI") == "true"
+)
 requires_cli = pytest.mark.skipif(
-    not RUST_CLI.exists(),
+    not RUST_CLI.exists() and not REQUIRE_CLI,
     reason="release resolver-cli not built (cargo build --release in rust/)",
 )
+
+
+def test_rust_cli_present_when_required():
+    """CI/REQUIRE_RUST_CLI: missing release binary fails, never skips."""
+    if REQUIRE_CLI:
+        assert RUST_CLI.exists(), (
+            "REQUIRE_RUST_CLI/CI set but rust/target/release/resolver-cli "
+            "is missing; build it before pytest "
+            "(cargo build --manifest-path rust/Cargo.toml --release "
+            "--locked -p resolver-cli)"
+        )
 
 
 @pytest.fixture(scope="module")
