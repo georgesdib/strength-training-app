@@ -1,4 +1,4 @@
-"""P0 exporter (issue #80): synthetic database in, resolver input document out.
+"""P1 exporter (issue #80): synthetic database in, resolver input document out.
 
 All data here is invented: an in-memory store, a synthetic profile and
 synthetic ratings. No real history is read or committed.
@@ -62,7 +62,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -82,8 +82,24 @@ def test_exports_full_document_for_synthetic_session() -> None:
     ssb = main["candidates"][0]
     assert ssb["pattern"] == "squat"
     assert ssb["family"] == "squat"
-    assert ssb["volume_group"] == "squat"
-    assert ssb["spinal_cost"] == 0.5
+    assert ssb["volume_target_key"] == "squat"
+    assert ssb["lift_group_family"] == "squat (SSB main + competition support)"
+    assert ssb["primary_muscles"]
+    # Per-exposure units (option B): the SSB squat is known not to count
+    # towards the spinal cap (not high-fatigue-spinal), so 0.0 — while a
+    # counting candidate carries its base cost.
+    assert ssb["spinal_cost"] == 0.0
+    competition = next(
+        c for c in main["candidates"] if c["exercise_id"] == "competition_squat"
+    )
+    assert competition["spinal_cost"] == 1.0
+    assert ssb["stimulus_rating"] == 3
+    # No synthetic history: exposure unknown, top-set fact false (no
+    # usable e1RM basis), previous choice unknown.
+    assert ssb["exposure"] is None
+    assert ssb["top_set_would_apply"] is False
+    assert ssb["injury_regions"] == []
+    assert main["previous_choice"] is None
     assert ssb["selection_tax"]["axial"] == 2
     assert ssb["demands"]["axial_spinal"] == "high"
     assert ssb["dwell_count"] == 0
@@ -174,3 +190,77 @@ def test_exporter_document_matches_rust_fixture_shape() -> None:
     exported_candidate = _slot(document, "squat_main")["candidates"][0]
     assert set(exported_candidate) == set(fixture_candidate)
     assert set(_slot(document, "squat_main")) == set(fixture["slots"][1])
+
+
+def test_spinal_spent_per_exposure_units() -> None:
+    """Option B: one base cost per distinct (session, exercise)
+    exposure, no set/intensity scaling; non-counting and excluded
+    exercises contribute 0, unknown base costs are skipped in spent
+    but export as null on candidates."""
+    taxonomy = {
+        "heavy": {"pattern": "hinge", "high_fatigue_spinal": True, "spinal_cost": 2.0},
+        "light": {"pattern": "squat", "high_fatigue_spinal": False, "spinal_cost": 0.5},
+        "swing": {
+            "pattern": "hinge_ballistic",
+            "high_fatigue_spinal": True,
+            "spinal_cost": 1.0,
+        },
+        "mystery": {"pattern": "hinge", "high_fatigue_spinal": True},
+    }
+    rows = [
+        {"session_id": "s1", "exercise_id": "heavy"},
+        {"session_id": "s1", "exercise_id": "heavy"},  # same exposure
+        {"session_id": "s1", "exercise_id": "light"},
+        {"session_id": "s1", "exercise_id": "swing"},
+        {"session_id": "s2", "exercise_id": "heavy"},  # second session
+        {"session_id": "s2", "exercise_id": "mystery"},
+    ]
+    spent = exporter._spinal_spent_per_exposure(
+        rows, taxonomy=taxonomy, costs={}, excluded_patterns=["hinge_ballistic"]
+    )
+    assert spent == 4.0
+    assert (
+        exporter._spinal_base_cost(
+            "mystery",
+            entity=taxonomy["mystery"],
+            costs={},
+            excluded_patterns=[],
+        )
+        is None
+    )
+    assert (
+        exporter._spinal_base_cost(
+            "light", entity=taxonomy["light"], costs={}, excluded_patterns=[]
+        )
+        == 0.0
+    )
+
+
+def test_previous_choice_carries_specificity_facts() -> None:
+    taxonomy = {
+        "ssb_squat": {
+            "pattern": "squat",
+            "primary_muscles": ["quadriceps", "glutes"],
+        }
+    }
+
+    class _Registry:
+        @staticmethod
+        def family_of(pattern: str) -> str:
+            return "squat"
+
+    previous = exporter._previous_choice(
+        "ssb_squat", taxonomy=taxonomy, registry=_Registry()
+    )
+    assert previous == {
+        "exercise_id": "ssb_squat",
+        "pattern": "squat",
+        "family": "squat",
+        "lift_group_family": "squat (SSB main + competition support)",
+        "volume_target_key": "squat",
+        "primary_muscles": ["quadriceps", "glutes"],
+    }
+    assert (
+        exporter._previous_choice(None, taxonomy=taxonomy, registry=_Registry())
+        is None
+    )

@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The only input schema version this build understands.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 1;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,8 +74,9 @@ pub struct SlotInput {
     /// Patterns a candidate may have and still fill this slot (hard eligibility).
     pub permitted_patterns: Vec<String>,
     /// Exercise actually performed in this slot in the last completed session
-    /// of the same type, if known. Feeds main-lift specificity; `None` is neutral.
-    pub previous_exercise_id: Option<String>,
+    /// of the same type, with the taxonomy facts specificity needs, if known.
+    /// `None` is neutral (specificity class 2), never a deficit.
+    pub previous_choice: Option<PreviousChoice>,
     /// Finite explicit candidate pool, in catalogue order. Nothing outside
     /// this pool may be chosen. Ineligible candidates stay in the pool with
     /// the facts that exclude them, so diagnostics can name every exclusion.
@@ -91,6 +92,44 @@ pub struct ChooseOneGroup {
     pub id: String,
     /// Alternative slot ids, in template order. Exactly one is emitted.
     pub slot_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The previous performed choice for a slot, resolved to the facts the
+/// main-lift specificity class compares against (same lift, same
+/// lift-group family, same pattern, another permitted pattern). Carrying
+/// the facts, not just the id, keeps the core free of taxonomy lookups:
+/// a previous exercise outside today's pool still classifies correctly.
+pub struct PreviousChoice {
+    /// Canonical exercise id actually performed.
+    pub exercise_id: String,
+    /// Its taxonomy pattern, if classified.
+    pub pattern: Option<String>,
+    /// Its coarse registry pattern family, if known.
+    pub family: Option<String>,
+    /// Its lift-group family (`summary.LIFT_GROUPS` label), if grouped.
+    pub lift_group_family: Option<String>,
+    /// Its materialised volume-target key, if it has a pattern.
+    pub volume_target_key: Option<String>,
+    /// Its primary muscles.
+    pub primary_muscles: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Exposure inputs for a main-lift candidate: the facts the exposure
+/// class (heavy band + e1RM quality/age) is computed from. Supplied
+/// precomputed by the exporter; `None` fields are unknown and neutral.
+pub struct ExposureInputs {
+    /// Planned working intensity as a fraction of e1RM, if estimable.
+    /// The exporter estimates it from the slot scheme (Epley ratio at
+    /// `reps_low`/`rir_low`) when an e1RM basis exists; it is not a load.
+    pub intensity: Option<f64>,
+    /// e1RM basis quality label, e.g. `ok`; `None` unknown.
+    pub e1rm_quality: Option<String>,
+    /// e1RM basis age in days; `None` unknown.
+    pub e1rm_age_days: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,8 +233,16 @@ pub struct Candidate {
     pub pattern: Option<String>,
     /// Coarse pattern family from the pattern registry, if known.
     pub family: Option<String>,
-    /// Weekly volume-ledger group this exercise's sets count towards, if any.
-    pub volume_group: Option<String>,
+    /// Lift-group family (`summary.LIFT_GROUPS` label), if grouped. This
+    /// is the family specificity/complementarity/redundancy/coverage
+    /// compare; the registry `family` above is coarser and is not a
+    /// substitute for it.
+    pub lift_group_family: Option<String>,
+    /// Materialised volume-target key (`volume_target_key(pattern)`):
+    /// the weekly ledger group this exercise's sets count towards, and
+    /// the key required-pattern coverage matches. `None` when the
+    /// candidate has no pattern; its sets then count towards no group.
+    pub volume_target_key: Option<String>,
     /// Primary muscles; feeds complementarity/redundancy.
     pub primary_muscles: Vec<String>,
     /// Taxonomy main-lift flag.
@@ -206,10 +253,14 @@ pub struct Candidate {
     pub loadable: bool,
     /// Scheme reps are seconds.
     pub time_based: bool,
-    /// Base spinal cost of one exposure. `None` = unknown, never zero-cost.
-    /// Note: the Python weekly rule scales cost by exposure sets; how the
-    /// Rust search accounts session spinal cost against the cap is a P1
-    /// modelling decision, recorded in `rust/README.md`.
+    /// Spinal cost of one exposure, in the per-exposure units of P1
+    /// decision 1 (option B): the base cost, summed once per distinct
+    /// exercise chosen in the session, with no set-count or intensity
+    /// scaling. `Some(0.0)` means known not to count towards the cap
+    /// (not a high-fatigue-spinal exercise, or an excluded pattern);
+    /// `None` means it counts but the base cost is unknown, which is
+    /// never treated as zero: such a candidate cannot prove spinal
+    /// feasibility and is pruned by the search.
     pub spinal_cost: Option<f64>,
     /// Ordinal tax, or `None` unrated (never assumed cheap).
     pub selection_tax: Option<SelectionTax>,
@@ -231,6 +282,26 @@ pub struct Candidate {
     pub e1rm_basis: Option<E1rmBasis>,
     /// Equipment load increment in kg, if loadable/known.
     pub load_increment_kg: Option<f64>,
+    /// Provisional ordinal stimulus rating, 1 (low) to 3 (high), derived
+    /// by the exporter from the `local_muscular` demand profile and the
+    /// compound flags. `None` = unrated, neutral in stimulus-to-fatigue.
+    pub stimulus_rating: Option<u8>,
+    /// Exposure inputs; supplied for main-slot candidates, `None`
+    /// elsewhere (the exposure class only applies to the main role).
+    pub exposure: Option<ExposureInputs>,
+    /// Supplied top-set fact for a main candidate: would a top-set
+    /// structure apply if this candidate filled the main slot, on the
+    /// exported facts (eligible lift, essential RIR scheme, at least two
+    /// sets, usable e1RM basis)? `None` = not a main candidate or
+    /// unknown, which is neutral for top-set intent. Session blockers
+    /// the exporter does not carry (deload, taper, adjustment) are not
+    /// reflected; see `rust/README.md` stubs.
+    pub top_set_would_apply: Option<bool>,
+    /// Active injury regions this exercise is linked to. The soft
+    /// injury-preference load only counts linked exercises; an empty
+    /// list means no active region loads it. Never a filter: hard
+    /// injury exclusion is `injury_excluded` above.
+    pub injury_regions: Vec<String>,
     /// Equipment label, if the exporter knows it. Currently always `None`:
     /// the taxonomy carries no equipment field (documented stub).
     pub equipment: Option<String>,
@@ -266,7 +337,12 @@ pub struct Constraints {
 pub struct SpinalConstraint {
     /// Weekly spinal cap.
     pub cap: f64,
-    /// Cost already spent this week before this session (authoritative rule output).
+    /// Cost already spent this week before this session, converted by
+    /// the exporter to the same per-exposure units as candidate
+    /// `spinal_cost` (option B): one base cost per distinct
+    /// (session, exercise) exposure already performed this week, with
+    /// no set-count or intensity factor. This deliberately differs
+    /// from the Python weekly rule's scaled total.
     pub spent: f64,
 }
 
@@ -339,9 +415,10 @@ pub struct Settings {
 pub struct DwellSettings {
     /// Cap: candidates at or above this dwell count rotate out (unless all are).
     pub target: u32,
-    /// Weighting scale for the dwell draw (`tau` in the Python factor).
+    /// Bounded-factor scale: weight is `0.10 + 1 - exp(-count/tau)`.
     pub tau: f64,
-    /// Exploration probability carried over from the Python draw.
+    /// Last-choice fold: the last choice's weight is multiplied by
+    /// `1 - probability`.
     pub probability: f64,
     /// Optional seed pinning the dwell draw, for tests. Absent = free draw;
     /// reproducibility from input is not required.
@@ -374,13 +451,17 @@ pub enum UnratedMode {
 #[serde(deny_unknown_fields)]
 /// Which suitability facts hard-block assignment.
 pub struct EligibilitySettings {
-    /// `can_do=false` hard-excludes.
+    /// Governs unrated candidates only: when true they are not
+    /// assignable; when false they are deliberately assignable. A
+    /// rated `can_do=false` always hard-excludes.
     pub require_can_do: bool,
     /// Meaning of unrated candidates.
     pub unrated_mode: UnratedMode,
-    /// `will_do=false` blocks.
+    /// `will_do=false` is suggestion-only (true) or hidden (false);
+    /// neither is assignable in the core.
     pub will_do_blocks: bool,
-    /// `feels_bad=true` blocks.
+    /// `feels_bad=true` is suggestion-only (true) or hidden (false);
+    /// neither is assignable in the core.
     pub feels_bad_blocks: bool,
 }
 
@@ -420,7 +501,7 @@ pub struct WarmupSettings {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Time-estimate constants (P2).
+/// Time-estimate constants (used by the P1 time-over component).
 pub struct TimeSettings {
     /// Assumed execution seconds per working set.
     pub set_seconds: f64,

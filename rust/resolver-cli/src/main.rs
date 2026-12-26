@@ -1,7 +1,7 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
 //! Exit codes: 0 when an output document was produced (including
-//! `not_implemented` and `infeasible`), 2 when the input was rejected with
+//! `infeasible`, a successful typed outcome), 2 when the input was rejected with
 //! a typed error document, 1 on I/O failure. The document always goes to
 //! stdout; human diagnostics go to stderr.
 

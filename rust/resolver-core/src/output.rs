@@ -1,10 +1,11 @@
-//! Output document: a valid assignment, a typed infeasibility, or (P0 only)
-//! an explicit not-implemented marker. Diagnostics are first-class: every
+//! Output document: a valid assignment or a typed infeasibility.
+//! Diagnostics are first-class: every
 //! exclusion, the dwell ordering, search statistics and the quality-key
 //! breakdown must be reconstructible from the output alone.
 //!
-//! `resolved` and `infeasible` are the real contract (P1/P2);
-//! `not_implemented` is the P0 placeholder and will be removed in P1.
+//! P1 resolves selection for real; loads, warm-ups and the top-set
+//! structure are stubbed (null loads with a reason, empty warm-ups, no
+//! top-set block) until P2, and a `loads_stubbed_p2` warning says so.
 //! Infeasibility is a successful output naming the hard constraint and
 //! slot — the caller decides the fallback. It is never an error document.
 //! Full reference: `rust/README.md`.
@@ -34,25 +35,15 @@ pub enum ResolverOutput {
         diagnostics: Diagnostics,
         warnings: Vec<Warning>,
     },
-    /// P0 placeholder: the schema is real, the algorithm is not yet.
-    /// Diagnostics are empty by construction.
-    NotImplemented {
-        schema_version: u32,
-        /// Phase that will implement resolution, e.g. `P1`.
-        phase: String,
-        message: String,
-        diagnostics: Diagnostics,
-        warnings: Vec<Warning>,
-    },
 }
 
 impl ResolverOutput {
     #[must_use]
     pub fn schema_version(&self) -> u32 {
         match self {
-            Self::Resolved { schema_version, .. }
-            | Self::Infeasible { schema_version, .. }
-            | Self::NotImplemented { schema_version, .. } => *schema_version,
+            Self::Resolved { schema_version, .. } | Self::Infeasible { schema_version, .. } => {
+                *schema_version
+            }
         }
     }
 }
@@ -217,6 +208,17 @@ pub struct Diagnostics {
     pub search: SearchStats,
     /// Present for a resolved assignment; `None` otherwise.
     pub quality_key: Option<QualityKeyBreakdown>,
+    /// Slot ids in the order the search assigned them:
+    /// most-constrained-first (fewest dwell-ordered candidates), ties by
+    /// template order. A choose-one group appears once, named by its
+    /// group id, because the group is one search unit. Skipped empty
+    /// non-essential units are not searched and do not appear.
+    pub search_order: Vec<String>,
+    /// Missing-data limitations that applied to the winning assignment
+    /// (or, when infeasible, to the search as a whole), as
+    /// `code:slot_id` strings. Missing data is neutral, and each
+    /// neutral reading is named here rather than hidden.
+    pub limitations: Vec<String>,
 }
 
 impl Diagnostics {
@@ -231,8 +233,13 @@ impl Diagnostics {
                 node_budget: 0,
                 budget_bound: false,
                 exhaustive: false,
+                pruned_spinal: 0,
+                pruned_required_pattern: 0,
+                pruned_bound: 0,
             },
             quality_key: None,
+            search_order: Vec::new(),
+            limitations: Vec::new(),
         }
     }
 
@@ -243,6 +250,8 @@ impl Diagnostics {
             && self.search.nodes_visited == 0
             && self.search.assignments_evaluated == 0
             && self.quality_key.is_none()
+            && self.search_order.is_empty()
+            && self.limitations.is_empty()
     }
 }
 
@@ -275,18 +284,47 @@ pub enum ExclusionReason {
     DwellCap,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Eligible candidates in dwell order for one slot.
+/// Eligible candidates in dwell order for one slot, with the draw that
+/// produced the order, so the ordering is reconstructible from output.
 pub struct DwellOrdering {
     /// Slot id.
     pub slot_id: String,
-    /// Eligible candidates in dwell order (first = most preferred by dwell).
-    pub ordered_exercise_ids: Vec<String>,
-    /// Seed actually used for the draw, when one was pinned in settings.
+    /// Candidates in dwell order (first = most preferred by dwell, rank
+    /// 0). Pattern classes keep first-appearance order; the weighted
+    /// draw only reorders within a pattern class.
+    pub entries: Vec<DwellEntry>,
+    /// Base seed actually used for the draw. When settings pinned a
+    /// seed this is that seed; otherwise it is the free draw's seed,
+    /// reported so the ordering can be reproduced by pinning it.
     pub seed_used: Option<u64>,
-    /// Every candidate was at the dwell cap, so the pool was kept whole.
+    /// Every eligible candidate was at the dwell cap, so the pool was
+    /// kept whole (with a `dwell_all_at_cap` warning).
     pub all_at_cap: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One candidate's dwell draw: weight, key and resulting rank.
+pub struct DwellEntry {
+    /// Exercise id.
+    pub exercise_id: String,
+    /// Pattern class the draw was confined to, if classified.
+    pub pattern: Option<String>,
+    /// Dwell counter at draw time.
+    pub dwell_count: u32,
+    /// Sampling weight: exploration floor plus the bounded dwell
+    /// factor, folded down for the slot's last choice.
+    pub weight: f64,
+    /// Weighted-sampling key `u^(1/weight)`; higher ranks earlier
+    /// within the pattern class.
+    pub draw_key: f64,
+    /// This candidate was the slot's last choice, so its weight was
+    /// folded down by the exploration probability.
+    pub last_choice: bool,
+    /// Position in the slot's dwell order, 0-based. Rank cost sums this.
+    pub rank: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +341,17 @@ pub struct SearchStats {
     pub budget_bound: bool,
     /// The search space was fully explored (within hard-constraint pruning).
     pub exhaustive: bool,
+    /// Partial assignments pruned because the running per-exposure
+    /// spinal total would exceed the cap (or a chosen candidate's
+    /// spinal cost is unknown, so feasibility cannot be proved).
+    pub pruned_spinal: u64,
+    /// Partial assignments pruned because required-pattern coverage by
+    /// distinct slots had become impossible.
+    pub pruned_required_pattern: u64,
+    /// Partial assignments pruned by lexicographic bounding: even the
+    /// optimistic band/top-set prefix (or, on a prefix tie, the
+    /// optimistic role-class vector) could not beat the best-so-far.
+    pub pruned_bound: u64,
 }
 
 /// Lexicographic quality key, component by component, in comparison order.
@@ -325,8 +374,22 @@ pub struct QualityKeyBreakdown {
     pub injury_load: Option<f64>,
     /// Warnings emitted.
     pub warning_count: u32,
-    /// Sum of pool ranks; final tie-break component.
+    /// Sum of dwell ranks; final tie-break component before stable order.
     pub rank_cost: u64,
+    /// Weekly spinal total after this session, per-exposure units:
+    /// `spent` plus one base cost per distinct chosen exercise.
+    pub spinal_total: f64,
+    /// Total weekly volume after this session over the constrained
+    /// groups (the band-gate total).
+    pub volume_total_after_sets: f64,
+    /// Estimated session minutes (scheme sets/rest plus warm-up
+    /// allowance); the time-over component derives from this.
+    pub time_estimate_minutes: f64,
+    /// Emitted `slot_id=exercise_id` pairs in template order: the
+    /// stable-order tie-break, smaller wins.
+    pub stable_order: Vec<String>,
+    /// Missing-data limitations for this assignment, `code:slot_id`.
+    pub limitations: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

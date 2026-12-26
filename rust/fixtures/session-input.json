@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat"
@@ -23,13 +23,14 @@
       "permitted_patterns": [
         "power_jump"
       ],
-      "previous_exercise_id": null,
+      "previous_choice": null,
       "candidates": [
         {
           "exercise_id": "synthetic_box_jump",
           "pattern": "power_jump",
           "family": "power",
-          "volume_group": null,
+          "lift_group_family": null,
+          "volume_target_key": null,
           "primary_muscles": [
             "quadriceps",
             "glutes"
@@ -38,7 +39,7 @@
           "primary_compound": false,
           "loadable": false,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": null,
           "demands": {
             "technical": "moderate"
@@ -56,6 +57,10 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -78,13 +83,25 @@
       "permitted_patterns": [
         "squat"
       ],
-      "previous_exercise_id": "synthetic_ssb_squat",
+      "previous_choice": {
+        "exercise_id": "synthetic_ssb_squat",
+        "pattern": "squat",
+        "family": "squat",
+        "lift_group_family": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "erectors",
+          "glutes",
+          "quadriceps"
+        ]
+      },
       "candidates": [
         {
           "exercise_id": "synthetic_ssb_squat",
           "pattern": "squat",
           "family": "squat",
-          "volume_group": "squat",
+          "lift_group_family": "squat",
+          "volume_target_key": "squat",
           "primary_muscles": [
             "erectors",
             "glutes",
@@ -125,13 +142,22 @@
             "selector": "best_usable"
           },
           "load_increment_kg": 0.5,
+          "stimulus_rating": 3,
+          "exposure": {
+            "intensity": 0.857143,
+            "e1rm_quality": "ok",
+            "e1rm_age_days": 7
+          },
+          "top_set_would_apply": true,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_front_squat",
           "pattern": "squat",
           "family": "squat",
-          "volume_group": "squat",
+          "lift_group_family": "squat",
+          "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps",
             "glutes"
@@ -169,13 +195,22 @@
             "selector": "best_usable"
           },
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": {
+            "intensity": 0.857143,
+            "e1rm_quality": "ok",
+            "e1rm_age_days": 21
+          },
+          "top_set_would_apply": false,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_belt_squat",
           "pattern": "squat",
           "family": "squat",
-          "volume_group": "squat",
+          "lift_group_family": "squat",
+          "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps",
             "glutes"
@@ -203,13 +238,18 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": false,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_paused_squat",
           "pattern": "squat",
           "family": "squat",
-          "volume_group": "squat",
+          "lift_group_family": "squat",
+          "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps"
           ],
@@ -233,13 +273,18 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": false,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_squat_to_box",
           "pattern": "squat",
           "family": "squat",
-          "volume_group": "squat",
+          "lift_group_family": "squat",
+          "volume_target_key": "squat",
           "primary_muscles": [
             "glutes",
             "quadriceps"
@@ -264,6 +309,10 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": false,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -286,13 +335,24 @@
       "permitted_patterns": [
         "horizontal_push"
       ],
-      "previous_exercise_id": "synthetic_narrow_bench",
+      "previous_choice": {
+        "exercise_id": "synthetic_narrow_bench",
+        "pattern": "horizontal_push",
+        "family": "push",
+        "lift_group_family": "bench",
+        "volume_target_key": "horizontal_push",
+        "primary_muscles": [
+          "triceps",
+          "pectorals"
+        ]
+      },
       "candidates": [
         {
           "exercise_id": "synthetic_narrow_bench",
           "pattern": "horizontal_push",
           "family": "push",
-          "volume_group": "horizontal_push",
+          "lift_group_family": "bench",
+          "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "triceps",
             "pectorals"
@@ -329,13 +389,18 @@
             "selector": "best_usable"
           },
           "load_increment_kg": 2.5,
+          "stimulus_rating": 3,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_paused_bench",
           "pattern": "horizontal_push",
           "family": "push",
-          "volume_group": "horizontal_push",
+          "lift_group_family": "bench",
+          "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "pectorals",
             "triceps"
@@ -344,7 +409,7 @@
           "primary_compound": true,
           "loadable": true,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -365,13 +430,18 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_floor_press",
           "pattern": "horizontal_push",
           "family": "push",
-          "volume_group": "horizontal_push",
+          "lift_group_family": "bench",
+          "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "pectorals"
           ],
@@ -379,7 +449,7 @@
           "primary_compound": false,
           "loadable": true,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -400,6 +470,10 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -423,13 +497,14 @@
         "horizontal_pull",
         "vertical_pull"
       ],
-      "previous_exercise_id": null,
+      "previous_choice": null,
       "candidates": [
         {
           "exercise_id": "synthetic_dumbbell_row",
           "pattern": "horizontal_pull",
           "family": "pull",
-          "volume_group": "horizontal_pull",
+          "lift_group_family": "horizontal row",
+          "volume_target_key": "horizontal_pull",
           "primary_muscles": [
             "lats",
             "biceps"
@@ -438,7 +513,7 @@
           "primary_compound": false,
           "loadable": true,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -461,13 +536,18 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.0,
+          "stimulus_rating": 1,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_cable_row",
           "pattern": "horizontal_pull",
           "family": "pull",
-          "volume_group": "horizontal_pull",
+          "lift_group_family": "horizontal row",
+          "volume_target_key": "horizontal_pull",
           "primary_muscles": [
             "lats"
           ],
@@ -475,7 +555,7 @@
           "primary_compound": false,
           "loadable": true,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -496,13 +576,18 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         },
         {
           "exercise_id": "synthetic_lat_pulldown",
           "pattern": "vertical_pull",
           "family": "pull",
-          "volume_group": "vertical_pull",
+          "lift_group_family": "vertical pull",
+          "volume_target_key": "vertical_pull",
           "primary_muscles": [
             "lats"
           ],
@@ -510,7 +595,7 @@
           "primary_compound": false,
           "loadable": true,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -531,6 +616,10 @@
           "pattern_disabled": true,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -553,13 +642,14 @@
       "permitted_patterns": [
         "core_anti_extension"
       ],
-      "previous_exercise_id": null,
+      "previous_choice": null,
       "candidates": [
         {
           "exercise_id": "synthetic_ab_wheel",
           "pattern": "core_anti_extension",
           "family": "core",
-          "volume_group": "core",
+          "lift_group_family": "core",
+          "volume_target_key": "core",
           "primary_muscles": [
             "abdominals"
           ],
@@ -567,7 +657,7 @@
           "primary_compound": false,
           "loadable": false,
           "time_based": false,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": {
             "axial": 1,
             "systemic": 1,
@@ -588,6 +678,10 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -610,13 +704,14 @@
       "permitted_patterns": [
         "core_isometric"
       ],
-      "previous_exercise_id": null,
+      "previous_choice": null,
       "candidates": [
         {
           "exercise_id": "synthetic_plank",
           "pattern": "core_isometric",
           "family": "core",
-          "volume_group": "core",
+          "lift_group_family": "core",
+          "volume_target_key": "core",
           "primary_muscles": [
             "abdominals"
           ],
@@ -624,7 +719,7 @@
           "primary_compound": false,
           "loadable": false,
           "time_based": true,
-          "spinal_cost": null,
+          "spinal_cost": 0.0,
           "selection_tax": null,
           "demands": {},
           "dwell_count": 0,
@@ -640,6 +735,10 @@
           "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
+          "stimulus_rating": null,
+          "exposure": null,
+          "top_set_would_apply": null,
+          "injury_regions": [],
           "equipment": null
         }
       ]
@@ -670,22 +769,22 @@
         {
           "group": "squat",
           "target_sets": 7.5,
-          "done_sets": 3.0
+          "done_sets": 4.0
         },
         {
           "group": "horizontal_push",
           "target_sets": 9.0,
-          "done_sets": 4.0
+          "done_sets": 6.0
         },
         {
           "group": "horizontal_pull",
           "target_sets": 9.0,
-          "done_sets": 3.0
+          "done_sets": 5.0
         },
         {
           "group": "core",
           "target_sets": 6.0,
-          "done_sets": 2.0
+          "done_sets": 4.0
         }
       ],
       "band_low_total_sets": 28.4,

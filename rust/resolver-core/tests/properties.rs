@@ -1,0 +1,524 @@
+//! Property tests as spec (issue #80 acceptance): never chooses
+//! outside the pool, hard constraints never violated, choose-one
+//! exactly-one, missing-data neutrality, seeded reproducibility.
+//!
+//! Inputs are generated synthetic documents: small pools over a few
+//! patterns, random hard-exclusion facts, dwell counts, spinal costs
+//! (including unknown), suitability (including unrated), required
+//! patterns, caps and an optional choose-one group. The seed is
+//! always pinned so failures reproduce.
+
+#![allow(clippy::pedantic)]
+
+use std::collections::BTreeMap;
+
+use proptest::prelude::*;
+use resolver_core::input::*;
+use resolver_core::output::{InfeasibleConstraint, ResolverOutput};
+use resolver_core::{resolve, SUPPORTED_SCHEMA_VERSION};
+
+const PATTERNS: [&str; 4] = ["squat", "hinge", "horizontal_push", "core"];
+
+fn candidate(
+    exercise_id: String,
+    pattern: &str,
+    flags: (bool, bool, bool, bool, bool, bool),
+    dwell_count: u32,
+    spinal: Option<f64>,
+    rated: bool,
+) -> Candidate {
+    let (vetoed, injury_excluded, pattern_disabled, can_do, will_do, feels_bad) = flags;
+    Candidate {
+        exercise_id,
+        pattern: Some(pattern.to_string()),
+        family: Some(pattern.to_string()),
+        lift_group_family: Some(pattern.to_string()),
+        volume_target_key: Some(pattern.to_string()),
+        primary_muscles: vec![format!("{pattern}_muscle")],
+        main_lift: false,
+        primary_compound: false,
+        loadable: true,
+        time_based: false,
+        spinal_cost: spinal,
+        selection_tax: Some(SelectionTax {
+            axial: 1,
+            systemic: 1,
+            skill: 1,
+            rom: 1,
+        }),
+        demands: BTreeMap::new(),
+        dwell_count,
+        last_choice_date: None,
+        suitability: rated.then_some(Suitability {
+            can_do,
+            will_do,
+            feels_bad,
+        }),
+        vetoed,
+        veto_reason: None,
+        injury_excluded,
+        pattern_disabled,
+        e1rm_basis: None,
+        load_increment_kg: Some(2.5),
+        stimulus_rating: Some(2),
+        exposure: None,
+        top_set_would_apply: None,
+        injury_regions: Vec::new(),
+        equipment: None,
+    }
+}
+
+type CandidateSpec = (
+    usize, // pattern index
+    (bool, bool, bool, bool, bool, bool),
+    u32,        // dwell count
+    Option<u8>, // spinal cost code
+    bool,       // rated
+);
+
+fn candidate_spec() -> impl Strategy<Value = CandidateSpec> {
+    (
+        0..PATTERNS.len(),
+        any::<(bool, bool, bool, bool, bool, bool)>(),
+        0..9_u32,
+        prop::option::of(0..4_u8),
+        any::<bool>(),
+    )
+}
+
+fn document() -> impl Strategy<Value = ResolverInput> {
+    (
+        prop::collection::vec(
+            (any::<bool>(), prop::collection::vec(candidate_spec(), 1..4)),
+            1..5,
+        ),
+        any::<bool>(), // group last two slots when possible
+        0..4_usize,    // required pattern count
+        0..13_u32,     // spinal cap, half units
+        0..7_u32,      // spinal spent, half units
+        any::<u64>(),  // dwell seed
+        any::<bool>(), // require can_do
+    )
+        .prop_map(
+            |(
+                slot_specs,
+                group_last_two,
+                required_count,
+                cap_half,
+                spent_half,
+                seed,
+                require_can_do,
+            )| {
+                let roles = [
+                    Role::Main,
+                    Role::Secondary,
+                    Role::Accessory,
+                    Role::Accessory,
+                ];
+                let slots: Vec<SlotInput> = slot_specs
+                    .iter()
+                    .enumerate()
+                    .map(|(slot_index, (essential, specs))| {
+                        let candidates: Vec<Candidate> = specs
+                            .iter()
+                            .enumerate()
+                            .map(
+                                |(candidate_index, (pattern, flags, dwell, spinal, rated))| {
+                                    candidate(
+                                        format!("ex_{slot_index}_{candidate_index}"),
+                                        PATTERNS[*pattern],
+                                        *flags,
+                                        *dwell,
+                                        spinal.map(|code| f64::from(code) * 0.5),
+                                        *rated,
+                                    )
+                                },
+                            )
+                            .collect();
+                        SlotInput {
+                            id: format!("slot_{slot_index}"),
+                            role: roles[slot_index % roles.len()],
+                            essential: *essential,
+                            scheme: Scheme {
+                                sets: 3,
+                                reps_low: 5,
+                                reps_high: 8,
+                                rir_low: Some(2),
+                                rir_high: Some(3),
+                                rest_seconds: Some(90),
+                                load_source: LoadSource::E1rm,
+                                power: false,
+                                quality_stop: None,
+                            },
+                            permitted_patterns: PATTERNS.iter().map(|p| p.to_string()).collect(),
+                            previous_choice: None,
+                            candidates,
+                        }
+                    })
+                    .collect();
+                let choose_one_groups = if group_last_two && slots.len() >= 2 {
+                    vec![ChooseOneGroup {
+                        id: "group".to_string(),
+                        slot_ids: vec![
+                            slots[slots.len() - 2].id.clone(),
+                            slots[slots.len() - 1].id.clone(),
+                        ],
+                    }]
+                } else {
+                    Vec::new()
+                };
+                ResolverInput {
+                    schema_version: SUPPORTED_SCHEMA_VERSION,
+                    session: Session {
+                        date: "2027-01-04".to_string(),
+                        session_type: "squat".to_string(),
+                    },
+                    slots,
+                    choose_one_groups,
+                    constraints: Constraints {
+                        required_patterns: PATTERNS[..required_count]
+                            .iter()
+                            .map(|p| p.to_string())
+                            .collect(),
+                        spinal: SpinalConstraint {
+                            cap: f64::from(cap_half) * 0.5,
+                            spent: f64::from(spent_half) * 0.5,
+                        },
+                        volume: VolumeConstraint {
+                            groups: PATTERNS
+                                .iter()
+                                .map(|pattern| VolumeGroupConstraint {
+                                    group: pattern.to_string(),
+                                    target_sets: 6.0,
+                                    done_sets: 3.0,
+                                })
+                                .collect(),
+                            band_low_total_sets: 10.0,
+                            band_high_total_sets: 40.0,
+                            tolerance: 0.10,
+                            band_min_sets: 1.0,
+                        },
+                        time_target_minutes: Some(90),
+                        top_set: TopSetConstraint {
+                            intent: TopSetIntent::Off,
+                            backoff_percent: 0.85,
+                            fallback_above_rir: 2,
+                        },
+                    },
+                    settings: Settings {
+                        dwell: DwellSettings {
+                            target: 7,
+                            tau: 0.5,
+                            probability: 0.10,
+                            seed: Some(seed),
+                        },
+                        node_budget: 200_000,
+                        role_quality_criteria: RoleQualityCriteria {
+                            main: Vec::new(),
+                            secondary: Vec::new(),
+                            accessory: Vec::new(),
+                        },
+                        eligibility: EligibilitySettings {
+                            require_can_do,
+                            unrated_mode: UnratedMode::Confirm,
+                            will_do_blocks: true,
+                            feels_bad_blocks: true,
+                        },
+                        injury_preference: InjuryPreferenceSettings {
+                            enabled: false,
+                            active_regions: Vec::new(),
+                            level_values: BTreeMap::new(),
+                            region_weights: BTreeMap::new(),
+                        },
+                        warmup: WarmupSettings {
+                            enabled: true,
+                            percents: vec![0.5, 0.7, 0.85],
+                            reps: vec![5, 3, 2],
+                            bar_kg: 20.0,
+                            bar_reps: 10,
+                            apply_to_essential: true,
+                        },
+                        time: TimeSettings {
+                            set_seconds: 30.0,
+                            warmup_estimate_minutes: 5.0,
+                        },
+                    },
+                }
+            },
+        )
+}
+
+/// Independent required-coverage check: backtracking assignment of
+/// required patterns to distinct chosen slots.
+fn covers_all(required: &[String], chosen_patterns: &[Option<String>]) -> bool {
+    fn assign(required: &[String], chosen: &[Option<String>], used: &mut [bool]) -> bool {
+        if required.is_empty() {
+            return true;
+        }
+        for (index, pattern) in chosen.iter().enumerate() {
+            if !used[index] && pattern.as_deref() == Some(required[0].as_str()) {
+                used[index] = true;
+                if assign(&required[1..], chosen, used) {
+                    return true;
+                }
+                used[index] = false;
+            }
+        }
+        false
+    }
+    assign(
+        required,
+        chosen_patterns,
+        &mut vec![false; chosen_patterns.len()],
+    )
+}
+
+proptest! {
+    #[test]
+    fn pool_containment_hard_constraints_and_choose_one(input in document()) {
+        let output = resolve(&input).expect("generated document is valid");
+        if let ResolverOutput::Resolved { assignment, diagnostics, .. } = &output {
+            // Pool containment, no duplicate emitted slot.
+            let mut emitted: Vec<&str> = Vec::new();
+            let mut spinal_total = input.constraints.spinal.spent;
+            let mut charged: Vec<&str> = Vec::new();
+            let mut chosen_patterns: Vec<Option<String>> = Vec::new();
+            for chosen in assignment {
+                prop_assert!(!emitted.contains(&chosen.slot_id.as_str()));
+                emitted.push(&chosen.slot_id);
+                let slot = input.slots.iter().find(|s| s.id == chosen.slot_id)
+                    .expect("emitted slot exists");
+                let candidate = slot.candidates.iter()
+                    .find(|c| c.exercise_id == chosen.exercise_id)
+                    .expect("chosen exercise is in the slot pool");
+                // Hard eligibility facts.
+                prop_assert!(!candidate.vetoed);
+                prop_assert!(!candidate.injury_excluded);
+                prop_assert!(!candidate.pattern_disabled);
+                prop_assert!(candidate.pattern.as_ref()
+                    .is_some_and(|p| slot.permitted_patterns.contains(p)));
+                if let Some(rating) = candidate.suitability {
+                    prop_assert!(rating.can_do && rating.will_do && !rating.feels_bad);
+                } else {
+                    prop_assert!(!input.settings.eligibility.require_can_do);
+                }
+                // Dwell cap, unless the whole pool was at cap.
+                let ordering = diagnostics.dwell_ordering.iter()
+                    .find(|o| o.slot_id == slot.id).expect("dwell ordering recorded");
+                if !ordering.all_at_cap {
+                    prop_assert!(candidate.dwell_count < input.settings.dwell.target);
+                }
+                // Spinal: known cost, per distinct exercise, within cap.
+                if !charged.contains(&candidate.exercise_id.as_str()) {
+                    charged.push(&candidate.exercise_id);
+                    spinal_total += candidate.spinal_cost
+                        .expect("chosen spinal cost is known, never assumed zero");
+                }
+                chosen_patterns.push(candidate.volume_target_key.clone());
+            }
+            prop_assert!(spinal_total <= input.constraints.spinal.cap + 1e-9);
+            // Required patterns covered by distinct slots.
+            prop_assert!(covers_all(&input.constraints.required_patterns, &chosen_patterns));
+            // Choose-one: exactly one alternative emitted, unless the
+            // group was skipped as non-essential-empty (warning).
+            for group in &input.choose_one_groups {
+                let count = group.slot_ids.iter()
+                    .filter(|id| emitted.contains(&id.as_str())).count();
+                prop_assert!(count <= 1);
+                if count == 0 {
+                    let all_non_essential = group.slot_ids.iter().all(|id| {
+                        !input.slots.iter().find(|s| &s.id == id).unwrap().essential
+                    });
+                    prop_assert!(all_non_essential);
+                }
+            }
+            // Every non-grouped essential slot is emitted.
+            let grouped: Vec<&str> = input.choose_one_groups.iter()
+                .flat_map(|g| g.slot_ids.iter().map(|s| s.as_str())).collect();
+            for slot in &input.slots {
+                if slot.essential && !grouped.contains(&slot.id.as_str()) {
+                    prop_assert!(emitted.contains(&slot.id.as_str()));
+                }
+            }
+            prop_assert!(diagnostics.search.exhaustive);
+            prop_assert!(!diagnostics.search.budget_bound);
+        }
+    }
+
+    #[test]
+    fn seeded_mode_is_reproducible(input in document()) {
+        let first = resolve(&input).expect("valid");
+        let second = resolve(&input).expect("valid");
+        prop_assert_eq!(first, second);
+    }
+
+    #[test]
+    fn infeasibility_is_only_essential_or_required(input in document()) {
+        let output = resolve(&input).expect("valid");
+        if let ResolverOutput::Infeasible { infeasibility, .. } = &output {
+            match infeasibility.constraint {
+                InfeasibleConstraint::NoEligibleCandidate => {
+                    let slot_id = infeasibility.slot_id.as_ref().expect("slot named");
+                    let slot = input.slots.iter().find(|s| &s.id == slot_id).unwrap();
+                    prop_assert!(slot.essential);
+                }
+                InfeasibleConstraint::ChooseOneUnsatisfiable => {
+                    let any_essential = input.choose_one_groups.iter().any(|group| {
+                        group.slot_ids.iter().any(|id| {
+                            input.slots.iter().find(|s| &s.id == id).unwrap().essential
+                        })
+                    });
+                    prop_assert!(any_essential);
+                }
+                InfeasibleConstraint::RequiredPatternUncovered
+                | InfeasibleConstraint::SpinalCap => {}
+                other => prop_assert!(false, "unexpected infeasibility {other:?}"),
+            }
+        }
+    }
+}
+
+proptest! {
+    /// Missing data is neutral: with stimulus/tax/exposure/previous
+    /// removed, the corresponding classes are exactly the neutral
+    /// values, whatever the rated values would have been.
+    #[test]
+    fn missing_data_is_neutral(stimulus in 1..4_u8, tax in 1..4_u8, intensity in 0.5..1.0_f64) {
+        let mut input = document_single_slot();
+        let candidate = &mut input.slots[0].candidates[0];
+        candidate.stimulus_rating = Some(stimulus);
+        candidate.selection_tax = Some(SelectionTax { axial: tax, systemic: tax, skill: tax, rom: tax });
+        candidate.exposure = Some(ExposureInputs {
+            intensity: Some(intensity),
+            e1rm_quality: Some("ok".to_string()),
+            e1rm_age_days: Some(3),
+        });
+        candidate.suitability = None;
+        input.settings.eligibility.require_can_do = false;
+        // Now remove the facts: classes must read neutral.
+        let candidate = &mut input.slots[0].candidates[0];
+        candidate.stimulus_rating = None;
+        candidate.selection_tax = None;
+        candidate.exposure = None;
+        input.slots[0].previous_choice = None;
+
+        let output = resolve(&input).expect("valid");
+        let ResolverOutput::Resolved { diagnostics, .. } = output else {
+            panic!("single eligible candidate must resolve");
+        };
+        let quality = diagnostics.quality_key.expect("quality key");
+        let classes: BTreeMap<&str, i32> = quality.role_classes[0]
+            .criteria
+            .iter()
+            .map(|c| (c.criterion.as_str(), c.class))
+            .collect();
+        prop_assert_eq!(classes["specificity"], 2);
+        prop_assert_eq!(classes["exposure"], 1);
+        prop_assert_eq!(classes["suitability"], 2);
+        prop_assert!(quality.limitations.iter()
+            .any(|l| l.starts_with("specificity_previous_unknown")));
+        prop_assert!(quality.limitations.iter()
+            .any(|l| l.starts_with("exposure_missing")));
+    }
+}
+
+fn document_single_slot() -> ResolverInput {
+    let mut input = ResolverInput {
+        schema_version: SUPPORTED_SCHEMA_VERSION,
+        session: Session {
+            date: "2027-01-04".to_string(),
+            session_type: "squat".to_string(),
+        },
+        slots: vec![SlotInput {
+            id: "main".to_string(),
+            role: Role::Main,
+            essential: true,
+            scheme: Scheme {
+                sets: 3,
+                reps_low: 5,
+                reps_high: 8,
+                rir_low: Some(2),
+                rir_high: Some(3),
+                rest_seconds: Some(90),
+                load_source: LoadSource::E1rm,
+                power: false,
+                quality_stop: None,
+            },
+            permitted_patterns: vec!["squat".to_string()],
+            previous_choice: None,
+            candidates: vec![candidate(
+                "only".to_string(),
+                "squat",
+                (false, false, false, true, true, false),
+                1,
+                Some(0.0),
+                true,
+            )],
+        }],
+        choose_one_groups: Vec::new(),
+        constraints: Constraints {
+            required_patterns: vec!["squat".to_string()],
+            spinal: SpinalConstraint {
+                cap: 6.0,
+                spent: 0.0,
+            },
+            volume: VolumeConstraint {
+                groups: vec![VolumeGroupConstraint {
+                    group: "squat".to_string(),
+                    target_sets: 6.0,
+                    done_sets: 3.0,
+                }],
+                band_low_total_sets: 5.0,
+                band_high_total_sets: 7.0,
+                tolerance: 0.10,
+                band_min_sets: 1.0,
+            },
+            time_target_minutes: Some(90),
+            top_set: TopSetConstraint {
+                intent: TopSetIntent::Off,
+                backoff_percent: 0.85,
+                fallback_above_rir: 2,
+            },
+        },
+        settings: Settings {
+            dwell: DwellSettings {
+                target: 7,
+                tau: 0.5,
+                probability: 0.10,
+                seed: Some(1),
+            },
+            node_budget: 200_000,
+            role_quality_criteria: RoleQualityCriteria {
+                main: Vec::new(),
+                secondary: Vec::new(),
+                accessory: Vec::new(),
+            },
+            eligibility: EligibilitySettings {
+                require_can_do: false,
+                unrated_mode: UnratedMode::Confirm,
+                will_do_blocks: true,
+                feels_bad_blocks: true,
+            },
+            injury_preference: InjuryPreferenceSettings {
+                enabled: false,
+                active_regions: Vec::new(),
+                level_values: BTreeMap::new(),
+                region_weights: BTreeMap::new(),
+            },
+            warmup: WarmupSettings {
+                enabled: true,
+                percents: vec![0.5],
+                reps: vec![5],
+                bar_kg: 20.0,
+                bar_reps: 10,
+                apply_to_essential: true,
+            },
+            time: TimeSettings {
+                set_seconds: 30.0,
+                warmup_estimate_minutes: 5.0,
+            },
+        },
+    };
+    input.slots[0].candidates[0].dwell_count = 1;
+    input
+}

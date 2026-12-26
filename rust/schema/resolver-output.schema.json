@@ -50,11 +50,49 @@
               "all_at_cap": {
                 "type": "boolean"
               },
-              "ordered_exercise_ids": {
+              "entries": {
+                "type": "array",
                 "items": {
-                  "type": "string"
-                },
-                "type": "array"
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "exercise_id",
+                    "pattern",
+                    "dwell_count",
+                    "weight",
+                    "draw_key",
+                    "last_choice",
+                    "rank"
+                  ],
+                  "properties": {
+                    "exercise_id": {
+                      "type": "string"
+                    },
+                    "pattern": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dwell_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "weight": {
+                      "type": "number"
+                    },
+                    "draw_key": {
+                      "type": "number"
+                    },
+                    "last_choice": {
+                      "type": "boolean"
+                    },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
               },
               "seed_used": {
                 "minimum": 0,
@@ -69,7 +107,7 @@
             },
             "required": [
               "slot_id",
-              "ordered_exercise_ids",
+              "entries",
               "seed_used",
               "all_at_cap"
             ],
@@ -97,6 +135,18 @@
             "nodes_visited": {
               "minimum": 0,
               "type": "integer"
+            },
+            "pruned_spinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pruned_required_pattern": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pruned_bound": {
+              "type": "integer",
+              "minimum": 0
             }
           },
           "required": [
@@ -104,7 +154,10 @@
             "assignments_evaluated",
             "node_budget",
             "budget_bound",
-            "exhaustive"
+            "exhaustive",
+            "pruned_spinal",
+            "pruned_required_pattern",
+            "pruned_bound"
           ],
           "type": "object"
         },
@@ -188,6 +241,27 @@
                 "warning_count": {
                   "minimum": 0,
                   "type": "integer"
+                },
+                "spinal_total": {
+                  "type": "number"
+                },
+                "volume_total_after_sets": {
+                  "type": "number"
+                },
+                "time_estimate_minutes": {
+                  "type": "number"
+                },
+                "stable_order": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "limitations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -198,7 +272,12 @@
                 "time_over_target_minutes",
                 "injury_load",
                 "warning_count",
-                "rank_cost"
+                "rank_cost",
+                "spinal_total",
+                "volume_total_after_sets",
+                "time_estimate_minutes",
+                "stable_order",
+                "limitations"
               ],
               "type": "object"
             },
@@ -206,13 +285,27 @@
               "type": "null"
             }
           ]
+        },
+        "search_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "exclusions",
         "dwell_ordering",
         "search",
-        "quality_key"
+        "quality_key",
+        "search_order",
+        "limitations"
       ],
       "type": "object"
     },
@@ -460,7 +553,7 @@
   },
   "$id": "resolver-output.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Either a valid assignment, a typed infeasibility (which hard constraint, for which slot), or the P0 not_implemented marker. Diagnostics are first-class output.",
+  "description": "Either a valid assignment (P1 selection; loads stubbed until P2) or a typed infeasibility (which hard constraint, for which slot). Diagnostics are first-class output.",
   "oneOf": [
     {
       "additionalProperties": false,
@@ -475,7 +568,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 1
+          "const": 2
         },
         "status": {
           "const": "resolved"
@@ -546,7 +639,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 1
+          "const": 2
         },
         "status": {
           "const": "infeasible"
@@ -562,41 +655,6 @@
         "status",
         "schema_version",
         "infeasibility",
-        "diagnostics",
-        "warnings"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "diagnostics": {
-          "$ref": "#/$defs/diagnostics"
-        },
-        "message": {
-          "type": "string"
-        },
-        "phase": {
-          "type": "string"
-        },
-        "schema_version": {
-          "const": 1
-        },
-        "status": {
-          "const": "not_implemented"
-        },
-        "warnings": {
-          "items": {
-            "$ref": "#/$defs/warning"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "status",
-        "schema_version",
-        "phase",
-        "message",
         "diagnostics",
         "warnings"
       ],
