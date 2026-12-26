@@ -1,0 +1,573 @@
+"""P3 corpus harness + validity checker (issue #80): synthetic data only.
+
+Generated history at multiple scales (including gaps), harness end-to-end
+against the real Rust CLI when the release binary has been built, and
+validity negative tests: tampered Rust output must be caught. No real
+history is read or committed; every exercise, load and date is invented
+or derived from the synthetic pools the exporter produces for an
+in-memory store.
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from strength_coach.store import db, repositories
+
+ROOT = Path(__file__).resolve().parents[1]
+RUST_CLI = ROOT / "rust" / "target" / "release" / "resolver-cli"
+
+
+def _load_tool(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+corpus = _load_tool("rust_corpus")
+validity = _load_tool("rust_validity")
+exporter = _load_tool("export_resolver_input")
+
+SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
+
+
+def build_synthetic_store(path: str = ":memory:", *, sessions: int = 36) -> db.Store:
+    """Generated history: rotating session types, gaps, rated pools.
+
+    Reuses the exporter-test synthetic-store pattern (in-memory store,
+    synthetic profile/ratings) extended with materialised actual
+    sessions (session + raw_row + clean_set, as in
+    ``evaluator_ab._previous_workout``). Performed exercises rotate
+    through each template slot's first pool candidates so e1RM bases,
+    last-used dates and previous choices exist as-of later sessions.
+    Two long gaps (after sessions 12 and 24) are included on purpose:
+    the corpus must include gaps, not filter them out.
+    """
+    store = db.Store(path)
+    conn = store.connection
+    repositories.append_athlete_profile(
+        conn, effective_from="2026-01-01", max_session_minutes=180
+    )
+    pools: dict[str, list[list[str]]] = {}
+    all_ids: set[str] = set()
+    for session_type in SESSION_TYPES:
+        document = exporter.build_document(
+            conn, for_date="2026-02-02", session_type=session_type, seed=42
+        )
+        pools[session_type] = [
+            [c["exercise_id"] for c in slot["candidates"][:3]]
+            for slot in document["slots"]
+            if slot["candidates"]
+        ]
+        for slot in document["slots"]:
+            all_ids.update(c["exercise_id"] for c in slot["candidates"])
+    for exercise_id in sorted(all_ids):
+        repositories.append_exercise_suitability(
+            conn,
+            exercise_id=exercise_id,
+            rated_on="2026-01-02",
+            can_do=True,
+            will_do=True,
+            feels_bad=False,
+        )
+    for index, exercise_id in enumerate(sorted(all_ids)):
+        conn.execute(
+            "INSERT INTO exercise_dwell_state (exercise_id, done_count, updated_at) "
+            "VALUES (?, ?, '2026-01-02T00:00:00Z')",
+            (exercise_id, index % 6),
+        )
+
+    raw_row = 0
+    date = dt.date(2026, 2, 2)
+    for index in range(sessions):
+        if index == 12:
+            date += dt.timedelta(days=21)  # gap: holiday / illness break
+        if index == 24:
+            date += dt.timedelta(days=35)  # longer gap: continuity territory
+        session_type = SESSION_TYPES[index % len(SESSION_TYPES)]
+        session_id = f"synthetic-{index:02d}"
+        performed: list[str] = []
+        for slot_index, candidates in enumerate(pools[session_type]):
+            performed.append(
+                candidates[(index // len(SESSION_TYPES) + slot_index) % len(candidates)]
+            )
+        performed = list(dict.fromkeys(performed))
+        conn.execute(
+            "INSERT INTO session (session_id, occurred_on, workout_label, "
+            "set_count, working_set_count, exercise_count, main_lifts, "
+            "session_type, source) VALUES (?, ?, 'synthetic', ?, ?, ?, ?, ?, 'workout')",
+            (
+                session_id,
+                date.isoformat(),
+                3 * len(performed),
+                3 * len(performed),
+                len(performed),
+                json.dumps(performed[:1]),
+                session_type,
+            ),
+        )
+        for exercise_id in performed:
+            load = 30.0 + (sum(exercise_id.encode()) % 90)
+            for _ in range(3):
+                raw_row += 1
+                conn.execute(
+                    "INSERT INTO raw_row (table_name, source_row, file_sha256, payload) "
+                    "VALUES ('training', ?, ?, ?)",
+                    (raw_row, f"synthetic-{raw_row}", json.dumps({"exercise": exercise_id})),
+                )
+                raw_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                conn.execute(
+                    "INSERT INTO clean_set (raw_id, session_id, occurred_on, "
+                    "exercise_id, raw_exercise, load_kg, load_basis, reps, "
+                    "reps_unit, rir, rir_source, velocity_present, "
+                    "is_working_set, flags) VALUES (?, ?, ?, ?, ?, ?, "
+                    "'external', 5, 'reps', 2, 'logged', 0, 1, '[]')",
+                    (
+                        raw_id,
+                        session_id,
+                        date.isoformat(),
+                        exercise_id,
+                        exercise_id,
+                        load,
+                    ),
+                )
+        date += dt.timedelta(days=3)
+    conn.commit()
+    return store
+
+
+@pytest.fixture(scope="module")
+def synthetic_store():
+    store = build_synthetic_store(sessions=36)
+    yield store
+    store.close()
+
+
+# ---------------------------------------------------------------------------
+# Corpus selection at multiple scales, gaps included
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("requested", [6, 18, 36])
+def test_select_sessions_scales_and_gaps(synthetic_store, requested: int) -> None:
+    selected = corpus.select_sessions(synthetic_store.connection, requested)
+    assert selected["actual_total"] == 36
+    assert len(selected["sessions"]) == requested
+    dates = [s["date"] for s in selected["sessions"]]
+    assert dates == sorted(dates)
+    assert {s["session_type"] for s in selected["sessions"]} <= set(SESSION_TYPES)
+    if requested == 36:
+        gaps = [
+            s["gap_days_from_previous_actual"]
+            for s in selected["sessions"]
+            if s["gap_days_from_previous_actual"] is not None
+        ]
+        assert max(gaps) >= 35  # the long gap is included, not filtered
+
+
+def test_select_sessions_thin_history_is_graceful() -> None:
+    store = build_synthetic_store(sessions=3)
+    try:
+        selected = corpus.select_sessions(store.connection, 36)
+    finally:
+        store.close()
+    assert len(selected["sessions"]) == 3
+    assert selected["actual_total"] == 3
+
+
+def test_select_sessions_excludes_voided_unknown_and_empty(synthetic_store) -> None:
+    conn = synthetic_store.connection
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, set_count, "
+        "working_set_count, exercise_count, session_type, voided) "
+        "VALUES ('synthetic-voided', '2026-08-01', 1, 1, 1, 'squat', 1)"
+    )
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, set_count, "
+        "working_set_count, exercise_count, session_type) "
+        "VALUES ('synthetic-cardio', '2026-08-02', 1, 1, 1, 'cardio')"
+    )
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, set_count, "
+        "working_set_count, exercise_count, session_type) "
+        "VALUES ('synthetic-empty', '2026-08-03', 0, 0, 0, 'squat')"
+    )
+    try:
+        selected = corpus.select_sessions(conn, 36)
+    finally:
+        conn.rollback()
+    assert len(selected["sessions"]) == 36
+    assert selected["excluded"]["voided"] == 1
+    assert selected["excluded"]["session_type:cardio"] == 1
+    assert selected["excluded"]["no_working_sets"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Load buckets, classification, budget verdict (pure units)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("rust_load", "python_load", "increment", "bucket"),
+    [
+        (100.0, 100.0, 2.5, "exact"),
+        (102.5, 100.0, 2.5, "one_increment"),
+        (104.0, 100.0, 2.5, "within_5pct"),
+        (110.0, 100.0, 2.5, "beyond_5pct"),
+        (None, 100.0, 2.5, "incomparable"),
+        (100.0, None, 2.5, "incomparable"),
+        (None, None, 2.5, "both_unknown"),
+    ],
+)
+def test_load_bucket(rust_load, python_load, increment, bucket) -> None:
+    assert corpus.load_bucket(rust_load, python_load, increment) == bucket
+
+
+def _fixture() -> tuple[dict, dict]:
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text(encoding="utf-8")
+    )
+    output = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-output-resolved.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    return document, output
+
+
+def _python_items_matching(output: dict) -> list[dict]:
+    return [
+        {
+            "exercise_id": entry["exercise_id"],
+            "sets": entry["sets"],
+            "reps_low": entry["reps_low"],
+            "reps_high": entry["reps_high"],
+            "rir_target": entry["effective_rir"],
+            "load_kg": entry["load_kg"],
+            "rounding_increment_kg": 2.5,
+            "load_basis": "synthetic",
+            "unknown_load_reason": None,
+            "load_factor": 1.0,
+            "e1rm_kg": entry["adjusted_e1rm_kg"],
+        }
+        for entry in output["assignment"]
+    ]
+
+
+def test_classify_identical_and_different_valid() -> None:
+    document, output = _fixture()
+    rust = {"ok": True, "output": output}
+    python = {"ok": True, "items": _python_items_matching(output)}
+    result = corpus.classify(document, rust, [], python)
+    assert result["category"] == "identical"
+    assert result["selection_identical"] is True
+
+    python["items"][1]["load_kg"] += 20.0  # same exercises, load diverges
+    result = corpus.classify(document, rust, [], python)
+    assert result["category"] == "different_valid"
+    assert "load" in result["first_diverging_step"]
+    beyond = [c for c in result["load_comparisons"] if c["bucket"] == "beyond_5pct"]
+    assert len(beyond) == 1
+    assert "rust_modifier_reasons" in beyond[0]
+
+    python = {"ok": True, "items": _python_items_matching(output)}
+    python["items"][1]["exercise_id"] = "not_in_any_pool"
+    result = corpus.classify(document, rust, [], python)
+    assert result["category"] == "different_valid"
+    assert "candidate pool" in result["first_diverging_step"]
+
+
+def test_classify_failure_categories() -> None:
+    document, output = _fixture()
+    infeasible = {
+        "status": "infeasible",
+        "schema_version": 3,
+        "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
+        "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
+        "warnings": [],
+    }
+    ok_python = {"ok": True, "items": _python_items_matching(output)}
+    failed_python = {"ok": False, "items": [], "error": "boom"}
+    assert (
+        corpus.classify(document, {"ok": True, "output": infeasible}, [], ok_python)[
+            "category"
+        ]
+        == "rust_infeasible_python_ok"
+    )
+    assert (
+        corpus.classify(document, {"ok": True, "output": infeasible}, [], failed_python)[
+            "category"
+        ]
+        == "both_failed"
+    )
+    assert (
+        corpus.classify(document, {"ok": True, "output": output}, [], failed_python)[
+            "category"
+        ]
+        == "python_failed_rust_ok"
+    )
+    violation = validity.Violation("load_inconsistent", "tampered")
+    assert (
+        corpus.classify(document, {"ok": True, "output": output}, [violation], ok_python)[
+            "category"
+        ]
+        == "rust_invalid"
+    )
+
+
+def _record(nodes: int, budget: int, bound: bool, raised=None) -> dict:
+    return {
+        "rust": {
+            "search": {
+                "nodes_visited": nodes,
+                "node_budget": budget,
+                "budget_bound": bound,
+            }
+        },
+        "raised_budget": raised,
+    }
+
+
+def test_budget_verdict_rule_branches() -> None:
+    assert corpus.budget_verdict([])["code"] == "inconclusive"
+
+    stands = corpus.budget_verdict([_record(100, 200_000, False)] * 10)
+    assert stands["code"] == "exhaustive_stands"
+
+    raised_match = {
+        "ok": True,
+        "search": {"nodes_visited": 558_000, "budget_bound": False},
+        "selection_matches_best_so_far": True,
+    }
+    raise_it = corpus.budget_verdict(
+        [_record(200_000, 200_000, True, raised_match)] * 10
+    )
+    assert raise_it["code"] == "raise_budget"
+    assert raise_it["recommended_budget_at_least"] == 558_000
+
+    raised_changed = {**raised_match, "selection_matches_best_so_far": False}
+    beam = corpus.budget_verdict(
+        [_record(200_000, 200_000, True, raised_changed)] * 10
+    )
+    assert beam["code"] == "beam_fallback_design"
+
+    raised_still_bound = {
+        "ok": True,
+        "search": {"nodes_visited": 5_000_000, "budget_bound": True},
+        "selection_matches_best_so_far": True,
+    }
+    beam = corpus.budget_verdict(
+        [_record(200_000, 200_000, True, raised_still_bound)] * 10
+    )
+    assert beam["code"] == "beam_fallback_design"
+
+
+# ---------------------------------------------------------------------------
+# Validity checker: fixture passes, tampering is caught
+# ---------------------------------------------------------------------------
+
+
+def test_validity_fixture_is_valid() -> None:
+    document, output = _fixture()
+    assert validity.validate_output(document, output) == []
+
+
+def test_validity_infeasible_well_formed_and_error_invalid() -> None:
+    document, _output = _fixture()
+    infeasible = {
+        "status": "infeasible",
+        "schema_version": 3,
+        "infeasibility": {
+            "constraint": "required_pattern_uncovered",
+            "slot_id": None,
+            "detail": "synthetic",
+        },
+        "diagnostics": {"search": {"nodes_visited": 5, "node_budget": 100}},
+        "warnings": [],
+    }
+    assert validity.validate_output(document, infeasible) == []
+    error = {"status": "error", "error": {"code": "invalid_input", "message": "x"}}
+    assert [v.code for v in validity.validate_output(document, error)] == ["error_output"]
+
+
+@pytest.mark.parametrize(
+    ("name", "tamper", "expected_code"),
+    [
+        (
+            "pool containment",
+            lambda doc, out: out["assignment"][1].update(exercise_id="invented_lift"),
+            "pool_containment",
+        ),
+        (
+            "load invented upward",
+            lambda doc, out: out["assignment"][1].update(
+                load_kg=out["assignment"][1]["load_kg"] + 5.0
+            ),
+            "load_inconsistent",
+        ),
+        (
+            "adjusted e1rm tampered",
+            lambda doc, out: out["assignment"][1].update(adjusted_e1rm_kg=999.0),
+            "load_inconsistent",
+        ),
+        (
+            "warm-up rung dropped",
+            lambda doc, out: out["assignment"][1]["warmups"].pop(),
+            "warmup_ramp",
+        ),
+        (
+            "top-set load tampered",
+            lambda doc, out: out["assignment"][1]["top_set"]["top_set"].update(
+                load_kg=999.0
+            ),
+            "top_set_structure",
+        ),
+        (
+            "choose-one both alternatives",
+            lambda doc, out: out["assignment"].append(
+                {
+                    **copy.deepcopy(out["assignment"][-1]),
+                    "slot_id": "core_isometric",
+                    "exercise_id": "synthetic_plank",
+                }
+            ),
+            "choose_one_exactly_one",
+        ),
+        (
+            "spinal cap lowered under the assignment",
+            lambda doc, out: doc["constraints"]["spinal"].update(cap=1.0),
+            "spinal_cap",
+        ),
+        (
+            "required pattern added uncovered",
+            lambda doc, out: doc["constraints"]["required_patterns"].append(
+                "vertical_pull"
+            ),
+            "required_pattern_uncovered",
+        ),
+        (
+            "scheme sets tampered",
+            lambda doc, out: out["assignment"][1].update(sets=99),
+            "scheme_mismatch",
+        ),
+        (
+            "volume ledger tampered",
+            lambda doc, out: out["volume_ledger"][0].update(after_sets=99.0),
+            "volume_ledger",
+        ),
+        (
+            "essential slot dropped",
+            lambda doc, out: out["assignment"].pop(1),
+            "essential_slot_missing",
+        ),
+    ],
+)
+def test_validity_negative_tampering_caught(name, tamper, expected_code) -> None:
+    document, output = _fixture()
+    document = copy.deepcopy(document)
+    output = copy.deepcopy(output)
+    tamper(document, output)
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert expected_code in codes, f"{name}: {codes}"
+
+
+def test_validity_ineligible_and_dwell_cap_chosen_caught() -> None:
+    document, output = _fixture()
+    # synthetic_front_squat is in the squat pool at the dwell cap;
+    # synthetic_paused_squat is cannot-do. Choosing either must be caught.
+    for exercise_id, code in [
+        ("synthetic_front_squat", "dwell_cap"),
+        ("synthetic_paused_squat", "ineligible_chosen"),
+        ("synthetic_squat_to_box", "ineligible_chosen"),  # constraint veto
+    ]:
+        tampered = copy.deepcopy(output)
+        tampered["assignment"][1]["exercise_id"] = exercise_id
+        codes = [v.code for v in validity.validate_output(document, tampered)]
+        assert code in codes, f"{exercise_id}: {codes}"
+
+
+# ---------------------------------------------------------------------------
+# Harness end-to-end on synthetic history (real Rust CLI)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(
+    not RUST_CLI.exists(),
+    reason="release resolver-cli not built (cargo build --release -p resolver-cli)",
+)
+@pytest.mark.parametrize("sessions", [3, 6])
+def test_harness_end_to_end_synthetic(synthetic_store, sessions: int) -> None:
+    report = corpus.run_corpus(
+        synthetic_store.connection,
+        sessions=sessions,
+        seed=42,
+        entropy_repeats=1,
+        rust_cli=RUST_CLI,
+        node_budget=3_000,  # small budget keeps the test fast; verdict logic is unit-tested
+        raised_budget_multiplier=4,
+        rust_timeout_seconds=60,
+    )
+    assert len(report["sessions"]) == sessions
+    assert report["summary"]["sessions"] == sessions
+    assert sum(report["summary"]["categories"].values()) == sessions
+    for record in report["sessions"]:
+        assert record["category"] in corpus.CATEGORIES
+        # The independent checker must not false-flag real Rust output.
+        assert record["rust"]["violations"] == [], record
+        assert record["rust"]["search"]["nodes_visited"] <= 3_000
+        assert len(record["entropy_repeats"]) == 1
+        assert record["entropy_repeats"][0]["violations"] == []
+        if record["rust"]["search"]["budget_bound"]:
+            assert record["raised_budget"] is not None
+            assert record["raised_budget"]["node_budget"] == 12_000
+    markdown = corpus.render_markdown(report)
+    assert "Budget verdict" in markdown
+    assert "per-exposure" in markdown
+    json.dumps(report)  # report is JSON-serialisable exactly as written
+
+
+@pytest.mark.skipif(
+    not RUST_CLI.exists(),
+    reason="release resolver-cli not built (cargo build --release -p resolver-cli)",
+)
+def test_harness_cli_writes_report_and_is_read_only(tmp_path) -> None:
+    db_path = tmp_path / "synthetic.db"
+    store = build_synthetic_store(str(db_path), sessions=8)
+    store.close()
+    before = db_path.read_bytes()
+    out_dir = tmp_path / "report"
+    exit_code = corpus.main(
+        [
+            "--db",
+            str(db_path),
+            "--sessions",
+            "4",
+            "--seed",
+            "42",
+            "--entropy-repeats",
+            "1",
+            "--rust-cli",
+            str(RUST_CLI),
+            "--node-budget",
+            "3000",
+            "--raised-budget-multiplier",
+            "4",
+            "--out-dir",
+            str(out_dir),
+        ]
+    )
+    assert exit_code == 0
+    report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert len(report["sessions"]) == 4
+    assert (out_dir / "report.md").exists()
+    assert db_path.read_bytes() == before  # read-only: database untouched

@@ -1,0 +1,862 @@
+# Rust resolver experiment (issue #80)
+
+An experiment in implementing the resolver principles differently in Rust.
+It does not need to match the Python code or produce the same prescription;
+it must follow the same principles. Eventually intended for on-device
+(iPhone) and server use; for now it is standalone and judged by the owner
+("it works when I say it works"). No production behaviour changes until a
+possible P4, and then only on owner approval.
+
+**Status: P3 implemented, owner corpus run pending.** Selection
+(eligibility, dwell, exhaustive search, evaluator/role-quality
+hierarchy, typed infeasibility) plus clean modifiers, load solving,
+top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
+the corpus harness + independent validity checker (P3, below). Loads
+are computed **once, for the winning assignment only** — never inside
+search evaluation (benchmark constraint). Unknown e1RM is a null load
+plus `needs_load_basis`, never invented. Schema version is **3** (P2
+broke v2: modifier inputs/constants, continuity anchors, top-set
+blockers/top RIR, load output fields; clean-slate, no shims). The P3
+harness has run on synthetic history only; the real-corpus verdict
+awaits the owner's odroid-1 run (commands below) — no real data has
+been through it yet, and its report is shared, never committed.
+
+Canonical reference for the principles:
+`docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80.
+
+## Why this exists
+
+The Python resolver is the production authority. This experiment asks a
+different question: if the same principles were implemented from scratch in
+Rust — typed quality key, exhaustive-first search, diagnostics as
+first-class output, typed infeasibility — would the result be easier to
+reason about, faster, and portable enough to run on-device as well as on
+the server? Parity with Python output is explicitly **not** the goal;
+validity under the principles is. Divergence from Python is data for the
+owner's judgement (P3 corpus harness), not a failure by default.
+
+This is a narrower revival than `docs/plans/RUST-RESOLVER-PORT.md`, which
+planned a full prescription-build sidecar (parity by validity, Python
+adapter, shadow rollout) and was deferred on 2026-12-18 with no work
+package active. That plan ported the whole build reachable from
+`build_from_inputs`; this experiment is the resolver algorithm only —
+selection, loads and volume — reimplemented from principles, free to
+differ. The deferred plan's rollout ideas (shadow mode, validity guard,
+fallback) are retained as the possible P4 here, nothing more.
+
+## Principles
+
+These are the contract. Code that violates one is wrong even if its output
+looks plausible.
+
+### Keep exactly
+
+- **Finite explicit candidate pools.** Nothing outside a slot's pool can
+  be chosen. The pool is input, not something the core invents or widens.
+- **Hard feasibility before soft comparison.** Lexicographic hierarchy, no
+  composite score. A weighted score could let a good stimulus number
+  outvote a spinal-cap breach; a lexicographic key cannot.
+- **One owner per signal.** Dwell owns repetition/variation; the evaluator
+  owns specificity, exposure, suitability, complementarity, coverage and
+  stimulus-to-fatigue. No signal is scored twice by two layers.
+- **Missing data is neutral/unknown, never optimistic.** Unknown tax is
+  not cheap, unknown spinal cost is not zero, an unknown e1RM basis never
+  becomes an invented load, an unrated candidate is not assumed suitable.
+  In the schema this is `Option::None` / `DemandLevel::Unknown`, distinct
+  from every rated value.
+- **Non-determinism is acceptable** (owner decision, 2026-12-26).
+  Reproducibility from input is **not** required. An optional dwell seed
+  (`settings.dwell.seed`) can pin the draw for tests, but the schema does
+  not promise that the same input yields the same output.
+
+### Keep the principle, change the mechanism
+
+- **Dwell.** Python uses a bounded factor + deterministic SHA-256 draw +
+  demote-last-choice: three mechanisms for one job. Rust mechanism
+  (implemented): one seeded weighted draw within pattern class, weight
+  `0.10 + (1 - exp(-count/tau))`, last choice folded into the weighting
+  (weight × `1 - probability`), recorded in diagnostics. Seeded in
+  tests, free otherwise — and the seed actually used is always reported,
+  so any ordering can be reproduced by pinning it. Cap semantics carry
+  over: candidates at/above `settings.dwell.target` rotate out, unless
+  every eligible candidate is at the cap, in which case the pool is
+  kept whole with a `dwell_all_at_cap` warning.
+- **Role quality.** The hierarchy is hard-coded as types — a typed quality
+  key with derived `Ord` (`evaluator::QualityKey`, field order *is* the
+  hierarchy) — so adding a criterion in the wrong place is a visible type
+  change. Only criterion *order* per role is configurable
+  (`settings.role_quality_criteria`); unknown criterion names are skipped
+  with a limitation, never guessed. Class values are code, not YAML.
+- **Search.** Exhaustive DFS over complete assignments, units assigned
+  most-constrained-first, with spinal / required-pattern / lexicographic
+  prefix pruning (below). A node budget (`settings.node_budget`) is the
+  safety valve: when it binds, the best-so-far is returned with
+  `budget_bound` in diagnostics and a `search_budget_bound` warning.
+  Beam search only as a bounded fallback if exhaustive proves intractable.
+
+### Drop / demote
+
+- **The old additive score fallback** in the quality key. If every
+  principled component ties, rank cost + stable catalogue order is the
+  honest tie-break.
+- **Suggestion-only candidates.** The core sees only assignable
+  candidates; preview filtering is adapter work. The exporter still
+  exports raw pools (unrated candidates with `suitability: null` plus the
+  eligibility settings), but eligibility excludes suggestion-only
+  candidates with a named reason, so an automatic assignment never
+  contains one.
+- **Fingerprint/snapshot attachment.** Provenance is the caller's job. The
+  core returns assignment + diagnostics; whoever persists it stamps
+  fingerprints. Keeps the core pure and the on-device story clean.
+
+### Add
+
+- **Typed infeasibility output.** Either a valid assignment, or which hard
+  constraint made it infeasible and for which slot
+  (`InfeasibleConstraint`). The caller decides the fallback; the algorithm
+  never quietly improvises.
+- **Diagnostics as first-class output.** Every exclusion with its reason,
+  the dwell ordering, search statistics and the quality-key breakdown must
+  be reconstructible from the output document alone.
+- **Property tests as spec**: never chooses outside the pool, hard
+  constraints never violated, choose-one exactly-one, missing-data
+  neutrality, seeded-mode reproducibility, infeasibility only for
+  essential/required structure (`resolver-core/tests/properties.rs`).
+
+## Architecture
+
+Three layers, one dependency direction:
+
+1. **`resolver-core`** — pure, no I/O, no clock, no filesystem, no
+   database. Input document in, output document out. Modules:
+   `eligibility`, `dwell`, `search`, `evaluator`, `role_quality`,
+   `resolve` (pipeline), plus `input`/`output` document types.
+   Eventually intended to compile unchanged for on-device (static lib /
+   XCFramework) and server (sidecar). Dependencies: `serde` /
+   `serde_json` only (`proptest` is dev-only).
+2. **`resolver-cli`** — thin binary: JSON on stdin, one JSON document on
+   stdout, human diagnostics on stderr, typed error documents and
+   documented exit codes (below). Server-sidecar and corpus-harness entry
+   point.
+3. **Adapters (later, only if the owner says it works)** — Python sidecar
+   caller + validity guard + fallback; Swift/UniFFI bindings. Not part of
+   P0–P3.
+
+Supporting pieces:
+
+- `schema/resolver-input.schema.json`,
+  `schema/resolver-output.schema.json` — hand-written JSON Schemas
+  mirroring the Rust types. A core test checks required top-level fields,
+  candidate facts and output statuses stay in sync; schemas document the
+  contract for non-Rust consumers, Rust types are the authority.
+- `fixtures/` — synthetic session input (seed pinned) + the recorded
+  resolved output for it. Invented data only; real history is never
+  committed.
+- `../tools/export_resolver_input.py` — Python exporter (adapter) that
+  resolves a real input document from database and config. Read-only. Its
+  output contains real history-derived facts: keep local, never commit.
+- `../tools/rust_corpus.py` — P3 corpus harness (below): last 36 actual
+  sessions, Rust vs Python re-run as-of, divergence report. Read-only.
+- `../tools/rust_validity.py` — independent validity checker: output vs
+  input document only, no `strength_coach` imports, rules restated from
+  this README. The harness runs it on every Rust result.
+
+The core never reads YAML, SQLite or the clock, and never interprets
+config. Everything arrives resolved in the input document — the seam a
+phone adapter would need as much as the server.
+
+## Algorithm (selection core + P2 loads)
+
+Pipeline: eligibility → dwell → exhaustive search → evaluator.
+`resolve()` either returns a valid assignment with diagnostics, or a
+typed infeasibility; it never quietly improvises a fallback.
+
+### Eligibility (`eligibility.rs`)
+
+Hard pass/fail before everything, first matching reason recorded, in
+stable order (slot template order, then pool catalogue order):
+pattern disabled → pattern not permitted (including unclassified) →
+constraint veto → injury exclusion → suitability. Suitability:
+unrated is assignable only when `require_can_do` is off (deliberate
+opt-in, neutral class); when it is on, unrated is suggestion-only
+(`confirm`) or excluded (`exclude`) — either way not assignable here.
+A rated `can_do=false` always excludes. `will_do=false` /
+`feels_bad=true` never assign; the block flags only decide whether
+Python would show them as suggestions, and the exclusion detail says
+which. Suggestion-only candidates therefore never reach search.
+
+### Dwell (`dwell.rs`)
+
+Cap first: at/above `settings.dwell.target` rotates out
+(`dwell_cap` exclusion); if every eligible candidate is at cap the
+pool is kept whole, `all_at_cap` set, `dwell_all_at_cap` warning.
+Then one weighted draw **within pattern class** — classes keep
+first-appearance catalogue order, dwell never moves a candidate
+across a class. Weight is `0.10 + f(count)` with the bounded factor
+`f(c) = 1 - exp(-c/tau)` (exploration floor keeps zero-dwell lifts
+reachable; incumbents are sticky). The slot's last choice (most
+recent `last_choice_date` among eligible, else the previous choice
+when in pool) is folded into the weighting: weight ×
+`(1 - probability)`, retained as fallback, never removed. Sampling
+is Efraimidis–Spirakis (`u^(1/weight)` keys, higher first) from a
+SplitMix64 generator seeded per slot from the base seed; weights,
+keys, last-choice flag and rank are all in diagnostics. Rank (0-based
+dwell position) feeds rank cost, the final tie-break.
+
+### Search (`search.rs`)
+
+Exhaustive DFS over complete assignments. A *unit* is a slot or a
+choose-one group (exactly one alternative emitted, with its own
+scheme/pool; coverage and volume count only the chosen one). Units
+assign **most-constrained-first** (fewest dwell-ordered options, ties
+by template order); the order is recorded as
+`diagnostics.search_order` (groups named by group id). Options try in
+dwell-rank order, so the first complete assignment is already a
+strong best-so-far.
+
+Pruning, all sound (never removes the winner):
+
+- **Spinal:** running per-exposure total (distinct exercises only)
+  plus `spent` must stay within cap. A candidate with unknown spinal
+  cost is pruned — feasibility cannot be proved for it, and unknown
+  is never read as zero.
+- **Required-pattern feasibility:** required patterns must remain
+  matchable to distinct units (assigned covering units plus
+  unassigned units with a covering option), checked by bipartite
+  matching.
+- **Lexicographic bounding:** if even the optimistic band/top-set
+  prefix (band reachable given remaining units' managed-set ranges;
+  top-set not certainly penalised) ranks below the best-so-far's
+  prefix, prune — later components cannot overcome a prefix deficit.
+  When the optimistic prefix only ties the best-so-far, an optimistic
+  role-class vector is compared too: exact classes where already
+  determined (assigned main criteria; secondary complementarity once
+  the main lift is assigned; per-criterion maxima over an unassigned
+  main unit's options), scale maxima elsewhere, ignoring interactions
+  (coverage, redundancy, volume) that can only lower actual classes.
+  Component-wise optimism is lexicographically at least any
+  completion, so pruning below the best-so-far is sound; the bound is
+  skipped when a unit could emit more than one role. Leaves compare
+  by an allocation-light key core; the winner is re-evaluated in full
+  for its breakdown. Measured on synthetic empty-history exporter
+  documents (62–92 candidates, 7–10 units): exhaustive search is
+  0.11M–6.57M nodes, so the default 200,000 budget binds on three of
+  four session types (release ~0.3–0.5 s to the budget), but the
+  dwell-ordered best-so-far matched the exhaustive winner in all
+  four. The role bound pruned nothing there — no history means every
+  main candidate shares the neutral classes; with real history it
+  bites earlier. Right budget is a P3 corpus measurement.
+
+Node budget: one node is one DFS visit (root included);
+`settings.node_budget` caps visits. When it binds, search stops,
+`budget_bound=true`, `exhaustive=false`, and the best-so-far is
+returned with a warning — or typed `search_budget_exhausted`
+infeasibility when no complete assignment was reached. Prune counts
+(`pruned_spinal`, `pruned_required_pattern`, `pruned_bound`) are in
+diagnostics.
+
+Empty pools: a non-essential slot/group with no eligible candidate
+is skipped with a warning (`slot_skipped_no_eligible_candidate` /
+`choose_one_group_skipped_no_eligible_candidate`) — never a voluntary
+skip when options exist. Typed infeasibility is reserved for
+essential structure: essential slot empty
+(`no_eligible_candidate`), essential choose-one group empty
+(`choose_one_unsatisfiable`), required pattern uncoverable
+(`required_pattern_uncovered`), spinal cap (`spinal_cap`), or budget
+exhaustion with no assignment. A skipped slot that was the only
+cover for a required pattern therefore still yields
+`required_pattern_uncovered`, not a quiet omission.
+
+### Evaluator and role quality (`evaluator.rs`, `role_quality.rs`)
+
+Hard feasibility first: per-exposure spinal cap and required-pattern
+coverage by distinct slots (pool containment, eligibility and
+choose-one structure hold by search construction). Then the typed
+lexicographic key, greater is better, field order is the hierarchy
+(`RESOLVER-ALGORITHM.md` §6):
+
+1. **Band gate:** post-session total over constrained groups inside
+   `[band_low, band_high]` beats outside, unconditionally. Sets with
+   no volume-target key or no constrained group count towards no
+   group. No computable band (no groups / no positive target) reads
+   inside with a `volume_band_not_computable` limitation.
+2. **Top-set intent:** only a *required* intent left unsatisfied (on
+   the supplied `top_set_would_apply` fact for the chosen main
+   candidate) ranks below neutral/satisfied. Preferred fallback is
+   not penalised, matching Python. Unknown fact / no main is neutral
+   with a limitation, never a violation or a satisfaction claim.
+   Breakdown `top_set_intent_satisfied` is `null` when intent is off,
+   there is no main, or the fact is unknown.
+3. **Role classes**, main → secondary → accessory (power excluded),
+   slots in template order, criteria in configured order, classes
+   exactly per §6.1 (see below).
+4. **Volume closeness:** symmetric error, sum of per-group
+   `|after - target|` over sum of targets; `null` when not
+   computable.
+5. **Recovery/practicality:** time over target (estimate =
+   `Σ sets×(set_seconds+rest)/60 + warmup_estimate_minutes`; no
+   target reads 0 with a limitation), then active-region injury
+   load, then assignment warning count. Injury load is the highest
+   per-region weighted demand over working sets counting only
+   exercises linked to that region (`injury_regions`), unknown
+   demand at the neutral level value; `null` when off / no active
+   region / uncomputable. Assignment warnings are
+   `unrated_selected` and `unknown_load_basis`; global warnings
+   (all-at-cap, skipped, budget) are constant across
+   assignments and not counted.
+6. **Rank cost** (sum of dwell ranks), then **stable order**
+   (`slot=exercise` pairs in template order, smaller wins).
+
+No additive score anywhere; float components are quantised to
+integer micro-units inside the key so `Ord` is total and exact, with
+unquantised values in the breakdown. Missing data is neutral plus a
+named limitation (`code:slot_id` in `diagnostics.limitations` and
+`quality_key.limitations`), never optimistic.
+
+Role classes (§6.1, class values are code):
+
+- **Main specificity:** same lift 3, same lift-group family 2, same
+  pattern 1, another permitted pattern 0; unknown previous choice
+  neutral 2. **Exposure:** intensity ≥ 0.80 with `ok` e1RM quality
+  aged ≤ 14d is 2, partial (age ≤ 45d) 1, missing 1, below band 0.
+  **Suitability:** explicit positive 3, unrated 2, caution 1.
+- **Secondary complementarity** vs the main lift actually selected:
+  same pattern / volume-target key / lift-group family 1, different
+  pattern 3, missing taxonomy 2. **Volume usefulness:** deficit
+  filled within 15% tolerance 3, already at target 1, filled past
+  tolerance 2, missing 2. **Redundancy** vs main + other selected
+  non-power work: duplicate pattern/key/family (or same exercise) 1,
+  shared primary muscle 2, complementary 3, missing 2.
+- **Accessory coverage:** pattern/family already supplied by other
+  selected work 1, uncovered 3, missing 2 (own slot excluded,
+  symmetric across accessories). **Productive volume:** same deficit
+  rule as volume usefulness. **Stimulus-to-fatigue:** supplied
+  stimulus rating (1–3) × highest mandatory tax axis (accessory:
+  axial+skill; essential: axial+systemic+skill) through the §6.1
+  matrix (high/low 4 … low/high 0, incomparable trade-offs share a
+  class); missing either input neutral 2 with
+  `stimulus_to_fatigue_missing_rating`.
+
+### Spinal arithmetic (P1 decision 1, option B)
+
+Per-exposure sum: candidate `spinal_cost` is the base cost of one
+exposure, summed once per **distinct** chosen exercise in the
+session, no set-count or intensity scaling.
+`constraints.spinal.spent` is exported in the same units (one base
+cost per distinct (session, exercise) exposure already performed
+this week). This is deliberately simpler than Python's
+set/intensity-scaled weekly rule; divergence reports (P3) must note
+the unit difference. `spinal_cost: 0.0` means known not to count
+(not high-fatigue-spinal or excluded pattern — the Python rule's
+gates); `null` means it counts but the base cost is unknown, and
+such a candidate is pruned.
+
+## Input document reference
+
+Schema version 3 (`schema_version: 3`). Unknown versions are rejected with
+a typed error, never guessed. Unknown fields are rejected everywhere
+(`deny_unknown_fields`): a field the core does not understand is a schema
+mismatch, not something to silently ignore.
+
+"Resolved" means the exporter/adapter has already applied config, history
+and policy to produce a plain fact. Nothing in the document requires the
+core to re-derive meaning from raw config.
+
+### Top level
+
+| Field | Type | Semantics |
+|---|---|---|
+| `schema_version` | integer | Must be `2`. Checked before the rest of the document is decoded. |
+| `session` | object | Which session is being resolved. |
+| `slots` | array | Slots in template order. |
+| `choose_one_groups` | array (default `[]`) | Alternative slot groups; exactly one per group emitted. |
+| `constraints` | object | Hard constraints and targets for this session/week. |
+| `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, warm-up, time. |
+
+### `session`
+
+| Field | Type | Semantics |
+|---|---|---|
+| `date` | string `YYYY-MM-DD` | Session date; a document label, core does not read the clock. |
+| `session_type` | string | E.g. `squat`, `hinge`, `bench_squat`, `bench_hinge`. Opaque beyond diagnostics. |
+
+### `slots[]`
+
+| Field | Type | Semantics |
+|---|---|---|
+| `id` | string | Slot id, unique within the session (e.g. `squat_main`). |
+| `role` | enum | `main` \| `secondary` \| `accessory` \| `power`. Drives role-quality criteria. Power = intent/quality, not a load target. |
+| `essential` | bool | Non-negotiable session structure: empty eligible pool is typed infeasibility (non-essential skips with warning); also gates warm-ups via `settings.warmup.apply_to_essential` (P2) and mandatory tax axes. |
+| `scheme` | object | Prescription for whoever fills the slot. Belongs to the slot alternative, not the exercise. |
+| `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
+| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
+| `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
+
+### `slots[].scheme`
+
+| Field | Type | Semantics |
+|---|---|---|
+| `sets` | integer | Working sets. |
+| `reps_low` / `reps_high` | integer | Rep range; seconds for time-based candidates. |
+| `rir_low` / `rir_high` | integer \| null | RIR target range; `null` for power/quality-stop. |
+| `rest_seconds` | integer \| null | Rest between sets; feeds time estimate. |
+| `load_source` | enum | `e1rm` \| `double_progression` \| `bodyweight`. |
+| `power` | bool | Power scheme: intent/quality, not load target. |
+| `quality_stop` | string \| null | Stop rule for power work instead of RIR, when configured. |
+
+### `slots[].candidates[]`
+
+`null` always means unknown, never a default.
+
+| Field | Type | Semantics |
+|---|---|---|
+| `exercise_id` | string | Canonical id; history keys off it. |
+| `pattern` | string \| null | Fine taxonomy pattern; `null` unclassified, eligibility decides. |
+| `family` | string \| null | Coarse pattern family from registry, if known. |
+| `lift_group_family` | string \| null | Lift-group family (`summary.LIFT_GROUPS` label) — the family specificity/complementarity/redundancy/coverage compare. |
+| `volume_target_key` | string \| null | Materialised volume-target key: weekly ledger group its sets count towards and required-pattern coverage key. `null` (no pattern) counts towards no group. |
+| `primary_muscles` | array of string | Feeds complementarity/redundancy. |
+| `main_lift` / `primary_compound` | bool | Taxonomy flags. |
+| `loadable` | bool | External load can be prescribed. |
+| `time_based` | bool | Scheme reps are seconds. |
+| `spinal_cost` | number \| null | Per-exposure base cost (option B, above). `0.0` = known not to count; `null` = counts but unknown, never zero — pruned by search. |
+| `selection_tax` | object \| null | `axial`/`systemic`/`skill`/`rom`, 1–3. `null` unrated, never assumed cheap; no less-taxing claim either way. |
+| `demands` | map → enum | Per dimension (`axial_spinal`, `trunk_stability`, `technical`, `local_muscular`, …): `unknown`\|`low`\|`moderate`\|`high`. Dimension-specific claims, not a fatigue score, not comparable across dimensions. |
+| `dwell_count` | integer | Completions since last rotated out; vs `settings.dwell.target`. |
+| `last_choice_date` | string \| null | Most recent chosen/performed date, if known. |
+| `suitability` | object \| null | `can_do`/`will_do`/`feels_bad`. `null` unrated ≠ any rating; eligibility settings define meaning. |
+| `vetoed` / `veto_reason` | bool / string\|null | Hard constraint veto + reason for diagnostics. |
+| `injury_excluded` | bool | Active injury link exclusion. Hard, not preference. |
+| `pattern_disabled` | bool | Pattern disabled in registry. Hard exclusion. |
+| `e1rm_basis` | object \| null | `kg`, `quality`, `age_days` (nullable), `selector`. `null` unknown; load never invented — output load `null` with reason. |
+| `load_increment_kg` | number \| null | Rounding increment, if loadable/known. |
+| `stimulus_rating` | integer 1–3 \| null | Provisional ordinal stimulus derived by exporter from `local_muscular` demand + compound flags. `null` unrated, neutral. |
+| `exposure` | object \| null | Main candidates only: `intensity` (planned Epley ratio estimate, not a load), `e1rm_quality`, `e1rm_age_days`, each nullable. `null` elsewhere / no basis. |
+| `top_set_would_apply` | bool \| null | Supplied top-set fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). `null` non-main/unknown, neutral. Unexported blockers not reflected. |
+| `injury_regions` | array of string | Active injury regions this exercise is linked to; soft load counts only linked work. Never a filter. |
+| `equipment` | string \| null | **Stub: always `null`** (no taxonomy field). |
+
+### `choose_one_groups[]`
+
+`id` (unique) and `slot_ids` (alternatives in template order). Exactly one
+alternative emitted with its own scheme/essential/pool; coverage and
+volume count only the chosen one. A slot belongs to at most one group.
+
+### `constraints`
+
+| Field | Semantics |
+|---|---|
+| `required_patterns` | Materialised volume-target keys that must be covered by distinct slots (raw pattern also covers). Hard; never silently dropped. |
+| `spinal.cap` / `spinal.spent` | Weekly spinal cap (hard veto) and cost already spent, both per-exposure units (option B); exporter converts spent. |
+| `volume.groups[]` | Per group `target_sets`, `done_sets` this week. Fractional sets are real. |
+| `volume.band_low/high_total_sets` | Total weekly band session should land inside; band gate is first lexicographic component. |
+| `volume.tolerance` / `band_min_sets` | Band tolerance fraction (e.g. 0.10); minimum per-group half-width in sets. |
+| `time_target_minutes` | Planned target or `null`. Soft: over-target is a quality component, not feasibility. |
+| `top_set.intent` | `off`\|`preferred`\|`required`. Required-unsatisfied ranks below applied. |
+| `top_set.backoff_percent` | Back-off load fraction of top set, e.g. 0.85. |
+| `top_set.fallback_above_rir` | Ceiling for top-set RIR. |
+
+### `settings`
+
+| Field | Semantics |
+|---|---|
+| `dwell.target` | Cap: at/above rotate out unless all are. |
+| `dwell.tau` / `dwell.probability` | Bounded-factor scale / last-choice fold probability. |
+| `dwell.seed` | Optional seed pinning draw for tests; absent = free draw, seed used reported in diagnostics. Reproducibility not required. |
+| `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 200,000 (see measured node counts above). |
+| `role_quality_criteria` | Criterion order per role (`main`/`secondary`/`accessory`). Only order configurable; hierarchy/class values are code. |
+| `eligibility.require_can_do` | Governs unrated only: on = unrated not assignable, off = unrated assignable. Rated `can_do=false` always excludes. |
+| `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
+| `eligibility.will_do_blocks` / `feels_bad_blocks` | Whether those ratings are suggestion-only (true) or hidden (false) in Python; neither is assignable here. |
+| `injury_preference.*` | Soft regional penalty, never filter/feasibility: `enabled`, `active_regions`, `level_values` (level→risk), `region_weights` (region→dimension→weight). Weights only when enabled. |
+| `warmup.*` | `enabled`, `percents` ramp fractions, `reps` per rung, `bar_kg`, `bar_reps`, `apply_to_essential`. |
+| `time.set_seconds` / `warmup_estimate_minutes` | Time-estimate constants. |
+
+## Output document reference
+
+Tagged by `status`: `resolved` or `infeasible`. (The P0
+`not_implemented` variant was removed in P1.)
+
+### `status: "resolved"`
+
+| Field | Semantics |
+|---|---|
+| `schema_version` | Output version, currently `2`. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, `sets`, `reps_low/high`, `rir_low/high`, `load_kg` (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg`, `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups). |
+| `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Scheme sets only; no indirect/effective sets. |
+| `time_estimate_minutes` | Scheme sets/rest + warm-up allowance estimate. |
+| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`. |
+
+### `status: "infeasible"`
+
+No valid assignment under hard constraints. `infeasibility`:
+`constraint`, optional `slot_id`, `detail`; plus diagnostics/warnings.
+Constraint values P1 emits: `no_eligible_candidate` (essential slot),
+`choose_one_unsatisfiable` (essential group),
+`required_pattern_uncovered`, `spinal_cap`,
+`search_budget_exhausted`. (`volume_band`, `time_target`,
+`top_set_intent` remain in the enum for later phases; in P1 those are
+soft hierarchy components, never infeasibility.) Successful output
+(CLI exit 0), not an error: caller decides fallback.
+
+### Diagnostics
+
+| Field | Semantics |
+|---|---|
+| `exclusions[]` | Every excluded candidate: slot, exercise, `reason`, optional detail, stable order. Reasons: `pattern_not_permitted`, `pattern_disabled`, `constraint_veto`, `injury_excluded`, `cannot_do`, `will_do`, `feels_bad`, `unrated`, `dwell_cap`. |
+| `dwell_ordering[]` | Per slot: `entries[]` in dwell order (`exercise_id`, `pattern`, `dwell_count`, `weight`, `draw_key`, `last_choice`, `rank`), `seed_used` (base seed actually used, pinned or free), `all_at_cap`. |
+| `search` | `nodes_visited`, `assignments_evaluated` (complete assignments reaching the evaluator), `node_budget`, `budget_bound`, `exhaustive`, `pruned_spinal`, `pruned_required_pattern`, `pruned_bound`. |
+| `search_order` | Unit ids in assignment order, most-constrained-first; groups by group id. Empty when search never ran (essential empty pool). |
+| `quality_key` | Lexicographic comparison component-by-component in hierarchy order — no composite score, this *is* the comparison: `band_inside`, `top_set_intent_satisfied` (null off/no-main/unknown), `role_classes[]` (criterion classes in configured order, higher better, missing = neutral), `volume_error` (null not computable), `time_over_target_minutes`, `injury_load` (0–1, null off/no active region), `warning_count` (assignment warnings only), `rank_cost`, plus `spinal_total`, `volume_total_after_sets`, `time_estimate_minutes`, `stable_order`, `limitations`. Null unless resolved. |
+| `limitations[]` | Missing-data limitations for the winning assignment, `code:slot_id` (e.g. `exposure_missing:main`, `stimulus_to_fatigue_missing_rating:acc`). |
+
+### Error document
+
+Input rejection, emitted by CLI shell / returned by `run_json`:
+
+```json
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[1]}}
+{"status":"error","error":{"code":"invalid_input","message":"..."}}
+```
+
+- `unsupported_schema_version`: version present but unsupported (including
+  non-integer `"1"`). Checked before body decode. Rejected, never guessed.
+- `invalid_input`: bad JSON, missing version, missing/mistyped/unknown
+  fields.
+
+Infeasibility is not an error and never uses this shape.
+
+## Schema versioning policy
+
+- One integer `schema_version` for input and output; currently `2`.
+  P2 bumped 2 → 3: modifier inputs/constants, continuity anchors,
+  top-set blockers/top RIR, warm-up-set seconds, load output fields.
+  P1 bumped 1 → 2: required-field adds/renames (`previous_choice`,
+  `volume_target_key`, candidate P1 facts, diagnostics entries) and
+  removal of `not_implemented` are breaking, and v1 documents are
+  rejected, not shimmed.
+  `SUPPORTED_SCHEMA_VERSION` in `resolver-core` is source of truth.
+- Unknown versions: typed rejection listing supported versions. No
+  best-effort decode, no compatibility shim.
+- Unknown fields rejected (`deny_unknown_fields`): silently ignored field
+  = silent semantics change.
+- Additive changes within a version are not assumed safe. Meaning change
+  or required-field add/remove ⇒ bump version and update in same PR: Rust
+  types, both JSON Schemas, fixtures, exporter, this README. Schema-sync
+  test catches required-field/candidate-fact drift, not semantic drift.
+- Exporter and core version together in this repo; another host's adapter
+  must send a supported version or handle typed rejection.
+
+## Exporter
+
+`tools/export_resolver_input.py` resolves a real input document for one
+date/session type. Read-only (`mode=ro`, `PRAGMA query_only=ON`), nothing
+written, no production change.
+
+Reuses production paths so document cannot quietly disagree with Python
+resolver: template/policy/catalogue/registry/roles/permitted patterns/raw
+pools from `prescribe.generator`; suitability/dwell/last-used/vetoes/
+injury/previous choices via `StoreView`; P1 facts (lift-group family,
+stimulus rating, exposure inputs, top-set fact, injury regions) from
+production taxonomy/role-quality/policy paths; spinal cap from feature
+settings with spent converted to per-exposure units (option B);
+volume from weekly panel; e1RM basis from production load-base selector. Private `generator` helpers are
+reused deliberately; public boundary is possible follow-up refactor.
+
+```sh
+python tools/export_resolver_input.py --db /path/to/coach.db \
+    --date 2027-01-04 --session-type squat --out /tmp/resolver-input.json
+```
+
+Options: `--db`, `--date`, `--session-type
+{squat,hinge,bench_squat,bench_hinge}` (required); `--seed N` pins dwell
+seed; `--node-budget N`; `--out PATH` (default stdout).
+
+**Spinal units:** candidate cost and spent are per-exposure (option B,
+above), not the Python weekly rule's scaled total.
+
+**Privacy:** real-DB output contains real history-derived facts. Local
+file only, never commit. Fixtures synthetic. Fails loudly if no
+session-time target recorded rather than inventing one.
+
+## CLI
+
+```sh
+cargo run --manifest-path rust/Cargo.toml -p resolver-cli \
+    < rust/fixtures/session-input.json
+```
+
+One JSON document stdin → one JSON document stdout: real selection
+plus P2 loads/structure. Human diagnostics to stderr; stdout always
+machine-readable. No arguments defined.
+
+| Exit | Meaning | Stdout |
+|---|---|---|
+| 0 | Output produced, incl. `infeasible` (typed outcome, not an error). | Output document |
+| 2 | Input rejected. | Error document |
+| 1 | I/O failure (stdin/stdout/serialisation). | Nothing guaranteed; stderr message |
+
+## Fixtures
+
+`fixtures/session-input.json`: synthetic full session (invented data,
+incl. choose-one group, dwell seed pinned at 42), parses under
+`deny_unknown_fields`, validates against input JSON Schema.
+`session-output-resolved.json`: recorded P2 output for it — selection
+`synthetic_box_jump`, `synthetic_ssb_squat`, `synthetic_narrow_bench`,
+`synthetic_dumbbell_row`, `synthetic_ab_wheel` (core choose-one picks
+anti-extension on stable order), band inside, top-set satisfied,
+search exhaustive (11 nodes), SSB squat 120.0 kg, top set 123.5 kg, back-offs 104.5 kg, warm-ups 20/61.5/86/104.5 kg. Core test
+asserts assignment/exclusions/search/quality classes match exactly;
+dwell draw floats are not compared bit-for-bit (`exp`/`powf` last bits
+vary by platform). Exporter test checks synthetic-DB output shape
+matches what core parses. Shared contract example for
+Rust/Python/future Swift — keep synthetic.
+
+## Tests, lints, CI
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --locked
+cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+cargo doc --manifest-path rust/Cargo.toml --no-deps
+```
+
+Clippy `all`+`pedantic` workspace lints; test modules allow pedantic.
+Tests: per-module unit tests (eligibility reasons/precedence, dwell
+cap/weighting/last-choice fold, role classes, evaluator hierarchy and
+hard feasibility, search order/pruning/budget, typed infeasibility and
+skip rules), `proptest` properties (pool containment, hard constraints,
+choose-one exactly-one, seeded reproducibility, missing-data
+neutrality, infeasibility only essential/required), round-trips,
+version rejection, unknown fields, fixed-seed fixture selection,
+schema sync, CLI behaviour. Python: exporter synthetic tests incl.
+per-exposure spinal spent and previous-choice facts; P3 corpus tests
+(`tests/test_rust_corpus.py`): generated history at multiple scales
+incl. gaps, harness end-to-end against the release CLI when built
+(skipped otherwise), validity negative tests (tampered output caught),
+classification/load-bucket/budget-verdict units.
+
+CI: `rust resolver` job in `.github/workflows/ci.yml` (owner-added in
+`b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache.
+Triggers unchanged: workflow runs on `main` PRs/pushes per branch policy,
+so Rust lane does not run on `development` pushes until policy changes.
+
+## Relationship to Python resolver
+
+Python remains production authority (`resolver.py`/`generator.py`/
+`beam.py`/`evaluator.py`/`role_quality.py`; `RESOLVER-ALGORITHM.md`):
+pools, dwell, bounded beam, lexicographic evaluator building finalists
+through full prescription pipeline. Rust keeps principles, changes
+mechanisms above, consumes resolved facts instead of reading
+config/history — the seam a phone adapter needs too.
+
+No integration until possible P4: nothing in production calls Rust;
+exporter read-only. P3 compares validity/divergence, not identity. P4
+only on owner approval: shadow flag, Python validity guard, fallback.
+
+## P2 load design (clean-slate modifiers)
+
+Owner decisions: modifiers in core (option B), principles-clean, not a
+copy of the Python stack; load solved at **reps-low** everywhere;
+unknown e1RM → null + `needs_load_basis`; minimum-session deferred;
+exporter supplies blocker facts; time constants supplied. Standing
+principle: no backward-compatibility debt — schema breaks freely.
+
+Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
+→ `top_set.rs` → `warmup.rs`; `volume.rs`/`time.rs` account):
+
+- **Readiness:** bounded steps either way (`readiness_step_fraction`
+  per step, clamped to `readiness_max_steps`).
+- **Deload:** intensity multiplier + RIR add. **Taper:** smaller
+  multiplier. Easier session, same structure.
+- **Flare:** level ≥ 2 reduces main/spinal-loading lifts and floors
+  RIR; mild flare only floors main-lift RIR.
+- **Continuity:** medium/long gaps scale down, add RIR, and cap
+  adjusted e1RM at the anchor e1RM (+ supplied excess) — return loads
+  anchor to last performance, not to a stale best.
+- **Combined bound:** total factor clamped to
+  `[min_factor, max_factor]` whatever stacks. Every rule leaves a
+  `modifier_reasons` entry; unknown inputs are neutral limitations.
+- **Load:** `e1RM / (1 + (reps_low + effective_RIR)/30)`, rounded
+  **down** to the candidate increment.
+- **Top set:** main slot, ≥2 sets, usable load, no blocker
+  (deload/taper/adjustment/two-step readiness drop/flare). Blocked =
+  `fallback` (preferred) / `unsatisfied` (required);
+  safety-override = `fallback`/`safety_override` under either intent.
+  Top RIR is supplied, raised ≤1 readiness step, capped at
+  `fallback_above_rir`. Groups ordered top then back-offs; not extra
+  volume.
+- **Warm-ups:** supplied percents/reps of heaviest group load, rounded
+  down, ascending, below working load, empty-bar rung first when it
+  fits. Not working volume.
+- **Volume/time:** ledger deficit/surplus vs target, band position
+  consistent with the P1 gate; time =
+  `Σ sets×(set_seconds+rest) + warmup_sets×warmup_set_seconds`.
+
+All policy constants are supplied in `settings.modifiers` /
+`settings.warmup` / `settings.time`; core owns arithmetic only.
+
+
+## P3 corpus harness (implemented; owner run pending)
+
+`tools/rust_corpus.py` compares Rust against Python over the **last 36
+actual sessions** (owner decision): non-voided sessions of a known type
+with working sets, gaps included, nothing filtered for thin history
+(fewer than 36 simply yields a smaller corpus, noted in the report).
+Per session, as-of its date and type:
+
+1. export the input document reusing `tools/export_resolver_input.py`
+   code (fixed dwell seed, default 42);
+2. run the Rust CLI, time it, and validate the output with the
+   independent checker (`tools/rust_validity.py`: pool containment,
+   hard eligibility, dwell cap, choose-one exactly-one with the
+   empty-pool skip rules, per-exposure spinal cap, required patterns
+   by distinct slots, scheme fidelity, load consistency — modifiers,
+   Epley at reps-low, rounding down — top-set structure, warm-up ramp,
+   volume ledger, time estimate; a well-formed `infeasible` is valid,
+   an `error` never is);
+3. re-run Python `engine.build_prescription` as-of and time it (stored
+   resolver flag, as production would have; `pending=[]` sink and a
+   read-only connection, so nothing persists);
+4. classify: `identical` (same exercises/order/sets/reps/RIR, loads
+   exact or both unknown), `different_valid` (checker-clean divergence
+   — data for owner judgement, with the first diverging hierarchy step
+   when diagnostics determine it: pool, eligibility/dwell exclusion, or
+   post-selection load/structure; the evaluator step itself is not
+   determinable from the Rust quality key alone because the Python
+   build exposes no quality key, and the report says so rather than
+   guessing), `rust_invalid`, `rust_infeasible_python_ok`,
+   `python_failed_rust_ok`, `both_failed` (plus `export_failed` for a
+   session whose document would not export);
+5. bucket load deltas aligned by exercise occurrence — exact /
+   one-increment / within-5% / beyond-5% / incomparable — with
+   beyond-5% rows listing the Rust modifier reasons and the Python
+   load basis/factor;
+6. repeat Rust with entropy (seed omitted, default 3 repeats:
+   non-determinism is acceptable, this measures its spread), and for
+   budget-bound sessions re-run with `settings.node_budget` raised in
+   the document (default ×25, same seed) to check whether best-so-far
+   equals the exhaustive winner.
+
+As-of caveats, stated in every report: history, suitability and
+previous choices are as-of the session date, but dwell counters are
+current state (no as-of dwell in the exporter) and
+readiness/deload/taper export as unknown/neutral. Spinal divergence
+carries the per-exposure unit difference (option B).
+
+### Budget verdict rule
+
+Applied to the measured primary runs, in order:
+
+- **p95 nodes < budget ⇒ `exhaustive_stands`.**
+- Else, if the budget binds but **every** budget-bound session's
+  raised-budget re-run completed exhaustively with the best-so-far
+  selection unchanged ⇒ **`raise_budget`** (report names the smallest
+  sufficient budget: the largest exhaustive node count observed).
+- Else — a raised re-run still bound, changed the selection, or did
+  not run ⇒ **`beam_fallback_design`**: exhaustive at an affordable
+  budget is not proven to reproduce best-so-far, so design the bounded
+  beam fallback (or a larger budget with measured cost).
+
+### Running it on odroid-1 (owner)
+
+From the repo checkout on odroid-1, with the database at its usual
+`data/coach.db` (adjust `--db` if yours lives elsewhere):
+
+```sh
+cd /path/to/strength-training-app
+~/.cargo/bin/cargo build --manifest-path rust/Cargo.toml --release --locked -p resolver-cli
+.venv/bin/python tools/rust_corpus.py \
+    --db data/coach.db \
+    --sessions 36 --seed 42 --entropy-repeats 3 \
+    --rust-cli rust/target/release/resolver-cli \
+    --out-dir /tmp/rust-corpus-report
+cat /tmp/rust-corpus-report/report.md
+```
+
+Read-only throughout (database opened `mode=ro`, Python calibration
+targets sunk, nothing written but the report). The report contains
+real selections and loads: **share it, never commit it**, and delete
+`/tmp/rust-corpus-report` after sharing. Useful knobs:
+`--entropy-repeats 0` for a faster pass, `--node-budget N` to test a
+candidate budget, `--raised-budget-multiplier` / `--rust-timeout-seconds`
+if raised re-runs are slow on the ODROID. Synthetic reference point
+(this machine, generated 36-session history, defaults): ~110 s wall,
+Rust CLI median 0.33 s / p95 0.48 s, Python build median 0.68 s;
+ODROID seconds will differ — that difference is part of the verdict.
+
+### Reading the report
+
+`report.md` (human) + `report.json` (full per-session evidence):
+corpus accounting (requested/found/excluded), category and load-bucket
+counts, node/time median/p95/max, budget-bound rate, raised-budget
+match count, selection overlap, entropy spread, the budget verdict,
+beyond-5% loads with reasons, a per-session table, and side-by-side
+samples. `rust_invalid` is a stop sign (hard-rule breach);
+`different_valid` is the interesting pile for owner judgement;
+`identical` is not required and its absence is not a failure.
+
+**Implemented vs pending:** harness, checker, classification, verdict
+and synthetic tests are implemented and verified on generated history
+(36 sessions incl. gaps: 28 `different_valid`, 7
+`python_failed_rust_ok`, 1 `both_failed`, 0 `rust_invalid`; budget
+bound 22/36, raised re-runs matched best-so-far 21/22, so the
+synthetic verdict is `beam_fallback_design` — synthetic pools/dwell,
+not evidence about real history). The real-corpus run on odroid-1 and
+the owner's judgement of its samples are pending; P4 stays gated on
+that.
+
+## Phases
+
+- **P0 (done, PR #81):** schema (types + JSON Schema), exporter,
+  fixtures, CI job. `resolve()` returned typed `not_implemented`.
+- **P1 (done, PR #82):** eligibility + dwell + exhaustive search +
+  evaluator/role quality (selection; loads stubbed), typed
+  infeasibility, property tests, schema v2.
+- **P2 (done, PR #83):** clean modifiers in core, loads (Epley at
+  reps-low, round down), top-set/back-offs, warm-ups, volume ledger
+  with deficit/surplus, time from supplied constants, schema v3.
+  Minimum-session rules deferred to P3 judgement (owner decision).
+- **P3 (this; owner corpus run pending):** corpus harness vs Python
+  over the last 36 actual sessions: independent validity checker,
+  divergence categories (noting the per-exposure spinal unit
+  difference), entropy repeats, raised-budget re-runs and the budget
+  verdict rule, sample sessions for owner judgement. Implemented and
+  verified on synthetic history; the real odroid-1 run is the owner's.
+- **P4 (owner approval only):** shadow integration, Python validity
+  guard, fallback; adapters belong here or later.
+
+Each phase a PR to `development`.
+
+## Known P2 stubs / open modelling questions
+
+- Readiness/deload/taper/adjustment state exports as null (unknown,
+  neutral, named in limitations): no single resolved exporter source
+  yet. Flare level and continuity gap/anchor are real. Top-set
+  blockers derive from exported inputs, so an unexported deload does
+  not block structure in the document — P3 corpus work.
+- `top_set_safety_override` always false from the exporter (safety
+  selection not resolved there); core honours it when supplied.
+- Double-progression/bodyweight/power slots carry null load with a
+  reason: P2 solves e1RM-sourced loads only.
+- `equipment` always null: no taxonomy field.
+- `node_budget` default 200,000 binds on three of four synthetic
+  empty-history exporter documents (exhaustive 0.11M–6.57M nodes;
+  best-so-far still matched the exhaustive winner), and on 22/36
+  synthetic corpus sessions (raised re-runs matched 21/22). Right
+  budget — and whether beam fallback is needed — is the P3 corpus
+  measurement with real history, where the role bound should bite
+  earlier; the harness and verdict rule are ready, the owner run is
+  pending.
+- Volume ledger/time are scheme-fact accounting: no indirect or
+  effective sets, no load-dependent structure, rest defaults to 0
+  only when the scheme carries none.
+- Minimum-session shaping not exported (deferred).
+- Exposure intensity is a scheme-ratio estimate, not the built
+  item's set-weighted intensity; P2 modifiers are not reflected in
+  the P1 exposure class.
+- Injury load counts only linked exercises with exported weights;
+  Python additionally pre-orders pools by per-exercise risk so the
+  beam cannot prune the safer lift — exhaustive search needs no
+  pre-ordering, but dwell rank (tie-break) does not reflect risk.
+- Exporter reuses private `generator` helpers; public boundary
+  follow-up.
