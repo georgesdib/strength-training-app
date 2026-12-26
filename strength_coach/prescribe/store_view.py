@@ -181,6 +181,10 @@ class StoreView:
         """Every override row, newest first within each lift."""
         return queries.e1rm_overrides(self.conn)
 
+    def e1rm_override_withdrawals(self) -> list[dict]:
+        """Every withdrawal row, newest first within each lift."""
+        return queries.e1rm_override_withdrawals(self.conn)
+
     def training_days(
         self,
         *,
@@ -477,6 +481,9 @@ class DocumentView:
 
     def e1rm_overrides(self) -> list[dict]:
         return list(self.derived.e1rm_overrides)
+
+    def e1rm_override_withdrawals(self) -> list[dict]:
+        return list(self.derived.e1rm_withdrawals)
 
     def training_days(
         self,

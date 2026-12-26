@@ -37,6 +37,19 @@ nothing is written. The output contains real history-derived facts when run
 against the real database: write it to a local file, never commit it.
 Committed fixtures under `rust/fixtures/` are synthetic.
 
+Performance (issue #80, exporter optimisation): the document is
+byte-identical to the unoptimised export for the same inputs. The
+history frame is bounded to the e1RM window (the load-base selector
+discards older sets, spinal spent needs only the current week, and
+enrichment is per-row), e1RM overrides/withdrawals are read directly
+instead of gathering every derived input, and per-candidate work
+groups sets/overrides by exercise once. Config/taxonomy/demand
+documents reuse the existing stamp-keyed in-process caches
+(`config_io`, `exercises.taxonomy`, `demands.effective_document`:
+mtime+size key, so an edited file is re-read on the next export in a
+long-lived server process); nothing history-derived is cached across
+exports, so a new session/rating/override is visible immediately.
+
 Known stubs (also in rust/README.md):
 
 * `equipment` is always null: the taxonomy carries no equipment field.
@@ -86,7 +99,6 @@ from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.features import e1rm_decay, e1rm_source, injury_signal, volume  # noqa: E402
 from strength_coach.prescribe import generator, role_quality, selection_tax, summary, templates, volume_budget  # noqa: E402
 from strength_coach.prescribe.config import Thresholds  # noqa: E402
-from strength_coach.prescribe.gather import derived_inputs  # noqa: E402
 from strength_coach.prescribe.inputs import override_in_force  # noqa: E402
 from strength_coach.prescribe.store_view import StoreView  # noqa: E402
 from strength_coach.rules import RuleContext  # noqa: E402
@@ -101,12 +113,18 @@ SCHEMA_VERSION = 3
 DEFAULT_NODE_BUDGET = 250_000
 
 
+# First-match index over the code constant `summary.LIFT_GROUPS`, built
+# once at import: the constant cannot change inside a process, so there
+# is nothing to invalidate (a code change is a process restart).
+_LIFT_GROUP_FAMILY: dict[str, str] = {}
+for _label, _members in summary.LIFT_GROUPS:
+    for _member in _members:
+        _LIFT_GROUP_FAMILY.setdefault(_member, _label)
+
+
 def _lift_group_family(exercise_id: str) -> str | None:
     """Lift-group family label (`summary.LIFT_GROUPS`), if grouped."""
-    for label, members in summary.LIFT_GROUPS:
-        if exercise_id in members:
-            return label
-    return None
+    return _LIFT_GROUP_FAMILY.get(exercise_id)
 
 
 def _previous_choice(
@@ -144,7 +162,7 @@ def _spinal_base_cost(
     """
     if not entity.get("high_fatigue_spinal", False):
         return 0.0
-    if entity.get("pattern") in set(excluded_patterns or ()):
+    if entity.get("pattern") in (excluded_patterns or ()):
         return 0.0
     base = costs.get(exercise_id, entity.get("spinal_cost"))
     return float(base) if base is not None else None
@@ -315,7 +333,7 @@ def _candidate(
         "stimulus_rating": stimulus_rating,
         "exposure": _exposure_inputs(slot, e1rm_basis) if is_main else None,
         "top_set_would_apply": top_set_would_apply,
-        "injury_regions": injury_regions,
+        "injury_regions": list(injury_regions),
         "continuity": _continuity(last_used.get(exercise_id), e1rm_basis, for_date),
         # Safety-override selection is not resolved by the exporter yet.
         "top_set_safety_override": False,
@@ -330,8 +348,46 @@ def _e1rm_bases(
     exercise_ids: list[str],
     for_date: str,
 ) -> dict[str, dict[str, Any] | None]:
-    """Production load-base selection per candidate; unknown stays null."""
-    derived = derived_inputs(view, window_days=thresholds.e1rm_window_days)
+    """Production load-base selection per candidate; unknown stays null.
+
+    Only the override/withdrawal rows are read here. Gathering every
+    derived input (the previous implementation) also loaded the full
+    clean-set history, exposure report, injury signal, settings state
+    and training days, then discarded all of it.
+
+    Sets, overrides and withdrawals are grouped by exercise once, and
+    the selector receives only the candidate's history-equivalent
+    rows: it filters to exactly those rows itself, so the estimate is
+    unchanged, but it no longer copies/scans the whole frame (and
+    re-parses its date column) for every candidate. Row order is the
+    frame's original order.
+    """
+    overrides_by_exercise: dict[str, list[Mapping[str, Any]]] = {}
+    for row in view.e1rm_overrides():
+        overrides_by_exercise.setdefault(str(row["exercise_id"]), []).append(row)
+    withdrawals_by_exercise: dict[str, list[Mapping[str, Any]]] = {}
+    for row in view.e1rm_override_withdrawals():
+        withdrawals_by_exercise.setdefault(str(row["exercise_id"]), []).append(row)
+
+    # `exercises.history_equivalents` restated as one reverse index
+    # over the taxonomy, preserving its order (self, then equivalents
+    # in taxonomy order) instead of scanning every entity per candidate.
+    entities = (
+        view.taxonomy.entities
+        if view.taxonomy is not None
+        else exercises.taxonomy().entities
+    )
+    equivalents_of: dict[str, list[str]] = {}
+    for candidate, props in entities.items():
+        target = props.get("history_equivalent_of")
+        if isinstance(target, str):
+            equivalents_of.setdefault(target, []).append(candidate)
+
+    sets = context.sets
+    positions_by_exercise: dict[str, list[int]] = {}
+    if not sets.empty and "exercise_id" in sets.columns:
+        for position, exercise_id in enumerate(sets["exercise_id"]):
+            positions_by_exercise.setdefault(str(exercise_id), []).append(position)
 
     def decay(age_days: float) -> float:
         # Restated from prescribe.engine._e1rm_decay: a gap of 28+ days is
@@ -342,24 +398,31 @@ def _e1rm_bases(
 
     bases: dict[str, dict[str, Any] | None] = {}
     for exercise_id in exercise_ids:
+        equivalents = (exercise_id, *equivalents_of.get(exercise_id, ()))
+        if positions_by_exercise:
+            positions = sorted(
+                position
+                for equivalent in equivalents
+                for position in positions_by_exercise.get(equivalent, ())
+            )
+            candidate_sets = sets.iloc[positions]
+        else:
+            candidate_sets = sets
         estimate = e1rm_source.select_load_base(
-            context.sets,
+            candidate_sets,
             exercise_id=exercise_id,
             for_date=for_date,
             window_days=thresholds.e1rm_window_days,
             robust_window_days=thresholds.e1rm_robust_window_days,
             source=thresholds.e1rm_source,
             override=override_in_force(
-                derived.e1rm_overrides,
-                derived.e1rm_withdrawals,
+                overrides_by_exercise.get(exercise_id, ()),
+                withdrawals_by_exercise.get(exercise_id, ()),
                 exercise_id,
                 for_date,
             ),
             decay_factor=decay,
-            history_equivalents=exercises.history_equivalents(
-                exercise_id,
-                entities=view.taxonomy.entities if view.taxonomy is not None else None,
-            ),
+            history_equivalents=equivalents,
         )
         bases[exercise_id] = (
             None
@@ -491,8 +554,21 @@ def build_document(
         slot_ids=tuple(slot.id for slot in template.slots),
     )
 
+    # Bound the history frame to what the exporter reads from it: the
+    # load-base selector discards sets older than the e1RM window, and
+    # spinal spent needs only the current week. Enrichment is per-row
+    # (`features.derived.enrich`), and the dated state (gap days) is
+    # derived from its own queries, not this frame, so no exported
+    # value can change. Loading/enriching the whole history was the
+    # single largest remaining cost after the derived-inputs gather.
+    week_start, _week_end = generator._week_bounds(for_date)
+    window_start = (
+        dt.date.fromisoformat(for_date)
+        - dt.timedelta(days=max(int(thresholds.e1rm_window_days), 0))
+    ).isoformat()
     context = RuleContext.from_view(
         view,
+        start=min(week_start, window_start),
         end=for_date,
         rep_ranges=templates.all_rep_ranges(body=view.config.session_types),
         spinal_cap=view.features.spinal_cap,
@@ -536,7 +612,12 @@ def build_document(
         **{str(k): float(v) for k, v in (spinal_params.get("costs") or {}).items()},
         **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
     }
-    spinal_excluded_patterns = spinal_params.get("excluded_patterns") or ()
+    spinal_excluded_patterns = frozenset(spinal_params.get("excluded_patterns") or ())
+    eligible_lifts = set(policy.top_set.eligible_lifts)
+    injury_regions = {
+        exercise_id: injury_regions_for(exercise_id)
+        for exercise_id in all_candidates
+    }
 
     slots = []
     for position, slot in enumerate(template.slots):
@@ -583,9 +664,9 @@ def build_document(
                         slot=slot,
                         primary_exercise=template.primary_exercise,
                         settings=settings,
-                        eligible_lifts=set(policy.top_set.eligible_lifts),
+                        eligible_lifts=eligible_lifts,
                         stimulus_rating=stimulus_ratings.get(exercise_id),
-                        injury_regions=injury_regions_for(exercise_id),
+                        injury_regions=injury_regions[exercise_id],
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
                         for_date=for_date,
@@ -595,7 +676,6 @@ def build_document(
             }
         )
 
-    week_start, _week_end = generator._week_bounds(for_date)
     # Per-exposure spent (option B): distinct (session, exercise)
     # exposures already performed this week, base cost each. The
     # Python weekly rule's set/intensity-scaled total is not used.
