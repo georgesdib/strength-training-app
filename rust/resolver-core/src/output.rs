@@ -21,6 +21,10 @@ pub enum ResolverOutput {
     Resolved {
         schema_version: u32,
         assignment: Vec<SlotAssignment>,
+        /// Required patterns relaxed because only omitted slots could
+        /// cover them (structural; consumers must not parse the
+        /// warning message). Empty when nothing was relaxed.
+        omitted_required_patterns: Vec<String>,
         volume_ledger: Vec<VolumeLedgerEntry>,
         time_estimate_minutes: f64,
         diagnostics: Diagnostics,

@@ -409,6 +409,12 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
         output.get("volume_ledger")
     ):
         fail("volume_ledger is not a list of JSON objects")
+    omitted_patterns = output.get("omitted_required_patterns")
+    if omitted_patterns is not None and not (
+        isinstance(omitted_patterns, list)
+        and all(isinstance(pattern, str) for pattern in omitted_patterns)
+    ):
+        fail("omitted_required_patterns is not a list of strings")
     assignment = output.get("assignment")
     if assignment is not None and not isinstance(assignment, list):
         fail("assignment is not a list")
@@ -827,25 +833,40 @@ def validate_output(
 
     required = constraints.get("required_patterns") or []
     uncovered = _uncovered_required(required, [c for _s, c, _e in chosen])
-    if uncovered and any(
-        w.get("code") == "required_patterns_relaxed_omitted_slots"
-        for w in output.get("warnings") or []
-    ):
-        # Excused only for patterns no eligible candidate in any
-        # remaining slot could cover (omitted-slot relaxation).
-        # Coverage is `_covers` (volume-target key or raw pattern),
-        # the same semantics as search/relaxation, so a mapped
-        # pattern (hamstring_eccentric -> knee_flexion) coverable by
-        # an eligible candidate is not excused.
-        uncovered = [
-            pattern
-            for pattern in uncovered
+    # Relaxation is structural (omitted_required_patterns), never
+    # parsed from the warning message. A relaxed pattern is excused
+    # only when no eligible candidate in any slot could cover it;
+    # coverage is `_covers` (volume-target key or raw pattern), the
+    # same semantics as search/relaxation, so a mapped pattern
+    # (hamstring_eccentric -> knee_flexion) coverable by an eligible
+    # candidate is an over-relaxation, not an excuse.
+    relaxed = list(output.get("omitted_required_patterns") or [])
+    for pattern in sorted(set(relaxed)):
+        if pattern not in required:
+            fail(
+                "required_pattern_uncovered",
+                f"omitted_required_patterns names {pattern!r}, which is "
+                "not a required pattern",
+            )
+            continue
+        covering_slots = sum(
+            1
+            for slot in slots
             if any(
                 _covers(candidate, pattern)
-                for slot in slots
                 for candidate in _eligible(slot, eligibility)
             )
-        ]
+        )
+        excusable = max(0, required.count(pattern) - covering_slots)
+        if relaxed.count(pattern) > excusable:
+            fail(
+                "required_pattern_uncovered",
+                f"required pattern {pattern!r} relaxed "
+                f"{relaxed.count(pattern)}x although eligible candidates "
+                f"in {covering_slots} slot(s) cover it",
+            )
+    if uncovered and relaxed:
+        uncovered = [pattern for pattern in uncovered if pattern not in relaxed]
     if uncovered:
         fail(
             "required_pattern_uncovered",
