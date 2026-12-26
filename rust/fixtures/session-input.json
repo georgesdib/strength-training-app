@@ -841,6 +841,7 @@
       "target": 7,
       "tau": 0.5,
       "probability": 0.1,
+      "exploration_floor": 0.1,
       "seed": 42
     },
     "node_budget": 250000,

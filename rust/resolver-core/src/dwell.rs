@@ -40,10 +40,6 @@ use std::hash::{BuildHasher, Hasher};
 use crate::input::{DwellSettings, SlotInput};
 use crate::output::{DwellEntry, DwellOrdering, Exclusion, ExclusionReason, Warning};
 
-/// Exploration floor added to every weight, so a zero-dwell candidate
-/// (factor 0) can still be drawn, just rarely.
-pub const EXPLORATION_FLOOR: f64 = 0.10;
-
 /// One slot's dwell outcome: ordered candidate indices plus diagnostics.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlotDwell {
@@ -214,7 +210,8 @@ pub fn order_slot(
         .iter()
         .map(|&index| {
             let candidate = &slot.candidates[index];
-            let mut weight = EXPLORATION_FLOOR + factor(candidate.dwell_count, settings.tau);
+            let mut weight =
+                settings.exploration_floor + factor(candidate.dwell_count, settings.tau);
             if Some(index) == last {
                 weight *= 1.0 - probability;
             }
@@ -318,6 +315,18 @@ mod tests {
         assert!(result.ordering.all_at_cap);
         assert!(result.exclusions.is_empty());
         assert_eq!(result.warning.unwrap().code, "dwell_all_at_cap");
+    }
+
+    #[test]
+    fn supplied_exploration_floor_sets_zero_dwell_weight() {
+        let mut fresh = candidate("fresh", "squat");
+        fresh.dwell_count = 0;
+        let s = slot("main", Role::Main, true, vec![fresh]);
+        let mut cfg = settings();
+        cfg.exploration_floor = 0.25;
+        cfg.probability = 0.0;
+        let result = order_slot(&s, &[0], &cfg, 42);
+        assert!((result.ordering.entries[0].weight - 0.25).abs() < 1e-12);
     }
 
     #[test]

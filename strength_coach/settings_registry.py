@@ -369,6 +369,11 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Chance that a slot explores its best alternative instead of keeping its last "
            "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
+        _d("resolver.dwell.exploration_floor", "Resolver", "Dwell exploration floor", "float",
+           _profile_default("resolver.dwell.exploration_floor"), "settings-defaults.v1.yaml", "prescription_policy",
+           "Weight floor in the Rust dwell draw (weight = floor + f(count)); distinct from "
+           "dwell probability (last-choice demotion).",
+           minimum=0.0, maximum=1.0),
         _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", _profile_default("resolver.eligibility.auto_requires_can_do"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "true requires an explicit can_do=1 (unrated follows Unrated exercises); false "

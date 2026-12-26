@@ -860,6 +860,7 @@ def build_document(
                 "target": int(settings.dwell_target),
                 "tau": float(settings.dwell_tau),
                 "probability": float(settings.dwell_probability),
+                "exploration_floor": float(settings.dwell_exploration_floor),
                 # Optional: reproducibility is not required; a seed only
                 # pins the dwell draw when the caller wants it pinned.
                 "seed": seed,
@@ -927,11 +928,11 @@ def build_document(
                 "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),
                 "continuity_long_multiplier": float(thresholds.continuity_long_multiplier),
                 "continuity_rir_bump": int(thresholds.continuity_rir_bump),
-                "continuity_anchor_max_excess": 0.0,
-                "min_factor": 0.75,
-                # No core modifier raises a load (the readiness raise
-                # was retired with readiness itself, DEC-READINESS-25).
-                "max_factor": 1.0,
+                "continuity_anchor_max_excess": float(
+                    thresholds.continuity_anchor_max_excess
+                ),
+                "min_factor": float(thresholds.core_min_factor),
+                "max_factor": float(thresholds.core_max_factor),
             },
         },
     }

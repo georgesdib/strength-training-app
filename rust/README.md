@@ -31,7 +31,9 @@ awaits the owner's odroid-1 run (commands below) — no real data has
 been through it yet, and its report is shared, never committed.
 
 Canonical reference for the principles:
-`docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80.
+`docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80. Mechanism as implemented, stage ownership and
+deliberate divergences from Python:
+`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
 
 ## Why this exists
 
@@ -84,7 +86,7 @@ looks plausible.
 - **Dwell.** Python uses a bounded factor + deterministic SHA-256 draw +
   demote-last-choice: three mechanisms for one job. Rust mechanism
   (implemented): one seeded weighted draw within pattern class, weight
-  `0.10 + (1 - exp(-count/tau))`, last choice folded into the weighting
+  `exploration_floor + (1 - exp(-count/tau))`, last choice folded into the weighting
   (weight × `1 - probability`), recorded in diagnostics. Seeded in
   tests, free otherwise — and the seed actually used is always reported,
   so any ordering can be reproduced by pinning it. Cap semantics carry
@@ -207,7 +209,8 @@ Cap first: at/above `settings.dwell.target` rotates out
 pool is kept whole, `all_at_cap` set, `dwell_all_at_cap` warning.
 Then one weighted draw **within pattern class** — classes keep
 first-appearance catalogue order, dwell never moves a candidate
-across a class. Weight is `0.10 + f(count)` with the bounded factor
+across a class. Weight is `exploration_floor + f(count)` (supplied from
+`resolver.dwell.exploration_floor` YAML) with the bounded factor
 `f(c) = 1 - exp(-c/tau)` (exploration floor keeps zero-dwell lifts
 reachable; incumbents are sticky). The slot's last choice (most
 recent `last_choice_date` among eligible, else the previous choice
@@ -332,7 +335,8 @@ unquantised values in the breakdown. Missing data is neutral plus a
 named limitation (`code:slot_id` in `diagnostics.limitations` and
 `quality_key.limitations`), never optimistic.
 
-Role classes (§6.1, class values are code):
+Role classes (§6.1; class values and thresholds supplied from
+`resolver-role-quality.v1.yaml`, schema v5):
 
 - **Main specificity:** same lift 3, same lift-group family 2, same
   pattern 1, another permitted pattern 0; unknown previous choice
@@ -484,7 +488,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | Field | Semantics |
 |---|---|
 | `dwell.target` | Cap: at/above rotate out unless all are. |
-| `dwell.tau` / `dwell.probability` | Bounded-factor scale / last-choice fold probability. |
+| `dwell.tau` / `dwell.probability` / `dwell.exploration_floor` | Bounded-factor scale / last-choice fold probability / draw weight floor (`resolver.dwell.exploration_floor` YAML, distinct from probability). |
 | `dwell.seed` | Optional seed pinning draw for tests; absent = free draw, seed used reported in diagnostics. Reproducibility not required. |
 | `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 250,000 from the profile setting `rust_resolver.node_budget` (web UI Settings → Resolver → Rust resolver; see P3 corpus result below). |
 | `role_quality.*` | Role priority, criterion order per role, exposure heavy band + e1RM age thresholds, suitability classes, per-criterion class scales (specificity/complementarity/volume/redundancy/coverage/productive-volume/stimulus-to-fatigue, each with neutral missing value; volume scales carry tolerance), mandatory tax axes. Exported from `resolver-role-quality.v1.yaml`; core compiles in no class value. |
@@ -1143,15 +1147,14 @@ Each phase a PR to `development`.
   (tie-break) does not reflect risk.
 - Substitution load resolution (issue #88 part B) is not in this
   schema: amend/substitution re-resolution stays Python.
-- Compiled-constant audit (issue #88): dwell target/tau/probability,
-  modifier constants (incl. clamp bounds), spinal cap/costs,
-warm-up/time constants (warm-up set seconds read from
-minimum-session config) and (v5)
-  role-quality thresholds/classes are all supplied. Remaining core
-  constants are mechanism, not config: the dwell exploration floor
-  (0.10, the Rust draw mechanism itself — no Python config counterpart)
-  and exporter-supplied design constants with no Python config source
-  (`min_factor` 0.75, `continuity_anchor_max_excess` 0.0, `max_factor`
-  1.0), which travel in the document like every other constant.
+- Compiled-constant audit (issue #88): dwell
+  target/tau/probability/exploration_floor, modifier constants
+  (incl. clamp bounds `core_min_factor`/`core_max_factor` and
+  `continuity.anchor_max_excess` from `thresholds.v1.yaml`), spinal
+  cap/costs, warm-up/time constants and (v5) role-quality
+  thresholds/classes are all YAML-owned and supplied. The Python
+  automatic load-stack floor (`automatic_load_stack_floor` 0.80) is a
+  distinct, stricter post-stage guard governing both paths; the core
+  clamp (0.75) bounds core modifiers only.
 - Exporter reuses private `generator` helpers; public boundary
   follow-up.

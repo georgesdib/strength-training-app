@@ -194,6 +194,15 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     }
     check_finite("dwell.tau", input.settings.dwell.tau)?;
     check_finite("dwell.probability", input.settings.dwell.probability)?;
+    check_finite(
+        "dwell.exploration_floor",
+        input.settings.dwell.exploration_floor,
+    )?;
+    if !(0.0..=1.0).contains(&input.settings.dwell.exploration_floor) {
+        return Err(invalid(
+            "dwell.exploration_floor must be within 0..=1".to_string(),
+        ));
+    }
     if !(0.0..=1.0).contains(&input.settings.dwell.probability) {
         return Err(invalid(
             "dwell.probability must be within 0..=1".to_string(),
