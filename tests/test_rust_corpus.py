@@ -14,6 +14,7 @@ import copy
 import datetime as dt
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -797,3 +798,14 @@ def test_validity_structural_omitted_required_patterns() -> None:
     out3["omitted_required_patterns"] = ["carry"]
     codes3 = [v.code for v in validity.validate_output(document, out3)]
     assert "required_pattern_uncovered" in codes3
+
+
+def test_rust_cli_present_when_required() -> None:
+    """CI/REQUIRE_RUST_CLI: missing release binary fails, never skips."""
+    if os.environ.get("REQUIRE_RUST_CLI") == "1" or os.environ.get("CI") == "true":
+        assert RUST_CLI.exists(), (
+            "REQUIRE_RUST_CLI/CI set but rust/target/release/resolver-cli "
+            "is missing; build it before pytest "
+            "(cargo build --manifest-path rust/Cargo.toml --release "
+            "--locked -p resolver-cli)"
+        )

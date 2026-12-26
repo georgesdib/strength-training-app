@@ -4,6 +4,7 @@
 #   ./check.sh full     exactly what CI runs
 #   ./check.sh docs     regenerate generated doc blocks, then check them
 #   ./check.sh lint     ruff on changed files
+#   ./check.sh rust     cargo fmt/clippy/test/doc for rust/ (skips without cargo)
 #   ./check.sh install-hook
 set -euo pipefail
 cd "$(dirname "$0")"
