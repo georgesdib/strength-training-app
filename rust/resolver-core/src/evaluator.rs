@@ -13,7 +13,7 @@
 //! 1. volume band gate (inside beats outside, always);
 //! 2. top-set intent (a required-but-unsatisfied intent ranks below
 //!    every satisfied/neutral one; preferred fallback is not
-//!    penalised, matching Python);
+//!    penalised);
 //! 3. role-quality classes, main then secondary then accessory
 //!    ([`crate::role_quality`]);
 //! 4. volume closeness (symmetric per-group error over targets);
@@ -21,7 +21,7 @@
 //!    injury load, then assignment warning count;
 //! 6. rank cost (sum of dwell ranks), then stable assignment order.
 //!
-//! The old Python additive score fallback is dropped: rank cost and
+//! No additive score fallback (per RESOLVER-ALGORITHM.md): rank cost and
 //! stable order are the honest final tie-breaks. Float components are
 //! quantised to integer micro-units inside the key so `Ord` is total
 //! and exact; the breakdown carries the unquantised values. Missing

@@ -1,9 +1,8 @@
 //! Dwell: repetition/variation ordering of each eligible pool.
 //!
 //! Dwell owns repetition and variation; nothing downstream re-scores
-//! dwell counts or last choice. The Python mechanism (bounded factor
-//! sort + deterministic SHA draw + demote-last-choice) collapses here
-//! into one seeded weighted draw, per the issue #80 redesign:
+//! dwell counts or last choice. Per `docs/technical/methodology/RESOLVER-ALGORITHM.md` and
+//! `RUST-RESOLVER-AS-IMPLEMENTED.md`, dwell is one seeded weighted draw:
 //!
 //! 1. **Cap.** Candidates at or above `settings.dwell.target` rotate
 //!    out (`dwell_cap` exclusion). If *every* eligible candidate is at
@@ -21,8 +20,7 @@
 //! 3. **Last choice folded into the weighting.** The slot's last
 //!    choice (most recent `last_choice_date` among eligible
 //!    candidates, else the previous choice when it is in the pool) has
-//!    its weight multiplied by `1 - probability`, replacing Python's
-//!    occasional demotion-to-end with a continuous fold. It is
+//!    its weight multiplied by `1 - probability`, a continuous fold rather than occasional demotion-to-end. It is
 //!    retained as a fallback, never removed by the fold.
 //!
 //! Sampling uses Efraimidis–Spirakis keys (`u^(1/weight)`, higher
@@ -55,7 +53,7 @@ pub struct SlotDwell {
 
 /// The bounded dwell factor `1 - exp(-count / tau)`, in `[0, 1)`.
 /// A non-positive `tau` saturates immediately for any done candidate,
-/// matching the Python factor.
+/// per the documented dwell factor.
 #[must_use]
 pub fn factor(count: u32, tau: f64) -> f64 {
     if count == 0 {

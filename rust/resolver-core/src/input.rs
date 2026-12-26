@@ -33,8 +33,8 @@ pub struct ResolverInput {
     /// Hard constraints and targets for this session/week.
     pub constraints: Constraints,
     /// Session-level modifier inputs the core owns (flare only, schema
-    /// v4: readiness was retired in Python, DEC-READINESS-25, and
-    /// deload/taper/per-lift adjustment are Python-owned — see
+    /// v4: readiness is retired (DEC-READINESS-25) and
+    /// deload/taper/per-lift adjustment are adapter-owned — see
     /// `rust/README.md` modifier ownership). `None` is unknown and
     /// neutral, never assumed favourable; it is named in diagnostics.
     pub modifiers: ModifierInputs,
@@ -358,7 +358,7 @@ pub struct SpinalConstraint {
     /// `spinal_cost` (option B): one base cost per distinct
     /// (session, exercise) exposure already performed this week, with
     /// no set-count or intensity factor. This deliberately differs
-    /// from the Python weekly rule's scaled total.
+    /// from a scaled weekly total (see AS-IMPLEMENTED volume ledger).
     pub spent: f64,
 }
 
@@ -407,7 +407,7 @@ pub struct TopSetConstraint {
     /// Session blockers that prevent top-set structure, resolved by the
     /// exporter/adapter (deload, competition taper, flare). These only
     /// withhold structure in core; the deload load/set reduction itself
-    /// is Python-owned and runs after conversion.
+    /// is adapter-owned and runs after conversion.
     pub blockers: TopSetBlockers,
 }
 
@@ -426,7 +426,7 @@ pub struct TopSetBlockers {
 #[serde(deny_unknown_fields)]
 /// Session-level modifier inputs the core owns. Unknown (`None`) is
 /// neutral. Deload, taper and per-lift adjustment deliberately have no
-/// field here: Python owns them (deload/per-lift reducers run after
+/// field here: the adapter owns them (deload/per-lift reducers run after
 /// conversion; taper only blocks top-set structure), so a core load
 /// multiplier for any of them would double-apply or invent policy.
 pub struct ModifierInputs {
@@ -448,7 +448,7 @@ pub struct ContinuityAnchor {
 /// Algorithm settings. Hierarchy shape is code; thresholds, class
 /// values and constants are supplied (schema v5: role-quality settings
 /// exported from `resolver-role-quality.v1.yaml`, so a config edit
-/// moves the Rust comparison exactly as it moves Python's).
+/// moves this comparison; YAML is authoritative).
 pub struct Settings {
     /// Dwell settings.
     pub dwell: DwellSettings,
