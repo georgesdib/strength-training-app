@@ -1072,6 +1072,9 @@ def test_exercise_catalog_endpoint(server):
     assert data["entities"]
     assert "patterns" in data
     assert any(row["id"] == "ssb_squat" for row in data["entities"])
+    catalogue = data["catalogue"]
+    assert catalogue["pool_members"]["accessory_arms"] == []
+    assert "barbell_curl" in catalogue["pool_expanded"]["accessory_arms"]
     assert data["demand_catalogue"]["in_scope"] == [
         "axial_spinal", "trunk_stability", "technical", "local_muscular"
     ]

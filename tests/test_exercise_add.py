@@ -22,12 +22,14 @@ def _isolate_taxonomy_cache():
 def _root(tmp_path, monkeypatch):
     taxonomy = paths.taxonomy_yaml()
     catalogue = paths.config_dir("catalogue.v1.yaml")
+    patterns = paths.config_dir("patterns.v1.yaml")
     exceptions = paths.config_dir("catalogue-exceptions.yaml")
     monkeypatch.setattr(paths, "repo_root", lambda: tmp_path)
     cfg = tmp_path / "config"
     (cfg / "exercises").mkdir(parents=True)
     shutil.copy(taxonomy, cfg / "exercises/taxonomy.v1.yaml")
     shutil.copy(catalogue, cfg / "catalogue.v1.yaml")
+    shutil.copy(patterns, cfg / "patterns.v1.yaml")
     if exceptions.exists():
         shutil.copy(exceptions, cfg / "catalogue-exceptions.yaml")
     exercises.reload_taxonomy()
@@ -125,6 +127,10 @@ def test_choices_expose_pools_and_lists(tmp_path, monkeypatch):
     assert any(entry["class"] == "B" for entry in values["comparability_pairs"])
     assert "squat" in values["slot_sessions"]
     assert "ssb_squat" in values["pool_members"]["squat_main"]
+    assert values["pool_members"]["accessory_arms"] == []
+    assert "barbell_curl" in values["pool_expanded"]["accessory_arms"]
+    assert values["pool_expanded"]["squat_main"][: len(values["pool_members"]["squat_main"])] == \
+        values["pool_members"]["squat_main"]
     assert "dumbbell" in values["load_basis"]
     assert "hinge_support_lifts" in values["inference"]
     assert values["tax_axes"] == ["axial", "systemic", "skill", "rom"]

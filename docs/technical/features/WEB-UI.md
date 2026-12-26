@@ -180,7 +180,7 @@ ratio inherits its precision limits.
 
 ### Exercise Explorer history
 
-- **Exercises** — full canonical catalogue with search/filter and one **Open** action per row for
+- **Exercises** — four sub-pages (**Exercise catalogue**, **Patterns**, **Selection catalogue**, **Session templates**) behind one nav submenu. The catalogue sub-page is the full canonical catalogue with search/filter and one **Open** action per row for
   identity, local properties, demand profile, historical observations and a **display-only VBT
   load–velocity profile** (per-rep chart with the pooled model overlaid, a pooled panel across
   rep counts, per-rep and pooled display-only implied 1RMs, and a weekly e1RM series with the
@@ -190,7 +190,7 @@ ratio inherits its precision limits.
   JSON is under an advanced disclosure. The dialog also has a **Setup note** textarea: it is
   saved in `exercise_note` through `POST /api/exercises` with the optional `note` field and shown
   on the iPhone exercise screen during workouts; leaving it blank clears it. Configuration edits
-  are written to `config/exercises/taxonomy.v1.yaml`; existing ids are immutable. The selection-catalogue fields — four tax ordinals, multiple candidate-pool memberships with positions, the load-basis group and list-valued inference membership — are shown for both new and existing exercises and go to `config/catalogue.v1.yaml` through the shared service. There is no delete or retire action: remove the lift from templates/pools to stop selecting it, while its entity and history remain. A separate **Selection catalogue** panel edits session/slot-to-pool mappings, explicit comparability pairs and member order within existing candidate pools through the same service. Candidate-pool definitions and catalogue exceptions remain hand-authored; the precise matrix is in [Exercise variants](EXERCISE-VARIANTS.md) §0.1. The dialog includes descriptive per-lift e1RM (raw estimates plus
+  are written to `config/exercises/taxonomy.v1.yaml`; existing ids are immutable. The selection-catalogue fields — four tax ordinals, multiple candidate-pool memberships with positions, the load-basis group and list-valued inference membership — are shown for both new and existing exercises and go to `config/catalogue.v1.yaml` through the shared service. There is no delete or retire action: remove the lift from templates/pools to stop selecting it, while its entity and history remain. The separate **Exercises → Selection catalogue** sub-page edits session/slot-to-pool mappings, explicit comparability pairs and explicit member order within existing candidate pools through the same service; family-derived candidates are shown read-only in pattern-then-id order. Candidate-pool definitions and catalogue exceptions remain hand-authored; the precise matrix is in [Exercise variants](EXERCISE-VARIANTS.md) §0.1. The dialog includes descriptive per-lift e1RM (raw estimates plus
   rolling median), working-set-count-by-training-day, load-by-basis and repetitions-by-recorded-unit
   charts. Choose an inclusive date range or **All history**; summary charts and coverage use the
   complete selected range, while exact records are loaded in pages of 50 sessions until exhausted.
@@ -326,7 +326,7 @@ behaviour still require a physical-device pass.
 - Remaining first-class parity gaps (bulk review, state YAML import, report window controls)
   are listed in `docs/technical/reference/UI-CLI-PARITY.md`.
 - Workout mode is UI-first for start; CLI covers status/add/update/remove/end/import. Completed workouts materialise into `session`/`clean_set`; review/rubric is built.
-- State editing is available; the taxonomy is edited in the Exercises tab, while programme rules remain config/CLI.
+- State editing is available; the taxonomy is edited in Exercises → Exercise catalogue, while programme rules remain config/CLI.
 - The **Logs** page shows the in-memory application/HTTP tail (`/api/logs`); it is a local
   diagnostic surface and resets when the web process restarts.
 - Selection is deterministic; no model chooses exercises.

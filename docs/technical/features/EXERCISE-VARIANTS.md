@@ -3,18 +3,20 @@
 Variants are **configuration**, not code. A variant slot is a template slot with more than
 one allowed canonical exercise; the engine picks one, and the shadow selector can rank them.
 
-## 0. Web Exercises tab
+## 0. Web Exercises sub-pages
 
-The web UI's **Exercises** tab shows every entity and edits
+The web UI's **Exercises** area is split into four sub-pages: **Exercise catalogue**, **Patterns**,
+**Selection catalogue** and **Session templates**. The catalogue sub-page shows every entity and edits
 [`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml) directly. The
 editor is field-level and preserves comments around untouched fields; IDs are immutable. The
 override file was merged into the taxonomy on 2026-12-25 and removed. The judgmental source
 `config/catalogue.v1.yaml` (tax ordinals, candidate pools/order, slot mappings, comparability
-membership and inference membership) is editable through the Exercises tab: the exercise dialog
+membership and inference membership) is editable through the Exercises sub-pages: the exercise dialog
 covers tax ordinals, any number of existing candidate pools with positions, a load-basis group
 and list-valued inference membership for new and existing exercises; the Selection catalogue
-panel edits session/slot-to-pool mappings, explicit comparability pairs and member order within
-existing pools. The CLI exposes the same shared service through `exercise add` and
+sub-page edits session/slot-to-pool mappings, explicit comparability pairs and the order of
+explicit members within existing pools, while family-derived candidates appear read-only in
+their effective pattern-then-id order. The CLI exposes the same shared service through `exercise add` and
 `exercise edit`, including repeatable pools and inference lists. Candidate-pool definitions
 (create, rename, delete) and catalogue exceptions remain hand-authored.
 
@@ -28,10 +30,10 @@ existing pools. The CLI exposes the same shared service through `exercise add` a
 | Add catalogue tax ordinals, candidate-pool memberships/positions, a load-basis group and inference lists for a new exercise | Yes | `exercise add` | all four tax ordinals are required with any candidate pool; the web form and CLI accept multiple existing pools and inference lists |
 | Edit catalogue fields for an existing exercise | Yes for tax ordinals, multiple candidate-pool memberships/positions, the load-basis group and inference lists | API `POST /api/exercises` with `catalogue`; CLI `exercise edit` | each row is one pool membership; removing all rows removes all pool membership |
 | Edit inference membership for an existing exercise | Yes | API `POST /api/exercises` with `catalogue`; CLI `exercise edit` | list-valued inference membership only; the singular `hinge_lift` reference remains hand-authored |
-| Reorder exercises within an existing candidate pool | Yes, in the Selection catalogue panel | API `POST /api/catalogue/pools/order`; no CLI command | permutation of the existing members only; add or remove membership in the exercise dialog |
+| Reorder exercises within an existing candidate pool | Yes, for explicit members, in the Selection catalogue sub-page | API `POST /api/catalogue/pools/order`; no CLI command | permutation of the explicit `exercises:` members only; family-derived candidates are shown but not movable, ordered by `(pattern, exercise_id)`; add or remove membership in the exercise dialog or edit `exercises`/`families` in YAML |
 | Create, rename or delete candidate pools | No | No dedicated command | hand-authored in `config/catalogue.v1.yaml`; a deliberate scope choice |
-| Edit the catalogue `slots:` mapping (session type/slot to pool) | Yes, in the Selection catalogue panel | API `POST /api/catalogue/slots`; no CLI command | validates an existing session and candidate pool; Session templates edit slot definitions, not this mapping |
-| Edit comparability pairs | Yes, in the Selection catalogue panel | API `POST /api/catalogue/comparability`; no CLI command | setting a pair in another class moves it; A/B/C retain their apply policy |
+| Edit the catalogue `slots:` mapping (session type/slot to pool) | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/slots`; no CLI command | validates an existing session and candidate pool; Session templates edit slot definitions, not this mapping |
+| Edit comparability pairs | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/comparability`; no CLI command | setting a pair in another class moves it; A/B/C retain their apply policy |
 | Edit catalogue exceptions | No | No dedicated command | hand-authored in `config/catalogue-exceptions.yaml`; stale `missing_tax` entries are removed automatically when tax is added |
 | Add the exercise to a programmed session slot | Yes, in the separate Session templates editor | edit `config/templates/session-types.v1.yaml` | pool membership makes it resolver-reachable; the fixed-template path needs a template slot |
 | Rate a demand dimension locally | Yes | `exercise demands set/clear` | only writes the local overlay; reviewed demand claims and evidence remain hand-authored |
@@ -80,10 +82,10 @@ For the common case use the shared add path instead of editing all of these by h
     strength-coach exercise add --id my_lift --json '{"display":"My Lift","log_names":["My Lift"],"pattern":"squat","primary_muscles":["quadriceps"],"loadable":true}' \
       --tax '{"axial":2,"systemic":2,"skill":1,"rom":2}' --pool squat_main:2 --load-basis barbell
 
-The Exercises tab's **Add exercise** form calls the same `exercise_add.add` service with tax,
+The Exercises → **Exercise catalogue** sub-page's **Add exercise** form calls the same `exercise_add.add` service with tax,
 any number of candidate-pool memberships/positions, a load-basis group and inference lists;
 **Edit** uses `exercise_add.update` for the same fields, and `exercise edit` exposes that path
-in the CLI. The Selection catalogue panel uses the shared service for slot mappings,
+in the CLI. The Selection catalogue sub-page uses the shared service for slot mappings,
 comparability pairs and member order within existing pools.
 These paths write the taxonomy and the catalogue source atomically, regenerate the catalogue
 outputs, and let the background docs worker refresh the generated docs. Exercise saves/adds,
@@ -100,7 +102,7 @@ includes it; edit templates with the Session templates editor.
 | `config/exercises/demands.v1.yaml` | optional demand claims and evidence ids | hand |
 | `config/templates/session-types.v1.yaml` | a slot, if the lift is programmed | hand |
 | `config/rules/programme.v1.yaml` | explicit rule collections other than the taxonomy property scopes | hand |
-| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, slot mappings, load basis, comparability pairs, inference membership | exercise dialog / Selection catalogue panel / CLI `exercise add` and `exercise edit`; hand for pool definitions and exceptions; see §0.1 |
+| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, slot mappings, load basis, comparability pairs, inference membership | exercise dialog / Selection catalogue sub-page / CLI `exercise add` and `exercise edit`; hand for pool definitions and exceptions; see §0.1 |
 | `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
 | `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |
 | `config/templates/inference.v1.yaml`, `config/selection-comparability.v1.yaml` | inference lists, load-basis groups, explicit pairs | generated from the source |

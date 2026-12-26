@@ -35,6 +35,14 @@ document.addEventListener("click", (event) => {
 const VIEW_LOADERS = {
   review: () => fillSessionSelect(),
   exercises: () => loadExerciseCatalog(),
+  "exercises-patterns": () => loadPatterns(),
+  "exercises-selection": () => loadExerciseCatalog(),
+  "exercises-templates": () => {
+    loadTemplateStatus().catch((error) => {
+      const status = $("#template-summary-status");
+      if (status) status.textContent = error.message;
+    });
+  },
   cardio: () => loadRecordedActivity(cardioWeeks()),
   measures: () => loadMeasurements(),
   prescribe: () => loadContinuity(),

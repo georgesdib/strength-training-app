@@ -2629,6 +2629,9 @@ def test_exercise_selection_catalogue_editors_are_exposed() -> None:
     assert "populateCatalogueEditors" in exercises
     assert "renderCatalogueSlots" in exercises
     assert "renderCataloguePairs" in exercises
+    assert "cataloguePoolRows" in exercises
+    assert "pool_expanded" in exercises
+    assert "Family-derived candidates" in exercises
     assert "data-catalogue-slot-edit" in exercises
     assert "data-catalogue-pair-edit" in exercises
     assert "/api/catalogue/slots" in exercises
@@ -2683,6 +2686,34 @@ if (!samePoolMemberships({ a: 1, b: null }, { a: 1, b: null })) throw new Error(
 if (samePoolMemberships({ a: 1 }, { a: 2 })) throw new Error("position change was missed");
 if (samePoolMemberships({ a: 1 }, { a: 1, b: null })) throw new Error("membership count change was missed");
 """.replace("CHUNKS", json.dumps("\n".join(chunks)))
+    result = _run_node(script)
+    assert result.returncode == 0, result.stderr
+
+
+def test_candidate_pool_rows_keep_family_members_visible_but_fixed() -> None:
+    node = shutil.which("node")
+    if node is None:
+        import pytest
+        pytest.skip("node is not installed")
+    source = (STATIC / "exercises.js").read_text(encoding="utf-8")
+    match = re.search(r"function cataloguePoolRows\([\s\S]*?^}", source, re.MULTILINE)
+    assert match, "cataloguePoolRows() not found"
+    script = (
+        "const rows = cataloguePoolRows(['b', 'a'], ['b', 'a', 'c', 'd']);\n"
+        "if (rows.length !== 4) throw new Error('expanded rows missing');\n"
+        "if (rows[0].movable !== true || rows[0].explicitIndex !== 0) "
+        "throw new Error('explicit row is not movable');\n"
+        "if (rows[1].movable !== true || rows[1].explicitIndex !== 1) "
+        "throw new Error('explicit row index lost');\n"
+        "if (rows[2].movable !== false || rows[2].explicitIndex !== -1) "
+        "throw new Error('family row became movable');\n"
+        "if (rows[3].position !== 4) throw new Error('family row position wrong');\n"
+        "const familyOnly = cataloguePoolRows([], ['barbell_curl', 'tricep_pushdown']);\n"
+        "if (familyOnly.length !== 2 || familyOnly.some((row) => row.movable)) "
+        "throw new Error('family-only pool rows must stay read-only');\n"
+        "if (cataloguePoolRows(['b'], []).length !== 1) "
+        "throw new Error('explicit fallback failed');\n"
+    ).replace("const rows", match.group(0) + "\nconst rows", 1)
     result = _run_node(script)
     assert result.returncode == 0, result.stderr
 

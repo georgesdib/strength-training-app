@@ -262,6 +262,35 @@ def test_settings_is_split_into_wired_subsections():
         assert joined.count(f"<h2>{heading}</h2>") == 1, heading
 
 
+def test_exercises_is_split_into_wired_subsections():
+    """Exercises uses the same wired sub-page pattern as Settings and Athlete."""
+    text = INDEX_HTML.read_text(encoding="utf-8")
+    nav = re.search(r"<summary>Exercises</summary>(.*?)</details>", text, re.S)
+    assert nav is not None
+    views = re.findall(r'data-view="([a-z-]+)"', nav.group(1))
+    assert views == [
+        "exercises", "exercises-patterns",
+        "exercises-selection", "exercises-templates",
+    ]
+    for view in views:
+        assert f'<section id="view-{view}"' in text, view
+        section = text.split(f'<section id="view-{view}"', 1)[1].split("</section>", 1)[0]
+        assert 'class="subnav"' in section, view
+        assert re.findall(r'data-view-link="([a-z-]+)"', section) == views, view
+    joined = "".join(
+        text.split(f'<section id="view-{view}"', 1)[1].split("</section>", 1)[0]
+        for view in views
+    )
+    for heading in ("Exercise catalogue", "Patterns", "Selection catalogue", "Session templates"):
+        assert joined.count(f"<h2>{heading}</h2>") == 1, heading
+    script = (ROOT / "strength_coach/web/static/app.js").read_text(encoding="utf-8")
+    assert "exercises: () => loadExerciseCatalog()" in script
+    assert '"exercises-patterns": () => loadPatterns()' in script
+    assert '"exercises-selection": () => loadExerciseCatalog()' in script
+    assert '"exercises-templates": () => {' in script
+    assert "loadTemplateStatus()" in script
+
+
 def test_prescribe_is_split_into_wired_subsections():
     text = INDEX_HTML.read_text(encoding="utf-8")
     views = re.findall(r'<section id="view-(prescribe[a-z-]*)"', text)

@@ -878,29 +878,67 @@ function loadCataloguePoolOrder() {
   renderCataloguePoolOrder();
 }
 
+function cataloguePoolRows(explicit, expanded) {
+  const explicitIds = (explicit || []).map(String);
+  const ordered = Array.isArray(expanded) && expanded.length
+    ? expanded.map(String)
+    : explicitIds;
+  return ordered.map((exerciseId, index) => {
+    const explicitIndex = explicitIds.indexOf(exerciseId);
+    return {
+      exerciseId,
+      position: index + 1,
+      explicitIndex,
+      movable: explicitIndex >= 0,
+    };
+  });
+}
+
 function renderCataloguePoolOrder() {
   const host = $("#catalogue-pool-order");
   if (!host) return;
-  if (!cataloguePoolOrderPool || !cataloguePoolOrder.length) {
-    host.innerHTML = "<p class='empty'>Choose a non-empty candidate pool.</p>";
+  const saveButton = $("#catalogue-pool-save-order");
+  if (!cataloguePoolOrderPool) {
+    host.innerHTML = "<p class='empty'>Choose a candidate pool.</p>";
+    if (saveButton) saveButton.disabled = true;
+    return;
+  }
+  const catalogue = window.__exerciseCatalog?.catalogue || {};
+  const families = catalogue.pool_families?.[cataloguePoolOrderPool] || [];
+  const expanded = catalogue.pool_expanded?.[cataloguePoolOrderPool] || [];
+  const rows = cataloguePoolRows(cataloguePoolOrder, expanded);
+  if (!rows.length) {
+    host.innerHTML = "<p class='empty'>This candidate pool has no candidates.</p>";
+    if (saveButton) saveButton.disabled = true;
     return;
   }
   const last = cataloguePoolOrder.length - 1;
-  const body = cataloguePoolOrder.map((exerciseId, index) => `<tr>
-      <td>${index + 1}</td>
-      <td><code>${esc(exerciseId)}</code></td>
+  const body = rows.map((row) => {
+    const upDisabled = !row.movable || row.explicitIndex === 0;
+    const downDisabled = !row.movable || row.explicitIndex === last;
+    const source = row.movable
+      ? "explicit"
+      : "<span class='badge'>family · auto</span>";
+    const title = row.movable
+      ? ""
+      : ' title="Family-derived candidates follow the explicit entries in pattern, then exercise-id order"';
+    return `<tr>
+      <td>${row.position}</td>
+      <td><code>${esc(row.exerciseId)}</code></td>
+      <td>${source}</td>
       <td><div class="row-actions">
-        <button class="ghost" type="button" data-catalogue-pool-move="up" data-index="${index}"${index === 0 ? " disabled" : ""}>↑</button>
-        <button class="ghost" type="button" data-catalogue-pool-move="down" data-index="${index}"${index === last ? " disabled" : ""}>↓</button>
+        <button class="ghost" type="button" data-catalogue-pool-move="up" data-index="${row.explicitIndex}"${upDisabled ? " disabled" : ""}${title}>↑</button>
+        <button class="ghost" type="button" data-catalogue-pool-move="down" data-index="${row.explicitIndex}"${downDisabled ? " disabled" : ""}${title}>↓</button>
       </div></td>
-    </tr>`).join("");
-  const families = window.__exerciseCatalog?.catalogue?.pool_families?.[cataloguePoolOrderPool] || [];
+    </tr>`;
+  }).join("");
+  const familyNote = families.length
+    ? `<p class="muted"><strong>Family-derived candidates</strong> from ${esc(families.join(", "))} appear automatically after the explicit entries, ordered by pattern then exercise id. They are not reorderable here; add an exercise explicitly in the exercise dialog to place it, or remove the family in <code>config/catalogue.v1.yaml</code> to stop automatic inclusion.</p>`
+    : "";
   host.innerHTML = `<div class="table-scroll"><table>
-    <thead><tr><th>#</th><th>Exercise (explicit)</th><th></th></tr></thead>
-    <tbody>${body}</tbody></table></div>` +
-    (families.length
-      ? `<p class="muted">Plus every exercise in families: ${esc(families.join(", "))} (expanded after explicit entries, by pattern then id).</p>`
-      : "");
+    <thead><tr><th>#</th><th>Exercise</th><th>Source</th><th></th></tr></thead>
+    <tbody>${body}</tbody></table></div>${familyNote}`;
+  if (saveButton) saveButton.disabled = !cataloguePoolOrder.length;
 }
 
 async function saveCataloguePoolOrder() {
@@ -1261,4 +1299,3 @@ async function savePatterns() {
   }
 }
 $("#patterns-save")?.addEventListener("click", savePatterns);
-loadPatterns();

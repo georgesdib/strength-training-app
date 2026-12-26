@@ -33,7 +33,15 @@
         <div class="nav-group-items">
           <button data-view="workout">Workout</button>
           <button data-view="history">History</button>
-          <button data-view="exercises">Exercises</button>
+          <details class="nav-subgroup">
+            <summary>Exercises</summary>
+            <div class="nav-subgroup-items">
+              <button data-view="exercises">Exercise catalogue</button>
+              <button data-view="exercises-patterns">Patterns</button>
+              <button data-view="exercises-selection">Selection catalogue</button>
+              <button data-view="exercises-templates">Session templates</button>
+            </div>
+          </details>
         </div>
       </details>
       <details class="nav-group">
@@ -938,6 +946,12 @@
     </section>
 
     <section id="view-exercises" class="view">
+      <nav class="subnav" aria-label="Exercises sections">
+        <a href="#exercises" data-view-link="exercises">Exercise catalogue</a>
+        <a href="#exercises-patterns" data-view-link="exercises-patterns">Patterns</a>
+        <a href="#exercises-selection" data-view-link="exercises-selection">Selection catalogue</a>
+        <a href="#exercises-templates" data-view-link="exercises-templates">Session templates</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Exercise catalogue</h2><span class="muted">canonical taxonomy</span></div>
         <p class="section-help"><span>Shows the canonical taxonomy; ids are immutable.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
@@ -953,6 +967,15 @@
         <div id="exercise-catalog"></div>
       </div>
 
+    </section>
+
+    <section id="view-exercises-patterns" class="view">
+      <nav class="subnav" aria-label="Exercises sections">
+        <a href="#exercises" data-view-link="exercises">Exercise catalogue</a>
+        <a href="#exercises-patterns" data-view-link="exercises-patterns">Patterns</a>
+        <a href="#exercises-selection" data-view-link="exercises-selection">Selection catalogue</a>
+        <a href="#exercises-templates" data-view-link="exercises-templates">Session templates</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Patterns</h2><span class="muted">families &amp; enablement</span></div>
         <p class="section-help"><span>Fine patterns stay the history labels; families group them for eligibility and a disabled pattern is eligible nowhere.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Session templates and patterns</a></p>
@@ -964,6 +987,15 @@
         </div>
       </div>
 
+    </section>
+
+    <section id="view-exercises-selection" class="view">
+      <nav class="subnav" aria-label="Exercises sections">
+        <a href="#exercises" data-view-link="exercises">Exercise catalogue</a>
+        <a href="#exercises-patterns" data-view-link="exercises-patterns">Patterns</a>
+        <a href="#exercises-selection" data-view-link="exercises-selection">Selection catalogue</a>
+        <a href="#exercises-templates" data-view-link="exercises-templates">Session templates</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Selection catalogue</h2><span class="muted">judgmental source</span></div>
         <p class="section-help"><span>Edits <code>config/catalogue.v1.yaml</code> directly; the generated catalogue files refresh from it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
@@ -980,7 +1012,7 @@
           <span id="catalogue-slot-msg" class="muted" role="status" aria-live="polite"></span>
         </div>
         <h3>Candidate pool order</h3>
-        <p class="muted">Reorders the existing members of one candidate pool. Creating, renaming or deleting pool definitions remains hand-authored in <code>config/catalogue.v1.yaml</code>.</p>
+        <p class="muted">Reorders the explicit members of one candidate pool. Family-derived candidates appear read-only after them in pattern, then exercise-id order. Add or remove membership in the exercise dialog; creating, renaming or deleting pool definitions and their <code>families</code> remains hand-authored in <code>config/catalogue.v1.yaml</code>.</p>
         <div class="form-row">
           <label>Candidate pool <select id="catalogue-pool-select"></select></label>
           <button class="primary" id="catalogue-pool-save-order" type="button">Save order</button>
@@ -1000,6 +1032,15 @@
         </div>
       </div>
 
+    </section>
+
+    <section id="view-exercises-templates" class="view">
+      <nav class="subnav" aria-label="Exercises sections">
+        <a href="#exercises" data-view-link="exercises">Exercise catalogue</a>
+        <a href="#exercises-patterns" data-view-link="exercises-patterns">Patterns</a>
+        <a href="#exercises-selection" data-view-link="exercises-selection">Selection catalogue</a>
+        <a href="#exercises-templates" data-view-link="exercises-templates">Session templates</a>
+      </nav>
       <div class="panel">
         <div class="panel-head"><h2>Session templates</h2><span class="muted">YAML</span></div>
         <p class="section-help"><span>Controls which exercises/variants fill each session slot, plus sets, reps, RIR, rest and time cap. Day roles are derived from this file.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Template field guide</a></p>
@@ -1008,7 +1049,6 @@
         <button class="ghost" id="template-summary-refresh" type="button">Refresh programme summary</button>
         <button class="ghost" id="template-restore" type="button">Restore last backup</button>
       </div>
-
     </section>
 
     <section id="view-paired-devices" class="view">

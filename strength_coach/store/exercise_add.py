@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import catalogue_pools, config_write, exercises, paths
+from strength_coach.utils import catalogue_pools, config_write, exercises, paths, pattern_registry
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
@@ -51,6 +51,7 @@ def choices() -> dict[str, Any]:
     """The names and current values the catalogue editors may choose from."""
     doc = _read_document()
     pools = doc.get("pools") or {}
+    parsed_pools = catalogue_pools.parse_pools({"pools": pools})
     slots = doc.get("slots") or {}
     usage: dict[str, list[str]] = {}
     for session_type, slot_map in slots.items():
@@ -59,12 +60,11 @@ def choices() -> dict[str, Any]:
     return {
         "pools": sorted(str(name) for name in pools),
         "pool_members": {
-            str(name): list(catalogue_pools.parse_pool(str(name), members).exercises)
-            for name, members in pools.items()
+            str(name): list(pool.exercises) for name, pool in parsed_pools.items()
         },
+        "pool_expanded": _pool_expanded(parsed_pools),
         "pool_families": {
-            str(name): list(catalogue_pools.parse_pool(str(name), members).families)
-            for name, members in pools.items()
+            str(name): list(pool.families) for name, pool in parsed_pools.items()
         },
         "pool_usage": {name: sorted(values) for name, values in usage.items()},
         "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
@@ -80,6 +80,35 @@ def choices() -> dict[str, Any]:
         "comparability_pairs": comparability_pairs(doc),
         "tax_axes": list(TAX_AXES),
     }
+
+
+def _pool_expanded(
+    pools: Mapping[str, catalogue_pools.CataloguePool],
+) -> dict[str, list[str]]:
+    """Resolve each pool's effective candidate order, including family members.
+
+    The candidate-pool order editor shows family-derived rows read-only, so the UI needs
+    the same expansion the resolver uses. A broken or absent pattern registry must not take
+    down the catalogue page: fall back to the explicit members, which are already validated;
+    the build and catalogue checks report the configuration error separately.
+    """
+    explicit = {str(name): list(pool.exercises) for name, pool in pools.items()}
+    if not any(pool.families for pool in pools.values()):
+        return explicit
+    try:
+        entities = exercises.taxonomy().entities
+        registry = pattern_registry.PatternRegistry.load(entities=entities)
+    except Exception:  # the editor must render; checking is elsewhere
+        return explicit
+    expanded: dict[str, list[str]] = {}
+    for name, pool in pools.items():
+        try:
+            expanded[str(name)] = list(
+                catalogue_pools.expand_pool(pool, entities=entities, registry=registry)
+            )
+        except Exception:  # an invalid pool keeps its explicit members
+            expanded[str(name)] = list(pool.exercises)
+    return expanded
 
 
 def catalogue_rows() -> dict[str, dict[str, Any]]:

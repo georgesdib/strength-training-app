@@ -164,17 +164,20 @@ Use candidate-pool rows when a lift should be a candidate in one or more existin
 inference lists when an existing or new lift must be recognised by the import's session-type
 inference.
 
-The **Selection catalogue** panel below the catalogue table has three editors:
+The **Exercises → Selection catalogue** sub-page has three editors:
 
 - **Slot mappings** — maps a session type and slot to an existing candidate pool. Use **Edit** to
   load a row, then choose the session, enter the slot name and choose the pool, then **Save
   mapping**; **Remove mapping** deletes it. Slot definitions (sets, reps, RIR, rest) stay in
   Session templates. Use this when a slot should draw candidates from a different pool.
-- **Candidate pool order** — choose an existing pool, move members up or down, then **Save order**.
-  This only permutes the current members; add or remove membership in the exercise dialog.
-  Order affects the resolver's deterministic candidate preference and tie-breaking, not the
-  lift's quality, volume or load. Use it when two otherwise similar candidates should be tried
-  in a different order, or to restore a known order.
+- **Candidate pool order** — choose an existing pool, move its explicit members up or down, then
+  **Save order**. Only the explicit `exercises:` members are movable; family-derived candidates
+  appear below them marked **family · auto**, ordered by pattern then exercise id, and are not
+  reorderable here. Add or remove membership in the exercise dialog, or edit the pool's
+  `exercises:`/`families:` in `config/catalogue.v1.yaml`. Order affects the resolver's
+  deterministic candidate preference and tie-breaking, not the lift's quality, volume or load.
+  Use it when two otherwise similar candidates should be tried in a different order, or to
+  restore a known order.
 - **Comparability pairs** — classify two exercises as A (load-comparable, applied automatically),
   B (near-comparable, confirmation required) or C (different lift, never automatic). **Save pair**
   sets the pair; if the pair is already in another class it moves; **Remove pair** deletes it.
@@ -207,10 +210,11 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    is direct 1 plus configured indirect 0.25.
 4. If you changed an exercise **candidate pool**, edit `config/catalogue.v1.yaml` (see
    [Exercise variants](../technical/features/EXERCISE-VARIANTS.md)) and rebuild it; do not edit the generated
-   `selection-tax.v1.yaml` or `variants.v1.yaml` by hand. The Exercises tab's **Selection catalogue**
-   panel edits slot-to-pool mappings, comparability pairs and member order within existing pools
-   through the same shared service, and the exercise dialog covers tax, multiple existing pools,
-   load basis and inference lists. Candidate-pool definitions remain hand-authored.
+   `selection-tax.v1.yaml` or `variants.v1.yaml` by hand. The **Exercises → Selection catalogue**
+   sub-page edits slot-to-pool mappings, comparability pairs and explicit member order within
+   existing pools through the same shared service, and the exercise dialog covers tax, multiple
+   existing pools, load basis and inference lists. Candidate-pool definitions remain
+   hand-authored.
 5. Regenerate the checked-in documentation:
 
    ```bash
@@ -286,7 +290,7 @@ profile or turn the budget off.
 or restore the committed file and save again. Do not edit the database.
 
 **I changed the exercise catalogue.** Candidate pools are separate from the session template.
-Edits made in the Exercises tab regenerate the catalogue files automatically. If you edited
+Edits made in the Exercises sub-pages regenerate the catalogue files automatically. If you edited
 `config/catalogue.v1.yaml` by hand, rebuild the generated files with
 `tools/build_catalogue.py --write`; otherwise the resolver keeps using the old pool.
 
