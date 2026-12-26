@@ -52,3 +52,7 @@ defaults:
   resolver.competition.peak_weeks: 4
   resolver.competition.taper_days: 7
   resolver.forecast.mode: 'blueprint'
+  # Rust resolver (issue #80 experiment): exhaustive-search node budget.
+  # 250k from the P3 real corpus: exhaustive counts were typically
+  # 219-223k, best-so-far matched the exhaustive winner 7/7 at 200k.
+  rust_resolver.node_budget: 250000

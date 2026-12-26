@@ -79,6 +79,10 @@ CATEGORIES = (
     "python_failed_rust_ok",
     "both_failed",
     "export_failed",
+    # Export refused because the athlete profile had no session target
+    # yet (max_session_minutes unset as-of): no resolver history to
+    # judge, excluded from divergence/time statistics.
+    "pre_profile",
 )
 LOAD_BUCKETS = ("exact", "one_increment", "within_5pct", "beyond_5pct", "incomparable")
 
@@ -549,13 +553,15 @@ def run_session(
             for_date=session["date"],
             session_type=session["session_type"],
             seed=seed,
-            node_budget=(
-                node_budget if node_budget is not None else exporter.DEFAULT_NODE_BUDGET
-            ),
+            node_budget=node_budget,
         )
     except Exception as exc:
         record.update(
-            category="export_failed",
+            category=(
+                "pre_profile"
+                if "max_session_minutes" in str(exc)
+                else "export_failed"
+            ),
             export_seconds=time.perf_counter() - started,
             export_error=f"{type(exc).__name__}: {exc}",
             rust=None,
@@ -586,6 +592,9 @@ def run_session(
         "quality_key": (output.get("diagnostics") or {}).get("quality_key"),
         "warnings": output.get("warnings") or [],
         "infeasibility": output.get("infeasibility"),
+        # Per-candidate exclusion reasons: without these an infeasible
+        # session cannot be diagnosed from the report alone (P3).
+        "exclusions": (output.get("diagnostics") or {}).get("exclusions") or [],
         "violations": [v.as_dict() for v in violations],
     }
 
@@ -796,7 +805,12 @@ def summarise(records: list[dict[str, Any]]) -> dict[str, Any]:
             [float(r["python"]["seconds"]) for r in records if r.get("python")]
         ),
         "export_seconds": _stats(
-            [float(r["export_seconds"]) for r in records if r.get("export_seconds") is not None]
+            [
+                float(r["export_seconds"])
+                for r in records
+                if r.get("export_seconds") is not None
+                and r.get("category") != "pre_profile"
+            ]
         ),
         "budget_bound_rate": (
             sum(1 for r in rust_runs if r["rust"].get("search", {}).get("budget_bound"))
@@ -921,10 +935,13 @@ def render_markdown(report: dict[str, Any], *, sample_count: int = 4) -> str:
             else "."
         ),
         f"- Excluded from actual: {corpus['excluded'] or 'none'}",
-        "- As-of caveat: history, suitability and previous choices are "
-        "as-of each session date; dwell counters are current state (the "
-        "exporter has no as-of dwell), and readiness/deload/taper export "
-        "as unknown (neutral) until an exporter source exists.",
+        "- As-of: history, suitability, previous choices, injury/flare "
+        "(known-as-of: readings entered after the date do not vote) and "
+        "dwell counters (reconstructed from training days before the "
+        "date) are as-of each session date; readiness/deload/taper "
+        "export as unknown (neutral) until an exporter source exists. "
+        "`pre_profile` sessions predate the athlete profile session "
+        "target and are excluded from statistics.",
         "",
         "## Summary",
         "",
@@ -990,6 +1007,32 @@ def render_markdown(report: dict[str, Any], *, sample_count: int = 4) -> str:
                 f"{row['python_load_basis']} / {_fmt(row['python_load_factor'])} |"
             )
         lines.append("")
+    infeasible = [
+        record for record in report["sessions"]
+        if (record.get("rust") or {}).get("status") == "infeasible"
+    ]
+    if infeasible:
+        lines += ["## Infeasible sessions: exclusion reasons", ""]
+        for record in infeasible:
+            rust = record.get("rust") or {}
+            infeasibility = rust.get("infeasibility") or {}
+            lines += [
+                f"### {record['date']} {record['session_type']} — "
+                f"{infeasibility.get('constraint')} "
+                f"({infeasibility.get('slot_id')}): "
+                f"{infeasibility.get('detail')}",
+                "",
+                "| Slot | Exercise | Reason | Detail |",
+                "|---|---|---|---|",
+            ]
+            for exclusion in rust.get("exclusions") or []:
+                lines.append(
+                    f"| {exclusion.get('slot_id')} | "
+                    f"{exclusion.get('exercise_id')} | "
+                    f"{exclusion.get('reason')} | "
+                    f"{exclusion.get('detail') or '—'} |"
+                )
+            lines.append("")
     lines += [
         "## Per-session",
         "",
@@ -1033,7 +1076,10 @@ def render_markdown(report: dict[str, Any], *, sample_count: int = 4) -> str:
         "breach (pool, eligibility, dwell cap, choose-one, spinal, "
         "required patterns, load/top-set/warm-up consistency).",
         "- `rust_infeasible_python_ok` / `python_failed_rust_ok` / "
-        "`both_failed` name which side could not produce a session as-of.",
+        "`both_failed` name which side could not produce a session as-of; "
+        "infeasible sessions list per-candidate exclusion reasons above.",
+        "- `pre_profile`: no athlete-profile session target existed "
+        "as-of that date; excluded from statistics, not a failure.",
         "- Load buckets align by exercise occurrence; beyond-5% rows list "
         "the Rust modifier reasons and the Python load basis/factor.",
         "",

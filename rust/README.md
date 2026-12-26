@@ -7,7 +7,7 @@ it must follow the same principles. Eventually intended for on-device
 ("it works when I say it works"). No production behaviour changes until a
 possible P4, and then only on owner approval.
 
-**Status: P3 implemented, owner corpus run pending.** Selection
+**Status: P3 implemented; owner corpus run done 2026-12-26, follow-up fixes in progress.** Selection
 (eligibility, dwell, exhaustive search, evaluator/role-quality
 hierarchy, typed infeasibility) plus clean modifiers, load solving,
 top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
@@ -240,12 +240,12 @@ Pruning, all sound (never removes the winner):
   by an allocation-light key core; the winner is re-evaluated in full
   for its breakdown. Measured on synthetic empty-history exporter
   documents (62–92 candidates, 7–10 units): exhaustive search is
-  0.11M–6.57M nodes, so the default 200,000 budget binds on three of
+  0.11M–6.57M nodes, so even the 250,000 default budget binds on three of
   four session types (release ~0.3–0.5 s to the budget), but the
   dwell-ordered best-so-far matched the exhaustive winner in all
   four. The role bound pruned nothing there — no history means every
   main candidate shares the neutral classes; with real history it
-  bites earlier. Right budget is a P3 corpus measurement.
+  bites earlier; the P3 real corpus set the 250,000 default (below).
 
 Node budget: one node is one DFS visit (root included);
 `settings.node_budget` caps visits. When it binds, search stops,
@@ -463,7 +463,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `dwell.target` | Cap: at/above rotate out unless all are. |
 | `dwell.tau` / `dwell.probability` | Bounded-factor scale / last-choice fold probability. |
 | `dwell.seed` | Optional seed pinning draw for tests; absent = free draw, seed used reported in diagnostics. Reproducibility not required. |
-| `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 200,000 (see measured node counts above). |
+| `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 250,000 from the profile setting `rust_resolver.node_budget` (web UI Settings → Resolver → Rust resolver; see P3 corpus result below). |
 | `role_quality_criteria` | Criterion order per role (`main`/`secondary`/`accessory`). Only order configurable; hierarchy/class values are code. |
 | `eligibility.require_can_do` | Governs unrated only: on = unrated not assignable, off = unrated assignable. Rated `can_do=false` always excludes. |
 | `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
@@ -737,11 +737,34 @@ Per session, as-of its date and type:
    the document (default ×25, same seed) to check whether best-so-far
    equals the exhaustive winner.
 
-As-of caveats, stated in every report: history, suitability and
-previous choices are as-of the session date, but dwell counters are
-current state (no as-of dwell in the exporter) and
-readiness/deload/taper export as unknown/neutral. Spinal divergence
-carries the per-exposure unit difference (option B).
+As-of semantics: history, suitability, previous choices, injury and
+flare are as-of the session date. Injury/flare are *known-as-of*: a
+symptom reading entered after the export date does not vote on that
+date even if dated before it — the first real corpus run had a
+current injury emptying `bench_support` for sessions before it
+existed (`rust_infeasible_python_ok` ×3). Dwell counters are
+reconstructed from distinct working training days before the date,
+modulo the dwell target (exact while the target is unchanged and no
+counter was hand-edited). Readiness/deload/taper still export as
+unknown/neutral. Sessions predating the athlete-profile session
+target (`max_session_minutes` unset as-of) classify as `pre_profile`
+and are excluded from statistics — no resolver history to judge.
+Infeasible sessions dump per-candidate exclusion reasons into the
+report. Spinal divergence carries the per-exposure unit difference
+(option B).
+
+### First real corpus result (2026-12-26) and the 250k budget
+
+16 comparable sessions (20 `pre_profile`): 12 `different_valid`,
+0 `rust_invalid`, 3 `rust_infeasible_python_ok` (the injury leak
+above), 1 `both_failed`. Rust median 2.29 s on odroid-1 vs Python
+23.87 s. Budget bound 7/16 at 200,000; raised re-runs matched
+best-so-far 7/7, with exhaustive counts typically 219–223k (outliers
+558k/911k). Owner decision: default budget **250,000** — proof on
+nearly every session for ~0.4 s — configurable as
+`rust_resolver.node_budget` in the web UI (Settings → Resolver →
+**Rust resolver** section), read by the exporter into
+`settings.node_budget`; `--node-budget` overrides.
 
 ### Budget verdict rule
 
@@ -839,14 +862,12 @@ Each phase a PR to `development`.
 - Double-progression/bodyweight/power slots carry null load with a
   reason: P2 solves e1RM-sourced loads only.
 - `equipment` always null: no taxonomy field.
-- `node_budget` default 200,000 binds on three of four synthetic
-  empty-history exporter documents (exhaustive 0.11M–6.57M nodes;
-  best-so-far still matched the exhaustive winner), and on 22/36
-  synthetic corpus sessions (raised re-runs matched 21/22). Right
-  budget — and whether beam fallback is needed — is the P3 corpus
-  measurement with real history, where the role bound should bite
-  earlier; the harness and verdict rule are ready, the owner run is
-  pending.
+- `node_budget` default is now 250,000 (owner decision after the
+  first real corpus; see above). It still binds on synthetic
+  empty-history documents (exhaustive 0.11M–6.57M nodes) and on the
+  real-corpus tail (558k/911k sessions), where best-so-far matched
+  the exhaustive winner; beam fallback only if best-so-far ever
+  misses.
 - Volume ledger/time are scheme-fact accounting: no indirect or
   effective sets, no load-dependent structure, rest defaults to 0
   only when the scheme carries none.

@@ -849,7 +849,7 @@
       "probability": 0.1,
       "seed": 42
     },
-    "node_budget": 200000,
+    "node_budget": 250000,
     "role_quality_criteria": {
       "main": [
         "specificity",

@@ -499,14 +499,15 @@ function resolverControl(setting, id) {
 
 function renderResolverSettings(registry, profile) {
   window.__resolverRegistry = (registry || []).filter(
-    (setting) => setting.group === "Resolver"
+    (setting) => setting.group === "Resolver" || setting.group === "Rust resolver"
   );
   window.__resolverProfile = profile || {};
   const box = $("#settings-resolver-fields");
   if (!box) return;
+  const rustBox = $("#settings-rust-resolver-fields");
   const resolved = window.__resolverProfile.resolved || {};
   const overrides = window.__resolverProfile.overrides || {};
-  box.innerHTML = window.__resolverRegistry.map((setting) => {
+  const renderFields = (settings) => settings.map((setting) => {
     const value = Object.prototype.hasOwnProperty.call(overrides, setting.key)
       ? overrides[setting.key] : resolved[setting.key];
     const id = resolverSettingId(setting.key);
@@ -517,6 +518,14 @@ function renderResolverSettings(registry, profile) {
       '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) +
       "</span></label>";
   }).join("");
+  box.innerHTML = renderFields(
+    window.__resolverRegistry.filter((setting) => setting.group === "Resolver")
+  );
+  if (rustBox) {
+    rustBox.innerHTML = renderFields(
+      window.__resolverRegistry.filter((setting) => setting.group === "Rust resolver")
+    );
+  }
   window.__resolverRegistry.forEach((setting) => {
     const node = document.getElementById(resolverSettingId(setting.key));
     if (!node) return;

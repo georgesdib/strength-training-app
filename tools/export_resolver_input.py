@@ -40,8 +40,9 @@ Committed fixtures under `rust/fixtures/` are synthetic.
 Known stubs (also in rust/README.md):
 
 * `equipment` is always null: the taxonomy carries no equipment field.
-* `settings.node_budget` has no Python counterpart (the beam has width/cap/
-  evaluation budgets instead); it defaults to a placeholder and can be
+* `settings.node_budget` comes from the profile setting
+  `rust_resolver.node_budget` (web UI: Settings → Resolver → Rust
+  resolver section; default 250,000 from the P3 corpus) and can be
   overridden with `--node-budget`.
 * Spinal arithmetic is per-exposure (P1 decision 1, option B), deliberately
   simpler than the Python weekly rule: candidate `spinal_cost` is the base
@@ -92,8 +93,12 @@ from strength_coach.rules import RuleContext  # noqa: E402
 from strength_coach.utils import exercises  # noqa: E402
 
 SCHEMA_VERSION = 3
-# Placeholder: no Python setting maps to a search node budget yet.
-DEFAULT_NODE_BUDGET = 200_000
+# Corpus-derived default (P3, issue #80): exhaustive node counts on the
+# owner's real sessions were typically 219-223k and best-so-far matched
+# the exhaustive winner 7/7 at 200k, so 250k buys proof on nearly every
+# session for ~0.4s. The profile setting rust_resolver.node_budget
+# overrides this; --node-budget overrides both.
+DEFAULT_NODE_BUDGET = 250_000
 
 
 def _lift_group_family(exercise_id: str) -> str | None:
@@ -369,13 +374,78 @@ def _e1rm_bases(
     return bases
 
 
+def _dwell_counts_as_of(
+    conn: sqlite3.Connection, *, before_date: str, target: int
+) -> dict[str, int]:
+    """Dwell counters reconstructed as of a date, not current state.
+
+    The stored counter is mutable current state: exporting a past
+    session with today's counters lets later training cap pools that
+    were open then (the same current-state leak as injury, issue #80
+    P3). The counter's rule is reconstructable from history — one
+    increment per completed training day with a working set, wrapping
+    to 0 at the target — so count distinct working days strictly
+    before the date, modulo the target. Exact while the target is
+    unchanged and no counter was hand-edited; a hand edit or target
+    change is not recoverable from history and remains a caveat.
+    """
+    target = max(1, int(target))
+    rows = conn.execute(
+        """
+        SELECT exercise_id, COUNT(DISTINCT occurred_on) AS days
+          FROM clean_set
+         WHERE occurred_on < ? AND is_working_set = 1 AND voided = 0
+           AND NOT EXISTS (
+               SELECT 1 FROM session sess
+                WHERE sess.session_id = clean_set.session_id
+                  AND sess.voided = 1
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM clean_set child
+                WHERE child.supersedes_id = clean_set.set_id
+           )
+         GROUP BY exercise_id
+        """,
+        (str(before_date),),
+    ).fetchall()
+    return {
+        str(row["exercise_id"]): int(row["days"]) % target for row in rows
+    }
+
+
+def _flare_level_as_of(
+    conn: sqlite3.Connection, *, for_date: str
+) -> int | None:
+    """Low-back flare level known as of the date, or None if unknown.
+
+    Same known-as-of rule as the injury signal: a symptom reading
+    entered after the export date does not vote on that date, even if
+    it is dated before it. No qualifying reading is unknown (None),
+    never assumed favourable.
+    """
+    row = conn.execute(
+        """
+        SELECT level FROM symptom_log
+         WHERE region = 'low_back' AND logged_on <= ?
+           AND substr(created_at, 1, 10) <= ?
+         ORDER BY logged_on DESC, log_id DESC
+         LIMIT 1
+        """,
+        (str(for_date), str(for_date)),
+    ).fetchone()
+    if row is None:
+        return None
+    level = int(row["level"])
+    return level if level > 0 else 0
+
+
 def build_document(
     conn: sqlite3.Connection,
     *,
     for_date: str,
     session_type: str,
     seed: int | None = None,
-    node_budget: int = DEFAULT_NODE_BUDGET,
+    node_budget: int | None = None,
 ) -> dict[str, Any]:
     """Resolve one input document from an open (read-only) connection."""
     if session_type not in templates.SESSION_TYPES:
@@ -402,12 +472,18 @@ def build_document(
     }
     all_candidates = sorted({eid for pool in raw_pools.values() for eid in pool})
     vetoes = dict(view.constraints(all_candidates).vetoes)
+    # Known-as-of: symptom readings entered after the export date must
+    # not exclude candidates on that date (issue #80 P3: a current
+    # injury emptied bench_support for sessions before it existed).
     injury = view.injury_signal(
-        ramp_week=view.dated_state().block_week_index
+        ramp_week=view.dated_state().block_week_index,
+        known_as_of=True,
     )
     injury_excluded = injury_signal.excluded_exercises(injury)
     suitability = view.exercise_suitability(as_of=for_date)
-    dwell_counts = view.dwell_counts()
+    dwell_counts = _dwell_counts_as_of(
+        conn, before_date=for_date, target=settings.dwell_target
+    )
     last_used = view.last_used(before_date=for_date)
     previous = view.previous_choices(
         session_type=session_type,
@@ -542,12 +618,7 @@ def build_document(
         view, for_date, [], session_type=session_type
     )
     criteria = view.config.role_quality.get("criteria") or {}
-    dated = view.dated_state()
-    flare_level = (
-        int(dated.symptom_level)
-        if getattr(dated, "symptom_flare", None) and dated.symptom_level is not None
-        else (0 if getattr(dated, "symptom_flare", None) is False else None)
-    )
+    flare_level = _flare_level_as_of(conn, for_date=for_date)
     deload_cfg = (view.config.deload or {}).get("prescription") or {}
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
@@ -615,7 +686,11 @@ def build_document(
                 # pins the dwell draw when the caller wants it pinned.
                 "seed": seed,
             },
-            "node_budget": int(node_budget),
+            "node_budget": int(
+                node_budget
+                if node_budget is not None
+                else getattr(settings, "rust_node_budget", DEFAULT_NODE_BUDGET)
+            ),
             "role_quality_criteria": {
                 role: [str(c) for c in criteria.get(role) or []]
                 for role in ("main", "secondary", "accessory")
@@ -706,7 +781,10 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="optional dwell seed (pins the draw; reproducibility is not required)",
     )
-    parser.add_argument("--node-budget", type=int, default=DEFAULT_NODE_BUDGET)
+    parser.add_argument(
+        "--node-budget", type=int, default=None,
+        help="override rust_resolver.node_budget profile setting",
+    )
     parser.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
     args = parser.parse_args(argv)
 
