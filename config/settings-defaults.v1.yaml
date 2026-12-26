@@ -56,3 +56,14 @@ defaults:
   # 250k from the P3 real corpus: exhaustive counts were typically
   # 219-223k, best-so-far matched the exhaustive winner 7/7 at 200k.
   rust_resolver.node_budget: 250000
+  # Flagged Rust prescriber (issue #80 step 2), default off. When on,
+  # server-side generation runs the Rust CLI and converts its result;
+  # any Rust failure fails the prescribe with no Python fallback.
+  rust_resolver.enabled: false
+  # Relative to the server working directory; build with
+  # `cargo build --release` in rust/ on the host.
+  rust_resolver.cli_path: 'rust/target/release/resolver-cli'
+  rust_resolver.timeout_seconds: 30
+  # -1 draws entropy per fresh prescribe (seed stored in the snapshot);
+  # any other value pins the dwell seed for debugging.
+  rust_resolver.seed_override: -1

@@ -426,6 +426,292 @@ def _build_with_resolver(
         raise
     return resolved.prescription
 
+def _build_with_rust(
+    store: StoreView | DocumentView,
+    derived: DerivedInputs,
+    *,
+    for_date: str,
+    session_type: str,
+    document,
+    thresholds,
+    history,
+    vbt,
+    apply_selection: bool,
+    selection_confirmed: bool,
+    minimum_session: bool,
+    minimum_target_minutes: int | None,
+    minimum_include_main: bool,
+    minimum_accessories_only: bool,
+    technique_throttle: bool,
+    technique_throttle_pattern: str | Sequence[str] | None,
+    deload_decision,
+    deload_diagnostics: Mapping[str, Any] | None,
+    drop_confirmed: bool,
+    top_set_intent: str | None,
+    projected_items: tuple[Mapping[str, Any], ...],
+    projected_sessions: int,
+    policy_result: Any | None,
+    rust_seed: int | None,
+    config: ConfigBundle,
+    features,
+    budget,
+    pending: list[Any],
+    required_minutes: int,
+    owns_pending: bool,
+) -> Prescription:
+    """Build through the flagged Rust prescriber (issue #80, next step 2).
+
+    Export -> Rust CLI -> independent validity check -> conversion, then
+    the existing Python shaping reducers (technique throttle, minimum
+    session, deload, time fit) and finalisation, so the result is an
+    ordinary prescription. Any Rust failure raises `ResolverBuildError`:
+    there is deliberately no Python fallback and no accessory-only
+    rescue. Selection and e1RM loads are Rust's; the reducers can only
+    trim sets/loads, never change an exercise or raise a load.
+    """
+    from strength_coach.prescribe import generator, rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    settings = store.resolver_settings
+
+    def unsupported(what: str) -> ResolverBuildError:
+        return ResolverBuildError(
+            "dispatch",
+            f"rust resolver is enabled but {what} is not supported by the "
+            "Rust prescriber in v1; disable the Rust resolver in "
+            "Settings -> Resolver -> Rust resolver to use the Python resolver",
+            details={"rust_failure": "unsupported", "unsupported": what},
+        )
+
+    if getattr(store, "conn", None) is None:
+        raise unsupported("a document build with no database connection")
+    if session_type not in templates.SESSION_TYPES or minimum_accessories_only:
+        raise unsupported(f"session type {session_type!r} (accessory-only/minimum shape)")
+    if apply_selection or selection_confirmed:
+        raise unsupported("applying a stored selection")
+    if projected_items or projected_sessions:
+        raise unsupported("projected forecast items")
+    if _drop_branch_applies(
+        store,
+        for_date=for_date,
+        session_type=session_type,
+        drop_confirmed=drop_confirmed,
+        projected_items=projected_items,
+        projected_sessions=projected_sessions,
+        features=features,
+        budget=budget,
+    ):
+        raise unsupported("the weekly volume-drop session shape")
+
+    seed, seed_source = rust_prescriber.resolve_seed(
+        rust_seed, settings.rust_seed_override
+    )
+    document_in = rust_prescriber.export_document(
+        store.conn,
+        store=store,
+        for_date=for_date,
+        session_type=session_type,
+        seed=seed,
+        top_set_intent=top_set_intent,
+        deload_active=deload_decision is not None,
+    )
+    output = rust_prescriber.run_rust_cli(
+        settings.rust_cli_path, settings.rust_timeout_seconds, document_in
+    )
+
+    template = templates.SessionTemplate.from_document(
+        session_type, config.session_types
+    )
+    template_slots = {slot.id: slot for slot in template.slots}
+    context = _build_rule_context(
+        store, for_date=for_date, history=None, config=config, features=features
+    )
+    rule_document = document or load_document_text(config.rule_document)
+    if policy_result is None:
+        policy_result = evaluate(rule_document, context)
+    decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
+    resolved_thresholds = thresholds or features.thresholds
+
+    def item_builder(slot_doc, exercise_id, order_index):
+        scheme = slot_doc.get("scheme") or {}
+        base_slot = template_slots.get(str(slot_doc["id"]))
+        slot = templates.Slot(
+            id=str(slot_doc["id"]),
+            sets=int(scheme["sets"]),
+            reps_low=int(scheme["reps_low"]),
+            reps_high=int(scheme["reps_high"]),
+            rir_low=scheme.get("rir_low"),
+            rir_high=scheme.get("rir_high"),
+            rest_s=scheme.get("rest_seconds"),
+            essential=bool(slot_doc.get("essential")),
+            load_source=str(scheme.get("load_source")),
+            exercise=exercise_id,
+            power=bool(scheme.get("power")),
+            flare=base_slot.flare if base_slot is not None else None,
+            quality_stop=scheme.get("quality_stop"),
+        )
+        item, item_warnings = build_item_from_store(
+            derived, context, slot, order_index, resolved_thresholds,
+            for_date, decisions, template, exercise_id=exercise_id,
+        )
+        # Ramp for the loads Python supplies (null Rust loads); a Rust
+        # ramp overwrites it in conversion.
+        item = replace(
+            item, warmup=warmup.for_item(item, config=features.warmup)
+        )
+        return item, item_warnings
+
+    converted = rust_prescriber.convert(
+        document_in,
+        output,
+        item_builder=item_builder,
+        require_can_do=settings.require_can_do,
+    )
+    items = list(converted.items)
+    warnings = list(converted.warnings)
+    fallback_level = "full"
+
+    targeted_items, calibration_ids, vbt_note = _attach_vbt_targets(
+        context, tuple(items), for_date, fallback_level,
+        calibration=vbt if vbt is not None else _calibration_for(
+            context, for_date, features.vbt
+        ),
+        vbt_settings=features.vbt, pending=pending,
+    )
+    items = list(targeted_items)
+
+    items, technique_note, technique_warnings = _apply_technique_throttle_stage(
+        context, items, technique_throttle, technique_throttle_pattern, config=config,
+    )
+    warnings.extend(technique_warnings)
+    if technique_note and technique_note.get("applied"):
+        # The throttle changed loads after the Rust ramp was computed;
+        # rebuild ramps from the final loads like the Python path does.
+        items = list(warmup.attach(tuple(items), config=features.warmup))
+
+    constraint_report = _constraint_report(
+        derived, [item.exercise_id for item in items], entities=context.entities
+    )
+    items, minimum_note, minimum_warnings = _apply_minimum_session_stage(
+        context, items, rule_document, session_type, for_date, minimum_session,
+        minimum_target_minutes, minimum_include_main, constraint_report,
+        config=config,
+    )
+    warnings.extend(minimum_warnings)
+    items, deload_note, fallback_level, deload_warnings = _apply_deload_stage(
+        context, items, deload_decision, features, fallback_level,
+    )
+    warnings.extend(deload_warnings)
+    items, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
+        items, required_minutes, constraint_report, config=config,
+    )
+    warnings.extend(time_fit_warnings)
+
+    injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
+    budget_config = replace(
+        budget,
+        set_accounting=features.volume.set_accounting,
+        indirect_by_group=features.volume.indirect_by_group or {},
+    )
+    profile = derived.profile or {}
+    budget_note = {
+        "enabled": bool(profile["volume_budget_enabled"])
+        if "volume_budget_enabled" in profile
+        else bool(getattr(budget, "enabled", True))
+    }
+    (
+        items, issues, final_warnings, session_time, spinal_cap, volume_panel,
+        load_stack, stress,
+    ) = _finalize_prescription(
+        store, context, items, session_type, rule_document, for_date, settings,
+        injury, constraint_report, policy_result, required_minutes,
+        time_fit_note, budget_note, budget_config, projected_items,
+        projected_sessions, deload_diagnostics, config=config,
+    )
+    warnings.extend(final_warnings)
+    for exercise_id, reason in constraint_report.vetoes:
+        veto_issue = f"CONSTRAINT_VETO:{exercise_id}:{reason}"
+        if veto_issue not in issues:
+            issues.append(veto_issue)
+
+    policy = generator._policy_for_store(store)
+    catalogue_digest = resolver_policy.candidate_catalogue_digest(
+        generator._candidate_catalogue_for(store, policy)
+    )
+    _generated_session, metadata = rust_prescriber.snapshot_and_metadata(
+        document=document_in,
+        converted=converted,
+        for_date=for_date,
+        session_type=session_type,
+        seed=seed,
+        seed_source=seed_source,
+        template_digest=template.digest,
+        policy_digest=policy.digest,
+        catalogue_digest=catalogue_digest,
+        cli_path=settings.rust_cli_path,
+    )
+
+    notes: dict[str, Any] = {
+        "vbt": vbt_note,
+        "recent_stress": recent_stress_feature.as_dict(stress),
+        "gap_days": context.gap_days,
+        "gap_band": _gap_band(context.gap_days, resolved_thresholds),
+        "injury_signal": injury.as_dict(),
+        "policy_outcome": policy_result.outcome,
+        "e1rm_window_days": resolved_thresholds.e1rm_window_days,
+        "back_flare": bool(context.symptom_flare),
+        "constraints": constraint_report.status,
+        "session_type": session_type,
+        "minimum_session": minimum_note,
+        "technique_throttle": technique_note,
+        "time_fit": time_fit_note,
+        "top_set": converted.top_set_note,
+        "load_stack": load_stack,
+        "session_time": session_time,
+        "spinal_cap": spinal_cap,
+        "volume_panel": volume_panel,
+        "volume_ledger": converted.volume_ledger,
+        "selection": {"requested": False, "applied": False, "slots": []},
+        "resolver": metadata,
+    }
+    if deload_note is not None:
+        notes["deload"] = deload_note
+    if deload_diagnostics is not None:
+        notes["deload_evaluation"] = dict(deload_diagnostics)
+    if converted.omitted_slots:
+        injury_omitted = any(
+            row.get("cause") == "injury" for row in converted.omitted_slots
+        )
+        key = "injury_modified" if injury_omitted else "modified_session"
+        notes[key] = {
+            "applied": True,
+            "label": "Injury-modified session" if injury_omitted else "Modified session",
+            "cause": "injury" if injury_omitted else "mixed",
+            "omitted_slots": [dict(row) for row in converted.omitted_slots],
+            "omitted_required_patterns": [],
+        }
+        omitted_names = ", ".join(
+            str(row.get("slot")) for row in converted.omitted_slots
+        )
+        prefix = "injury-modified" if injury_omitted else "modified"
+        warnings.append(f"{prefix} session: omitted {omitted_names}")
+
+    prescription = Prescription(
+        for_date=for_date,
+        session_type=session_type,
+        fallback_level=fallback_level,
+        rule_document_version=rule_document.version,
+        items=tuple(items),
+        warnings=tuple(dict.fromkeys(warnings)),
+        issues=tuple(issues),
+        calibration_ids=tuple(calibration_ids),
+        notes=unfreeze(notes),
+    )
+    if owns_pending:
+        for target in pending:
+            persist_calibration(store.conn, target, for_date)
+    return prescription
+
 
 def _build_items_from_template(
     derived: DerivedInputs,
@@ -1433,8 +1719,16 @@ def build_prescription(
     projected_items: tuple[Mapping[str, Any], ...] = (),
     projected_sessions: int = 0,
     policy_result: Any | None = None,
+    rust_seed: int | None = None,
 ) -> Prescription:
-    """Generate the deterministic session for `for_date`.
+    """Generate the session for `for_date`.
+
+    With `rust_resolver.enabled` on (and no explicit template /
+    `use_resolver=False` internal build), generation runs the flagged
+    Rust prescriber instead of the Python resolver and a Rust failure
+    fails the build with no Python fallback (issue #80). `rust_seed`
+    reuses a stored snapshot seed for a regeneration; without it the UI
+    seed override applies, else entropy is drawn per fresh prescribe.
 
     `history`, `vbt`, `config`, `features` and `budget` are optional precomputed inputs for
     callers that build more than one prescription from the same past and settings (the programme
@@ -1491,6 +1785,7 @@ def build_prescription(
         apply_drop=apply_drop,
         projected_items=projected_items,
         projected_sessions=projected_sessions,
+        rust_seed=rust_seed,
     )
     prescription = build_from_inputs(
         inputs, store=store, pending=pending, policy_result=policy_result,
@@ -1590,6 +1885,16 @@ def build_from_inputs(
         )
     sink = [] if pending is None else pending
     before = len(sink)
+    # An entropy-seeded Rust build must not be memoised: a repeat request
+    # with identical inputs is a fresh prescribe and draws a fresh seed.
+    # A stored/override seed is part of the input document, so those
+    # builds cache (and reproduce) normally.
+    if use_cache and inputs.rust_seed is None and inputs.template is None \
+            and inputs.use_resolver is not False:
+        settings = getattr(store, "resolver_settings", None)
+        if settings is not None and settings.rust_enabled \
+                and settings.rust_seed_override < 0:
+            use_cache = False
     cache_key = None
     if use_cache:
         try:
@@ -1647,6 +1952,7 @@ def build_from_inputs(
         projected_items=inputs.projected_items,
         projected_sessions=inputs.projected_sessions,
         policy_result=policy_result,
+        rust_seed=inputs.rust_seed,
     )
     if cache_key is not None:
         _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
@@ -1760,6 +2066,7 @@ def _build_on_store(
     projected_items: tuple[Mapping[str, Any], ...] = (),
     projected_sessions: int = 0,
     policy_result: Any | None = None,
+    rust_seed: int | None = None,
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
@@ -1774,6 +2081,47 @@ def _build_on_store(
     budget = store.budget
     pending = [] if pending is None else pending
     required_minutes = derived.required_minutes
+    # Flagged Rust prescriber (issue #80): server-side generation only.
+    # Internal builds that name a template or force use_resolver=False
+    # (evaluator candidates, forecast, amend substitution) stay Python,
+    # which is also what keeps the flag-off path byte-identical.
+    if (
+        store.resolver_settings.rust_enabled
+        and use_resolver is not False
+        and template is None
+    ):
+        return _build_with_rust(
+            store,
+            derived,
+            for_date=for_date,
+            session_type=session_type,
+            document=document,
+            thresholds=thresholds,
+            history=history,
+            vbt=vbt,
+            apply_selection=apply_selection,
+            selection_confirmed=selection_confirmed,
+            minimum_session=minimum_session,
+            minimum_target_minutes=minimum_target_minutes,
+            minimum_include_main=minimum_include_main,
+            minimum_accessories_only=minimum_accessories_only,
+            technique_throttle=technique_throttle,
+            technique_throttle_pattern=technique_throttle_pattern,
+            deload_decision=deload_decision,
+            deload_diagnostics=deload_diagnostics,
+            drop_confirmed=drop_confirmed,
+            top_set_intent=top_set_intent,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+            policy_result=policy_result,
+            rust_seed=rust_seed,
+            config=config,
+            features=features,
+            budget=budget,
+            pending=pending,
+            required_minutes=required_minutes,
+            owns_pending=owns_pending,
+        )
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
         minimum_target_minutes,

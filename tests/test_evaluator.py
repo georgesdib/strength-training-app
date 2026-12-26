@@ -476,6 +476,9 @@ def test_shared_input_contract_matches_build_signature() -> None:
             "template",
             "use_resolver",
             "apply_drop",
+            # Rust dispatch control (issue #80): seed for the Rust prescriber,
+            # not an athlete input the evaluator supplies.
+            "rust_seed",
         }
     }
     assert set(evaluator.EvaluationInputs().as_build_kwargs()) == optional

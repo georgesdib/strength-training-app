@@ -4,10 +4,13 @@ An experiment in implementing the resolver principles differently in Rust.
 It does not need to match the Python code or produce the same prescription;
 it must follow the same principles. Eventually intended for on-device
 (iPhone) and server use; for now it is standalone and judged by the owner
-("it works when I say it works"). No production behaviour changes until a
-possible P4, and then only on owner approval.
+("it works when I say it works"). Production behaviour changes only
+behind the default-off `rust_resolver.enabled` flag (below), which the
+owner enables explicitly.
 
-**Status: P3 implemented and owner-judged ("it works", 2026-12-26); exporter optimisation done, flagged Rust prescriber is next.** Selection
+**Status: P3 implemented and owner-judged ("it works", 2026-12-26);
+exporter optimisation done; flagged Rust prescriber implemented
+(issue #80 next step 2), default off.** Selection
 (eligibility, dwell, exhaustive search, evaluator/role-quality
 hierarchy, typed infeasibility) plus clean modifiers, load solving,
 top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
@@ -41,8 +44,9 @@ adapter, shadow rollout) and was deferred on 2026-12-18 with no work
 package active. That plan ported the whole build reachable from
 `build_from_inputs`; this experiment is the resolver algorithm only —
 selection, loads and volume — reimplemented from principles, free to
-differ. The deferred plan's rollout ideas (shadow mode, validity guard,
-fallback) are retained as the possible P4 here, nothing more.
+differ. The deferred plan's rollout ideas were not retained: no shadow
+mode and no Python fallback — the flagged prescriber's validity guard
+fails the prescribe instead (owner decision).
 
 ## Principles
 
@@ -138,9 +142,10 @@ Three layers, one dependency direction:
    stdout, human diagnostics on stderr, typed error documents and
    documented exit codes (below). Server-sidecar and corpus-harness entry
    point.
-3. **Adapters (later, only if the owner says it works)** — Python sidecar
-   caller + validity guard + fallback; Swift/UniFFI bindings. Not part of
-   P0–P3.
+3. **Python adapter (flagged prescriber)** —
+   `strength_coach/prescribe/rust_prescriber.py`: export → CLI
+   subprocess → independent validity gate → conversion to the existing
+   prescription format. Swift/UniFFI bindings remain later work.
 
 Supporting pieces:
 
@@ -152,14 +157,17 @@ Supporting pieces:
 - `fixtures/` — synthetic session input (seed pinned) + the recorded
   resolved output for it. Invented data only; real history is never
   committed.
-- `../tools/export_resolver_input.py` — Python exporter (adapter) that
-  resolves a real input document from database and config. Read-only. Its
-  output contains real history-derived facts: keep local, never commit.
+- `../strength_coach/prescribe/rust_export.py` — Python exporter that
+  resolves a real input document from database and config (read-only);
+  `../tools/export_resolver_input.py` is its CLI wrapper. Its output
+  contains real history-derived facts: keep local, never commit.
 - `../tools/rust_corpus.py` — P3 corpus harness (below): last 36 actual
   sessions, Rust vs Python re-run as-of, divergence report. Read-only.
-- `../tools/rust_validity.py` — independent validity checker: output vs
-  input document only, no `strength_coach` imports, rules restated from
-  this README. The harness runs it on every Rust result.
+- `../strength_coach/prescribe/rust_validity.py` — independent validity
+  checker: output vs input document only, imports nothing else from
+  `strength_coach`, rules restated from this README. The corpus harness
+  and the flagged prescriber's validity gate both run it;
+  `../tools/rust_validity.py` re-exports it.
 
 The core never reads YAML, SQLite or the clock, and never interprets
 config. Everything arrives resolved in the input document — the seam a
@@ -704,9 +712,73 @@ through full prescription pipeline. Rust keeps principles, changes
 mechanisms above, consumes resolved facts instead of reading
 config/history — the seam a phone adapter needs too.
 
-No integration until possible P4: nothing in production calls Rust;
-exporter read-only. P3 compares validity/divergence, not identity. P4
-only on owner approval: shadow flag, Python validity guard, fallback.
+Integration is the flagged prescriber below: default off, no shadow
+records, no Python fallback. Flag off, production is byte-identical
+to the Python resolver path.
+
+## Flagged Rust prescriber (issue #80, next step 2)
+
+Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
+
+- `rust_resolver.enabled` (default **off**) — when on, server-side
+  generation (iOS-requested prescribe, web generation, 02:00
+  pre-generation, and the resolver preview) runs: export input
+  document → Rust CLI subprocess → independent validity check
+  (`rust_validity`) → conversion to the existing prescription format.
+- `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
+  relative to the server working directory) and
+  `rust_resolver.timeout_seconds` (default 30).
+- `rust_resolver.seed_override` (default -1 = entropy) and the existing
+  `rust_resolver.node_budget`.
+
+Deployment on odroid-1: `cargo build --release` in `rust/` (or
+`cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
+from the repo root), confirm the CLI path setting points at the built
+binary, then enable the flag. Nothing else to install; the server
+spawns the CLI per prescribe.
+
+**Failure behaviour: fail, never fall back.** A missing or
+non-executable binary, a timeout, a non-zero exit, unparseable output,
+a validity-check violation, or a typed infeasibility fails the
+prescribe with a clear `ResolverBuildError` in the existing
+prescribe-failure style. The Python resolver is not consulted as a
+rescue and there is no accessory-only rescue. To return to Python,
+disable the flag. No extra logging and no shadow records/tables.
+
+**Seed semantics.** A fresh prescribe draws entropy; the seed used is
+stored in the generated-session snapshot (`generated_session.rust.seed`,
+with `seed_source` entropy/override/stored). A regeneration passing the
+stored seed reproduces the assignment; amendments copy the snapshot, so
+the seed carries over, and amend/substitution re-resolution stays
+Python in v1. The UI override pins the seed for debugging. Seeds are
+53-bit so every consumer (Python, Swift, web UI) round-trips them
+exactly in JSON.
+
+**Conversion.** Items, ordered set groups (top set before back-offs),
+warm-up ramps (logged downstream at the RIR 6 warm-up sentinel), the
+generated-session snapshot, template/policy/catalogue digests and the
+input hash all take the existing shapes, so app/watch/offline/amend/
+discard consume a Rust prescription unchanged. Omitted-slot warnings
+are carried through with a modified/injury-modified session note. Null
+Rust loads keep the Python item builder's outcome for that slot
+(double-progression last working load, bodyweight 0, power quality-stop,
+or an explicit unknown-load reason); a Rust-solved load is never
+overwritten. After conversion the existing Python shaping reducers
+(technique throttle, minimum session, deload, time fit) and
+finalisation run unchanged — they can only trim, never re-select or
+raise a load. Unsupported shapes fail clearly rather than silently
+using Python: accessory-only sessions, applying a stored selection,
+projected forecast items, and the weekly volume-drop shape. Internal
+builds that name a template or force `use_resolver=False` (evaluator
+candidates, forecast, amend substitution) stay Python by design.
+
+Known limitations carried over from the experiment: undulation scheme
+changes and readiness/taper/adjustment state are not exported (neutral
+in Rust), `top_set_safety_override` is always false from the exporter,
+spinal arithmetic is per-exposure rather than Python's set/intensity
+scaling, and a chosen exercise with no e1RM basis and no earlier
+working load yields an explicit unknown load (non-executable), exactly
+as Python handles it.
 
 ## P2 load design (clean-slate modifiers)
 
@@ -894,9 +966,9 @@ and synthetic tests are implemented and verified on generated history
 `python_failed_rust_ok`, 1 `both_failed`, 0 `rust_invalid`; budget
 bound 22/36, raised re-runs matched best-so-far 21/22, so the
 synthetic verdict is `beam_fallback_design` — synthetic pools/dwell,
-not evidence about real history). The real-corpus run on odroid-1 and
-the owner's judgement of its samples are pending; P4 stays gated on
-that.
+not evidence about real history). The real-corpus run then produced
+15 `different_valid`, 0 `rust_invalid`, 0 infeasible-where-Python-ok,
+and the owner judged "it works" (2026-12-26).
 
 ## Phases
 
@@ -915,8 +987,9 @@ that.
   difference), entropy repeats, raised-budget re-runs and the budget
   verdict rule, sample sessions for owner judgement. Implemented and
   verified on synthetic history; the real odroid-1 run is the owner's.
-- **P4 (owner approval only):** shadow integration, Python validity
-  guard, fallback; adapters belong here or later.
+- **Flagged prescriber (issue #80 next step 2, implemented):** the
+  default-off `rust_resolver.enabled` path above. Next: the owner
+  enables it on odroid-1 and trains on Rust sessions.
 
 Each phase a PR to `development`.
 
