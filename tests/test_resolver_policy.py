@@ -361,3 +361,50 @@ def test_redundancy_must_be_positive() -> None:
     with pytest.raises(ResolverPolicyError, match="positive integer"):
         ResolverPolicy.from_text(_body(redundancy={"max_per_pattern": 0,
                                                    "max_per_primary_muscle": 2}))
+
+
+def test_injected_parse_cache_is_content_keyed() -> None:
+    """Fully-injected parses cache by content digest (issue #80): the
+    same documents return the same policy, any changed document
+    re-parses, and a validation error is never served from cache."""
+    import copy
+
+    from strength_coach.utils import exercises
+
+    entities = exercises.taxonomy().entities
+    templates_body = paths.session_types_yaml().read_text(encoding="utf-8")
+    catalogue = yaml.safe_load(
+        (paths.config_dir() / "variants.v1.yaml").read_text(encoding="utf-8")
+    )
+    patterns = yaml.safe_load(
+        (paths.config_dir() / "patterns.v1.yaml").read_text(encoding="utf-8")
+    )
+
+    def parse(body: str, ents=entities, cat=catalogue):
+        return ResolverPolicy.from_text(
+            body,
+            entities=ents,
+            templates_body=templates_body,
+            catalogue_document=cat,
+            patterns_document=patterns,
+        )
+
+    first = parse(_base_text())
+    # Equal content in fresh objects hits the cache.
+    assert parse(_base_text(), copy.deepcopy(entities), copy.deepcopy(catalogue)) is first
+
+    # A changed policy body re-parses and reflects the change.
+    changed = parse(
+        _body(redundancy={"max_per_pattern": 3, "max_per_primary_muscle": 2})
+    )
+    assert changed is not first
+    assert changed.redundancy.max_per_pattern == 3
+
+    # A changed taxonomy is not masked by the cached parse: removing
+    # an eligible lift fails validation instead of returning `first`.
+    broken = copy.deepcopy(entities)
+    del broken["ssb_squat"]
+    with pytest.raises(ResolverPolicyError):
+        parse(_base_text(), broken)
+    # The error was not cached and the good parse still works.
+    assert parse(_base_text()) is first

@@ -96,14 +96,85 @@ class ResolverPolicy:
         catalogue_document: Mapping[str, Any] | None = None,
         patterns_document: Mapping[str, Any] | None = None,
     ) -> ResolverPolicy:
-        """Parse a policy document; a document build injects taxonomy, templates and catalogue."""
+        """Parse a policy document; a document build injects taxonomy, templates and catalogue.
+
+        With every document injected the parse is a pure function of
+        their content, so it is cached by a digest of all of them
+        (issue #80 exporter optimisation: this re-parsed YAML on every
+        build in a long-lived process). Any edit to the policy,
+        taxonomy, templates, catalogue or patterns document changes
+        the digest and re-parses; validation errors are not cached.
+        Partial injection keeps the uncached path, because the missing
+        documents would be read from disk inside the parse.
+        """
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         if entities is None and templates_body is None and catalogue_document is None:
             return _parse(body, Path(source_path), digest)
+        if (
+            entities is not None
+            and templates_body is not None
+            and catalogue_document is not None
+            and patterns_document is not None
+        ):
+            key = _injected_parse_key(
+                body, Path(source_path), entities, templates_body,
+                catalogue_document, patterns_document,
+            )
+            cached = _INJECTED_PARSE_CACHE.get(key)
+            if cached is not None:
+                return cached
+            policy = _parse_impl(
+                body, Path(source_path), digest, entities, templates_body,
+                catalogue_document, patterns_document,
+            )
+            if len(_INJECTED_PARSE_CACHE) >= 8:
+                _INJECTED_PARSE_CACHE.pop(next(iter(_INJECTED_PARSE_CACHE)))
+            _INJECTED_PARSE_CACHE[key] = policy
+            return policy
         return _parse_impl(
             body, Path(source_path), digest, entities, templates_body,
             catalogue_document, patterns_document,
         )
+
+
+# Content-keyed cache for fully-injected parses; see `from_text`.
+# Bounded: a handful of document generations in one process, oldest
+# evicted first. The policy is frozen with mapping-proxy fields, so
+# sharing one instance across builds cannot be mutated by a caller.
+_INJECTED_PARSE_CACHE: dict[str, ResolverPolicy] = {}
+
+
+def _content_digest(value: Any) -> str:
+    """Digest of a YAML-loaded document, type-tagging non-JSON values."""
+    payload = json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=lambda item: {"__type__": type(item).__name__, "repr": repr(item)},
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _injected_parse_key(
+    body: str,
+    source_path: Path,
+    entities: Mapping[str, Any],
+    templates_body: str,
+    catalogue_document: Mapping[str, Any],
+    patterns_document: Mapping[str, Any],
+) -> str:
+    digest = hashlib.sha256()
+    for part in (
+        body,
+        str(source_path),
+        templates_body,
+        _content_digest(entities),
+        _content_digest(catalogue_document),
+        _content_digest(patterns_document),
+    ):
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def load_candidate_catalogue(

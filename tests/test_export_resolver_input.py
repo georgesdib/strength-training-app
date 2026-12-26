@@ -365,3 +365,113 @@ def test_dwell_counts_reconstructed_as_of() -> None:
         conn, before_date="2026-11-02", target=2
     )
     assert wrapped == {"bench_press": 0}
+
+
+def test_repeated_builds_identical_and_see_new_rows() -> None:
+    """No history-derived cache: identical inputs export byte-identical
+    documents, and rows written between builds in the same process
+    (rating, e1RM override, withdrawal) are visible immediately."""
+    store = _synthetic_store()
+    try:
+        first = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+        second = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+        assert json.dumps(second, indent=2) == json.dumps(first, indent=2)
+
+        repositories.append_exercise_suitability(
+            store.connection,
+            exercise_id="front_squat",
+            rated_on="2026-11-01",
+            can_do=True,
+            will_do=True,
+            feels_bad=False,
+        )
+        repositories.append_e1rm_override(
+            store.connection,
+            exercise_id="ssb_squat",
+            e1rm_kg=200.0,
+            effective_from="2026-11-01",
+            reason="synthetic",
+        )
+        store.connection.commit()
+        third = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+        main = _slot(third, "squat_main")
+        front = next(
+            c for c in main["candidates"] if c["exercise_id"] == "front_squat"
+        )
+        assert front["suitability"]["can_do"] is True
+        ssb = main["candidates"][0]
+        assert ssb["e1rm_basis"]["selector"] == "override"
+        assert ssb["e1rm_basis"]["kg"] > 0
+
+        repositories.append_e1rm_withdrawal(
+            store.connection,
+            exercise_id="ssb_squat",
+            effective_from=FOR_DATE,
+            reason="synthetic",
+        )
+        store.connection.commit()
+        fourth = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+        assert _slot(fourth, "squat_main")["candidates"][0]["e1rm_basis"] is None
+    finally:
+        store.close()
+
+
+def _insert_performed_set(
+    store: db.Store, *, session_id: str, date: str, exercise_id: str, load: float
+) -> None:
+    conn = store.connection
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, workout_label, set_count, "
+        "working_set_count, exercise_count, main_lifts, session_type, source) "
+        "VALUES (?, ?, 'synthetic', 1, 1, 1, '[]', 'squat', 'workout')",
+        (session_id, date),
+    )
+    conn.execute(
+        "INSERT INTO raw_row (table_name, source_row, file_sha256, payload) "
+        "VALUES ('training', ?, ?, '{}')",
+        (sum(session_id.encode()), f"synthetic-{session_id}"),
+    )
+    raw_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        "INSERT INTO clean_set (raw_id, session_id, occurred_on, exercise_id, "
+        "raw_exercise, load_kg, load_basis, reps, reps_unit, rir, rir_source, "
+        "velocity_present, is_working_set, flags) VALUES "
+        "(?, ?, ?, ?, ?, ?, 'external', 5, 'reps', 2, 'logged', 0, 1, '[]')",
+        (raw_id, session_id, date, exercise_id, exercise_id, load),
+    )
+    conn.commit()
+
+
+def test_e1rm_basis_uses_window_not_whole_history() -> None:
+    """The bounded history frame must not change the basis: a heavy set
+    outside the e1RM window is ignored, the recent set inside it is
+    the basis (the selector itself discards out-of-window sets)."""
+    store = _synthetic_store()
+    try:
+        _insert_performed_set(
+            store, session_id="synthetic-old", date="2026-01-05",
+            exercise_id="ssb_squat", load=200.0,
+        )
+        _insert_performed_set(
+            store, session_id="synthetic-recent", date="2026-10-26",
+            exercise_id="ssb_squat", load=100.0,
+        )
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+    finally:
+        store.close()
+    basis = _slot(document, "squat_main")["candidates"][0]["e1rm_basis"]
+    assert basis is not None
+    assert basis["age_days"] == 7
+    # 100 kg x 5 @ RIR 2 is ~123 kg e1RM before decay; the old 200 kg
+    # set would put it near 246 kg if the window bound leaked it in.
+    assert 100.0 < basis["kg"] < 140.0

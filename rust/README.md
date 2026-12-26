@@ -7,7 +7,7 @@ it must follow the same principles. Eventually intended for on-device
 ("it works when I say it works"). No production behaviour changes until a
 possible P4, and then only on owner approval.
 
-**Status: P3 implemented; owner corpus run done 2026-12-26, follow-up fixes in progress.** Selection
+**Status: P3 implemented and owner-judged ("it works", 2026-12-26); exporter optimisation done, flagged Rust prescriber is next.** Selection
 (eligibility, dwell, exhaustive search, evaluator/role-quality
 hierarchy, typed infeasibility) plus clean modifiers, load solving,
 top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
@@ -582,6 +582,57 @@ above), not the Python weekly rule's scaled total.
 **Privacy:** real-DB output contains real history-derived facts. Local
 file only, never commit. Fixtures synthetic. Fails loudly if no
 session-time target recorded rather than inventing one.
+
+### Exporter performance (issue #80, next step 1)
+
+The P3 corpus made the exporter the bottleneck on odroid-1 (export
+median ~10.9 s vs Rust resolve ~2.9 s, Python prescribe ~23.6 s;
+target export+resolve < 5 s). Profiling a scaled synthetic database
+(375 sessions, ~20k sets, warm in-process `build_document`, median of
+5 per session type) found, per export: `_e1rm_bases` ~65% — of which
+gathering *every* derived input (full clean-set history, exposure
+report, injury signal, settings state, training days) only to read
+the e1RM override/withdrawal rows, and `select_load_base` copying
+and date-parsing the whole history frame for each of ~90 candidates;
+`RuleContext` loading/enriching the whole history ~26%; five
+full-history `clean_sets` frame builds in total. Config/taxonomy/
+demand YAML was already stamp-cached in-process; the resolver-policy
+YAML was not (injected-document parse bypassed its content cache).
+
+Optimisations, all behaviour-preserving (output byte-identical for
+the same inputs, verified by SHA-256 over all four session types on
+both the scaled synthetic database and the owner's real database,
+aggregate timings only):
+
+- e1RM overrides/withdrawals read directly via named `StoreView`
+  reads; no derived-inputs gather.
+- History frame bounded to `min(week start, date - e1RM window)`:
+  the load-base selector discards older sets, spinal spent needs
+  only the current week, enrichment is per-row, and dated state
+  (gap days) comes from its own queries.
+- Sets/overrides/withdrawals grouped by exercise once; the selector
+  receives only the candidate's history-equivalent rows, in frame
+  order. History-equivalents and lift-group family are single-pass
+  indexes instead of per-candidate scans.
+- Fully-injected resolver-policy parses cached by a digest of every
+  input document (policy, taxonomy, templates, catalogue, patterns):
+  any edit changes the digest and re-parses, validation errors are
+  not cached, partial injection stays uncached. Config/taxonomy/
+  demand documents keep their existing mtime+size stamp caches.
+  Nothing history-derived is cached across exports, so a new
+  session, rating or override is visible on the next export in a
+  long-lived server process (tested).
+
+Measured (this machine, warm in-process, median across session
+types): synthetic 375-session export 1.57 s → 0.22 s (~7.2x); real
+database 0.87 s → 0.12 s (~7.1x); cold CLI on the real database
+2.16 s → 1.30 s (interpreter import + first config parse now
+dominates). Projected odroid-1 export at the same ratio:
+~10.9 / 7.1 ≈ 1.5 s, so export+resolve ≈ 1.5 + 2.9 ≈ 4.4 s —
+inside the < 5 s target, assuming the odroid ratio tracks this
+machine's; the owner's next corpus run is the check. Remaining
+warm cost is mostly the weekly volume panel (~25 ms here), injury
+signal and per-candidate selector calls on the bounded frame.
 
 ## CLI
 
