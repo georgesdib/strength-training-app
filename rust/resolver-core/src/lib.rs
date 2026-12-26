@@ -14,6 +14,23 @@
 //!
 //! P0 delivers the schema only: [`resolve`] validates the schema version and
 //! returns a typed `not_implemented` output with empty diagnostics.
+//!
+//! # Document contract
+//!
+//! Input ([`input::ResolverInput`]) is fully resolved facts: session, slots
+//! with finite raw candidate pools, choose-one groups, constraints and
+//! settings. Nothing requires interpreting config, YAML or history. Unknown
+//! schema versions and unknown fields are rejected, never guessed.
+//! Output ([`output::ResolverOutput`]) is a resolved assignment, a typed
+//! infeasibility naming the hard constraint and slot, or (P0 only) an
+//! explicit not-implemented marker. Diagnostics — exclusions with reasons,
+//! dwell ordering, search statistics, quality-key breakdown — are
+//! first-class output, reconstructible from the document alone.
+//! Input rejection is a separate [`ErrorDocument`]; infeasibility is a
+//! successful output, not an error.
+//!
+//! Full reference: `rust/README.md` in the repository. Principles:
+//! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
 pub mod input;
 pub mod output;
