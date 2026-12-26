@@ -1,0 +1,752 @@
+{
+  "$defs": {
+    "candidate": {
+      "additionalProperties": false,
+      "properties": {
+        "demands": {
+          "additionalProperties": {
+            "enum": [
+              "unknown",
+              "low",
+              "moderate",
+              "high"
+            ]
+          },
+          "type": "object"
+        },
+        "dwell_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "e1rm_basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/e1rmBasis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "equipment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exercise_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "injury_excluded": {
+          "type": "boolean"
+        },
+        "last_choice_date": {
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_increment_kg": {
+          "exclusiveMinimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "loadable": {
+          "type": "boolean"
+        },
+        "main_lift": {
+          "type": "boolean"
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pattern_disabled": {
+          "type": "boolean"
+        },
+        "primary_compound": {
+          "type": "boolean"
+        },
+        "primary_muscles": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "selection_tax": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/selectionTax"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spinal_cost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "suitability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/suitability"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_based": {
+          "type": "boolean"
+        },
+        "veto_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vetoed": {
+          "type": "boolean"
+        },
+        "volume_group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exercise_id",
+        "pattern",
+        "family",
+        "volume_group",
+        "primary_muscles",
+        "main_lift",
+        "primary_compound",
+        "loadable",
+        "time_based",
+        "spinal_cost",
+        "selection_tax",
+        "demands",
+        "dwell_count",
+        "last_choice_date",
+        "suitability",
+        "vetoed",
+        "veto_reason",
+        "injury_excluded",
+        "pattern_disabled",
+        "e1rm_basis",
+        "load_increment_kg",
+        "equipment"
+      ],
+      "type": "object"
+    },
+    "chooseOneGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "slot_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "slot_ids"
+      ],
+      "type": "object"
+    },
+    "constraints": {
+      "additionalProperties": false,
+      "properties": {
+        "required_patterns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spinal": {
+          "additionalProperties": false,
+          "properties": {
+            "cap": {
+              "type": "number"
+            },
+            "spent": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cap",
+            "spent"
+          ],
+          "type": "object"
+        },
+        "time_target_minutes": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "top_set": {
+          "additionalProperties": false,
+          "properties": {
+            "backoff_percent": {
+              "type": "number"
+            },
+            "fallback_above_rir": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "intent": {
+              "enum": [
+                "off",
+                "preferred",
+                "required"
+              ]
+            }
+          },
+          "required": [
+            "intent",
+            "backoff_percent",
+            "fallback_above_rir"
+          ],
+          "type": "object"
+        },
+        "volume": {
+          "additionalProperties": false,
+          "properties": {
+            "band_high_total_sets": {
+              "type": "number"
+            },
+            "band_low_total_sets": {
+              "type": "number"
+            },
+            "band_min_sets": {
+              "type": "number"
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "done_sets": {
+                    "type": "number"
+                  },
+                  "group": {
+                    "type": "string"
+                  },
+                  "target_sets": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "group",
+                  "target_sets",
+                  "done_sets"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "tolerance": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "groups",
+            "band_low_total_sets",
+            "band_high_total_sets",
+            "tolerance",
+            "band_min_sets"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "required_patterns",
+        "spinal",
+        "volume",
+        "time_target_minutes",
+        "top_set"
+      ],
+      "type": "object"
+    },
+    "e1rmBasis": {
+      "additionalProperties": false,
+      "properties": {
+        "age_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kg": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "quality": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kg",
+        "quality",
+        "age_days",
+        "selector"
+      ],
+      "type": "object"
+    },
+    "role": {
+      "enum": [
+        "main",
+        "secondary",
+        "accessory",
+        "power"
+      ]
+    },
+    "scheme": {
+      "additionalProperties": false,
+      "properties": {
+        "load_source": {
+          "enum": [
+            "e1rm",
+            "double_progression",
+            "bodyweight"
+          ]
+        },
+        "power": {
+          "type": "boolean"
+        },
+        "quality_stop": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reps_high": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reps_low": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rest_seconds": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rir_high": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rir_low": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sets": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sets",
+        "reps_low",
+        "reps_high",
+        "rir_low",
+        "rir_high",
+        "rest_seconds",
+        "load_source",
+        "power",
+        "quality_stop"
+      ],
+      "type": "object"
+    },
+    "selectionTax": {
+      "additionalProperties": false,
+      "properties": {
+        "axial": {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rom": {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "skill": {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "systemic": {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "axial",
+        "systemic",
+        "skill",
+        "rom"
+      ],
+      "type": "object"
+    },
+    "session": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "format": "date",
+          "type": "string"
+        },
+        "session_type": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "date",
+        "session_type"
+      ],
+      "type": "object"
+    },
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "dwell": {
+          "additionalProperties": false,
+          "properties": {
+            "probability": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "seed": {
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "target": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tau": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "target",
+            "tau",
+            "probability",
+            "seed"
+          ],
+          "type": "object"
+        },
+        "eligibility": {
+          "additionalProperties": false,
+          "properties": {
+            "feels_bad_blocks": {
+              "type": "boolean"
+            },
+            "require_can_do": {
+              "type": "boolean"
+            },
+            "unrated_mode": {
+              "enum": [
+                "confirm",
+                "exclude"
+              ]
+            },
+            "will_do_blocks": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "require_can_do",
+            "unrated_mode",
+            "will_do_blocks",
+            "feels_bad_blocks"
+          ],
+          "type": "object"
+        },
+        "injury_preference": {
+          "additionalProperties": false,
+          "properties": {
+            "active_regions": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "level_values": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "region_weights": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "enabled",
+            "active_regions",
+            "level_values",
+            "region_weights"
+          ],
+          "type": "object"
+        },
+        "node_budget": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role_quality_criteria": {
+          "additionalProperties": false,
+          "properties": {
+            "accessory": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "main": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "secondary": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "main",
+            "secondary",
+            "accessory"
+          ],
+          "type": "object"
+        },
+        "time": {
+          "additionalProperties": false,
+          "properties": {
+            "set_seconds": {
+              "type": "number"
+            },
+            "warmup_estimate_minutes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "set_seconds",
+            "warmup_estimate_minutes"
+          ],
+          "type": "object"
+        },
+        "warmup": {
+          "additionalProperties": false,
+          "properties": {
+            "apply_to_essential": {
+              "type": "boolean"
+            },
+            "bar_kg": {
+              "type": "number"
+            },
+            "bar_reps": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "percents": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "reps": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "enabled",
+            "percents",
+            "reps",
+            "bar_kg",
+            "bar_reps",
+            "apply_to_essential"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "dwell",
+        "node_budget",
+        "role_quality_criteria",
+        "eligibility",
+        "injury_preference",
+        "warmup",
+        "time"
+      ],
+      "type": "object"
+    },
+    "slot": {
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/candidate"
+          },
+          "type": "array"
+        },
+        "essential": {
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "permitted_patterns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "previous_exercise_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "scheme": {
+          "$ref": "#/$defs/scheme"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "essential",
+        "scheme",
+        "permitted_patterns",
+        "previous_exercise_id",
+        "candidates"
+      ],
+      "type": "object"
+    },
+    "suitability": {
+      "additionalProperties": false,
+      "properties": {
+        "can_do": {
+          "type": "boolean"
+        },
+        "feels_bad": {
+          "type": "boolean"
+        },
+        "will_do": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "can_do",
+        "will_do",
+        "feels_bad"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "resolver-input.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Everything resolved, nothing to interpret. Produced by tools/export_resolver_input.py. Unknown schema_version values are rejected by resolver-core, not guessed. Non-determinism is acceptable; settings.dwell.seed is optional and only pins the dwell draw for tests.",
+  "properties": {
+    "choose_one_groups": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/chooseOneGroup"
+      },
+      "type": "array"
+    },
+    "constraints": {
+      "$ref": "#/$defs/constraints"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "session": {
+      "$ref": "#/$defs/session"
+    },
+    "settings": {
+      "$ref": "#/$defs/settings"
+    },
+    "slots": {
+      "items": {
+        "$ref": "#/$defs/slot"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session",
+    "slots",
+    "constraints",
+    "settings"
+  ],
+  "title": "Rust resolver input document (issue #80, schema_version 1)",
+  "type": "object"
+}

@@ -1,0 +1,607 @@
+{
+  "$defs": {
+    "diagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "exclusions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exercise_id": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "pattern_not_permitted",
+                  "pattern_disabled",
+                  "constraint_veto",
+                  "injury_excluded",
+                  "cannot_do",
+                  "will_do",
+                  "feels_bad",
+                  "unrated",
+                  "dwell_cap"
+                ]
+              },
+              "slot_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "slot_id",
+              "exercise_id",
+              "reason",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "dwell_ordering": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "all_at_cap": {
+                "type": "boolean"
+              },
+              "ordered_exercise_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "seed_used": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "slot_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "slot_id",
+              "ordered_exercise_ids",
+              "seed_used",
+              "all_at_cap"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "search": {
+          "additionalProperties": false,
+          "properties": {
+            "assignments_evaluated": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "budget_bound": {
+              "type": "boolean"
+            },
+            "exhaustive": {
+              "type": "boolean"
+            },
+            "node_budget": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "nodes_visited": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "nodes_visited",
+            "assignments_evaluated",
+            "node_budget",
+            "budget_bound",
+            "exhaustive"
+          ],
+          "type": "object"
+        },
+        "quality_key": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "band_inside": {
+                  "type": "boolean"
+                },
+                "injury_load": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "rank_cost": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "role_classes": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "criteria": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "class": {
+                              "type": "integer"
+                            },
+                            "criterion": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "criterion",
+                            "class"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "role": {
+                        "enum": [
+                          "main",
+                          "secondary",
+                          "accessory",
+                          "power"
+                        ]
+                      },
+                      "slot_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "slot_id",
+                      "role",
+                      "criteria"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "time_over_target_minutes": {
+                  "type": "number"
+                },
+                "top_set_intent_satisfied": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "volume_error": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "warning_count": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "band_inside",
+                "top_set_intent_satisfied",
+                "role_classes",
+                "volume_error",
+                "time_over_target_minutes",
+                "injury_load",
+                "warning_count",
+                "rank_cost"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "exclusions",
+        "dwell_ordering",
+        "search",
+        "quality_key"
+      ],
+      "type": "object"
+    },
+    "setGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reps_high": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reps_low": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rir": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sets": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sets",
+        "reps_low",
+        "reps_high",
+        "rir",
+        "load_kg"
+      ],
+      "type": "object"
+    },
+    "slotAssignment": {
+      "additionalProperties": false,
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_unknown_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reps_high": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reps_low": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rir_high": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rir_low": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sets": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot_id": {
+          "type": "string"
+        },
+        "top_set": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "back_offs": {
+                  "items": {
+                    "$ref": "#/$defs/setGroup"
+                  },
+                  "type": "array"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "applied",
+                    "not_applicable",
+                    "fallback",
+                    "unsatisfied",
+                    "blocked_by_design"
+                  ]
+                },
+                "top_set": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/setGroup"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "reason",
+                "top_set",
+                "back_offs"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warmups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "load_kg": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reps": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "load_kg",
+              "reps"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "slot_id",
+        "exercise_id",
+        "sets",
+        "reps_low",
+        "reps_high",
+        "rir_low",
+        "rir_high",
+        "load_kg",
+        "load_unknown_reason",
+        "warmups",
+        "top_set"
+      ],
+      "type": "object"
+    },
+    "volumeLedgerEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "after_sets": {
+          "type": "number"
+        },
+        "band_high_sets": {
+          "type": "number"
+        },
+        "band_low_sets": {
+          "type": "number"
+        },
+        "done_before_sets": {
+          "type": "number"
+        },
+        "group": {
+          "type": "string"
+        },
+        "position": {
+          "enum": [
+            "under",
+            "within",
+            "over"
+          ]
+        },
+        "session_sets": {
+          "type": "number"
+        },
+        "target_sets": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "group",
+        "target_sets",
+        "done_before_sets",
+        "session_sets",
+        "after_sets",
+        "band_low_sets",
+        "band_high_sets",
+        "position"
+      ],
+      "type": "object"
+    },
+    "warning": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "slot_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "slot_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "resolver-output.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Either a valid assignment, a typed infeasibility (which hard constraint, for which slot), or the P0 not_implemented marker. Diagnostics are first-class output.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "assignment": {
+          "items": {
+            "$ref": "#/$defs/slotAssignment"
+          },
+          "type": "array"
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/diagnostics"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "status": {
+          "const": "resolved"
+        },
+        "time_estimate_minutes": {
+          "type": "number"
+        },
+        "volume_ledger": {
+          "items": {
+            "$ref": "#/$defs/volumeLedgerEntry"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/warning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "schema_version",
+        "assignment",
+        "volume_ledger",
+        "time_estimate_minutes",
+        "diagnostics",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "diagnostics": {
+          "$ref": "#/$defs/diagnostics"
+        },
+        "infeasibility": {
+          "additionalProperties": false,
+          "properties": {
+            "constraint": {
+              "enum": [
+                "no_eligible_candidate",
+                "required_pattern_uncovered",
+                "spinal_cap",
+                "choose_one_unsatisfiable",
+                "volume_band",
+                "time_target",
+                "top_set_intent",
+                "search_budget_exhausted"
+              ]
+            },
+            "detail": {
+              "type": "string"
+            },
+            "slot_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "constraint",
+            "slot_id",
+            "detail"
+          ],
+          "type": "object"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "status": {
+          "const": "infeasible"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/warning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "schema_version",
+        "infeasibility",
+        "diagnostics",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "diagnostics": {
+          "$ref": "#/$defs/diagnostics"
+        },
+        "message": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "status": {
+          "const": "not_implemented"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/warning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "schema_version",
+        "phase",
+        "message",
+        "diagnostics",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "Rust resolver output document (issue #80, schema_version 1)"
+}
