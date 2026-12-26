@@ -56,6 +56,13 @@ def test_hinge_pools_reach_variants_and_rdl_has_an_accessory_route() -> None:
     assert "rdl" in hinge["accessory_hinge_unilateral"]
     assert sessions["bench_hinge"]["hinge_support"] == ["sumo_deadlift", "trap_bar_deadlift"]
 
+    resolver = yaml.safe_load(
+        (ROOT / "config/template-resolver.v1.yaml").read_text()
+    )
+    for session, slot_map in (resolver.get("slot_pools") or {}).items():
+        for slot_id, candidates in slot_map.items():
+            assert sessions[session][slot_id] == list(candidates)
+
     tax = yaml.safe_load((ROOT / "config/selection-tax.v1.yaml").read_text())
     entries = tax["exercises"]
     assert entries["rdl"] == {"axial": 2, "systemic": 2, "skill": 2, "rom": 2}

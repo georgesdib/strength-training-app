@@ -879,10 +879,6 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
-    trunk_stability:
-      level: high
-      confidence: provisional
-      reason: Need to keep back straight
     systemic:
       level: high
       confidence: provisional
@@ -910,10 +906,6 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
-    trunk_stability:
-      level: high
-      confidence: provisional
-      reason: Need to keep back straight
     systemic:
       level: high
       confidence: provisional
@@ -941,10 +933,6 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
-    trunk_stability:
-      level: high
-      confidence: provisional
-      reason: Need to keep back straight
     systemic:
       level: high
       confidence: provisional
@@ -972,10 +960,6 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
-    trunk_stability:
-      level: high
-      confidence: provisional
-      reason: Need to keep back straight
     systemic:
       level: high
       confidence: provisional
@@ -1003,10 +987,6 @@ exercises:
       evidence:
       - EV-CHOLEWICKI-1991
       - EV-YANAGISAWA-2020
-    trunk_stability:
-      level: high
-      confidence: provisional
-      reason: Need to keep back straight
     systemic:
       level: high
       confidence: provisional

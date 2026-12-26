@@ -137,9 +137,37 @@ def problems() -> list[str]:
     try:
         entities = exercises.taxonomy().entities
         registry = pattern_registry.PatternRegistry.load(entities=entities)
-        catalogue_pools.expanded_pools(
-            build_catalogue.source(), entities=entities, registry=registry
+        catalogue_doc = build_catalogue.source()
+        expanded = catalogue_pools.expanded_pools(
+            catalogue_doc, entities=entities, registry=registry
         )
+        # Explicit resolver slot pools replace the catalogue pool for that slot in the
+        # resolver. The catalogue copy is what offline variants ship, so the two ordered
+        # lists must stay identical.
+        resolver_doc = _load("config/template-resolver.v1.yaml")
+        slots = catalogue_doc.get("slots") or {}
+        for session, slot_map in (resolver_doc.get("slot_pools") or {}).items():
+            for slot_id, candidates in (slot_map or {}).items():
+                where = (
+                    "config/template-resolver.v1.yaml: "
+                    f"slot_pools.{session}.{slot_id}"
+                )
+                pool_name = (slots.get(session) or {}).get(slot_id)
+                if pool_name is None:
+                    found.append(
+                        f"{where} has no catalogue slot mapping; mirror it in {SOURCE} "
+                        "or remove the resolver override"
+                    )
+                    continue
+                if pool_name not in expanded:
+                    found.append(f"{where} maps to unknown catalogue pool {pool_name!r}")
+                    continue
+                explicit = [str(item) for item in candidates or ()]
+                if explicit != list(expanded[pool_name]):
+                    found.append(
+                        f"{where} must equal the expanded catalogue pool "
+                        f"{pool_name!r}: {explicit!r} != {list(expanded[pool_name])!r}"
+                    )
     except Exception as exc:
         found.append(f"{SOURCE}: {exc}")
     found.extend(build_catalogue.check())
