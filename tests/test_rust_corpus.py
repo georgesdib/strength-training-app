@@ -766,3 +766,34 @@ def test_role_quality_yaml_values_change_rust_evaluation() -> None:
         row for row in main["criteria"] if row["criterion"] == "specificity"
     )
     assert specificity["class"] == 9
+
+
+def test_validity_structural_omitted_required_patterns() -> None:
+    """#88 metadata: relaxation is read from the structural
+    omitted_required_patterns output field, never the warning.
+    Coverable-but-relaxed is an over-relaxation; genuinely uncoverable
+    is excused; naming a non-required pattern fails."""
+    document, output = _fixture()
+    # Coverable: accessory_row's first candidate mapped to knee_flexion.
+    doc = copy.deepcopy(document)
+    out = copy.deepcopy(output)
+    row_slot = next(s for s in doc["slots"] if s["id"] == "accessory_row")
+    nordic = row_slot["candidates"][0]
+    nordic["pattern"] = "hamstring_eccentric"
+    nordic["volume_target_key"] = "knee_flexion"
+    doc["constraints"]["required_patterns"].append("knee_flexion")
+    out["omitted_required_patterns"] = ["knee_flexion"]
+    codes = [v.code for v in validity.validate_output(doc, out)]
+    assert "required_pattern_uncovered" in codes
+    # Uncoverable: no candidate covers the required pattern at all.
+    doc2 = copy.deepcopy(document)
+    out2 = copy.deepcopy(output)
+    doc2["constraints"]["required_patterns"].append("carry")
+    out2["omitted_required_patterns"] = ["carry"]
+    codes2 = [v.code for v in validity.validate_output(doc2, out2)]
+    assert "required_pattern_uncovered" not in codes2
+    # Non-required pattern named as omitted.
+    out3 = copy.deepcopy(output)
+    out3["omitted_required_patterns"] = ["carry"]
+    codes3 = [v.code for v in validity.validate_output(document, out3)]
+    assert "required_pattern_uncovered" in codes3

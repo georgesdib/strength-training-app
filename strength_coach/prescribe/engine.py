@@ -1177,16 +1177,23 @@ def _build_with_rust(
     if deload_diagnostics is not None:
         notes["deload_evaluation"] = dict(deload_diagnostics)
     if converted.omitted_slots:
-        injury_omitted = any(
-            row.get("cause") == "injury" for row in converted.omitted_slots
+        # Label/cause exactly as Python's _modification_payload: the
+        # injury-modified label only when an active injury link was
+        # causal for an omission.
+        causes = {str(row.get("cause") or "mixed") for row in converted.omitted_slots}
+        injury_omitted = "injury" in causes
+        cause = (
+            "injury"
+            if injury_omitted
+            else (causes.pop() if len(causes) == 1 else "mixed")
         )
         key = "injury_modified" if injury_omitted else "modified_session"
         notes[key] = {
             "applied": True,
             "label": "Injury-modified session" if injury_omitted else "Modified session",
-            "cause": "injury" if injury_omitted else "mixed",
+            "cause": cause,
             "omitted_slots": [dict(row) for row in converted.omitted_slots],
-            "omitted_required_patterns": [],
+            "omitted_required_patterns": list(converted.omitted_required_patterns),
         }
         omitted_names = ", ".join(
             str(row.get("slot")) for row in converted.omitted_slots
@@ -2224,9 +2231,13 @@ def build_prescription(
     With `rust_resolver.enabled` on (and no explicit template /
     `use_resolver=False` internal build), generation runs the flagged
     Rust prescriber instead of the Python resolver and a Rust failure
-    fails the build with no Python fallback (issue #80). `rust_seed`
-    reuses a stored snapshot seed for a regeneration; without it the UI
-    seed override applies, else entropy is drawn per fresh prescribe.
+    fails the build with no Python fallback (issue #80). Seed
+    precedence: the UI seed override wins; otherwise a rebuild of the
+    same date/type reuses the latest stored snapshot seed (looked up
+    here, so web prescribe, CLI `--force`, the iOS plan worker and
+    pre-generation all regenerate on the same draw); otherwise entropy
+    is drawn per fresh prescribe. An explicit `rust_seed` overrides the
+    stored lookup (tests/replay).
 
     `history`, `vbt`, `config`, `features` and `budget` are optional precomputed inputs for
     callers that build more than one prescription from the same past and settings (the programme
@@ -2240,6 +2251,16 @@ def build_prescription(
     the evaluator and forecast) and `True` requires the resolver.
     """
     config = config or load_config_bundle()
+    if rust_seed is None and template is None and use_resolver is not False:
+        # Regeneration seed reuse (issue #88): every production entry
+        # point funnels through this adapter, so the stored-seed lookup
+        # lives here rather than in each caller. Internal template
+        # builds (evaluator, forecast) never reuse.
+        from strength_coach.prescribe import rust_prescriber
+
+        rust_seed = rust_prescriber.stored_seed_for(
+            conn, for_date=for_date, session_type=session_type
+        )
     store = StoreView.from_connection(
         conn, for_date, config=config, features=features, budget=budget,
     )

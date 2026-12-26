@@ -539,6 +539,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     // (injury-modified session): keep as many occurrences as the
     // searchable units can cover with distinct slots.
     let mut effective_owned: Option<ResolverInput> = None;
+    let mut omitted_required_patterns: Vec<String> = Vec::new();
     if !omitted.is_empty() {
         let mut kept: Vec<String> = Vec::new();
         let mut relaxed: Vec<String> = Vec::new();
@@ -583,6 +584,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 ),
                 slot_id: None,
             });
+            omitted_required_patterns = relaxed;
             let mut owned = input.clone();
             owned.constraints.required_patterns = kept;
             effective_owned = Some(owned);
@@ -696,6 +698,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         Ok(ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             assignment,
+            omitted_required_patterns,
             volume_ledger,
             time_estimate_minutes: time_estimate,
             diagnostics: diagnostics_base(Some(evaluation.breakdown), limitations),

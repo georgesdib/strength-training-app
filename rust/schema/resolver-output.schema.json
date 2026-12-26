@@ -597,11 +597,17 @@
           },
           "type": "array"
         },
+        "omitted_required_patterns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "diagnostics": {
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 3
+          "const": 5
         },
         "status": {
           "const": "resolved"
@@ -626,6 +632,7 @@
         "status",
         "schema_version",
         "assignment",
+        "omitted_required_patterns",
         "volume_ledger",
         "time_estimate_minutes",
         "diagnostics",

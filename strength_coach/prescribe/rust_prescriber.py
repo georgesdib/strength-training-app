@@ -14,12 +14,17 @@ Owner decisions this module encodes:
   The Python resolver is not consulted as a rescue.
 * **No extra logging.** Nothing here logs; the caller keeps whatever
   logging the main resolver path already does. No shadow records.
-* **Seed semantics.** A fresh prescribe draws entropy, unless the caller
-  passes a stored seed (regeneration) or the UI seed override pins one.
-  The seed used is stored in the generated-session snapshot
-  (`generated_session.rust.seed`) so a regeneration can reuse it;
-  amendments carry the snapshot (and therefore the seed) over unchanged
-  and their substitution re-resolution stays Python in v1.
+* **Seed semantics.** Precedence: the UI seed override pins a seed for
+  debugging and wins over everything; otherwise a regeneration/rebuild
+  of the same date and session type reuses the seed stored in the
+  latest stored plan's snapshot
+  (`generated_session.rust.seed` on the prescription row or the
+  issued-plan row, looked up by the `build_prescription`
+  adapter every production entry point funnels through — web prescribe,
+  CLI `--force`, the iOS plan worker and pre-generation); otherwise a
+  fresh prescribe draws entropy. Amendments carry the snapshot (and
+  therefore the seed) over unchanged and their substitution
+  re-resolution stays Python in v1.
 * **Conversion compatibility.** Items, ordered set groups (top set then
   back-offs; order is the only identity, DEC-RESOLVER-18), warm-up ramps
   (logged downstream at the RIR 6 warm-up sentinel, DEC-RIR-01), the
@@ -82,13 +87,14 @@ def validate_seed(seed: int) -> int:
 def resolve_seed(explicit: int | None, override: int) -> tuple[int, str]:
     """The seed for one build and where it came from.
 
-    An explicit caller seed (a regeneration reusing the stored snapshot
-    seed) wins, then the UI override for debugging, then fresh entropy.
+    The UI override wins (it is the owner's explicit pin for debugging),
+    then a stored snapshot seed reused by a regeneration, then fresh
+    entropy for a first prescribe of a date/type.
     """
-    if explicit is not None:
-        return validate_seed(explicit), "stored"
     if override is not None and int(override) >= 0:
         return validate_seed(int(override)), "override"
+    if explicit is not None:
+        return validate_seed(explicit), "stored"
     return secrets.randbits(53), "entropy"
 
 
@@ -103,6 +109,57 @@ def seed_from_snapshot(snapshot: Mapping[str, Any] | None) -> int | None:
     if isinstance(seed, bool) or not isinstance(seed, int):
         return None
     return seed if 0 <= seed <= SEED_MAX else None
+
+
+def stored_seed_for(conn, *, for_date: str, session_type: str) -> int | None:
+    """The seed of the latest stored plan for one date/type, if any.
+
+    Regeneration entry points all rebuild through ``build_prescription``;
+    reusing the stored seed there keeps a rebuild of the same date/type
+    on the same random draw instead of re-rolling selection. The stored
+    plan lives in one of two places depending on the flow: the
+    prescription row (CLI ``run``/``--force``) or the issued-plan row
+    (web publish for today, iOS plan worker, pre-generation). A build
+    with nothing stored yet (first prescribe, exploratory web build)
+    has no stored seed and draws entropy. Missing/malformed rows are
+    simply no stored seed, never a build failure.
+    """
+    candidates: list[tuple[str, int | None]] = []
+    try:
+        row = conn.execute(
+            "SELECT created_at, generated_session_json FROM prescription "
+            "WHERE for_date = ? AND session_type = ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (str(for_date), str(session_type)),
+        ).fetchone()
+    except Exception:
+        row = None
+    if row is not None:
+        try:
+            snapshot = generated_snapshot.load_snapshot(row[1])
+        except generated_snapshot.SnapshotError:
+            snapshot = None
+        candidates.append((str(row[0] or ""), seed_from_snapshot(snapshot)))
+    try:
+        row = conn.execute(
+            "SELECT created_at, plan_json FROM ios_issued_plan "
+            "WHERE for_date = ? AND session_type = ? AND plan_json IS NOT NULL "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (str(for_date), str(session_type)),
+        ).fetchone()
+    except Exception:
+        row = None
+    if row is not None:
+        try:
+            plan = json.loads(str(row[1]))
+        except (TypeError, ValueError):
+            plan = None
+        snapshot = plan.get("generated_session") if isinstance(plan, Mapping) else None
+        candidates.append((str(row[0] or ""), seed_from_snapshot(snapshot)))
+    seeded = [(created, seed) for created, seed in candidates if seed is not None]
+    if not seeded:
+        return None
+    return max(seeded)[1]
 
 
 def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any]) -> dict:
@@ -259,6 +316,8 @@ class ConvertedSession:
     warnings: tuple[str, ...]
     assignment: tuple[tuple[str, str], ...]
     omitted_slots: tuple[dict[str, Any], ...]
+    omitted_required_patterns: tuple[str, ...]
+    assignment_details: tuple[dict[str, Any], ...]
     top_set_note: dict[str, Any]
     pending_ratings: tuple[str, ...]
     candidate_pools: dict[str, list[str]]
@@ -311,6 +370,142 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
         reason_code = "blocked_by_design"
         text = str(reason or "top set not applied")
     return {"status": status, "reason_code": reason_code, "reason": text}
+
+
+# Exclusion-reason vocabulary shared with the Python omission
+# diagnostic (`generator._omission_diagnostic`): Rust reason -> the
+# code the athlete-facing note counts. `dwell_cap` is not an omission
+# cause (rotated out, still eligible) and `eligible` never appears.
+_OMISSION_CODE = {
+    "pattern_disabled": "pattern_disabled",
+    "pattern_not_permitted": "pattern_not_permitted",
+    "constraint_veto": "constraint_veto",
+    "injury_excluded": "active_injury",
+    "cannot_do": "cannot_do",
+    "will_do": "will_do_preference",
+    "feels_bad": "feels_bad_preference",
+}
+_OMISSION_CAUSE = {
+    "active_injury": "injury",
+    "constraint_veto": "constraint",
+    "will_do_preference": "preference",
+    "feels_bad_preference": "preference",
+    "unrated_pending_confirmation": "suitability",
+    "unrated_excluded": "suitability",
+    "cannot_do": "suitability",
+    "pattern_not_permitted": "pattern",
+    "pattern_disabled": "pattern_disabled",
+}
+_OMISSION_REASON = {
+    "injury": "an active injury link excludes every otherwise eligible candidate",
+    "constraint": "a recorded hard constraint excludes every candidate",
+    "preference": "will-do/feels-bad preferences exclude every candidate",
+    "suitability": "no candidate is rated can-do (or the unrated policy excludes them)",
+    "pattern": "no candidate matches this slot's permitted patterns",
+    "pattern_disabled": "every permitted pattern for this slot is disabled",
+    "no_candidates": "no exercise is configured for this slot",
+    "mixed": "no eligible candidate under the current constraints and preferences",
+}
+
+
+def _eligible_without_injury(
+    slot: Mapping[str, Any], candidate: Mapping[str, Any], eligibility: Mapping[str, Any]
+) -> bool:
+    """Would this candidate be assignable with the injury link removed?
+
+    Mirrors the Python diagnostic's causality test: injury is the
+    cause only when an injury-excluded candidate would otherwise be
+    automatic — not when it would still need confirmation or fail
+    suitability/pattern/veto.
+    """
+    if candidate.get("pattern_disabled") or candidate.get("vetoed"):
+        return False
+    pattern = candidate.get("pattern")
+    if pattern is None or pattern not in (slot.get("permitted_patterns") or []):
+        return False
+    suitability = candidate.get("suitability")
+    if suitability is None:
+        return not eligibility.get("require_can_do")
+    return bool(
+        suitability.get("can_do")
+        and suitability.get("will_do")
+        and not suitability.get("feels_bad")
+    )
+
+
+def _omitted_slot_rows(
+    document: Mapping[str, Any],
+    output: Mapping[str, Any],
+    assigned: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """Every omitted slot with Python-parity cause/reason/excluded counts.
+
+    Omitted = not assigned and no eligible ordered pool (including an
+    empty choose-one alternative whose sibling was chosen). A
+    non-chosen alternative with eligible candidates is not omitted.
+    """
+    diagnostics = output.get("diagnostics") or {}
+    ordered = {
+        str(row.get("slot_id")): list(row.get("entries") or [])
+        for row in diagnostics.get("dwell_ordering") or []
+        if isinstance(row, Mapping)
+    }
+    exclusions: dict[str, list[Mapping[str, Any]]] = {}
+    for row in diagnostics.get("exclusions") or []:
+        if isinstance(row, Mapping):
+            exclusions.setdefault(str(row.get("slot_id")), []).append(row)
+    eligibility = (document.get("settings") or {}).get("eligibility") or {}
+    unrated_code = (
+        "unrated_pending_confirmation"
+        if eligibility.get("unrated_mode") == "confirm"
+        else "unrated_excluded"
+    )
+    rows: list[dict[str, Any]] = []
+    for slot in document.get("slots") or []:
+        slot_id = str(slot["id"])
+        if slot_id in assigned or ordered.get(slot_id):
+            continue
+        candidates = list(slot.get("candidates") or [])
+        if not candidates:
+            rows.append(
+                {
+                    "slot": slot_id,
+                    "cause": "no_candidates",
+                    "reason": _OMISSION_REASON["no_candidates"],
+                    "excluded": {},
+                }
+            )
+            continue
+        excluded: dict[str, int] = {}
+        for row in exclusions.get(slot_id, []):
+            reason = str(row.get("reason") or "")
+            code = unrated_code if reason == "unrated" else _OMISSION_CODE.get(reason)
+            if code is None:  # dwell_cap / eligible: not omission causes
+                continue
+            excluded[code] = excluded.get(code, 0) + 1
+        injury_causal = any(
+            candidate.get("injury_excluded")
+            and _eligible_without_injury(slot, candidate, eligibility)
+            for candidate in candidates
+        )
+        if injury_causal:
+            cause = "injury"
+        else:
+            groups = {
+                _OMISSION_CAUSE[code]
+                for code in excluded
+                if code in _OMISSION_CAUSE and code != "active_injury"
+            }
+            cause = groups.pop() if len(groups) == 1 else "mixed"
+        rows.append(
+            {
+                "slot": slot_id,
+                "cause": cause,
+                "reason": _OMISSION_REASON[cause],
+                "excluded": dict(sorted(excluded.items())),
+            }
+        )
+    return rows
 
 
 def convert(
@@ -398,54 +593,36 @@ def convert(
         dict(warning) for warning in output.get("warnings") or []
         if isinstance(warning, Mapping)
     )
-    omitted: list[dict[str, Any]] = []
     for warning in rust_warnings:
         code = str(warning.get("code") or "")
         message = str(warning.get("message") or code)
-        slot_id = warning.get("slot_id")
-        if code in {
-            "slot_skipped_no_eligible_candidate",
-            "choose_one_group_skipped_no_eligible_candidate",
-            "required_patterns_relaxed_omitted_slots",
-        }:
-            # Omitted-slot warnings are carried, never dropped: the
-            # athlete sees which slot the session lost and why.
-            warnings.append(message)
-            if slot_id:
-                exclusions = [
-                    row
-                    for row in (output.get("diagnostics") or {}).get("exclusions") or []
-                    if isinstance(row, Mapping) and row.get("slot_id") == slot_id
-                ]
-                cause = (
-                    "injury"
-                    if any(row.get("reason") == "injury_excluded" for row in exclusions)
-                    else "mixed"
-                )
-                omitted.append(
-                    {
-                        "slot": str(slot_id),
-                        "cause": cause,
-                        "reason": message,
-                        "excluded": {},
-                    }
-                )
-        elif code == "needs_load_basis" or code in {"search_budget_bound", "dwell_all_at_cap", "unrated_selected"}:
-            warnings.append(message)
-        elif code == "unknown_load_basis":
+        if code == "unknown_load_basis":
             # The Python item builder already warned for the null load it
             # handled; a second copy would only duplicate it.
             continue
-        else:
-            warnings.append(message)
+        # Omitted-slot/relaxation warnings are carried, never dropped:
+        # the athlete sees which slot the session lost and why.
+        warnings.append(message)
 
-    candidate_pools = {
-        str(slot["id"]): [
-            str(candidate["exercise_id"]) for candidate in slot.get("candidates") or []
-        ]
-        for slot in document.get("slots") or []
-    }
     assigned = dict(assignment)
+    omitted = _omitted_slot_rows(document, output, assigned)
+    # Candidate pools are the eligible dwell-ordered pools from
+    # diagnostics (Python parity), not the raw input pools: excluded
+    # candidates are not alternatives. Slots with no ordered pool are
+    # omitted from the map; non-chosen choose-one alternatives with an
+    # eligible pool are included.
+    candidate_pools = {
+        str(row.get("slot_id")): [
+            str(entry.get("exercise_id"))
+            for entry in sorted(
+                row.get("entries") or [],
+                key=lambda entry: int(entry.get("rank") or 0),
+            )
+            if isinstance(entry, Mapping)
+        ]
+        for row in (output.get("diagnostics") or {}).get("dwell_ordering") or []
+        if isinstance(row, Mapping) and row.get("entries")
+    }
     choose_one = {
         str(group["id"]): next(
             (slot_id for slot_id in group.get("slot_ids") or [] if slot_id in assigned),
@@ -453,11 +630,28 @@ def convert(
         )
         for group in document.get("choose_one_groups") or []
     }
+    assignment_details = tuple(
+        {
+            "slot_id": str(entry.get("slot_id")),
+            "exercise_id": str(entry.get("exercise_id")),
+            "modifier_reasons": list(entry.get("modifier_reasons") or []),
+            "load_unknown_reason": entry.get("load_unknown_reason"),
+            "adjusted_e1rm_kg": entry.get("adjusted_e1rm_kg"),
+            "effective_rir": entry.get("effective_rir"),
+        }
+        for entry in output.get("assignment") or []
+        if isinstance(entry, Mapping)
+    )
     return ConvertedSession(
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
         assignment=tuple(assignment),
         omitted_slots=tuple(omitted),
+        omitted_required_patterns=tuple(
+            str(pattern)
+            for pattern in output.get("omitted_required_patterns") or []
+        ),
+        assignment_details=assignment_details,
         top_set_note=top_set_note or _top_set_note(None),
         pending_ratings=tuple(sorted(set(pending))),
         candidate_pools=candidate_pools,
@@ -651,6 +845,21 @@ def snapshot_and_metadata(
         "volume_ledger": converted.volume_ledger,
         "time_estimate_minutes": converted.time_estimate_minutes,
         "warnings": [dict(warning) for warning in converted.rust_warnings],
+        # Full diagnostics parity (issue #88): everything needed to
+        # reconstruct exclusions, dwell order, search and quality from
+        # the persisted snapshot. The input document itself is not
+        # persisted (history-derived; only its hash travels).
+        "diagnostics": {
+            "exclusions": converted.diagnostics.get("exclusions") or [],
+            "dwell_ordering": converted.diagnostics.get("dwell_ordering") or [],
+            "search_order": converted.diagnostics.get("search_order") or [],
+            "search": converted.diagnostics.get("search") or {},
+            "limitations": converted.diagnostics.get("limitations") or [],
+            "quality_key": converted.diagnostics.get("quality_key"),
+        },
+        "assignment_details": [dict(row) for row in converted.assignment_details],
+        "omitted_slots": [dict(row) for row in converted.omitted_slots],
+        "omitted_required_patterns": list(converted.omitted_required_patterns),
     }
     generated_session = {
         "choose_one": converted.choose_one,

@@ -276,6 +276,7 @@ mod tests {
     fn resolved_and_infeasible_outputs_round_trip() {
         let resolved = ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
+            omitted_required_patterns: Vec::new(),
             assignment: vec![SlotAssignment {
                 slot_id: "squat_main".to_string(),
                 exercise_id: "synthetic_squat".to_string(),
