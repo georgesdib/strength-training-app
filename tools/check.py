@@ -6,7 +6,7 @@
     python tools/check.py fast --files strength_coach/features/demands.py
     python tools/check.py lint            # ruff on changed files
     python tools/check.py docs            # regenerate generated doc blocks, then check them
-    python tools/check.py full            # exactly what CI runs: ruff + typing + pyright + pytest
+    python tools/check.py full            # ruff + typing + pyright + pytest (+ release CLI when cargo is present)
     python tools/check.py typing [--deep]  # standard audit; --deep adds library source types
     python tools/check.py deprecations [--deep]  # deprecation audit; --deep checks library source
     python tools/check.py rust            # cargo fmt/clippy/test/doc + release CLI build (skips without cargo)
