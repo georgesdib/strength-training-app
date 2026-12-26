@@ -774,3 +774,604 @@ def test_undulation_dup_applied_flag_on_week_three():
                 assert item.warmup[-1].load_kg <= item.load_kg
     finally:
         store.close()
+
+
+# ---------------------------------------------------------------------------
+# Forced substitution / addition (issue #88 part B)
+# ---------------------------------------------------------------------------
+
+
+def _replacement(conn, exercise_id, **overrides):
+    from strength_coach.prescribe import engine
+
+    shape = {
+        "sets": 3,
+        "reps_low": 3,
+        "reps_high": 5,
+        "rir_target": 2,
+        "rest_s": 180,
+        "essential": True,
+        "order_index": 1,
+    }
+    shape.update(overrides)
+    return engine.resolve_replacement(
+        conn,
+        for_date=FOR_DATE,
+        session_type="bench_squat",
+        exercise_id=exercise_id,
+        **shape,
+    )
+
+
+def test_flag_off_replacement_is_python_and_never_runs_cli(synthetic, monkeypatch):
+    conn = synthetic.connection
+    _disable(conn)
+    calls = []
+    monkeypatch.setattr(
+        rust_prescriber.subprocess,
+        "run",
+        lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError),
+    )
+    first, first_warnings, _ = _replacement(conn, "bench_press")
+    _save(
+        conn,
+        {
+            "rust_resolver.cli_path": "/nonexistent/resolver-cli",
+            "rust_resolver.seed_override": 123,
+        },
+    )
+    second, second_warnings, _ = _replacement(conn, "bench_press")
+    assert calls == []
+    assert first == second
+    assert first_warnings == second_warnings
+    assert "rust_forced_substitution" not in first.rationale_refs
+
+
+@requires_cli
+def test_flag_on_substitution_solves_e1rm_load(synthetic):
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    item, warnings, _vbt = _replacement(conn, "bench_press", order_index=4)
+    assert item.exercise_id == "bench_press"
+    assert item.order_index == 4
+    assert item.essential is True
+    assert item.load_kg is not None and item.load_kg > 0
+    assert item.unknown_load_reason is None
+    assert item.e1rm_kg is not None and item.e1rm_quality == "ok"
+    # Load is the core's Epley solve at reps-low/effective RIR, rounded
+    # down to the increment — never above the unrounded solve.
+    raw = item.e1rm_kg / (1 + (item.reps_low + item.rir_target) / 30)
+    assert item.load_kg <= raw + 1e-9
+    assert raw - item.load_kg < item.rounding_increment_kg + 1e-9
+    assert item.warmup and item.warmup[-1].load_kg < item.load_kg
+    assert item.rationale_refs[0] == "rust_forced_substitution"
+    assert "PRG-RIR-001" in item.rationale_refs
+    assert not any("needs_load_basis" in w for w in warnings)
+
+
+@requires_cli
+def test_flag_on_addition_accessory_also_solves_e1rm(synthetic):
+    """An added loadable accessory solves from e1RM, not double progression."""
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    item, _warnings, _vbt = _replacement(
+        conn,
+        "dumbbell_row",
+        sets=2,
+        reps_low=8,
+        reps_high=12,
+        essential=False,
+        order_index=9,
+    )
+    assert item.sets == 2 and item.essential is False
+    assert item.load_kg is not None and item.load_kg > 0
+    assert item.unknown_load_reason is None
+    assert item.warmup == ()  # warm-up ramp is essential-gated
+    assert "rust_forced_substitution" in item.rationale_refs
+
+
+def test_exporter_forced_slot_facts_and_generation_unchanged(synthetic):
+    from strength_coach.prescribe import rust_export
+
+    conn = synthetic.connection
+    plain = rust_export.build_document(
+        conn, for_date=FOR_DATE, session_type="bench_squat", seed=42
+    )
+    assert not any(slot["id"].startswith("swap-") for slot in plain["slots"])
+    # pull_up is in no bench_squat pool: its facts must still resolve.
+    assert not any(
+        c["exercise_id"] == "pull_up"
+        for slot in plain["slots"]
+        for c in slot["candidates"]
+    )
+    document = rust_export.build_document(
+        conn,
+        for_date=FOR_DATE,
+        session_type="bench_squat",
+        seed=42,
+        forced_slot=rust_export.ForcedSlot(
+            exercise_id="pull_up",
+            order_index=7,
+            sets=3,
+            reps_low=6,
+            reps_high=10,
+            rir_target=2,
+            rest_s=120,
+            essential=False,
+        ),
+    )
+    assert [s["id"] for s in document["slots"][:-1]] == [
+        s["id"] for s in plain["slots"]
+    ]
+    forced = document["slots"][-1]
+    assert forced["id"] == "swap-7"
+    assert forced["role"] == "accessory"
+    assert forced["previous_choice"] is None
+    assert forced["permitted_patterns"] == ["vertical_pull"]
+    assert forced["scheme"]["load_source"] == "bodyweight"
+    assert len(forced["candidates"]) == 1
+    candidate = forced["candidates"][0]
+    assert candidate["exercise_id"] == "pull_up"
+    assert candidate["suitability"] is not None
+    assert "e1rm_basis" in candidate and "injury_regions" in candidate
+    assert candidate["vetoed"] is False
+    assert candidate["injury_excluded"] is False
+
+
+@requires_cli
+@pytest.mark.parametrize(
+    "exercise_id,shape,shape_kwargs",
+    [
+        ("pull_up", "bodyweight", {"reps_low": 6, "reps_high": 10}),
+        ("jump_squats", "power", {}),
+        ("medicine_ball_chest_pass", "power", {}),
+        ("box_jump", "power", {}),
+        ("carry", "time_based", {"reps_low": 30, "reps_high": 45}),
+        ("plank", "bodyweight", {"reps_low": 30, "reps_high": 60}),
+        ("belt_squat", "no_e1rm_basis", {}),
+    ],
+)
+def test_flag_on_unsupported_shapes_fail_clearly(
+    synthetic, monkeypatch, exercise_id, shape, shape_kwargs
+):
+    """Owner decision: unsupported shapes fail flag-on, never hybrid.
+
+    Bodyweight, power/quality-stop, time-based and no-e1RM-basis
+    picks raise before the CLI, naming the shape and the
+    disable-the-flag remedy; no Python solve, no unknown-load item.
+    (Double-progression/non-e1RM and not-loadable are covered at unit
+    level below: no current taxonomy exercise isolates them.)
+    """
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    cli_calls = []
+    monkeypatch.setattr(
+        rust_prescriber,
+        "run_rust_cli",
+        lambda *a, **k: cli_calls.append(a)
+        or (_ for _ in ()).throw(AssertionError("CLI must not run")),
+    )
+    monkeypatch.setattr(
+        engine,
+        "build_item",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("python fallback")),
+    )
+    with pytest.raises(ResolverBuildError) as excinfo:
+        _replacement(conn, exercise_id, essential=False, **shape_kwargs)
+    assert excinfo.value.details["rust_failure"] == "forced_unsupported_shape"
+    assert excinfo.value.details["shape"] == shape
+    assert excinfo.value.details["reason"] == f"unsupported_{shape}"
+    assert f"unsupported shape ({shape})" in str(excinfo.value)
+    assert "disable the Rust resolver" in str(excinfo.value)
+    assert cli_calls == []
+
+
+def test_flag_off_unsupported_shapes_unchanged(synthetic):
+    """Flag off, bodyweight/power picks resolve through Python as before."""
+    conn = synthetic.connection
+    _disable(conn)
+    bodyweight, _warnings, _ = _replacement(
+        conn, "pull_up", reps_low=6, reps_high=10, essential=False
+    )
+    assert bodyweight.load_kg == 0.0
+    assert bodyweight.load_basis == "bodyweight_total"
+    power, _warnings, _ = _replacement(
+        conn, "box_jump", rir_target=None, essential=False
+    )
+    assert power.effort_model == "quality"
+    assert power.load_kg == 0.0
+
+
+def test_forced_prevalidation_unit_reasons():
+    slot = {
+        "id": "swap-1",
+        "permitted_patterns": ["squat"],
+        "scheme": {"power": False, "load_source": "e1rm"},
+    }
+    base = {
+        "exercise_id": "ex",
+        "pattern": "squat",
+        "pattern_disabled": False,
+        "vetoed": False,
+        "veto_reason": None,
+        "injury_excluded": False,
+        "suitability": {"can_do": True, "will_do": True, "feels_bad": False},
+        "loadable": True,
+        "time_based": False,
+        "e1rm_basis": {"kg": 100.0, "quality": "ok", "age_days": 1},
+        "spinal_cost": 0.0,
+    }
+    ineligible = [
+        ({"pattern_disabled": True}, {}, {}, "pattern_disabled"),
+        ({"pattern": None}, {}, {}, "pattern_not_permitted"),
+        ({"spinal_cost": None}, {}, {}, "spinal_cost_unknown"),
+        ({"suitability": None}, {}, {"require_can_do": True}, "unrated"),
+    ]
+    for overrides, entity, eligibility, reason in ineligible:
+        with pytest.raises(ResolverBuildError) as excinfo:
+            rust_prescriber._validate_forced_candidate(
+                slot,
+                {**base, **overrides},
+                entity,
+                eligibility=eligibility,
+            )
+        assert excinfo.value.details["rust_failure"] == "forced_ineligible"
+        assert excinfo.value.details["reason"] == reason
+        assert "cannot substitute ex" in str(excinfo.value)
+
+    unsupported = [
+        # (candidate overrides, entity, scheme overrides, shape)
+        ({}, {}, {"power": True}, "power"),
+        ({}, {"bodyweight_type": True}, {}, "bodyweight"),
+        ({}, {}, {"load_source": "bodyweight"}, "bodyweight"),
+        ({"time_based": True}, {}, {}, "time_based"),
+        ({"loadable": False}, {"bodyweight_type": False}, {}, "not_loadable"),
+        (
+            {},
+            {},
+            {"load_source": "double_progression"},
+            "non_e1rm_load_source",
+        ),
+        ({"e1rm_basis": None}, {}, {}, "no_e1rm_basis"),
+    ]
+    for overrides, entity, scheme_overrides, shape in unsupported:
+        with pytest.raises(ResolverBuildError) as excinfo:
+            rust_prescriber._validate_forced_candidate(
+                {**slot, "scheme": {**slot["scheme"], **scheme_overrides}},
+                {**base, **overrides},
+                entity,
+                eligibility={},
+            )
+        assert excinfo.value.details["rust_failure"] == (
+            "forced_unsupported_shape"
+        ), shape
+        assert excinfo.value.details["shape"] == shape
+        assert f"unsupported shape ({shape})" in str(excinfo.value)
+        assert "disable the Rust resolver" in str(excinfo.value)
+    # The supported candidate passes.
+    rust_prescriber._validate_forced_candidate(slot, base, {}, eligibility={})
+
+
+@requires_cli
+def test_flag_on_veto_refuses_before_cli_without_fallback(monkeypatch):
+    from strength_coach.prescribe import engine
+    from strength_coach.store import repositories
+    from strength_coach.web import plan_amendments
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        repositories.append_athlete_constraint(
+            conn,
+            kind="contraindication",
+            region="shoulder",
+            severity="hard_exclude",
+            forbidden_exercises=["bench_press"],
+        )
+        conn.commit()
+        _enable(conn, RUST_CLI)
+        cli_calls = []
+        monkeypatch.setattr(
+            rust_prescriber,
+            "run_rust_cli",
+            lambda *a, **k: cli_calls.append(a)
+            or (_ for _ in ()).throw(AssertionError("CLI must not run")),
+        )
+        monkeypatch.setattr(
+            engine,
+            "build_item",
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("python fallback")
+            ),
+        )
+        with pytest.raises(ResolverBuildError) as excinfo:
+            _replacement(conn, "bench_press")
+        assert excinfo.value.details["reason"] == "constraint_veto"
+        assert cli_calls == []
+        # The amend surface converts the refusal, still no fallback.
+        with pytest.raises(plan_amendments.PlanAmendmentError) as amend_exc:
+            plan_amendments._build_replacement_item(
+                conn,
+                for_date=FOR_DATE,
+                session_type="bench_squat",
+                exercise_id="bench_press",
+                sets=3,
+                reps_low=3,
+                reps_high=5,
+                rir_target=2,
+                rest_s=180,
+                essential=True,
+                order_index=1,
+                groups=[],
+                substitution_for="ssb_squat",
+            )
+        assert amend_exc.value.code == "rust_substitution_failed"
+        assert "cannot substitute bench_press" in amend_exc.value.message
+    finally:
+        store.close()
+
+
+@requires_cli
+def test_flag_on_injury_and_suitability_refuse_without_fallback(monkeypatch):
+    from strength_coach.prescribe import engine
+    from strength_coach.store import repositories
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        _enable(conn, RUST_CLI)
+        monkeypatch.setattr(
+            engine,
+            "build_item",
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("python fallback")
+            ),
+        )
+        for exercise_id, rating, reason in (
+            # Cannot-do is exported as a constraint veto (suitability:
+            # can_do = 0), which precedes suitability in core order.
+            ("dumbbell_row", {"can_do": False}, "constraint_veto"),
+            ("kettlebell_swing", {"will_do": False}, "will_do"),
+            ("leg_extension", {"feels_bad": True}, "feels_bad"),
+        ):
+            repositories.append_exercise_suitability(
+                conn,
+                exercise_id=exercise_id,
+                rated_on="2026-09-01",
+                **rating,
+            )
+            conn.commit()
+            with pytest.raises(ResolverBuildError) as excinfo:
+                _replacement(conn, exercise_id, essential=False)
+            assert excinfo.value.details["reason"] == reason, exercise_id
+
+        # Active shoulder injury known as of the date excludes bench.
+        conn.execute(
+            "INSERT INTO symptom_log (logged_on, timing, region, level, created_at) "
+            "VALUES ('2026-09-01', 'pre_session', 'shoulder', 2, "
+            "'2026-09-01T09:00:00Z')"
+        )
+        conn.commit()
+        with pytest.raises(ResolverBuildError) as excinfo:
+            _replacement(conn, "bench_press")
+        assert excinfo.value.details["reason"] == "injury_excluded"
+    finally:
+        store.close()
+
+
+def test_flag_on_cli_failure_refuses_without_fallback(synthetic, monkeypatch):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, "/nonexistent/resolver-cli")
+    monkeypatch.setattr(
+        engine,
+        "build_item",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("python fallback")),
+    )
+    with pytest.raises(ResolverBuildError) as excinfo:
+        _replacement(conn, "bench_press")
+    assert excinfo.value.details["rust_failure"] == "cli_missing"
+
+
+@requires_cli
+def test_forced_seed_stored_reuse_and_override_wins(synthetic, monkeypatch):
+    conn = synthetic.connection
+    documents = []
+    real_run = rust_prescriber.run_rust_cli
+
+    def spy(cli_path, timeout, document):
+        documents.append(document)
+        return real_run(cli_path, timeout, document)
+
+    monkeypatch.setattr(rust_prescriber, "run_rust_cli", spy)
+    monkeypatch.setattr(
+        rust_prescriber, "stored_seed_for", lambda conn, **k: 777
+    )
+    # Stored plan seed is reused when no override is pinned.
+    _enable(conn, RUST_CLI, **{"rust_resolver.seed_override": -1})
+    _replacement(conn, "bench_press")
+    assert documents[-1]["settings"]["dwell"]["seed"] == 777
+    # The document sent to the CLI is pruned to the forced slot only,
+    # with session constraints neutralised and top-set intent off.
+    document = documents[-1]
+    assert [slot["id"] for slot in document["slots"]] == ["swap-1"]
+    assert document["choose_one_groups"] == []
+    assert document["constraints"]["required_patterns"] == []
+    assert document["constraints"]["spinal"]["spent"] == 0.0
+    assert document["constraints"]["volume"]["groups"] == []
+    assert document["constraints"]["top_set"]["intent"] == "off"
+    # The UI override wins over the stored seed.
+    _enable(conn, RUST_CLI, **{"rust_resolver.seed_override": 42})
+    _replacement(conn, "bench_press")
+    assert documents[-1]["settings"]["dwell"]["seed"] == 42
+
+
+@requires_cli
+def test_flag_on_back_flare_core_floor_no_double_apply():
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        _enable(conn, RUST_CLI)
+        calm, _w, _v = _replacement(conn, "bench_press")
+        conn.execute(
+            "INSERT INTO symptom_log (logged_on, timing, region, level, created_at) "
+            "VALUES ('2026-09-01', 'pre_session', 'low_back', 2, "
+            "'2026-09-01T09:00:00Z')"
+        )
+        conn.commit()
+        flared, _w, _v = _replacement(conn, "bench_press")
+        # Core modifier floors RIR and scales the load; the Python
+        # effort-hold review must not raise RIR or cut the load again.
+        assert flared.rir_target == max(calm.rir_target, 3)
+        assert flared.load_kg is not None and calm.load_kg is not None
+        assert flared.load_kg < calm.load_kg
+        # Direct-erector work under an active flare is injury-excluded
+        # in the candidate facts, so a forced pick refuses explicitly
+        # rather than dose-capping its way in (the Python-owned dose
+        # stage still runs for any hold/dose case that reaches it,
+        # mirroring generation).
+        with pytest.raises(ResolverBuildError) as excinfo:
+            _replacement(
+                conn,
+                "back_extension",
+                sets=5,
+                reps_low=10,
+                reps_high=12,
+                essential=False,
+            )
+        assert excinfo.value.details["reason"] == "injury_excluded"
+    finally:
+        store.close()
+
+
+@requires_cli
+def test_amend_payload_carries_rust_provenance_and_groups(synthetic):
+    from strength_coach.web import plan_amendments
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    payload, warnings = plan_amendments._build_replacement_item(
+        conn,
+        for_date=FOR_DATE,
+        session_type="bench_squat",
+        exercise_id="bench_press",
+        sets=3,
+        reps_low=3,
+        reps_high=5,
+        rir_target=2,
+        rest_s=180,
+        essential=True,
+        order_index=1,
+        groups=[
+            {"sets": 1, "load_kg": 110.0, "reps_low": 3, "reps_high": 5,
+             "rir_target": 1},
+            {"sets": 2, "load_kg": 95.0, "reps_low": 3, "reps_high": 5,
+             "rir_target": 2},
+        ],
+        substitution_for="ssb_squat",
+    )
+    assert payload["exercise_id"] == "bench_press"
+    assert payload["substitution_for"] == "ssb_squat"
+    assert "rust_forced_substitution" in payload["refs"]
+    assert payload["load_kg"] is not None
+    assert sum(group["sets"] for group in payload["set_groups"]) == 3
+    assert isinstance(warnings, list)
+
+
+@requires_cli
+def test_model_suggested_substitution_acceptance_resolves_via_rust(monkeypatch):
+    """Model-assisted substitution folds into the same amend path.
+
+    The suggestion layer is proposal-only (operations, never loads);
+    preview and acceptance both funnel through
+    `_prepare_amendment` -> `_build_replacement_item` ->
+    `engine.resolve_replacement`, so flag-on the accepted candidate
+    is load-resolved by the Rust forced slot.
+    """
+    from strength_coach.intelligence.model import plan_suggestion
+    from strength_coach.store import ios_devices, ios_workflow
+    from strength_coach.web import plan_amendments
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        code = ios_devices.mint_pairing_code(conn)["code"]
+        ios_devices.pair(conn, code=code, label="iPhone")
+        conn.commit()
+        _enable(conn, RUST_CLI)
+        plan = {
+            "for_date": FOR_DATE,
+            "session_type": "bench_squat",
+            "items": [
+                {
+                    "order_index": 1,
+                    "exercise_id": "ssb_squat",
+                    "sets": 3,
+                    "reps_low": 3,
+                    "reps_high": 5,
+                    "reps_unit": "reps",
+                    "load_kg": 100.0,
+                    "load_basis": "external",
+                    "rir_target": 2,
+                    "rest_s": 180,
+                    "essential": True,
+                    "rounding_increment_kg": 0.5,
+                    "set_groups": [],
+                    "warmup": [],
+                    "unknown_load_reason": None,
+                }
+            ],
+            "warnings": [],
+            "notes": {},
+        }
+        issued = plan_amendments.publish_web_plan(
+            conn, plan, requested_session_type="bench_squat"
+        )
+        assert issued is not None
+        # The synthetic plan date is in the past for the real clock;
+        # pin the amendment clock to the plan date.
+        monkeypatch.setattr(
+            ios_workflow, "now_iso", lambda: "2026-09-07T08:00:00+00:00"
+        )
+        # A model reply: operations only, no load anywhere.
+        parsed = plan_suggestion.parse(json.dumps({
+            "reply": "Swap the squat for bench press today.",
+            "operations": [
+                {"op": "substitute", "plan_item_index": 1,
+                 "exercise_id": "bench_press"}
+            ],
+        }))
+        operations = parsed["operations"]
+        assert all("load_kg" not in op for op in operations)
+
+        # Preview (what the athlete sees before accepting) already
+        # carries the Rust-resolved load and provenance.
+        proposal = plan_amendments.preview_amendment(
+            conn, issued_plan_id=issued["issued_plan_id"], operations=operations
+        )
+        preview_item = proposal["plan"]["items"][0]
+        assert preview_item["exercise_id"] == "bench_press"
+        assert preview_item["substitution_for"] == "ssb_squat"
+        assert preview_item["load_kg"] is not None
+        assert "rust_forced_substitution" in preview_item["refs"]
+
+        # Acceptance re-runs the same amendment path and issues a
+        # replacement plan with the Rust-resolved item.
+        accepted = plan_amendments.amend_plan(
+            conn,
+            {"issued_plan_id": issued["issued_plan_id"], "items": operations},
+        )
+        assert accepted["issued_plan_id"] != issued["issued_plan_id"]
+        row = conn.execute(
+            "SELECT plan_json FROM ios_issued_plan WHERE issued_plan_id = ?",
+            (accepted["issued_plan_id"],),
+        ).fetchone()
+        accepted_item = json.loads(row[0])["items"][0]
+        assert accepted_item["exercise_id"] == "bench_press"
+        assert accepted_item["load_kg"] == preview_item["load_kg"]
+        assert "rust_forced_substitution" in accepted_item["refs"]
+    finally:
+        store.close()

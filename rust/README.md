@@ -822,8 +822,9 @@ web publish for today, iOS plan worker, pre-generation), looked up in
 the `build_prescription` adapter every production entry point funnels
 through; otherwise a fresh prescribe draws entropy. `seed_source`
 records entropy/override/stored. Amendments copy the snapshot, so the
-seed carries over, and amend/substitution re-resolution stays Python
-in v1. Seeds are 53-bit so every consumer (Python, Swift, web UI)
+seed carries over, and a forced substitution/addition (issue #88
+part B) resolves its seed with the same precedence without touching
+the snapshot. Seeds are 53-bit so every consumer (Python, Swift, web UI)
 round-trips them exactly in JSON.
 
 **Conversion.** Items, ordered set groups (top set before back-offs),
@@ -847,7 +848,9 @@ Unsupported shapes fail clearly rather than silently
 using Python: accessory-only sessions, applying a stored selection,
 projected forecast items, and the weekly volume-drop shape. Internal
 builds that name a template or force `use_resolver=False` (evaluator
-candidates, forecast, amend substitution) stay Python by design.
+candidates, forecast) stay Python by design. Amendment
+substitution/addition is not an internal build: flag on, it resolves
+through the forced-slot path below.
 
 Known limitations carried over from the experiment:
 `top_set_safety_override` is always false from the exporter, spinal
@@ -1116,6 +1119,8 @@ Each phase a PR to `development`.
 
 ## Known P2 stubs / open modelling questions
 
+- Undulation (DUP) scheme not exported/applied in the Rust path:
+  template scheme and strength top-set RIR stand (ownership table).
 - Volume budget/compensation shaping and under-MEV set addition are
   deliberate drops in the Rust path (core volume band owns weekly
   volume); continuity calibration relaxation likewise (core
@@ -1146,8 +1151,21 @@ Each phase a PR to `development`.
   pre-orders pools by per-exercise risk so the beam cannot prune the
   safer lift — exhaustive search needs no pre-ordering, but dwell rank
   (tie-break) does not reflect risk.
-- Substitution load resolution (issue #88 part B) is not in this
-  schema: amend/substitution re-resolution stays Python.
+- Substitution load resolution (issue #88 part B) needs no schema
+  change: the exporter appends one forced `swap-<order>` slot (only
+  candidate = the athlete-chosen exercise, amend shape, role main if
+  essential else accessory, load source bodyweight/e1RM-if-loadable/
+  double-progression, power patterns carry no RIR), hard facts and
+  shape support are pre-validated in Python (fail, never fall back,
+  never silently omit; bodyweight, power/quality-stop,
+  double-progression/non-e1RM, not-loadable/time-based and
+  no-e1RM-basis shapes raise `forced_unsupported_shape` naming the
+  shape and the disable-the-flag remedy — no hybrid solve, no
+  unknown-load item), session constraints are pruned/neutralised so
+  the single slot resolves, and conversion reuses the validity gate
+  with a base item built from candidate/taxonomy facts (no Python
+  solver). Detail:
+  `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md` §6.1.
 - Compiled-constant audit (issue #88): dwell
   target/tau/probability/exploration_floor, modifier constants
   (incl. clamp bounds `core_min_factor`/`core_max_factor` and

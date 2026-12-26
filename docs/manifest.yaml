@@ -222,7 +222,7 @@ documents:
 - id: rust-resolver-as-implemented
   path: docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md
   title: Rust resolver — mechanism as implemented
-  description: 'flagged Rust prescriber as built: stage ownership, Rust vs Python volume/undulation differences, YAML config authority, snapshot/seed, and CI gating'
+  description: 'flagged Rust prescriber as built: YAML authority, eligibility, dwell, search/evaluator, load/modifier stage ownership, forced substitution, volume/undulation, snapshot and CI gating'
   category: technical-methodology
   status: canonical
   audience: public

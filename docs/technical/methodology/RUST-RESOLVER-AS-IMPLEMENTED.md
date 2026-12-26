@@ -1,7 +1,7 @@
 # Rust resolver — mechanism as implemented
 
 **Status:** describes the flagged Rust prescriber as built (issues #80
-and #88, stacked PRs #89–#92). It is the "what actually runs" companion
+and #88, stacked PRs #89–#93 and part B forced substitution). It is the "what actually runs" companion
 to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
 resolver, still the production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
@@ -35,8 +35,9 @@ export (Python) → input document (JSON, schema v5)
   adapter possible without redesign.
 - The flag is `rust_resolver.enabled`, default **off**. Flag off is
   byte-identical to the Python path. Flag on covers all server-side
-  generation (iOS-requested, web, 02:00 pre-generation, preview); the
-  app consumes the converted prescription unchanged.
+  generation (iOS-requested, web, 02:00 pre-generation, preview) and
+  amendment substitution/addition re-resolution (§6.1); the app
+  consumes the converted prescription unchanged.
 - **Failure is failure.** Missing binary, timeout, non-zero exit,
   unparseable or invalid output, typed infeasibility: the prescribe
   fails with `ResolverBuildError`. There is no Python fallback, no
@@ -140,8 +141,11 @@ entropy/override/stored). Regeneration through the production flows
 (web re-prescribe, CLI `--force`, iOS request, pre-generation) reuses
 the stored seed; the UI override (`rust_resolver.seed_override`) wins
 over stored, stored wins over entropy. Amendments copy the snapshot so
-the seed survives. Seeds are 53-bit so Python, Swift and the web UI all
-round-trip them exactly in JSON.
+the seed survives, and a forced substitution/addition resolves its
+seed with the same precedence (override, then the stored plan seed
+for the date/type, then entropy) without touching the snapshot.
+Seeds are 53-bit so Python, Swift and the web UI all round-trip them
+exactly in JSON.
 
 ## 5. Search and evaluator
 
@@ -234,10 +238,107 @@ One owner per stage; nothing runs twice. The full table is in
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
   emitted structure cannot contradict.
 
-Amendment/substitution load resolution stays Python in v1 (issue #88
-part B moves it); flag-on sessions are therefore hybrid on amend until
-then. Model-assisted substitution and on-device packaging are later,
-separate decisions.
+On-device packaging is a later, separate decision.
+
+### 6.1 Amendment substitution/addition — the forced slot (issue #88 part B)
+
+Flag on, `engine.resolve_replacement` (the shared solver behind web
+plan amendment substitute/add and the workout-change prefill) no
+longer re-solves through Python. The athlete already chose the
+exercise, so selection is not re-run; the core load-solves one forced
+pick:
+
+1. **Export with a forced slot.** The exporter appends one
+   `swap-<order_index>` slot whose only candidate is the chosen
+   exercise. It joins `all_candidates` even when no template pool
+   holds it, so vetoes, injury exclusion, suitability, e1RM basis,
+   stimulus and injury regions resolve through the same machinery as
+   generation — no stub facts. The scheme is the amended item's shape
+   (sets/reps/RIR/rest/essential carried across); role is `main` if
+   essential, else `accessory`; permitted patterns are the candidate's
+   own pattern by construction; previous choice is null. Load source
+   is bodyweight for bodyweight-type work, e1RM for any other loadable
+   exercise (essential or not — a requested substitution gets main-lift
+   load solving), double-progression only for non-loadable
+   non-bodyweight work. Power patterns (`power_jump`, `power_throw`)
+   carry no RIR in the scheme whatever shape was carried across
+   (DEC-POWER-02/05). The exported facts are what pre-validation
+   judges; most of those shapes then refuse (next step).
+2. **Pre-validate hard facts, fail before the CLI.** Pattern
+   disabled/not permitted, constraint veto (cannot-do is exported as
+   a veto, so it refuses there, in core order), injury exclusion,
+   suitability (unrated under require-can-do, cannot-do, will-not-do,
+   feels-bad — the block settings only change core exclusion wording,
+   neither preference state is ever assignable) and an unknown spinal
+   cost (the core prunes it; unknown is never zero) each raise
+   `ResolverBuildError` (`forced_ineligible` with the named reason).
+   **Unsupported shapes fail clearly too (owner decision):**
+   bodyweight, power/quality-stop, double-progression/non-e1RM load
+   source, not-loadable/time-based and no-e1RM-basis picks raise
+   `ResolverBuildError` (`forced_unsupported_shape`, naming the shape
+   and the disable-the-flag remedy) before the CLI runs. Only a
+   loadable, non-bodyweight, non-power, non-time-based exercise with
+   an e1RM load source and a usable e1RM basis reaches the core.
+   Flag-on there is no hybrid Python solve and no unknown-load item
+   for those shapes; disabling the flag is the way to substitute
+   them. An accessory forced slot is therefore never silently omitted
+   the way generation omits an empty pool, and there is no Python
+   fallback. The web amendment surface converts the refusal to a
+   browser-safe `rust_substitution_failed` error; the amended plan's
+   own whole-session constraint check still runs afterwards.
+3. **Prune and neutralise session constraints.** The document sent
+   to the CLI holds only the forced slot: choose-one groups and
+   required patterns empty, volume groups empty with a wide band,
+   spinal spent 0 under a wide cap, top-set intent off (an amended
+   item keeps its given shape; set-group shaping stays with the
+   caller). Those are session-selection constraints and the rest of
+   the session is already fixed. Modifier facts are *not*
+   neutralised: flare level, continuity anchor and the YAML modifier
+   constants reach core load solving exactly as in generation.
+4. **Convert through the same validity gate**, with a base item built
+   directly from candidate/taxonomy facts — deliberately not the
+   Python solver. e1RM provenance comes from the candidate basis,
+   the increment from the candidate; the core-solved load/RIR/warm-ups
+   overlay the base. Provenance refs carry `rust_forced_substitution`
+   plus `PRG-RIR-001`; Rust warnings surface in the amendment
+   warnings.
+5. **Python-owned reducers mirror generation.** Back-flare effort
+   and continuity are core modifiers. The generation back-flare stage
+   then runs on the single item: the effort hold is a max-RIR floor,
+   so a core-floored item reviews unchanged (no second cut) while a
+   hold case the core does not cover (mild flare on a spinal
+   accessory; high-fatigue-spinal with no spinal cost) is still held;
+   the direct-erector dose ceiling applies on a full flare only, as
+   in generation — with the current injury links a direct-erector
+   pick under an active flare refuses earlier as injury-excluded, so
+   the dose binds only if those links or the taxonomy change.
+   Warm-ups rebuild only if that stage moved load/sets. VBT attaches
+   to the final load through the same code as the Python substitution
+   path: a substituted lift with a trustworthy calibration gets its
+   target, a stale target is never carried across, and no target is
+   invented without calibration.
+
+Flag off, `resolve_replacement` is the untouched Python solver and
+no CLI runs. The stored snapshot (and its seed) is carried over by
+the amendment unchanged; the forced resolution only reads the stored
+seed for its own draw.
+
+**Model-assisted substitution is the same path, not a separate one.**
+The suggestion layer is unchanged and proposal-only: the model
+returns schema-checked operations (`edit`/`substitute`/`add`, never a
+load — `intelligence/model/plan_suggestion.py`), the server previews
+them through `plan_amendments.preview_amendment`, and acceptance
+(web UI and iOS alike) posts the same operations to the amend
+endpoint, which re-runs `plan_amendments.amend_plan`. Both preview
+and acceptance funnel through `_prepare_amendment` →
+`_build_replacement_item` → `engine.resolve_replacement`, so a
+model-suggested candidate the athlete accepts is load-resolved by
+the Rust forced slot flag-on exactly like a hand-picked substitution,
+with the same pre-validation refusals surfacing as proposal warnings
+at preview and `rust_substitution_failed` at acceptance — including
+unsupported-shape refusals when the model proposes e.g. a bodyweight
+or power substitute flag-on. The model never computes or vetoes a
+load (AGENTS.md authority rule).
 
 ## 7. Volume management and undulation — changed from Python
 
@@ -332,10 +433,10 @@ resolver's, because app/watch/offline/amend consume it unchanged:
   it (fmt/clippy/test/doc/release) and the full lane sets
   `REQUIRE_RUST_CLI=1` so a missing binary fails instead of skipping.
 - **Gating:** GitHub CI triggers on `main` only (owner branch policy;
-  no development-branch CI). The `quality` job installs the Rust
-  toolchain, builds `rust/target/release/resolver-cli`, and sets
-  `REQUIRE_RUST_CLI=1` before pytest (applied in PR #92), so a missing
-  binary fails instead of skipping on that runner. For `development`
-  generally, the gate remains local: run `./check.sh full` before
-  merge. A green CI that never exercised export → CLI → validity →
-  conversion proves nothing about the flag-on path.
+  no development-branch CI). The `quality` job must build or receive
+  the release binary — building in the separate Rust job alone leaves
+  flag-on tests skipping on a different runner; the workflow YAML for
+  this is owner-applied. Until then, and for `development` generally,
+  the gate is a required local `./check.sh full` before merge. A
+  green CI that never exercised export → CLI → validity → conversion
+  proves nothing about the flag-on path.

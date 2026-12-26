@@ -23,8 +23,10 @@ Owner decisions this module encodes:
   adapter every production entry point funnels through — web prescribe,
   CLI `--force`, the iOS plan worker and pre-generation); otherwise a
   fresh prescribe draws entropy. Amendments carry the snapshot (and
-  therefore the seed) over unchanged and their substitution
-  re-resolution stays Python in v1.
+  therefore the seed) over unchanged; a forced substitution/addition
+  re-resolution (issue #88 part B, `resolve_forced_exercise`) resolves
+  its seed the same way — override, then the stored plan seed for the
+  date/type, then entropy — so amending a Rust plan stays on its draw.
 * **Conversion compatibility.** Items, ordered set groups (top set then
   back-offs; order is the only identity, DEC-RESOLVER-18), warm-up ramps
   (logged downstream at the RIR 6 warm-up sentinel, DEC-RIR-01), the
@@ -40,6 +42,21 @@ has no basis). A Rust-solved load is never overwritten by the Python
 builder, and an unknown e1RM basis is never invented: when Rust reports
 `needs_load_basis`, the item keeps Python's explicit unknown (or its
 last-working-load reuse, exactly as the Python path does).
+
+Forced substitution/addition (issue #88 part B) is the one place the
+item builder is *not* the Python solver: the athlete already chose the
+exercise, so `resolve_forced_exercise` exports a document with one
+appended forced slot, pre-validates the candidate's hard facts (fail,
+never fall back), prunes/neutralises the session constraints so the
+single slot resolves on its own, and converts through the same
+validity gate with a base item built directly from candidate/taxonomy
+facts. Unsupported shapes fail clearly at pre-validation (owner
+decision): bodyweight, power/quality-stop, double-progression/non-e1RM
+load source, not-loadable/time-based and no-e1RM-basis picks raise
+`ResolverBuildError` naming the shape and the disable-the-flag remedy
+— flag-on there is no hybrid Python solve and no unknown-load item.
+Only a loadable e1RM-sourced exercise with a usable basis reaches the
+CLI.
 """
 
 from __future__ import annotations
@@ -269,6 +286,7 @@ def export_document(
     seed: int,
     top_set_intent: str | None,
     deload_active: bool,
+    forced_slot: rust_export.ForcedSlot | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
@@ -289,6 +307,7 @@ def export_document(
             session_type=session_type,
             seed=seed,
             store=store,
+            forced_slot=forced_slot,
         )
     except SessionTargetRequired:
         # The existing prescribe-failure for a missing session target
@@ -956,3 +975,444 @@ def preview_parts(prescription: Any) -> dict[str, Any]:
         "template_digest": metadata.get("template_digest"),
         "input_hash": metadata.get("input_hash"),
     }
+
+
+# ---------------------------------------------------------------------------
+# Forced substitution / addition (issue #88 part B)
+# ---------------------------------------------------------------------------
+
+#: Provenance ref stamped on every Rust-resolved amended item, so the
+#: plan record says which solver produced the load.
+FORCED_REF = "rust_forced_substitution"
+
+
+def _forced_ineligible(exercise_id: str, reason: str, detail: str) -> ResolverBuildError:
+    return ResolverBuildError(
+        "assignment_search",
+        f"rust resolver cannot substitute {exercise_id}: {detail}; "
+        "choose another exercise or disable the Rust resolver in "
+        "Settings -> Resolver -> Rust resolver to use the Python resolver",
+        details={
+            "rust_failure": "forced_ineligible",
+            "reason": reason,
+            "exercise_id": exercise_id,
+        },
+    )
+
+
+def _forced_unsupported(
+    exercise_id: str, shape: str, detail: str
+) -> ResolverBuildError:
+    """Unsupported forced shape: fail clearly, never hybrid (owner).
+
+    Bodyweight, power/quality-stop, double-progression/non-e1RM load
+    source, not-loadable/time-based and no-e1RM-basis picks are not
+    load-solved by the core, and flag-on they must not become a
+    Python-solved or unknown-load item either. The remedy is named:
+    disable the flag to use the Python resolver for that shape.
+    """
+    return ResolverBuildError(
+        "assignment_search",
+        f"rust resolver cannot substitute {exercise_id}: unsupported "
+        f"shape ({shape}): {detail}; choose another exercise or "
+        "disable the Rust resolver in Settings -> Resolver -> Rust "
+        "resolver to use the Python resolver",
+        details={
+            "rust_failure": "forced_unsupported_shape",
+            "reason": f"unsupported_{shape}",
+            "shape": shape,
+            "exercise_id": exercise_id,
+        },
+    )
+
+
+def _validate_forced_candidate(
+    slot: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+    entity: Mapping[str, Any],
+    *,
+    eligibility: Mapping[str, Any],
+) -> None:
+    """Hard-fact pre-validation for a forced pick, before the CLI runs.
+
+    Mirrors the core's eligibility order (pattern disabled → pattern
+    not permitted → veto → injury → suitability) so a refused
+    substitution fails with the athlete-actionable reason instead of a
+    generic infeasibility, and so an accessory-role slot cannot be
+    silently omitted the way generation omits an empty pool — the
+    athlete asked for this exercise, so refusal is explicit and there
+    is no Python fallback. `will_do`/`feels_bad` refuse unconditionally:
+    in the core the block settings only change the exclusion wording,
+    neither state is ever assignable. An unknown spinal cost refuses
+    too: the core prunes it because feasibility cannot be proved, and
+    unknown is never read as zero.
+
+    Unsupported shapes refuse next (owner decision): only a loadable,
+    non-bodyweight, non-power, non-time-based exercise with an e1RM
+    load source and a usable e1RM basis reaches the CLI. Everything
+    else fails here naming the shape — no hybrid Python solve and no
+    unknown-load item flag-on.
+    """
+    exercise_id = str(candidate.get("exercise_id") or "")
+    if candidate.get("pattern_disabled"):
+        raise _forced_ineligible(
+            exercise_id,
+            "pattern_disabled",
+            f"its pattern {candidate.get('pattern')!r} is disabled",
+        )
+    pattern = candidate.get("pattern")
+    if pattern is None or pattern not in (slot.get("permitted_patterns") or []):
+        raise _forced_ineligible(
+            exercise_id,
+            "pattern_not_permitted",
+            "it has no pattern the slot can permit"
+            if pattern is None
+            else f"pattern {pattern!r} is not permitted for this slot",
+        )
+    if candidate.get("vetoed"):
+        veto_reason = candidate.get("veto_reason")
+        raise _forced_ineligible(
+            exercise_id,
+            "constraint_veto",
+            "a recorded hard constraint vetoes it"
+            + (f" ({veto_reason})" if veto_reason else ""),
+        )
+    if candidate.get("injury_excluded"):
+        raise _forced_ineligible(
+            exercise_id,
+            "injury_excluded",
+            "an active injury link excludes it",
+        )
+    suitability = candidate.get("suitability")
+    if suitability is None:
+        if eligibility.get("require_can_do"):
+            raise _forced_ineligible(
+                exercise_id,
+                "unrated",
+                "it is unrated and can-do is required",
+            )
+    elif not suitability.get("can_do"):
+        raise _forced_ineligible(
+            exercise_id, "cannot_do", "it is rated cannot-do"
+        )
+    elif not suitability.get("will_do"):
+        raise _forced_ineligible(
+            exercise_id, "will_do", "it is rated will-not-do"
+        )
+    elif suitability.get("feels_bad"):
+        raise _forced_ineligible(
+            exercise_id, "feels_bad", "it is rated feels-bad"
+        )
+    scheme = slot.get("scheme") or {}
+    if scheme.get("power"):
+        raise _forced_unsupported(
+            exercise_id,
+            "power",
+            "power/quality-stop work carries no core-solved load",
+        )
+    if entity.get("bodyweight_type") or scheme.get("load_source") == "bodyweight":
+        raise _forced_unsupported(
+            exercise_id,
+            "bodyweight",
+            "bodyweight work is not load-solved by the core",
+        )
+    if candidate.get("time_based"):
+        raise _forced_unsupported(
+            exercise_id,
+            "time_based",
+            "time-based work is not load-solved by the core",
+        )
+    if not candidate.get("loadable"):
+        raise _forced_unsupported(
+            exercise_id,
+            "not_loadable",
+            "the exercise is not loadable",
+        )
+    if scheme.get("load_source") != "e1rm":
+        raise _forced_unsupported(
+            exercise_id,
+            "non_e1rm_load_source",
+            f"load source {scheme.get('load_source')!r} is not e1RM "
+            "(double-progression/non-e1RM shapes are not core-solved)",
+        )
+    if not candidate.get("e1rm_basis"):
+        raise _forced_unsupported(
+            exercise_id,
+            "no_e1rm_basis",
+            "no usable e1RM basis; a load will not be invented",
+        )
+    if candidate.get("spinal_cost") is None:
+        raise _forced_ineligible(
+            exercise_id,
+            "spinal_cost_unknown",
+            "its spinal cost is unknown, so feasibility cannot be proved",
+        )
+
+
+def _prune_to_forced_slot(
+    document: dict[str, Any], slot_id: str
+) -> dict[str, Any]:
+    """Prune an exported document to the forced slot, constraints neutral.
+
+    The amendment already fixed the rest of the session; the core is
+    being asked to load-solve one chosen exercise, not to re-select a
+    session. Required patterns, choose-one groups, the volume band and
+    the spinal cap are session-selection constraints, so they are
+    neutralised (empty/wide/zero-spent) rather than left to make a
+    single forced slot infeasible for reasons that belong to the whole
+    session — the amended plan's own constraint check still runs in
+    the amendment path. Top-set intent is off: an amended item keeps
+    the shape it was given (set-group shaping stays with the caller),
+    it does not grow a top set. Modifier facts (flare level, continuity
+    anchor, YAML constants) are *not* neutralised: core load solving
+    must see them exactly as generation does.
+    """
+    forced = [slot for slot in document.get("slots") or [] if slot.get("id") == slot_id]
+    if len(forced) != 1:
+        raise ResolverBuildError(
+            "pool_generation",
+            f"rust resolver input export produced no forced slot {slot_id!r}",
+            details={"rust_failure": "export_failed"},
+        )
+    document["slots"] = forced
+    document["choose_one_groups"] = []
+    constraints = document.setdefault("constraints", {})
+    constraints["required_patterns"] = []
+    constraints["spinal"] = {"cap": 1_000_000.0, "spent": 0.0}
+    volume = constraints.setdefault("volume", {})
+    volume["groups"] = []
+    volume["band_low_total_sets"] = 0.0
+    volume["band_high_total_sets"] = 1_000_000.0
+    top_set = constraints.setdefault("top_set", {})
+    top_set["intent"] = "off"
+    top_set["blockers"] = {"deload": False, "taper": False, "flare": False}
+    return document
+
+
+def _forced_item_builder(
+    entity: Mapping[str, Any],
+    *,
+    order_index: int,
+    flare_policy: str,
+) -> ItemBuilder:
+    """Base item for a forced pick, from candidate/taxonomy facts only.
+
+    Deliberately not the Python solver: no load is solved here. The
+    base carries provenance (increment, reps unit, effort model, e1RM
+    basis) and `_apply_rust_entry` overlays the core-solved
+    load/RIR/warm-ups. Unsupported shapes never reach this builder
+    (pre-validation refuses them); the null-load branches below are
+    defensive only, so a core null can still never become an invented
+    load.
+    """
+    bodyweight = bool(entity.get("bodyweight_type"))
+
+    def build(
+        slot: Mapping[str, Any], exercise_id: str, _order: int
+    ) -> tuple[PrescriptionItem, tuple[str, ...]]:
+        scheme = slot.get("scheme") or {}
+        candidate = next(
+            c
+            for c in slot.get("candidates") or []
+            if c.get("exercise_id") == exercise_id
+        )
+        power = bool(scheme.get("power"))
+        quality_stop = (
+            str(scheme.get("quality_stop") or rust_export.QUALITY_STOP_DEFAULT)
+            if power
+            else None
+        )
+        basis = candidate.get("e1rm_basis") or {}
+        warnings: list[str] = []
+        load: float | None
+        unknown_reason: str | None = None
+        if power:
+            load = 0.0 if bodyweight else None
+            if load is None:
+                unknown_reason = (
+                    f"{exercise_id}: power work is bodyweight/implement-only"
+                )
+            warnings.append(f"{exercise_id}: power work — {quality_stop}")
+        elif scheme.get("load_source") == "bodyweight":
+            load = 0.0
+            warnings.append(
+                f"{exercise_id}: bodyweight; progress by reps or sets, not load"
+            )
+        elif scheme.get("load_source") == "e1rm" and candidate.get("time_based"):
+            # Time-based work is never load-solved by the core
+            # (not_loadable), basis or not.
+            load = None
+            unknown_reason = (
+                f"{exercise_id}: time-based work is not load-solved "
+                "(not_loadable); load unknown, not invented"
+            )
+        elif scheme.get("load_source") == "e1rm":
+            # The core solves this from the basis, or reports
+            # needs_load_basis; either way nothing is invented here.
+            load = None
+            unknown_reason = (
+                f"no usable e1RM basis for {exercise_id} "
+                "(needs_load_basis); load unknown, not invented"
+            )
+        else:
+            load = None
+            unknown_reason = (
+                f"{exercise_id}: not loadable and not bodyweight; "
+                "no load basis (load_source_not_e1rm)"
+            )
+        increment = candidate.get("load_increment_kg")
+        item = PrescriptionItem(
+            order_index=int(order_index),
+            exercise_id=exercise_id,
+            sets=int(scheme["sets"]),
+            reps_low=int(scheme["reps_low"]),
+            reps_high=int(scheme["reps_high"]),
+            load_kg=load,
+            load_basis=(
+                "bodyweight_total"
+                if bodyweight and load in (None, 0.0)
+                else "external"
+            ),
+            rounding_increment_kg=float(increment) if increment else 0.0,
+            rir_target=None if power else scheme.get("rir_low"),
+            rest_s=scheme.get("rest_seconds"),
+            essential=bool(slot.get("essential")),
+            reps_unit="seconds" if candidate.get("time_based") else "reps",
+            rationale_refs=(FORCED_REF,),
+            unknown_load_reason=unknown_reason,
+            e1rm_kg=float(basis["kg"]) if basis.get("kg") is not None else None,
+            e1rm_quality=str(basis["quality"]) if basis.get("quality") else None,
+            e1rm_age_days=basis.get("age_days"),
+            flare=flare_policy,
+            effort_model="quality" if power else "rir",
+            quality_stop=quality_stop,
+        )
+        return item, tuple(warnings)
+
+    return build
+
+
+def resolve_forced_exercise(
+    conn: Any,
+    *,
+    store: Any,
+    settings: Any,
+    for_date: str,
+    session_type: str,
+    exercise_id: str,
+    sets: int,
+    reps_low: int,
+    reps_high: int,
+    rir_target: int | None,
+    rest_s: int | None,
+    essential: bool,
+    order_index: int,
+    entity: Mapping[str, Any],
+    flare_policy: str = "none",
+) -> tuple[PrescriptionItem, tuple[str, ...]]:
+    """Resolve one athlete-chosen substitution/addition through the core.
+
+    Export (with the forced slot appended) → pre-validate hard facts →
+    prune/neutralise → Rust CLI → validity gate via `convert` → one
+    item. Every failure raises `ResolverBuildError`; there is no
+    Python fallback and no extra logging. The seed follows generation
+    precedence (override > stored plan seed > entropy) and the stored
+    snapshot is not touched — the amendment carries it over unchanged.
+
+    Back-flare effort/load and continuity are core modifiers here,
+    exactly as in generation; the Python-owned erector dose ceiling
+    and effort-hold review run in the caller (`engine`), mirroring
+    the generation stage, so nothing applies twice. No VBT target is
+    attached here; the caller attaches one to the final load exactly
+    as the Python substitution path does.
+    """
+    seed, _seed_source = resolve_seed(
+        stored_seed_for(conn, for_date=for_date, session_type=session_type),
+        settings.rust_seed_override,
+    )
+    forced = rust_export.ForcedSlot(
+        exercise_id=exercise_id,
+        order_index=int(order_index),
+        sets=int(sets),
+        reps_low=int(reps_low),
+        reps_high=int(reps_high),
+        rir_target=rir_target,
+        rest_s=rest_s,
+        essential=bool(essential),
+    )
+    document = export_document(
+        conn,
+        store=store,
+        for_date=for_date,
+        session_type=session_type,
+        seed=seed,
+        top_set_intent=None,
+        deload_active=False,
+        forced_slot=forced,
+    )
+    slot = next(
+        (s for s in document.get("slots") or [] if s.get("id") == forced.slot_id),
+        None,
+    )
+    if slot is None or not slot.get("candidates"):
+        raise ResolverBuildError(
+            "pool_generation",
+            f"rust resolver input export produced no forced slot {forced.slot_id!r}",
+            details={"rust_failure": "export_failed"},
+        )
+    candidate = slot["candidates"][0]
+    _validate_forced_candidate(
+        slot,
+        candidate,
+        entity,
+        eligibility=(document.get("settings") or {}).get("eligibility") or {},
+    )
+    document = _prune_to_forced_slot(document, forced.slot_id)
+    output = run_rust_cli(
+        settings.rust_cli_path, settings.rust_timeout_seconds, document
+    )
+    converted = convert(
+        document,
+        output,
+        item_builder=_forced_item_builder(
+            entity, order_index=int(order_index), flare_policy=flare_policy
+        ),
+        require_can_do=bool(settings.require_can_do),
+    )
+    if len(converted.items) != 1 or converted.items[0].exercise_id != exercise_id:
+        # Pre-validation makes an omitted forced slot unreachable; if
+        # the core ever omits it anyway, that is a failure, not a
+        # silently dropped substitution.
+        raise ResolverBuildError(
+            "assignment_search",
+            f"rust resolver did not resolve the forced substitution "
+            f"{exercise_id} (slot {forced.slot_id} omitted)",
+            details={
+                "rust_failure": "forced_omitted",
+                "exercise_id": exercise_id,
+                "omitted_slots": list(converted.omitted_slots),
+            },
+        )
+    item = converted.items[0]
+    detail = converted.assignment_details[0] if converted.assignment_details else {}
+    refs = item.rationale_refs
+    if item.load_kg not in (None, 0.0) and "PRG-RIR-001" not in refs:
+        refs = refs + ("PRG-RIR-001",)
+    updates: dict[str, Any] = {"rationale_refs": refs}
+    if item.load_kg is None and item.unknown_load_reason is None:
+        reason = detail.get("load_unknown_reason") or "needs_load_basis"
+        updates["unknown_load_reason"] = (
+            f"{exercise_id}: load unknown ({reason}); not invented"
+        )
+    elif item.load_kg is None and detail.get("load_unknown_reason"):
+        # Name the core's reason explicitly (needs_load_basis is
+        # carried as no_e1rm_basis; not_loadable covers time-based and
+        # non-loadable work) instead of only the builder's generic text.
+        reason = str(detail["load_unknown_reason"])
+        if reason not in str(item.unknown_load_reason):
+            updates["unknown_load_reason"] = (
+                f"{item.unknown_load_reason} [{reason}]"
+            )
+    if updates:
+        item = replace(item, **updates)
+    return item, converted.warnings
