@@ -626,3 +626,111 @@ def test_pre_profile_excluded_from_stats_and_exclusions_rendered() -> None:
     assert "bench_press_pause" in markdown
     assert "injury_excluded" in markdown
     assert "pre_profile" in markdown
+
+
+def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
+    """#88 regression: the checker mirrored core's mistake of reading
+    main_lift instead of top_set_would_apply, so an applied top set on
+    a supplied-false main candidate validated clean while the quality
+    key said required-unsatisfied."""
+    document, output = _fixture()
+    main_slot = next(s for s in document["slots"] if s["role"] == "main")
+    chosen = next(
+        c for c in main_slot["candidates"] if c["exercise_id"] == "synthetic_ssb_squat"
+    )
+    assert chosen["main_lift"] is True and chosen["top_set_would_apply"] is True
+    chosen["top_set_would_apply"] = False
+    # Fixture output still claims an applied top set: now invalid.
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert "top_set_structure" in codes
+    # Withholding structure as outside_policy validates clean.
+    entry = next(e for e in output["assignment"] if e["slot_id"] == main_slot["id"])
+    entry["top_set"] = {
+        "status": "fallback", "reason": "outside_policy",
+        "top_set": None, "back_offs": [],
+    }
+    # Ramp now derives from the straight load (120 kg), not the top set.
+    entry["warmups"] = [
+        {"load_kg": 20.0, "reps": 10},
+        {"load_kg": 60.0, "reps": 5},
+        {"load_kg": 84.0, "reps": 3},
+        {"load_kg": 102.0, "reps": 2},
+    ]
+    assert validity.validate_output(document, output) == []
+
+
+def test_validity_mapped_pattern_relaxation_excuse_uses_covers() -> None:
+    """#88: the relaxation excuse used exact candidate.pattern while
+    search coverage uses the volume-target key, so an uncovered
+    knee_flexion coverable by an eligible hamstring_eccentric candidate
+    was falsely excused."""
+    document, output = _fixture()
+    document = copy.deepcopy(document)
+    output = copy.deepcopy(output)
+    row_slot = next(s for s in document["slots"] if s["id"] == "accessory_row")
+    nordic = row_slot["candidates"][0]
+    nordic["pattern"] = "hamstring_eccentric"
+    nordic["volume_target_key"] = "knee_flexion"
+    document["constraints"]["required_patterns"].append("knee_flexion")
+    output["warnings"] = [
+        {
+            "code": "required_patterns_relaxed_omitted_slots",
+            "message": "synthetic",
+            "slot_id": None,
+        }
+    ]
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert "required_pattern_uncovered" in codes
+
+
+def test_validity_malformed_output_never_raises() -> None:
+    """#88: assignment [null] raised AttributeError out of the checker
+    despite the never-raises contract. Seeded structural fuzz: random
+    node replacements in the fixture output always yield violations
+    (or a still-valid document), never an exception; the prescriber
+    converts malformed output to ResolverBuildError."""
+    import random
+
+    from strength_coach.prescribe import rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    document, output = _fixture()
+    malformed = copy.deepcopy(output)
+    malformed["assignment"] = [None]
+    codes = [v.code for v in validity.validate_output(document, malformed)]
+    assert codes == ["malformed_output"]
+    with pytest.raises(ResolverBuildError) as excinfo:
+        rust_prescriber.convert(
+            document,
+            malformed,
+            item_builder=lambda *a: (_ for _ in ()).throw(AssertionError),
+            require_can_do=False,
+        )
+    assert excinfo.value.details["rust_failure"] == "validity"
+
+    rng = random.Random(88)
+    junk = [None, True, 0, 1.5, "x", [], {}, [None], {"a": None}]
+
+    def paths(node, prefix=()):
+        yield prefix
+        if isinstance(node, dict):
+            for key, value in node.items():
+                yield from paths(value, (*prefix, key))
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                yield from paths(value, (*prefix, index))
+
+    all_paths = [path for path in paths(output) if path]
+    for _ in range(300):
+        mutated = copy.deepcopy(output)
+        for _ in range(rng.randint(1, 3)):
+            path = rng.choice(all_paths)
+            node = mutated
+            try:
+                for step in path[:-1]:
+                    node = node[step]
+                node[path[-1]] = copy.deepcopy(rng.choice(junk))
+            except (KeyError, IndexError, TypeError):
+                continue
+        violations = validity.validate_output(document, mutated)
+        assert isinstance(violations, list)

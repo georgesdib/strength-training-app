@@ -377,3 +377,99 @@ def test_unsupported_shape_fails_clearly(synthetic):
 def test_env_is_clean():
     # The stub delegation env var must not leak into other tests.
     assert "RUST_REAL_CLI" not in os.environ or RUST_CLI.exists()
+
+
+def _triggered_lift_and_ceiling(monkeypatch, ceiling):
+    from strength_coach.features.lift_adjustment import LiftAdjustment
+    from strength_coach.prescribe import engine
+
+    monkeypatch.setattr(
+        engine.lift_adjustment_feature,
+        "compute",
+        lambda sets, ids, date, calibration=None, entities=None: {
+            "bench_press": LiftAdjustment(
+                "bench_press", -0.2, True, {"e1rm": 0.1}, 9, "2026-09-01"
+            )
+        },
+    )
+    monkeypatch.setattr(
+        engine.load_guard,
+        "injury_ceiling_from_signal",
+        lambda exercise_id, entity=None, *, signal, config=None: (
+            ceiling if exercise_id == "bench_press" else 1.0
+        ),
+    )
+
+
+@requires_cli
+def test_per_lift_step_down_and_injury_ceiling_reduce_rust_load(
+    synthetic, monkeypatch
+):
+    """Triggered lift + ceiling: one RIR step absorbed by the top set."""
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _triggered_lift_and_ceiling(monkeypatch, 0.6)
+    engine.clear_prescription_cache()
+    prescription = build_prescription(
+        conn, for_date=FOR_DATE, session_type="bench_hinge"
+    )
+    main = next(i for i in prescription.items if i.exercise_id == "bench_press")
+    note = prescription.notes["top_set"]
+    assert note["status"] == "applied"
+    # Ceiling ladder 0.6 -> 0.95/RIR+1, lift step-down -> 0.90/RIR+1:
+    # top RIR capped at the fallback ceiling, back-off RIR raised.
+    assert [group.rir_target for group in main.set_groups] == [2, 3]
+    assert main.load_kg == main.set_groups[-1].load_kg < note["top_set_load_kg"]
+    assert main.load_factor == pytest.approx(0.81)
+    assert "injury_ceiling:0.60" in main.rationale_refs
+    assert "per_lift_adjustment:-0.200" in main.rationale_refs
+    assert prescription.notes["per_lift_adjustment"]["bench_press"]["triggered"]
+    assert any("injury ceiling applied" in w for w in prescription.warnings)
+    # Warm-up ramp rebuilt from the reduced load.
+    assert main.warmup[-1].load_kg == main.load_kg
+    _save(conn, {"resolver.top_set.mode": "off"})
+
+
+@requires_cli
+def test_two_step_reduction_dismantles_top_set(synthetic, monkeypatch):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _triggered_lift_and_ceiling(monkeypatch, 0.5)
+    engine.clear_prescription_cache()
+    prescription = build_prescription(
+        conn, for_date=FOR_DATE, session_type="bench_hinge"
+    )
+    main = next(i for i in prescription.items if i.exercise_id == "bench_press")
+    assert main.set_groups == ()
+    assert prescription.notes["top_set"]["status"] == "fallback"
+    assert prescription.notes["top_set"]["reason_code"] == "blocked_by_design"
+    # The 20% automatic-stack cap floors the cumulative factor.
+    assert main.load_factor == pytest.approx(0.8)
+    assert "automatic_load_cap" in main.rationale_refs
+    _save(conn, {"resolver.top_set.mode": "off"})
+
+
+@requires_cli
+def test_notes_keys_parity_flag_on_vs_off(synthetic):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _disable(conn)
+    engine.clear_prescription_cache()
+    off = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge")
+    _enable(conn, RUST_CLI)
+    engine.clear_prescription_cache()
+    on = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge")
+    assert set(off.notes) <= set(on.notes)
+    assert set(on.notes) - set(off.notes) == {"volume_ledger", "resolver"}
+    # Deliberate drops are explicit in notes, never silently absent.
+    assert on.notes["continuity_calibration"]["status"] == "not_applied"
+    assert on.notes["volume_budget"]["status"] in {"not_applied", "disabled"}
+    assert on.notes["compensation"]["status"] in {"not_applied", "disabled"}
+    assert on.notes["recovery_guard"]["status"]
+    assert on.notes["drop"] is None
+    _disable(conn)
