@@ -498,3 +498,58 @@ def test_deload_blocks_top_set_and_reduces_once(synthetic):
     # the only deload cut (no core deload modifier to square it).
     assert main.load_factor == pytest.approx(0.9)
     _save(conn, {"resolver.top_set.mode": "off"})
+def test_undulation_dup_applied_flag_on_week_three():
+    """DUP always used (owner, #88): week-3 maximal scheme flag-on.
+
+    Isolated synthetic store; anchor at history start puts FOR_DATE
+    (trained-week index, long-gap step-back) in cycle week 3 (main maximal 1-3, accessory accessory 8-12). Flag-off
+    parity for notes/warning; essential loads rescale up for fewer
+    reps at the same RIR, never via a second modifier pass.
+    """
+    from strength_coach.prescribe import engine
+    from strength_coach.store import repositories
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn,
+            effective_from="2026-02-02",
+            max_session_minutes=180,
+            block_start_date="2026-02-02",
+        )
+        _disable(conn)
+        engine.clear_prescription_cache()
+        off = build_prescription(conn, for_date=FOR_DATE, session_type="squat")
+        _enable(conn, RUST_CLI)
+        engine.clear_prescription_cache()
+        on = build_prescription(conn, for_date=FOR_DATE, session_type="squat")
+
+        for prescription in (off, on):
+            assert prescription.notes["undulation_week"] == 3
+            assert prescription.notes["undulation"] == {
+                "main": "maximal",
+                "accessory": "accessory",
+            }
+            assert any("DUP week 3" in w for w in prescription.warnings)
+            assert not any(
+                "undulation" in w and "not applied" in w
+                for w in prescription.warnings
+            )
+        essential = [i for i in on.items if i.essential]
+        assert essential
+        # Maximal scheme where applicable; fallback strength otherwise.
+        assert all(
+            (i.reps_low, i.reps_high) in {(1, 3), (3, 5)} for i in essential
+        )
+        assert any((i.reps_low, i.reps_high) == (1, 3) for i in essential)
+        for item in essential:
+            for group in item.set_groups:
+                assert (group.reps_low, group.reps_high) == (
+                    item.reps_low,
+                    item.reps_high,
+                )
+            if item.warmup and item.load_kg:
+                assert item.warmup[-1].load_kg <= item.load_kg
+    finally:
+        store.close()
