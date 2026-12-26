@@ -1,0 +1,839 @@
+"""Independent validity checker for Rust resolver output (issue #80, P3).
+
+Validates one Rust output document against its input document only: pool
+containment, hard eligibility, dwell cap, choose-one exactly-one (with the
+documented empty-pool skip rules), per-exposure spinal cap, required-pattern
+coverage by distinct slots, scheme fidelity, load consistency (modifier
+arithmetic, Epley at reps-low, rounding down to the increment), top-set
+structure, warm-up ramp, volume ledger and time estimate.
+
+This module deliberately imports nothing from ``strength_coach`` and no
+resolver core logic: the rules below are restated from ``rust/README.md``
+(principles, P2 load design, output reference) so a bug shared by the Rust
+core and this checker would have to be written twice, in two languages,
+from the same document. It is the checker the P3 corpus harness
+(``tools/rust_corpus.py``) runs on every Rust result, and the shape a P4
+validity guard would take.
+
+A typed ``infeasible`` output is *valid* here when it is well-formed: this
+checker does not re-run search to prove infeasibility (that would be the
+resolver again). The corpus harness classifies infeasibility separately,
+against the Python result. An ``error`` output is always a violation: the
+exporter produced a document the core rejected.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any
+
+SUPPORTED_SCHEMA_VERSION = 3
+EPS = 1e-6
+
+INFEASIBLE_CONSTRAINTS = {
+    "no_eligible_candidate",
+    "choose_one_unsatisfiable",
+    "required_pattern_uncovered",
+    "spinal_cap",
+    "search_budget_exhausted",
+    "volume_band",
+    "time_target",
+    "top_set_intent",
+}
+
+
+@dataclass(frozen=True)
+class Violation:
+    """One validity failure: stable code, human message, slot if local."""
+
+    code: str
+    message: str
+    slot_id: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"code": self.code, "message": self.message, "slot_id": self.slot_id}
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _close(a: Any, b: float, tol: float = 1e-6) -> bool:
+    value = _num(a)
+    return value is not None and math.isfinite(value) and abs(value - b) <= tol
+
+
+def _round_down(value: float, increment: float) -> float:
+    if increment <= 0 or not math.isfinite(value):
+        return value
+    return math.floor((value + 1e-9) / increment) * increment
+
+
+def _epley_load(e1rm_kg: float, reps: int, rir: int) -> float:
+    return e1rm_kg / (1.0 + (reps + rir) / 30.0)
+
+
+def hard_exclusion_reason(
+    slot: dict[str, Any], candidate: dict[str, Any], eligibility: dict[str, Any]
+) -> str | None:
+    """First hard eligibility reason for a candidate, or None if assignable.
+
+    Restated from rust/README.md (eligibility): pattern disabled, pattern
+    not permitted (including unclassified), constraint veto, injury
+    exclusion, then suitability. Unrated is assignable only when
+    ``require_can_do`` is off; a rated cannot-do / will-not-do / feels-bad
+    never assigns.
+    """
+    if candidate.get("pattern_disabled"):
+        return "pattern_disabled"
+    pattern = candidate.get("pattern")
+    if pattern is None or pattern not in (slot.get("permitted_patterns") or []):
+        return "pattern_not_permitted"
+    if candidate.get("vetoed"):
+        return "constraint_veto"
+    if candidate.get("injury_excluded"):
+        return "injury_excluded"
+    suitability = candidate.get("suitability")
+    if suitability is None:
+        return "unrated" if eligibility.get("require_can_do") else None
+    if not suitability.get("can_do"):
+        return "cannot_do"
+    if not suitability.get("will_do"):
+        return "will_do"
+    if suitability.get("feels_bad"):
+        return "feels_bad"
+    return None
+
+
+def _eligible(slot: dict[str, Any], eligibility: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        c
+        for c in slot.get("candidates") or []
+        if hard_exclusion_reason(slot, c, eligibility) is None
+    ]
+
+
+def _adjusted_e1rm(
+    raw_kg: float,
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    modifiers: dict[str, Any],
+    settings: dict[str, Any],
+) -> tuple[float, int, int | None]:
+    """(adjusted e1RM, RIR add, RIR floor) per the README P2 modifier rules.
+
+    Readiness bounded steps, deload/taper multipliers, flare reduction and
+    RIR floors, continuity gap scaling with anchor cap, combined factor
+    clamped to the supplied bounds. Unknown inputs are neutral.
+    """
+    factor = 1.0
+    rir_add = 0
+    rir_floor: int | None = None
+
+    step = modifiers.get("readiness_step")
+    if step is not None:
+        max_steps = abs(int(settings.get("readiness_max_steps") or 0))
+        clamped = max(-max_steps, min(max_steps, int(step)))
+        if clamped != 0:
+            factor *= 1.0 + clamped * float(settings["readiness_step_fraction"])
+    if modifiers.get("deload") is True:
+        factor *= float(settings["deload_load_multiplier"])
+        rir_add += int(settings["deload_rir_add"])
+    if modifiers.get("taper") is True:
+        factor *= float(settings["taper_load_multiplier"])
+
+    flare = modifiers.get("flare_level")
+    spinal_loading = (candidate.get("spinal_cost") or 0) > 0
+    if flare is not None and int(flare) >= 2:
+        if slot.get("role") == "main" or spinal_loading:
+            factor *= float(settings["flare_load_multiplier"])
+            rir_floor = int(settings["flare_rir_floor"])
+    elif flare is not None and int(flare) == 1 and slot.get("role") == "main":
+        rir_floor = int(settings["mild_flare_rir_floor"])
+
+    anchor_cap: float | None = None
+    continuity = candidate.get("continuity") or {}
+    gap = continuity.get("gap_days")
+    if gap is not None:
+        if int(gap) >= int(settings["continuity_long_gap_days"]):
+            mult: float | None = float(settings["continuity_long_multiplier"])
+        elif int(gap) >= int(settings["continuity_medium_gap_days"]):
+            mult = float(settings["continuity_medium_multiplier"])
+        else:
+            mult = None
+        if mult is not None:
+            factor *= mult
+            rir_add += int(settings["continuity_rir_bump"])
+            anchor_e1rm = continuity.get("anchor_e1rm_kg")
+            if anchor_e1rm is not None:
+                anchor_cap = float(anchor_e1rm) * (
+                    1.0 + float(settings["continuity_anchor_max_excess"])
+                )
+
+    factor = max(float(settings["min_factor"]), min(float(settings["max_factor"]), factor))
+    adjusted = raw_kg * factor
+    if anchor_cap is not None:
+        adjusted = min(adjusted, anchor_cap)
+    return adjusted, rir_add, rir_floor
+
+
+def _expected_load(
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    document: dict[str, Any],
+) -> dict[str, Any]:
+    """Expected load fields for one chosen slot, from the input facts."""
+    scheme = slot["scheme"]
+    basis = candidate.get("e1rm_basis")
+    adjusted: float | None = None
+    rir_add = 0
+    rir_floor: int | None = None
+    if basis is not None:
+        adjusted, rir_add, rir_floor = _adjusted_e1rm(
+            float(basis["kg"]),
+            slot,
+            candidate,
+            document.get("modifiers") or {},
+            (document.get("settings") or {}).get("modifiers") or {},
+        )
+    expected: dict[str, Any] = {
+        "adjusted_e1rm_kg": adjusted,
+        "load_kg": None,
+        "load_unknown_reason": None,
+        "needs_load_basis": False,
+        "effective_rir": scheme.get("rir_low"),
+    }
+    if scheme.get("power") or scheme.get("rir_low") is None:
+        expected["load_unknown_reason"] = "power_quality_stop_no_load_target"
+        expected["effective_rir"] = None
+        return expected
+    if not candidate.get("loadable") or candidate.get("time_based"):
+        expected["load_unknown_reason"] = "not_loadable"
+        return expected
+    if scheme.get("load_source") != "e1rm":
+        expected["load_unknown_reason"] = "load_source_not_e1rm"
+        return expected
+    if adjusted is None:
+        expected["load_unknown_reason"] = "no_e1rm_basis"
+        expected["needs_load_basis"] = True
+        return expected
+    effective_rir = int(scheme["rir_low"]) + rir_add
+    if rir_floor is not None:
+        effective_rir = max(effective_rir, rir_floor)
+    raw = _epley_load(adjusted, int(scheme["reps_low"]), effective_rir)
+    increment = _num(candidate.get("load_increment_kg"))
+    if increment is not None and increment > 0:
+        load = _round_down(raw, increment)
+    else:
+        load = math.floor(raw * 100.0) / 100.0
+    expected["load_kg"] = load
+    expected["effective_rir"] = effective_rir
+    return expected
+
+
+def _expected_top_set(
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    document: dict[str, Any],
+    adjusted: float | None,
+) -> dict[str, Any] | None:
+    """Expected top-set block for a chosen slot (None for non-main)."""
+    if slot.get("role") != "main":
+        return None
+    constraint = (document.get("constraints") or {}).get("top_set") or {}
+    modifiers = document.get("modifiers") or {}
+    intent = constraint.get("intent")
+
+    def block(status: str, reason: str | None) -> dict[str, Any]:
+        return {"status": status, "reason": reason, "top_set": None, "back_offs": []}
+
+    if intent == "off":
+        return block("not_applicable", "intent_off")
+    scheme = slot["scheme"]
+    if int(scheme["sets"]) < 2:
+        return block("not_applicable", "fewer_than_two_sets")
+    safety = bool(candidate.get("top_set_safety_override"))
+    blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
+    blockers = constraint.get("blockers") or {}
+    readiness = modifiers.get("readiness_step")
+    flare = modifiers.get("flare_level")
+    blocker: str | None = None
+    if blockers.get("deload") or modifiers.get("deload") is True:
+        blocker = "deload"
+    elif blockers.get("taper") or modifiers.get("taper") is True:
+        blocker = "taper"
+    elif blockers.get("adjustment") or modifiers.get("adjustment") is True:
+        blocker = "adjustment"
+    elif int(blockers.get("readiness_drop_steps") or 0) >= 2 or (
+        readiness is not None and int(readiness) <= -2
+    ):
+        blocker = "readiness_drop"
+    elif blockers.get("flare") or (flare is not None and int(flare) >= 2):
+        blocker = "flare"
+    if blocker is not None:
+        return block(blocked_status, "safety_override" if safety else blocker)
+    if not candidate.get("main_lift"):
+        return block(blocked_status, "safety_override" if safety else "outside_policy")
+    if adjusted is None:
+        return block(blocked_status, "no_usable_load")
+    raise_rir = 1 if (readiness is not None and int(readiness) < 0) else 0
+    top_rir = min(
+        int(constraint["top_rir"]) + raise_rir, int(constraint["fallback_above_rir"])
+    )
+    increment = _num(candidate.get("load_increment_kg"))
+    inc = increment if increment is not None and increment > 0 else 0.01
+    top_load = _round_down(
+        _epley_load(adjusted, int(scheme["reps_low"]), top_rir), inc
+    )
+    backoff_load = _round_down(top_load * float(constraint["backoff_percent"]), inc)
+    return {
+        "status": "applied",
+        "reason": None,
+        "top_set": {
+            "sets": 1,
+            "reps_low": scheme["reps_low"],
+            "reps_high": scheme["reps_high"],
+            "rir": top_rir,
+            "load_kg": top_load,
+        },
+        "back_offs": [
+            {
+                "sets": int(scheme["sets"]) - 1,
+                "reps_low": scheme["reps_low"],
+                "reps_high": scheme["reps_high"],
+                "rir": scheme.get("rir_low"),
+                "load_kg": backoff_load,
+            }
+        ],
+    }
+
+
+def _expected_warmups(
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    document: dict[str, Any],
+    heaviest_load_kg: float | None,
+) -> list[dict[str, Any]]:
+    """Expected warm-up ramp: supplied percents of the heaviest group load."""
+    settings = (document.get("settings") or {}).get("warmup") or {}
+    if not settings.get("enabled"):
+        return []
+    if settings.get("apply_to_essential") and not slot.get("essential"):
+        return []
+    if heaviest_load_kg is None or heaviest_load_kg <= 0:
+        return []
+    increment = _num(candidate.get("load_increment_kg"))
+    inc = increment if increment is not None and increment > 0 else 0.01
+    rungs: list[dict[str, Any]] = []
+    for percent, reps in zip(settings.get("percents") or [], settings.get("reps") or [], strict=False):
+        load = _round_down(heaviest_load_kg * float(percent), inc)
+        if 0 < load < heaviest_load_kg:
+            rungs.append({"load_kg": load, "reps": int(reps)})
+    rungs.sort(key=lambda rung: rung["load_kg"])
+    deduped: list[dict[str, Any]] = []
+    for rung in rungs:
+        if deduped and deduped[-1]["load_kg"] == rung["load_kg"]:
+            continue
+        deduped.append(rung)
+    bar = float(settings.get("bar_kg") or 0.0)
+    if bar > 0 and bar < heaviest_load_kg and (not deduped or bar < deduped[0]["load_kg"]):
+        deduped.insert(0, {"load_kg": bar, "reps": int(settings["bar_reps"])})
+    return deduped
+
+
+def _covers(candidate: dict[str, Any], required: str) -> bool:
+    return candidate.get("volume_target_key") == required or candidate.get("pattern") == required
+
+
+def _uncovered_required(
+    required: list[str], chosen: list[dict[str, Any]]
+) -> list[str]:
+    """Required patterns not matchable to distinct chosen slots (Kuhn)."""
+    adjacency = [
+        [i for i, c in enumerate(chosen) if _covers(c, pattern)] for pattern in required
+    ]
+    matched_slot: dict[int, int] = {}
+
+    def augment(pattern_index: int, seen: set[int]) -> bool:
+        for slot_index in adjacency[pattern_index]:
+            if slot_index in seen:
+                continue
+            seen.add(slot_index)
+            if slot_index not in matched_slot or augment(matched_slot[slot_index], seen):
+                matched_slot[slot_index] = pattern_index
+                return True
+        return False
+
+    uncovered = []
+    for index, pattern in enumerate(required):
+        if not augment(index, set()):
+            uncovered.append(pattern)
+    return uncovered
+
+
+def validate_output(
+    document: dict[str, Any], output: dict[str, Any]
+) -> list[Violation]:
+    """Validate a Rust output document against its input document.
+
+    Returns every violation found (empty list = valid). Never raises on a
+    malformed output: malformed is itself reported as violations, because
+    the harness must classify, not crash, on a bad Rust result.
+    """
+    violations: list[Violation] = []
+
+    def fail(code: str, message: str, slot_id: str | None = None) -> None:
+        violations.append(Violation(code, message, slot_id))
+
+    if not isinstance(output, dict):
+        return [Violation("malformed_output", "output is not a JSON object")]
+    status = output.get("status")
+    if status == "error":
+        error = output.get("error") or {}
+        return [
+            Violation(
+                "error_output",
+                f"core rejected the input document: {error.get('code')}: "
+                f"{error.get('message') or error}",
+            )
+        ]
+    if output.get("schema_version") != document.get("schema_version"):
+        fail(
+            "schema_version_mismatch",
+            f"output schema_version {output.get('schema_version')!r} != "
+            f"input {document.get('schema_version')!r}",
+        )
+    if document.get("schema_version") != SUPPORTED_SCHEMA_VERSION:
+        fail(
+            "unsupported_input_version",
+            f"input schema_version {document.get('schema_version')!r} is not "
+            f"{SUPPORTED_SCHEMA_VERSION}; checker rules are written for v"
+            f"{SUPPORTED_SCHEMA_VERSION}",
+        )
+        return violations
+
+    diagnostics = output.get("diagnostics") or {}
+    search = diagnostics.get("search") or {}
+    budget = search.get("node_budget")
+    nodes = search.get("nodes_visited")
+    if isinstance(budget, int) and isinstance(nodes, int) and nodes > budget:
+        fail("node_budget_exceeded", f"nodes_visited {nodes} > node_budget {budget}")
+    if search.get("budget_bound") and search.get("exhaustive"):
+        fail("search_stats_inconsistent", "budget_bound and exhaustive both true")
+
+    if status == "infeasible":
+        infeasibility = output.get("infeasibility") or {}
+        if infeasibility.get("constraint") not in INFEASIBLE_CONSTRAINTS:
+            fail(
+                "malformed_infeasible",
+                f"unknown infeasibility constraint {infeasibility.get('constraint')!r}",
+            )
+        if output.get("assignment"):
+            fail("malformed_infeasible", "infeasible output carries an assignment")
+        return violations
+    if status != "resolved":
+        fail("malformed_output", f"unknown output status {status!r}")
+        return violations
+
+    slots = document.get("slots") or []
+    slot_by_id = {slot["id"]: slot for slot in slots}
+    template_order = [slot["id"] for slot in slots]
+    eligibility = (document.get("settings") or {}).get("eligibility") or {}
+    dwell_target = ((document.get("settings") or {}).get("dwell") or {}).get("target")
+    assignment = output.get("assignment") or []
+
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+    seen_slots: list[str] = []
+    for entry in assignment:
+        slot_id = entry.get("slot_id")
+        slot = slot_by_id.get(slot_id)
+        if slot is None:
+            fail("unknown_slot", f"assignment names unknown slot {slot_id!r}", slot_id)
+            continue
+        if slot_id in seen_slots:
+            fail("duplicate_slot", f"slot {slot_id} assigned twice", slot_id)
+            continue
+        seen_slots.append(slot_id)
+        candidate = next(
+            (
+                c
+                for c in slot.get("candidates") or []
+                if c.get("exercise_id") == entry.get("exercise_id")
+            ),
+            None,
+        )
+        if candidate is None:
+            fail(
+                "pool_containment",
+                f"{entry.get('exercise_id')!r} is not in slot {slot_id}'s pool",
+                slot_id,
+            )
+            continue
+        chosen.append((slot, candidate, entry))
+
+    if seen_slots != [s for s in template_order if s in set(seen_slots)]:
+        fail("assignment_order", "assignment is not in template order")
+
+    grouped: dict[str, str] = {}
+    for group in document.get("choose_one_groups") or []:
+        for slot_id in group.get("slot_ids") or []:
+            grouped[slot_id] = group["id"]
+    for group in document.get("choose_one_groups") or []:
+        emitted = [s for s in group.get("slot_ids") or [] if s in seen_slots]
+        alternatives = [slot_by_id[s] for s in group.get("slot_ids") or [] if s in slot_by_id]
+        any_eligible = any(_eligible(slot, eligibility) for slot in alternatives)
+        essential = any(slot.get("essential") for slot in alternatives)
+        if len(emitted) > 1:
+            fail(
+                "choose_one_exactly_one",
+                f"group {group['id']} emitted {len(emitted)} alternatives {emitted}",
+            )
+        elif not emitted and any_eligible:
+            fail(
+                "choose_one_exactly_one",
+                f"group {group['id']} emitted none although an alternative "
+                "has eligible candidates",
+            )
+        elif not emitted and essential:
+            fail(
+                "choose_one_exactly_one",
+                f"essential group {group['id']} empty in a resolved output; "
+                "that is typed infeasibility, not a skip",
+            )
+    for slot in slots:
+        if slot["id"] in seen_slots or slot["id"] in grouped:
+            continue
+        if slot.get("essential"):
+            fail(
+                "essential_slot_missing",
+                f"essential slot {slot['id']} missing from a resolved output",
+                slot["id"],
+            )
+        elif _eligible(slot, eligibility):
+            fail(
+                "voluntary_skip",
+                f"non-essential slot {slot['id']} skipped although it has "
+                "eligible candidates",
+                slot["id"],
+            )
+
+    for slot, candidate, entry in chosen:
+        slot_id = slot["id"]
+        reason = hard_exclusion_reason(slot, candidate, eligibility)
+        if reason is not None:
+            fail(
+                "ineligible_chosen",
+                f"{candidate['exercise_id']} chosen for {slot_id} but hard-"
+                f"excluded ({reason})",
+                slot_id,
+            )
+        if dwell_target is not None and int(candidate.get("dwell_count") or 0) >= int(
+            dwell_target
+        ):
+            below_cap = [
+                c
+                for c in _eligible(slot, eligibility)
+                if int(c.get("dwell_count") or 0) < int(dwell_target)
+            ]
+            if below_cap:
+                fail(
+                    "dwell_cap",
+                    f"{candidate['exercise_id']} chosen for {slot_id} at dwell "
+                    f"count {candidate.get('dwell_count')} >= target "
+                    f"{dwell_target} while {len(below_cap)} eligible candidate(s) "
+                    "are below cap",
+                    slot_id,
+                )
+        scheme = slot["scheme"]
+        for field in ("sets", "reps_low", "reps_high", "rir_low", "rir_high"):
+            if entry.get(field) != scheme.get(field):
+                fail(
+                    "scheme_mismatch",
+                    f"{slot_id} {field} {entry.get(field)!r} != scheme "
+                    f"{scheme.get(field)!r}",
+                    slot_id,
+                )
+
+        expected = _expected_load(slot, candidate, document)
+        for field in ("load_kg", "adjusted_e1rm_kg"):
+            want = expected[field]
+            got = entry.get(field)
+            if want is None:
+                if got is not None:
+                    fail(
+                        "load_inconsistent",
+                        f"{slot_id} {field} {got!r} but no basis/rule supports "
+                        "a value (unknown is never invented)",
+                        slot_id,
+                    )
+            elif not _close(got, want, tol=1e-6):
+                fail(
+                    "load_inconsistent",
+                    f"{slot_id} {field} {got!r} != recomputed {want:.4f} "
+                    "(modifiers, Epley at reps-low, round down)",
+                    slot_id,
+                )
+        if entry.get("load_unknown_reason") != expected["load_unknown_reason"]:
+            fail(
+                "load_inconsistent",
+                f"{slot_id} load_unknown_reason "
+                f"{entry.get('load_unknown_reason')!r} != "
+                f"{expected['load_unknown_reason']!r}",
+                slot_id,
+            )
+        if bool(entry.get("needs_load_basis")) != expected["needs_load_basis"]:
+            fail(
+                "load_inconsistent",
+                f"{slot_id} needs_load_basis {entry.get('needs_load_basis')!r} "
+                f"!= {expected['needs_load_basis']!r}",
+                slot_id,
+            )
+        if entry.get("effective_rir") != expected["effective_rir"]:
+            fail(
+                "load_inconsistent",
+                f"{slot_id} effective_rir {entry.get('effective_rir')!r} != "
+                f"{expected['effective_rir']!r}",
+                slot_id,
+            )
+        reasons = entry.get("modifier_reasons") or []
+        if candidate.get("e1rm_basis") is None and reasons:
+            fail(
+                "load_inconsistent",
+                f"{slot_id} modifier_reasons {reasons} without an e1RM basis",
+                slot_id,
+            )
+        basis = candidate.get("e1rm_basis")
+        if (
+            basis is not None
+            and expected["adjusted_e1rm_kg"] is not None
+            and abs(expected["adjusted_e1rm_kg"] - float(basis["kg"])) > EPS
+            and not reasons
+        ):
+            fail(
+                "load_inconsistent",
+                f"{slot_id} adjusted e1RM moved from the basis with no "
+                "modifier reason recorded",
+                slot_id,
+            )
+
+        expected_top = _expected_top_set(
+            slot, candidate, document, expected["adjusted_e1rm_kg"]
+        )
+        got_top = entry.get("top_set")
+        if expected_top is None:
+            if got_top is not None:
+                fail(
+                    "top_set_structure",
+                    f"non-main slot {slot_id} carries a top-set block",
+                    slot_id,
+                )
+        elif got_top is None:
+            fail(
+                "top_set_structure",
+                f"main slot {slot_id} has no top-set block",
+                slot_id,
+            )
+        else:
+            if got_top.get("status") != expected_top["status"] or got_top.get(
+                "reason"
+            ) != expected_top["reason"]:
+                fail(
+                    "top_set_structure",
+                    f"{slot_id} top-set {got_top.get('status')}/"
+                    f"{got_top.get('reason')} != recomputed "
+                    f"{expected_top['status']}/{expected_top['reason']}",
+                    slot_id,
+                )
+            for field in ("top_set", "back_offs"):
+                want_groups = expected_top[field]
+                got_groups = got_top.get(field)
+                want_list = [want_groups] if isinstance(want_groups, dict) else want_groups
+                got_list = [got_groups] if isinstance(got_groups, dict) else got_groups
+                if want_groups is None:
+                    if got_groups is not None:
+                        fail(
+                            "top_set_structure",
+                            f"{slot_id} {field} present but recomputed none",
+                            slot_id,
+                        )
+                    continue
+                if not isinstance(got_list, list) or len(got_list) != len(want_list):
+                    fail(
+                        "top_set_structure",
+                        f"{slot_id} {field} group count "
+                        f"{len(got_list) if isinstance(got_list, list) else got_list!r} "
+                        f"!= {len(want_list)}",
+                        slot_id,
+                    )
+                    continue
+                for want, got in zip(want_list, got_list, strict=True):
+                    for key in ("sets", "reps_low", "reps_high", "rir"):
+                        if got.get(key) != want.get(key):
+                            fail(
+                                "top_set_structure",
+                                f"{slot_id} {field} {key} {got.get(key)!r} != "
+                                f"{want.get(key)!r}",
+                                slot_id,
+                            )
+                    if not _close(got.get("load_kg"), float(want["load_kg"])):
+                        fail(
+                            "top_set_structure",
+                            f"{slot_id} {field} load {got.get('load_kg')!r} != "
+                            f"recomputed {want['load_kg']:.4f}",
+                            slot_id,
+                        )
+
+        heaviest = None
+        if isinstance(got_top, dict) and isinstance(got_top.get("top_set"), dict):
+            heaviest = _num(got_top["top_set"].get("load_kg"))
+        if heaviest is None:
+            heaviest = _num(entry.get("load_kg"))
+        expected_warmups = _expected_warmups(slot, candidate, document, heaviest)
+        got_warmups = entry.get("warmups") or []
+        if len(got_warmups) != len(expected_warmups) or any(
+            got.get("reps") != want["reps"]
+            or not _close(got.get("load_kg"), want["load_kg"])
+            for got, want in zip(got_warmups, expected_warmups, strict=False)
+        ):
+            fail(
+                "warmup_ramp",
+                f"{slot_id} warmups {got_warmups} != recomputed ramp "
+                f"{expected_warmups} (percents of heaviest load, rounded "
+                "down, ascending, bar rung)",
+                slot_id,
+            )
+
+    constraints = document.get("constraints") or {}
+    spinal = constraints.get("spinal") or {}
+    charged: set[str] = set()
+    session_spinal = 0.0
+    spinal_known = True
+    for slot, candidate, _entry in chosen:
+        exercise_id = candidate["exercise_id"]
+        if exercise_id in charged:
+            continue
+        charged.add(exercise_id)
+        cost = candidate.get("spinal_cost")
+        if cost is None:
+            spinal_known = False
+            fail(
+                "spinal_unknown_cost",
+                f"{exercise_id} chosen for {slot['id']} with unknown spinal "
+                "cost; cap feasibility cannot be proved (unknown is not zero)",
+                slot["id"],
+            )
+        else:
+            session_spinal += float(cost)
+    if spinal_known:
+        total = float(spinal.get("spent") or 0.0) + session_spinal
+        cap = float(spinal.get("cap") or 0.0)
+        if total > cap + EPS:
+            fail(
+                "spinal_cap",
+                f"per-exposure spinal total {total:.3f} (spent "
+                f"{spinal.get('spent')} + session {session_spinal:.3f}) "
+                f"exceeds cap {cap:.3f}",
+            )
+        quality = diagnostics.get("quality_key") or {}
+        if quality.get("spinal_total") is not None and not _close(
+            quality["spinal_total"], total, tol=1e-6
+        ):
+            fail(
+                "diagnostics_inconsistent",
+                f"quality_key.spinal_total {quality['spinal_total']} != "
+                f"recomputed {total:.4f}",
+            )
+
+    required = constraints.get("required_patterns") or []
+    uncovered = _uncovered_required(required, [c for _s, c, _e in chosen])
+    if uncovered:
+        fail(
+            "required_pattern_uncovered",
+            f"required patterns not covered by distinct slots: {uncovered}",
+        )
+
+    volume = constraints.get("volume") or {}
+    ledger = output.get("volume_ledger") or []
+    groups = volume.get("groups") or []
+    if [row.get("group") for row in ledger] != [g.get("group") for g in groups]:
+        fail("volume_ledger", "ledger groups do not match the input volume groups")
+    else:
+        for group, row in zip(groups, ledger, strict=True):
+            session_sets = sum(
+                float(slot["scheme"]["sets"])
+                for slot, candidate, _e in chosen
+                if candidate.get("volume_target_key") == group["group"]
+            )
+            after = float(group["done_sets"]) + session_sets
+            half_width = max(
+                float(volume.get("band_min_sets") or 0.0),
+                float(volume.get("tolerance") or 0.0) * float(group["target_sets"]),
+            )
+            band_low = float(group["target_sets"]) - half_width
+            band_high = float(group["target_sets"]) + half_width
+            position = (
+                "under" if after < band_low - EPS else "over" if after > band_high + EPS else "within"
+            )
+            expected_row = {
+                "target_sets": float(group["target_sets"]),
+                "done_before_sets": float(group["done_sets"]),
+                "session_sets": session_sets,
+                "after_sets": after,
+                "band_low_sets": band_low,
+                "band_high_sets": band_high,
+                "deficit_sets": max(0.0, float(group["target_sets"]) - after),
+                "surplus_sets": max(0.0, after - float(group["target_sets"])),
+            }
+            for field, want in expected_row.items():
+                if not _close(row.get(field), want, tol=1e-6):
+                    fail(
+                        "volume_ledger",
+                        f"group {group['group']} {field} {row.get(field)!r} "
+                        f"!= recomputed {want:.4f}",
+                    )
+            if row.get("position") != position:
+                fail(
+                    "volume_ledger",
+                    f"group {group['group']} position {row.get('position')!r} "
+                    f"!= {position!r}",
+                )
+
+    time_settings = (document.get("settings") or {}).get("time") or {}
+    expected_minutes = (
+        sum(
+            float(slot["scheme"]["sets"])
+            * (
+                float(time_settings.get("set_seconds") or 0.0)
+                + float(slot["scheme"].get("rest_seconds") or 0)
+            )
+            + len(entry.get("warmups") or [])
+            * float(time_settings.get("warmup_set_seconds") or 0.0)
+            for slot, _c, entry in chosen
+        )
+        / 60.0
+    )
+    if not _close(output.get("time_estimate_minutes"), expected_minutes, tol=1e-6):
+        fail(
+            "time_estimate",
+            f"time_estimate_minutes {output.get('time_estimate_minutes')!r} "
+            f"!= recomputed {expected_minutes:.4f}",
+        )
+
+    quality = diagnostics.get("quality_key") or {}
+    stable = [f"{entry.get('slot_id')}={entry.get('exercise_id')}" for entry in assignment]
+    if quality.get("stable_order") is not None and quality["stable_order"] != stable:
+        fail(
+            "diagnostics_inconsistent",
+            "quality_key.stable_order does not match the assignment",
+        )
+    warning_codes = [w.get("code") for w in output.get("warnings") or []]
+    if bool(search.get("budget_bound")) != ("search_budget_bound" in warning_codes):
+        fail(
+            "diagnostics_inconsistent",
+            "search_budget_bound warning presence does not match "
+            "diagnostics.search.budget_bound",
+        )
+    return violations

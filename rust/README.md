@@ -7,15 +7,19 @@ it must follow the same principles. Eventually intended for on-device
 ("it works when I say it works"). No production behaviour changes until a
 possible P4, and then only on owner approval.
 
-**Status: P2.** Selection (eligibility, dwell, exhaustive search,
-evaluator/role-quality hierarchy, typed infeasibility) plus clean
-modifiers, load solving, top-set/back-offs, warm-ups, volume ledger
-and time estimate. Loads are computed **once, for the winning
-assignment only** — never inside search evaluation (benchmark
-constraint). Unknown e1RM is a null load plus `needs_load_basis`,
-never invented. Schema version is **3** (P2 broke v2: modifier inputs/
-constants, continuity anchors, top-set blockers/top RIR, load output
-fields; clean-slate, no shims).
+**Status: P3 implemented, owner corpus run pending.** Selection
+(eligibility, dwell, exhaustive search, evaluator/role-quality
+hierarchy, typed infeasibility) plus clean modifiers, load solving,
+top-set/back-offs, warm-ups, volume ledger and time estimate (P2), and
+the corpus harness + independent validity checker (P3, below). Loads
+are computed **once, for the winning assignment only** — never inside
+search evaluation (benchmark constraint). Unknown e1RM is a null load
+plus `needs_load_basis`, never invented. Schema version is **3** (P2
+broke v2: modifier inputs/constants, continuity anchors, top-set
+blockers/top RIR, load output fields; clean-slate, no shims). The P3
+harness has run on synthetic history only; the real-corpus verdict
+awaits the owner's odroid-1 run (commands below) — no real data has
+been through it yet, and its report is shared, never committed.
 
 Canonical reference for the principles:
 `docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80.
@@ -151,6 +155,11 @@ Supporting pieces:
 - `../tools/export_resolver_input.py` — Python exporter (adapter) that
   resolves a real input document from database and config. Read-only. Its
   output contains real history-derived facts: keep local, never commit.
+- `../tools/rust_corpus.py` — P3 corpus harness (below): last 36 actual
+  sessions, Rust vs Python re-run as-of, divergence report. Read-only.
+- `../tools/rust_validity.py` — independent validity checker: output vs
+  input document only, no `strength_coach` imports, rules restated from
+  this README. The harness runs it on every Rust result.
 
 The core never reads YAML, SQLite or the clock, and never interprets
 config. Everything arrives resolved in the input document — the seam a
@@ -620,7 +629,11 @@ choose-one exactly-one, seeded reproducibility, missing-data
 neutrality, infeasibility only essential/required), round-trips,
 version rejection, unknown fields, fixed-seed fixture selection,
 schema sync, CLI behaviour. Python: exporter synthetic tests incl.
-per-exposure spinal spent and previous-choice facts.
+per-exposure spinal spent and previous-choice facts; P3 corpus tests
+(`tests/test_rust_corpus.py`): generated history at multiple scales
+incl. gaps, harness end-to-end against the release CLI when built
+(skipped otherwise), validity negative tests (tampered output caught),
+classification/load-bucket/budget-verdict units.
 
 CI: `rust resolver` job in `.github/workflows/ci.yml` (owner-added in
 `b4c21cdf`) runs cargo test + clippy, stable toolchain, cargo cache.
@@ -683,6 +696,115 @@ All policy constants are supplied in `settings.modifiers` /
 `settings.warmup` / `settings.time`; core owns arithmetic only.
 
 
+## P3 corpus harness (implemented; owner run pending)
+
+`tools/rust_corpus.py` compares Rust against Python over the **last 36
+actual sessions** (owner decision): non-voided sessions of a known type
+with working sets, gaps included, nothing filtered for thin history
+(fewer than 36 simply yields a smaller corpus, noted in the report).
+Per session, as-of its date and type:
+
+1. export the input document reusing `tools/export_resolver_input.py`
+   code (fixed dwell seed, default 42);
+2. run the Rust CLI, time it, and validate the output with the
+   independent checker (`tools/rust_validity.py`: pool containment,
+   hard eligibility, dwell cap, choose-one exactly-one with the
+   empty-pool skip rules, per-exposure spinal cap, required patterns
+   by distinct slots, scheme fidelity, load consistency — modifiers,
+   Epley at reps-low, rounding down — top-set structure, warm-up ramp,
+   volume ledger, time estimate; a well-formed `infeasible` is valid,
+   an `error` never is);
+3. re-run Python `engine.build_prescription` as-of and time it (stored
+   resolver flag, as production would have; `pending=[]` sink and a
+   read-only connection, so nothing persists);
+4. classify: `identical` (same exercises/order/sets/reps/RIR, loads
+   exact or both unknown), `different_valid` (checker-clean divergence
+   — data for owner judgement, with the first diverging hierarchy step
+   when diagnostics determine it: pool, eligibility/dwell exclusion, or
+   post-selection load/structure; the evaluator step itself is not
+   determinable from the Rust quality key alone because the Python
+   build exposes no quality key, and the report says so rather than
+   guessing), `rust_invalid`, `rust_infeasible_python_ok`,
+   `python_failed_rust_ok`, `both_failed` (plus `export_failed` for a
+   session whose document would not export);
+5. bucket load deltas aligned by exercise occurrence — exact /
+   one-increment / within-5% / beyond-5% / incomparable — with
+   beyond-5% rows listing the Rust modifier reasons and the Python
+   load basis/factor;
+6. repeat Rust with entropy (seed omitted, default 3 repeats:
+   non-determinism is acceptable, this measures its spread), and for
+   budget-bound sessions re-run with `settings.node_budget` raised in
+   the document (default ×25, same seed) to check whether best-so-far
+   equals the exhaustive winner.
+
+As-of caveats, stated in every report: history, suitability and
+previous choices are as-of the session date, but dwell counters are
+current state (no as-of dwell in the exporter) and
+readiness/deload/taper export as unknown/neutral. Spinal divergence
+carries the per-exposure unit difference (option B).
+
+### Budget verdict rule
+
+Applied to the measured primary runs, in order:
+
+- **p95 nodes < budget ⇒ `exhaustive_stands`.**
+- Else, if the budget binds but **every** budget-bound session's
+  raised-budget re-run completed exhaustively with the best-so-far
+  selection unchanged ⇒ **`raise_budget`** (report names the smallest
+  sufficient budget: the largest exhaustive node count observed).
+- Else — a raised re-run still bound, changed the selection, or did
+  not run ⇒ **`beam_fallback_design`**: exhaustive at an affordable
+  budget is not proven to reproduce best-so-far, so design the bounded
+  beam fallback (or a larger budget with measured cost).
+
+### Running it on odroid-1 (owner)
+
+From the repo checkout on odroid-1, with the database at its usual
+`data/coach.db` (adjust `--db` if yours lives elsewhere):
+
+```sh
+cd /path/to/strength-training-app
+~/.cargo/bin/cargo build --manifest-path rust/Cargo.toml --release --locked -p resolver-cli
+.venv/bin/python tools/rust_corpus.py \
+    --db data/coach.db \
+    --sessions 36 --seed 42 --entropy-repeats 3 \
+    --rust-cli rust/target/release/resolver-cli \
+    --out-dir /tmp/rust-corpus-report
+cat /tmp/rust-corpus-report/report.md
+```
+
+Read-only throughout (database opened `mode=ro`, Python calibration
+targets sunk, nothing written but the report). The report contains
+real selections and loads: **share it, never commit it**, and delete
+`/tmp/rust-corpus-report` after sharing. Useful knobs:
+`--entropy-repeats 0` for a faster pass, `--node-budget N` to test a
+candidate budget, `--raised-budget-multiplier` / `--rust-timeout-seconds`
+if raised re-runs are slow on the ODROID. Synthetic reference point
+(this machine, generated 36-session history, defaults): ~110 s wall,
+Rust CLI median 0.33 s / p95 0.48 s, Python build median 0.68 s;
+ODROID seconds will differ — that difference is part of the verdict.
+
+### Reading the report
+
+`report.md` (human) + `report.json` (full per-session evidence):
+corpus accounting (requested/found/excluded), category and load-bucket
+counts, node/time median/p95/max, budget-bound rate, raised-budget
+match count, selection overlap, entropy spread, the budget verdict,
+beyond-5% loads with reasons, a per-session table, and side-by-side
+samples. `rust_invalid` is a stop sign (hard-rule breach);
+`different_valid` is the interesting pile for owner judgement;
+`identical` is not required and its absence is not a failure.
+
+**Implemented vs pending:** harness, checker, classification, verdict
+and synthetic tests are implemented and verified on generated history
+(36 sessions incl. gaps: 28 `different_valid`, 7
+`python_failed_rust_ok`, 1 `both_failed`, 0 `rust_invalid`; budget
+bound 22/36, raised re-runs matched best-so-far 21/22, so the
+synthetic verdict is `beam_fallback_design` — synthetic pools/dwell,
+not evidence about real history). The real-corpus run on odroid-1 and
+the owner's judgement of its samples are pending; P4 stays gated on
+that.
+
 ## Phases
 
 - **P0 (done, PR #81):** schema (types + JSON Schema), exporter,
@@ -690,13 +812,16 @@ All policy constants are supplied in `settings.modifiers` /
 - **P1 (done, PR #82):** eligibility + dwell + exhaustive search +
   evaluator/role quality (selection; loads stubbed), typed
   infeasibility, property tests, schema v2.
-- **P2 (this):** clean modifiers in core, loads (Epley at reps-low,
-  round down), top-set/back-offs, warm-ups, volume ledger with
-  deficit/surplus, time from supplied constants, schema v3.
+- **P2 (done, PR #83):** clean modifiers in core, loads (Epley at
+  reps-low, round down), top-set/back-offs, warm-ups, volume ledger
+  with deficit/surplus, time from supplied constants, schema v3.
   Minimum-session rules deferred to P3 judgement (owner decision).
-- **P3:** corpus harness vs Python: validity + divergence categories
-  (noting the per-exposure spinal unit difference), sample sessions
-  for owner judgement.
+- **P3 (this; owner corpus run pending):** corpus harness vs Python
+  over the last 36 actual sessions: independent validity checker,
+  divergence categories (noting the per-exposure spinal unit
+  difference), entropy repeats, raised-budget re-runs and the budget
+  verdict rule, sample sessions for owner judgement. Implemented and
+  verified on synthetic history; the real odroid-1 run is the owner's.
 - **P4 (owner approval only):** shadow integration, Python validity
   guard, fallback; adapters belong here or later.
 
@@ -716,9 +841,12 @@ Each phase a PR to `development`.
 - `equipment` always null: no taxonomy field.
 - `node_budget` default 200,000 binds on three of four synthetic
   empty-history exporter documents (exhaustive 0.11M–6.57M nodes;
-  best-so-far still matched the exhaustive winner). Right budget —
-  and whether beam fallback is needed — is P3 corpus measurement
-  with real history, where the role bound should bite earlier.
+  best-so-far still matched the exhaustive winner), and on 22/36
+  synthetic corpus sessions (raised re-runs matched 21/22). Right
+  budget — and whether beam fallback is needed — is the P3 corpus
+  measurement with real history, where the role bound should bite
+  earlier; the harness and verdict rule are ready, the owner run is
+  pending.
 - Volume ledger/time are scheme-fact accounting: no indirect or
   effective sets, no load-dependent structure, rest defaults to 0
   only when the scheme carries none.
