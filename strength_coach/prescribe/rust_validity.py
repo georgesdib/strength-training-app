@@ -278,7 +278,15 @@ def _expected_top_set(
         blocker = "flare"
     if blocker is not None:
         return block(blocked_status, "safety_override" if safety else blocker)
-    if not candidate.get("main_lift"):
+    # The supplied top_set_would_apply fact is the eligibility
+    # authority (issue #88): false withholds structure even for a
+    # taxonomy main lift, true applies even without the flag, null
+    # (unknown) is neutral and falls back to main_lift.
+    would_apply = candidate.get("top_set_would_apply")
+    eligible = (
+        bool(candidate.get("main_lift")) if would_apply is None else bool(would_apply)
+    )
+    if not eligible:
         return block(blocked_status, "safety_override" if safety else "outside_policy")
     if adjusted is None:
         return block(blocked_status, "no_usable_load")
@@ -377,6 +385,84 @@ def _uncovered_required(
     return uncovered
 
 
+def _structural_violations(output: dict[str, Any]) -> list[Violation]:
+    """Shape violations in a malformed output document.
+
+    The semantic checks below dereference nested output structure
+    (``assignment[i].top_set.back_offs[j]`` and friends); this pass runs
+    first so a malformed document is reported as ``malformed_output``
+    violations instead of raising ``AttributeError``/``TypeError`` out
+    of the checker. Only structure is judged here, never values.
+    """
+    violations: list[Violation] = []
+
+    def fail(message: str) -> None:
+        violations.append(Violation("malformed_output", message))
+
+    def is_dict_or_none(value: Any) -> bool:
+        return value is None or isinstance(value, dict)
+
+    def is_list_of_dicts(value: Any) -> bool:
+        return isinstance(value, list) and all(
+            isinstance(row, dict) for row in value
+        )
+
+    if not is_dict_or_none(output.get("error")):
+        fail("error is not a JSON object")
+    if not is_dict_or_none(output.get("infeasibility")):
+        fail("infeasibility is not a JSON object")
+    diagnostics = output.get("diagnostics")
+    if not is_dict_or_none(diagnostics):
+        fail("diagnostics is not a JSON object")
+    elif isinstance(diagnostics, dict):
+        if not is_dict_or_none(diagnostics.get("search")):
+            fail("diagnostics.search is not a JSON object")
+        if not is_dict_or_none(diagnostics.get("quality_key")):
+            fail("diagnostics.quality_key is not a JSON object")
+    if output.get("warnings") is not None and not is_list_of_dicts(
+        output.get("warnings")
+    ):
+        fail("warnings is not a list of JSON objects")
+    if output.get("volume_ledger") is not None and not is_list_of_dicts(
+        output.get("volume_ledger")
+    ):
+        fail("volume_ledger is not a list of JSON objects")
+    assignment = output.get("assignment")
+    if assignment is not None and not isinstance(assignment, list):
+        fail("assignment is not a list")
+        return violations
+    for index, entry in enumerate(assignment or []):
+        if not isinstance(entry, dict):
+            fail(f"assignment[{index}] is not a JSON object")
+            continue
+        for field in ("slot_id", "exercise_id"):
+            if entry.get(field) is not None and not isinstance(
+                entry.get(field), str
+            ):
+                fail(f"assignment[{index}].{field} is not a string")
+        if entry.get("modifier_reasons") is not None and not isinstance(
+            entry.get("modifier_reasons"), list
+        ):
+            fail(f"assignment[{index}].modifier_reasons is not a list")
+        if entry.get("warmups") is not None and not is_list_of_dicts(
+            entry.get("warmups")
+        ):
+            fail(f"assignment[{index}].warmups is not a list of JSON objects")
+        top_set = entry.get("top_set")
+        if not is_dict_or_none(top_set):
+            fail(f"assignment[{index}].top_set is not a JSON object")
+        elif isinstance(top_set, dict):
+            if not is_dict_or_none(top_set.get("top_set")):
+                fail(f"assignment[{index}].top_set.top_set is not a JSON object")
+            back_offs = top_set.get("back_offs")
+            if back_offs is not None and not is_list_of_dicts(back_offs):
+                fail(
+                    f"assignment[{index}].top_set.back_offs is not a list "
+                    "of JSON objects"
+                )
+    return violations
+
+
 def validate_output(
     document: dict[str, Any], output: dict[str, Any]
 ) -> list[Violation]:
@@ -393,6 +479,9 @@ def validate_output(
 
     if not isinstance(output, dict):
         return [Violation("malformed_output", "output is not a JSON object")]
+    structural = _structural_violations(output)
+    if structural:
+        return structural
     status = output.get("status")
     if status == "error":
         error = output.get("error") or {}
@@ -762,12 +851,19 @@ def validate_output(
     ):
         # Excused only for patterns no eligible candidate in any
         # remaining slot could cover (omitted-slot relaxation).
-        coverable = {
-            c.get("pattern")
-            for slot in slots
-            for c in _eligible(slot, eligibility)
-        }
-        uncovered = [p for p in uncovered if p in coverable]
+        # Coverage is `_covers` (volume-target key or raw pattern),
+        # the same semantics as search/relaxation, so a mapped
+        # pattern (hamstring_eccentric -> knee_flexion) coverable by
+        # an eligible candidate is not excused.
+        uncovered = [
+            pattern
+            for pattern in uncovered
+            if any(
+                _covers(candidate, pattern)
+                for slot in slots
+                for candidate in _eligible(slot, eligibility)
+            )
+        ]
     if uncovered:
         fail(
             "required_pattern_uncovered",

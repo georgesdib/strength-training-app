@@ -444,7 +444,7 @@ core to re-derive meaning from raw config.
 | `load_increment_kg` | number \| null | Rounding increment, if loadable/known. |
 | `stimulus_rating` | integer 1–3 \| null | Provisional ordinal stimulus derived by exporter from `local_muscular` demand + compound flags. `null` unrated, neutral. |
 | `exposure` | object \| null | Main candidates only: `intensity` (planned Epley ratio estimate, not a load), `e1rm_quality`, `e1rm_age_days`, each nullable. `null` elsewhere / no basis. |
-| `top_set_would_apply` | bool \| null | Supplied top-set fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). `null` non-main/unknown, neutral. Unexported blockers not reflected. |
+| `top_set_would_apply` | bool \| null | Supplied top-set eligibility fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). **The eligibility authority** for evaluator gate, top-set structure and validity checker alike: `false` withholds structure even for a taxonomy main lift, `true` applies even without the flag, `null` (unknown) is neutral and falls back to `main_lift`. Blockers are separate facts (below). |
 | `injury_regions` | array of string | Active injury regions this exercise is linked to; soft load counts only linked work. Never a filter. |
 | `equipment` | string \| null | **Stub: always `null`** (no taxonomy field). |
 
@@ -763,22 +763,61 @@ are carried through with a modified/injury-modified session note. Null
 Rust loads keep the Python item builder's outcome for that slot
 (double-progression last working load, bodyweight 0, power quality-stop,
 or an explicit unknown-load reason); a Rust-solved load is never
-overwritten. After conversion the existing Python shaping reducers
-(technique throttle, minimum session, deload, time fit) and
-finalisation run unchanged — they can only trim, never re-select or
-raise a load. Unsupported shapes fail clearly rather than silently
+overwritten. After conversion the Python-owned stages run as
+post-conversion reducers in the Python pipeline's order (per-lift
+adjustment + injury ceiling, back-flare, automatic load-stack cap,
+VBT targets, exposure/MRV/spinal trims, technique throttle, minimum
+session, deload, time fit) and finalisation runs unchanged — they
+can only trim or reduce, never re-select; top-set groups are
+reconciled with any reducer that moves load/RIR (one RIR step is
+absorbed by the top-set ceiling, more dismantles to straight sets).
+Unsupported shapes fail clearly rather than silently
 using Python: accessory-only sessions, applying a stored selection,
 projected forecast items, and the weekly volume-drop shape. Internal
 builds that name a template or force `use_resolver=False` (evaluator
 candidates, forecast, amend substitution) stay Python by design.
 
-Known limitations carried over from the experiment: undulation scheme
-changes and readiness/taper/adjustment state are not exported (neutral
-in Rust), `top_set_safety_override` is always false from the exporter,
-spinal arithmetic is per-exposure rather than Python's set/intensity
-scaling, and a chosen exercise with no e1RM basis and no earlier
-working load yields an explicit unknown load (non-executable), exactly
-as Python handles it.
+Known limitations carried over from the experiment:
+`top_set_safety_override` is always false from the exporter, spinal
+arithmetic is per-exposure rather than Python's set/intensity scaling,
+and a chosen exercise with no e1RM basis and no earlier working load
+yields an explicit unknown load (non-executable), exactly as Python
+handles it. Stage-by-stage ownership is the table below; deliberate
+drops are explicit in the prescription notes, never silently absent,
+and notes keys match the Python path (plus `volume_ledger`/`resolver`).
+
+## Stage ownership (issue #88 audit, PR1)
+
+One owner per stage; nothing runs twice. Stages are (a) in the Rust
+flow, (b) Python post-conversion reducers, or (c) explicitly dropped
+with the rationale below and a not-applied note. The 15 notes keys
+the Python path emits (`back_flare_review`, `compensation`,
+`continuity_calibration`, `drop`, `drop_confirmed`, `exposure_trim`,
+`per_lift_adjustment`, `recovery_guard`, `same_date_session`,
+`spinal_trim`, `under_mev`, `undulation`, `undulation_week`,
+`volume_budget`, `volume_management`) are all present flag-on;
+a parity test asserts flag-off keys are a subset of flag-on.
+
+| Stage | Owner | Notes |
+|---|---|---|
+| Selection, eligibility, dwell, choose-one | (a) Rust core | Vetoed/ineligible candidates are hard-excluded in core. |
+| Required-pattern coverage | (a) Rust core + checker | One `covers` semantics everywhere (search, relaxation, validity excuse): volume-target key or raw pattern, so mapped patterns (`squat_unilateral`→`squat`, `hamstring_eccentric`→`knee_flexion`, `power_throw`→`power_jump`) cover their key. |
+| Volume band/ledger, spinal cap (per-exposure) | (a) Rust core | Weekly volume decided in selection; ledger is the core's pre-trim record. |
+| Flare modifier (load/RIR floor) | (a) Rust core | Exporter supplies `flare_level`; readiness/deload/taper/adjustment modifier inputs are exported neutral (removal is PR2). |
+| Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Gaps vs Python: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss, session-gap vs per-exercise-gap trigger differs. `continuity_calibration` note says not-applied. |
+| Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
+| Injury ceiling + per-lift adjustment | (b) Python reducer (added) | Same stage/order as Python; top-set groups reconciled, warm-ups rebuilt. |
+| Back-flare effort hold + erector dose | (b) Python reducer (added) | Core already floors covered items (hold reviews, never a second cut); dose ceiling and uncovered essential holds are Python's. |
+| Automatic load-stack cap (20%) | (b) Python reducer (added) | Over cumulative core×injury/lift factor; decay already in e1RM basis. |
+| Weekly volume budget / compensation | (c) Dropped | Not equivalent: core only *selects* among fixed-set slots so done+session total lands in the weekly band (symmetric closeness); it cannot move/add/trim sets per group, project remaining sessions, add a compensation exercise, or run the drop template. Python budget does all of those. Enabled flags + not-applied status in notes. |
+| Under-MEV progression | (c) Dropped | Not covered by the band: multi-week below-landmark detection plus one added accessory set. Core band is this-week total only. Explicit note when enabled. |
+| Exposure trim, MRV volume cap, spinal trim | (b) Python reducers (added) | One-directional trims of non-essential work, Python order. |
+| Undulation (DUP) | (b) Python reducer (added, owner decision) | Same YAML cycle/schemes and applicability as Python; converted loads rescale to scheme reps at the same RIR (core modifiers preserved once, no Python solver rebuild). `undulation`/`undulation_week` notes and DUP warning match the Python path. |
+| Recovery guard, same-date session | (b) Python reporting (added) | Advisory notes/warnings, no item change. |
+| Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
+| Warm-ups | (a) Rust core + rebuilds | Ramps rebuilt when a reducer moves a load. |
+| VBT, technique throttle, minimum session, time fit, finalise | (b) Python reducers | As before, Python order. |
+| Deload | (b) Python reducer | Scoped reduction post-conversion; adapter stamps top-set blocker only, core deload input neutral — no double-apply. |
 
 ## P2 load design (clean-slate modifiers)
 

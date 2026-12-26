@@ -324,7 +324,14 @@ def convert(
     violation: the validity gate is independent of the Rust core, and a
     tampered or buggy output must fail the prescribe, not be repaired.
     """
-    violations = rust_validity.validate_output(dict(document), dict(output))
+    try:
+        violations = rust_validity.validate_output(dict(document), dict(output))
+    except Exception as exc:  # the gate must fail the build, never escape raw
+        raise ResolverBuildError(
+            "final_integrity",
+            f"rust resolver output failed validity check: malformed output ({exc})",
+            details={"rust_failure": "validity"},
+        ) from exc
     if violations:
         summary = "; ".join(
             f"{violation.code}: {violation.message}" for violation in violations[:5]

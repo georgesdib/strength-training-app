@@ -377,24 +377,30 @@ fn injury_load_inner(
     if total_sets <= 0.0 {
         return (None, Vec::new());
     }
+    // A missing level value is an unknown fact, not zero risk: it
+    // reads the neutral (unknown) level value, never 0.0 optimistic.
+    let neutral = settings.level_values.get("unknown").copied().unwrap_or(0.5);
+    let level_name = |level: DemandLevel| match level {
+        DemandLevel::Unknown => "unknown",
+        DemandLevel::Low => "low",
+        DemandLevel::Moderate => "moderate",
+        DemandLevel::High => "high",
+    };
     let level_value = |level: DemandLevel| -> f64 {
-        let name = match level {
-            DemandLevel::Unknown => "unknown",
-            DemandLevel::Low => "low",
-            DemandLevel::Moderate => "moderate",
-            DemandLevel::High => "high",
-        };
         settings
             .level_values
-            .get(name)
+            .get(level_name(level))
             .copied()
-            .unwrap_or(if level == DemandLevel::Unknown {
-                0.5
-            } else {
-                0.0
-            })
+            .unwrap_or(neutral)
     };
     let mut limitations = Vec::new();
+    if collect_limitations {
+        for level in [DemandLevel::Low, DemandLevel::Moderate, DemandLevel::High] {
+            if !settings.level_values.contains_key(level_name(level)) {
+                limitations.push(format!("injury_level_value_missing:{}", level_name(level)));
+            }
+        }
+    }
     let mut best: Option<f64> = None;
     for region in &settings.active_regions {
         let Some(weights) = settings.region_weights.get(region) else {
@@ -1030,5 +1036,31 @@ mod tests {
         assert_eq!(linked_eval.breakdown.injury_load, Some(1.0));
         assert_eq!(unlinked_eval.breakdown.injury_load, Some(0.0));
         assert!(unlinked_eval.key > linked_eval.key);
+    }
+
+    #[test]
+    fn injury_load_missing_level_value_is_neutral_not_zero() {
+        // level_values carries only high/unknown; a moderate demand
+        // must read the neutral unknown value (0.5), not 0.0.
+        let mut doc = input();
+        doc.settings.injury_preference.enabled = true;
+        doc.settings.injury_preference.active_regions = vec!["low_back".into()];
+        doc.settings.injury_preference.level_values =
+            BTreeMap::from([("high".to_string(), 1.0), ("unknown".to_string(), 0.5)]);
+        doc.settings.injury_preference.region_weights = BTreeMap::from([(
+            "low_back".to_string(),
+            BTreeMap::from([("axial_spinal".to_string(), 1.0)]),
+        )]);
+        let slots = vec![slot("main", Role::Main, true, vec![])];
+        let mut linked = candidate("a", "squat");
+        linked.injury_regions = vec!["low_back".into()];
+        linked.demands = BTreeMap::from([("axial_spinal".to_string(), DemandLevel::Moderate)]);
+        let eval = evaluate(&doc, &assignment(&slots, &[linked])).unwrap();
+        assert_eq!(eval.breakdown.injury_load, Some(0.5));
+        assert!(eval
+            .breakdown
+            .limitations
+            .iter()
+            .any(|l| l == "injury_level_value_missing:moderate"));
     }
 }

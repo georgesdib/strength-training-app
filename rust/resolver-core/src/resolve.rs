@@ -540,23 +540,30 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         let mut kept: Vec<String> = Vec::new();
         let mut relaxed: Vec<String> = Vec::new();
         for pattern in &input.constraints.required_patterns {
+            // Coverage is the evaluator's `covers` everywhere (search,
+            // relaxation, checker): required keys are materialised
+            // volume-target keys, so a mapped pattern
+            // (squat_unilateral -> squat, hamstring_eccentric ->
+            // knee_flexion, power_throw -> power_jump) covers its key.
+            // Exact-pattern checks here over-relaxed searchable mapped
+            // coverage and failed to relax omitted mapped coverage.
             let coverable = searchable
                 .iter()
                 .filter(|unit| {
                     unit.options.iter().any(|option| {
-                        input.slots[option.slot_index].candidates[option.candidate_index]
-                            .pattern
-                            .as_deref()
-                            == Some(pattern.as_str())
+                        evaluator::covers(
+                            &input.slots[option.slot_index].candidates[option.candidate_index],
+                            pattern,
+                        )
                     })
                 })
                 .count();
             let already = kept.iter().filter(|p| *p == pattern).count();
             let omitted_could_cover = omitted.iter().any(|&index| {
                 input.slots[index]
-                    .permitted_patterns
+                    .candidates
                     .iter()
-                    .any(|p| p == pattern)
+                    .any(|candidate| evaluator::covers(candidate, pattern))
             });
             if already < coverable || !omitted_could_cover {
                 kept.push(pattern.clone());
@@ -784,6 +791,57 @@ mod tests {
         assert!(warnings
             .iter()
             .any(|w| w.code == "required_patterns_relaxed_omitted_slots"));
+    }
+
+    #[test]
+    fn mapped_pattern_coverage_is_not_over_relaxed() {
+        // Required `squat` is covered by a squat_unilateral candidate
+        // through its volume-target key: relaxation must keep it (only
+        // the omitted slot's horizontal_push relaxes).
+        let mut doc = input();
+        let mut split = candidate("split_squat", "squat_unilateral");
+        split.volume_target_key = Some("squat".into());
+        doc.slots[0].candidates = vec![split];
+        doc.slots[0].permitted_patterns = vec!["squat_unilateral".into()];
+        let mut excluded = candidate("bench", "horizontal_push");
+        excluded.injury_excluded = true;
+        doc.slots
+            .push(slot("bench_support", Role::Secondary, true, vec![excluded]));
+        doc.slots[1].permitted_patterns = vec!["horizontal_push".into()];
+        doc.constraints.required_patterns = vec!["squat".into(), "horizontal_push".into()];
+        let (assignment, _, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(assignment, vec!["main=split_squat".to_string()]);
+        let relaxed = warnings
+            .iter()
+            .find(|w| w.code == "required_patterns_relaxed_omitted_slots")
+            .expect("horizontal_push relaxed");
+        assert!(
+            relaxed.message.contains("horizontal_push"),
+            "{}",
+            relaxed.message
+        );
+        assert!(!relaxed.message.contains("squat"), "{}", relaxed.message);
+    }
+
+    #[test]
+    fn mapped_pattern_omitted_coverage_relaxes() {
+        // Required `knee_flexion` could only be covered by the omitted
+        // slot's hamstring_eccentric candidate (mapped key): relax it
+        // instead of failing the session infeasible.
+        let mut doc = input();
+        let mut nordic = candidate("nordic", "hamstring_eccentric");
+        nordic.volume_target_key = Some("knee_flexion".into());
+        nordic.injury_excluded = true;
+        doc.slots
+            .push(slot("hamstring", Role::Accessory, true, vec![nordic]));
+        doc.slots[1].permitted_patterns = vec!["hamstring_eccentric".into()];
+        doc.constraints.required_patterns = vec!["squat".into(), "knee_flexion".into()];
+        let (assignment, _, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(assignment.len(), 1);
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "required_patterns_relaxed_omitted_slots"
+                && w.message.contains("knee_flexion")));
     }
 
     #[test]

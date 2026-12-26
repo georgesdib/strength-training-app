@@ -71,7 +71,18 @@ pub fn decide(
         let reason = if safety { "safety_override" } else { reason };
         return Some(block(blocked_status(constraint.intent, safety), reason));
     }
-    if !candidate.main_lift {
+    // The supplied `top_set_would_apply` fact is the eligibility
+    // authority (eligible lift, session-main rule, essential RIR
+    // scheme, >=2 sets, usable basis) — the same fact the evaluator
+    // gate reads, so output and quality key cannot disagree. A
+    // supplied false withholds structure even for a taxonomy main
+    // lift; a supplied true applies even if `main_lift` is false.
+    // `None` (unknown) is neutral: fall back to the taxonomy flag.
+    let outside_policy = match candidate.top_set_would_apply {
+        Some(applies) => !applies,
+        None => !candidate.main_lift,
+    };
+    if outside_policy {
         let reason = if safety {
             "safety_override"
         } else {
@@ -167,6 +178,56 @@ mod tests {
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("safety_override"))
+        );
+    }
+
+    #[test]
+    fn supplied_would_apply_fact_is_the_eligibility_authority() {
+        // Regression (#88): decide used `main_lift` while the
+        // evaluator gate used `top_set_would_apply`, so output could
+        // say applied while the quality key said required-unsatisfied.
+        let (mut doc, s, mut c) = setup(TopSetIntent::Preferred);
+        c.main_lift = true;
+        c.top_set_would_apply = Some(false);
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("outside_policy"))
+        );
+        doc.constraints.top_set.intent = TopSetIntent::Required;
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(out.status, TopSetStatus::Unsatisfied);
+        // Supplied true wins over a false taxonomy flag.
+        doc.constraints.top_set.intent = TopSetIntent::Preferred;
+        c.main_lift = false;
+        c.top_set_would_apply = Some(true);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(out.status, TopSetStatus::Applied);
+        // Unknown fact is neutral: taxonomy flag decides.
+        c.top_set_would_apply = None;
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("outside_policy"))
+        );
+        c.main_lift = true;
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(out.status, TopSetStatus::Applied);
+    }
+
+    #[test]
+    fn taper_blocker_withholds_structure_without_load_multiplier() {
+        // Competition taper (issue #88): Python taper only blocks the
+        // top set; there is no core taper load multiplier to apply.
+        let (mut doc, s, c) = setup(TopSetIntent::Preferred);
+        doc.constraints.top_set.blockers.taper = true;
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        assert_eq!(adj.e1rm_kg, 200.0);
+        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("taper"))
         );
     }
 

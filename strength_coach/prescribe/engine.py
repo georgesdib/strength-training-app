@@ -426,6 +426,263 @@ def _build_with_resolver(
         raise
     return resolved.prescription
 
+def _reconcile_rust_top_set_groups(
+    before_items: list[PrescriptionItem],
+    after_items: list[PrescriptionItem],
+    *,
+    fallback_above_rir: int,
+    backoff_percent: float,
+    intent: str,
+) -> tuple[list[PrescriptionItem], dict[str, Any] | None, set[str]]:
+    """Reconcile Rust top-set groups with the Python injury/lift reducer.
+
+    In the Python pipeline `_apply_injury_and_lift` runs *before* the
+    top-set stage, so the structure is built from the reduced load/RIR:
+    a one-step RIR rise is absorbed by the top-set ceiling (top RIR +1,
+    capped; back-offs take the raised RIR) and a two-step rise keeps
+    straight sets (`top_set.plan_top_set`). In the Rust path the groups
+    already exist at conversion, so the same semantics are applied to
+    them here: the reducer's summary load is the back-off load, never
+    the top load, so leaving the groups untouched would prescribe the
+    unreduced top set — the heaviest set of the session.
+
+    Returns the reconciled items, a replacement top-set note when a
+    structured item changed (else None), and the exercise ids whose
+    load changed (their warm-up ramps are stale).
+    """
+    out: list[PrescriptionItem] = []
+    note: dict[str, Any] | None = None
+    changed: set[str] = set()
+    for before, after in zip(before_items, after_items, strict=True):
+        if after == before:
+            out.append(after)
+            continue
+        if after.load_kg != before.load_kg or after.set_groups != before.set_groups:
+            changed.add(after.exercise_id)
+        if not before.set_groups:
+            out.append(after)
+            continue
+        bump = (
+            int(after.rir_target) - int(before.rir_target)
+            if after.rir_target is not None and before.rir_target is not None
+            else 0
+        )
+        factor = (
+            after.load_factor / before.load_factor if before.load_factor else 1.0
+        )
+        increment = after.rounding_increment_kg
+        if bump > 1 or after.sets != before.sets:
+            # Straight sets, solved from the reduced e1RM at the raised
+            # RIR — not from the back-off summary load, which is already
+            # the back-off fraction of the top load.
+            straight = after.load_kg
+            if after.e1rm_kg and after.rir_target is not None:
+                straight = loads.solve_load(
+                    float(after.e1rm_kg) * factor,
+                    int(after.reps_low),
+                    int(after.rir_target),
+                    increment,
+                )
+            intensity = (
+                straight / float(after.e1rm_kg)
+                if straight and after.e1rm_kg
+                else after.intensity
+            )
+            out.append(replace(
+                after, set_groups=(), load_kg=straight, intensity=intensity
+            ))
+            changed.add(after.exercise_id)
+            note = {
+                "status": "unsatisfied" if intent == "required" else "fallback",
+                "reason_code": "blocked_by_design",
+                "reason": (
+                    "per-lift adjustment/injury ceiling lowered the working "
+                    f"RIR by {bump} steps; straight sets"
+                    if bump > 1
+                    else "back flare held the primary lift; straight sets"
+                ),
+            }
+            continue
+        if bump == 1 and after.e1rm_kg:
+            top, *rest = before.set_groups
+            top_rir = min(
+                int(top.rir_target or fallback_above_rir) + 1,
+                int(fallback_above_rir),
+            )
+            top_load = loads.solve_load(
+                float(after.e1rm_kg) * factor,
+                int(after.reps_low),
+                top_rir,
+                increment,
+            )
+            backoff_load = loads.round_down(
+                top_load * float(backoff_percent), increment
+            )
+            groups = (
+                replace(top, load_kg=top_load, rir_target=top_rir),
+                *(
+                    replace(group, load_kg=backoff_load, rir_target=after.rir_target)
+                    for group in rest
+                ),
+            )
+            out.append(replace(after, set_groups=groups, load_kg=backoff_load))
+        else:
+            # No RIR rise (or no e1RM to re-solve from): scale every
+            # group by the reducer's summary-load ratio, as the deload
+            # reducer does, so no group keeps the unreduced load.
+            ratio = (
+                float(after.load_kg) / float(before.load_kg)
+                if after.load_kg and before.load_kg
+                else factor
+            )
+            groups = tuple(
+                replace(
+                    group,
+                    load_kg=loads.round_down(
+                        float(group.load_kg) * ratio, increment
+                    ),
+                    rir_target=(
+                        min(int(group.rir_target) + bump, int(fallback_above_rir))
+                        if bump == 1 and index == 0 and group.rir_target is not None
+                        else after.rir_target
+                        if bump == 1 and index > 0
+                        else group.rir_target
+                    ),
+                )
+                if group.load_kg not in (None, 0.0)
+                else group
+                for index, group in enumerate(before.set_groups)
+            )
+            summary_load = groups[-1].load_kg if groups else after.load_kg
+            out.append(replace(after, set_groups=groups, load_kg=summary_load))
+        changed.add(after.exercise_id)
+        final = out[-1]
+        if final.set_groups:
+            note = {
+                "status": "applied",
+                "reason_code": "applied",
+                "reason": "rust resolver top set + back-off set(s)",
+                "top_set_rir": final.set_groups[0].rir_target,
+                "top_set_load_kg": final.set_groups[0].load_kg,
+                "backoff_load_kg": final.set_groups[-1].load_kg,
+            }
+    return out, note, changed
+
+
+def _apply_rust_undulation(
+    items: list[PrescriptionItem],
+    context,
+    template: templates.SessionTemplate,
+    undulation: undulation_mod.Undulation,
+    *,
+    maximal_hinge_allowed: bool = False,
+    config: ConfigBundle | None = None,
+) -> tuple[list[PrescriptionItem], Mapping[str, str] | None, list[str], set[str]]:
+    """Apply the DUP week scheme to converted Rust items (issue #88).
+
+    Mirrors `_apply_undulation` applicability (power slots untouched,
+    main/accessory layers, scheme fallback, maximal-hinge warning) and
+    reads the same YAML config, but does not rebuild loads through the
+    Python solver: the converted load already carries the core
+    modifiers (flare/continuity) exactly once, so each load is rescaled
+    from its own reps/RIR to the scheme reps at the same RIR via the
+    e1RM identity. Sets, RIR, exercise choice and load factor stand;
+    top-set groups rescale group-by-group with their reps updated.
+    Bodyweight-total loads cannot rescale, so only their reps change.
+    """
+    if not undulation.enabled or not context.block_week_index:
+        return items, None, [], set()
+    week = int(context.block_week_index)
+    plan = undulation.for_week(week)
+    if not plan:
+        return items, None, [], set()
+    schemes = (
+        schemes_mod.Schemes.from_document(config.schemes)
+        if config is not None
+        else schemes_mod.Schemes.load()
+    )
+    cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
+    power_ids = {
+        exercise for slot in template.slots if slot.power for exercise in slot.exercises
+    }
+
+    out: list[PrescriptionItem] = []
+    warnings: list[str] = []
+    changed: set[str] = set()
+    for item in items:
+        if item.exercise_id in power_ids:
+            out.append(item)
+            continue
+        layer = "main" if item.essential else "accessory"
+        name = plan.get(layer)
+        if not name:
+            out.append(item)
+            continue
+        if not schemes.applicable(
+            name, exercise_id=item.exercise_id, essential=item.essential,
+            maximal_hinge_allowed=maximal_hinge_allowed,
+        ):
+            name = "strength" if item.essential else "accessory"
+        scheme = schemes.get(name)
+        pattern = context.entity(item.exercise_id).get("pattern")
+        if name == "maximal" and item.essential and str(pattern) == "hinge":
+            warnings.append(
+                f"DEC-RESOLVER-04: maximal hinge allowed for {item.exercise_id}; "
+                "the ordinal spinal cap is load-blind, so treat the exposure with care"
+            )
+        if (item.reps_low, item.reps_high) == (scheme.reps_low, scheme.reps_high):
+            out.append(item)
+            continue
+
+        def scaled(load_kg, old_reps, rir_target, _item=item, _scheme=scheme):
+            if (
+                load_kg is None or load_kg <= 0 or rir_target is None
+                or _item.load_basis == "bodyweight_total"
+            ):
+                return load_kg
+            base_e1rm = e1rm_mod.epley_rir_adjusted(
+                float(load_kg), int(old_reps), int(rir_target)
+            )
+            return loads.solve_load(
+                base_e1rm, int(_scheme.reps_low), int(rir_target),
+                _item.rounding_increment_kg,
+            )
+
+        groups = tuple(
+            replace(
+                group,
+                reps_low=scheme.reps_low,
+                reps_high=scheme.reps_high,
+                load_kg=scaled(
+                    group.load_kg, group.reps_low, group.rir_target
+                ),
+            )
+            for group in item.set_groups
+        )
+        summary_load = (
+            groups[-1].load_kg
+            if groups
+            else scaled(item.load_kg, item.reps_low, item.rir_target)
+        )
+        intensity = (
+            summary_load / float(item.e1rm_kg)
+            if summary_load and item.e1rm_kg
+            else item.intensity
+        )
+        out.append(replace(
+            item,
+            reps_low=scheme.reps_low,
+            reps_high=scheme.reps_high,
+            load_kg=summary_load,
+            set_groups=groups,
+            intensity=intensity,
+        ))
+        changed.add(item.exercise_id)
+    detail = ", ".join(f"{layer} {name}" for layer, name in plan.items())
+    warnings.append(f"DUP week {cycle_week}: {detail}")
+    return out, dict(plan), warnings, changed
+
+
 def _build_with_rust(
     store: StoreView | DocumentView,
     derived: DerivedInputs,
@@ -458,16 +715,22 @@ def _build_with_rust(
     pending: list[Any],
     required_minutes: int,
     owns_pending: bool,
+    injury_config=None,
 ) -> Prescription:
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
     Export -> Rust CLI -> independent validity check -> conversion, then
-    the existing Python shaping reducers (technique throttle, minimum
-    session, deload, time fit) and finalisation, so the result is an
-    ordinary prescription. Any Rust failure raises `ResolverBuildError`:
-    there is deliberately no Python fallback and no accessory-only
-    rescue. Selection and e1RM loads are Rust's; the reducers can only
-    trim sets/loads, never change an exercise or raise a load.
+    the Python-owned load reducers (per-lift adjustment/injury ceiling,
+    technique throttle, minimum session, deload, time fit) and
+    finalisation, so the result is an ordinary prescription. Modifier
+    ownership (issue #88): the core owns flare/continuity; readiness
+    is retired; taper only blocks top-set structure (exporter-resolved
+    competition window); deload and per-lift/injury run here, exactly
+    once, with their Python scope rules. Any Rust failure raises
+    `ResolverBuildError`: there is deliberately no Python fallback and
+    no accessory-only rescue. Selection and e1RM loads are Rust's; the
+    reducers can only trim sets/loads, never change an exercise or
+    raise a load.
     """
     from strength_coach.prescribe import generator, rust_prescriber
     from strength_coach.prescribe.resolver import ResolverBuildError
@@ -570,15 +833,205 @@ def _build_with_rust(
     items = list(converted.items)
     warnings = list(converted.warnings)
     fallback_level = "full"
+    top_set_note = converted.top_set_note
+
+    # Reporting stages the Python pipeline runs before building items
+    # (issue #88 stage audit): same-date revision and the recovery
+    # guard change no item, but their notes/warnings are consumed by
+    # the web/coaching surfaces, so the Rust path reports them too.
+    same_date_note = None
+    same_date_sessions = derived.same_date_sessions
+    if same_date_sessions is not None and not same_date_sessions.empty:
+        same_date_note = {
+            "session_ids": [str(value) for value in same_date_sessions["session_id"]],
+            "session_types": [
+                str(value) for value in same_date_sessions["session_type"]
+            ],
+        }
+        warnings.insert(
+            0,
+            f"same-date session recorded on {for_date} "
+            f"({', '.join(same_date_note['session_ids'])}); this plan is a revision "
+            "and the date's recorded sets are excluded from week accounting",
+        )
+    guard_config = features.guard
+    guard_config.validate_against(context.entities)
+    guard_status = recovery_guard.status_from_sets(
+        context.sets,
+        for_date,
+        entities=context.entities,
+        config=guard_config,
+        active_back=recovery_guard.active_back_symptom(
+            context.symptom_level, context.symptom_on, for_date, guard_config
+        ),
+    )
+    if guard_status.status != "clear":
+        warnings.append(f"recovery guard: {guard_status.reason}")
+    # Undulation (DUP) runs as a post-conversion reducer below
+    # (owner decision, issue #88: DUP is always used). Plan/week are
+    # resolved here for the notes; the reducer rescales converted
+    # loads to the scheme reps without rebuilding through the Python
+    # solver, so core modifiers are neither lost nor applied twice.
+    undulation = features.undulation
+    undulation_plan = (
+        undulation.for_week(int(context.block_week_index))
+        if undulation.enabled and context.block_week_index
+        else None
+    )
+    undulation_week = (
+        ((int(context.block_week_index) - 1) % undulation.cycle_weeks) + 1
+        if undulation_plan and undulation.cycle_weeks and context.block_week_index
+        else None
+    )
+    if (
+        context.gap_days is not None
+        and context.gap_days >= resolved_thresholds.continuity_medium_days
+    ):
+        warnings.append(
+            f"MOD-GAP-001: {context.gap_days}-day gap; return-after-gap "
+            "continuity is owned by the rust core modifier (python "
+            "calibration relaxation not applied)"
+        )
+
+    def reconcile(before_items, after_items):
+        nonlocal top_set_note
+        reconciled, note, changed = _reconcile_rust_top_set_groups(
+            list(before_items),
+            list(after_items),
+            fallback_above_rir=int(settings.top_set_fallback_above_rir),
+            backoff_percent=float(settings.top_set_backoff_percent),
+            intent=str(
+                (document_in.get("constraints") or {})
+                .get("top_set", {})
+                .get("intent")
+                or "preferred"
+            ),
+        )
+        if note is not None:
+            top_set_note = note
+        if changed:
+            reconciled = [
+                replace(item, warmup=warmup.for_item(item, config=features.warmup))
+                if item.exercise_id in changed
+                else item
+                for item in reconciled
+            ]
+        return reconciled
+
+    # Undulation (DUP) first, mirroring the Python order (scheme
+    # before injury/flare): reps move to the week's scheme and loads
+    # rescale from the converted load, preserving core modifiers.
+    # Warm-ups rebuild for changed loads; the top-set note follows
+    # the rescaled groups.
+    items, _dup_plan, dup_warnings, dup_changed = _apply_rust_undulation(
+        items, context, template, undulation,
+        maximal_hinge_allowed=features.maximal_hinge_allowed,
+        config=config,
+    )
+    warnings.extend(dup_warnings)
+    if dup_changed:
+        items = [
+            replace(item, warmup=warmup.for_item(item, config=features.warmup))
+            if item.exercise_id in dup_changed
+            else item
+            for item in items
+        ]
+        structured = next((i for i in items if i.set_groups), None)
+        if structured is not None and top_set_note is not None:
+            top_set_note = {
+                **top_set_note,
+                "top_set_load_kg": structured.set_groups[0].load_kg,
+                "backoff_load_kg": structured.set_groups[-1].load_kg,
+            }
+    before_injury = items
+
+    # Per-lift adjustment + injury ceiling (issue #88): Python-owned,
+    # absent from the core by design, and previously absent from this
+    # path entirely — a triggered lift or an active injury ceiling
+    # prescribed the unreduced Rust load. Run the same stage the
+    # Python pipeline runs, immediately after conversion and before
+    # VBT targets are conditioned on the final load, then reconcile
+    # any Rust top-set groups with the reduced load/RIR.
+    (
+        items, injury, _blocked_volume, vbt_cal, fallback_level,
+        _reduction_factors, lift_adjustment, _post_adjustment_rir,
+        injury_warnings,
+    ) = _apply_injury_and_lift_stage(
+        derived, context, items, template, for_date, features, vbt,
+        fallback_level, injury_config=injury_config,
+    )
+    warnings.extend(injury_warnings)
+    items = reconcile(before_injury, items)
+
+    # Back-flare stage (issue #88): the core flare modifier already
+    # floors main/spinal RIR and scales those loads, so the Python
+    # effort hold is a no-op review for covered items (never a second
+    # cut); what the core does not own is the direct-erector dose
+    # ceiling and the hold on essential items it did not floor. Run
+    # the same stage, in the Python order, and reconcile groups.
+    before_flare = items
+    items, flare_note, _post_flare_rir, flare_warnings = _apply_back_flare_stage(
+        context, items, template, resolved_thresholds, _post_adjustment_rir
+    )
+    warnings.extend(flare_warnings)
+    items = reconcile(before_flare, items)
+
+    # Automatic load-stack cap: the same 20% floor the Python pipeline
+    # applies after injury/continuity, over the cumulative factor
+    # (core flare/continuity x injury/lift here; decay is already in
+    # the exported e1RM basis, so it is not in this factor).
+    before_cap = items
+    capped_items, stack_warnings = _cap_automatic_load_stack(tuple(items))
+    warnings.extend(stack_warnings)
+    items = reconcile(before_cap, list(capped_items))
 
     targeted_items, calibration_ids, vbt_note = _attach_vbt_targets(
         context, tuple(items), for_date, fallback_level,
-        calibration=vbt if vbt is not None else _calibration_for(
-            context, for_date, features.vbt
-        ),
+        calibration=vbt_cal,
         vbt_settings=features.vbt, pending=pending,
     )
     items = list(targeted_items)
+
+    # One-directional volume trims (issue #88), in the Python order.
+    # Under-MEV is deliberately not run: it *adds* sets, which would
+    # invalidate the core volume ledger/time estimate and re-add volume
+    # the core band already accounted for. Exposure/MRV/spinal trims
+    # only remove non-essential sets/exposures, so they preserve
+    # semantics post-conversion (snapshot/ledger remain the core's
+    # pre-trim record, as in the Python resolver path).
+    profile = derived.profile or {}
+    exposure_items, exposure_warnings, exposure_note = _apply_exposure_trim(
+        context,
+        tuple(items),
+        for_date,
+        enabled=bool(profile.get("exposure_trim_enabled")),
+        report=derived.exposure_report,
+        config=exposure_ratio_feature.ExposureConfig.from_document(
+            config.exposure_ratio
+        ),
+    )
+    items = list(exposure_items)
+    warnings.extend(exposure_warnings)
+    capped_volume, volume_cap_warnings, volume_note = _apply_volume_cap(
+        context, tuple(items), for_date, config=features.volume
+    )
+    items = list(capped_volume)
+    warnings.extend(volume_cap_warnings)
+    spine_items, spine_warnings, spine_note = _apply_spinal_trim(
+        context, tuple(items), for_date, rule_document
+    )
+    items = list(spine_items)
+    warnings.extend(spine_warnings)
+    under_mev_note: dict[str, Any] = {"applied": False}
+    if features.volume.under_mev_enabled and features.volume.landmarks:
+        under_mev_note = {
+            "applied": False,
+            "status": "not_applied",
+            "reason": (
+                "under-MEV set addition not run in the rust resolver path; "
+                "the core volume band owns weekly volume"
+            ),
+        }
 
     items, technique_note, technique_warnings = _apply_technique_throttle_stage(
         context, items, technique_throttle, technique_throttle_pattern, config=config,
@@ -607,17 +1060,39 @@ def _build_with_rust(
     )
     warnings.extend(time_fit_warnings)
 
-    injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
     budget_config = replace(
         budget,
         set_accounting=features.volume.set_accounting,
         indirect_by_group=features.volume.indirect_by_group or {},
     )
-    profile = derived.profile or {}
-    budget_note = {
-        "enabled": bool(profile["volume_budget_enabled"])
+    # Volume budget/compensation shaping is a deliberate drop: the core
+    # owns weekly volume through its band/ledger selection, and the
+    # Python stage moves/adds sets (compensation adds an exercise the
+    # core never selected), which would invalidate the snapshot. The
+    # enabled flags still travel in notes so the web volume panel and
+    # compensation surface read the same keys as the Python path.
+    budget_enabled = (
+        bool(profile["volume_budget_enabled"])
         if "volume_budget_enabled" in profile
         else bool(getattr(budget, "enabled", True))
+    )
+    compensation_apply = bool(getattr(budget, "compensation_apply", False))
+    budget_note = {
+        "enabled": budget_enabled,
+        "status": "not_applied" if budget_enabled else "disabled",
+        "reason": (
+            "volume budget shaping not run in the rust resolver path; "
+            "the core volume band/ledger owns weekly volume"
+        ),
+    }
+    compensation_note = {
+        "status": "not_applied" if compensation_apply else "disabled",
+        "reason": (
+            "compensation slot not run in the rust resolver path; it adds "
+            "an exercise the core did not select"
+            if compensation_apply
+            else "budget or compensation apply is off"
+        ),
     }
     (
         items, issues, final_warnings, session_time, spinal_cap, volume_panel,
@@ -653,6 +1128,7 @@ def _build_with_rust(
 
     notes: dict[str, Any] = {
         "vbt": vbt_note,
+        "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
         "recent_stress": recent_stress_feature.as_dict(stress),
         "gap_days": context.gap_days,
         "gap_band": _gap_band(context.gap_days, resolved_thresholds),
@@ -665,12 +1141,32 @@ def _build_with_rust(
         "minimum_session": minimum_note,
         "technique_throttle": technique_note,
         "time_fit": time_fit_note,
-        "top_set": converted.top_set_note,
+        "top_set": top_set_note,
         "load_stack": load_stack,
         "session_time": session_time,
         "spinal_cap": spinal_cap,
         "volume_panel": volume_panel,
         "volume_ledger": converted.volume_ledger,
+        "volume_budget": budget_note,
+        "compensation": compensation_note,
+        "under_mev": under_mev_note,
+        "exposure_trim": exposure_note,
+        "volume_management": volume_note,
+        "spinal_trim": spine_note,
+        "back_flare_review": flare_note,
+        "continuity_calibration": {
+            "status": "not_applied",
+            "reason": (
+                "rust core continuity owns return-after-gap scaling; the "
+                "python calibration relaxation is not applied"
+            ),
+        },
+        "undulation": dict(undulation_plan) if undulation_plan else {},
+        "undulation_week": undulation_week,
+        "recovery_guard": guard_status.as_dict(),
+        "same_date_session": same_date_note,
+        "drop": None,
+        "drop_confirmed": bool(drop_confirmed),
         "selection": {"requested": False, "applied": False, "slots": []},
         "resolver": metadata,
     }
@@ -2121,6 +2617,7 @@ def _build_on_store(
             pending=pending,
             required_minutes=required_minutes,
             owns_pending=owns_pending,
+            injury_config=injury_config,
         )
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
