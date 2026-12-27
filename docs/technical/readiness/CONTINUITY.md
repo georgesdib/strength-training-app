@@ -169,7 +169,12 @@ calibrated-else-fixed per candidate gap band (short RIR-only at
 the fixed identity, bodyweight set loss when the factor reduces),
 and the note/warning name the calibrated factor and return count.
 The trigger there is the per-exercise gap, not the global
-last-session gap above.
+last-session gap above. The core also solves a core-solved load at
+the final effective RIR, so the continuity RIR bump lowers that load;
+the Python stage raises RIR and applies the load factor without
+re-solving at the higher RIR. Flag-on always emits the calibration
+band rows and per-item continuity entries; Python leaves the note
+null when no global gap reaches the short cut-point.
 
 This is **strength retention**, not capacity retention, and not the e1RM age decay. A future
 capacity curve needs post-session fatigue/completion data; the current model only uses e1RM

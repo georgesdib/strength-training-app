@@ -752,6 +752,12 @@ def _reduction(
         if base_rir is not None
         else None
     )
+    injury_base_rir = scheme.get("rir_low")
+    injury_bumped_rir = (
+        min(int(settings.get("rir_cap") or 0), int(injury_base_rir) + rir_bump)
+        if injury_base_rir is not None
+        else None
+    )
     deload = document.get("deload") or {}
     cfg = deload.get("config") or {}
     decision = deload.get("applied")
@@ -823,8 +829,12 @@ def _reduction(
                     ]
                 )
                 if int(effective_rir) < floor:
+                    before_hold = (
+                        int(injury_bumped_rir)
+                        if injury_bumped_rir is not None else int(effective_rir)
+                    )
                     hold_resolve_ratio = (
-                        1.0 + (reps_low + int(effective_rir)) / 30.0
+                        1.0 + (reps_low + before_hold) / 30.0
                     ) / (1.0 + (reps_low + floor) / 30.0)
                     effective_rir = floor
                     hold_raised = True
@@ -880,13 +890,13 @@ def _reduction(
         refs.append("automatic_load_cap")
     resolve_ratio = 1.0
     if (
-        base_rir is not None
-        and bumped_rir is not None
+        injury_base_rir is not None
+        and injury_bumped_rir is not None
         and rir_bump > 0
-        and int(bumped_rir) > int(base_rir)
+        and int(injury_bumped_rir) > int(injury_base_rir)
     ):
-        resolve_ratio = (1.0 + (reps_low + int(base_rir)) / 30.0) / (
-            1.0 + (reps_low + int(bumped_rir)) / 30.0
+        resolve_ratio = (1.0 + (reps_low + int(injury_base_rir)) / 30.0) / (
+            1.0 + (reps_low + int(injury_bumped_rir)) / 30.0
         )
     return {
         "sets": sets,

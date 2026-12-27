@@ -800,6 +800,12 @@ pub fn reduce_slot(
             .map(|rir| rir.saturating_add(continuity.map_or(0, |d| d.rir_add)))
     };
     let bumped_rir = base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
+    // Supplied loads start at the scheme RIR; continuity's RIR bump is
+    // a target change, not part of the injury/per-lift re-solve ratio.
+    // Effective RIR still carries continuity below.
+    let injury_base_rir = slot.scheme.rir_low;
+    let injury_bumped_rir =
+        injury_base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
 
     // Deload: scope + essential gate first; a local decision leaves
     // every item it does not name byte-identical.
@@ -906,7 +912,8 @@ pub fn reduce_slot(
                         }
                     };
                     if rir < floor {
-                        hold_resolve_ratio = epley_denominator(slot.scheme.reps_low, rir)
+                        let before_hold = injury_bumped_rir.unwrap_or(rir);
+                        hold_resolve_ratio = epley_denominator(slot.scheme.reps_low, before_hold)
                             / epley_denominator(slot.scheme.reps_low, floor);
                         effective_rir = Some(floor);
                         hold_raised = true;
@@ -1003,7 +1010,7 @@ pub fn reduce_slot(
     // RIR; conversion scales only loads the core left null, which
     // are exactly the non-core-solved items, so continuity enters
     // this ratio once and never twice.
-    let resolve_ratio = match (base_rir, bumped_rir) {
+    let resolve_ratio = match (injury_base_rir, injury_bumped_rir) {
         (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
             epley_denominator(slot.scheme.reps_low, base)
                 / epley_denominator(slot.scheme.reps_low, bumped)
@@ -2031,6 +2038,26 @@ mod reduction_tests {
         let expected = 0.90 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
         assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
         assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 1 bump + 1 deload
+    }
+
+    #[test]
+    fn supplied_load_continuity_rir_is_target_only() {
+        let doc = input();
+        let acc = slot("acc", Role::Accessory, false, vec![]);
+        let mut cand = candidate("curl", "elbow_flexion");
+        cand.load_adjustment.injury_ceiling = 0.60; // factor 0.95, bump 1
+        cand.continuity = Some(crate::input::ContinuityAnchor {
+            gap_days: Some(14),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        // Continuity adds RIR (short, factor 1.0) but the supplied-load
+        // injury re-solve still starts from the scheme RIR (2 -> 3);
+        // effective RIR includes the continuity bump (2 + 1 + 1 = 4).
+        let expected = 0.95 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
+        assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
+        assert_eq!(reduced.effective_rir, Some(rir(4)));
     }
 
     fn flare(level: u8) -> crate::input::BackFlareFacts {

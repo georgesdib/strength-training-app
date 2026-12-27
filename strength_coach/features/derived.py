@@ -74,8 +74,10 @@ def add_e1rm(
         & out["e1rm_applicable"].fillna(False).astype(bool)
     )
 
-    plain = load * e1rm_mod.epley_denominator(reps)
-    adjusted = load * e1rm_mod.epley_denominator(reps, rir)
+    # epley_denominator is scalar-typed for ordinary callers, but its arithmetic is
+    # vectorised here over pandas Series; keep the one formula while narrowing for pyright.
+    plain = load * e1rm_mod.epley_denominator(cast(Any, reps))
+    adjusted = load * e1rm_mod.epley_denominator(cast(Any, reps), cast(Any, rir))
 
     out["e1rm_kg"] = np.where(valid, np.where(rir_usable, adjusted, plain), np.nan)
     out["e1rm_method"] = np.where(

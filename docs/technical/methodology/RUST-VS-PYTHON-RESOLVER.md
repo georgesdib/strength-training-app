@@ -142,7 +142,14 @@ let search evade the programme.
   RIR saturates at 5 in Rust vs Python's continuity cap of 4; and
   calibration is computed on every export (per-exercise winners
   are unknown before selection), where flag-off computes it only
-  after a global gap.
+  after a global gap. Python therefore leaves the
+  `continuity_calibration` note null without a global gap, while
+  flag-on Rust always emits the band rows plus per-item entries.
+  The core also solves a core-solved load at the final effective
+  RIR, so a continuity RIR bump lowers that load; Python's
+  continuity stage raises RIR and scales the load factor without
+  re-solving the load at the higher RIR (its short-gap test keeps
+  the load).
 - **Injury/flare:** typed severity facts judged adapter-side
   (`none|mild|full`), ceilings and dose in core. No magic level
   literals or float sentinels in the core.
