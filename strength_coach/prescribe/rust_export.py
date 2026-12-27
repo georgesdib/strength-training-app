@@ -91,12 +91,23 @@ Known stubs (also in rust/README.md):
   top-set blocker; the core never multiplies a deload factor, so the
   scoped Python deload cannot double-apply). Minimum-session shaping
   remains deferred.
-* Role-quality policy (schema v5, issue #88): role priority, criterion
+* Role-quality policy (since schema v5, issue #88): role priority, criterion
   order, thresholds and ordinal class values are exported from
   `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
   edit moves the Rust comparison exactly as it moves Python's; the
   core compiles in no class value, and neither does this exporter
   (the config layer's defensive defaults for old documents aside).
+* Programme shaping (schema v6, issue #96): DUP is resolved here —
+  YAML cycle + block anchor (`view.dated_state().block_week_index`) to
+  the week's layer plan, per-slot scheme/fallback/exclusion/override
+  facts from `schemes.v1.yaml` (maximal-hinge allowlist included; a
+  missing key or unknown scheme fails the export, never a code
+  default) — and the core applies it to the chosen candidate, solving
+  loads/top-set at the final reps. Power and forced slots carry
+  `dup: null`. Under-MEV landmark facts are judged here over the
+  configured multi-week window (declared-break reset weeks and
+  injury-blocked groups included, same helpers the Python reducer
+  uses); the core owns the obligation to add the set.
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -132,6 +143,9 @@ from strength_coach.prescribe import (
     top_set,
     volume_budget,
 )
+from strength_coach.prescribe import (
+    schemes as schemes_mod,
+)
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.inputs import override_in_force
 from strength_coach.prescribe.store_view import StoreView
@@ -142,7 +156,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 @dataclass(frozen=True)
@@ -188,7 +202,7 @@ def _scale_document(scale: Any) -> dict[str, Any]:
 
 
 def _role_quality_settings(config: Any) -> dict[str, Any]:
-    """Role-quality policy document from the parsed config (schema v5).
+    """Role-quality policy document from the parsed config (since schema v5).
 
     Every threshold/class the core compares with is supplied here from
     `resolver-role-quality.v1.yaml` via `RoleQualityConfig` — including
@@ -329,20 +343,39 @@ def _spinal_spent_per_exposure(
     return total
 
 
+def _dup_final_reps_low(
+    dup: Mapping[str, Any] | None, exercise_id: str, default: int
+) -> int:
+    """Final DUP reps_low for one candidate (fallback when excluded)."""
+    if not dup:
+        return int(default)
+    excluded = exercise_id in (dup.get("excluded_exercise_ids") or ())
+    override = exercise_id in (dup.get("override_exercise_ids") or ())
+    if excluded and not override:
+        return int(dup["fallback_reps_low"])
+    return int(dup["reps_low"])
+
+
 def _exposure_inputs(
-    slot: Any, e1rm_basis: Mapping[str, Any] | None
+    slot: Any,
+    e1rm_basis: Mapping[str, Any] | None,
+    *,
+    exercise_id: str = "",
+    dup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Exposure inputs for a main candidate; None for other roles.
 
-    Intensity is the planned Epley ratio at the scheme's reps_low/RIR-low
-    when an e1RM basis exists — a supplied estimate for the heavy-band
+    Intensity is the planned Epley ratio at the final scheme's
+    reps_low/RIR-low (DUP reps when DUP applies, issue #96) when an
+    e1RM basis exists — a supplied estimate for the heavy-band
     class, not a load. Without a basis every field is unknown.
     """
     if e1rm_basis is None:
         return None
     rir_low = slot.rir_low
+    reps_low = _dup_final_reps_low(dup, exercise_id, int(slot.reps_low))
     intensity = (
-        1.0 / (1.0 + (int(slot.reps_low) + int(rir_low)) / 30.0)
+        1.0 / (1.0 + (reps_low + int(rir_low)) / 30.0)
         if rir_low is not None
         else None
     )
@@ -396,6 +429,7 @@ def _candidate(
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
     for_date: str,
+    dup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
@@ -457,7 +491,11 @@ def _candidate(
             thresholds.increment_for(exercise_id) if entity.get("loadable") else None
         ),
         "stimulus_rating": stimulus_rating,
-        "exposure": _exposure_inputs(slot, e1rm_basis) if is_main else None,
+        "exposure": (
+            _exposure_inputs(slot, e1rm_basis, exercise_id=exercise_id, dup=dup)
+            if is_main
+            else None
+        ),
         "top_set_would_apply": top_set_would_apply,
         "injury_regions": list(injury_regions),
         "continuity": _continuity(last_used.get(exercise_id), e1rm_basis, for_date),
@@ -720,6 +758,9 @@ def _forced_slot_document(
             "quality_stop": carrier.quality_stop,
         },
         "permitted_patterns": [pattern] if pattern else [],
+        # Forced substitution keeps its amend shape: DUP and
+        # under-MEV never apply to it (issue #96).
+        "dup": None,
         "previous_choice": None,
         "candidates": [
             _candidate(
@@ -748,6 +789,170 @@ def _forced_slot_document(
             )
         ],
     }
+
+
+
+def _dup_facts(
+    view: StoreView,
+    template: Any,
+    *,
+    taxonomy: Mapping[str, Any],
+    raw_pools: Mapping[str, Any],
+    competition: str,
+) -> tuple[dict[str, Any] | None, dict[str, dict[str, Any] | None]]:
+    """Resolved DUP session + per-slot facts (schema v6, issue #96).
+
+    The YAML cycle and block anchor resolve adapter-side exactly as
+    the Python path resolves them (`features.undulation.for_week`
+    over `dated_state().block_week_index`); no anchor or a disabled
+    cycle means no plan and template schemes stand. Per slot: layer
+    is main when essential else accessory, power slots never
+    undulate, and the scheme/fallback/exclusion/override/warning
+    facts come from `schemes.v1.yaml` — an unknown scheme name or a
+    missing maximal-hinge allowlist fails the export (fail-fast, no
+    code default, no Python fallback flag-on). A main-only scheme
+    (maximal/strength) on a non-essential slot is pre-resolved to
+    its fallback here, mirroring `Schemes.applicable`; exclusion of
+    the chosen exercise is the candidate-dependent branch the core
+    applies. Top-set RIRs resolve per final scheme so the top set
+    sees the scheme it will actually be performed at.
+    """
+    undulation = view.features.undulation
+    block_week = view.dated_state().block_week_index
+    if not undulation.enabled or not block_week:
+        return None, {slot.id: None for slot in template.slots}
+    plan = undulation.for_week(int(block_week))
+    if not plan:
+        return None, {slot.id: None for slot in template.slots}
+    schemes = schemes_mod.Schemes.from_document(view.config.schemes)
+    maximal_hinge_allowed = bool(view.features.maximal_hinge_allowed)
+    settings = view.resolver_settings
+    cycle_week = ((int(block_week) - 1) % int(undulation.cycle_weeks)) + 1
+    session_doc = {
+        "cycle_week": int(cycle_week),
+        "plan": [
+            {"layer": str(layer), "scheme_name": str(name)}
+            for layer, name in plan.items()
+        ],
+    }
+    by_slot: dict[str, dict[str, Any] | None] = {}
+    for slot in template.slots:
+        if slot.power:
+            by_slot[slot.id] = None
+            continue
+        layer = "main" if slot.essential else "accessory"
+        name = plan.get(layer)
+        if not name:
+            by_slot[slot.id] = None
+            continue
+        fallback_name = "strength" if slot.essential else "accessory"
+        fallback = schemes.get(fallback_name)
+        if name in ("maximal", "strength") and not slot.essential:
+            # Main-only scheme on an accessory slot: applicable()
+            # would refuse every candidate, so the fallback *is* the
+            # scheme (pre-resolved; core fallback_used stays false).
+            name = fallback_name
+        scheme = schemes.get(str(name))
+        override_ids = (
+            sorted(schemes.maximal_hinge_exercise_ids)
+            if name == "maximal" and maximal_hinge_allowed
+            else []
+        )
+        warning_ids = [
+            str(exercise_id)
+            for exercise_id in raw_pools.get(slot.id) or ()
+            if name == "maximal"
+            and slot.essential
+            and str((taxonomy.get(str(exercise_id)) or {}).get("pattern")) == "hinge"
+            and schemes.applicable(
+                str(name),
+                exercise_id=str(exercise_id),
+                essential=bool(slot.essential),
+                maximal_hinge_allowed=maximal_hinge_allowed,
+            )
+        ]
+        top_rir, _ = top_set.resolved_top_set_rir(
+            scheme=str(name), window=competition, settings=settings
+        )
+        fallback_top_rir, _ = top_set.resolved_top_set_rir(
+            scheme=fallback_name, window=competition, settings=settings
+        )
+        by_slot[slot.id] = {
+            "layer": layer,
+            "scheme_name": str(name),
+            "reps_low": int(scheme.reps_low),
+            "reps_high": int(scheme.reps_high),
+            "fallback_name": fallback_name,
+            "fallback_reps_low": int(fallback.reps_low),
+            "fallback_reps_high": int(fallback.reps_high),
+            "excluded_exercise_ids": [str(x) for x in scheme.exclude],
+            "override_exercise_ids": override_ids,
+            "warning_exercise_ids": warning_ids,
+            "top_rir": top_rir,
+            "fallback_top_rir": fallback_top_rir,
+        }
+    return session_doc, by_slot
+
+
+def _under_mev_facts(
+    view: StoreView,
+    context: RuleContext,
+    *,
+    for_date: str,
+    injury: Any,
+    taxonomy: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Multi-week landmark facts for the under-MEV obligation (#96).
+
+    Judged exactly as the Python reducer judged it: `volume.compute`
+    over the configured window on sets prior to the session date
+    (a same-date recorded session is what the plan replaces,
+    DEC-VOLUME-32), declared-break reset weeks, landmark-group
+    status. Groups with no observed sets in the window are not
+    judged and carry no obligation, as in Python. Injury-blocked
+    groups (DEC-INJURY-12) travel with their blocking region; the
+    core records the block instead of adding volume.
+    """
+    from dataclasses import replace as _replace
+
+    cfg = view.features.volume
+    enabled = bool(cfg.under_mev_enabled and cfg.landmarks)
+    document: dict[str, Any] = {
+        "enabled": enabled,
+        "add_sets": int(cfg.under_mev_add_sets),
+        "max_sets_per_item": int(cfg.under_mev_max_sets),
+        "groups": [],
+    }
+    if not enabled:
+        return document
+    breaks = view.declared_breaks()
+    report = volume.compute(
+        context.prior_to(for_date).sets,
+        on_date=for_date,
+        config=_replace(cfg, window_weeks=int(cfg.under_mev_weeks)),
+        reset_weeks=(
+            volume.reset_weeks(breaks, for_date, int(cfg.under_mev_weeks))
+            if breaks
+            else ()
+        ),
+        entities=taxonomy,
+    )
+    blocked = volume_budget.active_injury_volume_keys(injury, taxonomy)
+    groups: dict[str, dict[str, Any]] = {}
+    for row in report.get("patterns") or []:
+        group = str(row.get("group") or volume.volume_target_key(str(row["pattern"])))
+        if group in groups:
+            continue
+        groups[group] = {
+            "group": group,
+            "mev": float(row.get("mev") or 0.0),
+            "average_sets": float(row.get("group_average") or 0.0),
+            "weeks": int(cfg.under_mev_weeks),
+            "status": str(row.get("status") or "untargeted"),
+            "blocked_region": blocked.get(group),
+        }
+    document["groups"] = [groups[key] for key in sorted(groups)]
+    return document
 
 
 def build_document(
@@ -834,6 +1039,17 @@ def build_document(
         dt.date.fromisoformat(for_date)
         - dt.timedelta(days=max(int(thresholds.e1rm_window_days), 0))
     ).isoformat()
+    # Under-MEV facts judge a multi-week window (issue #96); widen
+    # the frame to cover it when the configured window reaches past
+    # the e1RM window, so no landmark average is judged on a
+    # truncated frame.
+    volume_cfg = view.features.volume
+    if volume_cfg.under_mev_enabled and volume_cfg.landmarks:
+        monday = dt.date.fromisoformat(week_start)
+        under_start = (
+            monday - dt.timedelta(weeks=max(1, int(volume_cfg.under_mev_weeks)) - 1)
+        ).isoformat()
+        window_start = min(window_start, under_start)
     context = RuleContext.from_view(
         view,
         start=min(week_start, window_start),
@@ -887,6 +1103,26 @@ def build_document(
         for exercise_id in all_candidates
     }
 
+    # Competition window, resolved exactly as the Python top-set stage
+    # resolves it: athlete profile as-of the date + resolver settings.
+    # Taper withholds top-set structure (blocker below); peak pins the
+    # top-set RIR to 1. Neither moves a load — Python has no taper or
+    # peak load multiplier, so the core must not invent one (#88).
+    profile = view.athlete_profile(as_of=for_date) or {}
+    competition = top_set.competition_window(
+        profile.get("competition_date"), for_date, settings
+    )
+    undulation_doc, dup_by_slot = _dup_facts(
+        view,
+        template,
+        taxonomy=taxonomy,
+        raw_pools=raw_pools,
+        competition=competition,
+    )
+    under_mev_doc = _under_mev_facts(
+        view, context, for_date=for_date, injury=injury, taxonomy=taxonomy
+    )
+
     slots = []
     for position, slot in enumerate(template.slots):
         role = generator._slot_role(slot, main_slot)
@@ -911,6 +1147,7 @@ def build_document(
                         slot, role, policy, main_slot, taxonomy
                     )
                 ),
+                "dup": dup_by_slot.get(slot.id),
                 "previous_choice": _previous_choice(
                     previous.get(position), taxonomy=taxonomy, registry=registry
                 ),
@@ -938,6 +1175,7 @@ def build_document(
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
                         for_date=for_date,
+                        dup=dup_by_slot.get(slot.id),
                     )
                     for exercise_id in raw_pools[slot.id]
                 ],
@@ -993,15 +1231,6 @@ def build_document(
         view, for_date, [], session_type=session_type
     )
     flare_level = _flare_level_as_of(conn, for_date=for_date)
-    # Competition window, resolved exactly as the Python top-set stage
-    # resolves it: athlete profile as-of the date + resolver settings.
-    # Taper withholds top-set structure (blocker below); peak pins the
-    # top-set RIR to 1. Neither moves a load — Python has no taper or
-    # peak load multiplier, so the core must not invent one (#88).
-    profile = view.athlete_profile(as_of=for_date) or {}
-    competition = top_set.competition_window(
-        profile.get("competition_date"), for_date, settings
-    )
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
@@ -1041,10 +1270,13 @@ def build_document(
                 "intent": str(settings.top_set_mode),
                 "backoff_percent": float(settings.top_set_backoff_percent),
                 "fallback_above_rir": int(settings.top_set_fallback_above_rir),
-                # Peak resolves to RIR 1 (top_set.resolved_top_set_rir);
-                # otherwise the strength-scheme value, as before — the
-                # undulation scheme itself is not exported (stub).
-                "top_rir": 1 if competition == "peak" else int(settings.top_set_rir_strength),
+                # No-DUP top-set RIR (off scheme / competition peak).
+                # With DUP the core uses the slot's final-scheme RIR
+                # (dup.top_rir), so a maximal week tops at the maximal
+                # RIR and a fallback candidate at the strength RIR.
+                "top_rir": top_set.resolved_top_set_rir(
+                    scheme=None, window=competition, settings=settings
+                )[0],
                 "blockers": {
                     # Deload is stamped by the adapter when a deload
                     # decision is active (rust_prescriber.export_document);
@@ -1056,10 +1288,12 @@ def build_document(
             },
         },
         "modifiers": {
-            # Core-owned modifier input only (schema v4/v5). Unknown
+            # Core-owned modifier input only (schema v4+). Unknown
             # flare stays null, never assumed favourable.
             "flare_level": flare_level,
         },
+        "undulation": undulation_doc,
+        "under_mev": under_mev_doc,
         "settings": {
             "dwell": {
                 "target": int(settings.dwell_target),

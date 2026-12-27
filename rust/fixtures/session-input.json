@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat"
@@ -23,6 +23,7 @@
       "permitted_patterns": [
         "power_jump"
       ],
+      "dup": null,
       "previous_choice": null,
       "candidates": [
         {
@@ -85,6 +86,20 @@
       "permitted_patterns": [
         "squat"
       ],
+      "dup": {
+        "layer": "main",
+        "scheme_name": "maximal",
+        "reps_low": 1,
+        "reps_high": 3,
+        "fallback_name": "strength",
+        "fallback_reps_low": 3,
+        "fallback_reps_high": 5,
+        "excluded_exercise_ids": [],
+        "override_exercise_ids": [],
+        "warning_exercise_ids": [],
+        "top_rir": 1,
+        "fallback_top_rir": 2
+      },
       "previous_choice": {
         "exercise_id": "synthetic_ssb_squat",
         "pattern": "squat",
@@ -347,6 +362,20 @@
       "permitted_patterns": [
         "horizontal_push"
       ],
+      "dup": {
+        "layer": "main",
+        "scheme_name": "maximal",
+        "reps_low": 1,
+        "reps_high": 3,
+        "fallback_name": "strength",
+        "fallback_reps_low": 3,
+        "fallback_reps_high": 5,
+        "excluded_exercise_ids": [],
+        "override_exercise_ids": [],
+        "warning_exercise_ids": [],
+        "top_rir": 1,
+        "fallback_top_rir": 2
+      },
       "previous_choice": {
         "exercise_id": "synthetic_narrow_bench",
         "pattern": "horizontal_push",
@@ -515,6 +544,20 @@
         "horizontal_pull",
         "vertical_pull"
       ],
+      "dup": {
+        "layer": "accessory",
+        "scheme_name": "accessory",
+        "reps_low": 8,
+        "reps_high": 12,
+        "fallback_name": "accessory",
+        "fallback_reps_low": 8,
+        "fallback_reps_high": 12,
+        "excluded_exercise_ids": [],
+        "override_exercise_ids": [],
+        "warning_exercise_ids": [],
+        "top_rir": 2,
+        "fallback_top_rir": 2
+      },
       "previous_choice": null,
       "candidates": [
         {
@@ -666,6 +709,20 @@
       "permitted_patterns": [
         "core_anti_extension"
       ],
+      "dup": {
+        "layer": "accessory",
+        "scheme_name": "accessory",
+        "reps_low": 8,
+        "reps_high": 12,
+        "fallback_name": "accessory",
+        "fallback_reps_low": 8,
+        "fallback_reps_high": 12,
+        "excluded_exercise_ids": [],
+        "override_exercise_ids": [],
+        "warning_exercise_ids": [],
+        "top_rir": 2,
+        "fallback_top_rir": 2
+      },
       "previous_choice": null,
       "candidates": [
         {
@@ -730,6 +787,20 @@
       "permitted_patterns": [
         "core_isometric"
       ],
+      "dup": {
+        "layer": "accessory",
+        "scheme_name": "accessory",
+        "reps_low": 8,
+        "reps_high": 12,
+        "fallback_name": "accessory",
+        "fallback_reps_low": 8,
+        "fallback_reps_high": 12,
+        "excluded_exercise_ids": [],
+        "override_exercise_ids": [],
+        "warning_exercise_ids": [],
+        "top_rir": 2,
+        "fallback_top_rir": 2
+      },
       "previous_choice": null,
       "candidates": [
         {
@@ -816,7 +887,7 @@
         }
       ],
       "band_low_total_sets": 28.4,
-      "band_high_total_sets": 34.6,
+      "band_high_total_sets": 36.0,
       "tolerance": 0.1,
       "band_min_sets": 1.0
     },
@@ -835,6 +906,42 @@
   },
   "modifiers": {
     "flare_level": 0
+  },
+  "undulation": {
+    "cycle_week": 3,
+    "plan": [
+      {
+        "layer": "main",
+        "scheme_name": "maximal"
+      },
+      {
+        "layer": "accessory",
+        "scheme_name": "accessory"
+      }
+    ]
+  },
+  "under_mev": {
+    "enabled": true,
+    "add_sets": 1,
+    "max_sets_per_item": 8,
+    "groups": [
+      {
+        "group": "horizontal_pull",
+        "mev": 4.0,
+        "average_sets": 2.0,
+        "weeks": 3,
+        "status": "under",
+        "blocked_region": null
+      },
+      {
+        "group": "squat",
+        "mev": 6.0,
+        "average_sets": 7.0,
+        "weeks": 3,
+        "status": "within",
+        "blocked_region": null
+      }
+    ]
   },
   "settings": {
     "dwell": {

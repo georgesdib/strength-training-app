@@ -4,14 +4,15 @@
 
 use crate::input::{SlotInput, TimeSettings};
 
-/// Estimate minutes for the emitted slots and their warm-up counts.
+/// Estimate minutes for the emitted slots (with their effective
+/// set counts, under-MEV additions included) and warm-up counts.
 #[must_use]
-pub fn estimate_minutes(emitted: &[(&SlotInput, usize)], settings: &TimeSettings) -> f64 {
+pub fn estimate_minutes(emitted: &[(&SlotInput, u32, usize)], settings: &TimeSettings) -> f64 {
     let seconds: f64 = emitted
         .iter()
-        .map(|(slot, warmups)| {
+        .map(|(slot, sets, warmups)| {
             let rest = f64::from(slot.scheme.rest_seconds.unwrap_or(0));
-            f64::from(slot.scheme.sets) * (settings.set_seconds + rest)
+            f64::from(*sets) * (settings.set_seconds + rest)
                 + f64::from(u32::try_from(*warmups).unwrap_or(u32::MAX))
                     * settings.warmup_set_seconds
         })
@@ -31,6 +32,6 @@ mod tests {
         let doc = input();
         let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
         // 3 sets * (30 + 120) + 4 warmups * 30 = 570s = 9.5 min
-        assert_eq!(estimate_minutes(&[(&s, 4)], &doc.settings.time), 9.5);
+        assert_eq!(estimate_minutes(&[(&s, 3, 4)], &doc.settings.time), 9.5);
     }
 }

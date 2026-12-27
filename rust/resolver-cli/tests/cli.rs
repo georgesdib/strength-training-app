@@ -29,7 +29,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 5);
+    assert_eq!(document["schema_version"], 6);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -46,18 +46,22 @@ fn valid_fixture_input_yields_resolved_selection() {
             "synthetic_ab_wheel"
         ]
     );
-    // P2: SSB squat e1RM 140, reps-low 3 @ RIR 2 -> 120.0 kg;
-    // top set @ RIR 1 -> 123.5, back-offs 104.5.
-    assert_eq!(document["assignment"][1]["load_kg"], 120.0);
+    // DUP week 3 (issue #96): SSB squat e1RM 140 at maximal reps-low
+    // 1 @ RIR 2 -> 127.0 kg; top set @ maximal RIR 1 -> 131.0,
+    // back-offs 111.0. Under-MEV adds a set to the accessory row.
+    assert_eq!(document["assignment"][1]["load_kg"], 127.0);
+    assert_eq!(document["assignment"][1]["dup_scheme_name"], "maximal");
+    assert_eq!(document["assignment"][3]["sets"], 4);
+    assert_eq!(document["assignment"][3]["under_mev_added_sets"], 1);
     assert_eq!(document["assignment"][1]["needs_load_basis"], false);
     assert_eq!(document["assignment"][1]["top_set"]["status"], "applied");
     assert_eq!(
         document["assignment"][1]["top_set"]["top_set"]["load_kg"],
-        123.5
+        131.0
     );
     assert_eq!(
         document["assignment"][1]["top_set"]["back_offs"][0]["load_kg"],
-        104.5
+        111.0
     );
     assert!(!document["assignment"][1]["warmups"]
         .as_array()
@@ -84,7 +88,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([5]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([6]));
 }
 
 #[test]

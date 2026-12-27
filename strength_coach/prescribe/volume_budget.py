@@ -529,6 +529,39 @@ def week_bounds(on_date: str) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
+def active_injury_volume_keys(signal: Any, taxonomy: Any = None) -> dict[str, str]:
+    """Volume-pattern keys that must not receive *added* sets while a region is active.
+
+    Direct links only. A lift may load a region indirectly and still be trained, but an active
+    region must not have its weekly volume raised: the load ceiling and MOD-BACK-001 control
+    effort and erector dose, never the set count. The weekly budget's top-up and the under-MEV
+    progression both read this map and skip a blocked pattern (DEC-INJURY-12); *trimming* a
+    pattern is still allowed.
+
+    The low back is included here, unlike the load ceiling: this lever adds volume, which is
+    exactly what an active back should not receive.
+
+    Returns pattern key -> the region that blocks it. Deterministic: the signal preserves
+    configuration order, so the first active region naming a key wins. Shared by the Python
+    engine and the Rust exporter (issue #96); `taxonomy` lets the exporter resolve pattern
+    keys against the same taxonomy it exports.
+    """
+    from strength_coach.features import injury_signal as injury_signal_feature
+
+    blocked: dict[str, str] = {}
+    for region in signal.regions:
+        if region.status != injury_signal_feature.STATUS_ACTIVE:
+            continue
+        for exercise_id in region.direct_exercises:
+            if str(exercise_id).startswith("pattern:"):
+                key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1])
+            else:
+                key = pattern_key(str(exercise_id), taxonomy)
+            if key and str(key) in MANAGED_KEYS:
+                blocked.setdefault(str(key), region.region)
+    return blocked
+
+
 def pattern_key(
     exercise_id: str,
     taxonomy: Mapping[str, Any] | exercises.Taxonomy | None = None,

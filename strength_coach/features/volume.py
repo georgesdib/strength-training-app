@@ -351,3 +351,41 @@ def compute(
             "complete": training_weeks == len(labels),
         },
     }
+
+
+def reset_weeks(
+    breaks: Iterable[Mapping[str, Any]], for_date: str, weeks: int
+) -> tuple[int, ...]:
+    """ISO weeks to reset the under-MEV clock: declared breaks/deloads in the window.
+
+    Shared by the Python reducer and the Rust exporter (issue #96) so
+    both paths judge the same evidence chain.
+    """
+    end = cast(pd.Timestamp, pd.Timestamp(for_date))
+    current = cast(pd.Timestamp, end.normalize()) - pd.Timedelta(days=end.weekday())
+    start = current - pd.Timedelta(weeks=max(1, weeks) - 1)
+
+    cancelled = {
+        int(row["cancels_break_id"]) for row in breaks
+        if row.get("cancels_break_id") is not None
+    }
+    out: set[int] = set()
+    for row in breaks:
+        if row.get("cancels_break_id") is not None:
+            continue
+        if int(row["break_id"]) in cancelled:
+            continue
+        begins = cast(
+            pd.Timestamp,
+            max(start, cast(pd.Timestamp, pd.Timestamp(str(row["starts_on"])))),
+        )
+        finish = min(end, cast(pd.Timestamp, pd.Timestamp(str(row["ends_on"]))))
+        if finish < begins:
+            continue
+        cursor = cast(
+            pd.Timestamp, begins.normalize() - pd.Timedelta(days=begins.weekday())
+        )
+        while cursor <= finish:
+            out.add(int(cursor.isocalendar()[1]))
+            cursor = cast(pd.Timestamp, cursor + pd.Timedelta(days=7))
+    return tuple(sorted(out))

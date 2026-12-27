@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 5;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +40,15 @@ pub struct ResolverInput {
     /// `rust/README.md` modifier ownership). `None` is unknown and
     /// neutral, never assumed favourable; it is named in diagnostics.
     pub modifiers: ModifierInputs,
+    /// DUP (weekly undulation) session facts, resolved adapter-side
+    /// from the YAML cycle and block anchor (schema v6, issue #96).
+    /// `None` = no DUP this session (disabled or no block anchor):
+    /// template schemes apply unchanged, never a guessed week.
+    pub undulation: Option<UndulationFacts>,
+    /// Under-MEV accessory progression facts (schema v6, issue #96):
+    /// multi-week landmark averages resolved adapter-side; the core
+    /// owns the obligation to add the set (or record why it cannot).
+    pub under_mev: UnderMevInput,
     /// Algorithm settings, all supplied: criterion order, role-quality
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
@@ -82,6 +91,14 @@ pub struct SlotInput {
     pub scheme: Scheme,
     /// Patterns a candidate may have and still fill this slot (hard eligibility).
     pub permitted_patterns: Vec<String>,
+    /// Resolved DUP scheme for this slot (schema v6), or `None` when
+    /// DUP does not apply (no plan, no layer scheme, power slot, or a
+    /// forced substitution slot, whose amend shape is never undulated).
+    /// Applicability depends on the chosen exercise, so the exporter
+    /// supplies the scheme, its fallback and the exclusion/override
+    /// lists; the core picks per chosen candidate and solves loads at
+    /// the final reps.
+    pub dup: Option<DupSlot>,
     /// Exercise actually performed in this slot in the last completed session
     /// of the same type, with the taxonomy facts specificity needs, if known.
     /// `None` is neutral (the supplied specificity missing class),
@@ -172,6 +189,132 @@ pub struct Scheme {
     pub power: bool,
     /// Stop rule for power work instead of an RIR target, when configured.
     pub quality_stop: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Session DUP facts: the cycle week and the layer->scheme plan the
+/// adapter resolved from the YAML cycle + block anchor. The core
+/// never reads the cycle or the anchor; it reports these back in
+/// diagnostics so notes parity needs no second resolution.
+pub struct UndulationFacts {
+    /// Position in the DUP cycle, 1-based.
+    pub cycle_week: u32,
+    /// Layer -> scheme plan in configured order (order is part of
+    /// note parity: the DUP week warning lists layers as configured).
+    pub plan: Vec<UndulationLayer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One layer of the DUP plan.
+pub struct UndulationLayer {
+    /// Layer name (`main`/`accessory`).
+    pub layer: String,
+    /// Scheme name configured for the layer this week.
+    pub scheme_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One slot's resolved DUP scheme. Sets/RIR/rest stay the slot
+/// scheme's; DUP moves reps only. The fallback is the scheme the
+/// Python applicability rule substitutes when the plan scheme does
+/// not apply to the chosen exercise (excluded, or a main-only scheme
+/// on a non-essential slot — the adapter pre-resolves the latter, so
+/// `scheme_name` here already reflects it; exclusion is the only
+/// candidate-dependent branch left for the core).
+pub struct DupSlot {
+    /// Layer this slot undulates on (`main` if essential, else
+    /// `accessory`), resolved adapter-side.
+    pub layer: String,
+    /// Plan scheme name for the layer.
+    pub scheme_name: String,
+    /// Plan scheme rep range.
+    pub reps_low: u32,
+    pub reps_high: u32,
+    /// Fallback scheme name when the plan scheme is excluded for the
+    /// chosen exercise.
+    pub fallback_name: String,
+    /// Fallback rep range.
+    pub fallback_reps_low: u32,
+    pub fallback_reps_high: u32,
+    /// Exercises the plan scheme excludes (YAML scheme `exclude`).
+    pub excluded_exercise_ids: Vec<String>,
+    /// Excluded exercises the configured override re-allows (the
+    /// maximal-hinge allowlist, YAML-owned); only honoured when the
+    /// adapter resolved the override flag on.
+    pub override_exercise_ids: Vec<String>,
+    /// Exercises whose selection on the plan scheme must carry the
+    /// maximal-hinge warning (DEC-RESOLVER-04), resolved adapter-side
+    /// from scheme/essentiality/pattern so the core compiles in no
+    /// scheme name or pattern vocabulary.
+    pub warning_exercise_ids: Vec<String>,
+    /// Resolved top-set RIR for the plan scheme (main layer), or
+    /// `None` when the configured RIR is above the fallback ceiling
+    /// (top-set structure then withholds as outside policy, as
+    /// Python). The top set must see the final scheme, so this
+    /// travels per slot rather than as one session value.
+    pub top_rir: Option<u32>,
+    /// Resolved top-set RIR for the fallback scheme.
+    pub fallback_top_rir: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Multi-week landmark status for one volume group, judged
+/// adapter-side over the configured under-MEV window.
+pub enum LandmarkStatus {
+    Under,
+    Within,
+    High,
+    Over,
+    /// Too few observed training weeks (or a declared break reset
+    /// the clock): no obligation on stale evidence.
+    InsufficientTraining,
+    /// No landmark configured for the group.
+    Untargeted,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One landmark group's multi-week facts. Supplied for every judged
+/// group, not only under ones, so diagnostics reconstruct the whole
+/// decision; the obligation applies to `under` groups only.
+pub struct UnderMevGroup {
+    /// Volume-target (landmark) group key.
+    pub group: String,
+    /// Minimum effective volume landmark, sets/week.
+    pub mev: f64,
+    /// Average weekly sets over the window (effective accounting as
+    /// configured adapter-side).
+    pub average_sets: f64,
+    /// Window length in weeks the average was judged over.
+    pub weeks: u32,
+    /// Judged status.
+    pub status: LandmarkStatus,
+    /// Active injury region whose direct links load this group:
+    /// added volume is blocked (DEC-INJURY-12), never silently
+    /// dropped. `None` = not injury-blocked.
+    pub blocked_region: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Under-MEV progression inputs (schema v6, issue #96). All numbers
+/// are YAML-owned and supplied; a disabled feature still carries
+/// them so the document states the configuration honestly.
+pub struct UnderMevInput {
+    /// Whether the progression is enabled (and landmarks exist).
+    pub enabled: bool,
+    /// Sets to add to the first eligible accessory item per under
+    /// group.
+    pub add_sets: u32,
+    /// Per-item set ceiling the addition may not cross.
+    pub max_sets_per_item: u32,
+    /// Judged landmark groups, adapter order (core acts in sorted
+    /// group order, as Python did).
+    pub groups: Vec<UnderMevGroup>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,10 +546,12 @@ pub struct TopSetConstraint {
     pub backoff_percent: f64,
     /// Ceiling for the top-set RIR.
     pub fallback_above_rir: u32,
-    /// Resolved top-set RIR for the main scheme/competition window
-    /// (competition peak resolves to 1 in the exporter), before the
-    /// fallback cap in core.
-    pub top_rir: u32,
+    /// Resolved top-set RIR when no DUP scheme applies (off scheme /
+    /// competition peak, resolved in the exporter), before the
+    /// fallback cap in core. `None` = configured RIR above the
+    /// ceiling: structure withholds as outside policy. With DUP,
+    /// the slot's final-scheme RIR (`DupSlot::top_rir`) wins.
+    pub top_rir: Option<u32>,
     /// Session blockers that prevent top-set structure, resolved by the
     /// exporter/adapter (deload, competition taper, flare). These only
     /// withhold structure in core; the deload load/set reduction itself
@@ -449,7 +594,7 @@ pub struct ContinuityAnchor {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Algorithm settings. Hierarchy shape is code; thresholds, class
-/// values and constants are supplied (schema v5: role-quality settings
+/// values and constants are supplied (since schema v5: role-quality settings
 /// exported from `resolver-role-quality.v1.yaml`, so a config edit
 /// moves this comparison; YAML is authoritative).
 pub struct Settings {
@@ -599,7 +744,7 @@ pub struct TaxMandatoryAxes {
 }
 
 /// Role-quality policy exported from `resolver-role-quality.v1.yaml`
-/// (schema v5, issue #88): before this, thresholds/classes were
+/// (since schema v5, issue #88): before this, thresholds/classes were
 /// compiled constants and a config edit silently did not move Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

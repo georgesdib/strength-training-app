@@ -1416,3 +1416,105 @@ def test_model_suggested_substitution_acceptance_resolves_via_rust(monkeypatch):
         assert "rust_forced_substitution" in accepted_item["refs"]
     finally:
         store.close()
+
+
+def test_convert_programme_notes_final_shape_and_snapshot() -> None:
+    """#96: conversion notes come from core diagnostics; the item
+    builder and snapshot see final DUP reps / under-MEV sets."""
+    from strength_coach.prescribe.models import PrescriptionItem
+
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text()
+    )
+    output = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-output-resolved.json").read_text()
+    )
+    seen: dict[str, tuple[int, int, int]] = {}
+
+    def builder(slot, exercise_id, order_index):
+        scheme = slot["scheme"]
+        seen[slot["id"]] = (
+            scheme["sets"], scheme["reps_low"], scheme["reps_high"]
+        )
+        return (
+            PrescriptionItem(
+                order_index=order_index,
+                exercise_id=exercise_id,
+                sets=scheme["sets"],
+                reps_low=scheme["reps_low"],
+                reps_high=scheme["reps_high"],
+                load_kg=None,
+                load_basis="synthetic",
+                rounding_increment_kg=2.5,
+                rir_target=scheme.get("rir_target"),
+                rest_s=scheme.get("rest_seconds"),
+                essential=bool(slot.get("essential")),
+            ),
+            [],
+        )
+
+    converted = rust_prescriber.convert(
+        document, output, item_builder=builder, require_can_do=False
+    )
+    assert converted.undulation_week == 3
+    assert converted.undulation_note == {
+        "main": "maximal", "accessory": "accessory"
+    }
+    assert converted.under_mev_note == {
+        "applied": True,
+        "changes": ["horizontal_pull:synthetic_dumbbell_row+1"],
+        "exercise_ids": ["synthetic_dumbbell_row"],
+        "injury_blocked": [],
+    }
+    assert any(
+        warning.startswith("DUP week 3: main maximal, accessory accessory")
+        for warning in converted.warnings
+    )
+    assert any(
+        warning.startswith("MOD-VOL-002: under-MEV accessory progression:")
+        for warning in converted.warnings
+    )
+    # Builder saw final shapes: maximal mains, under-MEV row at 4 sets.
+    assert seen["squat_main"] == (3, 1, 3)
+    assert seen["accessory_row"] == (4, 8, 12)
+    assert seen["power"] == (3, 3, 5)
+    by_exercise = {item.exercise_id: item for item in converted.items}
+    row = by_exercise["synthetic_dumbbell_row"]
+    assert row.sets == 4
+    assert "MOD-VOL-002" in row.rationale_refs
+    assert (by_exercise["synthetic_ssb_squat"].reps_low,
+            by_exercise["synthetic_ssb_squat"].reps_high) == (1, 3)
+
+    snapshot, _metadata = rust_prescriber.snapshot_and_metadata(
+        document=document,
+        converted=converted,
+        for_date="2026-11-02",
+        session_type="squat",
+        seed=42,
+        seed_source="synthetic",
+        template_digest="synthetic",
+        policy_digest="synthetic",
+        catalogue_digest="synthetic",
+        cli_path="synthetic",
+    )
+    slots = {slot["id"]: slot for slot in snapshot["slots"]}
+    assert slots["squat_main"]["reps_low"] == 1
+    assert slots["squat_main"]["reps_high"] == 3
+    assert slots["accessory_row"]["sets"] == 4
+    assert snapshot["rust"]["diagnostics"]["undulation"]["cycle_week"] == 3
+    assert snapshot["rust"]["diagnostics"]["under_mev"]["applied"] is True
+
+
+def test_forced_prune_neutralises_programme_facts() -> None:
+    """#96: a forced amend shape never grows DUP or an under-MEV set."""
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text()
+    )
+    pruned = rust_prescriber._prune_to_forced_slot(
+        copy.deepcopy(document), "squat_main"
+    )
+    assert [slot["id"] for slot in pruned["slots"]] == ["squat_main"]
+    assert pruned["slots"][0]["dup"] is None
+    assert pruned["undulation"] is None
+    assert pruned["under_mev"]["enabled"] is False
+    assert pruned["under_mev"]["groups"] == []

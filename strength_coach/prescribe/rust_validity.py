@@ -5,7 +5,8 @@ containment, hard eligibility, dwell cap, choose-one exactly-one (with the
 documented empty-pool skip rules), per-exposure spinal cap, required-pattern
 coverage by distinct slots, scheme fidelity, load consistency (modifier
 arithmetic, Epley at reps-low, rounding down to the increment), top-set
-structure, warm-up ramp, volume ledger and time estimate.
+structure, warm-up ramp, volume ledger, time estimate, DUP final
+scheme and under-MEV obligation (issue #96).
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -33,7 +34,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 5
+SUPPORTED_SCHEMA_VERSION = 6
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -139,7 +140,8 @@ def _adjusted_e1rm(
 ) -> tuple[float, int, int | None]:
     """(adjusted e1RM, RIR add, RIR floor) per the README modifier rules.
 
-    Core-owned modifiers only (schema v4/v5, issue #88): flare reduction
+    Core-owned modifiers only (schema v6; issue #88 removed the
+    invented readiness/deload/taper modifiers): flare reduction
     and RIR floors, continuity gap scaling with anchor cap, combined
     factor clamped to the supplied bounds. Readiness is retired and
     deload/taper/per-lift adjustment are Python-owned, so none of them
@@ -184,6 +186,138 @@ def _adjusted_e1rm(
     return adjusted, rir_add, rir_floor
 
 
+
+def _final_scheme(
+    slot: dict[str, Any], candidate: dict[str, Any]
+) -> tuple[str | None, int, int, bool]:
+    """Final DUP scheme (name, reps_low, reps_high, fallback_used).
+
+    Restated from rust/README.md programme shaping (issue #96): power
+    slots never undulate; the fallback applies exactly when the plan
+    scheme excludes the chosen exercise and no override re-allows it.
+    """
+    scheme = slot["scheme"]
+    dup = slot.get("dup")
+    if not dup or scheme.get("power"):
+        return None, int(scheme["reps_low"]), int(scheme["reps_high"]), False
+    exercise_id = candidate.get("exercise_id")
+    excluded = exercise_id in (dup.get("excluded_exercise_ids") or ()) and (
+        exercise_id not in (dup.get("override_exercise_ids") or ())
+    )
+    if excluded:
+        return (
+            str(dup["fallback_name"]),
+            int(dup["fallback_reps_low"]),
+            int(dup["fallback_reps_high"]),
+            True,
+        )
+    return str(dup["scheme_name"]), int(dup["reps_low"]), int(dup["reps_high"]), False
+
+
+def _under_mev_plan(
+    document: dict[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+) -> tuple[list[int], dict[str, Any]]:
+    """Recompute the under-MEV obligation (issue #96).
+
+    First eligible non-essential item per under group (sorted group
+    order), capped per item; injury, no-accessory, ceiling and
+    time-target blocks documented. The time block is judged on the
+    evaluator estimate (template sets + warm-up allowance) plus each
+    accepted addition, against the supplied target.
+    """
+    cfg = document.get("under_mev") or {}
+    outcome: dict[str, Any] = {
+        "applied": False,
+        "changes": [],
+        "exercise_ids": [],
+        "injury_blocked": [],
+        "blocked": [],
+    }
+    added = [0] * len(chosen)
+    if not cfg.get("enabled"):
+        return added, outcome
+    time_settings = (document.get("settings") or {}).get("time") or {}
+    estimate = (
+        sum(
+            float(slot["scheme"]["sets"])
+            * (
+                float(time_settings.get("set_seconds") or 0.0)
+                + float(slot["scheme"].get("rest_seconds") or 0)
+            )
+            for slot, _c, _e in chosen
+        )
+        / 60.0
+        + float(time_settings.get("warmup_estimate_minutes") or 0.0)
+    ) if chosen else 0.0
+    target = (document.get("constraints") or {}).get("time_target_minutes")
+    under = sorted(
+        (
+            row
+            for row in cfg.get("groups") or []
+            if isinstance(row, dict) and row.get("status") == "under"
+        ),
+        key=lambda row: str(row.get("group")),
+    )
+    for row in under:
+        group = str(row.get("group"))
+        position = next(
+            (
+                index
+                for index, (slot, candidate, _e) in enumerate(chosen)
+                if not slot.get("essential")
+                and candidate.get("volume_target_key") == group
+            ),
+            None,
+        )
+        if position is None:
+            outcome["blocked"].append(
+                {
+                    "group": group,
+                    "reason": "no_eligible_accessory",
+                    "region": row.get("blocked_region"),
+                }
+            )
+            continue
+        if row.get("blocked_region"):
+            outcome["injury_blocked"].append(
+                {"key": group, "region": row["blocked_region"]}
+            )
+            outcome["blocked"].append(
+                {"group": group, "reason": "injury", "region": row["blocked_region"]}
+            )
+            continue
+        slot, candidate, _entry = chosen[position]
+        current = int(slot["scheme"]["sets"]) + added[position]
+        add = min(
+            int(cfg.get("add_sets") or 0),
+            int(cfg.get("max_sets_per_item") or 0) - current,
+        )
+        if add <= 0:
+            outcome["blocked"].append(
+                {"group": group, "reason": "max_sets_per_item", "region": None}
+            )
+            continue
+        cost = (
+            add
+            * (
+                float(time_settings.get("set_seconds") or 0.0)
+                + float(slot["scheme"].get("rest_seconds") or 0)
+            )
+            / 60.0
+        )
+        if target is not None and estimate + cost > float(target) + EPS:
+            outcome["blocked"].append(
+                {"group": group, "reason": "time_target", "region": None}
+            )
+            continue
+        estimate += cost
+        added[position] += add
+        outcome["applied"] = True
+        outcome["changes"].append(f"{group}:{candidate.get('exercise_id')}+{add}")
+        outcome["exercise_ids"].append(candidate.get("exercise_id"))
+    return added, outcome
+
 def _expected_load(
     slot: dict[str, Any],
     candidate: dict[str, Any],
@@ -227,7 +361,7 @@ def _expected_load(
     effective_rir = int(scheme["rir_low"]) + rir_add
     if rir_floor is not None:
         effective_rir = max(effective_rir, rir_floor)
-    raw = _epley_load(adjusted, int(scheme["reps_low"]), effective_rir)
+    raw = _epley_load(adjusted, _final_scheme(slot, candidate)[1], effective_rir)
     increment = _num(candidate.get("load_increment_kg"))
     if increment is not None and increment > 0:
         load = _round_down(raw, increment)
@@ -243,6 +377,8 @@ def _expected_top_set(
     candidate: dict[str, Any],
     document: dict[str, Any],
     adjusted: float | None,
+    *,
+    effective_sets: int | None = None,
 ) -> dict[str, Any] | None:
     """Expected top-set block for a chosen slot (None for non-main)."""
     if slot.get("role") != "main":
@@ -257,7 +393,8 @@ def _expected_top_set(
     if intent == "off":
         return block("not_applicable", "intent_off")
     scheme = slot["scheme"]
-    if int(scheme["sets"]) < 2:
+    sets = int(effective_sets if effective_sets is not None else scheme["sets"])
+    if sets < 2:
         return block("not_applicable", "fewer_than_two_sets")
     safety = bool(candidate.get("top_set_safety_override"))
     blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
@@ -284,30 +421,39 @@ def _expected_top_set(
         return block(blocked_status, "safety_override" if safety else "outside_policy")
     if adjusted is None:
         return block(blocked_status, "no_usable_load")
-    # No readiness raise (retired, DEC-READINESS-25): the supplied
-    # top RIR, capped at the fallback ceiling.
-    top_rir = min(int(constraint["top_rir"]), int(constraint["fallback_above_rir"]))
+    # No readiness raise (retired, DEC-READINESS-25). Top RIR sees
+    # the final DUP scheme (issue #96): the slot's plan/fallback RIR
+    # when DUP applies, else the session value; a supplied null
+    # (configured RIR above the ceiling) withholds as outside policy.
+    _name, reps_low, reps_high, fallback_used = _final_scheme(slot, candidate)
+    dup = slot.get("dup") or {}
+    resolved_top_rir = (
+        dup.get("fallback_top_rir" if fallback_used else "top_rir")
+        if _name is not None
+        else constraint.get("top_rir")
+    )
+    if resolved_top_rir is None:
+        return block(blocked_status, "safety_override" if safety else "outside_policy")
+    top_rir = min(int(resolved_top_rir), int(constraint["fallback_above_rir"]))
     increment = _num(candidate.get("load_increment_kg"))
     inc = increment if increment is not None and increment > 0 else 0.01
-    top_load = _round_down(
-        _epley_load(adjusted, int(scheme["reps_low"]), top_rir), inc
-    )
+    top_load = _round_down(_epley_load(adjusted, reps_low, top_rir), inc)
     backoff_load = _round_down(top_load * float(constraint["backoff_percent"]), inc)
     return {
         "status": "applied",
         "reason": None,
         "top_set": {
             "sets": 1,
-            "reps_low": scheme["reps_low"],
-            "reps_high": scheme["reps_high"],
+            "reps_low": reps_low,
+            "reps_high": reps_high,
             "rir": top_rir,
             "load_kg": top_load,
         },
         "back_offs": [
             {
-                "sets": int(scheme["sets"]) - 1,
-                "reps_low": scheme["reps_low"],
-                "reps_high": scheme["reps_high"],
+                "sets": sets - 1,
+                "reps_low": reps_low,
+                "reps_high": reps_high,
                 "rir": scheme.get("rir_low"),
                 "load_kg": backoff_load,
             }
@@ -412,6 +558,40 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             fail("diagnostics.search is not a JSON object")
         if not is_dict_or_none(diagnostics.get("quality_key")):
             fail("diagnostics.quality_key is not a JSON object")
+        if not is_dict_or_none(diagnostics.get("undulation")):
+            fail("diagnostics.undulation is not a JSON object or null")
+        elif isinstance(diagnostics.get("undulation"), dict):
+            undulation = diagnostics["undulation"]
+            if undulation.get("plan") is not None and not is_list_of_dicts(
+                undulation.get("plan")
+            ):
+                fail("diagnostics.undulation.plan is not a list of JSON objects")
+            if undulation.get("applied") is not None and not is_list_of_dicts(
+                undulation.get("applied")
+            ):
+                fail(
+                    "diagnostics.undulation.applied is not a list of JSON objects"
+                )
+        if diagnostics.get("under_mev") is not None and not isinstance(
+            diagnostics.get("under_mev"), dict
+        ):
+            fail("diagnostics.under_mev is not a JSON object")
+        elif isinstance(diagnostics.get("under_mev"), dict):
+            under_mev = diagnostics["under_mev"]
+            for field in ("changes", "exercise_ids"):
+                value = under_mev.get(field)
+                if value is not None and not (
+                    isinstance(value, list)
+                    and all(isinstance(item, str) for item in value)
+                ):
+                    fail(f"diagnostics.under_mev.{field} is not a list of strings")
+            for field in ("injury_blocked", "blocked"):
+                if under_mev.get(field) is not None and not is_list_of_dicts(
+                    under_mev.get(field)
+                ):
+                    fail(
+                        f"diagnostics.under_mev.{field} is not a list of JSON objects"
+                    )
     if output.get("warnings") is not None and not is_list_of_dicts(
         output.get("warnings")
     ):
@@ -443,6 +623,22 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             entry.get("modifier_reasons"), list
         ):
             fail(f"assignment[{index}].modifier_reasons is not a list")
+        if entry.get("dup_scheme_name") is not None and not isinstance(
+            entry.get("dup_scheme_name"), str
+        ):
+            fail(f"assignment[{index}].dup_scheme_name is not a string or null")
+        for field in ("sets", "reps_low", "reps_high", "under_mev_added_sets"):
+            value = entry.get(field)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
+                fail(f"assignment[{index}].{field} is not an integer")
+        for field in ("load_kg", "adjusted_e1rm_kg", "effective_rir"):
+            value = entry.get(field)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float))
+            ):
+                fail(f"assignment[{index}].{field} is not a number")
         if entry.get("warmups") is not None and not is_list_of_dicts(
             entry.get("warmups")
         ):
@@ -524,6 +720,28 @@ def validate_output(
             )
         if output.get("assignment"):
             fail("malformed_infeasible", "infeasible output carries an assignment")
+        # Programme shaping has no assignment to shape on an
+        # infeasible result (issue #96): the core emits no undulation
+        # outcome and the default (empty) under-MEV outcome. Anything
+        # else would let a tampered infeasible document smuggle a
+        # DUP/under-MEV claim past the gate.
+        if diagnostics.get("undulation") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries an undulation outcome",
+            )
+        under_mev = diagnostics.get("under_mev")
+        if under_mev is not None and under_mev != {
+            "applied": False,
+            "changes": [],
+            "exercise_ids": [],
+            "injury_blocked": [],
+            "blocked": [],
+        }:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a non-default under-MEV outcome",
+            )
         return violations
     if status != "resolved":
         fail("malformed_output", f"unknown output status {status!r}")
@@ -615,7 +833,8 @@ def validate_output(
                 slot["id"],
             )
 
-    for slot, candidate, entry in chosen:
+    under_added, under_outcome = _under_mev_plan(document, chosen)
+    for position, (slot, candidate, entry) in enumerate(chosen):
         slot_id = slot["id"]
         reason = hard_exclusion_reason(slot, candidate, eligibility)
         if reason is not None:
@@ -643,12 +862,22 @@ def validate_output(
                     slot_id,
                 )
         scheme = slot["scheme"]
-        for field in ("sets", "reps_low", "reps_high", "rir_low", "rir_high"):
-            if entry.get(field) != scheme.get(field):
+        dup_name, final_low, final_high, _fallback = _final_scheme(slot, candidate)
+        expected_scheme = {
+            "sets": int(scheme["sets"]) + under_added[position],
+            "reps_low": final_low,
+            "reps_high": final_high,
+            "rir_low": scheme.get("rir_low"),
+            "rir_high": scheme.get("rir_high"),
+            "dup_scheme_name": dup_name,
+            "under_mev_added_sets": under_added[position],
+        }
+        for field, want in expected_scheme.items():
+            if entry.get(field) != want:
                 fail(
                     "scheme_mismatch",
-                    f"{slot_id} {field} {entry.get(field)!r} != scheme "
-                    f"{scheme.get(field)!r}",
+                    f"{slot_id} {field} {entry.get(field)!r} != final scheme "
+                    f"{want!r} (DUP reps / under-MEV sets, issue #96)",
                     slot_id,
                 )
 
@@ -715,7 +944,11 @@ def validate_output(
             )
 
         expected_top = _expected_top_set(
-            slot, candidate, document, expected["adjusted_e1rm_kg"]
+            slot,
+            candidate,
+            document,
+            expected["adjusted_e1rm_kg"],
+            effective_sets=int(scheme["sets"]) + under_added[position],
         )
         got_top = entry.get("top_set")
         if expected_top is None:
@@ -892,8 +1125,8 @@ def validate_output(
     else:
         for group, row in zip(groups, ledger, strict=True):
             session_sets = sum(
-                float(slot["scheme"]["sets"])
-                for slot, candidate, _e in chosen
+                float(entry.get("sets") or 0)
+                for _slot, candidate, entry in chosen
                 if candidate.get("volume_target_key") == group["group"]
             )
             after = float(group["done_sets"]) + session_sets
@@ -933,7 +1166,7 @@ def validate_output(
     time_settings = (document.get("settings") or {}).get("time") or {}
     expected_minutes = (
         sum(
-            float(slot["scheme"]["sets"])
+            float(entry.get("sets") or 0)
             * (
                 float(time_settings.get("set_seconds") or 0.0)
                 + float(slot["scheme"].get("rest_seconds") or 0)
@@ -958,6 +1191,80 @@ def validate_output(
             "diagnostics_inconsistent",
             "quality_key.stable_order does not match the assignment",
         )
+    # Programme diagnostics (issue #96): DUP outcome and under-MEV
+    # outcome must match recomputation, and their warnings must be
+    # present with the Python-parity messages.
+    facts = document.get("undulation")
+    got_undulation = diagnostics.get("undulation")
+    warning_messages = [str(w.get("message") or "") for w in output.get("warnings") or []]
+    if not facts:
+        if got_undulation is not None:
+            fail("undulation_mismatch", "undulation outcome present without a plan")
+    else:
+        expected_applied = []
+        for slot, candidate, _entry in chosen:
+            name, low, high, fallback_used = _final_scheme(slot, candidate)
+            if name is None:
+                continue
+            expected_applied.append(
+                {
+                    "slot_id": slot["id"],
+                    "exercise_id": candidate.get("exercise_id"),
+                    "layer": (slot.get("dup") or {}).get("layer"),
+                    "scheme_name": name,
+                    "reps_low": low,
+                    "reps_high": high,
+                    "fallback_used": fallback_used,
+                }
+            )
+            dup = slot.get("dup") or {}
+            if not fallback_used and candidate.get("exercise_id") in (
+                dup.get("warning_exercise_ids") or ()
+            ):
+                want = (
+                    "DEC-RESOLVER-04: maximal hinge allowed for "
+                    f"{candidate.get('exercise_id')}; the ordinal spinal cap is "
+                    "load-blind, so treat the exposure with care"
+                )
+                if want not in warning_messages:
+                    fail("undulation_mismatch", f"maximal-hinge warning missing: {want}")
+        expected_undulation = {
+            "cycle_week": facts.get("cycle_week"),
+            "plan": facts.get("plan"),
+            "applied": expected_applied,
+        }
+        if got_undulation != expected_undulation:
+            fail(
+                "undulation_mismatch",
+                f"diagnostics.undulation {got_undulation!r} != recomputed "
+                f"{expected_undulation!r}",
+            )
+        detail = ", ".join(
+            f"{row.get('layer')} {row.get('scheme_name')}"
+            for row in facts.get("plan") or []
+        )
+        if f"DUP week {facts.get('cycle_week')}: {detail}" not in warning_messages:
+            fail("undulation_mismatch", "DUP week warning missing or misstated")
+    if diagnostics.get("under_mev") != under_outcome:
+        fail(
+            "under_mev_mismatch",
+            f"diagnostics.under_mev {diagnostics.get('under_mev')!r} != "
+            f"recomputed {under_outcome!r}",
+        )
+    if under_outcome["changes"]:
+        want = (
+            "MOD-VOL-002: under-MEV accessory progression: "
+            + ", ".join(under_outcome["changes"])
+        )
+        if want not in warning_messages:
+            fail("under_mev_mismatch", f"under-MEV warning missing: {want}")
+    if under_outcome["injury_blocked"]:
+        want = "MOD-INJURY-001: no added volume on " + ", ".join(
+            f"{row['key']} ({str(row['region']).replace('_', ' ')})"
+            for row in under_outcome["injury_blocked"]
+        )
+        if want not in warning_messages:
+            fail("under_mev_mismatch", f"under-MEV injury warning missing: {want}")
     warning_codes = [w.get("code") for w in output.get("warnings") or []]
     if bool(search.get("budget_bound")) != ("search_budget_bound" in warning_codes):
         fail(

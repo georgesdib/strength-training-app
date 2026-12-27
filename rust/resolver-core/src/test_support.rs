@@ -9,7 +9,7 @@ use crate::input::{
     ExposureSettings, InjuryPreferenceSettings, LoadSource, ModifierInputs, ModifierSettings, Role,
     RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings, SlotInput,
     SpinalConstraint, Suitability, SuitabilityClasses, TaxMandatoryAxes, TimeSettings,
-    TopSetBlockers, TopSetConstraint, TopSetIntent, UnratedMode, VolumeConstraint,
+    TopSetBlockers, TopSetConstraint, TopSetIntent, UnderMevInput, UnratedMode, VolumeConstraint,
     VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::ResolverInput;
@@ -198,6 +198,7 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
             quality_stop: None,
         },
         permitted_patterns,
+        dup: None,
         previous_choice: None,
         candidates,
     }
@@ -242,7 +243,7 @@ pub fn input() -> ResolverInput {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
-                top_rir: 1,
+                top_rir: Some(1),
                 blockers: TopSetBlockers {
                     deload: false,
                     taper: false,
@@ -252,6 +253,13 @@ pub fn input() -> ResolverInput {
         },
         modifiers: ModifierInputs {
             flare_level: Some(0),
+        },
+        undulation: None,
+        under_mev: UnderMevInput {
+            enabled: false,
+            add_sets: 1,
+            max_sets_per_item: 8,
+            groups: Vec::new(),
         },
         settings: Settings {
             dwell: DwellSettings {

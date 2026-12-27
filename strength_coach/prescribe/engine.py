@@ -569,120 +569,6 @@ def _reconcile_rust_top_set_groups(
     return out, note, changed
 
 
-def _apply_rust_undulation(
-    items: list[PrescriptionItem],
-    context,
-    template: templates.SessionTemplate,
-    undulation: undulation_mod.Undulation,
-    *,
-    maximal_hinge_allowed: bool = False,
-    config: ConfigBundle | None = None,
-) -> tuple[list[PrescriptionItem], Mapping[str, str] | None, list[str], set[str]]:
-    """Apply the DUP week scheme to converted Rust items (issue #88).
-
-    Mirrors `_apply_undulation` applicability (power slots untouched,
-    main/accessory layers, scheme fallback, maximal-hinge warning) and
-    reads the same YAML config, but does not rebuild loads through the
-    Python solver: the converted load already carries the core
-    modifiers (flare/continuity) exactly once, so each load is rescaled
-    from its own reps/RIR to the scheme reps at the same RIR via the
-    e1RM identity. Sets, RIR, exercise choice and load factor stand;
-    top-set groups rescale group-by-group with their reps updated.
-    Bodyweight-total loads cannot rescale, so only their reps change.
-    """
-    if not undulation.enabled or not context.block_week_index:
-        return items, None, [], set()
-    week = int(context.block_week_index)
-    plan = undulation.for_week(week)
-    if not plan:
-        return items, None, [], set()
-    schemes = (
-        schemes_mod.Schemes.from_document(config.schemes)
-        if config is not None
-        else schemes_mod.Schemes.load()
-    )
-    cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
-    power_ids = {
-        exercise for slot in template.slots if slot.power for exercise in slot.exercises
-    }
-
-    out: list[PrescriptionItem] = []
-    warnings: list[str] = []
-    changed: set[str] = set()
-    for item in items:
-        if item.exercise_id in power_ids:
-            out.append(item)
-            continue
-        layer = "main" if item.essential else "accessory"
-        name = plan.get(layer)
-        if not name:
-            out.append(item)
-            continue
-        if not schemes.applicable(
-            name, exercise_id=item.exercise_id, essential=item.essential,
-            maximal_hinge_allowed=maximal_hinge_allowed,
-        ):
-            name = "strength" if item.essential else "accessory"
-        scheme = schemes.get(name)
-        pattern = context.entity(item.exercise_id).get("pattern")
-        if name == "maximal" and item.essential and str(pattern) == "hinge":
-            warnings.append(
-                f"DEC-RESOLVER-04: maximal hinge allowed for {item.exercise_id}; "
-                "the ordinal spinal cap is load-blind, so treat the exposure with care"
-            )
-        if (item.reps_low, item.reps_high) == (scheme.reps_low, scheme.reps_high):
-            out.append(item)
-            continue
-
-        def scaled(load_kg, old_reps, rir_target, _item=item, _scheme=scheme):
-            if (
-                load_kg is None or load_kg <= 0 or rir_target is None
-                or _item.load_basis == "bodyweight_total"
-            ):
-                return load_kg
-            base_e1rm = e1rm_mod.epley_rir_adjusted(
-                float(load_kg), int(old_reps), int(rir_target)
-            )
-            return loads.solve_load(
-                base_e1rm, int(_scheme.reps_low), int(rir_target),
-                _item.rounding_increment_kg,
-            )
-
-        groups = tuple(
-            replace(
-                group,
-                reps_low=scheme.reps_low,
-                reps_high=scheme.reps_high,
-                load_kg=scaled(
-                    group.load_kg, group.reps_low, group.rir_target
-                ),
-            )
-            for group in item.set_groups
-        )
-        summary_load = (
-            groups[-1].load_kg
-            if groups
-            else scaled(item.load_kg, item.reps_low, item.rir_target)
-        )
-        intensity = (
-            summary_load / float(item.e1rm_kg)
-            if summary_load and item.e1rm_kg
-            else item.intensity
-        )
-        out.append(replace(
-            item,
-            reps_low=scheme.reps_low,
-            reps_high=scheme.reps_high,
-            load_kg=summary_load,
-            set_groups=groups,
-            intensity=intensity,
-        ))
-        changed.add(item.exercise_id)
-    detail = ", ".join(f"{layer} {name}" for layer, name in plan.items())
-    warnings.append(f"DUP week {cycle_week}: {detail}")
-    return out, dict(plan), warnings, changed
-
-
 def _build_with_rust(
     store: StoreView | DocumentView,
     derived: DerivedInputs,
@@ -871,22 +757,13 @@ def _build_with_rust(
     )
     if guard_status.status != "clear":
         warnings.append(f"recovery guard: {guard_status.reason}")
-    # Undulation (DUP) runs as a post-conversion reducer below
-    # (owner decision, issue #88: DUP is always used). Plan/week are
-    # resolved here for the notes; the reducer rescales converted
-    # loads to the scheme reps without rebuilding through the Python
-    # solver, so core modifiers are neither lost nor applied twice.
-    undulation = features.undulation
-    undulation_plan = (
-        undulation.for_week(int(context.block_week_index))
-        if undulation.enabled and context.block_week_index
-        else None
-    )
-    undulation_week = (
-        ((int(context.block_week_index) - 1) % undulation.cycle_weeks) + 1
-        if undulation_plan and undulation.cycle_weeks and context.block_week_index
-        else None
-    )
+    # DUP and under-MEV are core-owned (issue #96): the exporter
+    # resolved the cycle/anchor and landmark facts, the core applied
+    # final schemes and the added set during selection, and the
+    # notes/warnings below are the core's own outcome — no Python
+    # undulation or under-MEV reducer runs in this path.
+    undulation_plan = converted.undulation_note or None
+    undulation_week = converted.undulation_week
     if (
         context.gap_days is not None
         and context.gap_days >= resolved_thresholds.continuity_medium_days
@@ -922,31 +799,6 @@ def _build_with_rust(
             ]
         return reconciled
 
-    # Undulation (DUP) first, mirroring the Python order (scheme
-    # before injury/flare): reps move to the week's scheme and loads
-    # rescale from the converted load, preserving core modifiers.
-    # Warm-ups rebuild for changed loads; the top-set note follows
-    # the rescaled groups.
-    items, _dup_plan, dup_warnings, dup_changed = _apply_rust_undulation(
-        items, context, template, undulation,
-        maximal_hinge_allowed=features.maximal_hinge_allowed,
-        config=config,
-    )
-    warnings.extend(dup_warnings)
-    if dup_changed:
-        items = [
-            replace(item, warmup=warmup.for_item(item, config=features.warmup))
-            if item.exercise_id in dup_changed
-            else item
-            for item in items
-        ]
-        structured = next((i for i in items if i.set_groups), None)
-        if structured is not None and top_set_note is not None:
-            top_set_note = {
-                **top_set_note,
-                "top_set_load_kg": structured.set_groups[0].load_kg,
-                "backoff_load_kg": structured.set_groups[-1].load_kg,
-            }
     before_injury = items
 
     # Per-lift adjustment + injury ceiling (issue #88): Python-owned,
@@ -999,12 +851,13 @@ def _build_with_rust(
     items = list(targeted_items)
 
     # One-directional volume trims (issue #88), in the Python order.
-    # Under-MEV is deliberately not run: it *adds* sets, which would
-    # invalidate the core volume ledger/time estimate and re-add volume
-    # the core band already accounted for. Exposure/MRV/spinal trims
-    # only remove non-essential sets/exposures, so they preserve
-    # semantics post-conversion (snapshot/ledger remain the core's
-    # pre-trim record, as in the Python resolver path).
+    # Under-MEV already ran in the core (issue #96): its added set is
+    # in the ledger/time estimate, and the exposure trim skips the
+    # exercise it touched (DEC-EXPOSURE-02), as in Python.
+    # Exposure/MRV/spinal trims only remove non-essential
+    # sets/exposures, so they preserve semantics post-conversion
+    # (snapshot/ledger remain the core's pre-trim record, as in the
+    # Python resolver path).
     profile = derived.profile or {}
     exposure_items, exposure_warnings, exposure_note = _apply_exposure_trim(
         context,
@@ -1012,6 +865,7 @@ def _build_with_rust(
         for_date,
         enabled=bool(profile.get("exposure_trim_enabled")),
         report=derived.exposure_report,
+        skip=set(converted.under_mev_note.get("exercise_ids") or ()),
         config=exposure_ratio_feature.ExposureConfig.from_document(
             config.exposure_ratio
         ),
@@ -1028,16 +882,7 @@ def _build_with_rust(
     )
     items = list(spine_items)
     warnings.extend(spine_warnings)
-    under_mev_note: dict[str, Any] = {"applied": False}
-    if features.volume.under_mev_enabled and features.volume.landmarks:
-        under_mev_note = {
-            "applied": False,
-            "status": "not_applied",
-            "reason": (
-                "under-MEV set addition not run in the rust resolver path; "
-                "the core volume band owns weekly volume"
-            ),
-        }
+    under_mev_note = dict(converted.under_mev_note)
 
     items, technique_note, technique_warnings = _apply_technique_throttle_stage(
         context, items, technique_throttle, technique_throttle_pattern, config=config,
@@ -2981,30 +2826,9 @@ def _constraint_report(
 
 def _reset_weeks(breaks: Sequence[Mapping[str, Any]], for_date: str,
                  weeks: int) -> tuple[int, ...]:
-    """ISO weeks to reset the under-MEV clock: declared breaks/deloads in the window."""
-    end = cast(pd.Timestamp, pd.Timestamp(for_date))
-    current = cast(pd.Timestamp, end.normalize()) - pd.Timedelta(days=end.weekday())
-    start = current - pd.Timedelta(weeks=max(1, weeks) - 1)
+    """ISO weeks to reset the under-MEV clock (shared with the Rust exporter, #96)."""
+    return volume_feature.reset_weeks(breaks, for_date, weeks)
 
-    cancelled = {
-        int(row["cancels_break_id"]) for row in breaks
-        if row.get("cancels_break_id") is not None
-    }
-    out: set[int] = set()
-    for row in breaks:
-        if row.get("cancels_break_id") is not None:
-            continue
-        if int(row["break_id"]) in cancelled:
-            continue
-        begins = cast(pd.Timestamp, max(start, cast(pd.Timestamp, pd.Timestamp(str(row["starts_on"])))))
-        finish = min(end, cast(pd.Timestamp, pd.Timestamp(str(row["ends_on"]))))
-        if finish < begins:
-            continue
-        cursor = cast(pd.Timestamp, begins.normalize() - pd.Timedelta(days=begins.weekday()))
-        while cursor <= finish:
-            out.add(int(cursor.isocalendar()[1]))
-            cursor = cast(pd.Timestamp, cursor + pd.Timedelta(days=7))
-    return tuple(sorted(out))
 
 def _apply_under_mev(
     context: RuleContext,
@@ -3366,32 +3190,12 @@ def _apply_spinal_trim(
 def _active_injury_volume_keys(
     signal: injury_signal_mod.InjurySignal,
 ) -> dict[str, str]:
-    """Volume-pattern keys that must not receive *added* sets while a region is active.
+    """Volume keys blocked for added sets (shared with the Rust exporter, #96).
 
-    Direct links only. A lift may load a region indirectly and still be trained, but an active
-    region must not have its weekly volume raised: the load ceiling and MOD-BACK-001 control
-    effort and erector dose, never the set count. The weekly budget's top-up and the under-MEV
-    progression both read this map and skip a blocked pattern (DEC-INJURY-12); *trimming* a
-    pattern is still allowed.
-
-    The low back is included here, unlike the load ceiling: this lever adds volume, which is
-    exactly what an active back should not receive.
-
-    Returns pattern key -> the region that blocks it. Deterministic: the signal preserves
-    configuration order, so the first active region naming a key wins.
+    See `volume_budget.active_injury_volume_keys` for the rule
+    (DEC-INJURY-12).
     """
-    blocked: dict[str, str] = {}
-    for region in signal.regions:
-        if region.status != injury_signal_mod.STATUS_ACTIVE:
-            continue
-        for exercise_id in region.direct_exercises:
-            if str(exercise_id).startswith("pattern:"):
-                key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1])
-            else:
-                key = volume_budget_mod.pattern_key(str(exercise_id))
-            if key and str(key) in volume_budget_mod.MANAGED_KEYS:
-                blocked.setdefault(str(key), region.region)
-    return blocked
+    return volume_budget_mod.active_injury_volume_keys(signal)
 
 
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,

@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 5
+    assert document["schema_version"] == 6
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -128,8 +128,18 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["spinal"] == {"cap": 6.0, "spent": 0.0}
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
+    # Schema v6 (#96): session top_rir is nullable in general (null =
+    # configured RIR above the ceiling); this synthetic off value is int.
+    assert isinstance(constraints["top_set"]["top_rir"], int)
     assert constraints["top_set"]["top_rir"] >= 0
-    # Schema v4/v5 (#88): blockers are structure-only facts; readiness is
+    # Programme facts are always present in v6, even with no anchor /
+    # no observed landmark history.
+    assert "undulation" in document
+    assert document["under_mev"]["enabled"] is True
+    assert document["under_mev"]["add_sets"] == 1
+    assert document["under_mev"]["max_sets_per_item"] == 8
+    assert all("dup" in slot for slot in document["slots"])
+    # Blockers are structure-only facts; readiness is
     # retired and deload/taper/adjustment have no core modifier field.
     assert constraints["top_set"]["blockers"] == {
         "deload": False, "taper": False, "flare": False
@@ -537,11 +547,167 @@ def test_no_competition_date_is_neutral() -> None:
         store.close()
     top_set = document["constraints"]["top_set"]
     assert top_set["blockers"]["taper"] is False
-    assert top_set["top_rir"] >= 1
+    assert top_set["top_rir"] is None or top_set["top_rir"] >= 1
+
+
+def _programme_store() -> db.Store:
+    """Synthetic store in DUP cycle week 3 at FOR_DATE (issue #96).
+
+    Block anchor 2026-10-19 plus trained sessions in three ISO weeks
+    (the dated-state index counts trained weeks, not calendar weeks)
+    puts 2026-11-02 in cycle week 3: main maximal, accessory accessory.
+    """
+    store = db.Store(":memory:")
+    repositories.append_athlete_profile(
+        store.connection,
+        effective_from="2026-01-01",
+        max_session_minutes=90,
+        block_start_date="2026-10-19",
+    )
+    for index, date in enumerate(("2026-10-19", "2026-10-26", FOR_DATE)):
+        store.connection.execute(
+            "INSERT INTO session (session_id, occurred_on, set_count, "
+            "exercise_count) VALUES (?, ?, 1, 1)",
+            (f"synthetic-programme-{index}", date),
+        )
+    store.connection.commit()
+    return store
+
+
+def test_exporter_dup_facts_week_three_maximal() -> None:
+    """#96: exporter resolves DUP; core applies it per chosen candidate."""
+    store = _programme_store()
+    try:
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="hinge"
+        )
+    finally:
+        store.close()
+    assert document["undulation"] == {
+        "cycle_week": 3,
+        "plan": [
+            {"layer": "main", "scheme_name": "maximal"},
+            {"layer": "accessory", "scheme_name": "accessory"},
+        ],
+    }
+    # Power never undulates.
+    assert _slot(document, "power")["dup"] is None
+    hinge = _slot(document, "hinge_main")["dup"]
+    assert hinge["layer"] == "main"
+    assert hinge["scheme_name"] == "maximal"
+    assert (hinge["reps_low"], hinge["reps_high"]) == (1, 3)
+    assert hinge["fallback_name"] == "strength"
+    assert (hinge["fallback_reps_low"], hinge["fallback_reps_high"]) == (3, 5)
+    assert hinge["top_rir"] == 1
+    assert hinge["fallback_top_rir"] == 2
+    # YAML-owned maximal-hinge allowlist travels as override facts;
+    # accessory/risk hinges stay excluded with no override.
+    assert hinge["override_exercise_ids"] == [
+        "conventional_deadlift", "sumo_deadlift", "trap_bar_deadlift"
+    ]
+    assert "rdl" in hinge["excluded_exercise_ids"]
+    assert "rdl" not in hinge["override_exercise_ids"]
+    assert "trap_bar_deadlift" in hinge["warning_exercise_ids"]
+    bench = _slot(document, "bench_support")["dup"]
+    assert bench["scheme_name"] == "maximal"
+    assert bench["warning_exercise_ids"] == []
+    row = _slot(document, "accessory_row")["dup"]
+    assert row["layer"] == "accessory"
+    assert row["scheme_name"] == "accessory"
+    assert (row["reps_low"], row["reps_high"]) == (8, 12)
+    # No observed landmark history: enabled, but no obligation groups.
+    assert document["under_mev"] == {
+        "enabled": True, "add_sets": 1, "max_sets_per_item": 8, "groups": []
+    }
+
+
+def test_exporter_under_mev_landmark_facts() -> None:
+    """#96: multi-week landmark facts, judged as the Python reducer did."""
+    store = _programme_store()
+    try:
+        # Synthetic history only: horizontal_pull averages 2.0 (< MEV
+        # 4.0, under); squat averages 7.0 (within). Three prior weeks.
+        for index, date in enumerate(("2026-10-12", "2026-10-19", "2026-10-26")):
+            _insert_performed_sets(
+                store, session_id=f"synthetic-row-{index}", date=date,
+                exercise_id="dumbbell_row", sets=2,
+            )
+            _insert_performed_sets(
+                store, session_id=f"synthetic-squat-{index}", date=date,
+                exercise_id="ssb_squat", sets=7,
+            )
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="hinge"
+        )
+    finally:
+        store.close()
+    assert document["under_mev"]["enabled"] is True
+    groups = {row["group"]: row for row in document["under_mev"]["groups"]}
+    assert groups["horizontal_pull"] == {
+        "group": "horizontal_pull", "mev": 4.0, "average_sets": 2.0,
+        "weeks": 3, "status": "under", "blocked_region": None,
+    }
+    assert groups["squat"]["status"] == "within"
+    assert groups["squat"]["average_sets"] == 7.0
+
+
+def _insert_performed_sets(
+    store: db.Store, *, session_id: str, date: str, exercise_id: str, sets: int
+) -> None:
+    conn = store.connection
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, workout_label, set_count, "
+        "working_set_count, exercise_count, main_lifts, session_type, source) "
+        "VALUES (?, ?, 'synthetic', ?, ?, 1, '[]', 'hinge', 'workout')",
+        (session_id, date, sets, sets),
+    )
+    for index in range(sets):
+        conn.execute(
+            "INSERT INTO raw_row (table_name, source_row, file_sha256, payload) "
+            "VALUES ('training', ?, ?, '{}')",
+            (
+                sum(session_id.encode()) * 10 + index,
+                f"synthetic-{session_id}-{index}",
+            ),
+        )
+        raw_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO clean_set (raw_id, session_id, occurred_on, exercise_id, "
+            "raw_exercise, load_kg, load_basis, reps, reps_unit, rir, rir_source, "
+            "velocity_present, is_working_set, flags) VALUES "
+            "(?, ?, ?, ?, ?, 20.0, 'external', 8, 'reps', 2, 'logged', 0, 1, '[]')",
+            (raw_id, session_id, date, exercise_id, exercise_id),
+        )
+    conn.commit()
+
+
+def test_schemes_missing_maximal_hinge_allowlist_fails_fast() -> None:
+    """#96: the allowlist is YAML policy; no code default may stand in."""
+    import copy
+
+    from strength_coach.prescribe.schemes import SchemeError, Schemes
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("schemes")
+    schemes = Schemes.from_document(copy.deepcopy(raw))
+    assert schemes.applicable(
+        "maximal", exercise_id="trap_bar_deadlift", essential=True,
+        maximal_hinge_allowed=True,
+    )
+    assert not schemes.applicable(
+        "maximal", exercise_id="rdl", essential=True,
+        maximal_hinge_allowed=True,
+    )
+    mutated = copy.deepcopy(raw)
+    del mutated["maximal_hinge_exercise_ids"]
+    with pytest.raises(SchemeError, match="maximal_hinge_exercise_ids"):
+        Schemes.from_document(mutated)
+    with pytest.raises(SchemeError, match="unknown rep scheme"):
+        schemes.get("no_such_scheme")
 
 
 def test_role_quality_config_change_reaches_document() -> None:
-    """#88 schema v5: thresholds/classes export from config, not compiled in."""
+    """#88: role-quality thresholds/classes export from config, not compiled in."""
     from strength_coach.prescribe import role_quality, rust_export
     from strength_coach.utils import config_io
 

@@ -39,6 +39,7 @@ pub mod input;
 pub mod loads;
 pub mod modifiers;
 pub mod output;
+pub mod programme;
 pub mod resolve;
 pub mod role_quality;
 pub mod search;
@@ -291,6 +292,8 @@ mod tests {
                 adjusted_e1rm_kg: Some(140.0),
                 effective_rir: Some(2),
                 modifier_reasons: Vec::new(),
+                dup_scheme_name: None,
+                under_mev_added_sets: 0,
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
                     reps: 5,
@@ -381,6 +384,8 @@ mod tests {
                     limitations: Vec::new(),
                 }),
                 search_order: vec!["squat_main".to_string()],
+                undulation: None,
+                under_mev: UnderMevOutcome::default(),
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -488,6 +493,8 @@ mod tests {
                 "slots",
                 "constraints",
                 "modifiers",
+                "undulation",
+                "under_mev",
                 "settings"
             ]
         );
