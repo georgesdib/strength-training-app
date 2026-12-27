@@ -852,8 +852,8 @@ pub fn reduce_slot(
                     }
                 } else {
                     // Quality/power work carries no RIR to hold; the
-                    // policy state stands, unreviewed by design.
-                    flare_state = FlareState::Hold;
+                    // policy state stands, unreviewed, unreviewed by design.
+                    flare_state = "hold".to_string();
                 }
             }
             BackFlarePolicy::Dose => {
