@@ -7,8 +7,8 @@ sanity and principle-conformance. Eventually intended for on-device
 behind the default-off `rust_resolver.enabled` flag (below), which the
 owner enables explicitly.
 
-**Status: P3 implemented and owner-judged ("it works", 2026-12-26);
-exporter optimisation done; flagged Rust prescriber implemented
+  **Status: P3 implemented and owner-judged ("it works", 2026-12-26);
+first real-corpus run on odroid-1 complete (2026-12-26, below); exporter optimisation done; flagged Rust prescriber implemented
 (issue #80 next step 2), default off; issue #96 moves programme
 shaping and load reduction into the core in stacked PRs (DUP +
 under-MEV, then deload + injury ceiling/per-lift, then back-flare +
@@ -24,8 +24,9 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-plus `needs_load_basis`, never invented. Schema version is **11**
-(issue #96 typed RIR broke v10 clean-slate: absolute RIR
+  plus `needs_load_basis`, never invented. Schema version is **13**
+  (PR #107 removed the under-MEV per-item ceilings and made the main-lift top-up permission
+  shared; v12 added scaled spinal accounting; issue #96 typed RIR broke v10 clean-slate: absolute RIR
 targets/floors/caps/windows are typed working RIR 0..=5 and
 warm-up rungs state `rir: "warm_up"`; the stored RIR 6 sentinel
 (DEC-RIR-01/05) exists only downstream at the storage boundary.
@@ -36,10 +37,8 @@ v6 DUP + under-MEV facts, v5 role-quality settings supplied
 instead of compiled, and the issue #88 removal of invented
 readiness/deload/taper core modifiers — readiness is retired
 (DEC-READINESS-25) and taper is structure-only; see the stage
-ownership table below). The P3
-harness has run on synthetic history only; the real-corpus verdict
-awaits the owner's odroid-1 run (commands below) — no real data has
-been through it yet, and its report is shared, never committed.
+  ownership table below). The P3 harness has now run on the owner's real history on odroid-1
+  (first result 2026-12-26, below; the report is shared, never committed).
 
 Canonical reference for the principles:
 `docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80. Mechanism as implemented and stage ownership:
@@ -1085,7 +1084,7 @@ All policy constants are supplied in `settings.modifiers` /
 missing `injury_preference.level_values` entry reads the neutral
 unknown value, never 0.0.
 
-## P3 corpus harness (implemented; owner run pending)
+## P3 corpus harness (implemented; first owner run 2026-12-26)
 
 `tools/rust_corpus.py` compares Rust against Python over the **last 36
 actual sessions** (owner decision): non-voided sessions of a known type
@@ -1230,7 +1229,7 @@ samples. `rust_invalid` is a stop sign (hard-rule breach);
 `different_valid` is the interesting pile for owner judgement;
 `identical` is not required and its absence is not a failure.
 
-**Implemented vs pending:** harness, checker, classification, verdict
+**Implementation status:** harness, checker, classification, verdict
 and synthetic tests are implemented and verified on generated history
 (36 sessions incl. gaps: 28 `different_valid`, 7
 `python_failed_rust_ok`, 1 `both_failed`, 0 `rust_invalid`; budget
@@ -1255,12 +1254,13 @@ and the owner judged "it works" (2026-12-26).
   core modifiers removed), Python-owned stages wired post-conversion
   with the ownership table above, seed reuse on regeneration,
   validity-checker structural hardening, local rust check lane.
-- **P3 (this; owner corpus run pending):** corpus harness over
+- **P3 (this; first real-corpus run 2026-12-26):** corpus harness over
   the last 36 actual sessions: independent validity checker,
   divergence categories (noting the scaled spinal unit
   difference), entropy repeats, raised-budget re-runs and the budget
   verdict rule, sample sessions for owner judgement. Implemented and
-  verified on synthetic history; the real odroid-1 run is the owner's.
+  verified on synthetic history; the first real odroid-1 run produced the result below
+  and the owner judged "it works" (2026-12-26).
 - **Flagged prescriber (issue #80 next step 2, implemented):** the
   default-off `rust_resolver.enabled` path above. Next: the owner
   enables it on odroid-1 and trains on Rust sessions.

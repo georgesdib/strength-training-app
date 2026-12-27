@@ -485,8 +485,8 @@ documents:
   nav: true
 - id: strength-program-review
   path: docs/technical/features/STRENGTH-PROGRAM-REVIEW.md
-  title: Strength programme review — 2026-10-20
-  description: evidence check and critique of the strength programme (review only)
+  title: Strength programme review — 2026-10-20 (historical review)
+  description: historical evidence check and critique, with current-state summary and generated programme tables; retired readiness/test/calibration items are marked
   category: technical-features
   status: canonical
   audience: public
