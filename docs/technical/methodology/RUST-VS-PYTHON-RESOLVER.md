@@ -1,0 +1,158 @@
+# Rust vs Python resolver — what actually differs
+
+**Purpose.** One place that explains, in plain terms, how the flagged
+Rust prescriber differs from the Python resolver — especially volume
+handling, which is where the two designs genuinely diverge. Mechanism
+detail lives in
+[`RUST-RESOLVER-AS-IMPLEMENTED.md`](RUST-RESOLVER-AS-IMPLEMENTED.md)
+(Rust) and [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (principles
+and Python); this document is the comparison. Where it and the code
+disagree, the code wins and this document is the bug. Tracking:
+issues #104/#105 (policy gaps), #98 (adapter decision derivation).
+
+**Bar.** The Rust resolver is judged by sanity and conformance to the
+resolver principles (finite explicit pools, hard feasibility before
+soft comparison, lexicographic hierarchy with no composite score, one
+owner per signal, missing data neutral/unknown never optimistic), not
+by equivalence with Python output (owner decision, 2026-12-26).
+Different prescriptions are expected; unexplained or unsafe ones are
+bugs.
+
+## 1. Shape
+
+| | Python (flag off) | Rust (flag on) |
+|---|---|---|
+| Authority | Python resolver + stage pipeline | Rust core for selection, loads and policy; Python adapter around it |
+| Input | Reads DB/config directly | Exporter resolves DB/config/history into one JSON document; core is pure (no I/O, clock, files, history) |
+| Search | Beam/additive stages | Exhaustive-first search, node budget (default 250k, web-UI configurable), typed lexicographic quality key |
+| Failure | Python errors | Fail, no fallback: missing binary/timeout/invalid output/typed infeasibility fails the prescribe |
+| Determinism | Deterministic | Non-deterministic allowed; entropy seed stored in snapshot, regeneration reuses it |
+| Loads | Solved in pipeline, reps-mid | Solved once for the winning assignment, at reps-low (~5% lighter mains, owner-confirmed) |
+| Substitution | Python re-resolution | Forced single-slot Rust re-resolution; unsupported shapes (bodyweight, power/quality-stop, double-progression, time-based, no e1RM basis) fail clearly, no hybrid |
+
+The Python wrapper around Rust is adapter, not policy: exporter
+(DB/config → document), conversion (output → prescription/snapshot),
+independent validity checker, request handling. Decision *derivation*
+(deload scheduled/reactive decision, injury/flare state, e1RM/exposure/
+dwell history, eligibility facts, DUP cycle resolution) is still
+adapter-side and supplied as typed facts; moving derivation itself is
+issue #98.
+
+## 2. Volume handling — the real difference
+
+Net: **Python plans the week, then patches the session. Rust
+optimises the session given the week so far.**
+
+### Python: weekly volume budget and compensation
+
+1. The resolver selects exercises and loads from the template.
+2. A separate volume-budget stage then computes weekly per-group hard
+   sets done plus planned, and *projects* the remaining sessions of
+   the week using the athlete-profile `sessions_per_week_target`.
+3. It allocates against weekly targets/caps: trims sets from
+   over-target groups, tops up under-target groups (main lifts
+   included), and can add a **compensation exercise outside the
+   template** if a group is severely under.
+4. Athlete-profile keys control it: `volume_budget_enabled`,
+   `main_lift_policy`, `sessions_per_week_target`.
+
+Strength: explicit cross-session weekly accounting. Weakness: post-hoc
+patching — sets and exercises change after selection, which can
+invalidate time/load assumptions and makes the budget a second volume
+owner alongside the resolver.
+
+### Rust: band, ledger, under-MEV, caps — inside selection
+
+1. The exporter supplies week-so-far facts: volume done per group,
+   landmarks (MEV/MAV/MRV), band target/tolerance, the under-MEV
+   obligation, scaled spinal cost spent/cap, time target.
+2. Search evaluates complete assignments. Band closeness in the
+   quality key prefers assignments that bring weekly volume toward
+   target, so under-target patterns are favoured when a slot can cover
+   them; the ledger counts final sets; scaled spinal cost (base ×
+   set-count band × intensity band, PRG-SPINE-001) is a constraint.
+3. Set counts change only through specific mechanisms, each with one
+   owner:
+   - **Top-up:** the under-MEV obligation adds an accessory set
+     (hard obligation, blocked only by injury/time/set-ceiling, with
+     the block documented). Main-lift top-up is opt-in
+     (`under_mev.allow_main_top_up`, default off); accessory is tried
+     first, main only if no eligible accessory or still under.
+     Ceilings: 5 sets per item, main and accessory alike.
+   - **Trim:** deload cuts scoped sets (−1, load ×0.90, RIR +1);
+     exposure/MRV/spinal trims cut over caps (accessories first, main
+     protected unless a safety cap forces); back-flare dose hold;
+     session-fit trims/removes to the time target, minimum-session
+     floor protected.
+4. There is **no projection** of remaining sessions, **no compensation
+   exercise**, and no general top-up/trim allocation. The
+   volume-budget athlete-profile keys above are inert flag-on; notes
+   record `volume_budget`/`compensation` as `not_applied` (issue
+   #104).
+
+Strength: selection, volume, spinal cost and time are jointly
+consistent, one volume owner. Weakness: no cross-session planning —
+if every template pattern is already at target while another pattern
+(not in this template) is under, Rust will not invent a slot. Finite
+pools are a principle: the template is the structure authority, and
+cross-template balancing happens over the week through session-type
+rotation, not within a session.
+
+### Under-MEV vs over-MAV asymmetry
+
+Under-MEV is a hard obligation (add a set unless blocked). Over-MAV/
+MRV has no symmetric hard obligation: over-band assignments are
+penalised in the quality key and exposure/MRV/spinal trims cut sets
+over caps. Under is "must add", over is "prefer less, cap the excess".
+
+### Warnings
+
+A top-up, main or accessory, is never silent: the `MOD-VOL-002`
+warning/note names the exercise and added sets. Programme warnings
+(DUP week, DEC-RESOLVER-04 maximal-hinge) are excluded from the
+quality-key warning count — they are consequences of the prescribed
+programme, not evidence a candidate is worse, and counting them would
+let search evade the programme.
+
+## 3. Other policy differences
+
+- **DUP/undulation:** exporter resolves the YAML cycle and block anchor
+  to a per-slot scheme; the core solves loads at final DUP reps.
+  Python applied undulation as a post-selection reducer rescaling
+  loads. Same schemes, jointly consistent loads in Rust.
+- **Deload:** arithmetic in core (scoped sets/load/RIR); the
+  scheduled/reactive *decision* is a supplied fact (derivation is
+  #98). Suggestion-only until confirmed, as in Python.
+- **Competition/taper:** blocker-only plus peak RIR in core; there is
+  no taper load multiplier in either resolver.
+- **Continuity:** core applies gap multipliers/RIR bump/anchor cap
+  from exported facts. Python's calibrated retention factor (learned
+  from completed return sessions), short-gap band and bodyweight set
+  loss are not ported; `continuity_calibration` is `not_applied`
+  (issue #104).
+- **Injury/flare:** typed severity facts judged adapter-side
+  (`none|mild|full`), ceilings and dose in core. No magic level
+  literals or float sentinels in the core.
+- **RIR:** typed `WorkingRir` 0–5 or `WarmUp`; numeric 6 (the old
+  warm-up sentinel) is rejected at decode. Effective RIR saturates
+  at 5.
+- **Config:** policy constants live in YAML, fail-fast on missing
+  keys, no code defaults, both paths; new keys are web-UI
+  configurable with help. Athlete-profile DB settings (competition
+  date, max session minutes, block start, exposure trim, settings
+  overrides) are resolved by the exporter into the document — except
+  the volume-budget keys in §2, which only drive the dropped stage.
+- **Spinal accounting:** both use the scaled set/intensity unit
+  (issue #105 item 2, fixed in #106); the earlier flat per-exposure
+  Rust unit is gone.
+
+## 4. What to expect when enabling the flag
+
+- Accessory choices will differ (dwell exploration); mains and loads
+  should look sane, loads ~5% lighter (reps-low).
+- Bench-type sessions can be infeasible on both resolvers while a
+  shoulder flare empties the pool — that is correct behaviour.
+- Volume-budget profile settings will have no effect; under-MEV,
+  band preference and trims do the within-session volume work.
+- Any Rust failure fails the prescribe. Turning the flag off is the
+  way back; there is no silent Python fallback.

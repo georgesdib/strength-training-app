@@ -43,7 +43,8 @@ been through it yet, and its report is shared, never committed.
 
 Canonical reference for the principles:
 `docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80. Mechanism as implemented and stage ownership:
-`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
+`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`. Plain-language Rust vs Python comparison:
+`docs/technical/methodology/RUST-VS-PYTHON-RESOLVER.md`.
 
 ## Why this exists
 

@@ -15,7 +15,9 @@ companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
-reference, exporter, corpus harness). Where this document and the code
+reference, exporter, corpus harness). For a plain-language comparison
+of the two resolvers, especially volume handling, see
+[`RUST-VS-PYTHON-RESOLVER.md`](RUST-VS-PYTHON-RESOLVER.md). Where this document and the code
 disagree, the code wins and this document is the bug.
 
 **Scope rule.** The Rust path keeps the resolver principles —
