@@ -19,7 +19,7 @@ pub fn round_down(value: f64, increment: f64) -> f64 {
 
 /// Epley inversion: load for `reps` at `rir` from an e1RM target.
 /// The /30 is the methodology's defining constant (the same identity
-/// the Python solver uses), not a tunable threshold: it does not
+/// the documented solver uses), not a tunable threshold: it does not
 /// belong in YAML, and changing it would change what e1RM means.
 #[must_use]
 pub fn epley_load(e1rm_kg: f64, reps: u32, rir: u32) -> f64 {

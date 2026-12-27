@@ -73,7 +73,7 @@ pub struct ResolverInput {
     /// request, the minimum-session request, the required session
     /// time target and the YAML constants all three stages judge
     /// from, resolved adapter-side. The core owns the arithmetic
-    /// and the notes/warnings outcomes; no Python reducer runs
+    /// and the notes/warnings outcomes; no adapter reduction runs
     /// flag-on. Always present, requested or not, so a missing
     /// YAML key fails the export instead of hiding behind an
     /// unrequested stage.
@@ -248,7 +248,7 @@ pub struct UndulationLayer {
 #[serde(deny_unknown_fields)]
 /// One slot's resolved DUP scheme. Sets/RIR/rest stay the slot
 /// scheme's; DUP moves reps only. The fallback is the scheme the
-/// Python applicability rule substitutes when the plan scheme does
+/// Applicability rule substitutes when the plan scheme does
 /// not apply to the chosen exercise (excluded, or a main-only scheme
 /// on a non-essential slot — the adapter pre-resolves the latter, so
 /// `scheme_name` here already reflects it; exclusion is the only
@@ -282,7 +282,7 @@ pub struct DupSlot {
     /// Resolved top-set RIR for the plan scheme (main layer), or
     /// `None` when the configured RIR is above the fallback ceiling
     /// (top-set structure then withholds as outside policy, as
-    /// Python). The top set must see the final scheme, so this
+    /// RESOLVER-ALGORITHM.md). The top set must see the final scheme, so this
     /// travels per slot rather than as one session value.
     pub top_rir: Option<u32>,
     /// Resolved top-set RIR for the fallback scheme.
@@ -342,7 +342,7 @@ pub struct UnderMevInput {
     /// Per-item set ceiling the addition may not cross.
     pub max_sets_per_item: u32,
     /// Judged landmark groups, adapter order (core acts in sorted
-    /// group order, as Python did).
+    /// group order).
     pub groups: Vec<UnderMevGroup>,
 }
 
@@ -486,7 +486,7 @@ pub struct BackFlareFacts {
 /// Trim facts (schema v8): everything the exposure/MRV/spinal
 /// trims judge from, resolved adapter-side. The core removes only
 /// non-essential sets/exposures from the winner, in this order —
-/// exposure, MRV, spinal — as the Python pipeline did.
+/// exposure, MRV, spinal — per RESOLVER-ALGORITHM.md.
 pub struct TrimFacts {
     pub exposure: ExposureTrimFacts,
     pub mrv: MrvTrimFacts,
@@ -529,7 +529,7 @@ pub struct RirWindow {
 /// adapter; every constant is YAML-owned and supplied — a
 /// missing key fails the export, and no policy number is
 /// compiled into the core. Stage order in the core is the
-/// Python pipeline's: technique, then minimum, then time fit.
+/// documented stage order: technique, minimum, time fit.
 pub struct SessionFitFacts {
     pub technique: TechniqueFacts,
     pub minimum: MinimumFacts,
@@ -558,8 +558,7 @@ pub struct TechniqueFacts {
     /// default main-work scope. An empty list is malformed:
     /// the adapter normalises empty to the default scope.
     pub patterns: Option<Vec<String>>,
-    /// Note-parity pattern value exactly as the Python note
-    /// carried it: null (default scope), one pattern string, or
+    /// Pattern value in the documented note shape: null (default scope), one pattern string, or
     /// the sorted list with `""` first when main work is also
     /// included.
     pub pattern_note: serde_json::Value,
@@ -648,7 +647,7 @@ pub struct ExposureGroupFact {
 #[serde(deny_unknown_fields)]
 /// MRV volume-cap facts: landmark MRV per group (YAML
 /// `volume.landmarks`) and hard sets already done in the rolling
-/// window the Python cap judged (prior 7 days, same-date session
+/// window the cap judges (prior 7 days, same-date session
 /// excluded as the work being revised).
 pub struct MrvTrimFacts {
     /// `volume.apply_mrv_cap` and landmarks configured.
@@ -683,7 +682,7 @@ pub struct SpinalTrimFacts {
     pub prior_cost: f64,
     /// Prior exposures this week per exercise (schema v9), so
     /// the minimum gate's spinal-cap issue can name the week's
-    /// composition exactly as the Python validator did.
+    /// composition the documented validator names.
     pub prior_mix: Vec<SpinalMixEntry>,
     pub set_factors: Vec<BandFactor>,
     pub intensity_factors: Vec<BandFactor>,
@@ -879,7 +878,7 @@ pub struct Candidate {
     /// core derives the factor/RIR bump from the supplied YAML bands
     /// and weights (`settings.load_adjustment`) — no policy number is
     /// compiled in, and neither fact steers selection: both are load
-    /// reducers applied to the winner, as the Python stage did.
+    /// reducers applied to the winner, per MOD-TECH-001.
     pub load_adjustment: CandidateLoadAdjustment,
     /// Back-flare treatment for this candidate in this slot
     /// (schema v8, issue #96 PR B), resolved adapter-side from the
@@ -895,7 +894,7 @@ pub struct Candidate {
     /// e1RM decay factor already applied to `e1rm_basis.kg`
     /// (schema v8; 1.0 = no decay or no basis). The load-stack cap
     /// needs it for adapter-supplied loads, whose cumulative factor
-    /// includes decay exactly as the Python item recorded it;
+    /// includes decay exactly as recorded on the item;
     /// core-solved loads exclude it, as they always have (the basis
     /// itself is post-decay).
     pub decay_factor: f64,
