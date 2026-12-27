@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 9,
+        "schema_version": 10,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -387,7 +387,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 9,
+        "schema_version": 10,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -558,7 +558,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         ),
         (
             "dose load invented",
-            lambda doc, out: out["assignment"][1].update(dose_load_kg=0.0),
+            lambda doc, out: out["assignment"][1].update(dose={"kind": "bodyweight"}),
             "back_flare_mismatch",
         ),
         (

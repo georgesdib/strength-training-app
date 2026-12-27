@@ -17,7 +17,13 @@ use serde::{Deserialize, Serialize};
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 9;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 10;
+
+/// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
+/// scale's definition, not a policy threshold: validation rejects
+/// readings off the scale, but no severity boundary is derived
+/// from it in the core — severity arrives as a judged fact.
+pub const MAX_FLARE_LEVEL: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,8 +35,9 @@ pub struct ResolverInput {
     pub session: Session,
     /// Slots in template order. Candidate pools are in catalogue order.
     pub slots: Vec<SlotInput>,
-    /// Exactly one alternative slot per group is emitted.
-    #[serde(default)]
+    /// Exactly one alternative slot per group is emitted. Required
+    /// (schema v10): an absent field is malformed, never a default
+    /// empty list the exporter forgot to stamp.
     pub choose_one_groups: Vec<ChooseOneGroup>,
     /// Hard constraints and targets for this session/week.
     pub constraints: Constraints,
@@ -91,7 +98,13 @@ pub struct Session {
     /// ISO date, `YYYY-MM-DD`.
     pub date: String,
     /// Session type id, e.g. `squat`, `hinge`, `bench_squat`, `bench_hinge`.
+    /// A label: the core never parses session-type vocabulary.
     pub session_type: String,
+    /// Whether this is a hinge day for the minimum-session
+    /// executability gate (direct-erector work refused,
+    /// PRG-SCHED-001), judged adapter-side from the session type
+    /// (schema v10) so no session-type names are compiled in.
+    pub hinge_day: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -182,8 +195,8 @@ pub struct ExposureInputs {
     /// The exporter estimates it from the slot scheme (Epley ratio at
     /// `reps_low`/`rir_low`) when an e1RM basis exists; it is not a load.
     pub intensity: Option<f64>,
-    /// e1RM basis quality label, e.g. `ok`; `None` unknown.
-    pub e1rm_quality: Option<String>,
+    /// e1RM basis quality; `None` unknown.
+    pub e1rm_quality: Option<E1rmQuality>,
     /// e1RM basis age in days; `None` unknown.
     pub e1rm_age_days: Option<i64>,
 }
@@ -404,10 +417,8 @@ pub struct DeloadDecisionFact {
     pub trigger: String,
     pub reason: String,
     pub block_week: Option<u32>,
-    /// `full` | `local` | `spinal_cost`.
-    pub scope: String,
-    /// `mapped` | `attributed` | `mixed` (full decisions: `mapped`).
-    pub scope_source: String,
+    pub scope: DeloadScope,
+    pub scope_source: DeloadScopeSource,
     /// Usable attributed lifts that narrowed a local scope.
     pub attribution: Vec<serde_json::Value>,
     pub regions: Vec<String>,
@@ -423,8 +434,29 @@ impl DeloadDecisionFact {
     /// Whether this decision may change one exercise's item.
     #[must_use]
     pub fn applies_to(&self, exercise_id: &str) -> bool {
-        self.scope == "full" || self.exercise_ids.iter().any(|id| id == exercise_id)
+        self.scope == DeloadScope::Full || self.exercise_ids.iter().any(|id| id == exercise_id)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Deload scope (schema v10 typed fact; wire strings unchanged).
+/// `full` reduces every item; `local`/`spinal_cost` only the named
+/// exercises. An unknown scope is malformed input, never a string
+/// the core silently treats as local.
+pub enum DeloadScope {
+    Full,
+    Local,
+    SpinalCost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// How a deload scope was derived (full decisions: `mapped`).
+pub enum DeloadScopeSource {
+    Mapped,
+    Attributed,
+    Mixed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,20 +497,77 @@ pub enum BackFlarePolicy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Live back-flare facts (schema v8). Present only when a flare is
-/// recorded; the RIR floors themselves travel in
-/// `settings.modifiers` (`flare_rir_floor`/`mild_flare_rir_floor`,
-/// YAML thresholds), the dose constants here from the same YAML
-/// block — no number is compiled in.
+/// Live back-flare facts (schema v8; typed severity/dose in v10).
+/// Present only when a flare is recorded; the RIR floors
+/// themselves travel in `settings.modifiers`
+/// (`flare_rir_floor`/`mild_flare_rir_floor`, YAML thresholds), the
+/// dose constants here from the same YAML block — no number is
+/// compiled in, and no level boundary is judged in the core.
 pub struct BackFlareFacts {
-    /// Symptom level 1..=3 (1 = mild: effort hold only, no dose).
+    /// Symptom level on the agreed 0..=3 scale, provenance for the
+    /// note/warning only. The core never compares it: `severity`
+    /// is the judged fact.
     pub level: u8,
+    /// Judged severity (`mild` | `full` here; `none` is malformed
+    /// in a present back-flare block). The mild/full boundary is
+    /// the adapter's single definition (DEC-SYMPTOM-08), supplied
+    /// as this fact so changing it never recompiles the core.
+    pub severity: FlareSeverity,
     /// Date the reading was logged, for the note/warning/refs.
     pub on: Option<String>,
     /// Erector dose set ceiling (full flare).
     pub erector_sets: u32,
-    /// Erector dose added load ceiling in kg (0 = bodyweight).
-    pub erector_added_kg: f64,
+    /// Erector dose load ceiling: bodyweight, or an added-load
+    /// ceiling in kg. Typed (schema v10) so bodyweight is never
+    /// the float sentinel `0.0` a comparison must decode.
+    pub erector_dose: DoseCeiling,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Judged flare severity (schema v10). The level-to-severity
+/// boundary lives adapter-side in one definition
+/// (DEC-SYMPTOM-08); the core matches on this enum and contains
+/// no level literal.
+pub enum FlareSeverity {
+    /// Settled reading: no flare response.
+    None,
+    /// Mild flare: effort hold only, no erector dose cut.
+    Mild,
+    /// Full flare: load/RIR response plus the erector dose ceiling.
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One symptom reading: the recorded level (provenance) plus its
+/// judged severity (the fact the core acts on).
+pub struct FlareReading {
+    pub level: u8,
+    pub severity: FlareSeverity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+/// Erector dose load ceiling (schema v10). `bodyweight` is a
+/// distinct state, not `added_kg: 0.0`: a zero added load and a
+/// bodyweight ceiling prescribe the same load today, but only
+/// the typed form says which was meant, and no float equality
+/// decides whether the dose changed an item.
+pub enum DoseCeiling {
+    Bodyweight,
+    AddedKg { kg: f64 },
+}
+
+impl DoseCeiling {
+    /// The load the ceiling prescribes, kg (bodyweight = 0 added).
+    #[must_use]
+    pub fn load_kg(&self) -> f64 {
+        match self {
+            Self::Bodyweight => 0.0,
+            Self::AddedKg { kg } => *kg,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -618,8 +707,8 @@ pub struct SessionFitConfig {
 pub struct ExposureTrimFacts {
     /// Athlete opt-in (profile `exposure_trim_enabled`).
     pub enabled: bool,
-    /// Report signal: `high` | `normal` | `low` | `unknown`.
-    pub signal: String,
+    /// Judged report signal (typed, schema v10).
+    pub signal: ExposureSignal,
     /// Acute:chronic ratio, if computable.
     pub ratio: Option<f64>,
     /// Abstention reasons when the report cannot judge.
@@ -641,7 +730,20 @@ pub struct ExposureGroupFact {
     pub chronic_hard_sets: u32,
     pub baseline: f64,
     pub ratio: Option<f64>,
-    pub signal: String,
+    pub signal: ExposureSignal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Acute:chronic exposure signal, judged adapter-side over the
+/// configured windows (schema v10 typed fact; wire strings
+/// unchanged). Only `high` trims; `unknown` is an abstention,
+/// never read as normal.
+pub enum ExposureSignal {
+    High,
+    Normal,
+    Low,
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -764,6 +866,16 @@ pub struct Suitability {
     pub feels_bad: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// e1RM estimate quality (schema v10 typed fact; wire strings
+/// unchanged). Only `ok` earns full exposure credit; `degraded`
+/// is a real reading with weaker evidence, not unknown.
+pub enum E1rmQuality {
+    Ok,
+    Degraded,
+}
+
 /// Precomputed load basis. `None` on the candidate means unknown: a load must
 /// never be invented from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -771,8 +883,8 @@ pub struct Suitability {
 pub struct E1rmBasis {
     /// Estimated 1RM in kg.
     pub kg: f64,
-    /// Selector quality label from the exporter, e.g. `ok`.
-    pub quality: String,
+    /// Selector quality from the exporter (typed, schema v10).
+    pub quality: E1rmQuality,
     /// Age of basis in days, if known.
     pub age_days: Option<i64>,
     /// How the basis was selected, e.g. `best_usable`, `override`.
@@ -1014,21 +1126,21 @@ pub struct TopSetConstraint {
     /// the slot's final-scheme RIR (`DupSlot::top_rir`) wins.
     pub top_rir: Option<u32>,
     /// Session blockers that prevent top-set structure, resolved by
-    /// the exporter (competition taper, flare). An applied deload also
-    /// blocks structure; the core derives that from `deload.applied`
-    /// (schema v7) rather than a second stamped flag that could
-    /// disagree with the decision fact.
+    /// the exporter (competition taper). An applied deload and a
+    /// full flare also block structure; the core derives those
+    /// from `deload.applied` (schema v7) and the supplied flare
+    /// severity (schema v10) rather than second stamped flags
+    /// that could disagree with the facts they restate.
     pub blockers: TopSetBlockers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Session facts that block top-set structure. All false/zero = no blocker.
-// Independent facts, not a state machine (same rationale as Candidate).
-#[allow(clippy::struct_excessive_bools)]
+/// Session facts that block top-set structure. Deload/flare
+/// blockers are derived in-core from their own facts (see
+/// `TopSetConstraint::blockers`), never restamped here.
 pub struct TopSetBlockers {
     pub taper: bool,
-    pub flare: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1038,8 +1150,10 @@ pub struct TopSetBlockers {
 /// (`deload`, candidate `load_adjustment`, schema v7); taper only
 /// blocks top-set structure and has no load multiplier anywhere.
 pub struct ModifierInputs {
-    /// Symptom flare level 0..=3, if a reading exists.
-    pub flare_level: Option<u8>,
+    /// Latest symptom reading known as of the session date, if
+    /// one exists: recorded level plus judged severity (schema
+    /// v10). `None` is unknown, never assumed settled.
+    pub flare: Option<FlareReading>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1087,7 +1201,7 @@ pub struct Settings {
 /// Clean modifier policy constants (P2). Every number that can move a
 /// load is here, supplied in the document, never buried in core code.
 pub struct ModifierSettings {
-    /// Full-flare (level >= 2) multiplier for main/spinal-loading lifts.
+    /// Full-flare multiplier for main/spinal-loading lifts.
     pub flare_load_multiplier: f64,
     pub flare_rir_floor: u32,
     pub mild_flare_rir_floor: u32,
@@ -1153,9 +1267,11 @@ pub struct ClassScale {
     pub classes: BTreeMap<String, i32>,
     /// Missing-data class: neutral, never optimistic.
     pub missing: i32,
-    /// Volume scales only: deficit-fill tolerance fraction.
-    #[serde(default)]
-    pub tolerance: f64,
+    /// Deficit-fill tolerance fraction for the volume scales;
+    /// `None` on scales tolerance does not apply to (schema v10:
+    /// no serde default and no `0.0` filler the core must decode
+    /// as "not applicable").
+    pub tolerance: Option<f64>,
 }
 
 impl ClassScale {

@@ -43,12 +43,13 @@ class ClassScale:
     """One ordinal class family and its neutral value.
 
     `tolerance` is only meaningful for the volume scales; it uses the same 15% margin as the
-    previous usefulness band and never replaces the weekly volume-band gate.
+    previous usefulness band and never replaces the weekly volume-band gate. Scales it does
+    not apply to carry None (typed absence), never a 0.0 filler.
     """
 
     classes: Mapping[str, int]
     neutral: int
-    tolerance: float
+    tolerance: float | None
 
     def value(self, name: str) -> int:
         return int(self.classes.get(name, self.neutral))
@@ -72,9 +73,13 @@ def _scale(raw: Mapping[str, Any], key: str, *, tolerance_required: bool = False
     block = _block(raw, key)
     classes = _require(block, "classes", f"{key}.classes")
     if tolerance_required:
-        tolerance = float(_require(block, "tolerance", f"{key}.tolerance"))
+        tolerance: float | None = float(_require(block, "tolerance", f"{key}.tolerance"))
+    elif "tolerance" in block:
+        # A tolerance on a non-volume scale is config that would
+        # silently do nothing; fail fast instead of ignoring it.
+        raise ValueError(f"role-quality config key not applicable: {key}.tolerance")
     else:
-        tolerance = float(block.get("tolerance", 0.0))
+        tolerance = None
     return ClassScale(
         classes={str(name): int(value) for name, value in classes.items()},
         neutral=int(_require(block, "missing", f"{key}.missing")),
@@ -432,6 +437,8 @@ def _volume_contribution_class(
     """
     if target <= 0.0 or after <= 0.0 or contribution <= 0:
         return scale.neutral
+    if scale.tolerance is None:
+        raise ValueError("volume class scale is missing its tolerance")
     tolerance = max(0.0, scale.tolerance)
     before = max(0.0, after - float(contribution))
     if before >= target:

@@ -36,9 +36,14 @@
 //! likewise sit outside the key: the ceiling, per-lift step and
 //! deload are applied to the winner only, never selection criteria.
 
-use crate::input::{BackFlarePolicy, Candidate, LandmarkStatus, ResolverInput, SlotInput};
+use crate::evaluator::EPSILON;
+use crate::input::{
+    BackFlarePolicy, Candidate, DeloadScope, DeloadScopeSource, DoseCeiling, ExposureSignal,
+    FlareSeverity, LandmarkStatus, ResolverInput, SlotInput,
+};
+use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
-    BackFlareOutcome, DupApplied, ExposureTrimOutcome, LoadStackOutcome, MrvReduction,
+    BackFlareOutcome, DupApplied, ExposureTrimOutcome, FlareState, LoadStackOutcome, MrvReduction,
     MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
     UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
@@ -581,10 +586,10 @@ pub struct ReducedSlot {
     pub deload_changed_sets: bool,
     pub deload_changed_load: bool,
     pub deload_rir_capped: bool,
-    /// Final back-flare state: `none`/`hold`/`reviewed`/`dose`.
-    pub flare_state: String,
+    /// Final back-flare state (typed, schema v10).
+    pub flare_state: FlareState,
     /// Erector-dose load ceiling when the dose branch ran.
-    pub dose_load_kg: Option<f64>,
+    pub dose: Option<DoseCeiling>,
     /// The effort hold actually raised the RIR (top-set blocker).
     pub hold_raised: bool,
     /// The load-stack cap raised this item to the supplied floor.
@@ -602,6 +607,15 @@ fn round3(value: f64) -> f64 {
     format!("{value:.3}").parse().unwrap_or(value)
 }
 
+/// Neutral point of the per-lift component scale. Components are
+/// constructed adapter-side on a 0..=1 scale whose midpoint is
+/// neutral by construction (the YAML tolerances map a symmetric
+/// deviation onto the full range), so the midpoint is the
+/// scale's identity, not a tunable threshold: moving it would
+/// redefine every component, not retune the trigger (that is
+/// `lift_trigger_threshold`, supplied).
+const COMPONENT_NEUTRAL: f64 = 0.5;
+
 /// Signed per-lift adjustment + trigger from the component facts and
 /// the supplied YAML weights/threshold/corroborating set. The
 /// adjustment is the weighted mean of the present components'
@@ -618,7 +632,7 @@ pub fn lift_adjustment(
     for (name, value) in components {
         if let Some(weight) = settings.lift_weights.get(name) {
             total_weight += weight;
-            weighted += weight * (value - 0.5);
+            weighted += weight * (value - COMPONENT_NEUTRAL);
         }
     }
     if total_weight <= 0.0 {
@@ -664,7 +678,7 @@ pub fn step_down(
         .map(|band| (band.factor, band.rir_bump))
         .collect();
     for (index, (band, _)) in ladder.iter().enumerate() {
-        if (band - factor).abs() < 1e-9 {
+        if (band - factor).abs() < EPSILON {
             return match ladder.get(index + 1) {
                 Some((lower, lower_rir)) => (*lower, rir_bump.max(*lower_rir)),
                 None => (*band, rir_bump),
@@ -672,7 +686,7 @@ pub fn step_down(
         }
     }
     for (band, band_rir) in &ladder {
-        if *band < factor - 1e-9 {
+        if *band < factor - EPSILON {
             return (*band, rir_bump.max(*band_rir));
         }
     }
@@ -708,8 +722,8 @@ pub fn reduce_slot(
     } else {
         (band_factor, band_bump)
     };
-    let lift_stepped = lift_triggered && factor < band_factor - 1e-9;
-    let reduced = factor < 1.0 - 1e-9 || rir_bump > 0;
+    let lift_stepped = lift_triggered && factor < band_factor - EPSILON;
+    let reduced = factor < 1.0 - EPSILON || rir_bump > 0;
 
     let mut rationale_refs: Vec<String> = Vec::new();
     if reduced {
@@ -779,7 +793,7 @@ pub fn reduce_slot(
         } else {
             factor
         }
-        .max(1e-9);
+        .max(EPSILON);
         if deload_cfg.load_multiplier < prior {
             deload_ratio = deload_cfg.load_multiplier / prior;
             deload_changed_load = candidate.loadable && !slot.scheme.power;
@@ -807,57 +821,63 @@ pub fn reduce_slot(
     // rest unchanged, never a second cut. The dose ceiling caps
     // direct-erector sets/load on a full flare; a mild flare holds
     // effort only and leaves the dose alone.
-    let mut flare_state = "none".to_string();
-    let mut dose_load_kg: Option<f64> = None;
+    let mut flare_state = FlareState::None;
+    let mut dose: Option<DoseCeiling> = None;
     let mut hold_raised = false;
     let mut hold_resolve_ratio = 1.0;
     if let Some(flare) = &input.back_flare {
         match candidate.back_flare_policy {
             BackFlarePolicy::Hold => {
                 if let Some(rir) = effective_rir {
-                    let floor = if flare.level == 1 {
-                        input.settings.modifiers.mild_flare_rir_floor
-                    } else {
-                        input.settings.modifiers.flare_rir_floor
+                    // Severity is the supplied judged fact; the
+                    // recorded level is never compared (schema v10).
+                    let floor = match flare.severity {
+                        FlareSeverity::Mild => input.settings.modifiers.mild_flare_rir_floor,
+                        FlareSeverity::Full | FlareSeverity::None => {
+                            input.settings.modifiers.flare_rir_floor
+                        }
                     };
                     if rir < floor {
-                        hold_resolve_ratio = (1.0 + f64::from(slot.scheme.reps_low + rir) / 30.0)
-                            / (1.0 + f64::from(slot.scheme.reps_low + floor) / 30.0);
+                        hold_resolve_ratio = epley_denominator(slot.scheme.reps_low, rir)
+                            / epley_denominator(slot.scheme.reps_low, floor);
                         effective_rir = Some(floor);
                         hold_raised = true;
-                        flare_state = "hold".to_string();
+                        flare_state = FlareState::Hold;
                         rationale_refs.push("MOD-BACK-001".to_string());
                         if let Some(on) = &flare.on {
                             rationale_refs.push(format!("symptom:{on}"));
                         }
                     } else {
-                        flare_state = "reviewed".to_string();
+                        flare_state = FlareState::Reviewed;
                     }
                 } else {
                     // Quality/power work carries no RIR to hold; the
                     // policy state stands, unreviewed, as Python left it.
-                    flare_state = "hold".to_string();
+                    flare_state = FlareState::Hold;
                 }
             }
             BackFlarePolicy::Dose => {
-                if flare.level >= 2 {
+                if flare.severity == FlareSeverity::Full {
                     let capped_sets = sets.min(flare.erector_sets);
+                    // Typed ceiling: an added-load dose differs
+                    // from bodyweight work by construction; no
+                    // float equality decodes a sentinel.
                     let differs = capped_sets != sets
                         || !candidate.bodyweight
-                        || flare.erector_added_kg != 0.0;
+                        || matches!(flare.erector_dose, DoseCeiling::AddedKg { .. });
                     sets = capped_sets;
-                    dose_load_kg = Some(flare.erector_added_kg);
+                    dose = Some(flare.erector_dose);
                     if differs {
-                        flare_state = "dose".to_string();
+                        flare_state = FlareState::Dose;
                         rationale_refs.push("MOD-BACK-001".to_string());
                         if let Some(on) = &flare.on {
                             rationale_refs.push(format!("symptom:{on}"));
                         }
                     } else {
-                        flare_state = "reviewed".to_string();
+                        flare_state = FlareState::Reviewed;
                     }
                 } else {
-                    flare_state = "dose".to_string();
+                    flare_state = FlareState::Dose;
                 }
             }
             BackFlarePolicy::None => {}
@@ -893,9 +913,9 @@ pub fn reduce_slot(
         };
         builder_factor * factor * deload_ratio
     };
-    let stack_capped = dose_load_kg.is_none()
+    let stack_capped = dose.is_none()
         && !slot.scheme.power
-        && cumulative < stack_floor - 1e-9
+        && cumulative < stack_floor - EPSILON
         && cumulative > 0.0;
     let stack_raise = if stack_capped {
         rationale_refs.push("automatic_load_cap".to_string());
@@ -912,8 +932,8 @@ pub fn reduce_slot(
     // scaled adjusted e1RM and final RIR.
     let resolve_ratio = match (base_rir, bumped_rir) {
         (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
-            (1.0 + f64::from(slot.scheme.reps_low + base) / 30.0)
-                / (1.0 + f64::from(slot.scheme.reps_low + bumped) / 30.0)
+            epley_denominator(slot.scheme.reps_low, base)
+                / epley_denominator(slot.scheme.reps_low, bumped)
         }
         _ => 1.0,
     };
@@ -966,7 +986,7 @@ pub fn reduce_slot(
         deload_changed_load,
         deload_rir_capped,
         flare_state,
-        dose_load_kg,
+        dose,
         hold_raised,
         stack_capped,
         cumulative_factor: if stack_capped {
@@ -1019,18 +1039,18 @@ pub fn deload_outcome(
     } else {
         ""
     };
-    let message = match decision.scope.as_str() {
-        "local" => {
-            let (scope_label, unchanged) = match decision.scope_source.as_str() {
-                "attributed" => (
+    let message = match decision.scope {
+        DeloadScope::Local => {
+            let (scope_label, unchanged) = match decision.scope_source {
+                DeloadScopeSource::Attributed => (
                     format!("{} attributed exercise(s)", decision.exercise_ids.len()),
                     "items outside the scope unchanged",
                 ),
-                "mixed" => (
+                DeloadScopeSource::Mixed => (
                     format!("{} exercises", decision.exercise_ids.len()),
                     "attribution used where recorded; items outside the scope unchanged",
                 ),
-                _ => (
+                DeloadScopeSource::Mapped => (
                     format!("{} mapped exercises", decision.exercise_ids.len()),
                     "unrelated patterns unchanged",
                 ),
@@ -1047,7 +1067,7 @@ pub fn deload_outcome(
                 cfg.rir_add,
             )
         }
-        "spinal_cost" => format!(
+        DeloadScope::SpinalCost => format!(
             "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
              load factor {:.0}% (most restrictive), RIR +{}; in scope: {} \
              high-fatigue spinal exercise(s); unrelated work unchanged. \
@@ -1059,7 +1079,7 @@ pub fn deload_outcome(
             cfg.rir_add,
             decision.exercise_ids.len(),
         ),
-        _ => format!(
+        DeloadScope::Full => format!(
             "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
              load factor {:.0}% (most restrictive), RIR +{}",
             decision.reason,
@@ -1073,8 +1093,8 @@ pub fn deload_outcome(
         trigger: decision.trigger.clone(),
         reason: decision.reason.clone(),
         block_week: decision.block_week,
-        scope: decision.scope.clone(),
-        scope_source: decision.scope_source.clone(),
+        scope: decision.scope,
+        scope_source: decision.scope_source,
         attribution: decision.attribution.clone(),
         regions: decision.regions.clone(),
         patterns: decision.patterns.clone(),
@@ -1152,10 +1172,10 @@ pub fn back_flare_outcome(
         if slot.hold_raised {
             outcome.held.push(id.clone());
         }
-        if slot.flare_state == "dose" && slot.dose_load_kg.is_some() {
+        if slot.flare_state == FlareState::Dose && slot.dose.is_some() {
             outcome.dose.push(id.clone());
         }
-        if slot.flare_state == "reviewed" {
+        if slot.flare_state == FlareState::Reviewed {
             outcome.reviewed_unchanged.push(id);
         }
     }
@@ -1172,7 +1192,7 @@ pub fn back_flare_outcome(
             outcome.reviewed_unchanged.join(", ")
         ));
     }
-    let mild = flare.level == 1;
+    let mild = flare.severity == FlareSeverity::Mild;
     let message = format!(
         "MOD-BACK-001: {}back flare (level {}, {}); {}",
         if mild { "mild " } else { "" },
@@ -1293,11 +1313,11 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
             trimmed: Vec::new(),
             groups: Vec::new(),
         }
-    } else if exposure_facts.signal != "high" {
+    } else if exposure_facts.signal != ExposureSignal::High {
         ExposureTrimOutcome {
             enabled: true,
             applied: false,
-            signal: Some(exposure_facts.signal.clone()),
+            signal: Some(exposure_facts.signal),
             ratio: exposure_facts.ratio,
             abstain: exposure_facts.abstain.clone(),
             reason: None,
@@ -1309,7 +1329,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
         let mut trimmed_rows: Vec<(String, u32)> = Vec::new();
         let mut budget = exposure_facts.max_sets_per_session;
         for group in &exposure_facts.groups {
-            if group.signal != "high" || budget == 0 {
+            if group.signal != ExposureSignal::High || budget == 0 {
                 continue;
             }
             for (position, item) in items.iter().enumerate() {
@@ -1343,7 +1363,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
             ExposureTrimOutcome {
                 enabled: true,
                 applied: false,
-                signal: Some("high".to_string()),
+                signal: Some(ExposureSignal::High),
                 ratio: exposure_facts.ratio,
                 abstain: Vec::new(),
                 reason: Some("no_eligible_accessory".to_string()),
@@ -1367,7 +1387,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
             ExposureTrimOutcome {
                 enabled: true,
                 applied: true,
-                signal: Some("high".to_string()),
+                signal: Some(ExposureSignal::High),
                 ratio: exposure_facts.ratio,
                 abstain: Vec::new(),
                 reason: None,
@@ -1481,7 +1501,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
         };
         let intensity = item
             .effective_rir
-            .map(|rir| 1.0 / (1.0 + f64::from(item.reps_low + rir) / 30.0));
+            .map(|rir| epley_fraction(item.reps_low, rir));
         base * band_factor(
             Some(f64::from(sets_now[position])),
             &spinal_facts.set_factors,
@@ -1622,6 +1642,10 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
 /// Python `%g` formatting for warning copy: six significant
 /// figures, trailing zeros dropped.
 pub(crate) fn trim_num(value: f64) -> String {
+    // Exact-zero check is the point: formatting, not a policy
+    // comparison. Only a true zero renders as "0"; a tiny
+    // nonzero value must keep its scientific form.
+    #[allow(clippy::float_cmp)]
     if value == 0.0 {
         return "0".to_string();
     }
@@ -1653,13 +1677,13 @@ mod reduction_tests {
     use crate::test_support::{candidate, input, slot};
     use std::collections::BTreeMap;
 
-    fn decision(scope: &str, ids: Vec<&str>) -> DeloadDecisionFact {
+    fn decision(scope: crate::input::DeloadScope, ids: Vec<&str>) -> DeloadDecisionFact {
         DeloadDecisionFact {
             trigger: "scheduled".to_string(),
             reason: "scheduled deload".to_string(),
             block_week: Some(5),
-            scope: scope.to_string(),
-            scope_source: "mapped".to_string(),
+            scope,
+            scope_source: crate::input::DeloadScopeSource::Mapped,
             attribution: Vec::new(),
             regions: vec!["shoulder".to_string()],
             patterns: Vec::new(),
@@ -1672,7 +1696,7 @@ mod reduction_tests {
     fn basis(cand: &mut Candidate, kg: f64) {
         cand.e1rm_basis = Some(E1rmBasis {
             kg,
-            quality: "ok".to_string(),
+            quality: crate::input::E1rmQuality::Ok,
             age_days: Some(1),
             selector: "median".to_string(),
         });
@@ -1728,7 +1752,7 @@ mod reduction_tests {
     #[test]
     fn deload_full_scope_most_restrictive_and_floor() {
         let mut doc = input();
-        doc.deload.applied = Some(decision("full", vec![]));
+        doc.deload.applied = Some(decision(crate::input::DeloadScope::Full, vec![]));
         let main = slot("main", Role::Main, true, vec![]);
         let mut cand = candidate("squat", "squat");
         cand.primary_compound = true;
@@ -1766,7 +1790,7 @@ mod reduction_tests {
     #[test]
     fn deload_local_scope_and_essential_gate_leave_others_identical() {
         let mut doc = input();
-        doc.deload.applied = Some(decision("local", vec!["bench"]));
+        doc.deload.applied = Some(decision(crate::input::DeloadScope::Local, vec!["bench"]));
         let acc = slot("acc", Role::Accessory, false, vec![]);
         let cand = candidate("row", "horizontal_pull");
         let reduced = reduce_slot(&doc, &acc, &cand, None);
@@ -1810,7 +1834,7 @@ mod reduction_tests {
     #[test]
     fn supplied_load_ratio_carries_factor_resolve_and_deload() {
         let mut doc = input();
-        doc.deload.applied = Some(decision("full", vec![]));
+        doc.deload.applied = Some(decision(crate::input::DeloadScope::Full, vec![]));
         let acc = slot("acc", Role::Accessory, false, vec![]);
         let mut cand = candidate("curl", "elbow_flexion");
         cand.load_adjustment.injury_ceiling = 0.60; // factor 0.95, bump 1
@@ -1825,9 +1849,14 @@ mod reduction_tests {
     fn flare(level: u8) -> crate::input::BackFlareFacts {
         crate::input::BackFlareFacts {
             level,
+            severity: if level == 1 {
+                FlareSeverity::Mild
+            } else {
+                FlareSeverity::Full
+            },
             on: Some("2027-01-03".to_string()),
             erector_sets: 3,
-            erector_added_kg: 0.0,
+            erector_dose: DoseCeiling::Bodyweight,
         }
     }
 
@@ -1843,7 +1872,7 @@ mod reduction_tests {
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(reduced.hold_raised);
         assert_eq!(reduced.effective_rir, Some(2));
-        assert_eq!(reduced.flare_state, "hold");
+        assert_eq!(reduced.flare_state, FlareState::Hold);
         assert!(reduced
             .load_reduction
             .rationale_refs
@@ -1852,14 +1881,14 @@ mod reduction_tests {
         acc.scheme.rir_low = Some(2);
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(!reduced.hold_raised);
-        assert_eq!(reduced.flare_state, "reviewed");
+        assert_eq!(reduced.flare_state, FlareState::Reviewed);
         assert!(reduced.load_reduction.rationale_refs.is_empty());
         // Mild flare leaves the erector dose alone.
         let mut dose = candidate("extension", "erector_extension");
         dose.back_flare_policy = BackFlarePolicy::Dose;
         let reduced = reduce_slot(&doc, &acc, &dose, None);
-        assert_eq!(reduced.flare_state, "dose");
-        assert_eq!(reduced.dose_load_kg, None);
+        assert_eq!(reduced.flare_state, FlareState::Dose);
+        assert_eq!(reduced.dose, None);
         assert_eq!(reduced.sets, 3);
     }
 
@@ -1873,14 +1902,14 @@ mod reduction_tests {
         cand.back_flare_policy = BackFlarePolicy::Dose;
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert_eq!(reduced.sets, 3);
-        assert_eq!(reduced.dose_load_kg, Some(0.0));
-        assert_eq!(reduced.flare_state, "dose");
+        assert_eq!(reduced.dose, Some(DoseCeiling::Bodyweight));
+        assert_eq!(reduced.flare_state, FlareState::Dose);
         // Bodyweight within the cap at added 0: reviewed.
         acc.scheme.sets = 3;
         cand.bodyweight = true;
         let reduced = reduce_slot(&doc, &acc, &cand, None);
-        assert_eq!(reduced.flare_state, "reviewed");
-        assert_eq!(reduced.dose_load_kg, Some(0.0));
+        assert_eq!(reduced.flare_state, FlareState::Reviewed);
+        assert_eq!(reduced.dose, Some(DoseCeiling::Bodyweight));
     }
 
     #[test]
@@ -1959,7 +1988,7 @@ mod reduction_tests {
     fn exposure_trim_budget_floor_and_under_mev_skip() {
         let mut doc = input();
         doc.trims.exposure.enabled = true;
-        doc.trims.exposure.signal = "high".to_string();
+        doc.trims.exposure.signal = ExposureSignal::High;
         doc.trims.exposure.ratio = Some(1.42);
         doc.trims.exposure.groups = vec![crate::input::ExposureGroupFact {
             group: "horizontal_pull".to_string(),
@@ -1967,7 +1996,7 @@ mod reduction_tests {
             chronic_hard_sets: 24,
             baseline: 6.0,
             ratio: Some(2.0),
-            signal: "high".to_string(),
+            signal: ExposureSignal::High,
         }];
         let mut touched = trim_item("a", "row_a", false, "horizontal_pull", 3, Some(0.0));
         touched.under_mev_touched = true;

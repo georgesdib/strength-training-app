@@ -20,7 +20,10 @@
 //! Unknown inputs are neutral and named as limitations; they are never
 //! read as favourable. Every applied rule leaves a reason string.
 
-use crate::input::{Candidate, ModifierInputs, ModifierSettings, Role, SlotInput};
+use crate::evaluator::EPSILON;
+use crate::input::{
+    Candidate, FlareReading, FlareSeverity, ModifierInputs, ModifierSettings, Role, SlotInput,
+};
 
 /// Result of adjusting one candidate's raw e1RM basis.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +40,26 @@ pub struct Adjusted {
     pub reasons: Vec<String>,
     /// Unknown-input limitations, `code` strings (slot added by caller).
     pub limitations: Vec<String>,
+}
+
+/// Continuity gap band, judged from the supplied day cut-points.
+/// Typed so the band is matched, never string-compared; the label
+/// exists only for the reason string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GapBand {
+    Short,
+    Medium,
+    Long,
+}
+
+impl GapBand {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::Medium => "medium",
+            Self::Long => "long",
+        }
+    }
 }
 
 /// Adjust `raw_e1rm_kg` for the winning candidate of `slot`.
@@ -59,10 +82,15 @@ pub fn adjust(
     let mut limitations = Vec::new();
 
     // Flare: full flare reduces main/spinal-loading lifts and floors RIR;
-    // mild flare only floors main-lift RIR.
+    // mild flare only floors main-lift RIR. Severity is the supplied
+    // judged fact (schema v10); the recorded level is provenance for
+    // the reason string and is never compared here.
     let spinal_loading = candidate.spinal_cost.is_some_and(|c| c > 0.0);
-    match inputs.flare_level {
-        Some(level) if level >= 2 => {
+    match inputs.flare {
+        Some(FlareReading {
+            level,
+            severity: FlareSeverity::Full,
+        }) => {
             if slot.role == Role::Main || spinal_loading {
                 factor *= settings.flare_load_multiplier;
                 rir_floor = Some(settings.flare_rir_floor);
@@ -72,13 +100,19 @@ pub fn adjust(
                 ));
             }
         }
-        Some(1) => {
+        Some(FlareReading {
+            severity: FlareSeverity::Mild,
+            ..
+        }) => {
             if slot.role == Role::Main {
                 rir_floor = Some(settings.mild_flare_rir_floor);
                 reasons.push(format!("mild_flare:rir>={}", settings.mild_flare_rir_floor));
             }
         }
-        Some(_) => {}
+        Some(FlareReading {
+            severity: FlareSeverity::None,
+            ..
+        }) => {}
         None => limitations.push("flare_unknown".to_string()),
     }
 
@@ -87,13 +121,14 @@ pub fn adjust(
     if let Some(anchor) = &candidate.continuity {
         if let Some(gap) = anchor.gap_days {
             let (mult, label) = if gap >= settings.continuity_long_gap_days {
-                (settings.continuity_long_multiplier, "long")
+                (settings.continuity_long_multiplier, GapBand::Long)
             } else if gap >= settings.continuity_medium_gap_days {
-                (settings.continuity_medium_multiplier, "medium")
+                (settings.continuity_medium_multiplier, GapBand::Medium)
             } else {
-                (1.0, "short")
+                (1.0, GapBand::Short)
             };
-            if label != "short" {
+            if label != GapBand::Short {
+                let label = label.as_str();
                 factor *= mult;
                 rir_add += settings.continuity_rir_bump;
                 reasons.push(format!(
@@ -109,7 +144,7 @@ pub fn adjust(
 
     // Combined bound: stacking can never produce an absurd load.
     let clamped = factor.clamp(settings.min_factor, settings.max_factor);
-    if (clamped - factor).abs() > f64::EPSILON {
+    if (clamped - factor).abs() > EPSILON {
         reasons.push(format!("factor_clamped:{factor:.3}->{clamped:.3}"));
         factor = clamped;
     }
@@ -175,7 +210,10 @@ mod tests {
             anchor_load_kg: Some(140.0),
             anchor_e1rm_kg: Some(400.0),
         });
-        doc.modifiers.flare_level = Some(3);
+        doc.modifiers.flare = Some(FlareReading {
+            level: 3,
+            severity: FlareSeverity::Full,
+        });
         // Tighten the supplied bound so the clamp itself is exercised:
         // flare x0.90 and long-gap continuity x0.90 stack to x0.81.
         doc.settings.modifiers.min_factor = 0.85;
@@ -193,7 +231,10 @@ mod tests {
         // load multiplier: flare/continuity only ever reduce, and
         // the supplied max bound is 1.0.
         let (mut doc, slot, cand) = setup();
-        doc.modifiers.flare_level = Some(0);
+        doc.modifiers.flare = Some(FlareReading {
+            level: 0,
+            severity: FlareSeverity::None,
+        });
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.factor, 1.0);
         assert_eq!(doc.settings.modifiers.max_factor, 1.0);
@@ -215,7 +256,7 @@ mod tests {
     #[test]
     fn unknown_inputs_are_neutral_limitations() {
         let (mut doc, slot, cand) = setup();
-        doc.modifiers.flare_level = None;
+        doc.modifiers.flare = None;
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.e1rm_kg, 200.0);
         assert!(adj.limitations.iter().any(|l| l == "flare_unknown"));

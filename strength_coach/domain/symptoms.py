@@ -7,6 +7,12 @@ feature and the prescription engine all need the same answer, and a feature may 
 
 from __future__ import annotations
 
+from typing import Literal
+
+#: Judged flare severity: the typed fact consumers act on. The
+#: level-to-severity boundary below is its only definition.
+FlareSeverity = Literal["none", "mild", "full"]
+
 
 def flare_from(level: int | None) -> bool | None:
     """Whether a symptom reading counts as a flare.
@@ -22,3 +28,24 @@ def flare_from(level: int | None) -> bool | None:
     if level is None:
         return None
     return level >= 1
+
+
+def flare_severity(level: int | None) -> FlareSeverity | None:
+    """Judged severity of a symptom reading, or None if unknown.
+
+    The one mild/full boundary (DEC-SYMPTOM-08): level 0 is
+    settled (`none`), level 1 is `mild` (effort-only back
+    response), levels 2-3 are `full`. Consumers — the flag-off
+    engine, the Rust exporter stamping the core's typed fact —
+    match on this severity and never compare the raw level
+    themselves, so the boundary cannot drift between paths and
+    the Rust core compiles in no level literal. No reading is
+    None: unknown, never "no flare".
+    """
+    if level is None:
+        return None
+    if level <= 0:
+        return "none"
+    if level == 1:
+        return "mild"
+    return "full"

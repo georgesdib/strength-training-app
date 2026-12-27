@@ -323,7 +323,7 @@ fn exposure(settings: &RoleQualitySettings, candidate: &Candidate) -> (i32, Opti
     if intensity < cfg.heavy_band {
         return (cfg.below_band, None);
     }
-    if quality == "ok"
+    if *quality == crate::input::E1rmQuality::Ok
         && inputs
             .e1rm_age_days
             .is_some_and(|age| age <= cfg.e1rm_full_days)
@@ -438,7 +438,10 @@ fn volume_contribution(
     let before = (after - contribution).max(0.0);
     if before >= target {
         (scale.value("redundant"), None)
-    } else if after <= target * (1.0 + scale.tolerance) {
+    } else if scale
+        .tolerance
+        .is_some_and(|tolerance| after <= target * (1.0 + tolerance))
+    {
         (scale.value("fills_deficit"), None)
     } else {
         (scale.value("within_target"), None)
@@ -668,20 +671,25 @@ mod tests {
             exposure(&role_quality_settings(), &cand),
             (1, Some("exposure_missing"))
         );
-        let set = |cand: &mut Candidate, intensity, quality: &str, age| {
+        let set = |cand: &mut Candidate, intensity, quality, age| {
             cand.exposure = Some(ExposureInputs {
                 intensity: Some(intensity),
-                e1rm_quality: Some(quality.to_string()),
+                e1rm_quality: Some(quality),
                 e1rm_age_days: age,
             });
         };
-        set(&mut cand, 0.85, "ok", Some(7));
+        set(&mut cand, 0.85, crate::input::E1rmQuality::Ok, Some(7));
         assert_eq!(exposure(&role_quality_settings(), &cand).0, 2);
-        set(&mut cand, 0.85, "ok", Some(30));
+        set(&mut cand, 0.85, crate::input::E1rmQuality::Ok, Some(30));
         assert_eq!(exposure(&role_quality_settings(), &cand).0, 1);
-        set(&mut cand, 0.85, "stale", Some(90));
+        set(
+            &mut cand,
+            0.85,
+            crate::input::E1rmQuality::Degraded,
+            Some(90),
+        );
         assert_eq!(exposure(&role_quality_settings(), &cand).0, 0);
-        set(&mut cand, 0.70, "ok", Some(7));
+        set(&mut cand, 0.70, crate::input::E1rmQuality::Ok, Some(7));
         assert_eq!(
             exposure(&role_quality_settings(), &cand).0,
             0,
@@ -830,7 +838,7 @@ mod tests {
         let mut cand = candidate("a", "squat");
         cand.exposure = Some(ExposureInputs {
             intensity: Some(0.85),
-            e1rm_quality: Some("ok".to_string()),
+            e1rm_quality: Some(crate::input::E1rmQuality::Ok),
             e1rm_age_days: Some(7),
         });
         assert_eq!(exposure(&settings, &cand).0, 2);
@@ -843,7 +851,7 @@ mod tests {
             volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             2
         );
-        doc.settings.role_quality.volume_usefulness.tolerance = 0.50;
+        doc.settings.role_quality.volume_usefulness.tolerance = Some(0.50);
         assert_eq!(
             volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             3

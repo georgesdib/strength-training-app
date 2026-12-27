@@ -29,6 +29,7 @@ import pandas as pd
 
 from strength_coach import __version__, settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
+from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import continuity_calibration, recovery_guard, vbt_calibration
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
@@ -1155,7 +1156,7 @@ def _apply_back_flare_stage(
         # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
         # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
-        mild = int(context.symptom_level or 0) == 1
+        mild = flare_severity(context.symptom_level) == "mild"
         adjusted_items, flare_hold = _apply_back_flare_effort(
             tuple(items), context, thresholds,
             target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
@@ -4419,7 +4420,7 @@ def _resolve_replacement_rust(
 
     The core load-solves the one forced exercise (back-flare
     hold/dose, load-stack cap and continuity included, exactly as
-    generation — schema v9, issue #96 PRs B+C, session fit
+    generation — schema v10, issue #96 PRs B+C, session fit
     neutralised); failure raises
     `ResolverBuildError` with no Python fallback and no Python
     reducer runs afterwards. VBT attaches to the final load
@@ -4778,7 +4779,7 @@ def validate_prescription(
             )
         if (
             context.entity(item.exercise_id).get("direct_erector", False)
-            and session_type in {"hinge", "bench_hinge"}
+            and session_type in templates.HINGE_SESSION_TYPES
         ):
             # PRG-SCHED-001: direct erector work never belongs on the hinge day.
             issues.append(f"ERECTOR_ON_HINGE_DAY:{item.exercise_id}")

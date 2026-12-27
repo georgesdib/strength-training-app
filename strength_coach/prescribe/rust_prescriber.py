@@ -987,7 +987,7 @@ def convert(
             "under_mev_added_sets": entry.get("under_mev_added_sets"),
             "load_reduction": dict(entry.get("load_reduction") or {}),
             "flare_state": entry.get("flare_state"),
-            "dose_load_kg": entry.get("dose_load_kg"),
+            "dose": entry.get("dose"),
             "load_stack_capped": bool(entry.get("load_stack_capped")),
             "load_kg": entry.get("load_kg"),
         }
@@ -1159,7 +1159,7 @@ def _apply_rust_entry(
         )
         for warmup in entry.get("warmups") or []
     )
-    dose_load = entry.get("dose_load_kg")
+    dose = entry.get("dose")
     stack_capped = bool(entry.get("load_stack_capped"))
     adjusted_e1rm = entry.get("adjusted_e1rm_kg")
     basis = candidate.get("e1rm_basis") or {}
@@ -1194,7 +1194,7 @@ def _apply_rust_entry(
         # — except a dose item, whose core ramp (possibly empty at a
         # bodyweight dose) is exact and must not resurrect the
         # builder's ramp for the pre-dose load.
-        "warmup": warmups if (warmups or dose_load is not None) else item.warmup,
+        "warmup": warmups if (warmups or dose is not None) else item.warmup,
         "load_factor": load_factor,
         "flare": str(entry.get("flare_state") or "none"),
     }
@@ -1214,11 +1214,12 @@ def _apply_rust_entry(
                 else item.rir_target
             )
         updates["unknown_load_reason"] = None
-        # Dose basis follows the Python dose reducer: bodyweight at
-        # an added load of 0, external above it.
+        # Dose basis follows the typed ceiling (schema v10):
+        # bodyweight dose is bodyweight_total, added-kg dose is
+        # external; no float equality decodes a sentinel.
         updates["load_basis"] = (
             "bodyweight_total"
-            if dose_load is not None and float(dose_load) == 0.0
+            if isinstance(dose, Mapping) and dose.get("kind") == "bodyweight"
             else "external"
         )
     else:
@@ -1236,7 +1237,7 @@ def _apply_rust_entry(
             increment = float(item.rounding_increment_kg or 0.0)
             updates["load_kg"] = loads_mod.round_down(
                 float(item.load_kg) * supplied_ratio,
-                increment if increment > 0 else 0.01,
+                increment if increment > 0 else loads_mod.UNKNOWN_INCREMENT_KG,
             )
             if item.set_groups:
                 updates["set_groups"] = tuple(
@@ -1244,7 +1245,7 @@ def _apply_rust_entry(
                         group,
                         load_kg=loads_mod.round_down(
                             float(group.load_kg) * supplied_ratio,
-                            increment if increment > 0 else 0.01,
+                            increment if increment > 0 else loads_mod.UNKNOWN_INCREMENT_KG,
                         ),
                     )
                     if group.load_kg not in (None, 0.0)
@@ -1683,7 +1684,7 @@ def _prune_to_forced_slot(
     session — the amended plan's own constraint check still runs in
     the amendment path. Top-set intent is off: an amended item keeps
     the shape it was given (set-group shaping stays with the caller),
-    it does not grow a top set. Modifier facts (flare level, continuity
+    it does not grow a top set. Modifier facts (flare reading, continuity
     anchor, YAML constants) are *not* neutralised: core load solving
     must see them exactly as generation does.
     """
@@ -1709,7 +1710,7 @@ def _prune_to_forced_slot(
     volume["band_high_total_sets"] = 1_000_000.0
     top_set = constraints.setdefault("top_set", {})
     top_set["intent"] = "off"
-    top_set["blockers"] = {"taper": False, "flare": False}
+    top_set["blockers"] = {"taper": False}
     # Programme shaping never applies to a forced amend shape (#96):
     # clear the slot's DUP facts (the exporter already emits dup: null
     # for a forced slot; clearing here keeps the prune neutral on any

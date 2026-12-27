@@ -5,8 +5,17 @@
 //! RIR. One rule everywhere (owner decision): reps-low, scheme range
 //! preserved in output. Unknown basis is a null load, never invented.
 
+use crate::evaluator::EPSILON;
 use crate::input::{Candidate, LoadSource, SlotInput};
 use crate::modifiers::Adjusted;
+
+/// Precision used when the equipment increment is unknown: loads
+/// round down to 10 g. Mechanism, not policy — it bounds
+/// representation error conservatively (never up) when the
+/// adapter could not supply an increment; a known increment
+/// always wins. One definition for every solver path, so the
+/// main solve, top set and warm-up ramp cannot drift apart.
+pub const UNKNOWN_INCREMENT_KG: f64 = 0.01;
 
 /// Round down to `increment`; non-positive increment leaves value as-is.
 #[must_use]
@@ -14,16 +23,36 @@ pub fn round_down(value: f64, increment: f64) -> f64 {
     if increment <= 0.0 || !value.is_finite() {
         return value;
     }
-    ((value + 1e-9) / increment).floor() * increment
+    ((value + EPSILON) / increment).floor() * increment
+}
+
+/// The Epley divisor: the methodology's defining constant (the
+/// same identity the Python solver uses), not a tunable
+/// threshold. It does not belong in YAML; changing it would
+/// change what e1RM means. Named once here so no call site
+/// restates the formula with its own literal.
+const EPLEY_DIVISOR: f64 = 30.0;
+
+/// Epley denominator for `reps` at `rir`: load is e1RM divided
+/// by this, and every re-solve ratio in the core is a quotient
+/// of two denominators (or their reciprocals), never a restated
+/// formula. Kept in denominator form so the arithmetic is the
+/// division the methodology states, bit for bit.
+#[must_use]
+pub fn epley_denominator(reps: u32, rir: u32) -> f64 {
+    1.0 + f64::from(reps + rir) / EPLEY_DIVISOR
+}
+
+/// Fraction of e1RM prescribed for `reps` at `rir`.
+#[must_use]
+pub fn epley_fraction(reps: u32, rir: u32) -> f64 {
+    1.0 / epley_denominator(reps, rir)
 }
 
 /// Epley inversion: load for `reps` at `rir` from an e1RM target.
-/// The /30 is the methodology's defining constant (the same identity
-/// the Python solver uses), not a tunable threshold: it does not
-/// belong in YAML, and changing it would change what e1RM means.
 #[must_use]
 pub fn epley_load(e1rm_kg: f64, reps: u32, rir: u32) -> f64 {
-    e1rm_kg / (1.0 + f64::from(reps + rir) / 30.0)
+    e1rm_kg / epley_denominator(reps, rir)
 }
 
 /// Solved load for one winning slot.
@@ -88,10 +117,11 @@ pub fn solve(
     };
     let rir = effective_rir.unwrap_or(0);
     let raw = epley_load(adj.e1rm_kg, scheme.reps_low, rir);
-    let load = match candidate.load_increment_kg {
-        Some(inc) if inc > 0.0 => round_down(raw, inc),
-        _ => (raw * 100.0).floor() / 100.0,
-    };
+    let inc = candidate
+        .load_increment_kg
+        .filter(|inc| *inc > 0.0)
+        .unwrap_or(UNKNOWN_INCREMENT_KG);
+    let load = round_down(raw, inc);
     SolvedLoad {
         load_kg: Some(load),
         unknown_reason: None,
@@ -134,7 +164,7 @@ mod tests {
         let mut c = candidate("a", "squat");
         c.e1rm_basis = Some(E1rmBasis {
             kg: 200.0,
-            quality: "ok".into(),
+            quality: crate::input::E1rmQuality::Ok,
             age_days: Some(1),
             selector: "median".into(),
         });

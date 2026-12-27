@@ -14,10 +14,21 @@
 //! Groups are ordered top set then back-offs; this is set configuration,
 //! not extra volume.
 
-use crate::input::{Candidate, ModifierInputs, Role, SlotInput, TopSetConstraint, TopSetIntent};
-use crate::loads::{epley_load, round_down};
+use crate::input::{
+    Candidate, FlareSeverity, ModifierInputs, Role, SlotInput, TopSetConstraint, TopSetIntent,
+};
+use crate::loads::{epley_load, round_down, UNKNOWN_INCREMENT_KG};
 use crate::modifiers::Adjusted;
 use crate::output::{SetGroup, TopSetBlock, TopSetStatus};
+
+/// Largest injury/per-lift RIR bump a top set absorbs (the
+/// back-offs take the raised RIR); a larger bump withholds
+/// structure. This is the DEC-RESOLVER-14 structural rule, not a
+/// tunable threshold: it is named here rather than supplied
+/// through YAML, because a config value could silently
+/// contradict the decision record. Changing it is a decision
+/// change, made in both places deliberately.
+const MAX_ABSORBED_RIR_BUMP: u32 = 1;
 
 fn block(status: TopSetStatus, reason: &str) -> TopSetBlock {
     TopSetBlock {
@@ -75,7 +86,10 @@ pub fn decide(
         Some("deload")
     } else if b.taper {
         Some("taper")
-    } else if b.flare || modifiers.flare_level.is_some_and(|l| l >= 2) {
+    } else if modifiers
+        .flare
+        .is_some_and(|reading| reading.severity == FlareSeverity::Full)
+    {
         Some("flare")
     } else if hold_raised {
         Some("back_flare_hold")
@@ -138,7 +152,7 @@ pub fn decide(
         };
         return Some(block(blocked_status(constraint.intent, safety), reason));
     };
-    if rir_bump >= 2 {
+    if rir_bump > MAX_ABSORBED_RIR_BUMP {
         let reason = if safety {
             "safety_override".to_string()
         } else {
@@ -153,7 +167,7 @@ pub fn decide(
     let inc = candidate
         .load_increment_kg
         .filter(|i| *i > 0.0)
-        .unwrap_or(0.01);
+        .unwrap_or(UNKNOWN_INCREMENT_KG);
     let top_load = round_down(epley_load(adj.e1rm_kg, slot.scheme.reps_low, top_rir), inc);
     let backoff_load = round_down(top_load * constraint.backoff_percent, inc);
     Some(TopSetBlock {
@@ -196,7 +210,7 @@ mod tests {
         c.main_lift = true;
         c.e1rm_basis = Some(E1rmBasis {
             kg: 200.0,
-            quality: "ok".into(),
+            quality: crate::input::E1rmQuality::Ok,
             age_days: None,
             selector: "median".into(),
         });

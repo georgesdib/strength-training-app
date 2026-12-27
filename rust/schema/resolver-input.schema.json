@@ -426,7 +426,11 @@
           "type": "number"
         },
         "quality": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "ok",
+            "degraded"
+          ]
         },
         "selector": {
           "type": "string"
@@ -556,11 +560,16 @@
         "session_type": {
           "minLength": 1,
           "type": "string"
+        },
+        "hinge_day": {
+          "type": "boolean",
+          "description": "Judged hinge-day fact (PRG-SCHED-001); session-type vocabulary stays adapter-side."
         }
       },
       "required": [
         "date",
-        "session_type"
+        "session_type",
+        "hinge_day"
       ],
       "type": "object"
     },
@@ -687,7 +696,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -710,7 +723,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -798,7 +815,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -821,7 +842,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -850,7 +875,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -873,7 +902,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -938,7 +971,11 @@
                   "type": "integer"
                 },
                 "tolerance": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Volume scales only; null where tolerance does not apply (no 0.0 filler)."
                 }
               },
               "required": [
@@ -1189,9 +1226,17 @@
           ]
         },
         "e1rm_quality": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "ok",
+                "degraded"
+              ]
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "e1rm_age_days": {
@@ -1206,15 +1251,40 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "flare_level": {
-          "type": [
-            "integer",
-            "null"
+        "flare": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "mild",
+                    "full"
+                  ],
+                  "description": "Judged flare severity; the level is provenance and is never compared by the core."
+                }
+              },
+              "required": [
+                "level",
+                "severity"
+              ]
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
       "required": [
-        "flare_level"
+        "flare"
       ]
     },
     "continuityAnchor": {
@@ -1252,15 +1322,12 @@
       "properties": {
         "taper": {
           "type": "boolean"
-        },
-        "flare": {
-          "type": "boolean"
         }
       },
       "required": [
-        "taper",
-        "flare"
-      ]
+        "taper"
+      ],
+      "description": "Deload/flare blockers are derived in-core from their own facts, never restamped."
     },
     "modifierSettings": {
       "type": "object",
@@ -1612,7 +1679,12 @@
           ]
         },
         "scope_source": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "mapped",
+            "attributed",
+            "mixed"
+          ]
         },
         "attribution": {
           "type": "array",
@@ -1785,15 +1857,56 @@
           "minimum": 0,
           "type": "integer"
         },
-        "erector_added_kg": {
-          "type": "number"
+        "severity": {
+          "type": "string",
+          "enum": [
+            "none",
+            "mild",
+            "full"
+          ],
+          "description": "Judged flare severity; the level is provenance and is never compared by the core."
+        },
+        "erector_dose": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "bodyweight"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "added_kg"
+                },
+                "kg": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "kind",
+                "kg"
+              ]
+            }
+          ],
+          "description": "Typed erector-dose ceiling (schema v10): bodyweight is its own kind, never added_kg 0."
         }
       },
       "required": [
         "level",
+        "severity",
         "on",
         "erector_sets",
-        "erector_added_kg"
+        "erector_dose"
       ],
       "type": "object"
     },
@@ -1821,7 +1934,13 @@
           ]
         },
         "signal": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "high",
+            "normal",
+            "low",
+            "unknown"
+          ]
         }
       },
       "required": [
@@ -1841,7 +1960,13 @@
           "type": "boolean"
         },
         "signal": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "high",
+            "normal",
+            "low",
+            "unknown"
+          ]
         },
         "ratio": {
           "type": [
@@ -2385,7 +2510,6 @@
   "description": "Everything resolved, nothing to interpret. Produced by tools/export_resolver_input.py. Unknown schema_version values are rejected by resolver-core, not guessed. Non-determinism is acceptable; settings.dwell.seed is optional and only pins the dwell draw for tests.",
   "properties": {
     "choose_one_groups": {
-      "default": [],
       "items": {
         "$ref": "#/$defs/chooseOneGroup"
       },
@@ -2395,7 +2519,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 9
+      "const": 10
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2449,6 +2573,7 @@
     "schema_version",
     "session",
     "slots",
+    "choose_one_groups",
     "constraints",
     "modifiers",
     "undulation",
@@ -2459,6 +2584,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 9)",
+  "title": "Rust resolver input document (issue #80, schema_version 10)",
   "type": "object"
 }

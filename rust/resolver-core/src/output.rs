@@ -12,7 +12,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::input::{ExposureGroupFact, Role, UndulationLayer};
+use crate::input::{
+    DeloadScope, DeloadScopeSource, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
+    UndulationLayer,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -95,16 +98,18 @@ pub struct SlotAssignment {
     /// Injury-ceiling / per-lift / deload load reduction applied to
     /// this slot (schema v7, issue #96 PR A).
     pub load_reduction: LoadReduction,
-    /// Final back-flare state for this item (schema v8):
-    /// `none` | `hold` | `reviewed` | `dose`. Conversion stamps it
-    /// on the item exactly as the Python stage left it.
-    pub flare_state: String,
+    /// Final back-flare state for this item (schema v8; typed in
+    /// v10, wire strings unchanged). Conversion stamps it on the
+    /// item exactly as the Python stage left it.
+    pub flare_state: FlareState,
     /// Erector-dose load ceiling applied to this item, when the
     /// dose branch ran (full flare): `load_kg` above already is
-    /// this value; conversion reads it to set the load basis
-    /// (bodyweight at 0, external above) and clear any
+    /// the ceiling's load; conversion reads the typed ceiling to
+    /// set the load basis (bodyweight vs external) and clear any
     /// unknown-load reason, as the Python dose reducer did.
-    pub dose_load_kg: Option<f64>,
+    /// `None` = the dose branch did not run; a bodyweight dose is
+    /// `Some(DoseCeiling::Bodyweight)`, never `Some(0.0)`.
+    pub dose: Option<DoseCeiling>,
     /// The automatic load-stack cap raised this item back to the
     /// supplied floor (schema v8).
     pub load_stack_capped: bool,
@@ -112,6 +117,21 @@ pub struct SlotAssignment {
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
     pub top_set: Option<TopSetBlock>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Final back-flare state for one item (schema v10 typed state;
+/// wire strings unchanged from the v8 string field).
+pub enum FlareState {
+    /// No flare stage touched the item.
+    None,
+    /// Effort hold applied (or stands unreviewed on quality work).
+    Hold,
+    /// Reviewed by the flare stage and left unchanged.
+    Reviewed,
+    /// Erector dose ceiling applied.
+    Dose,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -385,8 +405,8 @@ pub struct DeloadOutcome {
     pub trigger: String,
     pub reason: String,
     pub block_week: Option<u32>,
-    pub scope: String,
-    pub scope_source: String,
+    pub scope: DeloadScope,
+    pub scope_source: DeloadScopeSource,
     pub attribution: Vec<serde_json::Value>,
     pub regions: Vec<String>,
     pub patterns: Vec<String>,
@@ -482,7 +502,7 @@ pub struct TrimOutcome {
 pub struct ExposureTrimOutcome {
     pub enabled: bool,
     pub applied: bool,
-    pub signal: Option<String>,
+    pub signal: Option<ExposureSignal>,
     pub ratio: Option<f64>,
     pub abstain: Vec<String>,
     /// `no_eligible_accessory` when high but nothing could trim.

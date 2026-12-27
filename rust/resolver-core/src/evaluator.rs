@@ -42,9 +42,15 @@ use crate::output::{
 use crate::programme::{self, UnderMevPlan};
 use crate::role_quality::{self, Chosen};
 
-/// Tolerance for float hard-constraint comparisons. Mechanism: it
-/// absorbs representation error only and is far below any policy
-/// quantity (a set, an increment, a spinal-cost unit).
+/// The core's one float-comparison tolerance. Mechanism, not
+/// policy: it absorbs representation error only and is far below
+/// any policy quantity (a set, an increment, a spinal-cost unit,
+/// a factor step), so no comparison outcome a supplied constant
+/// could move is decided by it. It is deliberately not YAML:
+/// a configurable tolerance would let config change arithmetic
+/// identity (when two supplied factors count as equal) without
+/// changing any policy value. Every module compares through
+/// this constant; a bare `1e-9` literal elsewhere is a bug.
 pub const EPSILON: f64 = 1e-9;
 
 /// Band gate: outside ranks below inside, unconditionally.

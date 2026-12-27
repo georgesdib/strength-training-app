@@ -18,6 +18,12 @@ from strength_coach.domain import e1rm as e1rm_mod
 # 0.5" need a tolerance. A milligram is far below any plate.
 _TOLERANCE = Decimal("0.000001")
 
+#: Precision used when the equipment increment is unknown: loads
+#: round down to 10 g. Mechanism, not policy — the same constant
+#: the Rust core names `UNKNOWN_INCREMENT_KG`, so conversion and
+#: core cannot drift apart. A known increment always wins.
+UNKNOWN_INCREMENT_KG = 0.01
+
 
 def round_down(load_kg: float, increment_kg: float) -> float:
     """Largest multiple of `increment_kg` not greater than `load_kg`."""
