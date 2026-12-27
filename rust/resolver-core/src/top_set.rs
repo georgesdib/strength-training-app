@@ -14,8 +14,10 @@
 //! `unsatisfied` under required. The injury-preference safety
 //! override is applied by `resolve` after the final session fit,
 //! because it needs the final prescribed sets: an active injury load
-//! plus a required, outside-policy top set becomes
-//! `fallback`/`safety_override` (Python evaluator parity).
+//! plus an outside-policy top set on an ineligible primary lift
+//! becomes `fallback`/`safety_override` under either intent
+//! (`RESOLVER-ALGORITHM.md` §8.2, `DEC-RESOLVER-40`). Other blockers
+//! keep their existing statuses.
 //! Groups are ordered top set then back-offs; this is set configuration,
 //! not extra volume.
 

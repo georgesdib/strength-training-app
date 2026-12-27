@@ -839,9 +839,9 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
 
 
 def test_validity_safety_override_uses_final_injury_load() -> None:
-    """#105: the core rewrites a required outside-policy top set to
-    fallback/safety_override only when the final injury-preference
-    load is active; the checker must mirror that exact condition."""
+    """#105: the core rewrites an outside-policy top set to
+    fallback/safety_override under either intent only when the final
+    injury load is active; the checker must mirror that policy."""
     document, output = _fixture()
     document["constraints"]["top_set"]["intent"] = "required"
     main_slot = next(s for s in document["slots"] if s["role"] == "main")
@@ -870,6 +870,8 @@ def test_validity_safety_override_uses_final_injury_load() -> None:
     codes = [v.code for v in validity.validate_output(document, output)]
     assert "top_set_structure" in codes
     chosen["injury_regions"] = ["low_back"]
+    assert validity.validate_output(document, output) == []
+    document["constraints"]["top_set"]["intent"] = "preferred"
     assert validity.validate_output(document, output) == []
 
 

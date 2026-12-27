@@ -572,11 +572,11 @@ pub fn injury_load_value(input: &ResolverInput, assignment: &[Chosen<'_>]) -> Op
 /// Injury load over the final prescribed working sets. Uses the same
 /// per-region weighted-demand formula as selection, but takes the
 /// post-reduction/post-session-fit set counts the athlete will
-/// actually perform. The top-set safety override judges this load so
-/// its active-region condition matches the Python evaluator's final
-/// prescription exactly. `None` when the preference is off, no region
-/// is active, no sets remain, or the supplied neutral `unknown`
-/// level value is absent.
+/// actually perform. The injury-preference top-set safety override
+/// judges this load, so its active-region condition describes the
+/// session actually prescribed. `None` when the preference is off, no
+/// region is active, no sets remain, or the supplied neutral
+/// `unknown` level value is absent.
 #[must_use]
 pub fn injury_load_for_sets(input: &ResolverInput, items: &[(&Candidate, f64)]) -> Option<f64> {
     injury_load_pairs(input, items, false).0

@@ -1993,7 +1993,7 @@ def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
 
 
 def test_top_set_note_maps_core_safety_override_reason_code() -> None:
-    """#105: a core safety-override outcome keeps the frozen Python
+    """#105: a core safety-override outcome keeps the frozen
     reason code instead of collapsing to blocked_by_design."""
     note = rust_prescriber._top_set_note(
         {

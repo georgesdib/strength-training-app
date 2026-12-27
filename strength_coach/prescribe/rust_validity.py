@@ -2413,18 +2413,15 @@ def _session_fit(
             top["back_offs"][-1]["sets"] = item["sets"] - 1
 
     # Injury-preference safety override (issue #105): the core
-    # rewrites a required, outside-policy top set to
-    # fallback/safety_override after the final fit when the final
-    # injury-preference load is active and the primary lift is not
-    # top-set eligible. Preferred intent stays fallback/outside_policy.
+    # rewrites an outside-policy top set to fallback/safety_override
+    # after the final fit, under either intent, when the final injury
+    # load is active and the primary lift is not top-set eligible
+    # (RESOLVER-ALGORITHM.md §8.2, DEC-RESOLVER-40). Other blockers
+    # keep their existing statuses.
     if _injury_load_active(document, items, chosen):
         for item in items:
             top = item.get("top_set")
-            if (
-                not top
-                or top.get("status") != "unsatisfied"
-                or top.get("reason") != "outside_policy"
-            ):
+            if not top or top.get("reason") != "outside_policy":
                 continue
             candidate = chosen[item["position"]][1]
             if candidate.get("top_set_lift_ineligible"):

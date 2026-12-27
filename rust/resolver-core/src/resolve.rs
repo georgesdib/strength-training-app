@@ -1909,8 +1909,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
 
         let mut assignment: Vec<SlotAssignment> = Vec::new();
         // Injury-preference top-set safety override (issue #105):
-        // derive it from the final prescribed sets, matching the
-        // Python evaluator's post-build `_safety_top_set` rewrite.
+        // derive it from the final prescribed sets so the active
+        // injury load describes the session actually prescribed.
         let mut main_assignment_index: Option<usize> = None;
         let mut main_candidate: Option<&Candidate> = None;
         let mut final_items: Vec<(&Candidate, f64)> = Vec::new();
@@ -2019,9 +2019,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 evaluator::injury_load_for_sets(input, &final_items).is_some_and(|load| load > 0.0);
             if lift_not_eligible && injury_load_active {
                 if let Some(block) = assignment[index].top_set.as_mut() {
-                    if block.status == TopSetStatus::Unsatisfied
-                        && block.reason.as_deref() == Some("outside_policy")
-                    {
+                    // Outside policy becomes fallback/safety_override
+                    // under either intent (RESOLVER-ALGORITHM.md
+                    // §8.2, DEC-RESOLVER-40); other blockers keep
+                    // their existing statuses.
+                    if block.reason.as_deref() == Some("outside_policy") {
                         block.status = TopSetStatus::Fallback;
                         block.reason = Some("safety_override".to_string());
                     }
@@ -2731,11 +2733,11 @@ mod tests {
             )
         );
 
-        // Preferred intent already reports fallback/outside_policy in
-        // Python; the safety rewrite is required-intent only.
+        // Preferred intent follows the same outside-policy safety
+        // waive per the policy (RESOLVER-ALGORITHM.md §8.2).
         assert_eq!(
             top_block(resolve_document(&doc(true, TopSetIntent::Preferred)).unwrap()),
-            (TopSetStatus::Fallback, Some("outside_policy".to_string()))
+            (TopSetStatus::Fallback, Some("safety_override".to_string()))
         );
     }
 }

@@ -1079,8 +1079,9 @@ pub struct Candidate {
     pub top_set_would_apply: Option<bool>,
     /// The selected main exercise is outside the top-set eligible-lift
     /// policy on the exported facts: it is an essential RIR main slot
-    /// that fails the eligible-lift/session-main rule (the Python
-    /// `_classify` `outside_policy` trigger). Feeds the post-fit
+    /// that fails the eligible-lift/session-main rule (the top-set
+    /// policy's `outside_policy` classification, `RESOLVER-ALGORITHM.md`
+    /// §8.2). Feeds the post-fit
     /// injury-preference safety override; `false` for non-main
     /// candidates and whenever higher-priority classification checks
     /// already apply (or the lift is eligible).

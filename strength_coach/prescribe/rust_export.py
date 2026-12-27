@@ -648,8 +648,8 @@ def _candidate(
             and e1rm_basis is not None
             and entity.get("loadable")
         )
-    # Python `_classify` returns `outside_policy` for an essential RIR
-    # main lift that fails the eligible-lift/session-main rule; this
+    # The top-set policy classifies an essential RIR main lift that
+    # fails the eligible-lift/session-main rule as outside_policy; this
     # fact feeds the core's post-fit injury-preference safety override.
     top_set_lift_ineligible = bool(
         is_main

@@ -474,9 +474,9 @@ One owner per stage; nothing runs twice. The full table is in
   emitted structure cannot contradict. After the final session fit,
   an active injury-preference load (computed from the final
   prescribed sets) and a supplied `top_set_lift_ineligible` primary
-  waive a required `outside_policy` top set to
-  `fallback`/`safety_override`, matching the Python evaluator's
-  `_safety_top_set`; preferred intent stays `fallback`/`outside_policy`.
+  waive an `outside_policy` top set to `fallback`/`safety_override`
+  under either intent (`RESOLVER-ALGORITHM.md` §8.2,
+  `DEC-RESOLVER-40`); other blockers keep their existing statuses.
 
 On-device packaging is a later, separate decision.
 
