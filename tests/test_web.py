@@ -1298,6 +1298,8 @@ def test_volume_settings_endpoint_reads_effective_budget_and_policy(server):
     assert data["budget"]["weekly_target"]["squat"] == 7.5
     assert data["budget"]["session_cap"]["total"] == 30
     assert data["policy"]["volume.ledger.coverage"] == "unknown"
+    top_up_help = data["policy_help"]["volume.top_up.allow_main_top_up"]
+    assert "Python" in top_up_help and "Rust" in top_up_help
     assert data["athlete"]["main_lift_policy"] == "preserve"
     assert data["source"] in ("config", "local overlay", "profile")
     assert data["accounting"] == "hard"

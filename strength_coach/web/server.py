@@ -6309,6 +6309,10 @@ class Handler(BaseHTTPRequestHandler):
             "accounting": accounting,
             "budget": cfg.as_config_dict(),
             "policy": policy,
+            "policy_help": {
+                key: settings_registry.BY_KEY[key].description
+                for key in policy if key in settings_registry.BY_KEY
+            },
             "policy_overrides": policy_overrides,
             "athlete": {
                 "volume_budget_enabled": bool(athlete.get("volume_budget_enabled", 0)),
