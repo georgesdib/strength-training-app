@@ -1368,9 +1368,9 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert status == 200
     registry = json.loads(body)["registry"]
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
-    # 30 since resolver.injury_preference.enabled was added; the panel renders the group
+    # 31 since resolver.dwell.exploration_floor was added (YAML-owned dwell floor, #88); the panel renders the group
     # generically, so this count is the guard that a new Resolver setting reaches the UI.
-    assert len(resolver) == 30
+    assert len(resolver) == 31
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
     by_key = {setting["key"]: setting for setting in registry}
     assert by_key["resolver.enabled"]["default"] is True

@@ -36,6 +36,14 @@ report every exclusion in its diagnostics. Suggestion-only filtering is
 adapter work and is not applied here; unrated candidates are exported with
 `suitability: null` and the eligibility settings say what that means.
 
+Amendment substitution/addition (issue #88 part B) reuses this exporter
+with a `ForcedSlot`: one appended `swap-<order>` slot whose only
+candidate is the athlete-chosen exercise, its facts resolved through
+the same machinery (it joins `all_candidates` even when no template
+pool holds it). The prescriber prunes the document to that slot and
+neutralises the session constraints before running the CLI, so a
+forced pick is load-solved by the core, never re-selected.
+
 The database is opened read-only (`mode=ro`, `PRAGMA query_only=ON`) and
 nothing is written. The output contains real history-derived facts when run
 against the real database: write it to a local file, never commit it.
@@ -59,8 +67,9 @@ Known stubs (also in rust/README.md):
 * `equipment` is always null: the taxonomy carries no equipment field.
 * `settings.node_budget` comes from the profile setting
   `rust_resolver.node_budget` (web UI: Settings → Resolver → Rust
-  resolver section; default 250,000 from the P3 corpus) and can be
-  overridden with `--node-budget`.
+  resolver section; the committed default lives in
+  `config/settings-defaults.v1.yaml`) and can be overridden with
+  `--node-budget`. No budget value is compiled in here.
 * Spinal arithmetic is per-exposure (P1 decision 1, option B), deliberately
   simpler than the Python weekly rule: candidate `spinal_cost` is the base
   cost of one exposure (0.0 when the exercise is known not to count towards
@@ -86,7 +95,12 @@ Known stubs (also in rust/README.md):
   order, thresholds and ordinal class values are exported from
   `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
   edit moves the Rust comparison exactly as it moves Python's; the
-  core compiles in no class value. Defaults live here/config only.
+  core compiles in no class value, and neither does this exporter
+  (the config layer's defensive defaults for old documents aside).
+* Power policy: a forced slot is power work exactly when its pattern's
+  family in `config/patterns.v1.yaml` is `power`, and its quality-stop
+  wording is that document's `quality_stop_default`. No pattern set or
+  wording is compiled in here.
 
     python tools/export_resolver_input.py --db /path/to/coach.db \
         --date 2027-01-04 --session-type squat --out /tmp/resolver-input.json
@@ -102,6 +116,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -123,13 +138,36 @@ from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.utils import exercises
 
+#: Input-document schema version this exporter writes. Mechanism, not
+#: policy: it names the wire format the Rust core and the validity
+#: checker are built for, and an unknown version is rejected, never
+#: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
 SCHEMA_VERSION = 5
-# Corpus-derived default (P3, issue #80): exhaustive node counts on the
-# owner's real sessions were typically 219-223k and best-so-far matched
-# the exhaustive winner 7/7 at 200k, so 250k buys proof on nearly every
-# session for ~0.4s. The profile setting rust_resolver.node_budget
-# overrides this; --node-budget overrides both.
-DEFAULT_NODE_BUDGET = 250_000
+
+
+@dataclass(frozen=True)
+class ForcedSlot:
+    """One athlete-chosen exercise an amendment must resolve (issue #88 B).
+
+    The shape (sets/reps/RIR/rest/essential) is the amended item's own
+    shape, carried across exactly as the Python substitution path
+    carries it; only the exercise changes. `order_index` is the plan
+    identity, so the exported slot id is `swap-<order_index>`, matching
+    the Python path's synthetic slot id.
+    """
+
+    exercise_id: str
+    order_index: int
+    sets: int
+    reps_low: int
+    reps_high: int
+    rir_target: int | None
+    rest_s: int | None
+    essential: bool
+
+    @property
+    def slot_id(self) -> str:
+        return f"swap-{int(self.order_index)}"
 
 
 # First-match index over the code constant `summary.LIFT_GROUPS`, built
@@ -152,33 +190,36 @@ def _scale_document(scale: Any) -> dict[str, Any]:
 def _role_quality_settings(config: Any) -> dict[str, Any]:
     """Role-quality policy document from the parsed config (schema v5).
 
-    Every threshold/class the core compares with is supplied here;
-    defaults are the config layer's (`RoleQualityConfig.from_document`)
-    plus the exposure class ordinals Python's evaluator uses, which
-    the YAML does not carry as classes.
+    Every threshold/class the core compares with is supplied here from
+    `resolver-role-quality.v1.yaml` via `RoleQualityConfig` — including
+    the specificity neutral (`specificity.missing`) and the exposure
+    ordinal classes (`exposure.classes`), which this exporter used to
+    restate as literals. The one literal left is specificity
+    `tolerance: 0.0`: tolerance is only meaningful for the volume
+    scales, and the generic class-scale shape carries the field, so
+    zero is mechanism filler, not a policy value.
     """
-    specificity = {
-        "same_lift": 3,
-        "same_lift_group": 2,
-        "same_pattern": 1,
-        "other_permitted_pattern": 0,
-        **{str(k): int(v) for k, v in config.specificity.items()},
-    }
     return {
         "role_priority": [str(role) for role in config.role_priority],
         "criteria": {
             role: [str(c) for c in config.criteria.get(role) or ()]
             for role in ("main", "secondary", "accessory")
         },
-        "specificity": {"classes": specificity, "missing": 2, "tolerance": 0.0},
+        "specificity": {
+            "classes": {
+                str(k): int(v) for k, v in config.specificity.items()
+            },
+            "missing": int(config.specificity_missing),
+            "tolerance": 0.0,
+        },
         "exposure": {
             "heavy_band": float(config.heavy_band),
             "e1rm_full_days": int(config.e1rm_full_days),
             "e1rm_partial_days": int(config.e1rm_partial_days),
-            "full": 2,
-            "partial": 1,
-            "below_band": 0,
-            "missing": 1,
+            "full": int(config.exposure_classes["full"]),
+            "partial": int(config.exposure_classes["partial"]),
+            "below_band": int(config.exposure_classes["below_band"]),
+            "missing": int(config.exposure_classes["missing"]),
         },
         "suitability": {
             "explicit_positive": int(config.suitability_positive),
@@ -191,16 +232,17 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
         "coverage": _scale_document(config.coverage),
         "productive_volume": _scale_document(config.productive_volume),
         "stimulus_to_fatigue": _scale_document(config.stimulus_to_fatigue),
+        # Supplied exactly as configured: an empty axis list means no
+        # mandatory-axis fatigue side, as in Python's evaluator; the
+        # exporter must not invent axes the YAML removed.
         "tax_mandatory_axes": {
             "essential": [
                 str(axis)
-                for axis in config.tax_mandatory_axes.get("essential")
-                or ("axial", "systemic", "skill")
+                for axis in config.tax_mandatory_axes.get("essential") or ()
             ],
             "accessory": [
                 str(axis)
-                for axis in config.tax_mandatory_axes.get("accessory")
-                or ("axial", "skill")
+                for axis in config.tax_mandatory_axes.get("accessory") or ()
             ],
         },
     }
@@ -586,6 +628,128 @@ def _flare_level_as_of(
     return level if level > 0 else 0
 
 
+def _forced_slot_document(
+    forced: ForcedSlot,
+    *,
+    view: StoreView,
+    taxonomy: Mapping[str, Any],
+    registry: Any,
+    tax_config: selection_tax.TaxConfig,
+    demand_catalogue: demands_feature.DemandCatalogue,
+    thresholds: Thresholds,
+    suitability: Mapping[str, Mapping[str, Any]],
+    vetoes: Mapping[str, str],
+    injury_excluded: Any,
+    dwell_counts: Mapping[str, int],
+    last_used: Mapping[str, str],
+    e1rm_basis: Mapping[str, Any] | None,
+    primary_exercise: str | None,
+    settings: Any,
+    eligible_lifts: Any,
+    stimulus_rating: int | None,
+    injury_regions: list[str],
+    spinal_costs: Mapping[str, float],
+    spinal_excluded_patterns: Any,
+    for_date: str,
+) -> dict[str, Any]:
+    """The appended amendment slot: one forced candidate, amend shape.
+
+    Role is `main` for an essential item and `accessory` otherwise, so
+    the core's flare modifier (main/spinal) and warm-up essential gate
+    see the same importance the amended item carried. The permitted
+    pattern is the candidate's own pattern by construction — the
+    athlete chose this exercise, so pattern permission is not a
+    selection question; pattern-disabled still excludes (candidate
+    fact). There is no previous choice: dwell/specificity have nothing
+    to compare a forced pick against.
+
+    Load source: bodyweight work stays bodyweight; any other loadable
+    exercise is e1RM-sourced, essential or not — a substitution the
+    athlete asked for gets the same load solving a main lift gets; a
+    non-loadable, non-bodyweight exercise keeps double-progression.
+    Power-family patterns (family from `config/patterns.v1.yaml`, via
+    the registry) carry no RIR in the scheme, whatever shape was
+    carried across (DEC-POWER-02), and the scheme's quality-stop
+    wording is the registry document's `quality_stop_default`.
+    These exported facts are what the
+    prescriber's pre-validation judges: flag-on, every shape except
+    loadable e1RM with a usable basis refuses as unsupported (owner
+    decision), so the scheme facts must state the shape honestly
+    rather than dressing it as e1RM.
+    """
+    entity = taxonomy.get(forced.exercise_id, {})
+    pattern = entity.get("pattern")
+    pattern = str(pattern) if pattern else None
+    power = registry.is_power_pattern(pattern)
+    if entity.get("bodyweight_type"):
+        load_source = "bodyweight"
+    elif entity.get("loadable"):
+        load_source = "e1rm"
+    else:
+        load_source = "double_progression"
+    role = "main" if forced.essential else "accessory"
+    # A slot-shaped carrier for the shared candidate builder, which
+    # reads sets/reps/RIR/essential for exposure and top-set facts.
+    carrier = templates.Slot(
+        id=forced.slot_id,
+        sets=int(forced.sets),
+        reps_low=int(forced.reps_low),
+        reps_high=int(forced.reps_high),
+        rir_low=None if power else forced.rir_target,
+        rir_high=None if power else forced.rir_target,
+        rest_s=forced.rest_s,
+        essential=bool(forced.essential),
+        load_source=load_source,
+        exercise=forced.exercise_id,
+        power=power,
+        quality_stop=registry.quality_stop_default if power else None,
+    )
+    return {
+        "id": forced.slot_id,
+        "role": role,
+        "essential": bool(forced.essential),
+        "scheme": {
+            "sets": int(forced.sets),
+            "reps_low": int(forced.reps_low),
+            "reps_high": int(forced.reps_high),
+            "rir_low": carrier.rir_low,
+            "rir_high": carrier.rir_high,
+            "rest_seconds": forced.rest_s,
+            "load_source": load_source,
+            "power": power,
+            "quality_stop": carrier.quality_stop,
+        },
+        "permitted_patterns": [pattern] if pattern else [],
+        "previous_choice": None,
+        "candidates": [
+            _candidate(
+                forced.exercise_id,
+                view=view,
+                registry=registry,
+                tax_config=tax_config,
+                demand_catalogue=demand_catalogue,
+                thresholds=thresholds,
+                suitability=suitability,
+                vetoes=vetoes,
+                injury_excluded=injury_excluded,
+                dwell_counts=dwell_counts,
+                last_used=last_used,
+                e1rm_basis=e1rm_basis,
+                role=role,
+                slot=carrier,
+                primary_exercise=primary_exercise,
+                settings=settings,
+                eligible_lifts=eligible_lifts,
+                stimulus_rating=stimulus_rating,
+                injury_regions=injury_regions,
+                spinal_costs=spinal_costs,
+                spinal_excluded_patterns=spinal_excluded_patterns,
+                for_date=for_date,
+            )
+        ],
+    }
+
+
 def build_document(
     conn: sqlite3.Connection,
     *,
@@ -594,12 +758,23 @@ def build_document(
     seed: int | None = None,
     node_budget: int | None = None,
     store: StoreView | None = None,
+    forced_slot: ForcedSlot | None = None,
 ) -> dict[str, Any]:
     """Resolve one input document from an open connection.
 
     Read-only: nothing is written. `store` is the caller's already-resolved
     view (the flagged prescriber's build shares its one configuration read);
     without it a view is resolved from the connection for `for_date`.
+
+    With `forced_slot` (issue #88 part B, amendment substitution/addition)
+    the document additionally carries one appended slot whose only
+    candidate is the athlete-chosen exercise, resolved through exactly
+    the same candidate-fact machinery as every template pool (vetoes,
+    injury exclusion, suitability, e1RM basis, stimulus, injury
+    regions) — the chosen exercise is included in `all_candidates` even
+    when no template pool contains it, so none of its facts are stubs.
+    The caller prunes the document to that slot before running the CLI;
+    generation exports pass no forced slot and are unchanged.
     """
     if session_type not in templates.SESSION_TYPES:
         raise ValueError(
@@ -623,7 +798,10 @@ def build_document(
         slot.id: generator._candidate_ids(session_type, slot, policy, catalogue)
         for slot in template.slots
     }
-    all_candidates = sorted({eid for pool in raw_pools.values() for eid in pool})
+    all_candidates = sorted(
+        {eid for pool in raw_pools.values() for eid in pool}
+        | ({forced_slot.exercise_id} if forced_slot is not None else set())
+    )
     vetoes = dict(view.constraints(all_candidates).vetoes)
     # Known-as-of: symptom readings entered after the export date must
     # not exclude candidates on that date (issue #80 P3: a current
@@ -766,6 +944,33 @@ def build_document(
             }
         )
 
+    if forced_slot is not None:
+        slots.append(
+            _forced_slot_document(
+                forced_slot,
+                view=view,
+                taxonomy=taxonomy,
+                registry=registry,
+                tax_config=tax_config,
+                demand_catalogue=demand_catalogue,
+                thresholds=thresholds,
+                suitability=suitability,
+                vetoes=vetoes,
+                injury_excluded=injury_excluded,
+                dwell_counts=dwell_counts,
+                last_used=last_used,
+                e1rm_basis=e1rm_bases.get(forced_slot.exercise_id),
+                primary_exercise=template.primary_exercise,
+                settings=settings,
+                eligible_lifts=eligible_lifts,
+                stimulus_rating=stimulus_ratings.get(forced_slot.exercise_id),
+                injury_regions=injury_regions[forced_slot.exercise_id],
+                spinal_costs=spinal_costs,
+                spinal_excluded_patterns=spinal_excluded_patterns,
+                for_date=for_date,
+            )
+        )
+
     # Per-exposure spent (option B): distinct (session, exercise)
     # exposures already performed this week, base cost each. The
     # Python weekly rule's set/intensity-scaled total is not used.
@@ -865,10 +1070,12 @@ def build_document(
                 # pins the dwell draw when the caller wants it pinned.
                 "seed": seed,
             },
+            # Profile setting, whose committed default is YAML
+            # (settings-defaults.v1.yaml); no compiled fallback here.
             "node_budget": int(
                 node_budget
                 if node_budget is not None
-                else getattr(settings, "rust_node_budget", DEFAULT_NODE_BUDGET)
+                else settings.rust_node_budget
             ),
             "role_quality": _role_quality_settings(role_quality_config),
             "eligibility": {

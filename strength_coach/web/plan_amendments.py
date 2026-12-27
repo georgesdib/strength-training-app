@@ -271,20 +271,33 @@ def _build_replacement_item(
     groups: list[Mapping[str, Any]],
     substitution_for: str | None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Resolve a substituted/added exercise through the shared prescription solver."""
-    solved, warnings, _vbt_note = prescribe_engine.resolve_replacement(
-        conn,
-        for_date=for_date,
-        session_type=session_type,
-        exercise_id=exercise_id,
-        sets=sets,
-        reps_low=reps_low,
-        reps_high=reps_high,
-        rir_target=rir_target,
-        rest_s=rest_s,
-        essential=essential,
-        order_index=order_index,
-    )
+    """Resolve a substituted/added exercise through the shared prescription solver.
+
+    With the Rust resolver flag on, a forced-resolution failure (an
+    ineligible pick, a missing/failing CLI, invalid output) is a
+    refusal, never a Python fallback; it surfaces as a browser-safe
+    amendment error carrying the resolver's message.
+    """
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    try:
+        solved, warnings, _vbt_note = prescribe_engine.resolve_replacement(
+            conn,
+            for_date=for_date,
+            session_type=session_type,
+            exercise_id=exercise_id,
+            sets=sets,
+            reps_low=reps_low,
+            reps_high=reps_high,
+            rir_target=rir_target,
+            rest_s=rest_s,
+            essential=essential,
+            order_index=order_index,
+        )
+    except ResolverBuildError as exc:
+        raise PlanAmendmentError(
+            409, str(exc), code="rust_substitution_failed"
+        ) from exc
     payload = plan_item_payload(solved)
     payload["substitution_for"] = substitution_for
     if groups:

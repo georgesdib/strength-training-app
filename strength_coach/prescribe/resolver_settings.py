@@ -46,13 +46,13 @@ class ResolverSettings:
     competition_override_enabled: bool
     competition_peak_weeks: int
     competition_taper_days: int
-    rust_node_budget: int = 250_000
-    rust_enabled: bool = False
-    rust_cli_path: str = "rust/target/release/resolver-cli"
-    rust_timeout_seconds: int = 30
+    rust_node_budget: int
+    rust_enabled: bool
+    rust_cli_path: str
+    rust_timeout_seconds: int
     # -1 = entropy per fresh prescribe; >= 0 pins the dwell seed.
-    rust_seed_override: int = -1
-    dwell_exploration_floor: float = 0.10
+    rust_seed_override: int
+    dwell_exploration_floor: float
 
     @classmethod
     def load(cls, conn, on_date: str) -> ResolverSettings:
@@ -73,9 +73,7 @@ class ResolverSettings:
             dwell_target=int(values["resolver.dwell.target"]),
             dwell_tau=float(values["resolver.dwell.tau"]),
             dwell_probability=float(values["resolver.dwell.probability"]),
-            dwell_exploration_floor=float(
-                values.get("resolver.dwell.exploration_floor", 0.10)
-            ),
+            dwell_exploration_floor=float(values["resolver.dwell.exploration_floor"]),
             full_evaluations=int(values["resolver.full_evaluations"]),
             require_can_do=bool(values["resolver.eligibility.auto_requires_can_do"]),
             unrated_mode=str(values["resolver.eligibility.unrated_mode"]),
@@ -100,14 +98,10 @@ class ResolverSettings:
             competition_override_enabled=bool(values["resolver.competition.override_enabled"]),
             competition_peak_weeks=int(values["resolver.competition.peak_weeks"]),
             competition_taper_days=int(values["resolver.competition.taper_days"]),
-            # .get: input documents recorded before this setting existed
-            # replay with the corpus-derived default.
-            rust_node_budget=int(values.get("rust_resolver.node_budget", 250_000)),
-            rust_enabled=bool(values.get("rust_resolver.enabled", False)),
-            rust_cli_path=str(
-                values.get("rust_resolver.cli_path", "rust/target/release/resolver-cli")
-            ),
-            rust_timeout_seconds=int(values.get("rust_resolver.timeout_seconds", 30)),
-            rust_seed_override=int(values.get("rust_resolver.seed_override", -1)),
+            rust_node_budget=int(values["rust_resolver.node_budget"]),
+            rust_enabled=bool(values["rust_resolver.enabled"]),
+            rust_cli_path=str(values["rust_resolver.cli_path"]),
+            rust_timeout_seconds=int(values["rust_resolver.timeout_seconds"]),
+            rust_seed_override=int(values["rust_resolver.seed_override"]),
         )
 

@@ -194,3 +194,24 @@ def test_deload_taper_fixture_distinguishes_design_from_failure() -> None:
         "structure_status": "unsatisfied",
         "reason_class": "unexpected",
     }
+
+
+def test_role_quality_missing_yaml_key_fails_fast() -> None:
+    import copy
+
+    import pytest
+
+    raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    for mutate, path in (
+        (lambda d: d.pop("role_priority"), "role_priority"),
+        (lambda d: d["exposure"].pop("heavy_band"), "exposure.heavy_band"),
+        (lambda d: d["coverage"].pop("missing"), "coverage.missing"),
+        (lambda d: d["volume_usefulness"].pop("tolerance"),
+         "volume_usefulness.tolerance"),
+    ):
+        broken = copy.deepcopy(raw)
+        mutate(broken)
+        with pytest.raises(ValueError, match=path.replace(".", r"\.")):
+            role_quality.RoleQualityConfig.from_document(broken)
+    with pytest.raises(ValueError, match="role_priority"):
+        role_quality.RoleQualityConfig.from_document(None)

@@ -33,8 +33,9 @@ SYSTEM_PROMPT = (
     "({op:'add', after_plan_item_index, exercise_id, sets, reps_low, reps_high, rir_target?}). "
     "For a structured item edit, set_groups entries carry group_index, sets, reps_low, "
     "reps_high and rir_target. Use only exercise ids from allowed_exercises. Never include "
-    "load_kg, weights, deletions, or changes to plan id, date, or session type: Python resolves "
-    "all loads and validates the result. Constraints and suitability are authoritative; do not "
+    "load_kg, weights, deletions, or changes to plan id, date, or session type: the server "
+    "resolves all loads (the Rust core when its flag is on, otherwise Python) and validates "
+    "the result. Constraints and suitability are authoritative; do not "
     "propose a vetoed exercise. Return an empty operations array when no change is needed, and "
     "explain the proposal briefly in reply."
 )

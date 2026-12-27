@@ -794,6 +794,9 @@ def _build_with_rust(
         policy_result = evaluate(rule_document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
     resolved_thresholds = thresholds or features.thresholds
+    registry = pattern_registry.registry_from_config(
+        getattr(config, "patterns", None), entities=context.entities
+    )
 
     def item_builder(slot_doc, exercise_id, order_index):
         scheme = slot_doc.get("scheme") or {}
@@ -816,6 +819,7 @@ def _build_with_rust(
         item, item_warnings = build_item_from_store(
             derived, context, slot, order_index, resolved_thresholds,
             for_date, decisions, template, exercise_id=exercise_id,
+            registry=registry,
         )
         # Ramp for the loads Python supplies (null Rust loads); a Rust
         # ramp overwrites it in conversion.
@@ -1310,6 +1314,7 @@ def _build_items_from_template(
             derived, context, slot, len(items), thresholds, for_date, decisions,
             template,
             exercise_id=selected_exercise,
+            registry=registry,
         )
         if selected_exercise is not None:
             assert selected_row is not None
@@ -2600,10 +2605,12 @@ def _build_on_store(
     budget = store.budget
     pending = [] if pending is None else pending
     required_minutes = derived.required_minutes
-    # Flagged Rust prescriber (issue #80): server-side generation only.
-    # Internal builds that name a template or force use_resolver=False
-    # (evaluator candidates, forecast, amend substitution) stay Python,
-    # which is also what keeps the flag-off path byte-identical.
+    # Flagged Rust prescriber (issue #80): server-side generation here;
+    # amend substitution/addition has its own forced path in
+    # `resolve_replacement` (issue #88 part B). Internal builds that
+    # name a template or force use_resolver=False (evaluator
+    # candidates, forecast) stay Python, which is also what keeps the
+    # flag-off path byte-identical.
     if (
         store.resolver_settings.rust_enabled
         and use_resolver is not False
@@ -2961,11 +2968,6 @@ def _build_on_store(
 # target like every other calibrated lift. The hook stays so a future exclusion is one edit here
 # instead of a change to _attach_vbt_targets, and the plan note still reports anything withheld.
 VBT_UNRELIABLE: set[str] = set()
-QUALITY_STOP_DEFAULT = (
-    "Maximal intent; full recovery; stop when jump height or quality drops"
-)
-
-
 
 
 def _constraint_report(
@@ -4113,6 +4115,13 @@ def _apply_undulation(
         else schemes_mod.Schemes.load()
     )
     cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
+    registry = (
+        pattern_registry.registry_from_config(
+            getattr(config, "patterns", None), entities=context.entities
+        )
+        if config is not None
+        else None
+    )
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).
     power_ids = {
@@ -4167,6 +4176,7 @@ def _apply_undulation(
         )
         rebuilt, _ = build_item_from_store(
             derived, context, slot, item.order_index, thresholds, for_date, decisions, template,
+            registry=registry,
         )
         out.append(rebuilt)
 
@@ -4348,9 +4358,13 @@ def _apply_compensation(
         load_source=str(selected["load_source"]),
         exercise=exercise_id,
     )
+    registry = pattern_registry.registry_from_config(
+        getattr(config, "patterns", None), entities=context.entities
+    )
     item, slot_warnings = build_item_from_store(
         derived, context, slot, len(items), thresholds, for_date, decisions, template,
         exercise_id=exercise_id,
+        registry=registry,
     )
     if item.load_kg is None or item.unknown_load_reason is not None:
         # Retry with the e1RM basis so a manual e1RM can satisfy 9b.
@@ -4360,6 +4374,7 @@ def _apply_compensation(
                 derived, context, retry_slot, len(items), thresholds, for_date, decisions,
                 template,
                 exercise_id=exercise_id,
+                registry=registry,
             )
             if retry.load_kg is not None and retry.unknown_load_reason is None:
                 item = retry
@@ -4592,6 +4607,9 @@ def build_item(
         gather.derived_inputs(view, window_days=thresholds.e1rm_window_days),
         context, slot, index, thresholds, for_date, decisions, template,
         exercise_id=exercise_id,
+        registry=pattern_registry.registry_from_config(
+            getattr(view.config, "patterns", None), entities=context.entities
+        ),
     )
 
 
@@ -4606,8 +4624,16 @@ def build_item_from_store(
     template: templates.SessionTemplate,
     *,
     exercise_id: str | None = None,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
-    """`build_item`, reading through the store view."""
+    """`build_item`, reading through the store view.
+
+    `registry` is the gathered pattern registry (power family +
+    quality-stop wording from `config/patterns.v1.yaml`); callers that
+    already hold the build's config snapshot pass it so a snapshot
+    replay reads its own document. Without one, the shipped YAML is
+    loaded — code compiles in no pattern set or wording either way.
+    """
     warnings: list[str] = []
     if exercise_id is None:
         exercise_id, chosen_variant = _choose_exercise(slot, context)
@@ -4620,12 +4646,21 @@ def build_item_from_store(
     increment = thresholds.increment_for(exercise_id)
     props = context.entity(exercise_id)
     bodyweight = bool(props.get("bodyweight_type", False))
-    # A power jump is never load-progressed, even when an item is rebuilt through a
-    # generic slot. The pattern check is the backstop; the template also uses bodyweight.
-    power_exercise = bool(slot.power) or str(props.get("pattern")) == "power_jump"
+    if registry is None:
+        registry = pattern_registry.PatternRegistry.load(
+            entities=context.entities
+        )
+    # Power-family work is never load-progressed, even when an item is
+    # rebuilt through a generic slot. The family check (YAML registry)
+    # is the backstop; the template slot also flags its own power work.
+    power_exercise = bool(slot.power) or registry.is_power_pattern(
+        str(props.get("pattern")) if props.get("pattern") else None
+    )
     effort_model = "quality" if power_exercise else "rir"
     quality_stop = (
-        str(slot.quality_stop or QUALITY_STOP_DEFAULT) if power_exercise else None
+        str(slot.quality_stop or registry.quality_stop_default)
+        if power_exercise
+        else None
     )
     flare = _resolve_flare_policy(slot, props, power_exercise, context)
     # Back-flare effort is applied after the per-lift adjustment so its RIR bump cannot make the
@@ -4680,6 +4715,122 @@ def build_item_from_store(
     return item, tuple(warnings)
 
 
+def _resolve_replacement_rust(
+    conn,
+    *,
+    context: RuleContext,
+    resolved: Any,
+    settings: Any,
+    for_date: str,
+    session_type: str,
+    exercise_id: str,
+    sets: int,
+    reps_low: int,
+    reps_high: int,
+    rir_target: int | None,
+    rest_s: int | None,
+    essential: bool,
+    order_index: int,
+    props: Mapping[str, Any],
+) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
+    """Flag-on substitution/addition through the Rust core (issue #88 B).
+
+    The core load-solves the one forced exercise (flare/continuity
+    modifiers included, exactly as generation); failure raises
+    `ResolverBuildError` with no Python fallback. What remains
+    Python-owned is the same back-flare stage generation runs after
+    conversion: the effort hold is a max-RIR floor, so for an item the
+    core already floored it reviews unchanged and never cuts twice,
+    while a hold case the core does not cover (mild flare on a spinal
+    accessory, high-fatigue-spinal with no spinal cost) is still held;
+    the direct-erector dose ceiling is a Python reducer the core does
+    not own, applied here as in generation (full flare only — a mild
+    flare holds effort and does not cap dose; with the current injury
+    links a direct-erector pick under an active flare refuses earlier
+    as injury-excluded, so the dose binds only if those links or the
+    taxonomy change). Warm-ups rebuild only
+    if that stage moved the load/sets. VBT attaches to the final load
+    through the same code as the Python path, so a substituted lift
+    with a trustworthy calibration keeps its target and a stale one
+    is never carried across.
+    """
+    from strength_coach.prescribe import rust_prescriber
+
+    store = StoreView.from_connection(conn, for_date)
+    entity = props
+    if store.taxonomy is not None:
+        entity = store.taxonomy.entities.get(exercise_id, props)
+    registry = pattern_registry.registry_from_config(
+        getattr(store.config, "patterns", None),
+        entities=(
+            store.taxonomy.entities if store.taxonomy is not None else None
+        ),
+    )
+    power = registry.is_power_pattern(
+        str(entity.get("pattern")) if entity.get("pattern") else None
+    )
+    slot = templates.Slot(
+        id=f"swap-{order_index}",
+        sets=int(sets),
+        reps_low=int(reps_low),
+        reps_high=int(reps_high),
+        rir_low=rir_target,
+        rir_high=rir_target,
+        rest_s=rest_s,
+        essential=bool(essential),
+        load_source="e1rm",
+        exercise=exercise_id,
+        power=power,
+    )
+    item, warnings = rust_prescriber.resolve_forced_exercise(
+        conn,
+        store=store,
+        settings=settings,
+        for_date=for_date,
+        session_type=session_type,
+        exercise_id=exercise_id,
+        sets=int(sets),
+        reps_low=int(reps_low),
+        reps_high=int(reps_high),
+        rir_target=rir_target,
+        rest_s=rest_s,
+        essential=bool(essential),
+        order_index=int(order_index),
+        entity=entity,
+        flare_policy=_resolve_flare_policy(slot, entity, power, context),
+    )
+    if context.symptom_flare is True:
+        mild = int(context.symptom_level or 0) == 1
+        items, _ = _apply_back_flare_effort(
+            (item,), context, resolved.thresholds,
+            target_rir=(
+                resolved.thresholds.back_flare_mild_main_rir if mild else None
+            ),
+        )
+        if not mild:
+            items, _ = _apply_back_flare_dose(
+                items, context, resolved.thresholds
+            )
+        if items[0] != item:
+            items = (
+                replace(
+                    items[0],
+                    warmup=warmup.for_item(items[0], config=resolved.warmup),
+                ),
+            )
+        item = items[0]
+    pending: list[Any] = []
+    items, _, vbt_note = _attach_vbt_targets(
+        context, (item,), for_date, "full",
+        calibration=_calibration_for(context, for_date, resolved.vbt),
+        vbt_settings=resolved.vbt,
+        pending=pending,
+    )
+    for target in pending:
+        persist_calibration(conn, target, for_date)
+    return items[0], warnings, vbt_note
+
+
 def resolve_replacement(
     conn,
     *,
@@ -4699,6 +4850,11 @@ def resolve_replacement(
     The replacement keeps the slot's sets/reps/RIR shape but gets its own load, warm-up ramps
     and VBT target from its own history and calibration. It is deliberately not the old lift's
     load: the only thing carried across is the plan identity and the substitution provenance.
+
+    With `rust_resolver.enabled` on, the forced exercise is load-solved
+    by the Rust core instead (issue #88 part B) and any failure raises
+    `ResolverBuildError` — no Python fallback. Flag off, the Python
+    solver below is byte-identical to before.
     """
     resolved = settings_profile.feature_settings(conn, for_date)
     template = templates.SessionTemplate.load(session_type)
@@ -4706,6 +4862,27 @@ def resolve_replacement(
         conn, end=for_date, rep_ranges=template.rep_ranges()
     )
     props = context.entity(exercise_id)
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    resolver_settings = ResolverSettings.load(conn, for_date)
+    if resolver_settings.rust_enabled:
+        return _resolve_replacement_rust(
+            conn,
+            context=context,
+            resolved=resolved,
+            settings=resolver_settings,
+            for_date=for_date,
+            session_type=session_type,
+            exercise_id=exercise_id,
+            sets=sets,
+            reps_low=reps_low,
+            reps_high=reps_high,
+            rir_target=rir_target,
+            rest_s=rest_s,
+            essential=essential,
+            order_index=order_index,
+            props=props,
+        )
     slot = templates.Slot(
         id=f"swap-{order_index}",
         sets=int(sets),

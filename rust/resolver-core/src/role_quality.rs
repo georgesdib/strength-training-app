@@ -25,7 +25,9 @@ use crate::input::{Candidate, ResolverInput, Role, RoleQualitySettings, SlotInpu
 use crate::output::CriterionClass;
 
 /// Fallback neutral class when a criterion is unknown (filtered out
-/// before evaluation; this only guards the search bound).
+/// before evaluation; this only guards the search bound). Mechanism,
+/// not policy: every real criterion's neutral arrives in the supplied
+/// class scales, and an unknown criterion name never reaches scoring.
 pub const NEUTRAL: i32 = 2;
 
 /// One chosen slot/candidate pair, borrowed from the input document.

@@ -37,6 +37,9 @@ specificity:
     same_lift_group: 2
     same_pattern: 1
     other_permitted_pattern: 0
+  # Unknown previous choice / pattern is neutral: neither continuity
+  # evidence nor a deficit, so it sits with same_lift_group, not at an end.
+  missing: 2
 
 complementarity:
   # Relative to the main lift selected for this assignment, never "is any family known".
@@ -160,6 +163,13 @@ exposure:
     full: 14
     partial: 45
   missing: unknown
+  # Ordinal exposure classes: missing inputs read as partial, never as
+  # full credit and never as below-band evidence.
+  classes:
+    full: 2
+    partial: 1
+    below_band: 0
+    missing: 1
 
 suitability:
   # will_do=0 and feels_bad=1 remain eligibility filters, never scores.

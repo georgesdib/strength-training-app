@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The only input schema version this build understands.
+/// The only input schema version this build understands. Mechanism,
+/// not policy: it names the wire format; unknown versions are
+/// rejected, never guessed.
 pub const SUPPORTED_SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,7 +84,8 @@ pub struct SlotInput {
     pub permitted_patterns: Vec<String>,
     /// Exercise actually performed in this slot in the last completed session
     /// of the same type, with the taxonomy facts specificity needs, if known.
-    /// `None` is neutral (specificity class 2), never a deficit.
+    /// `None` is neutral (the supplied specificity missing class),
+    /// never a deficit.
     pub previous_choice: Option<PreviousChoice>,
     /// Finite explicit candidate pool, in catalogue order. Nothing outside
     /// this pool may be chosen. Ineligible candidates stay in the pool with

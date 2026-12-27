@@ -164,4 +164,8 @@ coverage for a disabled pattern is ignored with a warning. Candidate pools in
 `config/catalogue.v1.yaml` are structured `{exercises, families}`; family
 members expand after explicit entries, ordered by `(pattern, exercise_id)`.
 `allowed_families` in `config/template-resolver.v1.yaml` unions a family's
-patterns into a slot's permitted set.
+patterns into a slot's permitted set. The `power` family is also the
+power-work policy: a pattern in it is quality-limited (no RIR) wherever
+it is rebuilt, and the file's top-level `quality_stop_default` is the
+stop-rule wording for power work outside a template slot (template
+power slots carry their own per-slot wording).

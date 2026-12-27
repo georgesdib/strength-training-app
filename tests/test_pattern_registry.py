@@ -65,6 +65,15 @@ def test_shipped_registry_covers_all_34_patterns_enabled() -> None:
         "core", "core_anti_extension", "core_flexion", "core_isometric",
         "core_stability", "carry",
     }
+    # Power policy is the YAML family + wording, nothing compiled in.
+    assert registry.is_power_pattern("power_jump")
+    assert registry.is_power_pattern("power_throw")
+    assert not registry.is_power_pattern("squat")
+    assert not registry.is_power_pattern(None)
+    assert not registry.is_power_pattern("nope")
+    assert registry.quality_stop_default == (
+        "Maximal intent; full recovery; stop when jump height or quality drops"
+    )
 
 
 def test_registry_rejects_missing_unknown_and_bad_entries() -> None:
@@ -87,6 +96,31 @@ def test_registry_rejects_missing_unknown_and_bad_entries() -> None:
     doc["patterns"]["squat"] = {"family": "squat", "enabled": "yes"}
     with pytest.raises(pattern_registry.PatternRegistryError, match="boolean"):
         pattern_registry.PatternRegistry.from_document(doc)
+
+    # No compiled fallback wording: missing/blank quality_stop_default
+    # is a config error, never a silently substituted default.
+    for bad in (None, "", "   ", 3):
+        doc = _document()
+        if bad is None:
+            del doc["quality_stop_default"]
+        else:
+            doc["quality_stop_default"] = bad
+        with pytest.raises(
+            pattern_registry.PatternRegistryError, match="quality_stop_default"
+        ):
+            pattern_registry.PatternRegistry.from_document(doc)
+
+
+def test_power_family_and_wording_are_yaml_mutable() -> None:
+    doc = _document()
+    doc["quality_stop_default"] = "Stop when the mutated wording says so"
+    doc["patterns"]["power_jump"]["family"] = "jump"
+    doc["patterns"]["squat"]["family"] = "power"
+    registry = pattern_registry.PatternRegistry.from_document(doc)
+    assert registry.quality_stop_default == "Stop when the mutated wording says so"
+    assert not registry.is_power_pattern("power_jump")
+    assert registry.is_power_pattern("power_throw")
+    assert registry.is_power_pattern("squat")
 
 
 def test_disabled_pattern_excludes_candidate() -> None:
