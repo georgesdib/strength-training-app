@@ -35,6 +35,12 @@ use crate::search;
 use crate::ResolveError;
 use crate::{dwell, loads, modifiers, programme, session_fit, time, top_set, volume, warmup};
 
+/// Highest RIR that still denotes a working set: RIR 6 is the
+/// warm-up sentinel (DEC-RIR-01/DEC-RIR-05), so working targets
+/// live in 0..=5. Mechanism, not policy — the throttle's actual
+/// cap is YAML-supplied in `session_fit.technique.rir_cap`.
+const MAX_WORKING_RIR: u32 = 5;
+
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
 }
