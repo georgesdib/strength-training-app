@@ -485,12 +485,12 @@ core to re-derive meaning from raw config.
 | `stimulus_rating` | integer 1–3 \| null | Provisional ordinal stimulus derived by exporter from `local_muscular` demand + compound flags. `null` unrated, neutral. |
 | `exposure` | object \| null | Main candidates only: `intensity` (planned Epley ratio estimate, not a load), `e1rm_quality`, `e1rm_age_days`, each nullable. `null` elsewhere / no basis. |
 | `top_set_would_apply` | bool \| null | Supplied top-set eligibility fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). **The eligibility authority** for evaluator gate, top-set structure and validity checker alike: `false` withholds structure even for a taxonomy main lift, `true` applies even without the flag, `null` (unknown) is neutral and falls back to `main_lift`. Blockers are separate facts (below). |
+| `top_set_lift_ineligible` | bool | Main candidates: the essential RIR main lift fails the eligible-lift/session-main rule (the Python `_classify` `outside_policy` trigger). Feeds the post-fit injury-preference safety override; `false` for non-main candidates or when a higher-priority classification already applies. |
 | `injury_regions` | array of string | Active injury regions this exercise is linked to; soft load counts only linked work. Never a filter. |
 | `load_adjustment` | object | Injury-ceiling + per-lift facts (schema v7): `injury_ceiling` resolved adapter-side from the injury signal and YAML link table/`load_ceiling` (1.0 = none; low back excluded, MOD-BACK-001 owns it), `lift_components` history scores (`e1rm`/`rir`/`vbt`, absent = unavailable, never favourable), `lift_n_sets`, `lift_last_date`. The core derives factor/bump/trigger from `settings.load_adjustment`; neither fact steers selection. |
 | `back_flare_policy` | enum | `none` \| `hold` \| `dose` (schema v8): slot override, essential, taxonomy and power resolved adapter-side. |
 | `bodyweight` | bool | Taxonomy bodyweight type; judges erector-dose basis match. |
 | `decay_factor` | number | e1RM decay in the basis (1.0 = none); load-stack counts it for adapter-supplied e1RM loads. |
-| `equipment` | string \| null | **Stub: always `null`** (no taxonomy field). |
 | `load_fact` | object | Slot-specific typed load shape (schema v15): `kind` (`e1rm` \| `bodyweight` \| `power_quality` \| `double_progression` \| `time_based` \| `not_loadable` \| `latest_load` \| `unknown`), `base_load_kg`, `prior_load_kg`, `decision` (`hold_load` \| `add_increment`, double progression only), `evidence_ref` (present exactly with a prior load), `unknown_reason` (`power_quality_stop_no_load_target` \| `no_e1rm_basis` \| `no_working_history` \| `bodyweight_source_mismatch`). The core validates it against scheme/taxonomy/basis facts and recomputes the base from prior/decision/increment; inconsistent facts are invalid input. Supplied-base loads are scaled by core modifiers and rounded down in the core; no-base facts yield a null load with the typed reason. |
 | `direct_erector` | bool | Taxonomy direct-erector flag (schema v9); minimum gate hinge-day check. |
 | `rir_window` | object \| null | PRG-RIR-001 window `{min, max}` for this exercise (schema v9), or null. |
@@ -976,8 +976,7 @@ substitution/addition is not an internal build: flag on, it resolves
 through the forced-slot path below.
 
 Known limitations carried over from the experiment:
-`top_set_safety_override` is always false from the exporter, spinal
-arithmetic is the scaled PRG-SPINE-001 unit, and a chosen exercise with no
+spinal arithmetic is the scaled PRG-SPINE-001 unit, and a chosen exercise with no
 e1RM basis and no earlier working load yields an explicit unknown
 load (non-executable). Stage-by-stage ownership is the table
 below; deliberate drops are explicit in the prescription notes,
@@ -1005,7 +1004,7 @@ a test asserts flag-off keys are a subset of flag-on.
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
 | Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14) | Core: per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the exported band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied-base load facts scaled by the factor in the core. The exporter judges calibration from completed returns (full history) and stamps the typed fact with its YAML gates; the core never re-fits. Trigger remains the per-exercise gap (Python flag-off: global days since last session). `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
-| Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
+| Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). The injury-preference safety override is derived after the final session fit from the final prescribed sets: active injury load + required intent + `top_set_lift_ineligible` primary becomes `fallback`/`safety_override`, mirroring Python; preferred intent stays `fallback`/`outside_policy`. |
 | Injury ceiling + per-lift adjustment | (a) Rust core (issue #96 PR A) | Exporter supplies ceiling + component facts and YAML bands/weights; core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Supplied-base load facts scale by `supplied_load_ratio` in the core. |
 | Back-flare effort hold + erector dose | (a) Rust core (#96 PR B) | Dated-state level/date, YAML dose, per-candidate policy supplied; hold is max-floor/review, dose ceiling exempt from stack raise, raised main hold blocks top-set. |
 | Automatic load-stack cap | (a) Rust core (#96 PR B) | YAML floor supplied; cumulative factor incl. flare/continuity, injury/lift, deload, supplied-load decay. Conversion stamps only real loads. |
@@ -1083,8 +1082,10 @@ Pipeline for the winning assignment only (`modifiers.rs` →
   `top_set_would_apply` not false, no blocker (applied deload
   derived from the decision fact, taper, flare; blockers are
   checked before the set count). Blocked = `fallback` (preferred) /
-  `unsatisfied` (required); safety-override =
-  `fallback`/`safety_override` under either intent. Top RIR resolves
+  `unsatisfied` (required). Injury-preference safety override
+  (required intent, outside policy, active injury load on the final
+  prescribed sets) = `fallback`/`safety_override`; preferred intent
+  stays `fallback`/`outside_policy`. Top RIR resolves
   per final DUP scheme (fallback scheme for a fallback candidate;
   session constraint otherwise; peak week pins 1), plus an absorbed
   injury/per-lift bump (up to the supplied
@@ -1409,14 +1410,11 @@ rules.
   prescription notes. DUP and under-MEV are core-owned since
   issue #96, continuity calibration since schema v14 (ownership
   table).
-- `top_set_safety_override` always false from the exporter (safety
-  selection not resolved there); core honours it when supplied.
 - Double-progression/bodyweight/power/time-based/not-loadable/
   latest-load/unknown shapes carry typed load facts (schema v15);
   the core validates/recomputes the base, applies modifiers and
   emits the final load or typed unknown. The adapter builder never
   supplies a bypass load.
-- `equipment` always null: no taxonomy field.
 - `node_budget` default is now 250,000 (owner decision after the
   first real corpus; see above). It still binds on synthetic
   empty-history documents (exhaustive 0.11M–6.57M nodes) and on the

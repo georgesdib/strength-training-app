@@ -471,7 +471,12 @@ One owner per stage; nothing runs twice. The full table is in
   RIR (fallback RIR for a fallback candidate; null resolved RIR
   withholds as outside policy). Blocked required intent is
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
-  emitted structure cannot contradict.
+  emitted structure cannot contradict. After the final session fit,
+  an active injury-preference load (computed from the final
+  prescribed sets) and a supplied `top_set_lift_ineligible` primary
+  waive a required `outside_policy` top set to
+  `fallback`/`safety_override`, matching the Python evaluator's
+  `_safety_top_set`; preferred intent stays `fallback`/`outside_policy`.
 
 On-device packaging is a later, separate decision.
 

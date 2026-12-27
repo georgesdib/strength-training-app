@@ -62,6 +62,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -69,9 +70,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -187,6 +186,7 @@
             "e1rm_age_days": 7
           },
           "top_set_would_apply": true,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 0.6,
@@ -197,9 +197,7 @@
             "lift_n_sets": 3,
             "lift_last_date": "2026-12-28"
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -265,6 +263,7 @@
             "e1rm_age_days": 21
           },
           "top_set_would_apply": false,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -272,9 +271,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -326,6 +323,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": false,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -333,9 +331,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -383,6 +379,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": false,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -390,9 +387,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -441,6 +436,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": false,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -448,9 +444,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -557,6 +551,7 @@
           "stimulus_rating": 3,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -564,9 +559,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -620,6 +613,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -627,9 +621,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -682,6 +674,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -689,9 +682,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -784,6 +775,7 @@
           "stimulus_rating": 1,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 0.5,
@@ -791,9 +783,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -846,6 +836,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -853,9 +844,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -908,6 +897,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -915,9 +905,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -1006,6 +994,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -1013,9 +1002,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
@@ -1099,6 +1086,7 @@
           "stimulus_rating": null,
           "exposure": null,
           "top_set_would_apply": null,
+          "top_set_lift_ineligible": false,
           "injury_regions": [],
           "load_adjustment": {
             "injury_ceiling": 1.0,
@@ -1106,9 +1094,7 @@
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "equipment": null,
           "continuity": null,
-          "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,

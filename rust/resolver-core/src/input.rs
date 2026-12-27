@@ -1077,6 +1077,14 @@ pub struct Candidate {
     /// are not reflected in this supplied fact; the core applies
     /// `constraints.top_set.blockers` itself.
     pub top_set_would_apply: Option<bool>,
+    /// The selected main exercise is outside the top-set eligible-lift
+    /// policy on the exported facts: it is an essential RIR main slot
+    /// that fails the eligible-lift/session-main rule (the Python
+    /// `_classify` `outside_policy` trigger). Feeds the post-fit
+    /// injury-preference safety override; `false` for non-main
+    /// candidates and whenever higher-priority classification checks
+    /// already apply (or the lift is eligible).
+    pub top_set_lift_ineligible: bool,
     /// Active injury regions this exercise is linked to. The soft
     /// injury-preference load only counts linked exercises; an empty
     /// list means no active region loads it. Never a filter: hard
@@ -1086,11 +1094,6 @@ pub struct Candidate {
     /// the load/e1RM actually achieved then, if known. Feeds the clean
     /// continuity modifier; `None` is neutral, never a fresh-start guess.
     pub continuity: Option<ContinuityAnchor>,
-    /// The injury-preference safety override selected this candidate as a
-    /// lower-load primary lift. When true and top-set structure cannot
-    /// apply, the outcome is fallback/`safety_override` under either
-    /// intent: safety outranks optional structure.
-    pub top_set_safety_override: bool,
     /// Injury-ceiling + per-lift component facts (schema v7, issue
     /// #96 PR A). The ceiling is resolved adapter-side from the injury
     /// signal and YAML link table (low back excluded, MOD-BACK-001
@@ -1139,9 +1142,6 @@ pub struct Candidate {
     /// gate's executable-load check judge against it, not
     /// against the equipment increment above.
     pub rounding_increment_kg: f64,
-    /// Equipment label, if the exporter knows it. Currently always `None`:
-    /// the taxonomy carries no equipment field (documented stub).
-    pub equipment: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

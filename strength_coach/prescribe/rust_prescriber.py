@@ -538,7 +538,11 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
     elif reason == "no_usable_load":
         reason_code, text = "no_usable_load", "no usable main-lift load"
     elif reason == "safety_override":
-        reason_code, text = "blocked_by_design", "safety override: straight sets"
+        reason_code, text = (
+            "safety_override",
+            "active injury preference: the lower-load lift is not "
+            "top-set eligible, so the top set is waived",
+        )
     elif isinstance(reason, str) and reason.startswith("adjustment_rir_bump_"):
         # Core withheld structure because the injury/per-lift bump
         # moved the effort target two or more steps (schema v7);

@@ -35,7 +35,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::input::{
-    DemandLevel, LoadFactKind, LoadUnknownReason, ResolverInput, Role, TopSetIntent,
+    Candidate, DemandLevel, LoadFactKind, LoadUnknownReason, ResolverInput, Role, TopSetIntent,
 };
 use crate::loads::epley_fraction;
 use crate::output::{
@@ -569,19 +569,48 @@ pub fn injury_load_value(input: &ResolverInput, assignment: &[Chosen<'_>]) -> Op
     injury_load_inner(input, assignment, &plan, false).0
 }
 
+/// Injury load over the final prescribed working sets. Uses the same
+/// per-region weighted-demand formula as selection, but takes the
+/// post-reduction/post-session-fit set counts the athlete will
+/// actually perform. The top-set safety override judges this load so
+/// its active-region condition matches the Python evaluator's final
+/// prescription exactly. `None` when the preference is off, no region
+/// is active, no sets remain, or the supplied neutral `unknown`
+/// level value is absent.
+#[must_use]
+pub fn injury_load_for_sets(input: &ResolverInput, items: &[(&Candidate, f64)]) -> Option<f64> {
+    injury_load_pairs(input, items, false).0
+}
+
 fn injury_load_inner(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
     plan: &UnderMevPlan,
     collect_limitations: bool,
 ) -> (Option<f64>, Vec<String>) {
+    let items: Vec<(&Candidate, f64)> = assignment
+        .iter()
+        .enumerate()
+        .map(|(position, chosen)| {
+            (
+                chosen.candidate,
+                f64::from(plan.effective_sets(assignment, position)),
+            )
+        })
+        .collect();
+    injury_load_pairs(input, &items, collect_limitations)
+}
+
+fn injury_load_pairs(
+    input: &ResolverInput,
+    items: &[(&Candidate, f64)],
+    collect_limitations: bool,
+) -> (Option<f64>, Vec<String>) {
     let settings = &input.settings.injury_preference;
     if !settings.enabled || settings.active_regions.is_empty() {
         return (None, Vec::new());
     }
-    let total_sets: f64 = (0..assignment.len())
-        .map(|position| f64::from(plan.effective_sets(assignment, position)))
-        .sum();
+    let total_sets: f64 = items.iter().map(|(_, sets)| *sets).sum();
     if total_sets <= 0.0 {
         return (None, Vec::new());
     }
@@ -635,15 +664,14 @@ fn injury_load_inner(
             continue;
         }
         let mut weighted = 0.0;
-        for (position, chosen) in assignment.iter().enumerate() {
-            if !chosen.candidate.injury_regions.iter().any(|r| r == region) {
+        for (candidate, sets) in items {
+            if !candidate.injury_regions.iter().any(|r| r == region) {
                 continue;
             }
             let score: f64 = weights
                 .iter()
                 .map(|(dimension, weight)| {
-                    let level = chosen
-                        .candidate
+                    let level = candidate
                         .demands
                         .get(dimension)
                         .copied()
@@ -651,8 +679,7 @@ fn injury_load_inner(
                     weight * level_value(level)
                 })
                 .sum();
-            weighted +=
-                f64::from(plan.effective_sets(assignment, position)) * (score / weight_total);
+            weighted += *sets * (score / weight_total);
         }
         let load = (weighted / total_sets).clamp(0.0, 1.0);
         best = Some(best.map_or(load, |current: f64| current.max(load)));

@@ -64,7 +64,6 @@ exports, so a new session/rating/override is visible immediately.
 
 Known stubs (also in rust/README.md):
 
-* `equipment` is always null: the taxonomy carries no equipment field.
 * `settings.node_budget` comes from the profile setting
   `rust_resolver.node_budget` (web UI: Settings → Resolver → Rust
   resolver section; the committed default lives in
@@ -649,6 +648,19 @@ def _candidate(
             and e1rm_basis is not None
             and entity.get("loadable")
         )
+    # Python `_classify` returns `outside_policy` for an essential RIR
+    # main lift that fails the eligible-lift/session-main rule; this
+    # fact feeds the core's post-fit injury-preference safety override.
+    top_set_lift_ineligible = bool(
+        is_main
+        and exercise_id not in eligible_lifts
+        and (
+            settings.top_set_eligible != "session_main"
+            or exercise_id == primary_exercise
+        )
+        and slot.essential
+        and slot.rir_low is not None
+    )
     load_fact = _load_fact(
         slot=slot,
         entity=entity,
@@ -702,10 +714,9 @@ def _candidate(
             else None
         ),
         "top_set_would_apply": top_set_would_apply,
+        "top_set_lift_ineligible": top_set_lift_ineligible,
         "injury_regions": list(injury_regions),
         "continuity": _continuity(last_used.get(exercise_id), e1rm_basis, for_date),
-        # Safety-override selection is not resolved by the exporter yet.
-        "top_set_safety_override": False,
         # Injury-ceiling + per-lift component facts (schema v7): the
         # core derives factor/bump/trigger from the supplied YAML
         # bands and weights; neither fact steers selection.
@@ -732,8 +743,6 @@ def _candidate(
             else None
         ),
         "rounding_increment_kg": float(thresholds.increment_for(exercise_id)),
-        # Stub: the taxonomy has no equipment field to resolve this from.
-        "equipment": None,
     }
 
 def _e1rm_bases(

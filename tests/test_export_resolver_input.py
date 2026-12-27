@@ -105,6 +105,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # usable e1RM basis), previous choice unknown.
     assert ssb["exposure"] is None
     assert ssb["top_set_would_apply"] is False
+    assert isinstance(ssb["top_set_lift_ineligible"], bool)
     assert ssb["injury_regions"] == []
     assert main["previous_choice"] is None
     assert ssb["selection_tax"]["axial"] == 2
@@ -115,9 +116,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # No synthetic history: the e1RM basis is unknown, never invented.
     assert ssb["e1rm_basis"] is None
     assert ssb["load_increment_kg"] is not None
-    assert ssb["equipment"] is None
     assert ssb["continuity"] is None  # no last-used date in synthetic store
-    assert ssb["top_set_safety_override"] is False
+    # Stub fields removed (issue #105): the schema carries neither.
+    assert "equipment" not in ssb
+    assert "top_set_safety_override" not in ssb
 
     # Unrated candidates export as null suitability, distinct from a rating.
     unrated = [c for c in main["candidates"] if c["suitability"] is None]

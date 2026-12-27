@@ -1266,8 +1266,7 @@ def _expected_top_set(
         return block("not_applicable", "intent_off")
     scheme = slot["scheme"]
     sets = int(effective_sets if effective_sets is not None else scheme["sets"])
-    safety = bool(candidate.get("top_set_safety_override"))
-    blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
+    blocked_status = "fallback" if intent != "required" else "unsatisfied"
     blockers = constraint.get("blockers") or {}
     # Blockers before the set-count check (schema v7): an applied
     # deload that also cut the main lift to one set reports the
@@ -1282,7 +1281,7 @@ def _expected_top_set(
     elif (reduction or {}).get("hold_raised"):
         blocker = "back_flare_hold"
     if blocker is not None:
-        return block(blocked_status, "safety_override" if safety else blocker)
+        return block(blocked_status, blocker)
     if sets < 2:
         return block("not_applicable", "fewer_than_two_sets")
     # The supplied top_set_would_apply fact is the eligibility
@@ -1294,7 +1293,7 @@ def _expected_top_set(
         not would_apply if would_apply is not None else not candidate.get("main_lift")
     )
     if outside_policy:
-        return block(blocked_status, "safety_override" if safety else "outside_policy")
+        return block(blocked_status, "outside_policy")
     if adjusted is None:
         return block(blocked_status, "no_usable_load")
     # No readiness raise (retired, DEC-READINESS-25). Top RIR sees
@@ -1309,13 +1308,10 @@ def _expected_top_set(
         else constraint.get("top_rir")
     )
     if resolved_top_rir is None:
-        return block(blocked_status, "safety_override" if safety else "outside_policy")
+        return block(blocked_status, "outside_policy")
     rir_bump = int((reduction or {}).get("load_reduction", {}).get("rir_bump") or 0)
     if rir_bump > int(constraint["max_absorbed_rir_bump"]):
-        return block(
-            blocked_status,
-            "safety_override" if safety else f"adjustment_rir_bump_{rir_bump}",
-        )
+        return block(blocked_status, f"adjustment_rir_bump_{rir_bump}")
     top_rir = min(
         int(resolved_top_rir) + rir_bump, int(constraint["fallback_above_rir"])
     )
@@ -1708,6 +1704,57 @@ def _classify_fit_load(
             "and no earlier working load"
         )
     return "unknown", None, text
+
+
+def _injury_load_active(
+    document: dict[str, Any],
+    items: list[dict[str, Any]],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+) -> bool:
+    """Whether the injury-preference regional load is active on the final sets.
+
+    Mirrors the core's `injury_load_for_sets`: per active region, the
+    weighted demand over exercises linked to that region, normalised
+    by total working sets, maximum over regions > 0. Unknown demand
+    reads the supplied neutral level value; a missing neutral value
+    yields no signal, never a compiled substitute.
+    """
+    settings = (document.get("settings") or {}).get("injury_preference") or {}
+    regions = settings.get("active_regions") or []
+    if not settings.get("enabled") or not regions:
+        return False
+    total_sets = sum(max(0, int(item.get("sets") or 0)) for item in items)
+    if total_sets <= 0:
+        return False
+    levels = settings.get("level_values") or {}
+    if "unknown" not in levels:
+        return False
+    candidates = {item["position"]: chosen[item["position"]][1] for item in items}
+    region_weights = settings.get("region_weights") or {}
+    for region in regions:
+        weights = region_weights.get(region) or {}
+        weight_total = sum(float(weight) for weight in weights.values())
+        if weight_total <= 0:
+            continue
+        weighted = 0.0
+        for item in items:
+            sets = max(0, int(item.get("sets") or 0))
+            if sets == 0:
+                continue
+            candidate = candidates[item["position"]]
+            if region not in (candidate.get("injury_regions") or []):
+                continue
+            demands = candidate.get("demands") or {}
+            score = 0.0
+            for dimension, weight in weights.items():
+                level = str(demands.get(dimension, "unknown"))
+                if level not in ("unknown", "low", "moderate", "high"):
+                    level = "unknown"
+                score += float(weight) * float(levels.get(level, levels["unknown"]))
+            weighted += sets * (score / weight_total)
+        if min(1.0, max(0.0, weighted / total_sets)) > 0:
+            return True
+    return False
 
 
 def _session_fit(
@@ -2364,6 +2411,28 @@ def _session_fit(
             top["back_offs"] = []
         elif top.get("back_offs"):
             top["back_offs"][-1]["sets"] = item["sets"] - 1
+
+    # Injury-preference safety override (issue #105): the core
+    # rewrites a required, outside-policy top set to
+    # fallback/safety_override after the final fit when the final
+    # injury-preference load is active and the primary lift is not
+    # top-set eligible. Preferred intent stays fallback/outside_policy.
+    if _injury_load_active(document, items, chosen):
+        for item in items:
+            top = item.get("top_set")
+            if (
+                not top
+                or top.get("status") != "unsatisfied"
+                or top.get("reason") != "outside_policy"
+            ):
+                continue
+            candidate = chosen[item["position"]][1]
+            if candidate.get("top_set_lift_ineligible"):
+                item["top_set"] = {
+                    **top,
+                    "status": "fallback",
+                    "reason": "safety_override",
+                }
 
     return (
         {item["position"]: item for item in items},
