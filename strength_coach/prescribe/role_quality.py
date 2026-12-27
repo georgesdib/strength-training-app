@@ -62,6 +62,22 @@ def _require(raw: Mapping[str, Any], key: str, path: str) -> Any:
     return raw[key]
 
 
+def _criteria(raw: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Supplied criterion order per role; empty is malformed.
+
+    The order is policy from `resolver-role-quality.v1.yaml`; a
+    missing/empty order fails fast rather than falling back to a
+    compiled canonical order on either prescription path.
+    """
+    out: dict[str, tuple[str, ...]] = {}
+    for role in ("main", "secondary", "accessory"):
+        order = tuple(_require(raw, role, f"criteria.{role}"))
+        if not order:
+            raise ValueError(f"role-quality config criteria.{role} must not be empty")
+        out[role] = order
+    return out
+
+
 def _block(raw: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     value = _require(raw, key, key)
     if not isinstance(value, Mapping):
@@ -134,10 +150,7 @@ class RoleQualityConfig:
         criteria = _require(raw, "criteria", "criteria")
         return cls(
             role_priority=tuple(_require(raw, "role_priority", "role_priority")),
-            criteria={
-                role: tuple(_require(criteria, role, f"criteria.{role}"))
-                for role in ("main", "secondary", "accessory")
-            },
+            criteria=_criteria(criteria),
             specificity={
                 str(k): int(v)
                 for k, v in _require(specificity, "classes", "specificity.classes").items()
@@ -929,8 +942,9 @@ def snapshot(
             vector.extend(0 for _ in criteria)
             continue
         for entry in entries:
-            ordered = criteria or tuple(entry["classes"])
-            vector.extend(-int(entry["classes"].get(name, 0)) for name in ordered)
+            # Supplied order only (loader rejects empty); no
+            # compiled fallback order restating the YAML.
+            vector.extend(-int(entry["classes"].get(name, 0)) for name in criteria)
     return RoleQualitySnapshot(
         roles={role: tuple(values) for role, values in roles.items()},
         vector=tuple(vector),

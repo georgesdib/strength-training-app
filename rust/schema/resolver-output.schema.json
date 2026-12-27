@@ -427,10 +427,13 @@
           "type": "integer"
         },
         "rir": {
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "sets": {
@@ -474,17 +477,23 @@
           "type": "integer"
         },
         "rir_high": {
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "rir_low": {
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "sets": {
@@ -557,11 +566,16 @@
               "reps": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "rir": {
+                "const": "warm_up",
+                "description": "Warm-up rung kind (schema v11 typed RIR); always \"warm_up\", never the stored numeric sentinel."
               }
             },
             "required": [
               "load_kg",
-              "reps"
+              "reps",
+              "rir"
             ],
             "type": "object"
           },
@@ -577,9 +591,13 @@
           ]
         },
         "effective_rir": {
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "modifier_reasons": {
@@ -1474,65 +1492,15 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "requested",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "applied",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "status",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "reason",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "pattern",
-          {}
-        ],
-        [
-          "load_multiplier",
-          {
-            "type": "number"
-          }
-        ],
-        [
-          "rir_floor",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "changed",
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        ],
-        [
-          "load_not_reducible",
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        ]
+        "requested",
+        "applied",
+        "status",
+        "reason",
+        "pattern",
+        "load_multiplier",
+        "rir_floor",
+        "changed",
+        "load_not_reducible"
       ],
       "properties": {
         "requested": {
@@ -1552,8 +1520,7 @@
           "type": "number"
         },
         "rir_floor": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/workingRir"
         },
         "changed": {
           "type": "array",
@@ -1573,92 +1540,17 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "requested",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "applied",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "status",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "reason",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "target_minutes",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "include_main",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "before_minutes",
-          {
-            "type": [
-              "number",
-              "null"
-            ]
-          }
-        ],
-        [
-          "after_minutes",
-          {
-            "type": [
-              "number",
-              "null"
-            ]
-          }
-        ],
-        [
-          "removed_sets",
-          {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          }
-        ],
-        [
-          "removed_exercises",
-          {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            }
-          }
-        ],
-        [
-          "removed_slots",
-          {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/removedSlot"
-            }
-          }
-        ]
+        "requested",
+        "applied",
+        "status",
+        "reason",
+        "target_minutes",
+        "include_main",
+        "before_minutes",
+        "after_minutes",
+        "removed_sets",
+        "removed_exercises",
+        "removed_slots"
       ],
       "properties": {
         "requested": {
@@ -1720,100 +1612,20 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "target_minutes",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "before_minutes",
-          {
-            "type": "number"
-          }
-        ],
-        [
-          "after_minutes",
-          {
-            "type": "number"
-          }
-        ],
-        [
-          "applied",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "target_met",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "status",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "reason",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "removed_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "trimmed_accessory_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "trimmed_essential_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "removed_exercises",
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        ],
-        [
-          "removed_slots",
-          {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/removedSlot"
-            }
-          }
-        ],
-        [
-          "main_lifts_preserved",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "main_lift_sets_reduced",
-          {
-            "type": "boolean"
-          }
-        ]
+        "target_minutes",
+        "before_minutes",
+        "after_minutes",
+        "applied",
+        "target_met",
+        "status",
+        "reason",
+        "removed_sets",
+        "trimmed_accessory_sets",
+        "trimmed_essential_sets",
+        "removed_exercises",
+        "removed_slots",
+        "main_lifts_preserved",
+        "main_lift_sets_reduced"
       ],
       "properties": {
         "target_minutes": {
@@ -1869,6 +1681,23 @@
           "type": "boolean"
         }
       }
+    },
+    "workingRir": {
+      "description": "Working-set RIR target, 0..=5 (schema v11 typed RIR). Above 5 is not effort: a warm-up is \"warm_up\" (DEC-RIR-01/05), never a number in the resolver documents.",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rir": {
+      "description": "Set kind stated, not implied (schema v11): a working RIR target 0..=5, or \"warm_up\". The stored RIR 6 sentinel (DEC-RIR-01/05) is stamped downstream at the storage boundary only.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/workingRir"
+        },
+        {
+          "const": "warm_up"
+        }
+      ]
     }
   },
   "$id": "resolver-output.schema.json",
@@ -1894,7 +1723,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 5
+          "const": 11
         },
         "status": {
           "const": "resolved"
@@ -1966,7 +1795,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 5
+          "const": 11
         },
         "status": {
           "const": "infeasible"
@@ -1988,5 +1817,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 10)"
+  "title": "Rust resolver output document (issue #80, schema_version 11)"
 }

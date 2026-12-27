@@ -146,6 +146,13 @@ Known stubs (also in rust/README.md):
   quality enums; class-scale tolerance `None` where a scale has
   none) so the core matches judgements instead of decoding raw
   levels, strings or 0.0 sentinels with its own literals.
+* Typed RIR (schema v11): absolute RIR targets/floors/caps/windows
+  are emitted as plain integers only after fail-fast validation
+  against the working scale 0..=5 (`domain.rir`); a value above
+  it is malformed configuration, never emitted for the core to
+  reject. Warm-ups state their kind in the output document
+  (`"warm_up"`); the stored RIR 6 sentinel (DEC-RIR-01/05) is
+  stamped downstream at the storage boundary only.
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -170,6 +177,8 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.domain.e1rm import epley_denominator
+from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import (
@@ -217,7 +226,25 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
+
+
+def _working_rir(value: Any, where: str) -> int:
+    """An absolute RIR target/floor/cap for the document, fail-fast.
+
+    Schema v11 types these fields as working RIR (0..=5, plain
+    integers on the wire): a value above the scale is not an
+    effort target and the core rejects it at decode, so the
+    exporter refuses to emit it and names the source instead.
+    Deltas (bumps/adds) are distances and do not pass through
+    here. Ints are emitted unchanged for valid values.
+    """
+    return require_working_rir(value, where)
+
+
+def _optional_working_rir(value: Any, where: str) -> int | None:
+    """`_working_rir` for a nullable target (`None` stays `None`)."""
+    return None if value is None else _working_rir(value, where)
 
 
 @dataclass(frozen=True)
@@ -279,7 +306,7 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
     return {
         "role_priority": [str(role) for role in config.role_priority],
         "criteria": {
-            role: [str(c) for c in config.criteria.get(role) or ()]
+            role: [str(c) for c in config.criteria[role]]
             for role in ("main", "secondary", "accessory")
         },
         "specificity": {
@@ -438,7 +465,7 @@ def _exposure_inputs(
     rir_low = slot.rir_low
     reps_low = _dup_final_reps_low(dup, exercise_id, int(slot.reps_low))
     intensity = (
-        1.0 / (1.0 + (reps_low + int(rir_low)) / 30.0)
+        1.0 / epley_denominator(reps_low, int(rir_low))
         if rir_low is not None
         else None
     )
@@ -588,7 +615,10 @@ def _candidate(
         "supplied_load": supplied_load,
         "direct_erector": bool(entity.get("direct_erector")),
         "rir_window": (
-            {"min": int(rir_window["min"]), "max": int(rir_window["max"])}
+            {
+                "min": _working_rir(rir_window["min"], "rir_window.min"),
+                "max": _working_rir(rir_window["max"], "rir_window.max"),
+            }
             if rir_window
             else None
         ),
@@ -859,8 +889,10 @@ def _forced_slot_document(
             "sets": int(forced.sets),
             "reps_low": int(forced.reps_low),
             "reps_high": int(forced.reps_high),
-            "rir_low": carrier.rir_low,
-            "rir_high": carrier.rir_high,
+            "rir_low": _optional_working_rir(carrier.rir_low, "forced scheme rir_low"),
+            "rir_high": _optional_working_rir(
+                carrier.rir_high, "forced scheme rir_high"
+            ),
             "rest_seconds": forced.rest_s,
             "load_source": load_source,
             "power": power,
@@ -1008,8 +1040,10 @@ def _dup_facts(
             "excluded_exercise_ids": [str(x) for x in scheme.exclude],
             "override_exercise_ids": override_ids,
             "warning_exercise_ids": warning_ids,
-            "top_rir": top_rir,
-            "fallback_top_rir": fallback_top_rir,
+            "top_rir": _optional_working_rir(top_rir, "dup top_rir"),
+            "fallback_top_rir": _optional_working_rir(
+                fallback_top_rir, "dup fallback_top_rir"
+            ),
         }
     return session_doc, by_slot
 
@@ -1321,8 +1355,8 @@ def _session_fit_facts(
             "patterns": None,
             "pattern_note": None,
             "load_multiplier": float(technique_cfg.load_multiplier),
-            "rir_floor": int(technique_cfg.rir_floor),
-            "rir_cap": int(technique_cfg.rir_cap),
+            "rir_floor": _working_rir(technique_cfg.rir_floor, "technique rir_floor"),
+            "rir_cap": _working_rir(technique_cfg.rir_cap, "technique rir_cap"),
         },
         "minimum": {
             "requested": False,
@@ -1388,7 +1422,13 @@ def build_document(
     registry = generator._registry_for(view, taxonomy)
     main_slot = generator._main_slot(template, taxonomy)
     settings = view.resolver_settings
-    thresholds = Thresholds.from_document(view.config.thresholds)
+    # Profile-resolved thresholds, not the raw YAML document: the
+    # feature resolution already parsed config.thresholds fail-fast
+    # and applied registry overrides (e1RM window/source and the
+    # load_adjustment block), exactly as the flag-off engine reads
+    # resolved.thresholds. Reading the document here would silently
+    # drop those overrides flag-on.
+    thresholds = view.features.thresholds
     tax_config = selection_tax.TaxConfig.from_document(view.config.selection_tax)
     demand_catalogue = demands_feature.DemandCatalogue.from_document(view.demands)
 
@@ -1470,7 +1510,10 @@ def build_document(
     # frame with the profile VBT calibration — the same calibration
     # the flag-off injury stage builds. One grouped pass for every
     # pool candidate; the core derives adjustment/trigger/factor.
-    injury_config = (
+    # Link table from the bundle; ceiling values profile-resolved
+    # (YAML snapshot when unoverridden), matching the flag-off
+    # engine's load guard.
+    injury_config = view.features.injury_config(
         injury_signal.InjuryConfig.from_document(
             view.config.injuries, taxonomy=view.taxonomy
         )
@@ -1587,8 +1630,12 @@ def build_document(
                     "sets": int(slot.sets),
                     "reps_low": int(slot.reps_low),
                     "reps_high": int(slot.reps_high),
-                    "rir_low": slot.rir_low,
-                    "rir_high": slot.rir_high,
+                    "rir_low": _optional_working_rir(
+                        slot.rir_low, f"slot {slot.id} scheme rir_low"
+                    ),
+                    "rir_high": _optional_working_rir(
+                        slot.rir_high, f"slot {slot.id} scheme rir_high"
+                    ),
                     "rest_seconds": slot.rest_s,
                     "load_source": str(slot.load_source),
                     "power": bool(slot.power),
@@ -1755,14 +1802,22 @@ def build_document(
             "top_set": {
                 "intent": str(settings.top_set_mode),
                 "backoff_percent": float(settings.top_set_backoff_percent),
-                "fallback_above_rir": int(settings.top_set_fallback_above_rir),
+                "fallback_above_rir": _working_rir(
+                    settings.top_set_fallback_above_rir, "top_set fallback_above_rir"
+                ),
+                # DEC-RESOLVER-14 policy from YAML, required: the
+                # core compiles in no absorbed-bump limit.
+                "max_absorbed_rir_bump": int(settings.top_set_max_absorbed_rir_bump),
                 # No-DUP top-set RIR (off scheme / competition peak).
                 # With DUP the core uses the slot's final-scheme RIR
                 # (dup.top_rir), so a maximal week tops at the maximal
                 # RIR and a fallback candidate at the strength RIR.
-                "top_rir": top_set.resolved_top_set_rir(
-                    scheme=None, window=competition, settings=settings
-                )[0],
+                "top_rir": _optional_working_rir(
+                    top_set.resolved_top_set_rir(
+                        scheme=None, window=competition, settings=settings
+                    )[0],
+                    "top_set top_rir",
+                ),
                 "blockers": {
                     # Deload/flare block top-set structure too; the
                     # core derives those from their own facts
@@ -1813,7 +1868,9 @@ def build_document(
                 "include_essential": bool(view.features.deload.include_essential),
                 "load_multiplier": float(view.features.deload.load_multiplier),
                 "rir_add": int(view.features.deload.rir_add),
-                "primary_rir_cap": int(view.features.deload.primary_rir_cap),
+                "primary_rir_cap": _working_rir(
+                    view.features.deload.primary_rir_cap, "deload primary_rir_cap"
+                ),
             },
         },
         "settings": {
@@ -1884,8 +1941,12 @@ def build_document(
             },
             "modifiers": {
                 "flare_load_multiplier": float(thresholds.fatigue_load_multiplier),
-                "flare_rir_floor": int(thresholds.back_flare_main_rir),
-                "mild_flare_rir_floor": int(thresholds.back_flare_mild_main_rir),
+                "flare_rir_floor": _working_rir(
+                    thresholds.back_flare_main_rir, "flare_rir_floor"
+                ),
+                "mild_flare_rir_floor": _working_rir(
+                    thresholds.back_flare_mild_main_rir, "mild_flare_rir_floor"
+                ),
                 "continuity_medium_gap_days": int(thresholds.continuity_medium_days),
                 "continuity_long_gap_days": int(thresholds.continuity_long_days),
                 "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),
@@ -1900,9 +1961,10 @@ def build_document(
                     thresholds.automatic_load_stack_floor
                 ),
             },
-            # Injury-ceiling bands + per-lift policy from
-            # thresholds.v1.yaml (fail-fast in Thresholds parsing);
-            # no number is compiled in here or in the core.
+            # Injury-ceiling bands + per-lift policy: thresholds
+            # YAML defaults with any profile override applied in
+            # feature resolution; no number is compiled in here or
+            # in the core.
             "load_adjustment": thresholds.load_adjustment.as_document(),
         },
     }

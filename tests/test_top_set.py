@@ -167,6 +167,40 @@ def test_two_step_readiness_drop_uses_straight_sets() -> None:
     assert "2 steps" in plan.reason
 
 
+def test_absorbed_bump_limit_is_supplied_yaml_policy() -> None:
+    # DEC-RESOLVER-14: the limit comes from
+    # resolver.top_set.max_absorbed_rir_bump (default 1), not a
+    # compiled constant. Supplying 2 absorbs a two-step bump;
+    # supplying 0 withholds structure on a one-step bump.
+    plan = top_set.plan_top_set(
+        _item(rir_target=4),
+        settings=_settings(**{"resolver.top_set.max_absorbed_rir_bump": 2}),
+        eligible_lifts=("ssb_squat",),
+        primary_exercise="ssb_squat",
+        scheme="strength",
+        competition_date=None,
+        for_date="2026-11-01",
+        deload=False,
+        intent="required",
+        adjustment_bump=2,
+    )
+    assert plan.applied is True
+    plan = top_set.plan_top_set(
+        _item(rir_target=3),
+        settings=_settings(**{"resolver.top_set.max_absorbed_rir_bump": 0}),
+        eligible_lifts=("ssb_squat",),
+        primary_exercise="ssb_squat",
+        scheme="strength",
+        competition_date=None,
+        for_date="2026-11-01",
+        deload=False,
+        intent="required",
+        adjustment_bump=1,
+    )
+    assert plan.applied is False
+    assert plan.reason_code == "blocked_by_design"
+
+
 def test_non_readiness_caution_keeps_the_straight_set_fallback() -> None:
     plan = top_set.plan_top_set(
         _item(rir_target=3),

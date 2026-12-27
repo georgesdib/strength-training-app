@@ -29,6 +29,7 @@ use crate::output::{
     Warning,
 };
 use crate::programme::{band_factor, trim_num};
+use crate::rir::WorkingRir;
 
 /// Load state of one winning item as the fit stages judge it.
 /// The value travels only when the core knows it (core-solved or
@@ -65,7 +66,7 @@ pub struct FitItem {
     pub rest_seconds: Option<u32>,
     pub reps_low: u32,
     /// Summary RIR (back-off group when structured).
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     pub load: FitLoad,
     /// Summary load when the core knows it.
     pub load_kg: Option<f64>,
@@ -737,7 +738,7 @@ pub fn apply_time_fit(
         main_lift_sets_reduced: trimmed_essential > 0,
     };
     // Deliberate design choice (owner principle: sanity and
-    // safety over equivalence): an unknown load does not disable
+    // safety first): an unknown load does not disable
     // the time ceiling. The estimate needs sets/rest/warm-ups
     // only, and trimming sets cannot make an unknown load less
     // executable; power/bodyweight work therefore no longer
@@ -947,7 +948,7 @@ pub fn resize_top_set_groups(items: &mut [FitItem], protect: bool) -> Vec<Warnin
 #[allow(clippy::pedantic)]
 mod tests {
     use super::*;
-    use crate::test_support::input;
+    use crate::test_support::{input, rir};
 
     fn fit_item(exercise_id: &str, essential: bool, sets: u32) -> FitItem {
         FitItem {
@@ -959,7 +960,7 @@ mod tests {
             sets,
             rest_seconds: Some(120),
             reps_low: 5,
-            effective_rir: Some(2),
+            effective_rir: Some(rir(2)),
             load: FitLoad::Positive(Some(100.0)),
             load_kg: Some(100.0),
             cumulative_factor: 1.0,
@@ -987,7 +988,7 @@ mod tests {
         assert_eq!(outcome.status, "applied");
         assert_eq!(outcome.changed, vec!["squat_main".to_string()]);
         assert_eq!(items[0].load_kg, Some(90.0));
-        assert_eq!(items[0].effective_rir, Some(3));
+        assert_eq!(items[0].effective_rir, Some(rir(3)));
         assert_eq!(items[0].technique_factor, Some(0.90));
         assert_eq!(items[1].load_kg, Some(100.0));
         assert!(warning
@@ -999,11 +1000,11 @@ mod tests {
         // RIR floor still binds.
         items[0].cumulative_factor = 0.85;
         items[0].load_kg = Some(85.0);
-        items[0].effective_rir = Some(2);
+        items[0].effective_rir = Some(rir(2));
         let (outcome, _) = apply_technique(&doc, &mut items);
         let outcome = outcome.unwrap();
         assert_eq!(items[0].load_kg, Some(85.0));
-        assert_eq!(items[0].effective_rir, Some(3));
+        assert_eq!(items[0].effective_rir, Some(rir(3)));
         assert_eq!(outcome.changed, vec!["squat_main".to_string()]);
     }
 
@@ -1024,7 +1025,7 @@ mod tests {
         doc.session_fit.technique.pattern_note = serde_json::Value::Null;
         items[0].load = FitLoad::BodyweightTotalZero;
         items[0].load_kg = Some(0.0);
-        items[0].effective_rir = Some(3);
+        items[0].effective_rir = Some(rir(3));
         let (outcome, _) = apply_technique(&doc, &mut items);
         let outcome = outcome.unwrap();
         assert_eq!(outcome.status, "not_applicable");

@@ -1368,9 +1368,10 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert status == 200
     registry = json.loads(body)["registry"]
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
-    # 31 since resolver.dwell.exploration_floor was added (YAML-owned dwell floor, #88); the panel renders the group
-    # generically, so this count is the guard that a new Resolver setting reaches the UI.
-    assert len(resolver) == 31
+    # 32 since resolver.top_set.max_absorbed_rir_bump was added (DEC-RESOLVER-14 YAML policy, #96);
+    # the panel renders the group generically, so this count is the guard that a new Resolver
+    # setting reaches the UI.
+    assert len(resolver) == 32
     assert all(setting["key"].startswith("resolver.") for setting in resolver)
     by_key = {setting["key"]: setting for setting in registry}
     assert by_key["resolver.enabled"]["default"] is True

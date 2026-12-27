@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 10,
+        "schema_version": 11,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -383,11 +383,20 @@ def test_validity_fixture_is_valid() -> None:
     assert validity.validate_output(document, output) == []
 
 
+def test_validity_missing_absorbed_bump_limit_is_malformed() -> None:
+    # DEC-RESOLVER-14 limit is supplied YAML policy: a document
+    # without it is malformed, never judged against a compiled 1.
+    document, output = _fixture()
+    del document["constraints"]["top_set"]["max_absorbed_rir_bump"]
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert codes == ["max_absorbed_rir_bump_missing"]
+
+
 def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 10,
+        "schema_version": 11,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -443,6 +452,23 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
             "warm-up rung dropped",
             lambda doc, out: out["assignment"][1]["warmups"].pop(),
             "warmup_ramp",
+        ),
+        (
+            # Schema v11: the stored RIR 6 sentinel never appears
+            # in the document; a rung stating it is malformed.
+            "warm-up rung states numeric sentinel",
+            lambda doc, out: out["assignment"][1]["warmups"][0].update(rir=6),
+            "malformed_output",
+        ),
+        (
+            "effective RIR states numeric sentinel",
+            lambda doc, out: out["assignment"][1].update(effective_rir=6),
+            "malformed_output",
+        ),
+        (
+            "input technique cap above working scale",
+            lambda doc, out: doc["session_fit"]["technique"].update(rir_cap=6),
+            "rir_out_of_range",
         ),
         (
             "top-set load tampered",
@@ -770,10 +796,10 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
     # injury/per-lift reduction at maximal reps-low 1, issue #96),
     # not the top set.
     entry["warmups"] = [
-        {"load_kg": 20.0, "reps": 10},
-        {"load_kg": 55.5, "reps": 5},
-        {"load_kg": 77.5, "reps": 3},
-        {"load_kg": 94.0, "reps": 2},
+        {"load_kg": 20.0, "reps": 10, "rir": "warm_up"},
+        {"load_kg": 55.5, "reps": 5, "rir": "warm_up"},
+        {"load_kg": 77.5, "reps": 3, "rir": "warm_up"},
+        {"load_kg": 94.0, "reps": 2, "rir": "warm_up"},
     ]
     assert validity.validate_output(document, output) == []
 

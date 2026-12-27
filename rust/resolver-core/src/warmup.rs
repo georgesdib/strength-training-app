@@ -1,12 +1,15 @@
 //! Warm-up ramps (P2): supplied percents/reps of the heaviest planned
 //! group load, rounded down, plus an empty-bar rung when it sits below
 //! the first rung and below the working load. Warm-ups are not working
-//! volume. RIR 6 is the warm-up sentinel in stored data; output rungs
-//! carry load/reps only.
+//! volume (DEC-RIR-05). Each rung states its kind as
+//! `Rir::WarmUp` (wire `"warm_up"`, schema v11); the stored RIR 6
+//! sentinel (DEC-RIR-01) is stamped by the adapter at the storage
+//! boundary only and never appears in the resolver documents.
 
 use crate::input::{Candidate, SlotInput, WarmupSettings};
 use crate::loads::{round_down, UNKNOWN_INCREMENT_KG};
 use crate::output::WarmupSet;
+use crate::rir::Rir;
 
 /// Build the ramp for one winning slot. Empty when disabled, when
 /// restricted to essential slots and this slot is not, or without a load.
@@ -36,6 +39,7 @@ pub fn ramp(
             (load > 0.0 && load < working).then_some(WarmupSet {
                 load_kg: Some(load),
                 reps: *reps,
+                rir: Rir::WarmUp,
             })
         })
         .collect();
@@ -56,6 +60,7 @@ pub fn ramp(
             WarmupSet {
                 load_kg: Some(settings.bar_kg),
                 reps: settings.bar_reps,
+                rir: Rir::WarmUp,
             },
         );
     }

@@ -29,7 +29,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 10);
+    assert_eq!(document["schema_version"], 11);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -75,6 +75,13 @@ fn valid_fixture_input_yields_resolved_selection() {
         .as_array()
         .unwrap()
         .is_empty());
+    // Schema v11: every ramp rung states its kind as "warm_up";
+    // the stored RIR 6 sentinel never appears in the document.
+    for entry in document["assignment"].as_array().unwrap() {
+        for rung in entry["warmups"].as_array().unwrap() {
+            assert_eq!(rung["rir"], "warm_up");
+        }
+    }
     assert_eq!(document["diagnostics"]["search"]["budget_bound"], false);
     assert_eq!(document["diagnostics"]["search"]["exhaustive"], true);
     assert_eq!(
@@ -96,7 +103,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([10]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([11]));
 }
 
 #[test]

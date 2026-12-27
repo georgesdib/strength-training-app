@@ -6,28 +6,30 @@ first PR: DUP + under-MEV in the core, issue #96 PR A: deload +
 injury ceiling/per-lift in the core, issue #96 PR B:
 back-flare, exposure/MRV/spinal trims and load-stack cap in the
 core, issue #96 PR C: technique throttle, minimum session
-and time fit in the core, and the typed-policy-facts follow-up:
-judged facts as enums, no magic literals/sentinels in the core,
-schema v10). It is the "what actually runs" companion
-to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
-resolver, still the production authority when the flag is off) and to
+and time fit in the core, the typed-policy-facts follow-up
+(judged facts as enums, no magic literals/sentinels in the core,
+schema v10), and the typed-RIR follow-up: absolute RIR
+targets/floors/caps typed as working RIR 0..=5, warm-ups stated
+as `"warm_up"`, schema v11). It is the "what actually runs"
+companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
+(the resolver principles; the Python resolver remains the
+production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
 reference, exporter, corpus harness). Where this document and the code
 disagree, the code wins and this document is the bug.
 
-**Scope rule.** The Rust path keeps the Python resolver's principles —
+**Scope rule.** The Rust path keeps the resolver principles —
 finite explicit pools, hard feasibility before soft comparison,
 lexicographic hierarchy with no composite score, one owner per signal,
-missing data neutral — and changes mechanisms where the Python
-mechanism was an artefact of its implementation (beam search, additive
-fallbacks, post-hoc stage stacking). It does **not** aim for identical
-prescriptions. Sanity and principle-conformance are the bar; equivalence
-is explicitly not required (owner decision, 2026-12-26).
+missing data neutral — with mechanisms chosen for the core
+(exhaustive search, typed quality key, first-class diagnostics).
+Sanity and principle-conformance are the bar (owner decision,
+2026-12-26).
 
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v10)
+export (Python) → input document (JSON, schema v11)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
@@ -59,11 +61,11 @@ export (Python) → input document (JSON, schema v10)
 
 ## 2. YAML config authority
 
-**Python YAML is authoritative for every policy value; Rust compiles in
+**YAML is authoritative for every policy value; Rust compiles in
 none of them.** The exporter reads YAML/profile config and supplies the
 values in the input document `settings`; the core owns arithmetic only.
-Changing a YAML value changes flag-on sessions exactly as it changes
-flag-off ones. This covers, among others:
+One YAML value governs both the flag-on core fact and the
+flag-off path. This covers, among others:
 
 | Policy | YAML source | Supplied as |
 |---|---|---|
@@ -77,9 +79,9 @@ flag-off ones. This covers, among others:
 | Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml`, `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`) | `undulation` session plan + per-slot `dup` facts (§7); missing allowlist/unknown scheme fails the export |
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
-| Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` | `settings.load_adjustment` (§6); missing key fails fast |
-| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` | resolved into per-candidate `load_adjustment.injury_ceiling` |
-| Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`family: power`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; Python rebuilds read the registry directly |
+| Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`family: power`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
 | Specificity neutral + exposure ordinal classes | `config/resolver-role-quality.v1.yaml` (`specificity.missing`, `exposure.classes`) | `settings.role_quality.specificity/exposure` |
@@ -93,7 +95,7 @@ flag-off ones. This covers, among others:
 Power membership is the registry family, not a compiled pattern set:
 moving a pattern into or out of `family: power` in
 `config/patterns.v1.yaml` is the whole policy change, for the forced
-slot, the prescriber's defensive item builder and the Python engine's
+slot, the prescriber's defensive item builder and the engine's
 generic-slot rebuild alike. Template power slots keep their own
 per-slot `quality_stop` wording; `quality_stop_default` is only for
 power work rebuilt outside a template slot. There is no compiled
@@ -109,19 +111,19 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 9) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 11) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
 | `EPS` / `EPSILON` float tolerances | validity checker, core evaluator | Representation-error absorption, far below any policy quantity |
 | `NEUTRAL` (2) for unknown criteria | core `role_quality.rs` | Guard for criterion names filtered out before scoring; every real neutral arrives in the supplied class scales |
 | Epley `/30` | exporter exposure estimate, validity checker, core `loads.rs` | The methodology's defining identity — changing it changes what e1RM means, so it is not a tunable |
 | Forced-slot spinal/volume `1_000_000` caps | prescriber prune step | Finite stand-in for "unconstrained" so session-selection constraints cannot bind a single load solve (§6.1) |
-| Specificity `tolerance: 0.0` | exporter role-quality document | Tolerance is only meaningful for volume scales; the generic class-scale shape carries the field |
 
 Two values that look alike are deliberately distinct knobs:
 
-- `resolver.dwell.probability` (0.1) is the last-choice demotion
-  chance, inherited from Python. `resolver.dwell.exploration_floor`
+- `resolver.dwell.probability` (0.1) is the last-choice fold
+  strength. `resolver.dwell.exploration_floor`
   (0.1) is the Rust draw's weight floor (§4). Equal defaults are
   coincidence; tuning one must not move the other.
 - `modifiers.core_min_factor` (0.75) bounds the combined **core**
@@ -129,8 +131,8 @@ Two values that look alike are deliberately distinct knobs:
   `modifiers.automatic_load_stack_floor` is the automatic
   load-stack guard over the cumulative factor including
   injury/lift/deload reduction; the core applies it flag-on
-  (issue #96 PR B) and the Python pipeline flag-off, so one YAML
-  value governs both paths. No code default remains for the #96
+  (issue #96 PR B) and the flag-off pipeline applies it, so one
+  YAML value governs both paths. No code default remains for the #96
   policy keys (`primary_rir_cap`, load-adjustment weights/
   corroborating, `load_ceiling`, exposure trim guardrails, MRV
   landmarks, spinal params): a missing YAML key fails fast on
@@ -139,7 +141,7 @@ Two values that look alike are deliberately distinct knobs:
   floor is stricter because it sees more of the stack; the technique
   throttle runs after it and may still go below. The same no-default
   rule covers the PR C keys (technique multiplier/RIR floor/cap,
-  every minimum-session value): the Python config classes require
+  every minimum-session value): the config classes require
   every key, and the exporter parses both YAML documents on every
   flag-on export, so an unrequested throttle cannot hide a missing
   key. (Pre-existing defaults in the separate warm-up/volume-budget
@@ -176,8 +178,7 @@ cover their key.
 
 ## 4. Dwell
 
-Python's bounded factor + deterministic draw + demote-last-choice
-collapses into one seeded weighted draw, **within pattern class**
+One seeded weighted draw, **within pattern class**
 (classes keep catalogue order; dwell never overrides structure):
 
 1. **Cap.** Candidates at/above `dwell.target` rotate out
@@ -190,8 +191,7 @@ collapses into one seeded weighted draw, **within pattern class**
    sticky. Sampling is Efraimidis–Spirakis (`u^(1/weight)` keys) from
    a SplitMix64 generator seeded per slot.
 3. **Last choice folded in.** The slot's last choice has its weight
-   multiplied by `1 - probability`, replacing Python's occasional
-   demotion-to-end with a continuous fold. It is retained as fallback,
+   multiplied by `1 - probability`: a continuous fold. It is retained as fallback,
    never removed.
 
 Weights, keys, last-choice flag and rank are all in diagnostics, so
@@ -263,16 +263,16 @@ No additive score anywhere. Missing data is neutral plus a named
 limitation in diagnostics, never optimistic.
 
 **Spinal arithmetic** is per-exposure: base cost once per distinct
-chosen exercise, `spent` exported in the same units. This is
-deliberately simpler than Python's set/intensity-scaled weekly rule.
+chosen exercise, `spent` exported in the same units — not a
+set/intensity-scaled weekly total.
 
 ## 6. Loads, modifiers, and stage ownership
 
 Loads solve at **final reps-low** (the DUP scheme's reps-low, §7):
 `e1RM / (1 + (reps_low + effective_RIR)/30)`,
-rounded down to the candidate increment. This makes main loads roughly
-5% lighter than Python's reps-midpoint solving — accepted by the owner
-with the corpus evidence in hand. Unknown e1RM yields a null load with
+rounded down to the candidate increment (reps-low solving,
+accepted by the owner with the corpus evidence in hand).
+Unknown e1RM yields a null load with
 `needs_load_basis`, never an invented basis.
 
 One owner per stage; nothing runs twice. The full table is in
@@ -284,14 +284,14 @@ One owner per stage; nothing runs twice. The full table is in
   may not exceed the last-performance anchor by more than
   `continuity.anchor_max_excess`). Combined factor clamped to
   `[core_min_factor, core_max_factor]`; no core modifier raises a load.
-  Continuity is partial vs Python: no short-gap RIR-only band, no
-  calibrated factor, no bodyweight set loss — the
+  Continuity scope: no short-gap RIR-only band, no calibrated
+  factor, no bodyweight set loss — the
   `continuity_calibration` note says not-applied.
 - **Readiness** does not exist (retired, DEC-READINESS-25). There is no
   readiness field in the schema; earlier core readiness/taper load
   modifiers were inventions and were removed.
-- **Taper** blocks top-set structure only, exactly as in Python; peak
-  week pins top RIR 1. No taper load multiplier anywhere.
+- **Taper** blocks top-set structure only; peak week pins top
+  RIR 1. No taper load multiplier anywhere.
 - **Deload arithmetic is core-owned** (issue #96 PR A, schema v7):
   the adapter computes scheduled/reactive/scope/acceptance and
   supplies the decision as a fact (derivation in the core is issue
@@ -299,15 +299,16 @@ One owner per stage; nothing runs twice. The full table is in
   as the most restrictive single factor, RIR +1 (primary-compound
   cap) in scope, blocks top-set structure, and records an
   unconfirmed scheduled deload suggestion-only with no arithmetic.
-  No Python deload reducer runs flag-on.
+  No adapter deload reducer runs flag-on.
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
   #96 PR A): the exporter resolves the ceiling (injury signal +
   YAML link table/`load_ceiling`, low back excluded) and per-lift
   component scores per candidate; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
-  the DEC-RESOLVER-14 absorbed limit raises top/back-off RIR;
-  a larger bump withholds structure). Adapter-supplied
+  the supplied DEC-RESOLVER-14 absorbed limit,
+  `resolver.top_set.max_absorbed_rir_bump` YAML policy, raises
+  top/back-off RIR; a larger bump withholds structure). Adapter-supplied
   loads (double progression, bodyweight, unknown-basis reuse) scale
   in conversion by the core-decided `supplied_load_ratio`. The
   exporter's bounded history frame means a lift last performed
@@ -316,8 +317,8 @@ One owner per stage; nothing runs twice. The full table is in
   owns that return-after-gap reduction.
 - **Programme shaping is core-owned** (§7): DUP final scheme and
   the under-MEV added set are decided in the core, before loads;
-  neither Python reducer runs flag-on. Notes/warnings keep Python
-  parity from core diagnostics.
+  no adapter reducer runs flag-on for either. Notes/warnings
+  come from core diagnostics.
 - **Back-flare, load-stack and trims are core-owned** (issue #96
   PR B, schema v8; typed facts schema v10): the exporter
   supplies dated-state flare level/severity/date (severity
@@ -333,13 +334,13 @@ One owner per stage; nothing runs twice. The full table is in
   caps sets/load and is exempt from the stack raise; the stack
   cap raises cumulative factors below the floor back to it;
   exposure/MRV/spinal trims then remove non-essential work only,
-  in Python stage order. Selection, quality key and pre-trim
+  in the documented stage order. Selection, quality key and pre-trim
   notes judge the pre-trim winner; ledger/time describe the
   final trimmed session; top-set structure is decided after
   trims at final sets/load/RIR, and a raised main hold blocks it.
-  No Python back-flare/stack/trim reducer or top-set reconcile
-  runs flag-on; notes/warnings keep Python parity from core
-  diagnostics (exposure warning names the configured take).
+  No adapter back-flare/stack/trim reducer or top-set reconcile
+  runs flag-on; notes/warnings come from core diagnostics
+  (exposure warning names the configured take).
 - **Technique throttle, minimum session and time fit are
   core-owned** (issue #96 PR C, schema v9; methodology:
   [`TECHNIQUE-THROTTLE.md`](TECHNIQUE-THROTTLE.md)): the exporter
@@ -355,11 +356,11 @@ One owner per stage; nothing runs twice. The full table is in
   trims minimum (accessory floor → accessory removal → optional
   essential floor) and time fit (accessory sets → accessory
   removal, never the last item → essential sets). Notes/warnings
-  keep Python shape and pipeline position; selection/quality
+  keep the documented shape and pipeline position; selection/quality
   judge the pre-trim winner, ledger/time the final fitted
   session; the checker reconstructs the winner from
   spinal+minimum+time `removed_slots` and re-derives every
-  outcome. No Python technique/minimum/time reducer runs
+  outcome. No adapter technique/minimum/time reducer runs
   flag-on. Accessory-only minimum shaping remains unsupported
   flag-on and fails clearly.
 - **Typed policy facts** (schema v10, stacked on PR C): policy
@@ -370,16 +371,35 @@ One owner per stage; nothing runs twice. The full table is in
   core. Absence is typed (`Option` tolerance, required
   `choose_one_groups`), never a serde default or 0.0 filler,
   and derived blockers (deload, full flare) are not restamped
-  as flags. Remaining compiled constants are mechanism or
-  decision structure, named with rationale: one float
-  `EPSILON`, the Epley divisor, unknown-increment precision,
-  the component-scale neutral point, and the DEC-RESOLVER-14
-  absorbed-bump limit (full audit in `rust/README.md`,
-  "Typed facts and named constants"). No behaviour change is
+  as flags. Remaining compiled constants are mechanism, named
+  with rationale: one float `EPSILON`, the Epley divisor,
+  unknown-increment precision, the component-scale neutral point,
+  scale bounds and structural counts. The DEC-RESOLVER-14
+  absorbed-bump limit is policy, supplied from YAML
+  (`resolver.top_set.max_absorbed_rir_bump`) to the Python
+  planner, the core (required wire field, schema v11) and the
+  checker, fail-fast with no compiled copy; criterion order is
+  likewise supplied only, empty rejected on both paths (full
+  audit in `rust/README.md`, "Typed facts and named constants").
+  No behaviour change is
   intended; the fixture output is identical modulo the typed
   `dose` field rename.
-  Deliberate deviations from Python, by principle (sanity, not
-  equivalence): an unknown/power load no longer disables time
+- **Typed RIR** (schema v11, stacked on typed policy facts):
+  absolute targets/floors/caps/windows are `WorkingRir`
+  (0..=5, plain integers on the wire); a supplied value above
+  5 — including a YAML technique/deload/per-lift cap — is
+  rejected at decode in the core and fail-fast in the
+  exporter/loaders, because above the scale there is no effort
+  level, only the warm-up state (DEC-RIR-01/05). Warm-up rungs
+  state `rir: "warm_up"`; conversion validates the kind and
+  drops it, and the stored RIR 6 sentinel is stamped downstream
+  at the storage/logging boundary only. Raises saturate at 5
+  (`WorkingRir::saturating_add`), so no modifier/bump/deload
+  stack can turn a working set into a warm-up; the deload
+  capped flag still judges the uncapped raise. Deltas stay
+  plain integers.
+  Design choices, by principle (sanity first): an unknown/power
+  load does not disable time
   fit — the estimate needs sets/rest/warm-ups only and trimming
   sets cannot make a load less executable, so the required time
   ceiling always binds; the fit estimate counts core warm-up
@@ -391,7 +411,7 @@ One owner per stage; nothing runs twice. The full table is in
   not a core fact); protect-off top-set resize after fit cuts
   reports `fallback`/`fewer_than_two_sets` instead of keeping
   an applied note over cleared groups.
-- **Python post-conversion stages**: VBT targets and finalise
+- **Post-conversion stages**: VBT targets and finalise
   only. They never re-select.
 - **Top-set structure** is core-owned, gated on blockers plus supplied
   `top_set_would_apply` not false, and sees the final DUP scheme:
@@ -407,7 +427,7 @@ On-device packaging is a later, separate decision.
 
 Flag on, `engine.resolve_replacement` (the shared solver behind web
 plan amendment substitute/add and the workout-change prefill) no
-longer re-solves through Python. The athlete already chose the
+longer re-solves adapter-side. The athlete already chose the
 exercise, so selection is not re-run; the core load-solves one forced
 pick:
 
@@ -445,10 +465,10 @@ pick:
    and the disable-the-flag remedy) before the CLI runs. Only a
    loadable, non-bodyweight, non-power, non-time-based exercise with
    an e1RM load source and a usable e1RM basis reaches the core.
-   Flag-on there is no hybrid Python solve and no unknown-load item
+   Flag-on there is no hybrid adapter solve and no unknown-load item
    for those shapes; disabling the flag is the way to substitute
    them. An accessory forced slot is therefore never silently omitted
-   the way generation omits an empty pool, and there is no Python
+   the way generation omits an empty pool, and there is no
    fallback. The web amendment surface converts the refusal to a
    browser-safe `rust_substitution_failed` error; the amended plan's
    own whole-session constraint check still runs afterwards.
@@ -467,8 +487,8 @@ pick:
    neutralised: flare level, continuity anchor and the YAML modifier
    constants reach core load solving exactly as in generation.
 4. **Convert through the same validity gate**, with a base item built
-   directly from candidate/taxonomy facts — deliberately not the
-   Python solver. e1RM provenance comes from the candidate basis,
+   directly from candidate/taxonomy facts — deliberately not an
+   adapter solver. e1RM provenance comes from the candidate basis,
    the increment from the candidate; the core-solved load/RIR/warm-ups
    overlay the base. Provenance refs carry `rust_forced_substitution`
    plus `PRG-RIR-001`; Rust warnings surface in the amendment
@@ -477,7 +497,7 @@ pick:
    The forced
    candidate carries its hold/dose policy and the session
    back-flare facts, so the core holds/doses and stack-caps the
-   single item exactly as in generation; no Python back-flare
+   single item exactly as in generation; no adapter back-flare
    stage runs. Exposure/MRV/spinal trims and technique/minimum/
    time fit are neutralised on prune (session-selection shaping;
    the rest of the session is fixed; YAML constants remain in
@@ -485,7 +505,7 @@ pick:
    under an active flare refuses earlier as injury-excluded, so
    the dose binds only if those links or the taxonomy change.
    VBT attaches
-   to the final load through the same code as the Python substitution
+   to the final load through the same code as the substitution
    path: a substituted lift with a trustworthy calibration gets its
    target, a stale target is never carried across, and no target is
    invented without calibration.
@@ -512,18 +532,9 @@ unsupported-shape refusals when the model proposes e.g. a bodyweight
 or power substitute flag-on. The model never computes or vetoes a
 load (AGENTS.md authority rule).
 
-## 7. Volume management and undulation — changed from Python
+## 7. Volume management and undulation
 
-This is the largest mechanism change and the one most likely to be
-misread as equivalence. It is not equivalence.
-
-**Python** selects first, then manages volume afterwards: weekly budget
-stage adds/trims sets per group, compensation projects remaining
-sessions and can add a compensation exercise, under-MEV progression
-detects multi-week below-landmark patterns and adds an accessory set,
-and a drop branch can replace the session shape.
-
-**Rust** decides volume **inside selection**: the exporter supplies
+Volume is decided **inside selection**: the exporter supplies
 per-group target/done sets and the weekly band from
 `config/volume.v1.yaml`; the band gate is the first evaluator
 component and volume closeness the fourth, so among fixed-set slot
@@ -538,63 +549,63 @@ Consequences, all explicit in prescription notes rather than silent:
   compensation exercise. `volume_budget`/`volume_management`/
   `compensation` notes record enabled flags + not-applied status.
 - **Under-MEV: core-owned flag-on (issue #96).** The exporter judges
-  multi-week landmark status exactly as the Python reducer did
-  (configured window, sets prior to the session date, declared-break
+  multi-week landmark status (configured window, sets prior to
+  the session date, declared-break
   reset weeks, injury-blocked groups; unobserved groups carry no
   obligation) and exports it as facts. Each under group is a hard
   obligation in the core: add `min(add_sets, max_sets_per_item −
   sets)` to the first eligible non-essential assignment in template
   order whose volume-target key matches — only that item is
-  considered, matching Python. Injury, no-eligible-accessory,
+  considered. Injury, no-eligible-accessory,
   ceiling and time-target blocks are recorded in
   `diagnostics.under_mev.blocked` with reasons, never silently
   dropped; the time block is judged on the evaluator estimate
-  including earlier additions, a deliberate deviation from Python
-  (which added, then let time-fit trim) so the obligation and the
-  time target cannot both be silently violated. Effective sets feed
+  including earlier additions, so the obligation and the time
+  target cannot both be silently violated. Effective sets feed
   selection accounting, the ledger (constrained groups only), role
-  quality, injury load and time. Note parity is exact
-  (`applied`/`changes`/`exercise_ids`/`injury_blocked` plus additive
-  `blocked` when enabled-but-unmet), warnings are `MOD-VOL-002` /
+  quality, injury load and time. The documented note shape is
+  carried in full (`applied`/`changes`/`exercise_ids`/
+  `injury_blocked` plus additive `blocked` when
+  enabled-but-unmet), warnings are `MOD-VOL-002` /
   `MOD-INJURY-001`, the touched item carries the `MOD-VOL-002`
   rationale ref, and exposure trim skips touched exercises.
 - **One-directional trims are core-owned** (issue #96 PR B):
   exposure trim, MRV volume cap and spinal trim remove
   non-essential work only, from exported facts; the spinal trim
-  judges planned intensity by the Epley ratio at final reps/RIR
-  rather than Python's load/e1RM ratio.
-- All 15 Python notes keys are present flag-on (parity-tested), so web
+  judges planned intensity by the Epley ratio at final reps/RIR.
+- All 15 documented notes keys are present flag-on (tested), so web
   preview and coaching consumers never read a missing key; dropped
   stages say so in their note.
 
 **Undulation (DUP)** is always used by the owner and is core-owned
 flag-on (issue #96). The YAML cycle and block anchor stay
-adapter-side: the exporter resolves them (trained-week index, as
-Python) to an ordered session plan plus per-slot facts — layer
+adapter-side: the exporter resolves them (trained-week index)
+to an ordered session plan plus per-slot facts — layer
 (main when essential, else accessory), plan scheme/reps, fallback
 scheme/reps, excluded ids, maximal-hinge override ids (the allowlist
 moved from code into `schemes.v1.yaml`; missing key or unknown
 scheme fails the export), maximal-hinge warning ids, and
 per-final-scheme top RIRs. A main-only scheme on a non-essential
-slot is pre-resolved to its fallback by the exporter, mirroring
-`Schemes.applicable`; the candidate-dependent branch is the core's:
+slot is pre-resolved to its fallback by the exporter (the
+`Schemes.applicable` rule); the candidate-dependent branch is
+the core's:
 excluded and not override-allowed → fallback, otherwise plan scheme.
 Power slots carry `dup: null` and never undulate. Loads, top-set
 groups and warm-ups solve at final reps in the core — no post-hoc
-rescale, no second modifier pass. Conversion builds the Python item
-at the final shape, so double-progression/bodyweight loads (prior-
-load based, reps-independent, as flag-off) and ramps match the
+rescale, no second modifier pass. Conversion builds the item
+at the final shape, so double-progression/bodyweight loads
+(prior-load based, reps-independent) and ramps match the
 prescribed scheme while Rust-solved loads overlay.
 `undulation`/`undulation_week` notes, the `DUP week N:` warning and
-the maximal-hinge (DEC-RESOLVER-04) warning match the Python path,
-rebuilt from core diagnostics; programme warnings do not count in
-the quality-key warning count. Flag-off, the Python undulation and
+the maximal-hinge (DEC-RESOLVER-04) warning are rebuilt from
+core diagnostics; programme warnings do not count in the
+quality-key warning count. Flag-off, the undulation and
 under-MEV reducers are unchanged.
 
 ## 8. Snapshot, preview and diagnostics
 
-The converted snapshot is semantics-compatible with the Python
-resolver's, because app/watch/offline/amend consume it unchanged:
+The converted snapshot keeps the existing semantics, because
+app/watch/offline/amend consume it unchanged:
 
 - `candidate_pools` (in `generated_session` and resolver metadata) are
   the Rust output's **eligible, dwell-ordered** pools
@@ -606,9 +617,9 @@ resolver's, because app/watch/offline/amend consume it unchanged:
   suggestion-only exercise can appear.
 - `omitted_slots` includes every omitted slot, including empty
   choose-one alternatives, with per-reason `excluded` counts mapped to
-  the Python omission vocabulary (`active_injury`,
+  the documented omission vocabulary (`active_injury`,
   `unrated_pending_confirmation`, `will_do_preference`, …) and the
-  Python cause/label rules (injury only when actually causal).
+  documented cause/label rules (injury only when actually causal).
 - `omitted_required_patterns` is carried structurally from core
   output into the modified/injury-modified session notes; warning prose
   is never parsed.
@@ -642,8 +653,8 @@ resolver's, because app/watch/offline/amend consume it unchanged:
   `all`+`pedantic`, `cargo fmt`, `cargo doc -D warnings`.
 - Python: exporter tests (including YAML-mutation tests proving config
   changes reach the document, DUP week-3 maximal facts and under-MEV
-  landmark facts), prescriber tests (stage parity, notes
-  parity, pools/preview/omitted diagnostics, seed regeneration through
+  landmark facts), prescriber tests (stage ownership, notes
+  shapes, pools/preview/omitted diagnostics, seed regeneration through
   the real flow, programme-note conversion and forced-slot
   neutrality), corpus harness tests (including DUP/under-MEV validity
   tamper cases).

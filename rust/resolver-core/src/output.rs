@@ -16,6 +16,7 @@ use crate::input::{
     DeloadScope, DeloadScopeSource, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
     UndulationLayer,
 };
+use crate::rir::{Rir, WorkingRir};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -70,9 +71,9 @@ pub struct SlotAssignment {
     /// Rep range high.
     pub reps_high: u32,
     /// RIR low.
-    pub rir_low: Option<u32>,
+    pub rir_low: Option<WorkingRir>,
     /// RIR high.
-    pub rir_high: Option<u32>,
+    pub rir_high: Option<WorkingRir>,
     /// Working load in kg. `None` means unknown (no e1RM basis); never invented.
     pub load_kg: Option<f64>,
     /// Why the load is unknown, when it is.
@@ -83,7 +84,7 @@ pub struct SlotAssignment {
     /// e1RM target after clean modifiers, kg; `None` without a basis.
     pub adjusted_e1rm_kg: Option<f64>,
     /// Effective RIR target after modifier RIR adds/floors.
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Modifier reasons that moved (or bounded) this load, in apply order.
     pub modifier_reasons: Vec<String>,
     /// Final DUP scheme name applied to this slot, or `None` when
@@ -142,6 +143,12 @@ pub struct WarmupSet {
     pub load_kg: Option<f64>,
     /// Reps.
     pub reps: u32,
+    /// Always `Rir::WarmUp` (wire `"warm_up"`, schema v11): a
+    /// ramp rung states its kind, so no consumer decodes a
+    /// numeric sentinel to tell it from working volume. The
+    /// stored RIR 6 marker (DEC-RIR-01/05) is stamped by the
+    /// adapter at the storage boundary only.
+    pub rir: Rir,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +173,7 @@ pub struct SetGroup {
     /// Rep range high.
     pub reps_high: u32,
     /// RIR target.
-    pub rir: Option<u32>,
+    pub rir: Option<WorkingRir>,
     /// Load kg; `None` unknown, never invented.
     pub load_kg: Option<f64>,
 }
@@ -400,7 +407,7 @@ impl Default for LoadReduction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Deload outcome: the documented `deload` note shape, so note
-/// parity needs no second derivation adapter-side.
+/// documented note needs no second derivation adapter-side.
 pub struct DeloadOutcome {
     pub trigger: String,
     pub reason: String,
@@ -577,7 +584,7 @@ pub struct TechniqueOutcome {
     /// Null, one pattern string, or the sorted scope list.
     pub pattern: serde_json::Value,
     pub load_multiplier: f64,
-    pub rir_floor: u32,
+    pub rir_floor: WorkingRir,
     pub changed: Vec<String>,
     pub load_not_reducible: Vec<String>,
 }
@@ -654,7 +661,7 @@ pub struct Diagnostics {
     /// when DUP did not apply this session (or infeasible).
     pub undulation: Option<UndulationOutcome>,
     /// Under-MEV outcome (schema v6): applied changes, injury blocks
-    /// and every other documented block, so note parity is
+    /// and every other documented block, so the documented notes are
     /// reconstructible from output alone.
     pub under_mev: UnderMevOutcome,
     /// Deload outcome (schema v7): the applied decision's note shape,

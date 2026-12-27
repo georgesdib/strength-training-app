@@ -3,7 +3,7 @@
 The phone must be able to substitute an exercise with no connection, and the replacement load is
 a training decision. So the server ships the *decision* — one entry per taxonomy exercise, built
 by the resolver itself through `engine.build_item` — and the phone applies only the deterministic
-tail: `round_down(base / (1 + (reps + rir) / 30), increment)`.
+tail: `round_down(base / epley_denominator(reps, rir), increment)`.
 
 There is no second implementation of the load rules here. Each entry is the resolver's own output
 for that exercise, which is why the parity test can be exact rather than approximate.
@@ -26,6 +26,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from strength_coach.domain.e1rm import epley_denominator
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import engine, loads, templates
 from strength_coach.utils import exercises as exercises_mod
@@ -212,7 +213,7 @@ def shape_from_base(
         reps = int(resolved.get("reps_low") or 1)
         rir = resolved.get("rir_target")
         if e1rm_kg and increment_kg > 0:
-            divisor = 1 + (reps + float(rir or 0)) / 30
+            divisor = epley_denominator(reps, float(rir or 0))
             resolved["load_kg"] = loads.round_down(float(e1rm_kg) / divisor, increment_kg)
         else:
             resolved["load_kg"] = load_kg
@@ -285,7 +286,7 @@ def prescription_from_catalogue(
         if e1rm_base is None:
             base["reason"] = "no_catalogue_base"
             return base
-        divisor = 1 + (float(reps_low) + float(rir or 0)) / 30
+        divisor = epley_denominator(reps_low, float(rir or 0))
         load = loads.round_down(float(e1rm_base) / divisor, increment)
         base.update(load_kg=load, prefill_source="catalogue_e1rm")
         base["set_groups"] = shape_from_base(

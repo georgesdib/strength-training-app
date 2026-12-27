@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from strength_coach.domain.rir import MAX_WORKING_RIR
 from strength_coach.prescribe import loads
 from strength_coach.prescribe.models import PrescriptionItem
 from strength_coach.utils import config_io
@@ -55,8 +56,14 @@ class TechniqueThrottleConfig:
             raise ValueError("load_multiplier must be in (0, 1]")
         if not 1 <= floor <= cap:
             raise ValueError("rir_floor must be between 1 and rir_cap")
-        # RIR 6 marks a warm-up (DEC-RIR-01), so a throttle must never target it.
-        if not 1 <= cap <= 5:
+        # The cap is an absolute working target, so the typed
+        # working-RIR invariant bounds it (DEC-RIR-01/05): above
+        # MAX_WORKING_RIR there is no effort level to throttle
+        # to, only the warm-up state, which is never a target.
+        # The resolver core rejects the same value at decode
+        # (schema v11 WorkingRir); failing here keeps the YAML
+        # error at the YAML boundary on both paths.
+        if not 1 <= cap <= MAX_WORKING_RIR:
             raise ValueError("rir_cap must be between 1 and 5")
         return cls(load_multiplier=multiplier, rir_floor=floor, rir_cap=cap)
 

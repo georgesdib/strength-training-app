@@ -30,6 +30,7 @@ def test_resolver_defaults_are_registered_and_neutral() -> None:
     assert snapshot.get("resolver.eligibility.auto_requires_can_do") is False
     assert snapshot.get("resolver.top_set.mode") == "off"
     assert snapshot.get("resolver.top_set.fallback_above_rir") == 2
+    assert snapshot.get("resolver.top_set.max_absorbed_rir_bump") == 1
     assert snapshot.get("resolver.competition.peak_weeks") == 4
     weights = [
         snapshot.get("resolver.weights.fatigue"),

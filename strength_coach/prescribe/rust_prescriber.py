@@ -29,7 +29,9 @@ Owner decisions this module encodes:
   date/type, then entropy — so amending a Rust plan stays on its draw.
 * **Conversion compatibility.** Items, ordered set groups (top set then
   back-offs; order is the only identity, DEC-RESOLVER-18), warm-up ramps
-  (logged downstream at the RIR 6 warm-up sentinel, DEC-RIR-01), the
+  (typed `"warm_up"` in the document, schema v11; the stored RIR 6
+  sentinel, DEC-RIR-01/05, is stamped downstream at the
+  storage/logging boundary only), the
   generated-session snapshot, digests and the input hash all take the
   existing shapes, so the app, watch, offline catalogue, amend and
   discard paths consume a Rust prescription unchanged.
@@ -1096,6 +1098,39 @@ def convert(
     )
 
 
+def _warmup_sets(entry: Mapping[str, Any], heaviest: float) -> tuple[WarmupSet, ...]:
+    """Convert typed warm-up rungs, validating the stated kind.
+
+    Schema v11 rungs carry `rir: "warm_up"` — the kind stated,
+    never a number. Conversion checks it (the validity gate has
+    already run; this is defence in depth so a rung that is not
+    a warm-up can never be silently carried as one) and drops it:
+    `WarmupSet` has no RIR field, and the stored RIR 6 sentinel
+    (DEC-RIR-01/05) is stamped downstream at the storage/logging
+    boundary only.
+    """
+    rungs: list[WarmupSet] = []
+    for warmup in entry.get("warmups") or []:
+        if warmup.get("rir") != "warm_up":
+            raise ResolverBuildError(
+                "final_integrity",
+                "rust resolver warm-up rung does not state rir "
+                f"'warm_up': {warmup.get('rir')!r}",
+                details={"rust_failure": "validity"},
+            )
+        rungs.append(
+            WarmupSet(
+                percent=(
+                    round(float(warmup["load_kg"]) / heaviest, 3)
+                    if heaviest > 0
+                    else 0.0
+                ),
+                reps=int(warmup["reps"]),
+                load_kg=float(warmup["load_kg"]),
+            )
+        )
+    return tuple(rungs)
+
 def _apply_rust_entry(
     item: PrescriptionItem,
     slot: Mapping[str, Any],
@@ -1151,14 +1186,7 @@ def _apply_rust_entry(
         [float(group.load_kg) for group in groups if group.load_kg is not None]
         or ([float(rust_load)] if rust_load is not None else [0.0])
     )
-    warmups = tuple(
-        WarmupSet(
-            percent=round(float(warmup["load_kg"]) / heaviest, 3) if heaviest > 0 else 0.0,
-            reps=int(warmup["reps"]),
-            load_kg=float(warmup["load_kg"]),
-        )
-        for warmup in entry.get("warmups") or []
-    )
+    warmups = _warmup_sets(entry, heaviest)
     dose = entry.get("dose")
     stack_capped = bool(entry.get("load_stack_capped"))
     adjusted_e1rm = entry.get("adjusted_e1rm_kg")
@@ -1187,8 +1215,11 @@ def _apply_rust_entry(
         "essential": bool(slot.get("essential")),
         "rest_s": scheme.get("rest_seconds"),
         "set_groups": groups,
-        # The ramp Rust computed from the heaviest group; downstream it
-        # is logged at the RIR 6 warm-up sentinel like any Python ramp.
+        # The ramp Rust computed from the heaviest group; each rung
+        # stated its kind as typed "warm_up" (validated in
+        # _warmup_sets), and downstream storage/logging stamps the
+        # RIR 6 sentinel (DEC-RIR-01/05) like any Python ramp. The
+        # sentinel exists only at that boundary, never here.
         # An empty Rust ramp on a null-load item keeps the Python ramp
         # for the load Python supplied (double progression / bodyweight)
         # — except a dose item, whose core ramp (possibly empty at a

@@ -16,10 +16,12 @@ from typing import Any
 
 import yaml
 
+from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import continuity_calibration as continuity_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
 from strength_coach.features.deload import DeloadConfig
 from strength_coach.features.e1rm_decay import DecayConfig
+from strength_coach.features.injury_signal import InjuryConfig
 from strength_coach.features.recovery_guard import RecoveryGuardConfig
 from strength_coach.features.volume import VolumeConfig
 from strength_coach.prescribe import schemes as schemes_mod
@@ -115,6 +117,56 @@ def _d(key, group, label, kind, default, source, classification, description, **
     )
 
 
+def _load_adjustment_values(config: LoadAdjustmentConfig) -> dict[str, Any]:
+    """Flatten the thresholds `load_adjustment` block to registry keys.
+
+    One flattening for the definition defaults and the snapshot, so
+    the two cannot drift; every value comes from the YAML loader
+    (`LoadAdjustmentConfig`), never a literal here.
+    """
+    return {
+        "load_adjustment.factor_bands": [
+            {
+                "min_score": float(band.min_score),
+                "factor": float(band.factor),
+                "rir_bump": int(band.rir_bump),
+            }
+            for band in config.factor_bands
+        ],
+        "load_adjustment.rir_cap": int(config.rir_cap),
+        "load_adjustment.lift.weights.e1rm": float(config.lift_weights["e1rm"]),
+        "load_adjustment.lift.weights.rir": float(config.lift_weights["rir"]),
+        "load_adjustment.lift.weights.vbt": float(config.lift_weights["vbt"]),
+        "load_adjustment.lift.rir_reference": float(config.lift_rir_reference),
+        "load_adjustment.lift.e1rm_tolerance": float(config.lift_e1rm_tolerance),
+        "load_adjustment.lift.velocity_tolerance": float(
+            config.lift_velocity_tolerance
+        ),
+        "load_adjustment.lift.prior_window_days": int(config.lift_prior_window_days),
+        "load_adjustment.lift.trigger_threshold": float(
+            config.lift_trigger_threshold
+        ),
+        "load_adjustment.lift.corroborating": list(config.lift_corroborating),
+    }
+
+
+def _injury_ceiling_values(config: InjuryConfig) -> dict[str, Any]:
+    """Flatten injuries `load_ceiling` to registry keys, fail-fast.
+
+    `None` ceilings mark the missing-file empty config; registering a
+    literal fallback would invent policy, so a missing ceiling fails
+    while the definitions/snapshot are built (issue #96).
+    """
+    if config.ceiling_direct is None or config.ceiling_indirect is None:
+        raise ValueError(
+            "injuries config missing required key: load_ceiling.direct/indirect"
+        )
+    return {
+        "injuries.load_ceiling.direct": float(config.ceiling_direct),
+        "injuries.load_ceiling.indirect": float(config.ceiling_indirect),
+    }
+
+
 def _definitions() -> tuple[SettingDefinition, ...]:
     """Return the declarative registry of every editable setting.
 
@@ -130,6 +182,11 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     """
     deload = DeloadConfig.load()
     volume = VolumeConfig.load()
+    # Load-adjustment + injury-ceiling defaults derive from their YAML
+    # loaders (issue #96 PR A keys, registered for the settings panel):
+    # no literal default, and a missing YAML key fails fast here.
+    load_adjustment = _load_adjustment_values(LoadAdjustmentConfig.load())
+    injury_ceiling = _injury_ceiling_values(InjuryConfig.load())
     items = [
         _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
            "templates/undulation.v1.yaml", "prescription_policy",
@@ -241,6 +298,94 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.decay.max_decay", "e1RM", "Maximum decay", "float", 0.10,
            "e1rm-decay.v1.yaml", "prescription_policy", "Decay ceiling.",
            minimum=0.0, maximum=0.5),
+        # Injury ceiling + per-lift load adjustment (issue #96 PR A).
+        # The ceiling values and factor bands decide how hard a
+        # flaring region cuts a load, so they are guarded safety;
+        # the per-lift prior weights/threshold are prescription
+        # policy. Defaults above derive from injuries.v1.yaml /
+        # thresholds.v1.yaml via their loaders; a profile override
+        # reaches both prescription paths through settings_profile.
+        _d("injuries.load_ceiling.direct", "Load adjustment",
+           "Injury ceiling: direct link", "float",
+           injury_ceiling["injuries.load_ceiling.direct"],
+           "injuries.v1.yaml", "guarded_safety",
+           "Load fraction kept for a lift that directly loads an "
+           "actively flaring region (low back excluded).",
+           minimum=0.1, maximum=1.0),
+        _d("injuries.load_ceiling.indirect", "Load adjustment",
+           "Injury ceiling: indirect link", "float",
+           injury_ceiling["injuries.load_ceiling.indirect"],
+           "injuries.v1.yaml", "guarded_safety",
+           "Load fraction kept for a lift that indirectly loads an "
+           "actively flaring region (low back excluded).",
+           minimum=0.1, maximum=1.0),
+        _d("load_adjustment.factor_bands", "Load adjustment",
+           "Ceiling factor bands", "list",
+           load_adjustment["load_adjustment.factor_bands"],
+           "thresholds.v1.yaml", "guarded_safety",
+           "JSON list of {min_score, factor, rir_bump} bands, "
+           "strictly descending by min_score and downward-only; the "
+           "first band the ceiling score reaches sets the factor."),
+        _d("load_adjustment.rir_cap", "Load adjustment",
+           "Adjustment RIR cap", "int",
+           load_adjustment["load_adjustment.rir_cap"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "RIR target ceiling after an adjustment bump.",
+           minimum=0, maximum=5),
+        _d("load_adjustment.lift.weights.e1rm", "Load adjustment",
+           "Per-lift weight: e1RM", "float",
+           load_adjustment["load_adjustment.lift.weights.e1rm"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Relative weight of the e1RM-trend component.",
+           minimum=0.0, maximum=1.0),
+        _d("load_adjustment.lift.weights.rir", "Load adjustment",
+           "Per-lift weight: RIR", "float",
+           load_adjustment["load_adjustment.lift.weights.rir"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Relative weight of the last-session RIR component.",
+           minimum=0.0, maximum=1.0),
+        _d("load_adjustment.lift.weights.vbt", "Load adjustment",
+           "Per-lift weight: VBT", "float",
+           load_adjustment["load_adjustment.lift.weights.vbt"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Relative weight of the velocity component.",
+           minimum=0.0, maximum=1.0),
+        _d("load_adjustment.lift.rir_reference", "Load adjustment",
+           "Per-lift RIR reference", "float",
+           load_adjustment["load_adjustment.lift.rir_reference"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Neutral last-session mean RIR for the RIR component.",
+           minimum=0.0, maximum=5.0),
+        _d("load_adjustment.lift.e1rm_tolerance", "Load adjustment",
+           "Per-lift e1RM tolerance", "float",
+           load_adjustment["load_adjustment.lift.e1rm_tolerance"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "e1RM ratio deviation that maps to the full component range.",
+           minimum=0.01, maximum=1.0),
+        _d("load_adjustment.lift.velocity_tolerance", "Load adjustment",
+           "Per-lift velocity tolerance", "float",
+           load_adjustment["load_adjustment.lift.velocity_tolerance"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Velocity ratio deviation that maps to the full component range.",
+           minimum=0.01, maximum=1.0),
+        _d("load_adjustment.lift.prior_window_days", "Load adjustment",
+           "Per-lift prior window days", "int",
+           load_adjustment["load_adjustment.lift.prior_window_days"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Prior e1RM baseline window before the last session.",
+           minimum=1, maximum=365),
+        _d("load_adjustment.lift.trigger_threshold", "Load adjustment",
+           "Per-lift trigger threshold", "float",
+           load_adjustment["load_adjustment.lift.trigger_threshold"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "Signed adjustment at or below this steps one band down.",
+           minimum=-0.5, maximum=0.0),
+        _d("load_adjustment.lift.corroborating", "Load adjustment",
+           "Per-lift corroborating components", "list",
+           load_adjustment["load_adjustment.lift.corroborating"],
+           "thresholds.v1.yaml", "prescription_policy",
+           "JSON list of components (e1rm, rir, vbt) of which at "
+           "least one must be present for the adjustment to trigger."),
         _d("vbt.window_days", "VBT", "Recency window days", "int", _profile_default("vbt.window_days"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "Calibration window; a sparse lift falls back to full history.",
@@ -504,6 +649,12 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Ceiling for the top-set RIR. A one-step readiness drop is absorbed here and the "
            "back-offs take the raised RIR; a two-step drop still uses straight sets.",
            minimum=1, maximum=4),
+        _d("resolver.top_set.max_absorbed_rir_bump", "Resolver", "Top-set absorbed RIR bump", "int",
+           _profile_default("resolver.top_set.max_absorbed_rir_bump"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14); a larger bump "
+           "withholds top-set structure. Supplied to both prescription paths, never compiled in.",
+           minimum=0, maximum=5),
         _d("resolver.top_set.rir_by_main_scheme.maximal", "Resolver",
            "Top-set RIR: maximal", "int", _profile_default("resolver.top_set.rir_by_main_scheme.maximal"), "settings-defaults.v1.yaml", "guarded_safety",
            "Top-set RIR on a DUP maximal main scheme.", minimum=1, maximum=4),
@@ -690,6 +841,10 @@ def _snapshot_values() -> dict[str, Any]:
             "windows_days": dict(guard.windows),
         },
     }
+    # Injury ceiling + load adjustment (issue #96 PR A), flattened
+    # from the same YAML loaders as the definition defaults.
+    values.update(_injury_ceiling_values(InjuryConfig.load()))
+    values.update(_load_adjustment_values(thresholds.load_adjustment))
     # Profile-backed defaults live in config/settings-defaults.v1.yaml. A user override is
     # append-only and effective-dated; these values apply when the profile does not override them.
     defaults = _read_profile_defaults()

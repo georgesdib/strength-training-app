@@ -15,9 +15,15 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 use resolver_core::input::*;
 use resolver_core::output::{InfeasibleConstraint, ResolverOutput};
-use resolver_core::{resolve, SUPPORTED_SCHEMA_VERSION};
+use resolver_core::{resolve, WorkingRir, SUPPORTED_SCHEMA_VERSION};
 
-/// Role-quality settings mirroring `resolver-role-quality.v1.yaml`
+/// A working RIR literal for tests (0..=5; the warm-up sentinel
+/// cannot be stated as a target).
+fn rir(value: u32) -> WorkingRir {
+    WorkingRir::new(value).expect("test RIR literal must be a working RIR (0..=5)")
+}
+
+/// Role-quality settings with the values of `resolver-role-quality.v1.yaml`
 /// (the exporter supplies these in production; tests supply them here).
 #[allow(clippy::too_many_lines)]
 fn role_quality_settings() -> RoleQualitySettings {
@@ -163,7 +169,7 @@ fn load_adjustment_settings() -> LoadAdjustmentSettings {
                 rir_bump: 2,
             },
         ],
-        rir_cap: 4,
+        rir_cap: rir(4),
         lift_weights: BTreeMap::from([
             ("e1rm".to_string(), 0.20),
             ("rir".to_string(), 0.15),
@@ -184,7 +190,7 @@ fn deload_neutral() -> DeloadInput {
             include_essential: true,
             load_multiplier: 0.90,
             rir_add: 1,
-            primary_rir_cap: 4,
+            primary_rir_cap: rir(4),
         },
     }
 }
@@ -250,8 +256,8 @@ fn session_fit_facts() -> SessionFitFacts {
             patterns: None,
             pattern_note: serde_json::Value::Null,
             load_multiplier: 0.90,
-            rir_floor: 3,
-            rir_cap: 4,
+            rir_floor: rir(3),
+            rir_cap: rir(4),
         },
         minimum: MinimumFacts {
             requested: false,
@@ -288,8 +294,8 @@ fn modifier_inputs() -> ModifierInputs {
 fn modifier_settings() -> ModifierSettings {
     ModifierSettings {
         flare_load_multiplier: 0.90,
-        flare_rir_floor: 3,
-        mild_flare_rir_floor: 2,
+        flare_rir_floor: rir(3),
+        mild_flare_rir_floor: rir(2),
         continuity_medium_gap_days: 28,
         continuity_long_gap_days: 56,
         continuity_medium_multiplier: 0.95,
@@ -305,8 +311,8 @@ fn modifier_settings() -> ModifierSettings {
 proptest! {
     /// P2: rounding is always down and load never exceeds Epley-implied.
     #[test]
-    fn load_rounding_down_and_bounded(e1rm in 20.0f64..400.0, reps in 1u32..15, rir in 0u32..6, inc in prop::sample::select(vec![0.5f64, 1.0, 2.5, 5.0])) {
-        let raw = resolver_core::loads::epley_load(e1rm, reps, rir);
+    fn load_rounding_down_and_bounded(e1rm in 20.0f64..400.0, reps in 1u32..15, rir_value in 0u32..6, inc in prop::sample::select(vec![0.5f64, 1.0, 2.5, 5.0])) {
+        let raw = resolver_core::loads::epley_load(e1rm, reps, rir(rir_value));
         let rounded = resolver_core::loads::round_down(raw, inc);
         prop_assert!(rounded <= raw + 1e-9);
         prop_assert!(raw - rounded < inc + 1e-9);
@@ -461,8 +467,8 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                                 sets: 3,
                                 reps_low: 5,
                                 reps_high: 8,
-                                rir_low: Some(2),
-                                rir_high: Some(3),
+                                rir_low: Some(rir(2)),
+                                rir_high: Some(rir(3)),
                                 rest_seconds: Some(90),
                                 load_source: LoadSource::E1rm,
                                 power: false,
@@ -522,8 +528,9 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                         top_set: TopSetConstraint {
                             intent: TopSetIntent::Off,
                             backoff_percent: 0.85,
-                            fallback_above_rir: 2,
-                            top_rir: Some(1),
+                            fallback_above_rir: rir(2),
+                            max_absorbed_rir_bump: 1,
+                            top_rir: Some(rir(1)),
                             blockers: TopSetBlockers { taper: false },
                         },
                     },
@@ -785,8 +792,8 @@ fn document_single_slot() -> ResolverInput {
                 sets: 3,
                 reps_low: 5,
                 reps_high: 8,
-                rir_low: Some(2),
-                rir_high: Some(3),
+                rir_low: Some(rir(2)),
+                rir_high: Some(rir(3)),
                 rest_seconds: Some(90),
                 load_source: LoadSource::E1rm,
                 power: false,
@@ -826,8 +833,9 @@ fn document_single_slot() -> ResolverInput {
             top_set: TopSetConstraint {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
-                fallback_above_rir: 2,
-                top_rir: Some(1),
+                fallback_above_rir: rir(2),
+                max_absorbed_rir_bump: 1,
+                top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },
         },

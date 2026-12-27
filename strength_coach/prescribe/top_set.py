@@ -20,13 +20,6 @@ from strength_coach.prescribe.resolver_settings import ResolverSettings
 TOP_SET = "top_set"
 BACK_OFF = "back_off"
 
-#: Largest per-lift RIR bump a top set absorbs (back-offs take
-#: the raised RIR); a larger bump keeps straight sets. The
-#: DEC-RESOLVER-14 structural rule, named here and in the Rust
-#: core (`MAX_ABSORBED_RIR_BUMP`) rather than supplied through
-#: YAML, where a config value could silently contradict the
-#: decision record.
-MAX_ABSORBED_RIR_BUMP = 1
 
 
 @dataclass(frozen=True)
@@ -135,9 +128,12 @@ def plan_top_set(
 ) -> TopSetPlan:
     """Build one top set plus back-offs, or return a transparent non-application reason.
 
-    One per-lift adjustment step is absorbed by the ceiling: the top set stays the hardest set of the
-    session and the back-offs take the raised RIR. A two-step per-lift adjustment, a continuity gap
-    or a back flare keeps the straight-set fallback (DEC-RESOLVER-14).
+    A per-lift adjustment bump up to the configured absorbed limit
+    (`resolver.top_set.max_absorbed_rir_bump`, DEC-RESOLVER-14 policy
+    supplied from YAML) is absorbed by the ceiling: the top set stays
+    the hardest set of the session and the back-offs take the raised
+    RIR. A larger bump, a continuity gap or a back flare keeps the
+    straight-set fallback.
     """
     if intent == "off":
         return TopSetPlan(False, "not_applicable", "intent_off", "top-set intent is off")
@@ -157,7 +153,7 @@ def plan_top_set(
         )
     if blocked_reason is not None:
         return _blocked(intent, "by_design", "blocked_by_design", blocked_reason)
-    if adjustment_bump > MAX_ABSORBED_RIR_BUMP:
+    if adjustment_bump > settings.top_set_max_absorbed_rir_bump:
         return _blocked(
             intent,
             "by_design",

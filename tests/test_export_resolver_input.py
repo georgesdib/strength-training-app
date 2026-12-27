@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 10
+    assert document["schema_version"] == 11
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -156,6 +156,9 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # Blockers are structure-only facts; readiness is retired and
     # deload/flare block via their own facts, not stamped flags.
     assert constraints["top_set"]["blockers"] == {"taper": False}
+    # DEC-RESOLVER-14 absorbed-bump limit: YAML policy supplied in
+    # the document, required by the core (no compiled default).
+    assert constraints["top_set"]["max_absorbed_rir_bump"] == 1
     # Core-owned modifier input only; unknown flare stays null, never
     # assumed favourable.
     assert document["modifiers"] == {"flare": None}
@@ -798,6 +801,11 @@ def test_role_quality_config_change_reaches_document() -> None:
     assert baseline["exposure"]["missing"] == 1
     assert changed["exposure"]["full"] == 5
     assert changed["exposure"]["missing"] == 4
+    # Criterion order is supplied policy: empty fails fast, no
+    # compiled canonical order on either path.
+    mutated["criteria"]["main"] = []
+    with pytest.raises(ValueError, match="criteria.main"):
+        role_quality.RoleQualityConfig.from_document(mutated)
 
 
 def test_yaml_owned_constants_mutation() -> None:

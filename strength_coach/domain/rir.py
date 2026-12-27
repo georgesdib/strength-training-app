@@ -31,6 +31,41 @@ from dataclasses import dataclass
 # DEC-RIR-01: this value labels a warm-up, not an effort level.
 WARMUP_RIR: int = 6
 
+# Top of the working effort scale (DEC-RIR-01/05): an absolute RIR
+# target, floor, cap or window bound above this is not a working
+# RIR at all. The resolver documents type it that way (schema v11
+# `WorkingRir`, warm-ups stated as "warm_up"); Python validates
+# the same invariant fail-fast wherever it emits or loads such a
+# value, so the sentinel can only ever be stamped at the storage
+# boundary. Deltas (bumps/adds) are distances, not targets, and
+# are not bounded by this.
+MAX_WORKING_RIR: int = 5
+
+
+def is_working_rir(value: object) -> bool:
+    """True when `value` states a working RIR target (int, 0..=5)."""
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= MAX_WORKING_RIR
+    )
+
+
+def require_working_rir(value: object, where: str) -> int:
+    """`value` as a working RIR int, or fail fast naming `where`.
+
+    For absolute targets/floors/caps/window bounds only: a value
+    above the working scale would target the warm-up sentinel
+    (DEC-RIR-01), so it is malformed configuration/input, never
+    clamped into range silently.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and is_working_rir(value):
+        return value
+    raise ValueError(
+        f"{where} must be a working RIR from 0 to {MAX_WORKING_RIR}, "
+        f"got {value!r} (a warm-up is not an effort target, DEC-RIR-01)"
+    )
+
 # Genuine effort observations. RIR 4 does not occur in the reference export at all, but it
 # is a legitimate value on the scale and must not be special-cased.
 EFFORT_RIR_VALUES: frozenset[int] = frozenset({0, 1, 2, 3, 4, 5})

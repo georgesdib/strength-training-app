@@ -49,6 +49,11 @@ defaults:
   resolver.top_set.backoff_percent: 0.85
   resolver.top_set.protect_top_set: true
   resolver.top_set.fallback_above_rir: 2
+  # DEC-RESOLVER-14 policy: largest injury/per-lift RIR bump a top set
+  # absorbs (back-offs take the raised RIR); a larger bump withholds
+  # top-set structure. Policy, not mechanism: supplied to both the
+  # Python planner and the Rust core, never compiled into either.
+  resolver.top_set.max_absorbed_rir_bump: 1
   resolver.top_set.rir_by_main_scheme.maximal: 1
   resolver.top_set.rir_by_main_scheme.strength: 2
   resolver.top_set.rir_by_main_scheme.off: 2

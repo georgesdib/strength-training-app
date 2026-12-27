@@ -47,6 +47,7 @@ use crate::output::{
     MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
     UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
+use crate::rir::WorkingRir;
 use crate::role_quality::Chosen;
 
 /// Final DUP scheme for a chosen candidate: name and rep range, or
@@ -367,7 +368,7 @@ pub fn max_managed_added_sets(input: &ResolverInput) -> f64 {
 mod tests {
     use super::*;
     use crate::input::{DupSlot, Role, UnderMevGroup, UndulationFacts, UndulationLayer};
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
 
     fn dup_slot() -> DupSlot {
         DupSlot {
@@ -381,8 +382,8 @@ mod tests {
             excluded_exercise_ids: vec!["rdl".to_string(), "trap_bar_deadlift".to_string()],
             override_exercise_ids: vec!["trap_bar_deadlift".to_string()],
             warning_exercise_ids: vec!["trap_bar_deadlift".to_string()],
-            top_rir: Some(1),
-            fallback_top_rir: Some(2),
+            top_rir: Some(rir(1)),
+            fallback_top_rir: Some(rir(2)),
         }
     }
 
@@ -522,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn undulation_outcome_warnings_parity() {
+    fn undulation_outcome_warnings_shape() {
         let mut doc = input();
         doc.undulation = Some(UndulationFacts {
             cycle_week: 3,
@@ -571,7 +572,7 @@ pub struct ReducedSlot {
     pub sets: u32,
     /// Final effective RIR (scheme/modifiers, adjustment bump,
     /// deload add); `None` for power/quality work.
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Adjusted e1RM after flare/continuity, the adjustment factor
     /// and the deload ratio, when a basis exists.
     pub adjusted: Option<crate::modifiers::Adjusted>,
@@ -754,7 +755,7 @@ pub fn reduce_slot(
     } else {
         slot.scheme.rir_low
     };
-    let bumped_rir = base_rir.map(|rir| (rir + rir_bump).min(settings.rir_cap));
+    let bumped_rir = base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
 
     // Deload: scope + essential gate first; a local decision leaves
     // every item it does not name byte-identical.
@@ -799,11 +800,17 @@ pub fn reduce_slot(
             deload_changed_load = candidate.loadable && !slot.scheme.power;
         }
         if let Some(rir) = effective_rir {
-            let raised = rir + deload_cfg.rir_add;
+            // Saturating add: a deload raises headroom within
+            // the working scale, never onto the warm-up
+            // sentinel. The capped flag still judges the
+            // uncapped raise against the primary cap, so a
+            // raise saturation absorbed at the top of the scale
+            // is reported exactly as a cap-absorbed one is.
+            let raised = rir.saturating_add(deload_cfg.rir_add);
             effective_rir = Some(if candidate.primary_compound {
-                let capped = raised.min(deload_cfg.primary_rir_cap);
-                deload_rir_capped = capped != raised;
-                capped
+                deload_rir_capped =
+                    rir.get() + deload_cfg.rir_add > deload_cfg.primary_rir_cap.get();
+                raised.min(deload_cfg.primary_rir_cap)
             } else {
                 raised
             });
@@ -1253,7 +1260,7 @@ pub struct TrimItem {
     /// Per-exposure spinal base cost (0 = does not count).
     pub spinal_cost: Option<f64>,
     pub reps_low: u32,
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Under-MEV added a set here: exposure trim skips it.
     pub under_mev_touched: bool,
 }
@@ -1290,7 +1297,7 @@ pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]
 /// trimmed session actually prescribed.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-#[allow(clippy::if_not_else)] // disabled-first mirrors documented note shapes
+#[allow(clippy::if_not_else)] // disabled-first follows the documented note shapes
 pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     let mut sets: Vec<u32> = items.iter().map(|item| item.sets).collect();
     let mut removed = vec![false; items.len()];
@@ -1673,7 +1680,7 @@ pub(crate) fn trim_num(value: f64) -> String {
 mod reduction_tests {
     use super::*;
     use crate::input::{DeloadDecisionFact, DeloadSuggestionFact, E1rmBasis, Role};
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
     use std::collections::BTreeMap;
 
     fn decision(scope: crate::input::DeloadScope, ids: Vec<&str>) -> DeloadDecisionFact {
@@ -1718,7 +1725,7 @@ mod reduction_tests {
         assert!(reduced.lift_stepped);
         assert_eq!(reduced.load_reduction.factor, 0.90);
         assert_eq!(reduced.load_reduction.rir_bump, 1);
-        assert_eq!(reduced.effective_rir, Some(3)); // scheme 2 + bump 1
+        assert_eq!(reduced.effective_rir, Some(rir(3))); // scheme 2 + bump 1
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 90.0);
         assert_eq!(
             reduced.load_reduction.rationale_refs,
@@ -1745,7 +1752,7 @@ mod reduction_tests {
         assert_eq!(reduced.load_reduction.factor, 0.85);
         assert_eq!(reduced.load_reduction.rir_bump, 2);
         assert!(!reduced.lift_stepped);
-        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 2, at cap
+        assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 2, at cap
     }
 
     #[test]
@@ -1763,7 +1770,7 @@ mod reduction_tests {
         assert!(reduced.deload_changed_sets);
         assert!((reduced.load_reduction.deload_load_ratio - 0.90).abs() < 1e-9);
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 180.0);
-        assert_eq!(reduced.effective_rir, Some(3));
+        assert_eq!(reduced.effective_rir, Some(rir(3)));
         assert!(reduced
             .load_reduction
             .rationale_refs
@@ -1782,7 +1789,7 @@ mod reduction_tests {
         assert!(!reduced.deload_changed_load);
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 170.0);
         // RIR: scheme 2 + bump 2 = 4, deload +1 capped at primary 4.
-        assert_eq!(reduced.effective_rir, Some(4));
+        assert_eq!(reduced.effective_rir, Some(rir(4)));
         assert!(reduced.deload_rir_capped);
     }
 
@@ -1794,7 +1801,7 @@ mod reduction_tests {
         let cand = candidate("row", "horizontal_pull");
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert_eq!(reduced.sets, 3);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         assert!(!reduced.load_reduction.deload_applied);
         assert!(reduced.load_reduction.rationale_refs.is_empty());
 
@@ -1819,7 +1826,7 @@ mod reduction_tests {
         let cand = candidate("squat", "squat");
         let reduced = reduce_slot(&doc, &main, &cand, None);
         assert_eq!(reduced.sets, 3);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         let (outcome, warning) = deload_suggestion_outcome(&doc);
         assert!(!outcome.unwrap().applied);
         assert_eq!(
@@ -1842,7 +1849,7 @@ mod reduction_tests {
         // ratio = 0.95 * epley(5 reps, RIR 2->3) * 0.90/0.95.
         let expected = 0.90 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
         assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
-        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 1 bump + 1 deload
+        assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 1 bump + 1 deload
     }
 
     fn flare(level: u8) -> crate::input::BackFlareFacts {
@@ -1865,19 +1872,19 @@ mod reduction_tests {
         let mut doc = input();
         doc.back_flare = Some(flare(1));
         let mut acc = slot("acc", Role::Accessory, true, vec![]);
-        acc.scheme.rir_low = Some(1);
+        acc.scheme.rir_low = Some(rir(1));
         let mut cand = candidate("press", "horizontal_push");
         cand.back_flare_policy = BackFlarePolicy::Hold;
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(reduced.hold_raised);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         assert_eq!(reduced.flare_state, FlareState::Hold);
         assert!(reduced
             .load_reduction
             .rationale_refs
             .contains(&"MOD-BACK-001".to_string()));
         // Already at the floor: reviewed unchanged, no refs.
-        acc.scheme.rir_low = Some(2);
+        acc.scheme.rir_low = Some(rir(2));
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(!reduced.hold_raised);
         assert_eq!(reduced.flare_state, FlareState::Reviewed);
@@ -1978,7 +1985,7 @@ mod reduction_tests {
             sets,
             spinal_cost,
             reps_low: 5,
-            effective_rir: Some(2),
+            effective_rir: Some(rir(2)),
             under_mev_touched: false,
         }
     }
