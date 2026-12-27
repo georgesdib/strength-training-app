@@ -24,7 +24,6 @@ from strength_coach.features.e1rm_decay import DecayConfig
 from strength_coach.features.injury_signal import InjuryConfig
 from strength_coach.features.recovery_guard import RecoveryGuardConfig
 from strength_coach.features.volume import VolumeConfig
-from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import warmup as warmup_feature
@@ -183,7 +182,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     """
     deload = DeloadConfig.load()
     volume = VolumeConfig.load()
-    minimum_session = minimum_session_mod.MinimumSessionConfig.load()
     # Load-adjustment + injury-ceiling defaults derive from their YAML
     # loaders (issue #96 PR A keys, registered for the settings panel):
     # no literal default, and a missing YAML key fails fast here.
@@ -249,27 +247,31 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Primary-compound RIR ceiling after the deload add.",
            minimum=0, maximum=10),
         _d("volume.apply_mrv_cap", "Volume", "Apply MRV cap", "bool", bool(volume.apply_mrv_cap),
-           "volume.v1.yaml", "guarded_safety", "Trim accessories above MRV."),
+           "volume.v1.yaml", "guarded_safety", "Trim accessories above MRV. Used by both Python and Rust paths."),
         _d("volume.ledger.coverage", "Volume", "Ledger coverage", "str", "unknown",
            "volume.v1.yaml", "prescription_policy",
-           "unknown = observed-week denominator; complete = zero-fill a missing week.",
+           "unknown = observed-week denominator; complete = zero-fill a missing week. "
+           "Used by both Python and Rust paths.",
            choices=("unknown", "complete")),
         _d("volume.ledger.set_accounting", "Volume", "Set accounting", "str", "hard",
            "volume.v1.yaml", "prescription_policy",
-           "hard = raw working sets; effective = direct 1 plus configured indirect 0.25.",
+           "hard = raw working sets; effective = direct 1 plus configured indirect 0.25. "
+           "Used by both Python and Rust paths.",
            choices=("hard", "effective")),
         _d("volume.under_mev.enabled", "Volume", "Under-MEV progression", "bool", True,
-           "volume.v1.yaml", "prescription_policy", "Add a set after persistent under-MEV."),
+           "volume.v1.yaml", "prescription_policy", "Add a set after persistent under-MEV. Used by both Python and Rust paths."),
         _d("volume.under_mev.weeks", "Volume", "Under-MEV weeks", "int", 3,
-           "volume.v1.yaml", "prescription_policy", "Weeks below MEV before adding.",
+           "volume.v1.yaml", "prescription_policy", "Weeks below MEV before adding. Used by both Python and Rust paths.",
            minimum=1, maximum=12),
         _d("volume.under_mev.add_sets", "Volume", "Under-MEV add sets", "int", 1,
-           "volume.v1.yaml", "prescription_policy", "Sets added.",
+           "volume.v1.yaml", "prescription_policy", "Sets added per under-MEV group. Used by both Python and Rust paths.",
            minimum=1, maximum=4),
-        _d("volume.top_up.allow_main_top_up", "Volume", "Top-up main lift", "bool", False,
+        _d("volume.top_up.allow_main_top_up", "Volume", "Top-up main lift", "bool", True,
            "volume.v1.yaml", "prescription_policy",
            "Allow under-MEV and weekly-budget top-up to add to a main lift when no "
-           "accessory is available; accessory items are preferred."),
+           "accessory is available; accessory items are preferred. Shared: Python applies "
+           "it to under-MEV and the weekly budget; Rust applies it to under-MEV only "
+           "(Rust drops the weekly budget)."),
         _d("e1rm.window_days", "e1RM", "e1RM window days", "int", 84,
            "thresholds.v1.yaml", "prescription_policy", "Look-back for usable sets.",
            minimum=7, maximum=365),
@@ -472,14 +474,6 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("continuity.seed", "Continuity", "Seed", "int", 20261020,
            "continuity-calibration.v1.yaml", "prescription_policy",
            "Deterministic bootstrap seed.", minimum=0, maximum=2147483647),
-        _d("minimum_session.accessory_fallback_target_minutes", "Minimum session",
-           "Accessory-only fallback target (min)", "int",
-           int(minimum_session.accessory_fallback_target_minutes),
-           "minimum-session.v1.yaml", "prescription_policy",
-           "Target length when no eligible main lift exists: essential slots are "
-           "omitted and accessory sets fill toward this estimate within the "
-           "per-slot, volume, spinal and user time caps.",
-           minimum=1, maximum=240),
         _d("fatigue.enabled", "Fatigue", "Fatigue-fitness shadow", "bool", True,
            "fatigue-fitness.v1.yaml", "display", "Enable the shadow model/reports."),
         _d("fatigue.fitness_half_life_days", "Fatigue", "Fitness half-life", "float", 42.0,
@@ -780,7 +774,6 @@ def _snapshot_values() -> dict[str, Any]:
     ) or {}
     deload = DeloadConfig.load()
     volume = VolumeConfig.load()
-    minimum_session = minimum_session_mod.MinimumSessionConfig.load()
     thresholds = Thresholds.load()
     decay = DecayConfig.load()
     continuity = continuity_feature.CalibrationConfig.load()
@@ -851,9 +844,6 @@ def _snapshot_values() -> dict[str, Any]:
         "warmup.percents": list(warmup.percents),
         "warmup.reps": list(warmup.reps),
         "warmup.apply_to_essential": bool(warmup.apply_to_essential),
-        "minimum_session.accessory_fallback_target_minutes": int(
-            minimum_session.accessory_fallback_target_minutes
-        ),
         "recovery_guard.override": {
             "lookback_days": int(guard.lookback_days),
             "active_back_symptom_days": int(guard.active_back_symptom_days),
