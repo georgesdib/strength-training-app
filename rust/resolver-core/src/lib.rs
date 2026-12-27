@@ -437,6 +437,7 @@ mod tests {
                 technique: None,
                 minimum: None,
                 time_fit: None,
+                continuity: crate::output::ContinuityOutcome::default(),
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -621,9 +622,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 13);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 14);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 13);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 14);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

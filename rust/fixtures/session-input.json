@@ -1,5 +1,5 @@
 {
-  "schema_version": 13,
+  "schema_version": 14,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -1049,14 +1049,32 @@
       "cap": 6.0,
       "spent": 1.5,
       "set_factors": [
-        { "max": 3.0, "factor": 0.85 },
-        { "max": 5.0, "factor": 1.0 },
-        { "max": 1000.0, "factor": 1.15 }
+        {
+          "max": 3.0,
+          "factor": 0.85
+        },
+        {
+          "max": 5.0,
+          "factor": 1.0
+        },
+        {
+          "max": 1000.0,
+          "factor": 1.15
+        }
       ],
       "intensity_factors": [
-        { "max": 0.75, "factor": 0.85 },
-        { "max": 0.85, "factor": 1.0 },
-        { "max": 10.0, "factor": 1.15 }
+        {
+          "max": 0.75,
+          "factor": 0.85
+        },
+        {
+          "max": 0.85,
+          "factor": 1.0
+        },
+        {
+          "max": 10.0,
+          "factor": 1.15
+        }
       ]
     },
     "volume": {
@@ -1103,6 +1121,46 @@
     "flare": {
       "level": 0,
       "severity": "none"
+    },
+    "continuity_calibration": {
+      "bands": {
+        "short": {
+          "status": "insufficient",
+          "factor": null,
+          "n": 0,
+          "median": null,
+          "ci_low": null,
+          "ci_high": null,
+          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
+        },
+        "medium": {
+          "status": "applied",
+          "factor": 0.98,
+          "n": 12,
+          "median": 0.98,
+          "ci_low": 0.94,
+          "ci_high": 1.0,
+          "reason": "calibrated from 12 return(s); CI 0.940-1.000"
+        },
+        "long": {
+          "status": "insufficient",
+          "factor": null,
+          "n": 0,
+          "median": null,
+          "ci_low": null,
+          "ci_high": null,
+          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
+        }
+      },
+      "n_total": 12,
+      "confidence": 0.95,
+      "enabled": true,
+      "apply": true,
+      "min_returns_per_band": 5,
+      "min_total_returns": 12,
+      "max_ci_width": 0.15,
+      "factor_floor": 0.85,
+      "allow_relax_fixed": true
     }
   },
   "undulation": {
@@ -1331,6 +1389,7 @@
       "flare_load_multiplier": 0.9,
       "flare_rir_floor": 3,
       "mild_flare_rir_floor": 2,
+      "continuity_short_gap_days": 14,
       "continuity_medium_gap_days": 28,
       "continuity_long_gap_days": 56,
       "continuity_medium_multiplier": 0.95,

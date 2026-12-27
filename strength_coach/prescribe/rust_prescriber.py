@@ -489,6 +489,14 @@ class ConvertedSession:
     time_fit_note: dict[str, Any] | None = None
     time_fit_warning: str | None = None
     top_set_resize_warnings: tuple[str, ...] = ()
+    #: Continuity calibration outcome (schema v14): note in the
+    #: Python calibration shape plus amended items, warning
+    #: separated for pipeline re-insertion (after back-flare,
+    #: before the load-stack cap, as the Python stage sat), and
+    #: whether any amended item actually reduced (fallback level).
+    continuity_note: dict[str, Any] | None = None
+    continuity_warning: str | None = None
+    continuity_reduced: bool = False
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -932,7 +940,7 @@ def convert(
         message = str(warning.get("message") or code)
         if code in (
             "load_adjustment", "deload_applied", "deload_suggestion",
-            "back_flare", "load_stack_cap", "exposure_trim",
+            "back_flare", "continuity", "load_stack_cap", "exposure_trim",
             "volume_cap_over_mrv", "volume_cap", "spinal_trim",
             "technique_throttle", "minimum_session", "time_fit",
             "top_set_resize",
@@ -1032,6 +1040,22 @@ def convert(
     deload_outcome = diagnostics.get("deload")
     suggestion_outcome = diagnostics.get("deload_suggestion")
     load_adjustment_outcome = diagnostics.get("load_adjustment") or {}
+    continuity_outcome = diagnostics.get("continuity") or {}
+    continuity_note = {
+        "n_total": int(continuity_outcome.get("n_total") or 0),
+        "applied": bool(continuity_outcome.get("applied")),
+        "note": str(continuity_outcome.get("note") or ""),
+        "bands": {
+            band: dict(row)
+            for band, row in (continuity_outcome.get("bands") or {}).items()
+            if isinstance(row, Mapping)
+        },
+        "items": [
+            dict(row)
+            for row in continuity_outcome.get("items") or []
+            if isinstance(row, Mapping)
+        ],
+    }
     return ConvertedSession(
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
@@ -1095,6 +1119,12 @@ def convert(
         time_fit_note=_time_fit_note(diagnostics.get("time_fit")),
         time_fit_warning=reduction_warnings.get("time_fit"),
         top_set_resize_warnings=tuple(trim_warnings.get("top_set_resize") or ()),
+        continuity_note=continuity_note,
+        continuity_warning=reduction_warnings.get("continuity"),
+        continuity_reduced=any(
+            float(row.get("factor") or 1.0) < 1.0
+            for row in continuity_note["items"]
+        ),
     )
 
 
@@ -1200,10 +1230,12 @@ def _apply_rust_entry(
         # ratio (most-restrictive, never squared).
         load_factor = float(adjusted_e1rm) / float(basis_kg)
     else:
-        # Adapter-supplied load: only the injury/per-lift factor and
-        # the deload ratio scaled it, as the Python stages recorded.
+        # Adapter-supplied load: continuity, the injury/per-lift
+        # factor and the deload ratio scaled it (schema v14), as
+        # the Python stages recorded.
         load_factor = (
             item.load_factor
+            * float(reduction.get("continuity_factor") or 1.0)
             * float(reduction.get("factor") or 1.0)
             * float(reduction.get("deload_load_ratio") or 1.0)
         )
@@ -1716,7 +1748,7 @@ def _prune_to_forced_slot(
     the amendment path. Top-set intent is off: an amended item keeps
     the shape it was given (set-group shaping stays with the caller),
     it does not grow a top set. Modifier facts (flare reading, continuity
-    anchor, YAML constants) are *not* neutralised: core load solving
+    anchor + calibration fact, YAML constants) are *not* neutralised: core load solving
     must see them exactly as generation does.
     """
     forced = [slot for slot in document.get("slots") or [] if slot.get("id") == slot_id]
@@ -1943,7 +1975,7 @@ def resolve_forced_exercise(
     snapshot is not touched — the amendment carries it over unchanged.
 
     Back-flare effort hold/erector dose, the load-stack cap and
-    continuity are core-owned here (schema v8), exactly as in
+    continuity (incl. calibration, schema v14) are core-owned here, exactly as in
     generation; injury/per-lift/deload reduction and the trims are
     neutralised for the amend shape (see `_prune_to_forced_slot`),
     so nothing applies twice and no Python reducer runs. No VBT target is

@@ -10,7 +10,8 @@ and time fit in the core, the typed-policy-facts follow-up
 (judged facts as enums, no magic literals/sentinels in the core,
 schema v10), and the typed-RIR follow-up: absolute RIR
 targets/floors/caps typed as working RIR 0..=5, warm-ups stated
-as `"warm_up"`, schema v11). It is the "what actually runs"
+as `"warm_up"`, schema v11, and continuity calibration in the
+core, schema v14). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -31,7 +32,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v12)
+export (Python) → input document (JSON, schema v14)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
@@ -74,7 +75,8 @@ flag-off path. This covers, among others:
 | Role-quality criterion order, class values, thresholds (tolerances, heavy band, e1RM age bands) | `config/resolver-role-quality.v1.yaml` | `settings.role_quality` |
 | Dwell target / tau / probability / exploration floor | `config/settings-defaults.v1.yaml` (`resolver.dwell.*`, profile-overridable) | `settings.dwell` |
 | Flare multiplier and RIR floors | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers` |
-| Continuity gap bands, multipliers, RIR bump, anchor excess | `config/thresholds.v1.yaml` `continuity:` | `settings.modifiers` |
+| Continuity gap bands (short/medium/long), multipliers, RIR bump, anchor excess | `config/thresholds.v1.yaml` `continuity:` | `settings.modifiers` |
+| Continuity calibration gates (minima, CI width, factor floor, relax permission, confidence) | `config/continuity-calibration.v1.yaml` (profile-overridable, web-UI help registered) | `modifiers.continuity_calibration` gates + band estimates; missing key fails fast |
 | Core modifier clamp `core_min_factor` / `core_max_factor` | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers.min/max_factor` |
 | Weekly volume targets, band, tolerance | `config/volume.v1.yaml` | `constraints.volume` (exporter-derived done/target per group) |
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
@@ -289,13 +291,22 @@ One owner per stage; nothing runs twice. The full table is in
 
 - **Core-owned modifiers:** flare (level ≥ 2 scales main/spinal lifts
   and floors RIR; mild flare floors main RIR only) and continuity
-  (medium/long gap multiplier + RIR bump + anchor cap: adjusted e1RM
-  may not exceed the last-performance anchor by more than
-  `continuity.anchor_max_excess`). Combined factor clamped to
+  (schema v14: per-exercise gap band — short RIR-only at the fixed
+  identity, medium/long fixed multiplier — with a calibrated band
+  factor replacing/relaxing the fixed one when the exported
+  estimate applied it, RIR bump on every band, anchor cap
+  medium/long: adjusted e1RM may not exceed the last-performance
+  anchor by more than `continuity.anchor_max_excess`; bodyweight
+  work that cannot shed load loses one set when the factor
+  reduces; adapter-supplied loads scale by the factor). The
+  exporter judges calibration from completed returns over the full
+  history (first-return e1RM / pre-gap e1RM, bootstrap CI, YAML
+  gates, DEC-CONTINUITY-06) and stamps the typed fact with its
+  gates; core and checker re-derive status/factor from the fact
+  and never re-fit. Combined factor clamped to
   `[core_min_factor, core_max_factor]`; no core modifier raises a load.
-  Continuity scope: no short-gap RIR-only band, no calibrated
-  factor, no bodyweight set loss — the
-  `continuity_calibration` note says not-applied.
+  The `continuity_calibration` note carries band rows + amended
+  items; a reducing factor marks the session fatigue-reduced.
 - **Readiness** does not exist (retired, DEC-READINESS-25). There is no
   readiness field in the schema; earlier core readiness/taper load
   modifiers were inventions and were removed.

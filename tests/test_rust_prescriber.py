@@ -97,7 +97,7 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         "    doc = json.loads(out.stdout)\n"
         "    if MODE == 'infeasible':\n"
         "        doc = {'schema_version': doc['schema_version'], 'status': 'infeasible',\n"
-        "               'assignment': [], 'diagnostics': {},\n"
+        "               'assignment': [], 'diagnostics': {'continuity': {**doc['diagnostics']['continuity'], 'items': []}},\n"
         "               'infeasibility': {'constraint': 'no_eligible_candidate',\n"
         "                                 'slot_id': 'squat_main',\n"
         "                                 'detail': 'stub infeasible'}}\n"
@@ -459,7 +459,13 @@ def test_per_lift_step_down_and_injury_ceiling_reduce_rust_load(
     # raised effective RIR (scheme + continuity + bump).
     assert [group.rir_target for group in main.set_groups] == [2, 4]
     assert main.load_kg == main.set_groups[-1].load_kg < note["top_set_load_kg"]
-    assert main.load_factor == pytest.approx(0.81)
+    # Schema v14: synthetic returns retain fully, so the calibrated
+    # long-band factor (1.0) relaxes the fixed 0.90 continuity
+    # reduction; load_factor is the reduction factor alone.
+    assert prescription.notes["continuity_calibration"]["bands"]["long"][
+        "factor"
+    ] == pytest.approx(1.0)
+    assert main.load_factor == pytest.approx(0.9)
     assert "injury_ceiling:0.60" in main.rationale_refs
     assert "per_lift_adjustment:-0.200" in main.rationale_refs
     assert prescription.notes["per_lift_adjustment"]["bench_press"]["triggered"]
@@ -485,9 +491,11 @@ def test_two_step_reduction_dismantles_top_set(synthetic, monkeypatch):
     assert main.set_groups == ()
     assert prescription.notes["top_set"]["status"] == "fallback"
     assert prescription.notes["top_set"]["reason_code"] == "blocked_by_design"
-    # The 20% automatic-stack cap floors the cumulative factor.
-    assert main.load_factor == pytest.approx(0.8)
-    assert "automatic_load_cap" in main.rationale_refs
+    # Cumulative factor 0.85 (ceiling ladder) with the calibrated
+    # continuity factor relaxed to 1.0 (schema v14): above the 20%
+    # automatic-stack floor, so no stack raise.
+    assert main.load_factor == pytest.approx(0.85)
+    assert "automatic_load_cap" not in main.rationale_refs
     _save(conn, {"resolver.top_set.mode": "off"})
 
 
@@ -504,8 +512,14 @@ def test_notes_keys_parity_flag_on_vs_off(synthetic):
     on = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge")
     assert set(off.notes) <= set(on.notes)
     assert set(on.notes) - set(off.notes) == {"volume_ledger", "resolver"}
-    # Deliberate drops are explicit in notes, never silently absent.
-    assert on.notes["continuity_calibration"]["status"] == "not_applied"
+    # Continuity calibration is core-owned (schema v14): the note
+    # carries the band rows and amended items, same shape as the
+    # Python stage's note plus items.
+    continuity_note = on.notes["continuity_calibration"]
+    assert set(continuity_note["bands"]) == {"short", "medium", "long"}
+    assert isinstance(continuity_note["applied"], bool)
+    assert isinstance(continuity_note["items"], list)
+    assert continuity_note["note"]
     assert on.notes["volume_budget"]["status"] in {"not_applied", "disabled"}
     assert on.notes["compensation"]["status"] in {"not_applied", "disabled"}
     assert on.notes["recovery_guard"]["status"]
@@ -532,8 +546,9 @@ def test_deload_blocks_top_set_and_reduces_once(synthetic):
     assert "deload" in prescription.notes["top_set"]["reason"]
     assert main.set_groups == ()
     assert prescription.notes["deload"]["load_multiplier"] == pytest.approx(0.9)
-    # Core continuity factor 0.9 stands and the core deload is
-    # most-restrictive, never squared on top of it (schema v7).
+    # Calibrated continuity relaxes to 1.0 on the synthetic
+    # returns (schema v14); the core deload is most-restrictive,
+    # never squared on top of other reductions (schema v7).
     assert main.load_factor == pytest.approx(0.9)
     assert "MOD-DELOAD-001" in main.rationale_refs
     _save(conn, {"resolver.top_set.mode": "off"})

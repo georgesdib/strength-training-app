@@ -162,6 +162,15 @@ reduction. The config is `config/continuity-calibration.v1.yaml`; `MOD-GAP-001` 
 rule and the warning names the calibrated factor and its return count. `allow_relax_fixed` can
 be changed from the Prescribe continuity panel or with `continuity --allow-relax-fixed on|off`.
 
+Flag-on (Rust resolver, schema v14) the same estimate is judged
+adapter-side over the full history on every export and stamped as
+a typed fact with its YAML gates; the core applies
+calibrated-else-fixed per candidate gap band (short RIR-only at
+the fixed identity, bodyweight set loss when the factor reduces),
+and the note/warning name the calibrated factor and return count.
+The trigger there is the per-exercise gap, not the global
+last-session gap above.
+
 This is **strength retention**, not capacity retention, and not the e1RM age decay. A future
 capacity curve needs post-session fatigue/completion data; the current model only uses e1RM
 observations already in `clean_set`. `strength-coach continuity` and the Prescribe continuity

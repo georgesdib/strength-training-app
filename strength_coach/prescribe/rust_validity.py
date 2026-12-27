@@ -8,8 +8,11 @@ arithmetic, Epley at reps-low, rounding down to the increment), top-set
 structure, warm-up ramp, volume ledger, time estimate, DUP final
 scheme, under-MEV obligation, the injury-ceiling/per-lift/deload
 load reduction and the back-flare hold/dose, automatic load-stack
-cap, exposure/MRV/spinal trims and technique throttle/minimum
-session/time fit (issue #96). Selection-time facts (required
+cap, exposure/MRV/spinal trims, technique throttle/minimum
+session/time fit (issue #96) and continuity calibration
+(schema v14: band status/factor re-derived from the supplied
+gates, calibrated-else-fixed factor, short-gap RIR, bodyweight
+set loss, supplied-load factor). Selection-time facts (required
 coverage, spinal selection total, stable order, programme
 outcomes) are judged on the pre-trim assignment reconstructed from
 the spinal/minimum/time-fit `removed_slots`; ledger/time/loads/
@@ -41,7 +44,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 13
+SUPPORTED_SCHEMA_VERSION = 14
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -206,6 +209,256 @@ def _eligible(slot: dict[str, Any], eligibility: dict[str, Any]) -> list[dict[st
     ]
 
 
+def _continuity_fixed(band: str, settings: dict[str, Any]) -> float:
+    """Fixed multiplier per band; short is the identity (RIR-only)."""
+    return {
+        "short": 1.0,
+        "medium": float(settings["continuity_medium_multiplier"]),
+        "long": float(settings["continuity_long_multiplier"]),
+    }[band]
+
+
+def _continuity_decision(
+    candidate: dict[str, Any],
+    modifiers: dict[str, Any],
+    settings: dict[str, Any],
+) -> dict[str, Any] | None:
+    """One candidate's continuity decision, restated from the README.
+
+    Band from the supplied cut-points (short included), factor
+    calibrated when the band estimate applied one else fixed,
+    RIR bump on every band, anchor cap medium/long only. Unknown
+    or sub-short gap: no continuity.
+    """
+    continuity = candidate.get("continuity") or {}
+    gap = continuity.get("gap_days")
+    if gap is None:
+        return None
+    gap = int(gap)
+    if gap >= int(settings["continuity_long_gap_days"]):
+        band = "long"
+    elif gap >= int(settings["continuity_medium_gap_days"]):
+        band = "medium"
+    elif gap >= int(settings["continuity_short_gap_days"]):
+        band = "short"
+    else:
+        return None
+    fixed = _continuity_fixed(band, settings)
+    estimate = (
+        ((modifiers.get("continuity_calibration") or {}).get("bands") or {}).get(band)
+        or {}
+    )
+    calibrated = estimate.get("status") == "applied" and estimate.get("factor") is not None
+    factor = float(estimate["factor"]) if calibrated else fixed
+    anchor_cap = None
+    if band != "short" and continuity.get("anchor_e1rm_kg") is not None:
+        anchor_cap = float(continuity["anchor_e1rm_kg"]) * (
+            1.0 + float(settings["continuity_anchor_max_excess"])
+        )
+    return {
+        "band": band,
+        "gap_days": gap,
+        "factor": factor,
+        "fixed_factor": fixed,
+        "calibrated": calibrated,
+        "calibrated_n": int(estimate.get("n") or 0) if calibrated else 0,
+        "rir_add": int(settings["continuity_rir_bump"]),
+        "anchor_cap_kg": anchor_cap,
+    }
+
+
+def _continuity_fact_violations(document: dict[str, Any]) -> list[str]:
+    """Calibration fact consistency, re-derived from its own gates.
+
+    Status and factor must follow the adapter gating order
+    (insufficient, uncertain, disabled, report-only, then
+    relax-blocked / equals-fixed / applied) from the supplied
+    counts, interval, median, fixed multiplier and YAML gates —
+    a fact that disagrees with its gates is malformed, exactly
+    as the core validation judges it.
+    """
+    modifiers = document.get("modifiers") or {}
+    settings = (document.get("settings") or {}).get("modifiers") or {}
+    calibration = modifiers.get("continuity_calibration")
+    if not isinstance(calibration, dict):
+        return ["modifiers.continuity_calibration is missing or not an object"]
+    problems: list[str] = []
+    bands = calibration.get("bands") or {}
+    confidence = _num(calibration.get("confidence"))
+    if confidence is None or not 0.0 < confidence < 1.0:
+        problems.append("continuity_calibration.confidence outside (0, 1)")
+    max_ci_width = _num(calibration.get("max_ci_width"))
+    factor_floor = _num(calibration.get("factor_floor"))
+    if max_ci_width is None or max_ci_width < 0:
+        problems.append("continuity_calibration.max_ci_width out of range")
+    if factor_floor is None or not 0.0 <= factor_floor <= 1.0:
+        problems.append("continuity_calibration.factor_floor out of range")
+    n_total = calibration.get("n_total")
+    band_total = sum(
+        int((bands.get(band) or {}).get("n") or 0)
+        for band in ("short", "medium", "long")
+    )
+    if n_total != band_total:
+        problems.append("continuity_calibration.n_total disagrees with band counts")
+    short = settings.get("continuity_short_gap_days")
+    medium = settings.get("continuity_medium_gap_days")
+    long = settings.get("continuity_long_gap_days")
+    if not (
+        isinstance(short, int) and isinstance(medium, int) and isinstance(long, int)
+        and 0 < short < medium < long
+    ):
+        problems.append("continuity gap cut-points must satisfy 0 < short < medium < long")
+        return problems
+    for band in ("short", "medium", "long"):
+        estimate = bands.get(band)
+        if not isinstance(estimate, dict):
+            problems.append(f"continuity_calibration.bands.{band} is missing")
+            continue
+        fixed = _continuity_fixed(band, settings)
+        n = int(estimate.get("n") or 0)
+        median = _num(estimate.get("median"))
+        ci_low = _num(estimate.get("ci_low"))
+        ci_high = _num(estimate.get("ci_high"))
+        factor = _num(estimate.get("factor"))
+        if not str(estimate.get("reason") or ""):
+            problems.append(f"continuity_calibration.{band}.reason must state why")
+        if ci_low is not None and ci_high is not None and ci_low > ci_high:
+            problems.append(f"continuity_calibration.{band} interval is inverted")
+        if n < int(calibration.get("min_returns_per_band") or 0) or int(
+            n_total or 0
+        ) < int(calibration.get("min_total_returns") or 0):
+            expected = "insufficient"
+        elif ci_low is None or ci_high is None or (
+            max_ci_width is not None and ci_high - ci_low > max_ci_width
+        ):
+            expected = "uncertain"
+        elif not calibration.get("enabled"):
+            expected = "disabled"
+        elif not calibration.get("apply"):
+            expected = "report_only"
+        elif median is None:
+            problems.append(f"continuity_calibration.{band} gated ok without a median")
+            continue
+        elif not calibration.get("allow_relax_fixed") and median > fixed:
+            expected = "relax_blocked"
+        else:
+            candidate = median if calibration.get("allow_relax_fixed") else min(median, fixed)
+            derived = max(factor_floor or 0.0, min(1.0, candidate))
+            expected = "equals_fixed" if abs(derived - fixed) < 1e-9 else "applied"
+        if estimate.get("status") != expected:
+            problems.append(
+                f"continuity_calibration.{band}.status "
+                f"{estimate.get('status')!r} != recomputed {expected!r}"
+            )
+        if expected == "applied":
+            if factor is None or median is None:
+                problems.append(f"continuity_calibration.{band} applied without a factor")
+            else:
+                candidate = (
+                    median if calibration.get("allow_relax_fixed") else min(median, fixed)
+                )
+                derived = max(factor_floor or 0.0, min(1.0, candidate))
+                if abs(factor - derived) > 0.00005 + EPS or not 0.0 < factor <= 1.0:
+                    problems.append(
+                        f"continuity_calibration.{band}.factor disagrees with median/gates"
+                    )
+        elif factor is not None:
+            problems.append(
+                f"continuity_calibration.{band} carries a factor it did not apply"
+            )
+    return problems
+
+
+def _continuity_outcome(
+    document: dict[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+    reductions: list[dict[str, Any]],
+) -> tuple[dict[str, Any], tuple[str, str] | None]:
+    """Expected diagnostics.continuity + MOD-GAP-001 warning."""
+    modifiers = document.get("modifiers") or {}
+    settings = (document.get("settings") or {}).get("modifiers") or {}
+    calibration = modifiers.get("continuity_calibration") or {}
+    bands_in = calibration.get("bands") or {}
+    bands: dict[str, Any] = {}
+    for band in ("short", "medium", "long"):
+        estimate = bands_in.get(band) or {}
+        fixed = _continuity_fixed(band, settings)
+        applied = estimate.get("status") == "applied"
+        bands[band] = {
+            "band": band,
+            "n": int(estimate.get("n") or 0),
+            "median": (
+                None if estimate.get("median") is None
+                else round(float(estimate["median"]), 4)
+            ),
+            "ci_low": (
+                None if estimate.get("ci_low") is None
+                else round(float(estimate["ci_low"]), 4)
+            ),
+            "ci_high": (
+                None if estimate.get("ci_high") is None
+                else round(float(estimate["ci_high"]), 4)
+            ),
+            "fixed": fixed,
+            "factor": float(estimate["factor"]) if applied else fixed,
+            "status": estimate.get("status"),
+            "applied": applied,
+            "reason": estimate.get("reason"),
+        }
+    items = []
+    for (slot, candidate, _entry), row in zip(chosen, reductions, strict=True):
+        decision = row.get("continuity")
+        if decision is None:
+            continue
+        items.append(
+            {
+                "slot_id": slot["id"],
+                "exercise_id": candidate.get("exercise_id"),
+                "band": decision["band"],
+                "gap_days": decision["gap_days"],
+                "factor": decision["factor"],
+                "calibrated": decision["calibrated"],
+                "rir_add": decision["rir_add"],
+                "bodyweight_set_loss": bool(row.get("bodyweight_set_loss")),
+            }
+        )
+    outcome = {
+        "n_total": int(calibration.get("n_total") or 0),
+        "applied": any(row["applied"] for row in bands.values()),
+        "confidence": float(calibration.get("confidence") or 0.0),
+        "note": (
+            "Fixed continuity remains the fallback; a calibrated factor is used only "
+            "when the band has enough returns and a tight bootstrap interval."
+        ),
+        "bands": bands,
+        "items": items,
+    }
+    warning = None
+    if items:
+        amended = []
+        for item in items:
+            calibrated = (
+                f", calibrated from {int((bands_in.get(item['band']) or {}).get('n') or 0)} "
+                f"returns (fixed {_continuity_fixed(item['band'], settings):.2f})"
+                if item["calibrated"]
+                else ""
+            )
+            set_loss = (
+                ", one set removed (bodyweight)" if item["bodyweight_set_loss"] else ""
+            )
+            amended.append(
+                f"{item['exercise_id']} ({item['gap_days']}-day {item['band']} gap, "
+                f"x{item['factor']:.3f}{calibrated}{set_loss})"
+            )
+        warning = (
+            "continuity",
+            "MOD-GAP-001: return-after-gap continuity amended "
+            + ", ".join(amended)
+            + f"; RIR +{int(settings['continuity_rir_bump'])}",
+        )
+    return outcome, warning
+
+
 def _adjusted_e1rm(
     raw_kg: float,
     slot: dict[str, Any],
@@ -217,7 +470,8 @@ def _adjusted_e1rm(
 
     Flare/continuity only (issue #88 removed the invented
     readiness/taper modifiers): flare reduction and RIR floors,
-    continuity gap scaling with anchor cap, combined factor clamped
+    continuity calibrated-else-fixed scaling (short band RIR-only
+    unless calibrated) with anchor cap, combined factor clamped
     to the supplied bounds. Readiness is retired; the injury
     ceiling, per-lift step and deload arithmetic are re-derived
     separately in `_reduction` (schema v7, issue #96 PR A) and
@@ -237,23 +491,11 @@ def _adjusted_e1rm(
         rir_floor = int(settings["mild_flare_rir_floor"])
 
     anchor_cap: float | None = None
-    continuity = candidate.get("continuity") or {}
-    gap = continuity.get("gap_days")
-    if gap is not None:
-        if int(gap) >= int(settings["continuity_long_gap_days"]):
-            mult: float | None = float(settings["continuity_long_multiplier"])
-        elif int(gap) >= int(settings["continuity_medium_gap_days"]):
-            mult = float(settings["continuity_medium_multiplier"])
-        else:
-            mult = None
-        if mult is not None:
-            factor *= mult
-            rir_add += int(settings["continuity_rir_bump"])
-            anchor_e1rm = continuity.get("anchor_e1rm_kg")
-            if anchor_e1rm is not None:
-                anchor_cap = float(anchor_e1rm) * (
-                    1.0 + float(settings["continuity_anchor_max_excess"])
-                )
+    decision = _continuity_decision(candidate, modifiers, settings)
+    if decision is not None:
+        factor *= decision["factor"]
+        rir_add += decision["rir_add"]
+        anchor_cap = decision["anchor_cap_kg"]
 
     factor = max(float(settings["min_factor"]), min(float(settings["max_factor"]), factor))
     adjusted = raw_kg * factor
@@ -477,6 +719,13 @@ def _reduction(
             refs.append(f"injury_ceiling:{ceiling:.2f}")
         if lift_stepped:
             refs.append(f"per_lift_adjustment:{lift_adj:+.3f}")
+    modifier_settings_early = (document.get("settings") or {}).get("modifiers") or {}
+    continuity = _continuity_decision(
+        candidate, document.get("modifiers") or {}, modifier_settings_early
+    )
+    continuity_factor = float(continuity["factor"]) if continuity else 1.0
+    if continuity is not None:
+        refs.append("MOD-GAP-001")
     scheme = slot["scheme"]
     basis = candidate.get("e1rm_basis")
     core_solved = (
@@ -496,6 +745,8 @@ def _reduction(
                 base_rir = max(base_rir, flare_rir_floor)
     else:
         base_rir = scheme.get("rir_low")
+        if base_rir is not None and continuity is not None:
+            base_rir = _saturating_rir_add(int(base_rir), int(continuity["rir_add"]))
     bumped_rir = (
         min(int(settings.get("rir_cap") or 0), int(base_rir) + rir_bump)
         if base_rir is not None
@@ -512,23 +763,30 @@ def _reduction(
         )
         and (cfg.get("include_essential") or not slot.get("essential"))
     )
-    sets = pre_sets
+    bodyweight_set_loss = bool(
+        continuity_factor < 1.0 - 1e-9
+        and candidate.get("bodyweight")
+        and candidate.get("supplied_load") != "positive"
+        and not core_solved
+    )
+    sets = max(1, pre_sets - 1) if bodyweight_set_loss else pre_sets
+    continuity_sets = sets
     deload_ratio = 1.0
     changed_sets = changed_load = rir_capped = False
     effective_rir = bumped_rir
     if in_scope:
         sets = min(
-            pre_sets,
+            continuity_sets,
             max(
                 int(cfg.get("minimum_sets") or 0),
-                pre_sets - int(cfg.get("set_reduction") or 0),
+                continuity_sets - int(cfg.get("set_reduction") or 0),
             ),
         )
-        changed_sets = sets != pre_sets
+        changed_sets = sets != continuity_sets
         if core_solved and flare_adjusted is not None and basis and float(basis["kg"]) > 0:
             prior = flare_adjusted * factor / float(basis["kg"])
         else:
-            prior = factor
+            prior = factor * continuity_factor
         prior = max(1e-9, prior)
         if float(cfg.get("load_multiplier") or 1.0) < prior:
             deload_ratio = float(cfg["load_multiplier"]) / prior
@@ -611,7 +869,7 @@ def _reduction(
             if scheme.get("load_source") == "e1rm" and basis is not None
             else 1.0
         )
-        cumulative = builder_factor * factor * deload_ratio
+        cumulative = builder_factor * continuity_factor * factor * deload_ratio
     stack_capped = bool(
         dose is None
         and not scheme.get("power")
@@ -648,9 +906,12 @@ def _reduction(
             "deload_applied": in_scope,
             "deload_load_ratio": deload_ratio,
             "supplied_load_ratio": (
-                factor * resolve_ratio * deload_ratio
+                continuity_factor * factor * resolve_ratio * deload_ratio
                 * hold_resolve_ratio * stack_raise
             ),
+            "continuity_band": continuity["band"] if continuity else None,
+            "continuity_factor": continuity_factor,
+            "continuity_calibrated": bool(continuity and continuity["calibrated"]),
             "rationale_refs": refs,
         },
         "per_lift": {
@@ -674,6 +935,8 @@ def _reduction(
         "hold_raised": hold_raised,
         "stack_capped": stack_capped,
         "core_solved": core_solved,
+        "continuity": continuity,
+        "bodyweight_set_loss": bodyweight_set_loss,
     }
 
 
@@ -2060,6 +2323,10 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("load_stack"), dict
         ):
             fail("diagnostics.load_stack is not a JSON object")
+        if diagnostics.get("continuity") is not None and not isinstance(
+            diagnostics.get("continuity"), dict
+        ):
+            fail("diagnostics.continuity is not a JSON object")
     if output.get("warnings") is not None and not is_list_of_dicts(
         output.get("warnings")
     ):
@@ -2298,6 +2565,8 @@ def validate_output(
         )
         return violations
 
+    for problem in _continuity_fact_violations(document):
+        fail("continuity_mismatch", problem)
     diagnostics = output.get("diagnostics") or {}
     search = diagnostics.get("search") or {}
     budget = search.get("node_budget")
@@ -2387,6 +2656,13 @@ def validate_output(
             fail(
                 "malformed_infeasible",
                 "infeasible output carries a non-default load-stack outcome",
+            )
+        expected_continuity, _warning = _continuity_outcome(document, [], [])
+        if not _deep_close(diagnostics.get("continuity"), expected_continuity):
+            fail(
+                "malformed_infeasible",
+                "infeasible output continuity outcome disagrees with the "
+                "calibration fact (bands echo, no items)",
             )
         return violations
     if status != "resolved":
@@ -3256,6 +3532,27 @@ def validate_output(
             "back_flare_mismatch",
             f"diagnostics.back_flare {diagnostics.get('back_flare')!r} != "
             f"recomputed {expected_back_flare!r}",
+        )
+    expected_continuity, want_continuity = _continuity_outcome(
+        document, pretrim_chosen, reductions
+    )
+    if not _deep_close(diagnostics.get("continuity"), expected_continuity):
+        fail(
+            "continuity_mismatch",
+            f"diagnostics.continuity {diagnostics.get('continuity')!r} != "
+            f"recomputed {expected_continuity!r}",
+        )
+    if want_continuity is not None and want_continuity not in warning_pairs:
+        fail(
+            "continuity_mismatch",
+            f"continuity warning missing: {want_continuity}",
+        )
+    if want_continuity is None and any(
+        code == "continuity" for code, _msg in warning_pairs
+    ):
+        fail(
+            "continuity_mismatch",
+            "continuity warning present although no item was amended",
         )
     stack_floor = float(
         ((document.get("settings") or {}).get("modifiers") or {})[

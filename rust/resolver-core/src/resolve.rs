@@ -23,8 +23,8 @@
 use crate::eligibility;
 use crate::evaluator;
 use crate::input::{
-    DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput, Role, MAX_FLARE_LEVEL,
-    SUPPORTED_SCHEMA_VERSION,
+    ContinuityBandStatus, DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput, Role,
+    MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
     Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
@@ -352,6 +352,171 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             return Err(invalid(
                 "modifiers.flare severity disagrees with its level".to_string(),
             ));
+        }
+    }
+    // Continuity (schema v14): cut-points ordered, multipliers
+    // reductions only, and the calibration fact internally
+    // consistent — status and factor re-derived from the supplied
+    // gates, median and fixed multiplier, in the adapter's gating
+    // order (insufficient, uncertain, disabled, report-only, then
+    // relax-blocked / equals-fixed / applied). A fact that
+    // disagrees with its own gates is malformed, never applied.
+    if m.continuity_short_gap_days == 0
+        || m.continuity_short_gap_days >= m.continuity_medium_gap_days
+        || m.continuity_medium_gap_days >= m.continuity_long_gap_days
+    {
+        return Err(invalid(
+            "modifiers continuity gap cut-points must satisfy 0 < short < medium < long"
+                .to_string(),
+        ));
+    }
+    for (name, value) in [
+        (
+            "modifiers.continuity_medium_multiplier",
+            m.continuity_medium_multiplier,
+        ),
+        (
+            "modifiers.continuity_long_multiplier",
+            m.continuity_long_multiplier,
+        ),
+    ] {
+        if value > 1.0 {
+            return Err(invalid(format!("{name} must not exceed 1.0")));
+        }
+    }
+    check_finite(
+        "modifiers.continuity_anchor_max_excess",
+        m.continuity_anchor_max_excess,
+    )?;
+    if m.continuity_anchor_max_excess < 0.0 {
+        return Err(invalid(
+            "modifiers.continuity_anchor_max_excess must not be negative".to_string(),
+        ));
+    }
+    let calibration = &input.modifiers.continuity_calibration;
+    check_finite("continuity_calibration.confidence", calibration.confidence)?;
+    if calibration.confidence <= 0.0 || calibration.confidence >= 1.0 {
+        return Err(invalid(
+            "continuity_calibration.confidence must be within (0, 1)".to_string(),
+        ));
+    }
+    check_finite(
+        "continuity_calibration.max_ci_width",
+        calibration.max_ci_width,
+    )?;
+    check_finite(
+        "continuity_calibration.factor_floor",
+        calibration.factor_floor,
+    )?;
+    if calibration.max_ci_width < 0.0
+        || calibration.factor_floor < 0.0
+        || calibration.factor_floor > 1.0
+    {
+        return Err(invalid(
+            "continuity_calibration max_ci_width/factor_floor out of range".to_string(),
+        ));
+    }
+    let band_n_total: u32 = calibration.bands.bands().iter().map(|(_, e)| e.n).sum();
+    if band_n_total != calibration.n_total {
+        return Err(invalid(
+            "continuity_calibration.n_total disagrees with the band counts".to_string(),
+        ));
+    }
+    for (band, estimate) in calibration.bands.bands() {
+        let label = band.as_str();
+        for (name, value) in [
+            ("median", estimate.median),
+            ("ci_low", estimate.ci_low),
+            ("ci_high", estimate.ci_high),
+            ("factor", estimate.factor),
+        ] {
+            if let Some(value) = value {
+                check_finite(&format!("continuity_calibration.{label}.{name}"), value)?;
+            }
+        }
+        if estimate.reason.is_empty() {
+            return Err(invalid(format!(
+                "continuity_calibration.{label}.reason must state why"
+            )));
+        }
+        if let (Some(low), Some(high)) = (estimate.ci_low, estimate.ci_high) {
+            if low > high {
+                return Err(invalid(format!(
+                    "continuity_calibration.{label} interval is inverted"
+                )));
+            }
+        }
+        let fixed = modifiers::fixed_factor(band, m);
+        let expected = if estimate.n < calibration.min_returns_per_band
+            || calibration.n_total < calibration.min_total_returns
+        {
+            ContinuityBandStatus::Insufficient
+        } else if match (estimate.ci_low, estimate.ci_high) {
+            (Some(low), Some(high)) => high - low > calibration.max_ci_width,
+            _ => true,
+        } {
+            ContinuityBandStatus::Uncertain
+        } else if !calibration.enabled {
+            ContinuityBandStatus::Disabled
+        } else if !calibration.apply {
+            ContinuityBandStatus::ReportOnly
+        } else {
+            let Some(median) = estimate.median else {
+                return Err(invalid(format!(
+                    "continuity_calibration.{label} is gated ok without a median"
+                )));
+            };
+            if !calibration.allow_relax_fixed && median > fixed {
+                ContinuityBandStatus::RelaxBlocked
+            } else {
+                let candidate = if calibration.allow_relax_fixed {
+                    median
+                } else {
+                    median.min(fixed)
+                };
+                let factor = candidate.clamp(calibration.factor_floor, 1.0);
+                if (factor - fixed).abs() < 1e-9 {
+                    ContinuityBandStatus::EqualsFixed
+                } else {
+                    ContinuityBandStatus::Applied
+                }
+            }
+        };
+        if estimate.status != expected {
+            return Err(invalid(format!(
+                "continuity_calibration.{label}.status disagrees with its gates"
+            )));
+        }
+        match (expected, estimate.factor, estimate.median) {
+            (ContinuityBandStatus::Applied, Some(factor), Some(median)) => {
+                let candidate = if calibration.allow_relax_fixed {
+                    median
+                } else {
+                    median.min(fixed)
+                };
+                let derived = candidate.clamp(calibration.factor_floor, 1.0);
+                // The adapter rounds the applied factor to four
+                // decimals (note contract); allow that rounding.
+                if (factor - derived).abs() > 0.000_05 + evaluator::EPSILON
+                    || factor <= 0.0
+                    || factor > 1.0
+                {
+                    return Err(invalid(format!(
+                        "continuity_calibration.{label}.factor disagrees with its median/gates"
+                    )));
+                }
+            }
+            (ContinuityBandStatus::Applied, _, _) => {
+                return Err(invalid(format!(
+                    "continuity_calibration.{label} applied without a factor"
+                )));
+            }
+            (_, Some(_), _) => {
+                return Err(invalid(format!(
+                    "continuity_calibration.{label} carries a factor it did not apply"
+                )));
+            }
+            _ => {}
         }
     }
     // Volume scales must carry their tolerance; other scales must
@@ -757,6 +922,7 @@ fn searchable_units(
                     technique: None,
                     minimum: None,
                     time_fit: None,
+                    continuity: programme::continuity_outcome(input, &[], &[]).0,
                     limitations: Vec::new(),
                 },
                 warnings: warnings.clone(),
@@ -1083,7 +1249,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                             trims,
                             technique,
                             minimum,
-                            time_fit| Diagnostics {
+                            time_fit,
+                            continuity| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
@@ -1100,6 +1267,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         technique,
         minimum,
         time_fit,
+        continuity,
         limitations,
     };
 
@@ -1125,6 +1293,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 None,
+                programme::continuity_outcome(input, &[], &[]).0,
             ),
             warnings,
         });
@@ -1459,7 +1628,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         // Reduction/trim warnings, in the documented wording.
         // Conversion re-inserts each at its documented pipeline
         // position; core order here is
-        // injury/per-lift, back-flare, load-stack, trims, deload,
+        // injury/per-lift, back-flare, continuity, load-stack, trims, deload,
         // suggestion.
         if let Some(warning) = programme::load_adjustment_warning(&load_adjustment_outcome) {
             warnings.push(warning);
@@ -1467,6 +1636,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         let (back_flare_outcome, back_flare_warning) =
             programme::back_flare_outcome(input, &chosen, &reduced_slots);
         if let Some(warning) = back_flare_warning {
+            warnings.push(warning);
+        }
+        let (continuity_outcome, continuity_warning) =
+            programme::continuity_outcome(input, &chosen, &reduced_slots);
+        if let Some(warning) = continuity_warning {
             warnings.push(warning);
         }
         let (load_stack_outcome, load_stack_warning) =
@@ -1524,6 +1698,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 technique_outcome,
                 minimum_outcome,
                 time_fit_outcome,
+                continuity_outcome,
             ),
             warnings,
         })
@@ -1554,6 +1729,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 None,
+                programme::continuity_outcome(input, &[], &[]).0,
             ),
             warnings,
         })
@@ -1844,5 +2020,81 @@ mod tests {
         let mut doc = input();
         doc.settings.role_quality.volume_usefulness.tolerance = None;
         assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+    }
+
+    #[test]
+    fn continuity_calibration_fact_must_agree_with_its_gates() {
+        use crate::input::ContinuityBandStatus;
+        // Applied factor that disagrees with median/gates.
+        let mut doc = input();
+        let medium = &mut doc.modifiers.continuity_calibration.bands.medium;
+        medium.status = ContinuityBandStatus::Applied;
+        medium.factor = Some(0.90);
+        medium.n = 12;
+        medium.median = Some(0.98);
+        medium.ci_low = Some(0.94);
+        medium.ci_high = Some(1.0);
+        doc.modifiers.continuity_calibration.n_total = 12;
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // A band that did not apply carries no factor.
+        let mut doc = input();
+        doc.modifiers.continuity_calibration.bands.short.factor = Some(0.99);
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // Status inconsistent with the counts.
+        let mut doc = input();
+        doc.modifiers.continuity_calibration.bands.medium.status = ContinuityBandStatus::Uncertain;
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // n_total disagrees with the band counts.
+        let mut doc = input();
+        doc.modifiers.continuity_calibration.n_total = 3;
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // Unordered cut-points.
+        let mut doc = input();
+        doc.settings.modifiers.continuity_short_gap_days = 28;
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+    }
+
+    #[test]
+    fn continuity_outcome_names_calibrated_and_short_items() {
+        use crate::input::{ContinuityAnchor, ContinuityBandStatus};
+        let mut doc = input();
+        let medium = &mut doc.modifiers.continuity_calibration.bands.medium;
+        medium.status = ContinuityBandStatus::Applied;
+        medium.factor = Some(0.98);
+        medium.n = 12;
+        medium.median = Some(0.98);
+        medium.ci_low = Some(0.94);
+        medium.ci_high = Some(1.0);
+        medium.reason = "calibrated from 12 return(s)".into();
+        doc.modifiers.continuity_calibration.n_total = 12;
+        doc.slots[0].candidates[0].continuity = Some(ContinuityAnchor {
+            gap_days: Some(40),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let (_, diagnostics, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert!(diagnostics.continuity.applied);
+        assert_eq!(diagnostics.continuity.items.len(), 1);
+        let item = &diagnostics.continuity.items[0];
+        assert_eq!(item.factor, 0.98);
+        assert!(item.calibrated);
+        assert!(warnings.iter().any(|w| w.code == "continuity"
+            && w.message
+                .contains("calibrated from 12 returns (fixed 0.95)")));
+
+        // Short gap: RIR-only at the fixed identity, still stated.
+        let mut doc = input();
+        doc.slots[0].candidates[0].continuity = Some(ContinuityAnchor {
+            gap_days: Some(14),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let (_, diagnostics, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert!(!diagnostics.continuity.applied);
+        assert_eq!(diagnostics.continuity.items.len(), 1);
+        assert_eq!(diagnostics.continuity.items[0].factor, 1.0);
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "continuity" && w.message.contains("14-day short gap, x1.000")));
     }
 }

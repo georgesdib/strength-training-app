@@ -24,8 +24,8 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **13**
-  (PR #107 removed the under-MEV per-item ceilings and made the main-lift top-up permission
+  plus `needs_load_basis`, never invented. Schema version is **14**
+  (continuity calibration typed fact; PR #107 removed the under-MEV per-item ceilings and made the main-lift top-up permission
   shared; v12 added scaled spinal accounting; issue #96 typed RIR broke v10 clean-slate: absolute RIR
 targets/floors/caps/windows are typed working RIR 0..=5 and
 warm-up rungs state `rir: "warm_up"`; the stored RIR 6 sentinel
@@ -413,7 +413,7 @@ core to re-derive meaning from raw config.
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
-| `modifiers` | object | Core-owned modifier inputs: the typed `flare` reading only (schema v10). Readiness is retired; taper is structure-only. |
+| `modifiers` | object | Core-owned modifier inputs: the typed `flare` reading (schema v10) and the `continuity_calibration` typed fact (schema v14, below). Readiness is retired; taper is structure-only. |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object \| null | Resolved DUP session facts (issue #96): `cycle_week` and the ordered `plan` of `{layer, scheme_name}` rows, in configured layer order so the `DUP week …` warning lists layers as configured. `null` = no anchor / cycle disabled; template schemes stand. The YAML cycle and block anchor resolve adapter-side; the core never reads them. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
@@ -517,7 +517,8 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `top_set.max_absorbed_rir_bump` | Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14 policy from `resolver.top_set.max_absorbed_rir_bump` YAML, required, no code default); a larger bump withholds structure. |
 | `top_set.top_rir` | Session-level top-set RIR, resolved with no DUP scheme (off/peak; exporter pins 1 in a competition peak week), or `null` when the configured RIR is above `fallback_above_rir` (structure withholds as outside policy). With DUP, the slot's per-final-scheme `dup.top_rir` / `dup.fallback_top_rir` wins, so the top set sees the scheme it will actually be performed at. No readiness raise. |
 | `top_set.blockers` | Structure-only blocker facts: `taper` only (exporter-resolved competition window; blocks structure only, no load multiplier). An applied deload and a full flare also block; the core derives those from `deload.applied` and the supplied flare severity (schema v10), so no second flag can disagree with the facts. |
-| `modifiers.flare` | Typed symptom reading `{level, severity}` or `null` unknown (neutral). `severity` (`none`\|`mild`\|`full`, judged adapter-side, DEC-SYMPTOM-08) is the fact the core acts on; `level` is provenance and is never compared in the core. The only core modifier input. |
+| `modifiers.flare` | Typed symptom reading `{level, severity}` or `null` unknown (neutral). `severity` (`none`\|`mild`\|`full`, judged adapter-side, DEC-SYMPTOM-08) is the fact the core acts on; `level` is provenance and is never compared in the core. |
+| `modifiers.continuity_calibration` | Calibrated return factors judged adapter-side from completed returns (schema v14): per band (`short`/`medium`/`long`) a typed `status` (`applied`/`insufficient`/`uncertain`/`disabled`/`report_only`/`equals_fixed`/`relax_blocked`), `factor` (present exactly when applied), `n`, full-precision `median`/`ci_low`/`ci_high`, `reason`; plus `n_total`, `confidence` and the YAML gates (`enabled`/`apply`/minima/`max_ci_width`/`factor_floor`/`allow_relax_fixed`) so core and checker re-derive status and factor. Always present; the core applies calibrated-else-fixed and never re-fits history. Fit-only inputs (ratio bounds, bootstrap draws, seed, max gap) stay adapter-side with the history. |
 
 ### `settings`
 
@@ -532,7 +533,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
 | `eligibility.will_do_blocks` / `feels_bad_blocks` | Whether those ratings are suggestion-only (true) or hidden (false) adapter-side; neither is assignable here. |
 | `injury_preference.*` | Soft regional penalty, never filter/feasibility: `enabled`, `active_regions`, `level_values` (level→risk), `region_weights` (region→dimension→weight). Weights only when enabled. |
-| `modifiers.*` | Core modifier constants: flare multiplier/RIR floors, continuity gap thresholds/multipliers/RIR bump/anchor excess, combined-factor `min_factor`/`max_factor` (`max_factor` 1.0: no core modifier raises a load), and `automatic_load_stack_floor` (YAML load-stack guard, #96 PR B). No readiness/taper constants. |
+| `modifiers.*` | Core modifier constants: flare multiplier/RIR floors, continuity short/medium/long gap thresholds, medium/long multipliers (short fixed factor is the identity — RIR-only by definition), RIR bump/anchor excess, combined-factor `min_factor`/`max_factor` (`max_factor` 1.0: no core modifier raises a load), and `automatic_load_stack_floor` (YAML load-stack guard, #96 PR B). No readiness/taper constants. |
 | `load_adjustment.*` | Injury-ceiling factor bands + RIR cap and per-lift weights/trigger threshold/corroborating components, exported from `thresholds.v1.yaml` `load_adjustment` (fail-fast: a missing YAML key fails the export, never a code default). |
 | `warmup.*` | `enabled`, `percents` ramp fractions, `reps` per rung, `bar_kg`, `bar_reps`, `apply_to_essential`. |
 | `time.set_seconds` / `warmup_estimate_minutes` | Time-estimate constants. |
@@ -546,13 +547,13 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `11`. |
-| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads (technique ratio folded in), `technique_ratio`/`technique_factor`, rationale refs incl. `MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
+| `schema_version` | Output version, currently `14`. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads (continuity + technique ratio folded in), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV − deload/dose − trims, spinal removals absent); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
 | `time_estimate_minutes` | Final sets/rest + warm-up allowance estimate. |
-| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied`, `deload_suggestion`, `back_flare` (`MOD-BACK-001: …`), `load_stack_cap`, trim warnings `exposure_trim`/`volume_cap_over_mrv`/`volume_cap`/`spinal_trim` and session-fit warnings `technique_throttle`/`minimum_session`/`time_fit`/`top_set_resize`, documented message shapes (exposure take is the configured take). Diagnostics carry `technique`/`minimum`/`time_fit` outcomes (null when unrequested/disabled; infeasible always null), including `removed_slots` the checker reconstructs the pre-fit winner from. Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
+| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied`, `deload_suggestion`, `back_flare` (`MOD-BACK-001: …`), `continuity` (`MOD-GAP-001: …`), `load_stack_cap`, trim warnings `exposure_trim`/`volume_cap_over_mrv`/`volume_cap`/`spinal_trim` and session-fit warnings `technique_throttle`/`minimum_session`/`time_fit`/`top_set_resize`, documented message shapes (exposure take is the configured take). Diagnostics carry the always-present `continuity` outcome (band rows + amended items; infeasible: bands echo, no items) and `technique`/`minimum`/`time_fit` outcomes (null when unrequested/disabled; infeasible always null), including `removed_slots` the checker reconstructs the pre-fit winner from. Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
 
 ### `status: "infeasible"`
 
@@ -641,7 +642,11 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `9`.
+- One integer `schema_version` for input and output; currently `14`.
+  Schema v14: continuity calibration — `modifiers.continuity_calibration`
+  typed fact, `settings.modifiers.continuity_short_gap_days`,
+  assignment `load_reduction.continuity_band/factor/calibrated`,
+  diagnostics `continuity` outcome (clean-slate, no shim).
   Issue #96 PR C bumped 8 → 9: `session_fit` facts, candidate
   `supplied_load`/`direct_erector`/`rir_window`/
   `rounding_increment_kg`, spinal `prior_mix`, assignment
@@ -987,10 +992,10 @@ a test asserts flag-off keys are a subset of flag-on.
 | Selection, eligibility, dwell, choose-one | (a) Rust core | Vetoed/ineligible candidates are hard-excluded in core. |
 | Required-pattern coverage | (a) Rust core + checker | One `covers` semantics everywhere (search, relaxation, validity excuse): volume-target key or raw pattern, so mapped patterns (`squat_unilateral`→`squat`, `hamstring_eccentric`→`knee_flexion`, `power_throw`→`power_jump`) cover their key. |
 | Volume band/ledger, spinal cap (scaled) | (a) Rust core | Weekly volume decided in selection; ledger/time describe the final trimmed session. |
-| Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare` (typed severity) is the only core modifier input. |
+| Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare` (typed severity) is a core modifier input. |
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
-| Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Scope: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss; the trigger is the per-exercise gap. `continuity_calibration` note says not-applied. |
+| Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14) | Core: per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the exported band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied loads scaled by the factor. The exporter judges calibration from completed returns (full history) and stamps the typed fact with its YAML gates; the core never re-fits. Trigger remains the per-exercise gap (Python flag-off: global days since last session). `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
 | Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
 | Injury ceiling + per-lift adjustment | (a) Rust core (issue #96 PR A) | Exporter supplies ceiling + component facts and YAML bands/weights; core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Adapter-supplied loads scale by `supplied_load_ratio` in conversion. |
 | Back-flare effort hold + erector dose | (a) Rust core (#96 PR B) | Dated-state level/date, YAML dose, per-candidate policy supplied; hold is max-floor/review, dose ceiling exempt from stack raise, raised main hold blocks top-set. |
@@ -1027,9 +1032,16 @@ Pipeline for the winning assignment only (`modifiers.rs` →
 
 - **Flare:** level ≥ 2 reduces main/spinal-loading lifts and floors
   RIR; mild flare only floors main-lift RIR.
-- **Continuity:** medium/long gaps scale down, add RIR, and cap
-  adjusted e1RM at the anchor e1RM (+ supplied excess) — return loads
-  anchor to last performance, not to a stale best.
+- **Continuity:** the per-exercise gap picks a band (short:
+  RIR-only at the fixed identity; medium/long: fixed multiplier);
+  a calibrated band factor replaces/relaxes the fixed one when the
+  exported estimate applied it (DEC-CONTINUITY-06). Every band adds
+  RIR; medium/long cap adjusted e1RM at the anchor e1RM (+ supplied
+  excess) — return loads anchor to last performance, not to a stale
+  best. Bodyweight work that cannot shed load loses one set when
+  the factor reduces; adapter-supplied loads scale by the factor
+  through `supplied_load_ratio` (once, never twice: conversion
+  scales only loads the core left null).
 - **Combined bound:** total factor clamped to
   `[min_factor, max_factor]` whatever stacks. Every rule leaves a
   `modifier_reasons` entry; unknown inputs are neutral limitations.
@@ -1383,10 +1395,10 @@ rules.
 ## Known P2 stubs / open modelling questions
 
 - Volume budget/compensation shaping is a deliberate drop in the
-  Rust path (core volume band owns weekly volume); continuity
-  calibration relaxation likewise (core continuity stands). All
-  explicit in prescription notes. DUP and under-MEV are core-owned
-  since issue #96 (ownership table).
+  Rust path (core volume band owns weekly volume), explicit in
+  prescription notes. DUP and under-MEV are core-owned since
+  issue #96, continuity calibration since schema v14 (ownership
+  table).
 - `top_set_safety_override` always false from the exporter (safety
   selection not resolved there); core honours it when supplied.
 - Double-progression/bodyweight/power slots carry null load with a
