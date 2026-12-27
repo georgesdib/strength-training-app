@@ -57,7 +57,10 @@ def config_file(tmp_path, regions=("knee",)):
         for region in regions
     ]
     path = tmp_path / "injuries.v1.yaml"
-    path.write_text("regions:\n" + "".join(blocks), encoding="utf-8")
+    path.write_text(
+        "load_ceiling: {direct: 0.5, indirect: 0.6}\nregions:\n" + "".join(blocks),
+        encoding="utf-8",
+    )
     return injury_signal.InjuryConfig.load(path)
 
 

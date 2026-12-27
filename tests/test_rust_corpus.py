@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 6,
+        "schema_version": 7,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -387,7 +387,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 6,
+        "schema_version": 7,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -403,6 +403,10 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         {"under_mev": {"applied": True, "changes": ["x:y+1"],
                        "exercise_ids": ["y"], "injury_blocked": [],
                        "blocked": []}},
+        {"deload": {"trigger": "scheduled"}},
+        {"deload_suggestion": {"trigger": "scheduled", "applied": False}},
+        {"load_adjustment": {"applied": True, "injury_ceiling_applied": True,
+                             "lift_reduced": [], "per_lift": {}}},
     ):
         tampered = copy.deepcopy(infeasible)
         tampered["diagnostics"] = {**infeasible["diagnostics"], **diagnostics}
@@ -730,13 +734,14 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
         "status": "fallback", "reason": "outside_policy",
         "top_set": None, "back_offs": [],
     }
-    # Ramp now derives from the straight load (127 kg at maximal
-    # reps-low 1, issue #96), not the top set.
+    # Ramp now derives from the straight load (111 kg after the
+    # injury/per-lift reduction at maximal reps-low 1, issue #96),
+    # not the top set.
     entry["warmups"] = [
         {"load_kg": 20.0, "reps": 10},
-        {"load_kg": 63.5, "reps": 5},
-        {"load_kg": 88.5, "reps": 3},
-        {"load_kg": 107.5, "reps": 2},
+        {"load_kg": 55.5, "reps": 5},
+        {"load_kg": 77.5, "reps": 3},
+        {"load_kg": 94.0, "reps": 2},
     ]
     assert validity.validate_output(document, output) == []
 

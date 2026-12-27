@@ -435,6 +435,7 @@ def features_from_documents(
         include_essential=bool(values["deload.prescription.include_essential"]),
         load_multiplier=float(values["deload.prescription.load_multiplier"]),
         rir_add=int(values["deload.prescription.rir_add"]),
+        primary_rir_cap=int(values["deload.prescription.primary_rir_cap"]),
     )
 
     # --- weekly volume ledger, landmarks and under-MEV progression ---

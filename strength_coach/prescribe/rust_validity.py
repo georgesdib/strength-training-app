@@ -6,7 +6,8 @@ documented empty-pool skip rules), per-exposure spinal cap, required-pattern
 coverage by distinct slots, scheme fidelity, load consistency (modifier
 arithmetic, Epley at reps-low, rounding down to the increment), top-set
 structure, warm-up ramp, volume ledger, time estimate, DUP final
-scheme and under-MEV obligation (issue #96).
+scheme, under-MEV obligation and the injury-ceiling/per-lift/deload
+load reduction (issue #96).
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -34,7 +35,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 6
+SUPPORTED_SCHEMA_VERSION = 7
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -140,12 +141,13 @@ def _adjusted_e1rm(
 ) -> tuple[float, int, int | None]:
     """(adjusted e1RM, RIR add, RIR floor) per the README modifier rules.
 
-    Core-owned modifiers only (schema v6; issue #88 removed the
-    invented readiness/deload/taper modifiers): flare reduction
-    and RIR floors, continuity gap scaling with anchor cap, combined
-    factor clamped to the supplied bounds. Readiness is retired and
-    deload/taper/per-lift adjustment are Python-owned, so none of them
-    may move a core load. Unknown inputs are neutral.
+    Flare/continuity only (issue #88 removed the invented
+    readiness/taper modifiers): flare reduction and RIR floors,
+    continuity gap scaling with anchor cap, combined factor clamped
+    to the supplied bounds. Readiness is retired; the injury
+    ceiling, per-lift step and deload arithmetic are re-derived
+    separately in `_reduction` (schema v7, issue #96 PR A) and
+    applied on top of this. Unknown inputs are neutral.
     """
     factor = 1.0
     rir_add = 0
@@ -318,31 +320,281 @@ def _under_mev_plan(
         outcome["exercise_ids"].append(candidate.get("exercise_id"))
     return added, outcome
 
+
+def _reduction(
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    document: dict[str, Any],
+    *,
+    pre_sets: int,
+    reps_low: int,
+    flare_adjusted: float | None,
+    flare_rir_add: int,
+    flare_rir_floor: int | None,
+) -> dict[str, Any]:
+    """Re-derive the injury/per-lift/deload reduction for one slot.
+
+    Restated from rust/README.md load reduction (schema v7, issue
+    #96 PR A): ceiling score band from the supplied YAML bands, one
+    step down when the per-lift adjustment triggers (weighted mean
+    of component deviations, corroborating component required), then
+    the deload as the most restrictive single factor in scope.
+    """
+    settings = (document.get("settings") or {}).get("load_adjustment") or {}
+    facts = candidate.get("load_adjustment") or {}
+    components = {
+        str(name): float(value)
+        for name, value in (facts.get("lift_components") or {}).items()
+    }
+    weights = {
+        str(name): float(value)
+        for name, value in (settings.get("lift_weights") or {}).items()
+    }
+    present = {name: value for name, value in components.items() if name in weights}
+    if present:
+        total = sum(weights[name] for name in present)
+        lift_adj = (
+            sum(weights[name] * (value - 0.5) for name, value in present.items())
+            / total
+        )
+        corroborated = any(
+            name in present for name in settings.get("lift_corroborating") or []
+        )
+        triggered = corroborated and lift_adj <= float(
+            settings.get("lift_trigger_threshold") or 0.0
+        )
+    else:
+        lift_adj, triggered = 0.0, False
+    ceiling = float(facts.get("injury_ceiling") if facts.get("injury_ceiling") is not None else 1.0)
+    score = min(1.0, ceiling)
+    bands = settings.get("factor_bands") or []
+    band_factor, band_bump = 1.0, 0
+    for band in bands:
+        if score >= float(band["min_score"]):
+            band_factor, band_bump = float(band["factor"]), int(band["rir_bump"])
+            break
+    else:
+        if bands:
+            band_factor = float(bands[-1]["factor"])
+            band_bump = int(bands[-1]["rir_bump"])
+    factor, rir_bump = band_factor, band_bump
+    if triggered:
+        ladder = [(float(b["factor"]), int(b["rir_bump"])) for b in bands]
+        stepped = None
+        for index, (band_value, _band_rir) in enumerate(ladder):
+            if abs(band_value - factor) < 1e-9:
+                stepped = (
+                    ladder[index + 1] if index + 1 < len(ladder) else (band_value, rir_bump)
+                )
+                break
+        if stepped is None:
+            for band_value, band_rir in ladder:
+                if band_value < factor - 1e-9:
+                    stepped = (band_value, band_rir)
+                    break
+        if stepped is not None:
+            factor, rir_bump = stepped[0], max(rir_bump, stepped[1])
+    lift_stepped = bool(triggered and factor < band_factor - 1e-9)
+    reduced = factor < 1.0 - 1e-9 or rir_bump > 0
+    refs: list[str] = []
+    if reduced:
+        if ceiling < 1.0:
+            refs.append(f"injury_ceiling:{ceiling:.2f}")
+        if lift_stepped:
+            refs.append(f"per_lift_adjustment:{lift_adj:+.3f}")
+    scheme = slot["scheme"]
+    basis = candidate.get("e1rm_basis")
+    core_solved = (
+        scheme.get("load_source") == "e1rm"
+        and basis is not None
+        and bool(candidate.get("loadable"))
+        and not candidate.get("time_based")
+        and not scheme.get("power")
+    )
+    if scheme.get("power"):
+        base_rir = None
+    elif core_solved:
+        base_rir = scheme.get("rir_low")
+        if base_rir is not None:
+            base_rir = int(base_rir) + flare_rir_add
+            if flare_rir_floor is not None:
+                base_rir = max(base_rir, flare_rir_floor)
+    else:
+        base_rir = scheme.get("rir_low")
+    bumped_rir = (
+        min(int(settings.get("rir_cap") or 0), int(base_rir) + rir_bump)
+        if base_rir is not None
+        else None
+    )
+    deload = document.get("deload") or {}
+    cfg = deload.get("config") or {}
+    decision = deload.get("applied")
+    in_scope = bool(
+        decision
+        and (
+            decision.get("scope") == "full"
+            or candidate.get("exercise_id") in (decision.get("exercise_ids") or [])
+        )
+        and (cfg.get("include_essential") or not slot.get("essential"))
+    )
+    sets = pre_sets
+    deload_ratio = 1.0
+    changed_sets = changed_load = rir_capped = False
+    effective_rir = bumped_rir
+    if in_scope:
+        sets = min(
+            pre_sets,
+            max(
+                int(cfg.get("minimum_sets") or 0),
+                pre_sets - int(cfg.get("set_reduction") or 0),
+            ),
+        )
+        changed_sets = sets != pre_sets
+        if core_solved and flare_adjusted is not None and basis and float(basis["kg"]) > 0:
+            prior = flare_adjusted * factor / float(basis["kg"])
+        else:
+            prior = factor
+        prior = max(1e-9, prior)
+        if float(cfg.get("load_multiplier") or 1.0) < prior:
+            deload_ratio = float(cfg["load_multiplier"]) / prior
+            changed_load = bool(candidate.get("loadable")) and not scheme.get("power")
+        if effective_rir is not None:
+            raised = int(effective_rir) + int(cfg.get("rir_add") or 0)
+            if candidate.get("primary_compound"):
+                capped = min(int(cfg.get("primary_rir_cap") or 0), raised)
+                rir_capped = capped != raised
+                effective_rir = capped
+            else:
+                effective_rir = raised
+        refs.append("MOD-DELOAD-001")
+    resolve_ratio = 1.0
+    if (
+        base_rir is not None
+        and bumped_rir is not None
+        and rir_bump > 0
+        and int(bumped_rir) > int(base_rir)
+    ):
+        resolve_ratio = (1.0 + (reps_low + int(base_rir)) / 30.0) / (
+            1.0 + (reps_low + int(bumped_rir)) / 30.0
+        )
+    return {
+        "sets": sets,
+        "effective_rir": effective_rir,
+        "adjusted_e1rm_kg": (
+            flare_adjusted * factor * deload_ratio
+            if flare_adjusted is not None
+            else None
+        ),
+        "load_reduction": {
+            "injury_ceiling": ceiling,
+            "factor": factor,
+            "rir_bump": rir_bump,
+            "lift_adjustment": lift_adj,
+            "lift_triggered": triggered,
+            "deload_applied": in_scope,
+            "deload_load_ratio": deload_ratio,
+            "supplied_load_ratio": factor * resolve_ratio * deload_ratio,
+            "rationale_refs": refs,
+        },
+        "per_lift": {
+            "exercise_id": candidate.get("exercise_id"),
+            "adjustment": round(lift_adj, 3),
+            "triggered": triggered,
+            "components": {
+                name: round(value, 3) for name, value in components.items()
+            },
+            "n_sets": int(facts.get("lift_n_sets") or 0),
+            "last_date": facts.get("lift_last_date"),
+        },
+        "reduced": reduced,
+        "lift_stepped": lift_stepped,
+        "deload_changed_sets": changed_sets,
+        "deload_changed_load": changed_load,
+        "deload_rir_capped": rir_capped,
+    }
+
+
+def _deload_warning(document: dict[str, Any]) -> str | None:
+    """Expected deload warning copy, restated per scope (note parity)."""
+    deload = document.get("deload") or {}
+    decision = deload.get("applied")
+    if not decision:
+        return None
+    cfg = deload.get("config") or {}
+    label = "reactive deload: " if "reactive" in str(decision.get("trigger")) else ""
+    arithmetic = (
+        f"sets -{cfg.get('set_reduction')} (floor {cfg.get('minimum_sets')}), "
+        f"load factor {float(cfg.get('load_multiplier') or 0):.0%} "
+        f"(most restrictive), RIR +{cfg.get('rir_add')}"
+    )
+    if decision.get("scope") == "local":
+        count = len(decision.get("exercise_ids") or [])
+        if decision.get("scope_source") == "attributed":
+            scope_label = f"{count} attributed exercise(s)"
+            unchanged = "items outside the scope unchanged"
+        elif decision.get("scope_source") == "mixed":
+            scope_label = f"{count} exercises"
+            unchanged = (
+                "attribution used where recorded; items outside the scope unchanged"
+            )
+        else:
+            scope_label = f"{count} mapped exercises"
+            unchanged = "unrelated patterns unchanged"
+        return (
+            f"MOD-DELOAD-001: {decision.get('reason')}; in scope: {scope_label} "
+            f"({', '.join(decision.get('regions') or [])}); {arithmetic}; "
+            f"{unchanged}. Clears with a level 0 reading."
+        )
+    if decision.get("scope") == "spinal_cost":
+        return (
+            f"MOD-DELOAD-001: {label}{decision.get('reason')}; {arithmetic}; "
+            f"in scope: {len(decision.get('exercise_ids') or [])} high-fatigue "
+            "spinal exercise(s); unrelated work unchanged. Clears when the "
+            "weekly spinal cost returns under the cap."
+        )
+    return f"MOD-DELOAD-001: {label}{decision.get('reason')}; {arithmetic}"
+
+
 def _expected_load(
     slot: dict[str, Any],
     candidate: dict[str, Any],
     document: dict[str, Any],
+    *,
+    pre_sets: int,
 ) -> dict[str, Any]:
     """Expected load fields for one chosen slot, from the input facts."""
     scheme = slot["scheme"]
     basis = candidate.get("e1rm_basis")
-    adjusted: float | None = None
+    flare_adjusted: float | None = None
     rir_add = 0
     rir_floor: int | None = None
     if basis is not None:
-        adjusted, rir_add, rir_floor = _adjusted_e1rm(
+        flare_adjusted, rir_add, rir_floor = _adjusted_e1rm(
             float(basis["kg"]),
             slot,
             candidate,
             document.get("modifiers") or {},
             (document.get("settings") or {}).get("modifiers") or {},
         )
+    reduction = _reduction(
+        slot,
+        candidate,
+        document,
+        pre_sets=pre_sets,
+        reps_low=_final_scheme(slot, candidate)[1],
+        flare_adjusted=flare_adjusted,
+        flare_rir_add=rir_add,
+        flare_rir_floor=rir_floor,
+    )
+    adjusted = reduction["adjusted_e1rm_kg"]
     expected: dict[str, Any] = {
         "adjusted_e1rm_kg": adjusted,
+        "flare_adjusted_e1rm_kg": flare_adjusted,
         "load_kg": None,
         "load_unknown_reason": None,
         "needs_load_basis": False,
-        "effective_rir": scheme.get("rir_low"),
+        "effective_rir": reduction["effective_rir"],
+        "reduction": reduction,
     }
     if scheme.get("power") or scheme.get("rir_low") is None:
         expected["load_unknown_reason"] = "power_quality_stop_no_load_target"
@@ -358,9 +610,7 @@ def _expected_load(
         expected["load_unknown_reason"] = "no_e1rm_basis"
         expected["needs_load_basis"] = True
         return expected
-    effective_rir = int(scheme["rir_low"]) + rir_add
-    if rir_floor is not None:
-        effective_rir = max(effective_rir, rir_floor)
+    effective_rir = int(reduction["effective_rir"])
     raw = _epley_load(adjusted, _final_scheme(slot, candidate)[1], effective_rir)
     increment = _num(candidate.get("load_increment_kg"))
     if increment is not None and increment > 0:
@@ -379,6 +629,7 @@ def _expected_top_set(
     adjusted: float | None,
     *,
     effective_sets: int | None = None,
+    reduction: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Expected top-set block for a chosen slot (None for non-main)."""
     if slot.get("role") != "main":
@@ -394,14 +645,15 @@ def _expected_top_set(
         return block("not_applicable", "intent_off")
     scheme = slot["scheme"]
     sets = int(effective_sets if effective_sets is not None else scheme["sets"])
-    if sets < 2:
-        return block("not_applicable", "fewer_than_two_sets")
     safety = bool(candidate.get("top_set_safety_override"))
     blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
     blockers = constraint.get("blockers") or {}
     flare = modifiers.get("flare_level")
+    # Blockers before the set-count check (schema v7): an applied
+    # deload that also cut the main lift to one set reports the
+    # deload. The deload blocker derives from the decision fact.
     blocker: str | None = None
-    if blockers.get("deload"):
+    if (document.get("deload") or {}).get("applied"):
         blocker = "deload"
     elif blockers.get("taper"):
         blocker = "taper"
@@ -409,6 +661,8 @@ def _expected_top_set(
         blocker = "flare"
     if blocker is not None:
         return block(blocked_status, "safety_override" if safety else blocker)
+    if sets < 2:
+        return block("not_applicable", "fewer_than_two_sets")
     # The supplied top_set_would_apply fact is the eligibility
     # authority, mirroring core decide and the evaluator gate: false
     # withholds structure even for a taxonomy main lift, true applies
@@ -434,7 +688,15 @@ def _expected_top_set(
     )
     if resolved_top_rir is None:
         return block(blocked_status, "safety_override" if safety else "outside_policy")
-    top_rir = min(int(resolved_top_rir), int(constraint["fallback_above_rir"]))
+    rir_bump = int((reduction or {}).get("load_reduction", {}).get("rir_bump") or 0)
+    if rir_bump >= 2:
+        return block(
+            blocked_status,
+            "safety_override" if safety else f"adjustment_rir_bump_{rir_bump}",
+        )
+    top_rir = min(
+        int(resolved_top_rir) + rir_bump, int(constraint["fallback_above_rir"])
+    )
     increment = _num(candidate.get("load_increment_kg"))
     inc = increment if increment is not None and increment > 0 else 0.01
     top_load = _round_down(_epley_load(adjusted, reps_low, top_rir), inc)
@@ -454,7 +716,11 @@ def _expected_top_set(
                 "sets": sets - 1,
                 "reps_low": reps_low,
                 "reps_high": reps_high,
-                "rir": scheme.get("rir_low"),
+                "rir": (
+                    (reduction or {}).get("effective_rir")
+                    if rir_bump > 0
+                    else scheme.get("rir_low")
+                ),
                 "load_kg": backoff_load,
             }
         ],
@@ -592,6 +858,13 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
                     fail(
                         f"diagnostics.under_mev.{field} is not a list of JSON objects"
                     )
+        for field in ("deload", "deload_suggestion"):
+            if not is_dict_or_none(diagnostics.get(field)):
+                fail(f"diagnostics.{field} is not a JSON object or null")
+        if diagnostics.get("load_adjustment") is not None and not isinstance(
+            diagnostics.get("load_adjustment"), dict
+        ):
+            fail("diagnostics.load_adjustment is not a JSON object")
     if output.get("warnings") is not None and not is_list_of_dicts(
         output.get("warnings")
     ):
@@ -623,6 +896,8 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             entry.get("modifier_reasons"), list
         ):
             fail(f"assignment[{index}].modifier_reasons is not a list")
+        if not is_dict_or_none(entry.get("load_reduction")):
+            fail(f"assignment[{index}].load_reduction is not a JSON object")
         if entry.get("dup_scheme_name") is not None and not isinstance(
             entry.get("dup_scheme_name"), str
         ):
@@ -742,6 +1017,27 @@ def validate_output(
                 "malformed_infeasible",
                 "infeasible output carries a non-default under-MEV outcome",
             )
+        if diagnostics.get("deload") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a deload outcome",
+            )
+        if diagnostics.get("deload_suggestion") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a deload suggestion outcome",
+            )
+        load_adjustment = diagnostics.get("load_adjustment")
+        if load_adjustment is not None and load_adjustment != {
+            "applied": False,
+            "injury_ceiling_applied": False,
+            "lift_reduced": [],
+            "per_lift": {},
+        }:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a non-default load-adjustment outcome",
+            )
         return violations
     if status != "resolved":
         fail("malformed_output", f"unknown output status {status!r}")
@@ -834,6 +1130,7 @@ def validate_output(
             )
 
     under_added, under_outcome = _under_mev_plan(document, chosen)
+    reductions: list[dict[str, Any]] = []
     for position, (slot, candidate, entry) in enumerate(chosen):
         slot_id = slot["id"]
         reason = hard_exclusion_reason(slot, candidate, eligibility)
@@ -863,8 +1160,12 @@ def validate_output(
                 )
         scheme = slot["scheme"]
         dup_name, final_low, final_high, _fallback = _final_scheme(slot, candidate)
+        pre_sets = int(scheme["sets"]) + under_added[position]
+        expected = _expected_load(slot, candidate, document, pre_sets=pre_sets)
+        reduction = expected["reduction"]
+        reductions.append(reduction)
         expected_scheme = {
-            "sets": int(scheme["sets"]) + under_added[position],
+            "sets": reduction["sets"],
             "reps_low": final_low,
             "reps_high": final_high,
             "rir_low": scheme.get("rir_low"),
@@ -877,11 +1178,23 @@ def validate_output(
                 fail(
                     "scheme_mismatch",
                     f"{slot_id} {field} {entry.get(field)!r} != final scheme "
-                    f"{want!r} (DUP reps / under-MEV sets, issue #96)",
+                    f"{want!r} (DUP reps / under-MEV / deload sets, issue #96)",
+                    slot_id,
+                )
+        got_reduction = entry.get("load_reduction") or {}
+        for field, want in reduction["load_reduction"].items():
+            got = got_reduction.get(field)
+            matches = (
+                _close(got, want, tol=1e-9) if isinstance(want, float) else got == want
+            )
+            if not matches:
+                fail(
+                    "load_reduction_mismatch",
+                    f"{slot_id} load_reduction.{field} {got!r} != recomputed "
+                    f"{want!r} (injury ceiling / per-lift / deload, issue #96)",
                     slot_id,
                 )
 
-        expected = _expected_load(slot, candidate, document)
         for field in ("load_kg", "adjusted_e1rm_kg"):
             want = expected[field]
             got = entry.get(field)
@@ -932,8 +1245,8 @@ def validate_output(
         basis = candidate.get("e1rm_basis")
         if (
             basis is not None
-            and expected["adjusted_e1rm_kg"] is not None
-            and abs(expected["adjusted_e1rm_kg"] - float(basis["kg"])) > EPS
+            and expected["flare_adjusted_e1rm_kg"] is not None
+            and abs(expected["flare_adjusted_e1rm_kg"] - float(basis["kg"])) > EPS
             and not reasons
         ):
             fail(
@@ -948,7 +1261,8 @@ def validate_output(
             candidate,
             document,
             expected["adjusted_e1rm_kg"],
-            effective_sets=int(scheme["sets"]) + under_added[position],
+            effective_sets=reduction["sets"],
+            reduction=reduction,
         )
         got_top = entry.get("top_set")
         if expected_top is None:
@@ -1265,6 +1579,127 @@ def validate_output(
         )
         if want not in warning_messages:
             fail("under_mev_mismatch", f"under-MEV injury warning missing: {want}")
+    # Load-reduction diagnostics (schema v7): outcomes and warnings
+    # must match recomputation exactly (note parity).
+    expected_load_adjustment = {
+        "applied": any(row["reduced"] for row in reductions),
+        "injury_ceiling_applied": any(
+            row["load_reduction"]["injury_ceiling"] < 1.0 for row in reductions
+        ),
+        "lift_reduced": [
+            candidate.get("exercise_id")
+            for (_slot, candidate, _entry), row in zip(chosen, reductions, strict=True)
+            if row["lift_stepped"]
+        ],
+        "per_lift": {
+            candidate.get("exercise_id"): row["per_lift"]
+            for (_slot, candidate, _entry), row in zip(chosen, reductions, strict=True)
+        },
+    }
+    if diagnostics.get("load_adjustment") != expected_load_adjustment:
+        fail(
+            "load_adjustment_mismatch",
+            f"diagnostics.load_adjustment {diagnostics.get('load_adjustment')!r} "
+            f"!= recomputed {expected_load_adjustment!r}",
+        )
+    warning_pairs = [
+        (str(w.get("code") or ""), str(w.get("message") or ""))
+        for w in output.get("warnings") or []
+    ]
+    if expected_load_adjustment["applied"]:
+        pieces = []
+        if expected_load_adjustment["injury_ceiling_applied"]:
+            pieces.append("injury ceiling applied")
+        if expected_load_adjustment["lift_reduced"]:
+            pieces.append(
+                "per-lift adjustment applied: "
+                + ", ".join(expected_load_adjustment["lift_reduced"])
+            )
+        want_pair = (
+            "load_adjustment",
+            "automatic load adjustment: " + "; ".join(pieces),
+        )
+        if want_pair not in warning_pairs:
+            fail("load_adjustment_mismatch", f"load-adjustment warning missing: {want_pair}")
+    elif any(code == "load_adjustment" for code, _msg in warning_pairs):
+        fail(
+            "load_adjustment_mismatch",
+            "load-adjustment warning present although nothing was reduced",
+        )
+    deload_doc = document.get("deload") or {}
+    decision = deload_doc.get("applied")
+    if decision:
+        cfg = deload_doc.get("config") or {}
+        expected_deload = {
+            "trigger": decision.get("trigger"),
+            "reason": decision.get("reason"),
+            "block_week": decision.get("block_week"),
+            "scope": decision.get("scope"),
+            "scope_source": decision.get("scope_source"),
+            "attribution": decision.get("attribution"),
+            "regions": decision.get("regions"),
+            "patterns": decision.get("patterns"),
+            "evidence": decision.get("evidence"),
+            "policy": decision.get("policy"),
+            "set_reduction": cfg.get("set_reduction"),
+            "minimum_sets": cfg.get("minimum_sets"),
+            "load_multiplier": cfg.get("load_multiplier"),
+            "rir_add": cfg.get("rir_add"),
+            "items_changed_sets": sum(
+                1 for row in reductions if row["deload_changed_sets"]
+            ),
+            "items_changed_loads": sum(
+                1 for row in reductions if row["deload_changed_load"]
+            ),
+            "rir_capped": sum(1 for row in reductions if row["deload_rir_capped"]),
+        }
+        if diagnostics.get("deload") != expected_deload:
+            fail(
+                "deload_mismatch",
+                f"diagnostics.deload {diagnostics.get('deload')!r} != "
+                f"recomputed {expected_deload!r}",
+            )
+        want_pair = ("deload_applied", _deload_warning(document))
+        if want_pair not in warning_pairs:
+            fail("deload_mismatch", f"deload warning missing: {want_pair}")
+    else:
+        if diagnostics.get("deload") is not None:
+            fail("deload_mismatch", "deload outcome present without a decision")
+        if any(code == "deload_applied" for code, _msg in warning_pairs):
+            fail("deload_mismatch", "deload warning present without a decision")
+    suggestion = deload_doc.get("suggestion")
+    if suggestion:
+        expected_suggestion = {
+            "trigger": suggestion.get("trigger"),
+            "reason": suggestion.get("reason"),
+            "block_week": suggestion.get("block_week"),
+            "applied": False,
+        }
+        if diagnostics.get("deload_suggestion") != expected_suggestion:
+            fail(
+                "deload_mismatch",
+                f"diagnostics.deload_suggestion "
+                f"{diagnostics.get('deload_suggestion')!r} != recomputed "
+                f"{expected_suggestion!r}",
+            )
+        want_pair = (
+            "deload_suggestion",
+            f"deload suggested: {suggestion.get('reason')}; "
+            "train as planned unless confirmed",
+        )
+        if want_pair not in warning_pairs:
+            fail("deload_mismatch", f"deload suggestion warning missing: {want_pair}")
+    else:
+        if diagnostics.get("deload_suggestion") is not None:
+            fail(
+                "deload_mismatch",
+                "deload suggestion outcome present without a suggestion",
+            )
+        if any(code == "deload_suggestion" for code, _msg in warning_pairs):
+            fail(
+                "deload_mismatch",
+                "deload suggestion warning present without a suggestion",
+            )
     warning_codes = [w.get("code") for w in output.get("warnings") or []]
     if bool(search.get("budget_bound")) != ("search_budget_bound" in warning_codes):
         fail(

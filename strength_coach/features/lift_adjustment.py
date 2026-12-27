@@ -12,7 +12,13 @@ of the available components' deviations from neutral, so the scale does not chan
 many components happened to be present. When it is meaningfully negative and at least one
 performance component (e1RM or VBT) corroborates it, the engine may take **one** downward
 step on that lift. RIR alone never triggers: it is the noisiest input. Weights and the
-threshold are assumptions (ASSUMPTION-25, DEC-LIFT-READY-02).
+threshold are assumptions (ASSUMPTION-25, DEC-LIFT-READY-02) and live in YAML
+(`thresholds.v1.yaml` `load_adjustment.lift`, issue #96 PR A): this module compiles in no
+policy number, and a missing key fails fast.
+
+Flag-on, the Rust exporter supplies the per-candidate components as facts and the core
+derives the adjustment/trigger from the same YAML weights; `compute` here is the flag-off
+path and the component derivation both paths share.
 """
 
 from __future__ import annotations
@@ -23,20 +29,9 @@ from typing import Any, cast
 
 import pandas as pd
 
+from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import vbt_calibration
 from strength_coach.utils import exercises
-
-# Deliberately simple and documented rather than fitted. Neutral components (0.5) contribute
-# zero; only deviations move the adjustment. The weights are relative, not absolute: the
-# adjustment is renormalised by the weight actually present.
-WEIGHTS = {"e1rm": 0.20, "rir": 0.15, "vbt": 0.15}
-RIR_REFERENCE = 2.0          # RIR 2 is neutral (the target is 2-3); higher = easier
-E1RM_TOLERANCE = 0.10        # +/-10% maps to the full 0..1 range
-VELOCITY_TOLERANCE = 0.10    # +/-10% vs the calibration median
-#: Signed adjustment at or below this takes one step. A design choice, not a fitted cut-point.
-TRIGGER_THRESHOLD = -0.15
-#: At least one of these must be present; RIR alone never triggers.
-CORROBORATING = ("e1rm", "vbt")
 
 
 @dataclass(frozen=True)
@@ -61,6 +56,16 @@ class LiftAdjustment:
         }
 
 
+@dataclass(frozen=True)
+class LiftComponents:
+    """The history-derived component facts for one lift (exporter shape)."""
+
+    exercise_id: str
+    components: Mapping[str, float]
+    n_sets: int
+    last_date: str | None
+
+
 def _clamp(value: float) -> float:
     return max(0.0, min(1.0, value))
 
@@ -77,6 +82,7 @@ def _vbt_component(
     last: pd.DataFrame,
     exercise_id: str,
     calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None,
+    config: LoadAdjustmentConfig,
 ) -> float | None:
     if calibration is None or last.empty:
         return None
@@ -95,49 +101,61 @@ def _vbt_component(
         )
     if not ratios:
         return None
-    return _ratio_score(sum(ratios) / len(ratios), VELOCITY_TOLERANCE)
+    return _ratio_score(sum(ratios) / len(ratios), config.lift_velocity_tolerance)
 
 
-def _adjustment(components: Mapping[str, float]) -> tuple[float, bool]:
+def adjustment_for(
+    components: Mapping[str, float], config: LoadAdjustmentConfig
+) -> tuple[float, bool]:
     """Weighted mean of the present components' deviations, and whether it triggers."""
-    present = {name: value for name, value in components.items() if name in WEIGHTS}
+    present = {name: value for name, value in components.items() if name in config.lift_weights}
     if not present:
         return 0.0, False
-    total = sum(WEIGHTS[name] for name in present)
+    total = sum(config.lift_weights[name] for name in present)
     adjustment = sum(
-        WEIGHTS[name] * (value - 0.5) for name, value in present.items()
+        config.lift_weights[name] * (value - 0.5) for name, value in present.items()
     ) / total
-    corroborated = any(name in present for name in CORROBORATING)
-    return adjustment, corroborated and adjustment <= TRIGGER_THRESHOLD
+    corroborated = any(name in present for name in config.lift_corroborating)
+    return adjustment, corroborated and adjustment <= config.lift_trigger_threshold
 
 
-def compute(
+def components_for(
     sets: pd.DataFrame,
     exercise_ids: Iterable[str],
     on_date: str,
     *,
     calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
-) -> dict[str, LiftAdjustment]:
-    """One adjustment per exercise, from history up to and including the date."""
+    config: LoadAdjustmentConfig | None = None,
+) -> dict[str, LiftComponents]:
+    """Component facts per exercise, from history up to and including the date.
+
+    One grouped pass over the frame: the Rust exporter asks for every
+    pool candidate, so per-exercise frame filtering would make export
+    quadratic in pool size for no semantic gain.
+    """
+    cfg = config if config is not None else LoadAdjustmentConfig.load()
     day = pd.Timestamp(on_date)
     entities = entities if entities is not None else exercises.taxonomy().entities
     ids = list(dict.fromkeys(str(value) for value in exercise_ids))
 
-    def neutral(exercise_id: str) -> LiftAdjustment:
-        return LiftAdjustment(exercise_id, 0.0, False, {}, 0, None)
+    def neutral(exercise_id: str) -> LiftComponents:
+        return LiftComponents(exercise_id, {}, 0, None)
 
     if sets is None or sets.empty:
         return {exercise_id: neutral(exercise_id) for exercise_id in ids}
 
     frame = sets[sets["date"] <= day].copy()
+    if frame.empty:
+        return {exercise_id: neutral(exercise_id) for exercise_id in ids}
     frame["canonical"] = [_canonical(str(value), entities) for value in frame["exercise_id"]]
+    frame = frame[frame["is_working_set"].astype(bool)]
+    grouped = {str(key): group for key, group in frame.groupby("canonical", sort=False)}
 
-    out: dict[str, LiftAdjustment] = {}
+    out: dict[str, LiftComponents] = {}
     for exercise_id in ids:
-        hist = frame[frame["canonical"] == exercise_id]
-        hist = hist[hist["is_working_set"].astype(bool)]
-        if hist.empty:
+        hist = grouped.get(exercise_id)
+        if hist is None or hist.empty:
             out[exercise_id] = neutral(exercise_id)
             continue
 
@@ -149,32 +167,57 @@ def compute(
             latest = last["e1rm_kg"].max()
             prior = hist[
                 (hist["date"] < last_date)
-                & (hist["date"] >= last_date - pd.Timedelta(days=28))
+                & (hist["date"] >= last_date - pd.Timedelta(days=cfg.lift_prior_window_days))
                 & hist["e1rm_kg"].notna()
             ]
             if pd.notna(latest) and not prior.empty:
                 baseline = float(prior["e1rm_kg"].median())
                 if baseline > 0:
                     components["e1rm"] = _ratio_score(
-                        float(latest) / baseline, E1RM_TOLERANCE
+                        float(latest) / baseline, cfg.lift_e1rm_tolerance
                     )
 
         rirs = last["rir"].dropna()
         if not rirs.empty:
-            components["rir"] = _clamp(0.5 + (float(rirs.mean()) - RIR_REFERENCE) / 5.0)
+            components["rir"] = _clamp(0.5 + (float(rirs.mean()) - cfg.lift_rir_reference) / 5.0)
 
-        vbt = _vbt_component(last, exercise_id, calibration)
+        vbt = _vbt_component(last, exercise_id, calibration, cfg)
         if vbt is not None:
             components["vbt"] = vbt
 
-        adjustment, triggered = _adjustment(components)
+        out[exercise_id] = LiftComponents(
+            exercise_id=exercise_id,
+            components=components,
+            n_sets=int(len(last)),
+            last_date=last_date.date().isoformat(),
+        )
+    return out
+
+
+def compute(
+    sets: pd.DataFrame,
+    exercise_ids: Iterable[str],
+    on_date: str,
+    *,
+    calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
+    entities: Mapping[str, Mapping[str, Any]] | None = None,
+    config: LoadAdjustmentConfig | None = None,
+) -> dict[str, LiftAdjustment]:
+    """One adjustment per exercise, from history up to and including the date."""
+    cfg = config if config is not None else LoadAdjustmentConfig.load()
+    facts = components_for(
+        sets, exercise_ids, on_date, calibration=calibration, entities=entities, config=cfg
+    )
+    out: dict[str, LiftAdjustment] = {}
+    for exercise_id, row in facts.items():
+        adjustment, triggered = adjustment_for(row.components, cfg)
         out[exercise_id] = LiftAdjustment(
             exercise_id=exercise_id,
             adjustment=adjustment,
             triggered=triggered,
-            components=components,
-            n_sets=int(len(last)),
-            last_date=last_date.date().isoformat(),
+            components=row.components,
+            n_sets=row.n_sets,
+            last_date=row.last_date,
         )
     return out
 

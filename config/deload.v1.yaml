@@ -51,3 +51,6 @@ prescription:
   include_essential: true
   load_multiplier: 0.90
   rir_add: 1
+  # Primary-compound RIR cap after the deload add: the top of the effort
+  # window (DEC-RIR-02). Non-primary items keep the plain add.
+  primary_rir_cap: 4

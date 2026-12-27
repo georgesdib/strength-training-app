@@ -11,42 +11,47 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import injury_signal
 
-#: (minimum score, factor, RIR bump). The ladder is downward-only.
-FACTOR_BANDS = ((0.80, 1.00, 0), (0.60, 0.95, 1), (0.40, 0.90, 1), (0.00, 0.85, 2))
-_STEP_LADDER = ((1.00, 0), (0.95, 1), (0.90, 1), (0.85, 2))
 
-
-def step_down(factor: float, rir_bump: int) -> tuple[float, int]:
-    """One step down the factor ladder, never further and never up.
+def step_down(
+    factor: float, rir_bump: int, config: LoadAdjustmentConfig
+) -> tuple[float, int]:
+    """One step down the YAML factor ladder, never further and never up.
 
     The per-lift adjustment may take one step only: it is an unvalidated prior, so it must
-    not stack bands. The RIR bump never decreases.
+    not stack bands. The RIR bump never decreases. Bands are YAML
+    (`thresholds.v1.yaml` `load_adjustment.factor_bands`, issue #96 PR A);
+    no ladder is compiled in here.
     """
-    for index, (band, _band_rir) in enumerate(_STEP_LADDER):
+    ladder = [(band.factor, band.rir_bump) for band in config.factor_bands]
+    for index, (band, _band_rir) in enumerate(ladder):
         if abs(band - float(factor)) < 1e-9:
-            if index + 1 < len(_STEP_LADDER):
-                lower, lower_rir = _STEP_LADDER[index + 1]
+            if index + 1 < len(ladder):
+                lower, lower_rir = ladder[index + 1]
                 return lower, max(int(rir_bump), lower_rir)
             return band, int(rir_bump)
-    for band, band_rir in _STEP_LADDER:
+    for band, band_rir in ladder:
         if band < float(factor) - 1e-9:
             return band, max(int(rir_bump), band_rir)
     return float(factor), int(rir_bump)
 
 
-def factor_for(score: float | None) -> tuple[float, int]:
+def factor_for(
+    score: float | None, config: LoadAdjustmentConfig
+) -> tuple[float, int]:
     """The factor and RIR bump for a score band; None leaves the load untouched."""
     if score is None:
         return 1.0, 0
-    for low, factor, rir in FACTOR_BANDS:
-        if score >= low:
-            return factor, rir
-    return 0.85, 2
+    for band in config.factor_bands:
+        if score >= band.min_score:
+            return band.factor, band.rir_bump
+    last = config.factor_bands[-1]
+    return last.factor, last.rir_bump
 
 
-def _ceiling(status: str, weight: int) -> float:
+def _ceiling(cfg: injury_signal.InjuryConfig, status: str, weight: int) -> float:
     """Load ceiling for one region's status; only an active flare reduces load.
 
     Monitoring used to cap at 80/85%, which meant a clean reading lowered every linked lift
@@ -56,7 +61,9 @@ def _ceiling(status: str, weight: int) -> float:
     the last one was.
     """
     if status == injury_signal.STATUS_ACTIVE:
-        return 0.50 if weight >= injury_signal.WEIGHT_DIRECT else 0.60
+        # Values are YAML (`injuries.v1.yaml` `load_ceiling`), supplied
+        # through the injury config; no ceiling is compiled in here.
+        return cfg.ceiling_direct if weight >= injury_signal.WEIGHT_DIRECT else cfg.ceiling_indirect
     return 1.0
 
 
@@ -127,5 +134,5 @@ def _ceiling_from_signal(
         region = sig.region(rule.region)
         if region is None:
             continue
-        ceiling = min(ceiling, _ceiling(region.status, weight))
+        ceiling = min(ceiling, _ceiling(cfg, region.status, weight))
     return ceiling

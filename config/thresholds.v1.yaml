@@ -78,15 +78,17 @@ modifiers:
   back_flare_mild_main_rir: 2
   # Rust core combined-modifier clamp (flare x continuity in core load
   # solving). Distinct from automatic_load_stack_floor below: the core
-  # clamp bounds core modifiers only, before Python injury/lift stages.
+  # clamp bounds flare/continuity only, before the core injury/per-lift
+  # factor and deload ratio (issue #96 PR A).
   core_min_factor: 0.75
   # No core modifier raises a load (readiness raise retired,
   # DEC-READINESS-25), so the ceiling is 1.0.
   core_max_factor: 1.0
-  # Python automatic load-stack floor: decay/adjustment/continuity
-  # reductions together may not exceed 20% before planned deload /
-  # technique throttle. Governs both Python and Rust flag-on paths
-  # (post-conversion reducer), hence stricter than core_min_factor.
+  # Automatic load-stack floor: decay/adjustment/continuity/deload
+  # reductions together may not exceed 20% before the technique
+  # throttle. Governs both Python and Rust flag-on paths
+  # (post-conversion reducer until issue #96 PR B), hence stricter
+  # than core_min_factor.
   automatic_load_stack_floor: 0.80
 
 continuity:
@@ -104,3 +106,39 @@ continuity:
   # fraction. 0.0 = never above the anchor on return. Python continuity
   # has no anchor cap; this is Rust-core policy, config-owned here.
   anchor_max_excess: 0.0
+
+# Injury ceiling + per-lift performance adjustment (issue #96 PR A).
+# YAML is authoritative: the Python reducer (flag-off) and the Rust core
+# (flag-on, via the exported document) read the same numbers; a missing
+# key fails fast, never a code default. The ceiling values themselves
+# (direct/indirect) live in config/injuries.v1.yaml `load_ceiling`.
+load_adjustment:
+  # Score bands for the injury ceiling: the first band whose min_score
+  # the ceiling score reaches gives the load factor and RIR bump. The
+  # ladder is downward-only; a triggered per-lift adjustment steps one
+  # band down, never further (it is an unvalidated prior, ASSUMPTION-25).
+  factor_bands:
+    - {min_score: 0.80, factor: 1.00, rir_bump: 0}
+    - {min_score: 0.60, factor: 0.95, rir_bump: 1}
+    - {min_score: 0.40, factor: 0.90, rir_bump: 1}
+    - {min_score: 0.00, factor: 0.85, rir_bump: 2}
+  # RIR target cap after the adjustment bump: the top of the effort
+  # window (DEC-RIR-02); a bump never pushes a target past it.
+  rir_cap: 4
+  lift:
+    # Component weights (relative; renormalised by the weight present).
+    weights: {e1rm: 0.20, rir: 0.15, vbt: 0.15}
+    # RIR 2 is neutral (the target is 2-3); higher = easier.
+    rir_reference: 2.0
+    # +/-10% maps to the full 0..1 component range, both for the e1RM
+    # trend and for velocity versus the calibration median.
+    e1rm_tolerance: 0.10
+    velocity_tolerance: 0.10
+    # Prior e1RM baseline window before the last session, in days.
+    prior_window_days: 28
+    # Signed adjustment at or below this takes one step down. A design
+    # choice, not a fitted cut-point (ASSUMPTION-25, DEC-LIFT-READY-02).
+    trigger_threshold: -0.15
+    # At least one of these components must be present to trigger; RIR
+    # alone never triggers (it is the noisiest input).
+    corroborating: [e1rm, vbt]

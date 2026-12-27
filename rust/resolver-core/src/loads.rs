@@ -6,7 +6,7 @@
 //! preserved in output. Unknown basis is a null load, never invented.
 
 use crate::input::{Candidate, LoadSource, SlotInput};
-use crate::modifiers::{self, Adjusted};
+use crate::modifiers::Adjusted;
 
 /// Round down to `increment`; non-positive increment leaves value as-is.
 #[must_use]
@@ -36,10 +36,19 @@ pub struct SolvedLoad {
     pub effective_rir: Option<u32>,
 }
 
-/// Solve the working load for the winning candidate. `adjusted` is the
-/// modifier output when a basis exists.
+/// Solve the working load for the winning candidate. `adjusted` is
+/// the post-reduction e1RM (flare/continuity, injury/per-lift
+/// factor, deload ratio) when a basis exists, and `effective_rir`
+/// the final RIR from `programme::reduce_slot` — the load is solved
+/// at the effort actually prescribed, never the scheme RIR the
+/// reductions already moved.
 #[must_use]
-pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>) -> SolvedLoad {
+pub fn solve(
+    slot: &SlotInput,
+    candidate: &Candidate,
+    adjusted: Option<Adjusted>,
+    effective_rir: Option<u32>,
+) -> SolvedLoad {
     let scheme = &slot.scheme;
     if scheme.power || scheme.rir_low.is_none() {
         return SolvedLoad {
@@ -56,7 +65,7 @@ pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>
             unknown_reason: Some("not_loadable".into()),
             needs_load_basis: false,
             adjusted,
-            effective_rir: scheme.rir_low,
+            effective_rir,
         };
     }
     if scheme.load_source != LoadSource::E1rm {
@@ -65,7 +74,7 @@ pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>
             unknown_reason: Some("load_source_not_e1rm".into()),
             needs_load_basis: false,
             adjusted,
-            effective_rir: scheme.rir_low,
+            effective_rir,
         };
     }
     let Some(adj) = adjusted else {
@@ -74,10 +83,10 @@ pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>
             unknown_reason: Some("no_e1rm_basis".into()),
             needs_load_basis: true,
             adjusted: None,
-            effective_rir: scheme.rir_low,
+            effective_rir,
         };
     };
-    let rir = modifiers::effective_rir(scheme.rir_low, &adj).unwrap_or(0);
+    let rir = effective_rir.unwrap_or(0);
     let raw = epley_load(adj.e1rm_kg, scheme.reps_low, rir);
     let load = match candidate.load_increment_kg {
         Some(inc) if inc > 0.0 => round_down(raw, inc),
@@ -97,6 +106,7 @@ pub fn solve(slot: &SlotInput, candidate: &Candidate, adjusted: Option<Adjusted>
 mod tests {
     use super::*;
     use crate::input::{E1rmBasis, Role};
+    use crate::modifiers;
     use crate::test_support::{candidate, input, slot};
 
     #[test]
@@ -111,7 +121,7 @@ mod tests {
         let doc = input();
         let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
         let c = candidate("a", "squat");
-        let solved = solve(&s, &c, None);
+        let solved = solve(&s, &c, None, Some(2));
         assert_eq!(solved.load_kg, None);
         assert!(solved.needs_load_basis);
         let _ = doc;
@@ -129,7 +139,7 @@ mod tests {
             selector: "median".into(),
         });
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
-        let solved = solve(&s, &c, Some(adj));
+        let solved = solve(&s, &c, Some(adj), Some(2));
         assert_eq!(solved.load_kg, Some(160.0));
         assert!(solved.load_kg.unwrap() <= epley_load(200.0, 5, 2));
     }

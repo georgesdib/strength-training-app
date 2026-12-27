@@ -1,11 +1,19 @@
-"""Per-lift adjustment: signed, renormalised, corroborated, one step only."""
+"""Per-lift adjustment: signed, renormalised, corroborated, one step only.
+
+Policy numbers (weights, threshold, bands) are YAML
+(`thresholds.v1.yaml` `load_adjustment`, issue #96 PR A); these tests
+read them through the config object rather than restating constants.
+"""
 
 from __future__ import annotations
 
 import pandas as pd
 
+from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import lift_adjustment, vbt_calibration
 from strength_coach.prescribe import load_guard
+
+CONFIG = LoadAdjustmentConfig.load()
 
 
 def frame(rows):
@@ -41,7 +49,7 @@ def test_a_performance_drop_triggers_one_downward_step():
     )
     entry = report["ssb_squat"]
     assert entry.triggered is True
-    assert entry.adjustment <= lift_adjustment.TRIGGER_THRESHOLD
+    assert entry.adjustment <= CONFIG.lift_trigger_threshold
     assert set(entry.components) == {"e1rm", "rir"}
 
 
@@ -105,7 +113,11 @@ def test_a_vbt_component_can_corroborate_the_trigger():
 
 
 def test_one_step_down_never_stacks_or_rises():
-    assert load_guard.step_down(1.0, 0) == (0.95, 1)
-    assert load_guard.step_down(0.95, 1) == (0.90, 1)
-    assert load_guard.step_down(0.90, 1) == (0.85, 2)
-    assert load_guard.step_down(0.85, 2) == (0.85, 2)
+    assert load_guard.step_down(1.0, 0, CONFIG) == (0.95, 1)
+    assert load_guard.step_down(0.95, 1, CONFIG) == (0.90, 1)
+    assert load_guard.step_down(0.90, 1, CONFIG) == (0.85, 2)
+    assert load_guard.step_down(0.85, 2, CONFIG) == (0.85, 2)
+    # Band lookup reads the same YAML ladder.
+    assert load_guard.factor_for(0.60, CONFIG) == (0.95, 1)
+    assert load_guard.factor_for(0.50, CONFIG) == (0.90, 1)
+    assert load_guard.factor_for(None, CONFIG) == (1.0, 0)

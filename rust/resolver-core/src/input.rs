@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 6;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,11 +34,11 @@ pub struct ResolverInput {
     pub choose_one_groups: Vec<ChooseOneGroup>,
     /// Hard constraints and targets for this session/week.
     pub constraints: Constraints,
-    /// Session-level modifier inputs the core owns (flare only, schema
-    /// v4: readiness is retired (DEC-READINESS-25) and
-    /// deload/taper/per-lift adjustment are adapter-owned — see
-    /// `rust/README.md` modifier ownership). `None` is unknown and
-    /// neutral, never assumed favourable; it is named in diagnostics.
+    /// Session-level modifier inputs the core owns (flare only:
+    /// readiness is retired (DEC-READINESS-25) and taper only blocks
+    /// top-set structure — see `rust/README.md` modifier ownership).
+    /// `None` is unknown and neutral, never assumed favourable; it is
+    /// named in diagnostics.
     pub modifiers: ModifierInputs,
     /// DUP (weekly undulation) session facts, resolved adapter-side
     /// from the YAML cycle and block anchor (schema v6, issue #96).
@@ -49,6 +49,12 @@ pub struct ResolverInput {
     /// multi-week landmark averages resolved adapter-side; the core
     /// owns the obligation to add the set (or record why it cannot).
     pub under_mev: UnderMevInput,
+    /// Deload decision facts (schema v7, issue #96 PR A): the adapter
+    /// computes scheduled/reactive/scope/acceptance and supplies the
+    /// decision; the core owns the arithmetic (sets/load/RIR in scope)
+    /// and the suggestion-only outcome when unconfirmed. Decision
+    /// derivation moving into the core is a later issue (#98).
+    pub deload: DeloadInput,
     /// Algorithm settings, all supplied: criterion order, role-quality
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
@@ -317,6 +323,139 @@ pub struct UnderMevInput {
     pub groups: Vec<UnderMevGroup>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Per-candidate injury-ceiling + per-lift facts (schema v7).
+pub struct CandidateLoadAdjustment {
+    /// Lowest active-region ceiling loading this exercise, resolved
+    /// adapter-side from the injury signal + YAML link table and
+    /// `load_ceiling` values (1.0 = no ceiling; low back excluded).
+    pub injury_ceiling: f64,
+    /// Per-lift performance component scores (0..1, neutral 0.5),
+    /// keyed `e1rm`/`rir`/`vbt`; absent = component unavailable,
+    /// never assumed favourable.
+    pub lift_components: BTreeMap<String, f64>,
+    /// Working sets in the lift's last session (note provenance).
+    pub lift_n_sets: u32,
+    /// Last session date for the lift, if any (note provenance).
+    pub lift_last_date: Option<String>,
+}
+
+impl Default for CandidateLoadAdjustment {
+    fn default() -> Self {
+        Self {
+            injury_ceiling: 1.0,
+            lift_components: BTreeMap::new(),
+            lift_n_sets: 0,
+            lift_last_date: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Deload facts (schema v7, issue #96 PR A). The decision itself —
+/// scheduled vs reactive, scope, owner acceptance — is computed
+/// adapter-side and supplied as a fact (derivation in core is #98);
+/// the core owns the arithmetic and the notes/warnings outcome.
+pub struct DeloadInput {
+    /// The applied decision, if any (accepted scheduled or automatic
+    /// reactive). `None` = no deload reduction this session.
+    pub applied: Option<DeloadDecisionFact>,
+    /// An unconfirmed scheduled deload: suggestion-only. The core
+    /// records the note/warning and changes no set, load or RIR.
+    pub suggestion: Option<DeloadSuggestionFact>,
+    /// Prescription arithmetic constants, exported from
+    /// `deload.v1.yaml` `prescription` (profile-resolved); always
+    /// present so the document states the configuration honestly.
+    pub config: DeloadConfigFacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One applied deload decision, as resolved adapter-side. Scope is
+/// explicit so the core never applies a full deload and undoes it:
+/// `full` reduces every item, `local`/`spinal_cost` only the named
+/// exercises.
+pub struct DeloadDecisionFact {
+    pub trigger: String,
+    pub reason: String,
+    pub block_week: Option<u32>,
+    /// `full` | `local` | `spinal_cost`.
+    pub scope: String,
+    /// `mapped` | `attributed` | `mixed` (full decisions: `mapped`).
+    pub scope_source: String,
+    /// Usable attributed lifts that narrowed a local scope.
+    pub attribution: Vec<serde_json::Value>,
+    pub regions: Vec<String>,
+    pub patterns: Vec<String>,
+    /// Evidence rows, carried for note parity.
+    pub evidence: Vec<serde_json::Value>,
+    pub policy: String,
+    /// Exercises in scope for `local`/`spinal_cost`; empty for `full`.
+    pub exercise_ids: Vec<String>,
+}
+
+impl DeloadDecisionFact {
+    /// Whether this decision may change one exercise's item.
+    #[must_use]
+    pub fn applies_to(&self, exercise_id: &str) -> bool {
+        self.scope == "full" || self.exercise_ids.iter().any(|id| id == exercise_id)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// An unconfirmed scheduled deload. `reason` is the composed
+/// suggestion copy (adapter wording, `features.deload.suggestion_copy`
+/// — the core never invents policy copy).
+pub struct DeloadSuggestionFact {
+    pub trigger: String,
+    pub reason: String,
+    pub block_week: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Deload prescription arithmetic (YAML `deload.prescription`).
+pub struct DeloadConfigFacts {
+    pub set_reduction: u32,
+    pub minimum_sets: u32,
+    pub include_essential: bool,
+    pub load_multiplier: f64,
+    pub rir_add: u32,
+    /// Primary-compound RIR cap after the add.
+    pub primary_rir_cap: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Injury-ceiling bands + per-lift policy (YAML
+/// `thresholds.load_adjustment`), supplied in full.
+pub struct LoadAdjustmentSettings {
+    /// Score bands, highest `min_score` first: the first band the
+    /// ceiling score reaches gives factor + RIR bump. A triggered
+    /// per-lift adjustment steps one band down, never further.
+    pub factor_bands: Vec<FactorBand>,
+    /// RIR target cap after the adjustment bump.
+    pub rir_cap: u32,
+    /// Per-lift component weights, keyed `e1rm`/`rir`/`vbt`.
+    pub lift_weights: BTreeMap<String, f64>,
+    /// Signed adjustment at or below this triggers one step down.
+    pub lift_trigger_threshold: f64,
+    /// Components of which at least one must be present to trigger.
+    pub lift_corroborating: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One factor band.
+pub struct FactorBand {
+    pub min_score: f64,
+    pub factor: f64,
+    pub rir_bump: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 /// Demand level for one dimension. Dimension-specific claim, not a
@@ -464,6 +603,15 @@ pub struct Candidate {
     /// apply, the outcome is fallback/`safety_override` under either
     /// intent: safety outranks optional structure.
     pub top_set_safety_override: bool,
+    /// Injury-ceiling + per-lift component facts (schema v7, issue
+    /// #96 PR A). The ceiling is resolved adapter-side from the injury
+    /// signal and YAML link table (low back excluded, MOD-BACK-001
+    /// owns it); the lift components are history-derived scores. The
+    /// core derives the factor/RIR bump from the supplied YAML bands
+    /// and weights (`settings.load_adjustment`) — no policy number is
+    /// compiled in, and neither fact steers selection: both are load
+    /// reducers applied to the winner, as the Python stage did.
+    pub load_adjustment: CandidateLoadAdjustment,
     /// Equipment label, if the exporter knows it. Currently always `None`:
     /// the taxonomy carries no equipment field (documented stub).
     pub equipment: Option<String>,
@@ -552,10 +700,11 @@ pub struct TopSetConstraint {
     /// ceiling: structure withholds as outside policy. With DUP,
     /// the slot's final-scheme RIR (`DupSlot::top_rir`) wins.
     pub top_rir: Option<u32>,
-    /// Session blockers that prevent top-set structure, resolved by the
-    /// exporter/adapter (deload, competition taper, flare). These only
-    /// withhold structure in core; the deload load/set reduction itself
-    /// is adapter-owned and runs after conversion.
+    /// Session blockers that prevent top-set structure, resolved by
+    /// the exporter (competition taper, flare). An applied deload also
+    /// blocks structure; the core derives that from `deload.applied`
+    /// (schema v7) rather than a second stamped flag that could
+    /// disagree with the decision fact.
     pub blockers: TopSetBlockers,
 }
 
@@ -565,7 +714,6 @@ pub struct TopSetConstraint {
 // Independent facts, not a state machine (same rationale as Candidate).
 #[allow(clippy::struct_excessive_bools)]
 pub struct TopSetBlockers {
-    pub deload: bool,
     pub taper: bool,
     pub flare: bool,
 }
@@ -573,10 +721,9 @@ pub struct TopSetBlockers {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Session-level modifier inputs the core owns. Unknown (`None`) is
-/// neutral. Deload, taper and per-lift adjustment deliberately have no
-/// field here: the adapter owns them (deload/per-lift reducers run after
-/// conversion; taper only blocks top-set structure), so a core load
-/// multiplier for any of them would double-apply or invent policy.
+/// neutral. Deload and per-lift adjustment have their own fact blocks
+/// (`deload`, candidate `load_adjustment`, schema v7); taper only
+/// blocks top-set structure and has no load multiplier anywhere.
 pub struct ModifierInputs {
     /// Symptom flare level 0..=3, if a reading exists.
     pub flare_level: Option<u8>,
@@ -616,6 +763,10 @@ pub struct Settings {
     pub time: TimeSettings,
     /// Modifier policy constants, supplied — core owns arithmetic only.
     pub modifiers: ModifierSettings,
+    /// Injury-ceiling bands + per-lift weights/threshold (schema v7),
+    /// exported from `thresholds.v1.yaml` `load_adjustment`; a missing
+    /// YAML key fails the export, never a code default.
+    pub load_adjustment: LoadAdjustmentSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

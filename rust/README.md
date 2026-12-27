@@ -10,24 +10,30 @@ owner enables explicitly.
 
 **Status: P3 implemented and owner-judged ("it works", 2026-12-26);
 exporter optimisation done; flagged Rust prescriber implemented
-(issue #80 next step 2), default off; issue #96 moves DUP and
-under-MEV into the core.** Selection
+(issue #80 next step 2), default off; issue #96 moves programme
+shaping and load reduction into the core in stacked PRs (DUP +
+under-MEV, then deload + injury ceiling/per-lift).** Selection
 (eligibility, dwell, exhaustive search, evaluator/role-quality
 hierarchy, typed infeasibility) plus clean modifiers, load solving,
 top-set/back-offs, warm-ups, volume ledger and time estimate (P2),
 programme shaping (DUP final scheme and the under-MEV added set,
-issue #96), and
+issue #96), load reduction (injury ceiling, per-lift step and
+deload arithmetic from exported facts, issue #96 PR A), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-plus `needs_load_basis`, never invented. Schema version is **6**
-(issue #96 broke v5 clean-slate: resolved DUP facts per slot, the
-session undulation plan and multi-week under-MEV landmark facts are
-exported, and assignment/diagnostics carry the final scheme and
-added sets; issue #88 broke v3: the invented readiness/deload/taper
-core modifiers and per-lift adjustment fields are removed — readiness
-is retired (DEC-READINESS-25) and deload/taper/adjustment are
-Python-owned; v5 exports the role-quality thresholds/classes that
+plus `needs_load_basis`, never invented. Schema version is **7**
+(issue #96 PR A broke v6 clean-slate: per-candidate injury-ceiling/
+per-lift component facts, the deload decision/suggestion/config
+block and `settings.load_adjustment` are exported, assignment
+carries `load_reduction`, diagnostics carry the deload/suggestion/
+load-adjustment outcomes, and the top-set deload blocker derives
+from the decision fact; issue #96 first PR broke v5: resolved DUP
+facts per slot, the session undulation plan and multi-week
+under-MEV landmark facts; issue #88 broke v3: the invented
+readiness/deload/taper core modifiers are removed — readiness is
+retired (DEC-READINESS-25) and taper is structure-only; v5 exports
+the role-quality thresholds/classes that
 were compiled constants, so a config edit moves Rust as it moves
 Python; see the stage ownership table below. P2 broke v2:
 modifier inputs/constants, continuity anchors, top-set blockers/top
@@ -104,7 +110,7 @@ looks plausible.
   hierarchy) — so adding a criterion in the wrong place is a visible type
   change. Role priority, criterion order, thresholds and
   ordinal class values are supplied in `settings.role_quality`
-  (exported from `resolver-role-quality.v1.yaml`, schema v6); unknown
+  (exported from `resolver-role-quality.v1.yaml`); unknown
   criterion names are skipped with a limitation, never guessed.
 - **Search.** Exhaustive DFS over complete assignments, units assigned
   most-constrained-first, with spinal / required-pattern / lexicographic
@@ -348,7 +354,7 @@ named limitation (`code:slot_id` in `diagnostics.limitations` and
 `quality_key.limitations`), never optimistic.
 
 Role classes (§6.1; class values and thresholds supplied from
-`resolver-role-quality.v1.yaml`, schema v6):
+`resolver-role-quality.v1.yaml`):
 
 - **Main specificity:** same lift 3, same lift-group family 2, same
   pattern 1, another permitted pattern 0; unknown previous choice
@@ -388,7 +394,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 6 (`schema_version: 6`). Unknown versions are rejected with
+Schema version 7 (`schema_version: 7`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -401,15 +407,16 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `6`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `7`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (default `[]`) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
-| `modifiers` | object | Core-owned modifier inputs: `flare_level` only. Readiness is retired; deload/taper/per-lift adjustment are Python-owned and have no core field. |
+| `modifiers` | object | Core-owned modifier inputs: `flare_level` only. Readiness is retired; taper is structure-only. |
+| `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object \| null | Resolved DUP session facts (issue #96): `cycle_week` and the ordered `plan` of `{layer, scheme_name}` rows, in configured layer order so the `DUP week …` warning matches the Python path exactly. `null` = no anchor / cycle disabled; template schemes stand. The YAML cycle and block anchor resolve adapter-side; the core never reads them. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `max_sets_per_item`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
-| `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, warm-up, time. |
+| `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, load adjustment, warm-up, time. |
 
 ### `session`
 
@@ -425,7 +432,7 @@ core to re-derive meaning from raw config.
 | `id` | string | Slot id, unique within the session (e.g. `squat_main`). |
 | `role` | enum | `main` \| `secondary` \| `accessory` \| `power`. Drives role-quality criteria. Power = intent/quality, not a load target. |
 | `essential` | bool | Non-negotiable session structure: empty eligible pool is typed infeasibility (non-essential skips with warning); also gates warm-ups via `settings.warmup.apply_to_essential` (P2) and mandatory tax axes. |
-| `scheme` | object | Template prescription for whoever fills the slot. Belongs to the slot alternative, not the exercise. Final reps may differ under DUP (`dup`, below); sets change only via under-MEV. |
+| `scheme` | object | Template prescription for whoever fills the slot. Belongs to the slot alternative, not the exercise. Final reps may differ under DUP (`dup`, below); sets change via under-MEV addition and deload reduction. |
 | `dup` | object \| null | Resolved DUP facts for this slot (issue #96): `layer`, plan `scheme_name` + reps, `fallback_name` + reps, `excluded_exercise_ids`, `override_exercise_ids` (maximal-hinge allowlist from YAML, only when the override is on), `warning_exercise_ids` (maximal-hinge warning set), and per-final-scheme `top_rir` / `fallback_top_rir` (nullable: configured RIR above the ceiling withholds top-set structure). The core applies the fallback exactly when the chosen exercise is excluded and not override-allowed; a main-only scheme on a non-essential slot is pre-resolved to its fallback by the exporter. Power and forced slots carry `null`, and the core defensively ignores DUP on power slots. |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
 | `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
@@ -473,6 +480,7 @@ core to re-derive meaning from raw config.
 | `exposure` | object \| null | Main candidates only: `intensity` (planned Epley ratio estimate, not a load), `e1rm_quality`, `e1rm_age_days`, each nullable. `null` elsewhere / no basis. |
 | `top_set_would_apply` | bool \| null | Supplied top-set eligibility fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). **The eligibility authority** for evaluator gate, top-set structure and validity checker alike: `false` withholds structure even for a taxonomy main lift, `true` applies even without the flag, `null` (unknown) is neutral and falls back to `main_lift`. Blockers are separate facts (below). |
 | `injury_regions` | array of string | Active injury regions this exercise is linked to; soft load counts only linked work. Never a filter. |
+| `load_adjustment` | object | Injury-ceiling + per-lift facts (schema v7): `injury_ceiling` resolved adapter-side from the injury signal and YAML link table/`load_ceiling` (1.0 = none; low back excluded, MOD-BACK-001 owns it), `lift_components` history scores (`e1rm`/`rir`/`vbt`, absent = unavailable, never favourable), `lift_n_sets`, `lift_last_date`. The core derives factor/bump/trigger from `settings.load_adjustment`; neither fact steers selection. |
 | `equipment` | string \| null | **Stub: always `null`** (no taxonomy field). |
 
 ### `choose_one_groups[]`
@@ -495,7 +503,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `top_set.backoff_percent` | Back-off load fraction of top set, e.g. 0.85. |
 | `top_set.fallback_above_rir` | Ceiling for top-set RIR. |
 | `top_set.top_rir` | Session-level top-set RIR, resolved with no DUP scheme (off/peak; exporter pins 1 in a competition peak week), or `null` when the configured RIR is above `fallback_above_rir` (structure withholds as outside policy). With DUP, the slot's per-final-scheme `dup.top_rir` / `dup.fallback_top_rir` wins, so the top set sees the scheme it will actually be performed at. No readiness raise. |
-| `top_set.blockers` | Structure-only blocker facts: `deload` (stamped by the adapter when a deload decision is active; the reduction itself is the Python reducer), `taper` (exporter-resolved competition window; blocks structure only, no load multiplier), `flare`. |
+| `top_set.blockers` | Structure-only blocker facts: `taper` (exporter-resolved competition window; blocks structure only, no load multiplier), `flare`. An applied deload also blocks; the core derives that from `deload.applied`, so no second flag can disagree with the decision. |
 | `modifiers.flare_level` | Back-flare level 0–2 or `null` unknown (neutral). The only core modifier input. |
 
 ### `settings`
@@ -511,7 +519,8 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
 | `eligibility.will_do_blocks` / `feels_bad_blocks` | Whether those ratings are suggestion-only (true) or hidden (false) in Python; neither is assignable here. |
 | `injury_preference.*` | Soft regional penalty, never filter/feasibility: `enabled`, `active_regions`, `level_values` (level→risk), `region_weights` (region→dimension→weight). Weights only when enabled. |
-| `modifiers.*` | Core modifier constants: flare multiplier/RIR floors, continuity gap thresholds/multipliers/RIR bump/anchor excess, combined-factor `min_factor`/`max_factor` (`max_factor` 1.0: no core modifier raises a load). No readiness/deload/taper constants — those stages are not core-owned. |
+| `modifiers.*` | Core modifier constants: flare multiplier/RIR floors, continuity gap thresholds/multipliers/RIR bump/anchor excess, combined-factor `min_factor`/`max_factor` (`max_factor` 1.0: no core modifier raises a load). No readiness/taper constants. |
+| `load_adjustment.*` | Injury-ceiling factor bands + RIR cap and per-lift weights/trigger threshold/corroborating components, exported from `thresholds.v1.yaml` `load_adjustment` (fail-fast: a missing YAML key fails the export, never a code default). |
 | `warmup.*` | `enabled`, `percents` ramp fractions, `reps` per rung, `bar_kg`, `bar_reps`, `apply_to_essential`. |
 | `time.set_seconds` / `warmup_estimate_minutes` | Time-estimate constants. |
 
@@ -524,13 +533,13 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `6`. |
-| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template sets + `under_mev_added_sets`) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `rir_low/high`, `load_kg` solved at final reps-low (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg`, `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR). |
+| `schema_version` | Output version, currently `7`. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + `under_mev_added_sets`, then deload reduction) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads, rationale refs), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR). |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
-| `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Effective sets (template + under-MEV additions); no indirect/fractional sets beyond that. Ledger rows exist only for constrained volume groups — an under-MEV group outside that set still adds its set to the item and time estimate, it just has no ledger row. |
-| `time_estimate_minutes` | Effective sets/rest + warm-up allowance estimate, under-MEV additions included. |
-| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`) and under-MEV injury (`MOD-INJURY-001: …`) with Python-identical messages. DUP/under-MEV warnings do not count in the quality-key warning count, so the maximal-hinge warning cannot steer selection away from the prescribed hinge main lift. |
+| `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV additions − deload reduction); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
+| `time_estimate_minutes` | Final sets/rest + warm-up allowance estimate. |
+| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied` (`MOD-DELOAD-001: …`) and `deload_suggestion`, all with Python-identical messages. Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
 
 ### `status: "infeasible"`
 
@@ -568,14 +577,16 @@ into the `injury_modified`/`modified_session` note.
 
 The snapshot `rust` block persists full diagnostics
 (`exclusions`, `dwell_ordering`, `search_order`, `search`,
-`limitations`, `quality_key`, `undulation`, `under_mev`) plus per-slot
+`limitations`, `quality_key`, `undulation`, `under_mev`, `deload`,
+`deload_suggestion`, `load_adjustment`) plus per-slot
 assignment details
 (`modifier_reasons`, `load_unknown_reason`, `adjusted_e1rm_kg`,
 `effective_rir`, final `sets`/`reps_low`/`reps_high`,
-`dup_scheme_name`, `under_mev_added_sets`), alongside seed/source,
+`dup_scheme_name`, `under_mev_added_sets`, `load_reduction`),
+alongside seed/source,
 schema version, CLI name,
 volume ledger, time estimate and warnings. Snapshot slot specs carry
-the final DUP reps and under-MEV sets, not the template scheme. The
+the final DUP reps and final sets, not the template scheme. The
 input document itself is not persisted; only its hash travels.
 
 ### Diagnostics
@@ -590,13 +601,16 @@ input document itself is not persisted; only its hash travels.
 | `limitations[]` | Missing-data limitations for the winning assignment, `code:slot_id` (e.g. `exposure_missing:main`, `stimulus_to_fatigue_missing_rating:acc`). |
 | `undulation` | DUP outcome or `null`: `cycle_week`, ordered `plan`, and `applied[]` per emitted non-power slot (`slot_id`, `exercise_id`, `layer`, final `scheme_name`, final reps, `fallback_used`). Conversion rebuilds the `undulation` plan note and `undulation_week` from this; no Python undulation reducer runs flag-on. |
 | `under_mev` | Under-MEV outcome: `applied`, `changes[]` (`group:exercise+sets`), `exercise_ids[]`, `injury_blocked[]` (`{key, region}` — Python note parity), and `blocked[]` (`{group, reason, region}`) documenting every unmet obligation. Reasons: `injury`, `no_eligible_accessory`, `max_sets_per_item`, `time_target`. An obligation is never silently dropped. |
+| `deload` | Applied-deload outcome in the Python `deload` note shape (decision fields + config + `items_changed_sets`/`items_changed_loads`/`rir_capped`), or `null`. |
+| `deload_suggestion` | Suggestion-only outcome (`trigger`, `reason`, `block_week`, `applied: false`), or `null`. No set, load or RIR changed. |
+| `load_adjustment` | Injury/per-lift outcome: `applied`, `injury_ceiling_applied`, `lift_reduced[]` (stepped-down exercises, template order), `per_lift` note rows for the chosen items. |
 
 ### Error document
 
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[6]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[7]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -609,8 +623,13 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `6`.
-  Issue #96 bumped 5 → 6: `undulation` + per-slot `dup` +
+- One integer `schema_version` for input and output; currently `7`.
+  Issue #96 PR A bumped 6 → 7: candidate `load_adjustment` facts,
+  `deload` decision/suggestion/config, `settings.load_adjustment`,
+  assignment `load_reduction`, diagnostics deload/suggestion/
+  load-adjustment outcomes, top-set deload blocker derived from the
+  decision fact (clean-slate, no shim). Issue #96 first PR bumped
+  5 → 6: `undulation` + per-slot `dup` +
   `under_mev` input facts, nullable `top_rir`, assignment
   `dup_scheme_name`/`under_mev_added_sets` with final sets/reps, and
   diagnostics `undulation`/`under_mev` outcomes (clean-slate, no
@@ -618,7 +637,7 @@ Infeasibility is not an error and never uses this shape.
   `settings.role_quality` (role priority, thresholds, class scales,
   mandatory tax axes exported from config). Issue #88 also bumped 3 → 4: readiness/deload/taper/adjustment modifier
   inputs, constants and blockers removed clean-slate (readiness
-  retired; the rest Python-owned), `max_factor` 1.0.
+  retired; taper structure-only), `max_factor` 1.0.
   P2 bumped 2 → 3: modifier inputs/constants, continuity anchors,
   top-set blockers/top RIR, warm-up-set seconds, load output fields.
   P1 bumped 1 → 2: required-field adds/renames (`previous_choice`,
@@ -882,18 +901,27 @@ overwritten. The item builder receives the final shape (DUP reps,
 under-MEV sets), so Python-supplied double-progression/bodyweight
 loads and warm-up ramps are built for the prescribed scheme —
 double-progression load stays prior-load based and reps-independent,
-exactly as flag-off; the core does not e1RM-solve it. The
-`undulation`/`undulation_week`/`under_mev` notes come from core
-diagnostics (under-MEV items carry the `MOD-VOL-002` rationale ref);
-no Python undulation or under-MEV reducer runs flag-on. After
-conversion the Python-owned stages run as
-post-conversion reducers in the Python pipeline's order (per-lift
-adjustment + injury ceiling, back-flare, automatic load-stack cap,
-VBT targets, exposure/MRV/spinal trims, technique throttle, minimum
-session, deload, time fit) and finalisation runs unchanged — they
-can only trim or reduce, never re-select; top-set groups are
-reconciled with any reducer that moves load/RIR (one RIR step is
-absorbed by the top-set ceiling, more dismantles to straight sets).
+exactly as flag-off; the core does not e1RM-solve it, but conversion
+scales adapter-supplied loads by the core-decided
+`supplied_load_ratio` (injury/per-lift factor, Epley re-solve ratio
+for the RIR bump, deload ratio), rounded down to the increment.
+The `undulation`/`undulation_week`/`under_mev`/`deload`/
+`deload_suggestion`/`per_lift_adjustment` notes come from core
+diagnostics; no Python undulation, under-MEV, injury/per-lift or
+deload reducer runs flag-on. The three load-reduction warnings are
+re-inserted at the pipeline positions their Python stages occupied
+(injury/per-lift after conversion, deload after minimum session,
+suggestion last). After conversion the remaining Python-owned
+stages run as post-conversion reducers (back-flare, automatic
+load-stack cap, VBT targets, exposure/MRV/spinal trims, technique
+throttle, minimum session, time fit) and finalisation runs
+unchanged — they can only trim or reduce, never re-select; top-set
+groups are reconciled with any reducer that moves load/RIR. Order
+deviations from the Python pipeline are deliberate and documented
+in the PR: core deload/injury arithmetic now precedes the trims,
+technique throttle and minimum session (most-restrictive load
+factors prevent double cuts; RIR floors/caps compose in core
+order).
 Unsupported shapes fail clearly rather than silently
 using Python: accessory-only sessions, applying a stored selection,
 projected forecast items, and the weekly volume-drop shape. Internal
@@ -933,19 +961,20 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
 | Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Gaps vs Python: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss, session-gap vs per-exercise-gap trigger differs. `continuity_calibration` note says not-applied. |
 | Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
-| Injury ceiling + per-lift adjustment | (b) Python reducer (added) | Same stage/order as Python; top-set groups reconciled, warm-ups rebuilt. |
+| Injury ceiling + per-lift adjustment | (a) Rust core (issue #96 PR A) | Exporter supplies ceiling + component facts and YAML bands/weights; core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Adapter-supplied loads scale by `supplied_load_ratio` in conversion. |
 | Back-flare effort hold + erector dose | (b) Python reducer (added) | Core already floors covered items (hold reviews, never a second cut); dose ceiling and uncovered essential holds are Python's. |
-| Automatic load-stack cap (20%) | (b) Python reducer (added) | Over cumulative core×injury/lift factor; decay already in e1RM basis. |
+| Automatic load-stack cap (20%) | (b) Python reducer (added) | Over the cumulative factor including core injury/lift/deload; decay already in e1RM basis. Moves to core in issue #96 PR B. |
 | Weekly volume budget / compensation | (c) Dropped | Not equivalent: core only *selects* among fixed-set slots so done+session total lands in the weekly band (symmetric closeness); it cannot move/add/trim sets per group, project remaining sessions, add a compensation exercise, or run the drop template. Python budget does all of those. Enabled flags + not-applied status in notes. |
 | Under-MEV progression | (a) Rust core (issue #96) | Exporter supplies multi-week landmark facts; each under group is a hard obligation: the core adds `min(add_sets, max_sets_per_item − sets)` to the first eligible non-essential assignment in template order whose volume-target key matches (only that item is considered, as in Python). Injury / no eligible accessory / ceiling / time-target blocks are documented in `diagnostics.under_mev.blocked`, never silently dropped; the time block is judged on the evaluator estimate including earlier additions (a deliberate deviation from Python, which added then let time-fit trim). Effective sets feed band, ledger, role quality, injury load and time. Note/warning parity: `applied`/`changes`/`exercise_ids`/`injury_blocked`, `MOD-VOL-002`, `MOD-INJURY-001`. Exposure trim skips under-MEV-touched exercises. |
-| Exposure trim, MRV volume cap, spinal trim | (b) Python reducers (added) | One-directional trims of non-essential work, Python order. |
+| Exposure trim, MRV volume cap, spinal trim | (b) Python reducers (added) | One-directional trims of non-essential work. Move to core in issue #96 PR B. |
 | Undulation (DUP) | (a) Rust core (issue #96) | Exporter resolves the YAML cycle + block anchor to a session plan and per-slot scheme/fallback/exclusion/override/warning facts; the core applies the final scheme per chosen candidate (fallback when excluded and not override-allowed; power untouched) and solves loads/top-set/warm-ups at final reps. The Python undulation reducer no longer runs flag-on. `undulation`/`undulation_week` notes, `DUP week …` and maximal-hinge warnings match the Python path. Forced substitution is neutral: forced slot `dup: null`, session programme facts neutralised on prune. |
 | Recovery guard, same-date session | (b) Python reporting (added) | Advisory notes/warnings, no item change. |
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core + rebuilds | Ramps rebuilt when a reducer moves a load. |
-| VBT, technique throttle, minimum session, time fit, finalise | (b) Python reducers | As before, Python order. |
+| VBT, finalise | (b) Python | As before. |
+| Technique throttle, minimum session, time fit | (b) Python reducers | Move to core in issue #96 PR C. |
 | Seed | Adapter | UI override > stored snapshot seed (same date/type, via `build_prescription`: web prescribe, CLI `--force`, iOS worker, pre-generation) > entropy. |
-| Deload | (b) Python reducer | Scoped reduction post-conversion; adapter stamps top-set blocker only — no core deload modifier, no double-apply. |
+| Deload | (a) Rust core arithmetic (issue #96 PR A) | Decision supplied as a fact (adapter computes scheduled/reactive/scope/acceptance; derivation in core is #98); core applies sets/load/RIR in scope as the most restrictive single factor, suggestion-only when unconfirmed, and blocks top-set structure. No Python deload reducer flag-on. |
 
 ## P2 load design (clean-slate modifiers)
 
@@ -955,12 +984,15 @@ unknown e1RM → null + `needs_load_basis`; minimum-session deferred;
 exporter supplies blocker facts; time constants supplied. Standing
 principle: no backward-compatibility debt — schema breaks freely.
 Issue #88 removed the P2-invented readiness/deload/taper
-core modifiers: readiness is retired, deload is the scoped Python
-reducer, taper only blocks the top set in Python — none of them may
-move a core load, and no core modifier raises one (`max_factor` 1.0).
+core modifiers: readiness is retired and taper only blocks the top
+set. Issue #96 PR A reintroduces deload and injury/per-lift
+reduction as fact-driven core arithmetic (supplied decision,
+ceiling and component facts; YAML constants), not invented
+multipliers. No core modifier raises a load (`max_factor` 1.0).
 
-Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
-→ `top_set.rs` → `warmup.rs`; `volume.rs`/`time.rs` account):
+Pipeline for the winning assignment only (`modifiers.rs` →
+`programme::reduce_slot` → `top_set.rs` → `loads.rs` → `warmup.rs`;
+`volume.rs`/`time.rs` account on final sets):
 
 - **Flare:** level ≥ 2 reduces main/spinal-loading lifts and floors
   RIR; mild flare only floors main-lift RIR.
@@ -972,32 +1004,46 @@ Pipeline for the winning assignment only (`modifiers.rs` → `loads.rs`
   `modifier_reasons` entry; unknown inputs are neutral limitations.
 - **Programme shaping first (issue #96):** the final DUP scheme
   (plan scheme, or fallback for an excluded, non-override candidate;
-  power untouched) fixes reps, and the under-MEV plan fixes effective
-  sets, before any load arithmetic. Evaluator/search accounting uses
-  the same effective sets, so selection, ledger and time cannot
-  disagree with the emitted assignment.
-- **Load:** `e1RM / (1 + (final_reps_low + effective_RIR)/30)`,
-  rounded **down** to the candidate increment.
-- **Top set:** main slot, ≥2 sets, usable load, supplied
-  `top_set_would_apply` not false, no blocker (deload/taper/flare —
-  structure-only facts; none scales the load). Blocked =
-  `fallback` (preferred) / `unsatisfied` (required);
-  safety-override = `fallback`/`safety_override` under either intent.
-  Top RIR resolves per final DUP scheme (fallback scheme for a
-  fallback candidate; session constraint otherwise; peak week pins
-  1), capped at `fallback_above_rir`; a null resolved RIR withholds
-  structure as outside policy. Groups use final reps and effective
-  sets, ordered top then back-offs; not extra volume.
+  power untouched) fixes reps, and the under-MEV plan fixes
+  pre-reduction sets, before any load arithmetic. Selection
+  accounting uses those sets; the emitted ledger/time use final
+  sets after the deload reduction.
+- **Load reduction (issue #96 PR A):** injury-ceiling band factor/
+  RIR bump from the supplied YAML bands; a corroborated per-lift
+  trigger steps one band down, never further; then an applied
+  deload in scope cuts sets (floor, never raises), adds RIR
+  (primary-compound cap) and applies its load multiplier as the
+  most restrictive single factor against the cumulative factor
+  already applied — never multiplied on top of a stricter
+  reduction. An unconfirmed scheduled deload is suggestion-only:
+  note/warning, no arithmetic. Selection never sees any of this.
+- **Load:** `e1RM / (1 + (final_reps_low + effective_RIR)/30)` at
+  the final effective RIR, rounded **down** to the candidate
+  increment. Adapter-supplied loads scale by `supplied_load_ratio`
+  in conversion.
+- **Top set:** main slot, ≥2 final sets, usable load, supplied
+  `top_set_would_apply` not false, no blocker (applied deload
+  derived from the decision fact, taper, flare; blockers are
+  checked before the set count). Blocked = `fallback` (preferred) /
+  `unsatisfied` (required); safety-override =
+  `fallback`/`safety_override` under either intent. Top RIR resolves
+  per final DUP scheme (fallback scheme for a fallback candidate;
+  session constraint otherwise; peak week pins 1), plus a one-step
+  injury/per-lift bump, capped at `fallback_above_rir`; a bump of
+  two or more withholds structure (`adjustment_rir_bump_{n}`); a
+  null resolved RIR withholds as outside policy. Groups use final
+  reps/sets, ordered top then back-offs; not extra volume.
 - **Warm-ups:** supplied percents/reps of heaviest group load, rounded
   down, ascending, below working load, empty-bar rung first when it
   fits. Not working volume.
-- **Volume/time:** ledger deficit/surplus vs target, band position
-  consistent with the P1 gate, all on effective sets (under-MEV
-  additions included); time =
-  `Σ effective_sets×(set_seconds+rest) + warmup_sets×warmup_set_seconds`.
+- **Volume/time:** ledger deficit/surplus vs target and band
+  position on final prescribed sets; time =
+  `Σ final_sets×(set_seconds+rest) + warmup_sets×warmup_set_seconds`.
+  The quality key's volume/time remain selection-time.
 
 All policy constants are supplied in `settings.modifiers` /
-`settings.warmup` / `settings.time`; core owns arithmetic only. A
+`settings.load_adjustment` / `deload.config` / `settings.warmup` /
+`settings.time`; core owns arithmetic only. A
 missing `injury_preference.level_values` entry reads the neutral
 unknown value, never 0.0.
 
@@ -1061,10 +1107,11 @@ injury-emptied — both sides correctly refuse). Dwell counters are
 reconstructed from distinct working training days before the date,
 modulo the dwell target (exact while the target is unchanged and no
 counter was hand-edited). Readiness has no field
-(retired); taper/peak resolve in the exporter and deload is the
-Python reducer, so neither is a core modifier in the document. DUP
-and under-MEV facts resolve in the exporter and shape in the core
-(issue #96, schema v6). Sessions predating the athlete-profile session
+(retired); taper/peak resolve in the exporter. DUP, under-MEV,
+injury/per-lift and deload facts resolve in the exporter/adapter
+and shape in the core (issue #96, schema v7); the corpus build
+passes no deload decision, so deload arithmetic is exercised by
+unit/prescriber tests, not the corpus. Sessions predating the athlete-profile session
 target (`max_session_minutes` unset as-of) classify as `pre_profile`
 and are excluded from statistics — no resolver history to judge.
 Infeasible sessions dump per-candidate exclusion reasons into the
@@ -1182,8 +1229,13 @@ and the owner judged "it works" (2026-12-26).
 - **Issue #96 first PR:** schema v6; DUP and under-MEV move into the
   core (`programme.rs`), the Python undulation reducer leaves the
   flag-on path, and the validity checker re-derives programme
-  shaping. Remaining Python reducers are classified in the PR body;
-  later #96 PRs take them one owner at a time.
+  shaping.
+- **Issue #96 PR A:** schema v7; deload (decision supplied as a
+  fact) and injury ceiling/per-lift adjustment move into the core,
+  Python reducers deleted flag-on, notes/warnings parity, validity
+  checker re-derives the reduction. Remaining Python reducers:
+  back-flare + exposure/MRV/spinal trims + load-stack cap (PR B),
+  technique throttle + minimum session + time fit (PR C).
 
 Each phase a PR to `development`.
 
@@ -1206,12 +1258,12 @@ Each phase a PR to `development`.
   real-corpus tail (558k/911k sessions), where best-so-far matched
   the exhaustive winner; beam fallback only if best-so-far ever
   misses.
-- Volume ledger/time are effective-set accounting (template sets
-  plus under-MEV additions): no indirect/fractional sets beyond
-  that, no load-dependent structure, rest defaults to 0 only when
-  the scheme carries none. Ledger rows cover constrained groups
-  only. Post-conversion trims make the ledger the core's pre-trim
-  record.
+- Volume ledger/time are final-set accounting (template sets plus
+  under-MEV additions, minus deload reduction): no
+  indirect/fractional sets beyond that, rest defaults to 0 only
+  when the scheme carries none. Ledger rows cover constrained
+  groups only. Post-conversion trims make the ledger the core's
+  pre-trim record.
 - Minimum-session shaping runs as the Python reducer post-conversion;
   it is not exported into the core document.
 - Exposure intensity is a scheme-ratio estimate, not the built
@@ -1224,8 +1276,9 @@ Each phase a PR to `development`.
   (tie-break) does not reflect risk.
 - Substitution load resolution (issue #88 part B) is programme-
   neutral (issue #96): the forced slot carries `dup: null` and the
-  prune step neutralises the session undulation/under-MEV facts, so
-  an amended shape never gains DUP reps or an under-MEV set. It
+  prune step neutralises the session undulation/under-MEV/deload
+  facts and the candidate load-adjustment facts, so an amended
+  shape never gains DUP reps, an under-MEV set, or a reduction. It
   needs no schema change beyond that: the exporter appends one forced `swap-<order>` slot (only
   candidate = the athlete-chosen exercise, amend shape, role main if
   essential else accessory, load source bodyweight/e1RM-if-loadable/

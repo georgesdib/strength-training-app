@@ -1,9 +1,13 @@
 //! Top-set + back-offs structure (P2).
 //!
 //! Eligibility: main role, at least two sets, usable adjusted load, no
-//! blocker (deload/competition taper/flare — structure only; the
-//! deload reduction and per-lift adjustment are adapter-owned and run
-//! after conversion, issue #88).
+//! blocker (applied deload/competition taper/flare). Since schema v7
+//! (issue #96 PR A) the deload blocker is derived from the decision
+//! fact and the injury/per-lift RIR bump shapes the groups: a bump of
+//! one raises the top-set RIR (capped at the fallback ceiling) and
+//! the back-offs take the raised effective RIR; a bump of two or
+//! more withholds structure (`adjustment_rir_bump_{n}`) because the
+//! effort target has moved too far for a top set to mean anything.
 //! Unexpected blockers are `fallback` under preferred intent and
 //! `unsatisfied` under required; the injury-preference safety override
 //! is always `fallback`/`safety_override` — safety outranks structure.
@@ -36,14 +40,22 @@ fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
 }
 
 /// Decide top-set structure for the winning slot. `None` for non-main
-/// slots (structure only applies to the main lift).
+/// slots (structure only applies to the main lift). `slot` carries
+/// final sets/reps; `adjusted` is post-reduction; `rir_bump` and
+/// `effective_rir` come from `programme::reduce_slot`;
+/// `deload_applied` is the decision-fact blocker (any applied scope
+/// blocks, as the Python planner did).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn decide(
     slot: &SlotInput,
     candidate: &Candidate,
     constraint: &TopSetConstraint,
     modifiers: &ModifierInputs,
     adjusted: Option<&Adjusted>,
+    deload_applied: bool,
+    rir_bump: u32,
+    effective_rir: Option<u32>,
 ) -> Option<TopSetBlock> {
     if slot.role != Role::Main {
         return None;
@@ -51,12 +63,11 @@ pub fn decide(
     if constraint.intent == TopSetIntent::Off {
         return Some(block(TopSetStatus::NotApplicable, "intent_off"));
     }
-    if slot.scheme.sets < 2 {
-        return Some(block(TopSetStatus::NotApplicable, "fewer_than_two_sets"));
-    }
     let safety = candidate.top_set_safety_override;
     let b = &constraint.blockers;
-    let blocker = if b.deload {
+    // Blockers before the set-count check: a deload that also cut
+    // the main lift to one set reports the deload, not the count.
+    let blocker = if deload_applied {
         Some("deload")
     } else if b.taper {
         Some("taper")
@@ -68,6 +79,9 @@ pub fn decide(
     if let Some(reason) = blocker {
         let reason = if safety { "safety_override" } else { reason };
         return Some(block(blocked_status(constraint.intent, safety), reason));
+    }
+    if slot.scheme.sets < 2 {
+        return Some(block(TopSetStatus::NotApplicable, "fewer_than_two_sets"));
     }
     // The supplied `top_set_would_apply` fact is the eligibility
     // authority (eligible lift, session-main rule, essential RIR
@@ -118,7 +132,18 @@ pub fn decide(
         };
         return Some(block(blocked_status(constraint.intent, safety), reason));
     };
-    let top_rir = resolved_top_rir.min(constraint.fallback_above_rir);
+    if rir_bump >= 2 {
+        let reason = if safety {
+            "safety_override".to_string()
+        } else {
+            format!("adjustment_rir_bump_{rir_bump}")
+        };
+        return Some(block(blocked_status(constraint.intent, safety), &reason));
+    }
+    // A one-step bump raises the top RIR by one (still capped at the
+    // fallback ceiling); the back-offs take the raised effective
+    // RIR, so the whole structure sits at the easier effort.
+    let top_rir = (resolved_top_rir + rir_bump).min(constraint.fallback_above_rir);
     let inc = candidate
         .load_increment_kg
         .filter(|i| *i > 0.0)
@@ -139,7 +164,11 @@ pub fn decide(
             sets: slot.scheme.sets - 1,
             reps_low: slot.scheme.reps_low,
             reps_high: slot.scheme.reps_high,
-            rir: slot.scheme.rir_low,
+            rir: if rir_bump > 0 {
+                effective_rir.or(slot.scheme.rir_low)
+            } else {
+                slot.scheme.rir_low
+            },
             load_kg: Some(backoff_load),
         }],
     })
@@ -172,7 +201,17 @@ mod tests {
     fn applied_top_and_backoffs() {
         let (doc, s, c) = setup(TopSetIntent::Preferred);
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
         assert_eq!(out.top_set.unwrap().load_kg, Some(165.0));
         assert_eq!(out.back_offs[0].sets, 2);
@@ -182,18 +221,47 @@ mod tests {
     #[test]
     fn blocker_fallback_vs_unsatisfied_and_safety_override() {
         let (mut doc, s, mut c) = setup(TopSetIntent::Preferred);
-        doc.constraints.top_set.blockers.deload = true;
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            true,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("deload"))
         );
         doc.constraints.top_set.intent = TopSetIntent::Required;
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            true,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::Unsatisfied);
         c.top_set_safety_override = true;
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            true,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("safety_override"))
@@ -209,29 +277,79 @@ mod tests {
         c.main_lift = true;
         c.top_set_would_apply = Some(false);
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("outside_policy"))
         );
         doc.constraints.top_set.intent = TopSetIntent::Required;
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::Unsatisfied);
         // Supplied true wins over a false taxonomy flag.
         doc.constraints.top_set.intent = TopSetIntent::Preferred;
         c.main_lift = false;
         c.top_set_would_apply = Some(true);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
         // Unknown fact is neutral: taxonomy flag decides.
         c.top_set_would_apply = None;
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("outside_policy"))
         );
         c.main_lift = true;
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
     }
 
@@ -243,7 +361,17 @@ mod tests {
         doc.constraints.top_set.blockers.taper = true;
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.e1rm_kg, 200.0);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, Some(&adj)).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            0,
+            Some(2),
+        )
+        .unwrap();
         assert_eq!(
             (out.status, out.reason.as_deref()),
             (TopSetStatus::Fallback, Some("taper"))
@@ -253,9 +381,29 @@ mod tests {
     #[test]
     fn off_and_non_main() {
         let (doc, s, c) = setup(TopSetIntent::Off);
-        let out = decide(&s, &c, &doc.constraints.top_set, &doc.modifiers, None).unwrap();
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            None,
+            false,
+            0,
+            None,
+        )
+        .unwrap();
         assert_eq!(out.status, TopSetStatus::NotApplicable);
         let acc = slot("acc", Role::Accessory, false, vec![candidate("x", "core")]);
-        assert!(decide(&acc, &c, &doc.constraints.top_set, &doc.modifiers, None).is_none());
+        assert!(decide(
+            &acc,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            None,
+            false,
+            0,
+            None
+        )
+        .is_none());
     }
 }

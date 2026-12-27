@@ -78,19 +78,31 @@ Known stubs (also in rust/README.md):
   per distinct (session, exercise) exposure already performed this week,
   with no set-count or intensity factor. Divergence reports must note the
   unit difference.
-* Modifier facts (schema v4/v5, issue #88): continuity gap/anchor per
-  candidate (from last-used date and e1RM basis), flare level from
-  dated symptom state, flare/continuity constants from thresholds,
-  warm-up/time config. Modifier ownership is split: the core owns
-  flare/continuity only. Readiness is retired (DEC-READINESS-25) and
+* Modifier facts (issue #88): continuity gap/anchor per candidate
+  (from last-used date and e1RM basis), flare level from dated
+  symptom state, flare/continuity constants from thresholds,
+  warm-up/time config. Readiness is retired (DEC-READINESS-25) and
   has no field; competition taper/peak resolve here from the athlete
   profile via `top_set.competition_window` (taper blocks top-set
   structure only, peak sets top RIR 1 — Python has no taper load
-  multiplier); deload and per-lift adjustment/injury ceiling are
-  Python reducers after conversion (the adapter stamps the deload
-  top-set blocker; the core never multiplies a deload factor, so the
-  scoped Python deload cannot double-apply). Minimum-session shaping
-  remains deferred.
+  multiplier).
+* Load reduction (schema v7, issue #96 PR A): the injury ceiling and
+  per-lift component scores are resolved here per candidate (injury
+  signal + YAML link table/`load_ceiling`, history components with
+  the VBT calibration), the factor bands/weights/threshold travel in
+  `settings.load_adjustment` from `thresholds.v1.yaml`, and the
+  deload prescription constants travel in `deload.config` from the
+  profile-resolved `deload.v1.yaml`. The deload *decision* itself is
+  a request fact the adapter stamps (`rust_prescriber.export_document`:
+  scheduled/reactive/scope/acceptance stay adapter-side, derivation
+  in core is issue #98); the exporter alone emits applied/suggestion
+  null. The core owns the arithmetic, so no Python injury/per-lift/
+  deload reducer runs flag-on and nothing can double-apply. The
+  history frame is bounded to the e1RM window, so a lift whose last
+  session predates it exports neutral components where the flag-off
+  full-history compute might still see them; continuity owns the
+  return-after-gap reduction for those lifts. Minimum-session
+  shaping remains deferred.
 * Role-quality policy (since schema v5, issue #88): role priority, criterion
   order, thresholds and ordinal class values are exported from
   `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
@@ -133,9 +145,17 @@ from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import demands as demands_feature
-from strength_coach.features import e1rm_decay, e1rm_source, injury_signal, volume
+from strength_coach.features import (
+    e1rm_decay,
+    e1rm_source,
+    injury_signal,
+    lift_adjustment,
+    vbt_calibration,
+    volume,
+)
 from strength_coach.prescribe import (
     generator,
+    load_guard,
     role_quality,
     selection_tax,
     summary,
@@ -156,7 +176,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -429,6 +449,7 @@ def _candidate(
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
     for_date: str,
+    load_adjustment: Mapping[str, Any],
     dup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
@@ -501,6 +522,10 @@ def _candidate(
         "continuity": _continuity(last_used.get(exercise_id), e1rm_basis, for_date),
         # Safety-override selection is not resolved by the exporter yet.
         "top_set_safety_override": False,
+        # Injury-ceiling + per-lift component facts (schema v7): the
+        # core derives factor/bump/trigger from the supplied YAML
+        # bands and weights; neither fact steers selection.
+        "load_adjustment": dict(load_adjustment),
         # Stub: the taxonomy has no equipment field to resolve this from.
         "equipment": None,
     }
@@ -689,6 +714,7 @@ def _forced_slot_document(
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
     for_date: str,
+    load_adjustment: Mapping[str, Any],
 ) -> dict[str, Any]:
     """The appended amendment slot: one forced candidate, amend shape.
 
@@ -786,6 +812,7 @@ def _forced_slot_document(
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 for_date=for_date,
+                load_adjustment=load_adjustment,
             )
         ],
     }
@@ -1061,6 +1088,54 @@ def build_document(
         decay=e1rm_decay.DecayConfig.from_document(view.config.decay),
     )
     e1rm_bases = _e1rm_bases(view, context, thresholds, all_candidates, for_date)
+    # Load-reduction facts (schema v7, issue #96 PR A): injury
+    # ceiling per candidate from the resolved signal + YAML link
+    # table (low back excluded inside load_guard, MOD-BACK-001 owns
+    # it), and per-lift component scores from the bounded history
+    # frame with the profile VBT calibration — the same calibration
+    # the flag-off injury stage builds. One grouped pass for every
+    # pool candidate; the core derives adjustment/trigger/factor.
+    injury_config = (
+        injury_signal.InjuryConfig.from_document(
+            view.config.injuries, taxonomy=view.taxonomy
+        )
+        if view.config.injuries
+        else injury_signal.InjuryConfig.load()
+    )
+    vbt_cal = vbt_calibration.calibrate_recent(
+        context.sets,
+        for_date,
+        window_days=view.features.vbt.window_days,
+        params=view.features.vbt.calibration_params(),
+        entities=taxonomy,
+    )
+    lift_facts = lift_adjustment.components_for(
+        context.sets,
+        all_candidates,
+        for_date,
+        calibration=vbt_cal,
+        entities=taxonomy,
+        config=thresholds.load_adjustment,
+    )
+    load_adjustment_facts = {
+        exercise_id: {
+            "injury_ceiling": float(
+                load_guard.injury_ceiling_from_signal(
+                    exercise_id,
+                    taxonomy.get(exercise_id, {}),
+                    signal=injury,
+                    config=injury_config,
+                )
+            ),
+            "lift_components": {
+                str(name): float(value)
+                for name, value in lift_facts[exercise_id].components.items()
+            },
+            "lift_n_sets": int(lift_facts[exercise_id].n_sets),
+            "lift_last_date": lift_facts[exercise_id].last_date,
+        }
+        for exercise_id in all_candidates
+    }
     role_quality_config = role_quality.RoleQualityConfig.from_document(
         view.config.role_quality
     )
@@ -1175,6 +1250,7 @@ def build_document(
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
                         for_date=for_date,
+                        load_adjustment=load_adjustment_facts[exercise_id],
                         dup=dup_by_slot.get(slot.id),
                     )
                     for exercise_id in raw_pools[slot.id]
@@ -1206,6 +1282,7 @@ def build_document(
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 for_date=for_date,
+                load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
             )
         )
 
@@ -1278,10 +1355,10 @@ def build_document(
                     scheme=None, window=competition, settings=settings
                 )[0],
                 "blockers": {
-                    # Deload is stamped by the adapter when a deload
-                    # decision is active (rust_prescriber.export_document);
-                    # the exporter alone does not resolve deload state.
-                    "deload": False,
+                    # An applied deload blocks top-set structure too;
+                    # the core derives that from the stamped decision
+                    # fact (schema v7), so there is no second flag
+                    # here that could disagree with it.
                     "taper": competition == "taper",
                     "flare": bool(flare_level is not None and flare_level >= 2),
                 },
@@ -1294,6 +1371,23 @@ def build_document(
         },
         "undulation": undulation_doc,
         "under_mev": under_mev_doc,
+        "deload": {
+            # Decision facts are request state the adapter stamps
+            # (rust_prescriber.export_document); the exporter alone
+            # resolves no deload state. Config is the profile-
+            # resolved YAML prescription arithmetic, always present
+            # so the document states the configuration honestly.
+            "applied": None,
+            "suggestion": None,
+            "config": {
+                "set_reduction": int(view.features.deload.set_reduction),
+                "minimum_sets": int(view.features.deload.minimum_sets),
+                "include_essential": bool(view.features.deload.include_essential),
+                "load_multiplier": float(view.features.deload.load_multiplier),
+                "rir_add": int(view.features.deload.rir_add),
+                "primary_rir_cap": int(view.features.deload.primary_rir_cap),
+            },
+        },
         "settings": {
             "dwell": {
                 "target": int(settings.dwell_target),
@@ -1375,6 +1469,10 @@ def build_document(
                 "min_factor": float(thresholds.core_min_factor),
                 "max_factor": float(thresholds.core_max_factor),
             },
+            # Injury-ceiling bands + per-lift policy from
+            # thresholds.v1.yaml (fail-fast in Thresholds parsing);
+            # no number is compiled in here or in the core.
+            "load_adjustment": thresholds.load_adjustment.as_document(),
         },
     }
 

@@ -1,8 +1,9 @@
 # Rust resolver — mechanism as implemented
 
 **Status:** describes the flagged Rust prescriber as built (issues #80
-and #88, stacked PRs #89–#93, part B forced substitution, and issue
-#96 first PR: DUP + under-MEV in the core, schema v6). It is the "what actually runs" companion
+and #88, stacked PRs #89–#93, part B forced substitution, issue #96
+first PR: DUP + under-MEV in the core, and issue #96 PR A: deload +
+injury ceiling/per-lift in the core, schema v7). It is the "what actually runs" companion
 to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
 resolver, still the production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
@@ -21,9 +22,10 @@ is explicitly not required (owner decision, 2026-12-26).
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v6)
+export (Python) → input document (JSON, schema v7)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
+                  → injury/per-lift/deload reduction
                   → loads/modifiers/top-set/warm-ups for the winner)
   → independent validity check (Python, rust_validity)
   → conversion to the existing prescription/snapshot format
@@ -66,7 +68,9 @@ flag-off ones. This covers, among others:
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
 | Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml`, `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`) | `undulation` session plan + per-slot `dup` facts (§7); missing allowlist/unknown scheme fails the export |
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
-| Deload parameters | `config/deload.v1.yaml` | not exported — Python reducer (§6) |
+| Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
+| Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` | `settings.load_adjustment` (§6); missing key fails fast |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` | resolved into per-candidate `load_adjustment.injury_ceiling` |
 | Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`family: power`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; Python rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
@@ -91,7 +95,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 6) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 7) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
 | `EPS` / `EPSILON` float tolerances | validity checker, core evaluator | Representation-error absorption, far below any policy quantity |
@@ -110,11 +114,11 @@ Two values that look alike are deliberately distinct knobs:
   modifier factor (flare × continuity) inside Rust load solving.
   `modifiers.automatic_load_stack_floor` (0.80) is the Python
   automatic load-stack guard over the cumulative factor including
-  injury/lift stages; it runs as a post-conversion reducer flag-on and
-  in the Python pipeline flag-off, so one YAML value governs both
-  paths. The stack floor is stricter because it sees more of the stack;
-  planned reductions (deload, technique throttle) run after it and may
-  still go below.
+  injury/lift/deload reduction; it runs as a post-conversion reducer
+  flag-on (moving to the core in issue #96 PR B) and in the Python
+  pipeline flag-off, so one YAML value governs both paths. The stack
+  floor is stricter because it sees more of the stack; the technique
+  throttle runs after it and may still go below.
 
 Schema breaks are free (clean-slate, no backward-compatibility debt):
 unknown `schema_version` is rejected, never guessed.
@@ -262,24 +266,45 @@ One owner per stage; nothing runs twice. The full table is in
   modifiers were inventions and were removed.
 - **Taper** blocks top-set structure only, exactly as in Python; peak
   week pins top RIR 1. No taper load multiplier anywhere.
-- **Deload** is the scoped Python reducer post-conversion (sets −1,
-  load ×0.90 most-restrictive, RIR +1, suggestion-only until confirmed
-  for scheduled deloads). The adapter stamps only the top-set blocker;
-  wiring deload into the core as well would double-apply and lose
-  scope.
+- **Deload arithmetic is core-owned** (issue #96 PR A, schema v7):
+  the adapter computes scheduled/reactive/scope/acceptance and
+  supplies the decision as a fact (derivation in the core is issue
+  #98); the core applies sets −1 (floor, never raises), load ×0.90
+  as the most restrictive single factor, RIR +1 (primary-compound
+  cap) in scope, blocks top-set structure, and records an
+  unconfirmed scheduled deload suggestion-only with no arithmetic.
+  No Python deload reducer runs flag-on.
+- **Injury ceiling + per-lift adjustment are core-owned** (issue
+  #96 PR A): the exporter resolves the ceiling (injury signal +
+  YAML link table/`load_ceiling`, low back excluded) and per-lift
+  component scores per candidate; the core reads the YAML factor
+  bands/weights from the document, steps one band down on a
+  corroborated trigger, and shapes top-set groups (bump 1 raises
+  top/back-off RIR; bump ≥2 withholds structure). Adapter-supplied
+  loads (double progression, bodyweight, unknown-basis reuse) scale
+  in conversion by the core-decided `supplied_load_ratio`. The
+  exporter's bounded history frame means a lift last performed
+  before the e1RM window exports neutral components where the
+  flag-off full-history compute might still see them; continuity
+  owns that return-after-gap reduction.
 - **Programme shaping is core-owned** (§7): DUP final scheme and
   the under-MEV added set are decided in the core, before loads;
   neither Python reducer runs flag-on. Notes/warnings keep Python
   parity from core diagnostics.
-- **Python post-conversion reducers**, in Python pipeline order:
-  per-lift adjustment + injury load ceiling,
-  back-flare effort hold/erector dose (core already floored covered
-  items; the hold reviews, never cuts twice), automatic load-stack cap
-  (§2), VBT targets, exposure/MRV/spinal trims, technique throttle,
-  minimum session, deload, time fit, finalise. Reducers only trim or
-  reduce; they never re-select. Warm-ups rebuild when a reducer moves
-  a load; top-set groups reconcile (one RIR step absorbed by the
-  top-set ceiling, more dismantles to straight sets).
+- **Python post-conversion reducers**: back-flare effort
+  hold/erector dose (core already floored covered items; the hold
+  reviews, never cuts twice), automatic load-stack cap (§2), VBT
+  targets, exposure/MRV/spinal trims, technique throttle, minimum
+  session, time fit, finalise. Reducers only trim or reduce; they
+  never re-select. Warm-ups rebuild when a reducer moves a load;
+  top-set groups reconcile. Remaining moves: back-flare + trims +
+  stack cap (issue #96 PR B), technique throttle + minimum session
+  + time fit (PR C). Core deload/injury arithmetic now precedes
+  those stages — a deliberate order deviation from the Python
+  pipeline; most-restrictive load factors prevent double cuts, and
+  RIR floors/caps compose in core order (technique throttle compares
+  against the cumulative load factor, so it cannot cut load twice,
+  but its RIR floor now applies after the deload add).
 - **Top-set structure** is core-owned, gated on blockers plus supplied
   `top_set_would_apply` not false, and sees the final DUP scheme:
   groups use final reps/effective sets and the per-final-scheme top

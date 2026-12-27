@@ -1,6 +1,7 @@
-//! Programme shaping owned by the core (schema v6, issue #96):
-//! DUP (weekly undulation) final-scheme resolution and the under-MEV
-//! accessory-set obligation.
+//! Programme shaping owned by the core (issue #96): DUP (weekly
+//! undulation) final-scheme resolution, the under-MEV accessory-set
+//! obligation, and (schema v7, PR A) the injury-ceiling / per-lift /
+//! deload load-reduction arithmetic.
 //!
 //! DUP: the adapter resolves the YAML cycle + block anchor into a
 //! per-slot scheme/fallback/exclusion fact (`input::DupSlot`); the
@@ -29,7 +30,9 @@
 //! warning component: both are programme facts the athlete always
 //! uses, not defects an assignment should be ranked down for
 //! (a maximal-hinge warning must not steer selection away from the
-//! hinge main lift the plan prescribes).
+//! hinge main lift the plan prescribes). Load-reduction warnings
+//! likewise sit outside the key: the ceiling, per-lift step and
+//! deload are applied to the winner only, never selection criteria.
 
 use crate::input::{Candidate, LandmarkStatus, ResolverInput, SlotInput};
 use crate::output::{
@@ -543,5 +546,625 @@ mod tests {
             warnings[1].message,
             "DUP week 3: main maximal, accessory accessory"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Load reduction: injury ceiling + per-lift adjustment + deload
+// (schema v7, issue #96 PR A)
+// ---------------------------------------------------------------------------
+
+/// One winning slot after the core load-reduction arithmetic.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent outcome flags, each read separately
+pub struct ReducedSlot {
+    /// Final prescribed sets (template + under-MEV, deload-reduced).
+    pub sets: u32,
+    /// Final effective RIR (scheme/modifiers, adjustment bump,
+    /// deload add); `None` for power/quality work.
+    pub effective_rir: Option<u32>,
+    /// Adjusted e1RM after flare/continuity, the adjustment factor
+    /// and the deload ratio, when a basis exists.
+    pub adjusted: Option<crate::modifiers::Adjusted>,
+    /// Provenance block emitted on the assignment.
+    pub load_reduction: crate::output::LoadReduction,
+    /// Per-lift note row for this item.
+    pub per_lift: crate::output::PerLiftOutcome,
+    /// The injury/per-lift stage reduced this item.
+    pub reduced: bool,
+    /// The per-lift step actually lowered the factor.
+    pub lift_stepped: bool,
+    pub deload_changed_sets: bool,
+    pub deload_changed_load: bool,
+    pub deload_rir_capped: bool,
+}
+
+fn round3(value: f64) -> f64 {
+    // Format-then-parse so note rows round the way the Python note
+    // rounds (half-even at three decimals), not half-away.
+    format!("{value:.3}").parse().unwrap_or(value)
+}
+
+/// Signed per-lift adjustment + trigger from the component facts and
+/// the supplied YAML weights/threshold/corroborating set. The
+/// adjustment is the weighted mean of the present components'
+/// deviations from neutral, so its scale does not change with how
+/// many components happened to be present; RIR alone never triggers
+/// because it is not in the corroborating set (YAML decides).
+#[must_use]
+pub fn lift_adjustment(
+    components: &std::collections::BTreeMap<String, f64>,
+    settings: &crate::input::LoadAdjustmentSettings,
+) -> (f64, bool) {
+    let mut total_weight = 0.0;
+    let mut weighted = 0.0;
+    for (name, value) in components {
+        if let Some(weight) = settings.lift_weights.get(name) {
+            total_weight += weight;
+            weighted += weight * (value - 0.5);
+        }
+    }
+    if total_weight <= 0.0 {
+        return (0.0, false);
+    }
+    let adjustment = weighted / total_weight;
+    let corroborated = settings
+        .lift_corroborating
+        .iter()
+        .any(|name| components.contains_key(name));
+    (
+        adjustment,
+        corroborated && adjustment <= settings.lift_trigger_threshold,
+    )
+}
+
+/// Band factor/RIR bump for a ceiling score: the first YAML band
+/// whose `min_score` the score reaches.
+#[must_use]
+pub fn factor_for(score: f64, settings: &crate::input::LoadAdjustmentSettings) -> (f64, u32) {
+    for band in &settings.factor_bands {
+        if score >= band.min_score {
+            return (band.factor, band.rir_bump);
+        }
+    }
+    settings
+        .factor_bands
+        .last()
+        .map_or((1.0, 0), |band| (band.factor, band.rir_bump))
+}
+
+/// One step down the YAML factor ladder, never further and never up.
+/// The RIR bump never decreases.
+#[must_use]
+pub fn step_down(
+    factor: f64,
+    rir_bump: u32,
+    settings: &crate::input::LoadAdjustmentSettings,
+) -> (f64, u32) {
+    let ladder: Vec<(f64, u32)> = settings
+        .factor_bands
+        .iter()
+        .map(|band| (band.factor, band.rir_bump))
+        .collect();
+    for (index, (band, _)) in ladder.iter().enumerate() {
+        if (band - factor).abs() < 1e-9 {
+            return match ladder.get(index + 1) {
+                Some((lower, lower_rir)) => (*lower, rir_bump.max(*lower_rir)),
+                None => (*band, rir_bump),
+            };
+        }
+    }
+    for (band, band_rir) in &ladder {
+        if *band < factor - 1e-9 {
+            return (*band, rir_bump.max(*band_rir));
+        }
+    }
+    (factor, rir_bump)
+}
+
+/// Apply the injury ceiling, per-lift step and deload arithmetic to
+/// one winning slot. `slot` is the effective slot (DUP reps,
+/// under-MEV sets); `adjusted` is the flare/continuity output when
+/// an e1RM basis exists.
+///
+/// Order is the methodology's: flare/continuity first, then the
+/// injury/per-lift factor and RIR bump, then the deload as the most
+/// restrictive single factor (never multiplied on top of an
+/// already-stricter reduction). Selection never sees any of this —
+/// these are load reducers, not choice criteria, and a deliberate
+/// deload must not fight the volume band that chose the session.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn reduce_slot(
+    input: &ResolverInput,
+    slot: &SlotInput,
+    candidate: &Candidate,
+    adjusted: Option<crate::modifiers::Adjusted>,
+) -> ReducedSlot {
+    let settings = &input.settings.load_adjustment;
+    let facts = &candidate.load_adjustment;
+    let (lift_adj, lift_triggered) = lift_adjustment(&facts.lift_components, settings);
+    let score = facts.injury_ceiling.min(1.0);
+    let (band_factor, band_bump) = factor_for(score, settings);
+    let (factor, rir_bump) = if lift_triggered {
+        step_down(band_factor, band_bump, settings)
+    } else {
+        (band_factor, band_bump)
+    };
+    let lift_stepped = lift_triggered && factor < band_factor - 1e-9;
+    let reduced = factor < 1.0 - 1e-9 || rir_bump > 0;
+
+    let mut rationale_refs: Vec<String> = Vec::new();
+    if reduced {
+        if facts.injury_ceiling < 1.0 {
+            rationale_refs.push(format!("injury_ceiling:{:.2}", facts.injury_ceiling));
+        }
+        if lift_stepped {
+            rationale_refs.push(format!("per_lift_adjustment:{lift_adj:+.3}"));
+        }
+    }
+
+    // Base RIR: scheme plus flare/continuity only on the e1RM-solved
+    // path (the path whose load those modifiers actually scaled);
+    // adapter-supplied loads keep the scheme RIR as their base, as
+    // the Python item did before its reducers ran.
+    let core_solved = slot.scheme.load_source == crate::input::LoadSource::E1rm
+        && candidate.e1rm_basis.is_some()
+        && candidate.loadable
+        && !candidate.time_based
+        && !slot.scheme.power;
+    let base_rir = if slot.scheme.power {
+        None
+    } else if core_solved {
+        adjusted
+            .as_ref()
+            .and_then(|adj| crate::modifiers::effective_rir(slot.scheme.rir_low, adj))
+            .or(slot.scheme.rir_low)
+    } else {
+        slot.scheme.rir_low
+    };
+    let bumped_rir = base_rir.map(|rir| (rir + rir_bump).min(settings.rir_cap));
+
+    // Deload: scope + essential gate first; a local decision leaves
+    // every item it does not name byte-identical.
+    let deload_cfg = &input.deload.config;
+    let decision = input.deload.applied.as_ref();
+    let in_scope = decision.is_some_and(|d| {
+        d.applies_to(&candidate.exercise_id) && (deload_cfg.include_essential || !slot.essential)
+    });
+    let pre_sets = slot.scheme.sets;
+    let mut sets = pre_sets;
+    let mut deload_ratio = 1.0;
+    let mut deload_changed_sets = false;
+    let mut deload_changed_load = false;
+    let mut deload_rir_capped = false;
+    let mut effective_rir = bumped_rir;
+    if in_scope {
+        // One-way floor: a 1-set item stays at 1 even when the
+        // configured floor is 2; the reduction never raises sets.
+        sets = pre_sets.min(
+            deload_cfg
+                .minimum_sets
+                .max(pre_sets.saturating_sub(deload_cfg.set_reduction)),
+        );
+        deload_changed_sets = sets != pre_sets;
+        // Most restrictive single factor: compare the deload
+        // multiplier with the cumulative factor already applied to
+        // this item's load. On the e1RM path that is adjusted/basis
+        // (flare/continuity + injury factor); on the supplied-load
+        // path only the injury factor scaled the load the adapter
+        // will supply.
+        let prior = if core_solved {
+            match (&adjusted, &candidate.e1rm_basis) {
+                (Some(adj), Some(basis)) if basis.kg > 0.0 => adj.e1rm_kg * factor / basis.kg,
+                _ => factor,
+            }
+        } else {
+            factor
+        }
+        .max(1e-9);
+        if deload_cfg.load_multiplier < prior {
+            deload_ratio = deload_cfg.load_multiplier / prior;
+            deload_changed_load = candidate.loadable && !slot.scheme.power;
+        }
+        if let Some(rir) = effective_rir {
+            let raised = rir + deload_cfg.rir_add;
+            effective_rir = Some(if candidate.primary_compound {
+                let capped = raised.min(deload_cfg.primary_rir_cap);
+                deload_rir_capped = capped != raised;
+                capped
+            } else {
+                raised
+            });
+        }
+        rationale_refs.push("MOD-DELOAD-001".to_string());
+    }
+
+    // Combined ratio for an adapter-supplied load: the factor, the
+    // Epley re-solve ratio for the RIR bump at final reps-low (the
+    // load that keeps the same e1RM at the easier RIR), and the
+    // deload ratio. Core-solved loads already include all three via
+    // the scaled adjusted e1RM and final RIR.
+    let resolve_ratio = match (base_rir, bumped_rir) {
+        (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
+            (1.0 + f64::from(slot.scheme.reps_low + base) / 30.0)
+                / (1.0 + f64::from(slot.scheme.reps_low + bumped) / 30.0)
+        }
+        _ => 1.0,
+    };
+    let supplied_load_ratio = factor * resolve_ratio * deload_ratio;
+
+    let adjusted = adjusted.map(|mut adj| {
+        adj.e1rm_kg *= factor * deload_ratio;
+        adj.factor *= factor * deload_ratio;
+        adj
+    });
+
+    ReducedSlot {
+        sets,
+        effective_rir,
+        adjusted,
+        load_reduction: crate::output::LoadReduction {
+            injury_ceiling: facts.injury_ceiling,
+            factor,
+            rir_bump,
+            lift_adjustment: lift_adj,
+            lift_triggered,
+            deload_applied: in_scope,
+            deload_load_ratio: deload_ratio,
+            supplied_load_ratio,
+            rationale_refs,
+        },
+        per_lift: crate::output::PerLiftOutcome {
+            exercise_id: candidate.exercise_id.clone(),
+            adjustment: round3(lift_adj),
+            triggered: lift_triggered,
+            components: facts
+                .lift_components
+                .iter()
+                .map(|(name, value)| (name.clone(), round3(*value)))
+                .collect(),
+            n_sets: facts.lift_n_sets,
+            last_date: facts.lift_last_date.clone(),
+        },
+        reduced,
+        lift_stepped,
+        deload_changed_sets,
+        deload_changed_load,
+        deload_rir_capped,
+    }
+}
+
+/// Warning for the injury/per-lift stage, message-identical to the
+/// Python reducer's. `None` when nothing was reduced.
+#[must_use]
+pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -> Option<Warning> {
+    if !outcome.applied {
+        return None;
+    }
+    let mut pieces: Vec<String> = Vec::new();
+    if outcome.injury_ceiling_applied {
+        pieces.push("injury ceiling applied".to_string());
+    }
+    if !outcome.lift_reduced.is_empty() {
+        pieces.push(format!(
+            "per-lift adjustment applied: {}",
+            outcome.lift_reduced.join(", ")
+        ));
+    }
+    Some(Warning {
+        code: "load_adjustment".to_string(),
+        message: format!("automatic load adjustment: {}", pieces.join("; ")),
+        slot_id: None,
+    })
+}
+
+/// Deload outcome + warning for the winning assignment, or
+/// `(None, None)` when no decision was applied. Warning copy is the
+/// Python reducer's exact wording per scope: the warning is the
+/// whole safety story for an automatic scoped change.
+#[must_use]
+pub fn deload_outcome(
+    input: &ResolverInput,
+    reduced: &[ReducedSlot],
+) -> (Option<crate::output::DeloadOutcome>, Option<Warning>) {
+    let Some(decision) = &input.deload.applied else {
+        return (None, None);
+    };
+    let cfg = &input.deload.config;
+    let label = if decision.trigger.contains("reactive") {
+        "reactive deload: "
+    } else {
+        ""
+    };
+    let message = match decision.scope.as_str() {
+        "local" => {
+            let (scope_label, unchanged) = match decision.scope_source.as_str() {
+                "attributed" => (
+                    format!("{} attributed exercise(s)", decision.exercise_ids.len()),
+                    "items outside the scope unchanged",
+                ),
+                "mixed" => (
+                    format!("{} exercises", decision.exercise_ids.len()),
+                    "attribution used where recorded; items outside the scope unchanged",
+                ),
+                _ => (
+                    format!("{} mapped exercises", decision.exercise_ids.len()),
+                    "unrelated patterns unchanged",
+                ),
+            };
+            format!(
+                "MOD-DELOAD-001: {}; in scope: {scope_label} ({}); \
+                 sets -{} (floor {}), load factor {:.0}% (most restrictive), \
+                 RIR +{}; {unchanged}. Clears with a level 0 reading.",
+                decision.reason,
+                decision.regions.join(", "),
+                cfg.set_reduction,
+                cfg.minimum_sets,
+                cfg.load_multiplier * 100.0,
+                cfg.rir_add,
+            )
+        }
+        "spinal_cost" => format!(
+            "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
+             load factor {:.0}% (most restrictive), RIR +{}; in scope: {} \
+             high-fatigue spinal exercise(s); unrelated work unchanged. \
+             Clears when the weekly spinal cost returns under the cap.",
+            decision.reason,
+            cfg.set_reduction,
+            cfg.minimum_sets,
+            cfg.load_multiplier * 100.0,
+            cfg.rir_add,
+            decision.exercise_ids.len(),
+        ),
+        _ => format!(
+            "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
+             load factor {:.0}% (most restrictive), RIR +{}",
+            decision.reason,
+            cfg.set_reduction,
+            cfg.minimum_sets,
+            cfg.load_multiplier * 100.0,
+            cfg.rir_add,
+        ),
+    };
+    let outcome = crate::output::DeloadOutcome {
+        trigger: decision.trigger.clone(),
+        reason: decision.reason.clone(),
+        block_week: decision.block_week,
+        scope: decision.scope.clone(),
+        scope_source: decision.scope_source.clone(),
+        attribution: decision.attribution.clone(),
+        regions: decision.regions.clone(),
+        patterns: decision.patterns.clone(),
+        evidence: decision.evidence.clone(),
+        policy: decision.policy.clone(),
+        set_reduction: cfg.set_reduction,
+        minimum_sets: cfg.minimum_sets,
+        load_multiplier: cfg.load_multiplier,
+        rir_add: cfg.rir_add,
+        items_changed_sets: u32::try_from(reduced.iter().filter(|r| r.deload_changed_sets).count())
+            .unwrap_or(u32::MAX),
+        items_changed_loads: u32::try_from(
+            reduced.iter().filter(|r| r.deload_changed_load).count(),
+        )
+        .unwrap_or(u32::MAX),
+        rir_capped: u32::try_from(reduced.iter().filter(|r| r.deload_rir_capped).count())
+            .unwrap_or(u32::MAX),
+    };
+    (
+        Some(outcome),
+        Some(Warning {
+            code: "deload_applied".to_string(),
+            message,
+            slot_id: None,
+        }),
+    )
+}
+
+/// Suggestion-only outcome + warning. No arithmetic: train as
+/// planned unless confirmed.
+#[must_use]
+pub fn deload_suggestion_outcome(
+    input: &ResolverInput,
+) -> (
+    Option<crate::output::DeloadSuggestionOutcome>,
+    Option<Warning>,
+) {
+    let Some(suggestion) = &input.deload.suggestion else {
+        return (None, None);
+    };
+    (
+        Some(crate::output::DeloadSuggestionOutcome {
+            trigger: suggestion.trigger.clone(),
+            reason: suggestion.reason.clone(),
+            block_week: suggestion.block_week,
+            applied: false,
+        }),
+        Some(Warning {
+            code: "deload_suggestion".to_string(),
+            message: format!(
+                "deload suggested: {}; train as planned unless confirmed",
+                suggestion.reason
+            ),
+            slot_id: None,
+        }),
+    )
+}
+
+#[cfg(test)]
+#[allow(clippy::pedantic)]
+mod reduction_tests {
+    use super::*;
+    use crate::input::{DeloadDecisionFact, DeloadSuggestionFact, E1rmBasis, Role};
+    use crate::test_support::{candidate, input, slot};
+    use std::collections::BTreeMap;
+
+    fn decision(scope: &str, ids: Vec<&str>) -> DeloadDecisionFact {
+        DeloadDecisionFact {
+            trigger: "scheduled".to_string(),
+            reason: "scheduled deload".to_string(),
+            block_week: Some(5),
+            scope: scope.to_string(),
+            scope_source: "mapped".to_string(),
+            attribution: Vec::new(),
+            regions: vec!["shoulder".to_string()],
+            patterns: Vec::new(),
+            evidence: Vec::new(),
+            policy: "MOD-DELOAD-001".to_string(),
+            exercise_ids: ids.iter().map(|id| (*id).to_string()).collect(),
+        }
+    }
+
+    fn basis(cand: &mut Candidate, kg: f64) {
+        cand.e1rm_basis = Some(E1rmBasis {
+            kg,
+            quality: "ok".to_string(),
+            age_days: Some(1),
+            selector: "median".to_string(),
+        });
+    }
+
+    #[test]
+    fn ceiling_bands_and_lift_step_down() {
+        let doc = input();
+        let main = slot("main", Role::Main, true, vec![]);
+        // Ceiling 0.60 -> band 0.95/+1; triggered lift steps to 0.90.
+        let mut cand = candidate("bench", "horizontal_push");
+        cand.load_adjustment.injury_ceiling = 0.60;
+        cand.load_adjustment.lift_components =
+            BTreeMap::from([("e1rm".to_string(), 0.1), ("rir".to_string(), 0.1)]);
+        basis(&mut cand, 100.0);
+        let adj =
+            crate::modifiers::adjust(100.0, &main, &cand, &doc.modifiers, &doc.settings.modifiers);
+        let reduced = reduce_slot(&doc, &main, &cand, Some(adj));
+        assert!(reduced.load_reduction.lift_triggered);
+        assert!(reduced.lift_stepped);
+        assert_eq!(reduced.load_reduction.factor, 0.90);
+        assert_eq!(reduced.load_reduction.rir_bump, 1);
+        assert_eq!(reduced.effective_rir, Some(3)); // scheme 2 + bump 1
+        assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 90.0);
+        assert_eq!(
+            reduced.load_reduction.rationale_refs,
+            vec![
+                "injury_ceiling:0.60".to_string(),
+                format!(
+                    "per_lift_adjustment:{:+.3}",
+                    reduced.load_reduction.lift_adjustment
+                ),
+            ]
+        );
+        // RIR alone never triggers (not corroborating).
+        let (adj_value, triggered) = lift_adjustment(
+            &BTreeMap::from([("rir".to_string(), 0.0)]),
+            &doc.settings.load_adjustment,
+        );
+        assert_eq!(adj_value, -0.5);
+        assert!(!triggered);
+        // Lowest band: triggered but no further step, no lift ref.
+        let mut cand = candidate("bench", "horizontal_push");
+        cand.load_adjustment.injury_ceiling = 0.30;
+        cand.load_adjustment.lift_components = BTreeMap::from([("e1rm".to_string(), 0.0)]);
+        let reduced = reduce_slot(&doc, &main, &cand, None);
+        assert_eq!(reduced.load_reduction.factor, 0.85);
+        assert_eq!(reduced.load_reduction.rir_bump, 2);
+        assert!(!reduced.lift_stepped);
+        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 2, at cap
+    }
+
+    #[test]
+    fn deload_full_scope_most_restrictive_and_floor() {
+        let mut doc = input();
+        doc.deload.applied = Some(decision("full", vec![]));
+        let main = slot("main", Role::Main, true, vec![]);
+        let mut cand = candidate("squat", "squat");
+        cand.primary_compound = true;
+        basis(&mut cand, 200.0);
+        let adj =
+            crate::modifiers::adjust(200.0, &main, &cand, &doc.modifiers, &doc.settings.modifiers);
+        let reduced = reduce_slot(&doc, &main, &cand, Some(adj));
+        assert_eq!(reduced.sets, 2); // 3 - 1, floor 2
+        assert!(reduced.deload_changed_sets);
+        assert!((reduced.load_reduction.deload_load_ratio - 0.90).abs() < 1e-9);
+        assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 180.0);
+        assert_eq!(reduced.effective_rir, Some(3));
+        assert!(reduced
+            .load_reduction
+            .rationale_refs
+            .contains(&"MOD-DELOAD-001".to_string()));
+
+        // Prior factor already stricter (ceiling 0.30 -> 0.85):
+        // deload does not cut load again.
+        let mut cand = candidate("squat", "squat");
+        cand.primary_compound = true;
+        cand.load_adjustment.injury_ceiling = 0.30;
+        basis(&mut cand, 200.0);
+        let adj =
+            crate::modifiers::adjust(200.0, &main, &cand, &doc.modifiers, &doc.settings.modifiers);
+        let reduced = reduce_slot(&doc, &main, &cand, Some(adj));
+        assert_eq!(reduced.load_reduction.deload_load_ratio, 1.0);
+        assert!(!reduced.deload_changed_load);
+        assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 170.0);
+        // RIR: scheme 2 + bump 2 = 4, deload +1 capped at primary 4.
+        assert_eq!(reduced.effective_rir, Some(4));
+        assert!(reduced.deload_rir_capped);
+    }
+
+    #[test]
+    fn deload_local_scope_and_essential_gate_leave_others_identical() {
+        let mut doc = input();
+        doc.deload.applied = Some(decision("local", vec!["bench"]));
+        let acc = slot("acc", Role::Accessory, false, vec![]);
+        let cand = candidate("row", "horizontal_pull");
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert_eq!(reduced.effective_rir, Some(2));
+        assert!(!reduced.load_reduction.deload_applied);
+        assert!(reduced.load_reduction.rationale_refs.is_empty());
+
+        // Essential gate: include_essential false spares essential.
+        doc.deload.config.include_essential = false;
+        let main = slot("main", Role::Main, true, vec![]);
+        let cand = candidate("bench", "horizontal_push");
+        let reduced = reduce_slot(&doc, &main, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert!(!reduced.load_reduction.deload_applied);
+    }
+
+    #[test]
+    fn suggestion_is_recorded_without_arithmetic() {
+        let mut doc = input();
+        doc.deload.suggestion = Some(DeloadSuggestionFact {
+            trigger: "scheduled".to_string(),
+            reason: "scheduled deload week 5".to_string(),
+            block_week: Some(5),
+        });
+        let main = slot("main", Role::Main, true, vec![]);
+        let cand = candidate("squat", "squat");
+        let reduced = reduce_slot(&doc, &main, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert_eq!(reduced.effective_rir, Some(2));
+        let (outcome, warning) = deload_suggestion_outcome(&doc);
+        assert!(!outcome.unwrap().applied);
+        assert_eq!(
+            warning.unwrap().message,
+            "deload suggested: scheduled deload week 5; train as planned unless confirmed"
+        );
+        let (outcome, warning) = deload_outcome(&doc, &[reduced]);
+        assert!(outcome.is_none() && warning.is_none());
+    }
+
+    #[test]
+    fn supplied_load_ratio_carries_factor_resolve_and_deload() {
+        let mut doc = input();
+        doc.deload.applied = Some(decision("full", vec![]));
+        let acc = slot("acc", Role::Accessory, false, vec![]);
+        let mut cand = candidate("curl", "elbow_flexion");
+        cand.load_adjustment.injury_ceiling = 0.60; // factor 0.95, bump 1
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        // prior 0.95 > 0.90, so deload ratio = 0.90/0.95; supplied
+        // ratio = 0.95 * epley(5 reps, RIR 2->3) * 0.90/0.95.
+        let expected = 0.90 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
+        assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
+        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 1 bump + 1 deload
     }
 }

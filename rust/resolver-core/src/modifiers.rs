@@ -1,11 +1,13 @@
 //! Clean load modifiers (P2, issue #80 option B).
 //!
-//! Principles per RESOLVER-ALGORITHM.md / AS-IMPLEMENTED.md. Ownership is split (issue #88, schema v4): the core
-//! owns only the modifiers below. Readiness is retired (DEC-READINESS-25) and has no core field; deload and per-lift
-//! adjustment/injury ceiling are adapter reducers that run after
-//! conversion, and competition taper only blocks top-set structure —
-//! a core load multiplier for any of those would double-apply or
-//! invent undocumented policy.
+//! Principles per RESOLVER-ALGORITHM.md / AS-IMPLEMENTED.md. This
+//! module owns the flare/continuity modifiers below. Readiness is
+//! retired (DEC-READINESS-25) and has no core field; competition
+//! taper only blocks top-set structure. The injury ceiling, per-lift
+//! step and deload arithmetic are core-owned since schema v7
+//! (issue #96 PR A) and live in `programme::reduce_slot`, applied
+//! after this module so the deload compares against the cumulative
+//! factor these modifiers produced.
 //!
 //! * **Flare** reduces main/spinal-loading lifts and floors RIR; a mild
 //!   flare only floors RIR on the main lift.
@@ -187,9 +189,9 @@ mod tests {
 
     #[test]
     fn no_core_modifier_raises_load() {
-        // Schema v4 removed the readiness raise (retired, DEC-READINESS-25) and
-        // the invented deload/taper multipliers: flare/continuity only
-        // ever reduce, and the supplied max bound is 1.0.
+        // Readiness is retired (DEC-READINESS-25) and taper has no
+        // load multiplier: flare/continuity only ever reduce, and
+        // the supplied max bound is 1.0.
         let (mut doc, slot, cand) = setup();
         doc.modifiers.flare_level = Some(0);
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);

@@ -310,6 +310,29 @@
         },
         "under_mev": {
           "$ref": "#/$defs/underMevOutcome"
+        },
+        "deload": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deloadOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deload_suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deloadSuggestionOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load_adjustment": {
+          "$ref": "#/$defs/loadAdjustmentOutcome"
         }
       },
       "required": [
@@ -320,7 +343,10 @@
         "search_order",
         "limitations",
         "undulation",
-        "under_mev"
+        "under_mev",
+        "deload",
+        "deload_suggestion",
+        "load_adjustment"
       ],
       "type": "object"
     },
@@ -516,6 +542,9 @@
         "under_mev_added_sets": {
           "type": "integer",
           "minimum": 0
+        },
+        "load_reduction": {
+          "$ref": "#/$defs/loadReduction"
         }
       },
       "required": [
@@ -535,7 +564,8 @@
         "effective_rir",
         "modifier_reasons",
         "dup_scheme_name",
-        "under_mev_added_sets"
+        "under_mev_added_sets",
+        "load_reduction"
       ],
       "type": "object"
     },
@@ -765,6 +795,249 @@
         "injury_blocked",
         "blocked"
       ]
+    },
+    "loadReduction": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "injury_ceiling",
+        "factor",
+        "rir_bump",
+        "lift_adjustment",
+        "lift_triggered",
+        "deload_applied",
+        "deload_load_ratio",
+        "supplied_load_ratio",
+        "rationale_refs"
+      ],
+      "properties": {
+        "injury_ceiling": {
+          "type": "number"
+        },
+        "factor": {
+          "type": "number"
+        },
+        "rir_bump": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lift_adjustment": {
+          "type": "number"
+        },
+        "lift_triggered": {
+          "type": "boolean"
+        },
+        "deload_applied": {
+          "type": "boolean"
+        },
+        "deload_load_ratio": {
+          "type": "number"
+        },
+        "supplied_load_ratio": {
+          "type": "number"
+        },
+        "rationale_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "deloadOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "trigger",
+        "reason",
+        "block_week",
+        "scope",
+        "scope_source",
+        "attribution",
+        "regions",
+        "patterns",
+        "evidence",
+        "policy",
+        "set_reduction",
+        "minimum_sets",
+        "load_multiplier",
+        "rir_add",
+        "items_changed_sets",
+        "items_changed_loads",
+        "rir_capped"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "block_week": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "scope": {
+          "type": "string"
+        },
+        "scope_source": {
+          "type": "string"
+        },
+        "attribution": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "policy": {
+          "type": "string"
+        },
+        "set_reduction": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minimum_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "load_multiplier": {
+          "type": "number"
+        },
+        "rir_add": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items_changed_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items_changed_loads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rir_capped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "deloadSuggestionOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "trigger",
+        "reason",
+        "block_week",
+        "applied"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "block_week": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "applied": {
+          "const": false
+        }
+      }
+    },
+    "loadAdjustmentOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "applied",
+        "injury_ceiling_applied",
+        "lift_reduced",
+        "per_lift"
+      ],
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "injury_ceiling_applied": {
+          "type": "boolean"
+        },
+        "lift_reduced": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "per_lift": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/perLiftOutcome"
+          }
+        }
+      }
+    },
+    "perLiftOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "exercise_id",
+        "adjustment",
+        "triggered",
+        "components",
+        "n_sets",
+        "last_date"
+      ],
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "adjustment": {
+          "type": "number"
+        },
+        "triggered": {
+          "type": "boolean"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "n_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
     }
   },
   "$id": "resolver-output.schema.json",
@@ -884,5 +1157,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 6)"
+  "title": "Rust resolver output document (issue #80, schema_version 7)"
 }

@@ -177,6 +177,9 @@
         },
         "top_set_safety_override": {
           "type": "boolean"
+        },
+        "load_adjustment": {
+          "$ref": "#/$defs/candidateLoadAdjustment"
         }
       },
       "required": [
@@ -208,7 +211,8 @@
         "top_set_would_apply",
         "injury_regions",
         "continuity",
-        "top_set_safety_override"
+        "top_set_safety_override",
+        "load_adjustment"
       ],
       "type": "object"
     },
@@ -979,6 +983,9 @@
         },
         "modifiers": {
           "$ref": "#/$defs/modifierSettings"
+        },
+        "load_adjustment": {
+          "$ref": "#/$defs/loadAdjustmentSettings"
         }
       },
       "required": [
@@ -989,7 +996,8 @@
         "injury_preference",
         "warmup",
         "time",
-        "modifiers"
+        "modifiers",
+        "load_adjustment"
       ],
       "type": "object"
     },
@@ -1198,9 +1206,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "deload": {
-          "type": "boolean"
-        },
         "taper": {
           "type": "boolean"
         },
@@ -1209,7 +1214,6 @@
         }
       },
       "required": [
-        "deload",
         "taper",
         "flare"
       ]
@@ -1456,6 +1460,265 @@
         "max_sets_per_item",
         "groups"
       ]
+    },
+    "candidateLoadAdjustment": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "injury_ceiling",
+        "lift_components",
+        "lift_n_sets",
+        "lift_last_date"
+      ],
+      "properties": {
+        "injury_ceiling": {
+          "type": "number"
+        },
+        "lift_components": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "lift_n_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lift_last_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "deloadInput": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "applied",
+        "suggestion",
+        "config"
+      ],
+      "properties": {
+        "applied": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deloadDecisionFact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deloadSuggestionFact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "config": {
+          "$ref": "#/$defs/deloadConfigFacts"
+        }
+      }
+    },
+    "deloadDecisionFact": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "trigger",
+        "reason",
+        "block_week",
+        "scope",
+        "scope_source",
+        "attribution",
+        "regions",
+        "patterns",
+        "evidence",
+        "policy",
+        "exercise_ids"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "block_week": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "scope": {
+          "enum": [
+            "full",
+            "local",
+            "spinal_cost"
+          ]
+        },
+        "scope_source": {
+          "type": "string"
+        },
+        "attribution": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "policy": {
+          "type": "string"
+        },
+        "exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "deloadSuggestionFact": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "trigger",
+        "reason",
+        "block_week"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "block_week": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "deloadConfigFacts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "set_reduction",
+        "minimum_sets",
+        "include_essential",
+        "load_multiplier",
+        "rir_add",
+        "primary_rir_cap"
+      ],
+      "properties": {
+        "set_reduction": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minimum_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "include_essential": {
+          "type": "boolean"
+        },
+        "load_multiplier": {
+          "type": "number"
+        },
+        "rir_add": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "primary_rir_cap": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "loadAdjustmentSettings": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "factor_bands",
+        "rir_cap",
+        "lift_weights",
+        "lift_trigger_threshold",
+        "lift_corroborating"
+      ],
+      "properties": {
+        "factor_bands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/factorBand"
+          }
+        },
+        "rir_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lift_weights": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "lift_trigger_threshold": {
+          "type": "number"
+        },
+        "lift_corroborating": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "factorBand": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "min_score",
+        "factor",
+        "rir_bump"
+      ],
+      "properties": {
+        "min_score": {
+          "type": "number"
+        },
+        "factor": {
+          "type": "number"
+        },
+        "rir_bump": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "$id": "resolver-input.schema.json",
@@ -1474,7 +1737,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 5
+      "const": 7
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -1503,6 +1766,9 @@
     },
     "under_mev": {
       "$ref": "#/$defs/underMevInput"
+    },
+    "deload": {
+      "$ref": "#/$defs/deloadInput"
     }
   },
   "required": [
@@ -1513,8 +1779,9 @@
     "modifiers",
     "undulation",
     "under_mev",
+    "deload",
     "settings"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 6)",
+  "title": "Rust resolver input document (issue #80, schema_version 7)",
   "type": "object"
 }

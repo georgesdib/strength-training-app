@@ -294,6 +294,7 @@ mod tests {
                 modifier_reasons: Vec::new(),
                 dup_scheme_name: None,
                 under_mev_added_sets: 0,
+                load_reduction: LoadReduction::default(),
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
                     reps: 5,
@@ -386,6 +387,9 @@ mod tests {
                 search_order: vec!["squat_main".to_string()],
                 undulation: None,
                 under_mev: UnderMevOutcome::default(),
+                deload: None,
+                deload_suggestion: None,
+                load_adjustment: LoadAdjustmentOutcome::default(),
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -495,6 +499,7 @@ mod tests {
                 "modifiers",
                 "undulation",
                 "under_mev",
+                "deload",
                 "settings"
             ]
         );
@@ -532,6 +537,7 @@ mod tests {
             "exposure",
             "top_set_would_apply",
             "injury_regions",
+            "load_adjustment",
             "equipment",
         ] {
             assert!(

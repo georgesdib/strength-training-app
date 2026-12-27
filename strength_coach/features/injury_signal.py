@@ -156,6 +156,12 @@ class InjuryConfig:
     """Validated symptom-region mappings and signal aggregation settings."""
 
     regions: Mapping[str, RegionRule]
+    # Active-flare load ceiling by link weight (issue #96 PR A), from
+    # `load_ceiling` in injuries.v1.yaml. YAML is authoritative; the
+    # dataclass defaults only cover the missing-file empty config, where
+    # no region exists and the ceiling can never bind.
+    ceiling_direct: float = 1.0
+    ceiling_indirect: float = 1.0
     source_path: Path = Path()
 
     @classmethod
@@ -237,7 +243,18 @@ class InjuryConfig:
 
         if not regions:
             raise InjuryConfigError("no regions configured; the signal would say nothing")
-        return cls(regions=MappingProxyType(regions), source_path=source)
+        ceiling = raw.get("load_ceiling") or {}
+        for key in ("direct", "indirect"):
+            if key not in ceiling or ceiling[key] is None:
+                raise InjuryConfigError(
+                    f"injuries config missing required key: load_ceiling.{key}"
+                )
+        return cls(
+            regions=MappingProxyType(regions),
+            ceiling_direct=float(ceiling["direct"]),
+            ceiling_indirect=float(ceiling["indirect"]),
+            source_path=source,
+        )
 
 
 @lru_cache(maxsize=8)

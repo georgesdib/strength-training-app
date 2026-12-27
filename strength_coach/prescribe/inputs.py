@@ -374,6 +374,11 @@ class PrescriptionInputs:
     technique_throttle: bool = False
     technique_throttle_pattern: str | Sequence[str] | None = None
     deload_decision: Any = None
+    # Unconfirmed scheduled deload: a decision or (decision, reason)
+    # pair. Flag-on the core records it suggestion-only; flag-off
+    # the engine applies `deload_mod.suggest` after the build, so
+    # the result is identical either way (issue #96 PR A).
+    deload_suggestion: Any = None
     deload_diagnostics: Any = None
     drop_confirmed: bool = False
     top_set_intent: str | None = None

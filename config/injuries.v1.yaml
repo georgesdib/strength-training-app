@@ -28,6 +28,16 @@ schema_version: "1.0.0"
 # injury signal or a prescription (DEC-INJURY-06).
 attribution_lookback_days: 7
 
+# Load ceiling for an actively flaring region (issue #96 PR A): a lift
+# that loads the region directly is capped harder than one that loads it
+# indirectly. Only an active flare reduces load; monitoring is advisory
+# (DEC-INJURY-04). The low back is excluded — MOD-BACK-001 owns that
+# response. YAML is authoritative for both the Python reducer and the
+# exported Rust facts; a missing key fails fast.
+load_ceiling:
+  direct: 0.50
+  indirect: 0.60
+
 # Defaults for every region. A region may override any of them inline, using the same key
 # names; only overrides that differ from the default need to be written.
 defaults:

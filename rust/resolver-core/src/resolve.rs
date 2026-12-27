@@ -449,6 +449,9 @@ fn searchable_units(
                     search_order: Vec::new(),
                     undulation: None,
                     under_mev: crate::output::UnderMevOutcome::default(),
+                    deload: None,
+                    deload_suggestion: None,
+                    load_adjustment: crate::output::LoadAdjustmentOutcome::default(),
                     limitations: Vec::new(),
                 },
                 warnings: warnings.clone(),
@@ -661,7 +664,13 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     let input: &ResolverInput = effective_owned.as_ref().unwrap_or(input);
 
     let result = search::search(input, &searchable);
-    let diagnostics_base = |quality_key, limitations, undulation, under_mev| Diagnostics {
+    let diagnostics_base = |quality_key,
+                            limitations,
+                            undulation,
+                            under_mev,
+                            deload,
+                            deload_suggestion,
+                            load_adjustment| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
@@ -669,6 +678,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         search_order: result.order.clone(),
         undulation,
         under_mev,
+        deload,
+        deload_suggestion,
+        load_adjustment,
         limitations,
     };
 
@@ -682,6 +694,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 Vec::new(),
                 None,
                 crate::output::UnderMevOutcome::default(),
+                None,
+                None,
+                crate::output::LoadAdjustmentOutcome::default(),
             ),
             warnings,
         });
@@ -715,16 +730,31 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         warnings.extend(dup_warnings);
         warnings.extend(programme::under_mev_warnings(&evaluation.under_mev));
 
-        // P2: modifiers/loads/top-set/warm-ups once, for the winner only.
+        // Winner only: flare/continuity modifiers, then the
+        // injury/per-lift/deload reduction arithmetic (schema v7),
+        // then top-set structure, load solving at the final RIR and
+        // warm-ups from the heaviest final load. Selection above saw
+        // the pre-reduction programme, as the Python pipeline's
+        // reducers also ran after selection.
         let mut assignment: Vec<SlotAssignment> = Vec::new();
         let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
         let mut load_limitations: Vec<String> = Vec::new();
+        let mut reduced_slots: Vec<programme::ReducedSlot> = Vec::new();
+        let mut load_adjustment_outcome = crate::output::LoadAdjustmentOutcome::default();
+        let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
+            .constraints
+            .volume
+            .groups
+            .iter()
+            .map(|group| (group.group.clone(), 0.0))
+            .collect();
         for (position, choice) in choices.iter().enumerate() {
             let slot = &input.slots[choice.slot_index];
             let candidate = &slot.candidates[choice.candidate_index];
             // Effective slot: DUP final reps and under-MEV final
-            // sets, so load solving, top-set structure and warm-ups
-            // all see the prescribed scheme (issue #96).
+            // sets, so reduction arithmetic, load solving, top-set
+            // structure and warm-ups all see the prescribed scheme
+            // before the deload set reduction (issue #96).
             let (reps_low, reps_high) = programme::final_reps(slot, candidate);
             let added = evaluation
                 .under_mev_added
@@ -735,11 +765,10 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             effective_slot.scheme.reps_low = reps_low;
             effective_slot.scheme.reps_high = reps_high;
             effective_slot.scheme.sets += added;
-            let slot = &effective_slot;
             let adjusted = candidate.e1rm_basis.as_ref().map(|basis| {
                 modifiers::adjust(
                     basis.kg,
-                    slot,
+                    &effective_slot,
                     candidate,
                     &input.modifiers,
                     &input.settings.modifiers,
@@ -750,14 +779,45 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     load_limitations.push(format!("{limitation}:{}", slot.id));
                 }
             }
+            let reduced = programme::reduce_slot(input, &effective_slot, candidate, adjusted);
+            if reduced.reduced {
+                load_adjustment_outcome.applied = true;
+            }
+            if candidate.load_adjustment.injury_ceiling < 1.0 {
+                load_adjustment_outcome.injury_ceiling_applied = true;
+            }
+            if reduced.lift_stepped {
+                load_adjustment_outcome
+                    .lift_reduced
+                    .push(candidate.exercise_id.clone());
+            }
+            load_adjustment_outcome
+                .per_lift
+                .insert(candidate.exercise_id.clone(), reduced.per_lift.clone());
+            if let Some(key) = &candidate.volume_target_key {
+                if let Some(total) = final_session_sets.get_mut(key) {
+                    *total += f64::from(reduced.sets);
+                }
+            }
+            // Final slot shape for structure/loads/warm-ups/time.
+            effective_slot.scheme.sets = reduced.sets;
+            let slot = &effective_slot;
             let top = top_set::decide(
                 slot,
                 candidate,
                 &input.constraints.top_set,
                 &input.modifiers,
-                adjusted.as_ref(),
+                reduced.adjusted.as_ref(),
+                input.deload.applied.is_some(),
+                reduced.load_reduction.rir_bump,
+                reduced.effective_rir,
             );
-            let solved = loads::solve(slot, candidate, adjusted);
+            let solved = loads::solve(
+                slot,
+                candidate,
+                reduced.adjusted.clone(),
+                reduced.effective_rir,
+            );
             if solved.needs_load_basis {
                 warnings.push(Warning {
                     code: "needs_load_basis".to_string(),
@@ -784,6 +844,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 dup_scheme_name: programme::final_scheme(slot, candidate)
                     .map(|(name, _, _, _)| name),
                 under_mev_added_sets: added,
+                load_reduction: reduced.load_reduction.clone(),
                 rir_low: slot.scheme.rir_low,
                 rir_high: slot.scheme.rir_high,
                 load_kg: solved.load_kg,
@@ -798,13 +859,33 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 warmups,
                 top_set: top,
             });
+            reduced_slots.push(reduced);
+        }
+        // Load-reduction warnings, message-identical to the Python
+        // reducers'. Conversion re-inserts them at the pipeline
+        // positions the Python stages occupied; core order here is
+        // injury/per-lift, deload, suggestion.
+        if let Some(warning) = programme::load_adjustment_warning(&load_adjustment_outcome) {
+            warnings.push(warning);
+        }
+        let (deload_outcome, deload_warning) = programme::deload_outcome(input, &reduced_slots);
+        if let Some(warning) = deload_warning {
+            warnings.push(warning);
+        }
+        let (deload_suggestion_outcome, suggestion_warning) =
+            programme::deload_suggestion_outcome(input);
+        if let Some(warning) = suggestion_warning {
+            warnings.push(warning);
         }
         let emitted_refs: Vec<(&crate::input::SlotInput, u32, usize)> = emitted
             .iter()
             .map(|(slot, sets, warmups)| (slot, *sets, *warmups))
             .collect();
         let time_estimate = time::estimate_minutes(&emitted_refs, &input.settings.time);
-        let volume_ledger = volume::ledger(input, &evaluation.session_sets);
+        // Ledger and time describe the session actually prescribed
+        // (final sets after the deload reduction); the quality key's
+        // volume/time remain selection-time, pre-reduction.
+        let volume_ledger = volume::ledger(input, &final_session_sets);
         let mut limitations = evaluation.breakdown.limitations.clone();
         limitations.extend(load_limitations);
         Ok(ResolverOutput::Resolved {
@@ -818,6 +899,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 limitations,
                 undulation_outcome,
                 evaluation.under_mev.clone(),
+                deload_outcome,
+                deload_suggestion_outcome,
+                load_adjustment_outcome,
             ),
             warnings,
         })
@@ -836,6 +920,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 Vec::new(),
                 None,
                 crate::output::UnderMevOutcome::default(),
+                None,
+                None,
+                crate::output::LoadAdjustmentOutcome::default(),
             ),
             warnings,
         })
