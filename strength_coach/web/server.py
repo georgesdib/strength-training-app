@@ -8739,9 +8739,15 @@ class Handler(BaseHTTPRequestHandler):
             if row["constraint_id"] not in current_ids
         ]
         profile = dict(queries.athlete_profile(conn) or {}) or None
+        rust_resolver_enabled = bool(
+            (settings_profile.state(conn, today).get("resolved") or {}).get(
+                "rust_resolver.enabled"
+            )
+        )
         symptoms = queries.symptom_entries(conn)
         return {
             "profile": profile,
+            "rust_resolver_enabled": rust_resolver_enabled,
             "constraints": constraints,
             "ended_constraints": ended_constraints,
             "suitability": queries.exercise_suitability(conn),

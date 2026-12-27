@@ -2760,3 +2760,12 @@ def test_the_web_start_confirms_a_pending_phone_plan() -> None:
     assert "plan_pending_for_phone" in source
     assert "start_anyway" in source
     assert source.count("postWorkoutStart(") == 3  # the definition plus both start paths
+
+
+def test_budget_profile_keys_labelled_python_only_when_rust_on() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "data.rust_resolver_enabled" in app
+    assert "Python resolver only — ignored while Rust resolver is on" in app
+    assert app.count("budgetScope") >= 4
+    server = (ROOT / "strength_coach/web/server.py").read_text(encoding="utf-8")
+    assert '"rust_resolver_enabled": rust_resolver_enabled' in server
