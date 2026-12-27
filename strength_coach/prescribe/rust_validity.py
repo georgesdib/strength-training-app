@@ -2,7 +2,7 @@
 
 Validates one Rust output document against its input document only: pool
 containment, hard eligibility, dwell cap, choose-one exactly-one (with the
-documented empty-pool skip rules), per-exposure spinal cap, required-pattern
+documented empty-pool skip rules), scaled spinal cap, required-pattern
 coverage by distinct slots, scheme fidelity, load consistency (modifier
 arithmetic, Epley at reps-low, rounding down to the increment), top-set
 structure, warm-up ramp, volume ledger, time estimate, DUP final
@@ -41,7 +41,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 11
+SUPPORTED_SCHEMA_VERSION = 12
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -955,7 +955,7 @@ def _band_factor(value: float | None, bands: list[dict[str, Any]]) -> float:
     for band in bands:
         if value <= float(band["max"]):
             return float(band["factor"])
-    return 1.0
+    return float(bands[-1]["factor"]) if bands else 1.0
 
 
 def _trims(
@@ -2837,14 +2837,14 @@ def validate_output(
 
     constraints = document.get("constraints") or {}
     spinal = constraints.get("spinal") or {}
-    charged: set[str] = set()
-    session_spinal = 0.0
+    # Scaled selection total (issue #105): aggregate sets per
+    # distinct exercise, highest planned intensity, base x
+    # set band x intensity band. Planned intensity: supplied
+    # exposure intensity, else Epley ratio at final reps/RIR.
+    by_exercise: dict[str, list[Any]] = {}
     spinal_known = True
     for slot, candidate, _entry in pretrim_chosen:
         exercise_id = candidate["exercise_id"]
-        if exercise_id in charged:
-            continue
-        charged.add(exercise_id)
         cost = candidate.get("spinal_cost")
         if cost is None:
             spinal_known = False
@@ -2854,15 +2854,28 @@ def validate_output(
                 "cost; cap feasibility cannot be proved (unknown is not zero)",
                 slot["id"],
             )
-        else:
-            session_spinal += float(cost)
+            continue
+        intensity = (candidate.get("exposure") or {}).get("intensity")
+        if intensity is None and slot["scheme"].get("rir_low") is not None:
+            reps_low = _final_scheme(slot, candidate)[1]
+            intensity = 1.0 / (1.0 + (reps_low + slot["scheme"]["rir_low"]) / 30.0)
+        entry = by_exercise.setdefault(exercise_id, [float(cost), 0, None])
+        entry[1] += int(slot["scheme"]["sets"])
+        if intensity is not None:
+            entry[2] = intensity if entry[2] is None else max(entry[2], intensity)
+    session_spinal = sum(
+        base
+        * _band_factor(float(sets), spinal.get("set_factors") or [])
+        * _band_factor(intensity, spinal.get("intensity_factors") or [])
+        for base, sets, intensity in by_exercise.values()
+    )
     if spinal_known:
         total = float(spinal.get("spent") or 0.0) + session_spinal
         cap = float(spinal.get("cap") or 0.0)
         if total > cap + EPS:
             fail(
                 "spinal_cap",
-                f"per-exposure spinal total {total:.3f} (spent "
+                f"scaled spinal total {total:.3f} (spent "
                 f"{spinal.get('spent')} + session {session_spinal:.3f}) "
                 f"exceeds cap {cap:.3f}",
             )

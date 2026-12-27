@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 11;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 12;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -780,8 +780,8 @@ pub struct MrvGroupFact {
 /// Spinal trim facts: the weekly cap veto (PRG-SPINE-001) judged
 /// on the scaled cost the rule itself uses — base cost per
 /// exposure times the supplied set-count and intensity band
-/// factors (rule-document YAML params) — not the per-exposure
-/// selection units. `prior_cost` is this week's scaled cost
+/// factors (rule-document YAML params) — the same scaled unit
+/// selection charges (issue #105 item 2). `prior_cost` is this week's scaled cost
 /// before the proposed session, adapter-computed with the rule's
 /// own function over performed work; the core adds the proposed
 /// session's exposures and removes non-essential spinal work
@@ -934,10 +934,10 @@ pub struct Candidate {
     pub loadable: bool,
     /// Scheme reps are seconds.
     pub time_based: bool,
-    /// Spinal cost of one exposure, in the per-exposure units of P1
-    /// decision 1 (option B): the base cost, summed once per distinct
-    /// exercise chosen in the session, with no set-count or intensity
-    /// scaling. `Some(0.0)` means known not to count towards the cap
+    /// Base spinal cost of one exposure (PRG-SPINE-001 ordinal).
+    /// Selection charges it scaled by the supplied set-count and
+    /// intensity band factors (issue #105 item 2), aggregated per
+    /// distinct exercise. `Some(0.0)` means known not to count
     /// (not a high-fatigue-spinal exercise, or an excluded pattern);
     /// `None` means it counts but the base cost is unknown, which is
     /// never treated as zero: such a candidate cannot prove spinal
@@ -1074,19 +1074,25 @@ pub struct Constraints {
     pub top_set: TopSetConstraint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Weekly spinal cap and cost already spent (hard veto).
+/// Weekly spinal cap and cost already spent (hard veto), in the
+/// scaled units of PRG-SPINE-001 (issue #105 item 2): an exposure
+/// contributes base cost x set-count band factor x intensity band
+/// factor, so five heavy sets cost more than one light set.
 pub struct SpinalConstraint {
-    /// Weekly spinal cap.
+    /// Weekly spinal cap, scaled units.
     pub cap: f64,
-    /// Cost already spent this week before this session, converted by
-    /// the exporter to the same per-exposure units as candidate
-    /// `spinal_cost` (option B): one base cost per distinct
-    /// (session, exercise) exposure already performed this week, with
-    /// no set-count or intensity factor. This deliberately differs
-    /// from a scaled weekly total (see AS-IMPLEMENTED volume ledger).
+    /// Scaled cost already spent this week before this session,
+    /// adapter-computed with the rule's own function over performed
+    /// work (same unit the proposed session is charged in).
     pub spent: f64,
+    /// Set-count band factors (rule-document YAML
+    /// `PRG-SPINE-001.params.set_factors`, web-UI overridable via
+    /// `spinal.override`); required, never defaulted in core.
+    pub set_factors: Vec<BandFactor>,
+    /// Intensity (%e1RM) band factors, same provenance.
+    pub intensity_factors: Vec<BandFactor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

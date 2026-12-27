@@ -248,7 +248,7 @@ strong best-so-far.
 
 Pruning, all sound (never removes the winner):
 
-- **Spinal:** running per-exposure total (distinct exercises only)
+- **Spinal:** running scaled total (distinct exercises, set/intensity bands)
   plus `spent` must stay within cap. A candidate with unknown spinal
   cost is pruned — feasibility cannot be proved for it, and unknown
   is never read as zero.
@@ -305,7 +305,7 @@ cover for a required pattern therefore still yields
 
 ### Evaluator and role quality (`evaluator.rs`, `role_quality.rs`)
 
-Hard feasibility first: per-exposure spinal cap and required-pattern
+Hard feasibility first: scaled spinal cap and required-pattern
 coverage by distinct slots (pool containment, eligibility and
 choose-one structure hold by search construction). Then the typed
 lexicographic key, greater is better, field order is the hierarchy
@@ -374,15 +374,20 @@ Role classes (§6.1; class values and thresholds supplied from
   class); missing either input neutral 2 with
   `stimulus_to_fatigue_missing_rating`.
 
-### Spinal arithmetic (P1 decision 1, option B)
+### Spinal arithmetic (PRG-SPINE-001 scaled unit, issue #105)
 
-Per-exposure sum: candidate `spinal_cost` is the base cost of one
-exposure, summed once per **distinct** chosen exercise in the
-session, no set-count or intensity scaling.
-`constraints.spinal.spent` is exported in the same units (one base
-cost per distinct (session, exercise) exposure already performed
-this week). These are per-exposure units, not a set/intensity-
-scaled weekly total; reports must note the unit difference.
+Scaled sum: candidate `spinal_cost` is the base cost of one
+exposure; each **distinct** chosen exercise contributes base x
+set-count band factor (sets aggregated across slots choosing it)
+x intensity band factor (highest planned intensity among those
+slots: supplied exposure intensity, else Epley ratio at final
+reps/RIR). `constraints.spinal.spent` is this week's scaled cost
+from the rule's own function over performed work, and
+`constraints.spinal.set_factors`/`intensity_factors` carry the
+YAML band policy (`PRG-SPINE-001.params`, web-UI
+`spinal.override`; required, fail-fast). Five heavy sets cost
+more than one light set; the cap is the established weekly cap
+in the same unit.
 `spinal_cost: 0.0` means known not to count
 (not high-fatigue-spinal or excluded pattern); `null` means it
 counts but the base cost is unknown, and
@@ -390,7 +395,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 11 (`schema_version: 11`). Unknown versions are rejected with
+Schema version 12 (`schema_version: 12`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -465,7 +470,7 @@ core to re-derive meaning from raw config.
 | `main_lift` / `primary_compound` | bool | Taxonomy flags. |
 | `loadable` | bool | External load can be prescribed. |
 | `time_based` | bool | Scheme reps are seconds. |
-| `spinal_cost` | number \| null | Per-exposure base cost (option B, above). `0.0` = known not to count; `null` = counts but unknown, never zero — pruned by search. |
+| `spinal_cost` | number \| null | Base cost, scaled in selection (above). `0.0` = known not to count; `null` = counts but unknown, never zero — pruned by search. |
 | `selection_tax` | object \| null | `axial`/`systemic`/`skill`/`rom`, 1–3. `null` unrated, never assumed cheap; no less-taxing claim either way. |
 | `demands` | map → enum | Per dimension (`axial_spinal`, `trunk_stability`, `technical`, `local_muscular`, …): `unknown`\|`low`\|`moderate`\|`high`. Dimension-specific claims, not a fatigue score, not comparable across dimensions. |
 | `dwell_count` | integer | Completions since last rotated out; vs `settings.dwell.target`. |
@@ -501,7 +506,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | Field | Semantics |
 |---|---|
 | `required_patterns` | Materialised volume-target keys that must be covered by distinct slots (raw pattern also covers). Hard; never silently dropped. |
-| `spinal.cap` / `spinal.spent` | Weekly spinal cap (hard veto) and cost already spent, both per-exposure units (option B); exporter converts spent. |
+| `spinal.cap` / `spinal.spent` / `spinal.set_factors` / `spinal.intensity_factors` | Weekly spinal cap (hard veto), scaled cost already spent, and YAML set/intensity band factors (issue #105). |
 | `volume.groups[]` | Per group `target_sets`, `done_sets` this week. Fractional sets are real. |
 | `volume.band_low/high_total_sets` | Total weekly band session should land inside; band gate is first lexicographic component. |
 | `volume.tolerance` / `band_min_sets` | Band tolerance fraction (e.g. 0.10); minimum per-group half-width in sets. |
@@ -690,7 +695,7 @@ pools from `prescribe.generator`; suitability/dwell/last-used/vetoes/
 injury/previous choices via `StoreView`; P1 facts (lift-group family,
 stimulus rating, exposure inputs, top-set fact, injury regions) from
 production taxonomy/role-quality/policy paths; spinal cap from feature
-settings with spent converted to per-exposure units (option B);
+settings with spent in scaled units and band factors supplied;
 volume from weekly panel; e1RM basis from production load-base selector.
 Programme facts (issue #96) resolve here too: the DUP YAML cycle +
 block anchor become the session plan and per-slot scheme/fallback/
@@ -712,8 +717,8 @@ Options: `--db`, `--date`, `--session-type
 {squat,hinge,bench_squat,bench_hinge}` (required); `--seed N` pins dwell
 seed; `--node-budget N`; `--out PATH` (default stdout).
 
-**Spinal units:** candidate cost and spent are per-exposure (option B,
-above), not a set/intensity-scaled weekly total.
+**Spinal units:** scaled set/intensity unit (above), the
+established PRG-SPINE-001 weekly unit.
 
 **Privacy:** real-DB output contains real history-derived facts. Local
 file only, never commit. Fixtures synthetic. Fails loudly if no
@@ -835,7 +840,7 @@ choose-one exactly-one, seeded reproducibility, missing-data
 neutrality, infeasibility only essential/required), round-trips,
 version rejection, unknown fields, fixed-seed fixture selection,
 schema sync, CLI behaviour. Python: exporter synthetic tests incl.
-per-exposure spinal spent, previous-choice facts and DUP week-3 /
+scaled spinal spent, previous-choice facts and DUP week-3 /
 under-MEV facts; P3 corpus tests
 (`tests/test_rust_corpus.py`): generated history at multiple scales
 incl. gaps, harness end-to-end against the release CLI when built
@@ -958,7 +963,7 @@ through the forced-slot path below.
 
 Known limitations carried over from the experiment:
 `top_set_safety_override` is always false from the exporter, spinal
-arithmetic is per-exposure units, and a chosen exercise with no
+arithmetic is the scaled PRG-SPINE-001 unit, and a chosen exercise with no
 e1RM basis and no earlier working load yields an explicit unknown
 load (non-executable). Stage-by-stage ownership is the table
 below; deliberate drops are explicit in the prescription notes,
@@ -981,7 +986,7 @@ a test asserts flag-off keys are a subset of flag-on.
 |---|---|---|
 | Selection, eligibility, dwell, choose-one | (a) Rust core | Vetoed/ineligible candidates are hard-excluded in core. |
 | Required-pattern coverage | (a) Rust core + checker | One `covers` semantics everywhere (search, relaxation, validity excuse): volume-target key or raw pattern, so mapped patterns (`squat_unilateral`→`squat`, `hamstring_eccentric`→`knee_flexion`, `power_throw`→`power_jump`) cover their key. |
-| Volume band/ledger, spinal cap (per-exposure) | (a) Rust core | Weekly volume decided in selection; ledger/time describe the final trimmed session. |
+| Volume band/ledger, spinal cap (scaled) | (a) Rust core | Weekly volume decided in selection; ledger/time describe the final trimmed session. |
 | Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare` (typed severity) is the only core modifier input. |
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
@@ -1092,7 +1097,7 @@ Per session, as-of its date and type:
 2. run the Rust CLI, time it, and validate the output with the
    independent checker (`tools/rust_validity.py`: pool containment,
    hard eligibility, dwell cap, choose-one exactly-one with the
-   empty-pool skip rules, per-exposure spinal cap, required patterns
+   empty-pool skip rules, scaled spinal cap, required patterns
    by distinct slots, scheme fidelity, load consistency — modifiers,
    Epley at final DUP reps-low, rounding down — top-set structure,
    warm-up ramp, volume ledger, time estimate, and programme shaping
@@ -1147,8 +1152,8 @@ unit/prescriber tests, not the corpus. Sessions predating the athlete-profile se
 target (`max_session_minutes` unset as-of) classify as `pre_profile`
 and are excluded from statistics — no resolver history to judge.
 Infeasible sessions dump per-candidate exclusion reasons into the
-report. Spinal divergence carries the per-exposure unit difference
-(option B).
+report. Spinal accounting uses the scaled unit in both paths
+(issue #105 item 2).
 
 ### First real corpus result (2026-12-26) and the 250k budget
 
@@ -1251,7 +1256,7 @@ and the owner judged "it works" (2026-12-26).
   validity-checker structural hardening, local rust check lane.
 - **P3 (this; owner corpus run pending):** corpus harness over
   the last 36 actual sessions: independent validity checker,
-  divergence categories (noting the per-exposure spinal unit
+  divergence categories (noting the scaled spinal unit
   difference), entropy repeats, raised-budget re-runs and the budget
   verdict rule, sample sessions for owner judgement. Implemented and
   verified on synthetic history; the real odroid-1 run is the owner's.

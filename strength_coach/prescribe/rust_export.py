@@ -70,14 +70,14 @@ Known stubs (also in rust/README.md):
   resolver section; the committed default lives in
   `config/settings-defaults.v1.yaml`) and can be overridden with
   `--node-budget`. No budget value is compiled in here.
-* Spinal arithmetic is per-exposure (P1 decision 1, option B), deliberately
-  simpler than the Python weekly rule: candidate `spinal_cost` is the base
-  cost of one exposure (0.0 when the exercise is known not to count towards
-  the cap, null when it counts but the base cost is unknown), and
-  `constraints.spinal.spent` is converted to the same units — one base cost
-  per distinct (session, exercise) exposure already performed this week,
-  with no set-count or intensity factor. Divergence reports must note the
-  unit difference.
+* Spinal arithmetic is scaled (PRG-SPINE-001, issue #105 item 2):
+  candidate `spinal_cost` is the base cost (0.0 when known not to
+  count, null when it counts but unknown); selection charges base
+  x set-count band factor x intensity band factor, aggregated per
+  distinct exercise, and `constraints.spinal.spent` is this week's
+  scaled cost from the rule's own function. Band factors are YAML
+  policy (`PRG-SPINE-001.params`, web-UI `spinal.override`),
+  supplied in the document, fail-fast when missing.
 * Modifier facts (issue #88): continuity gap/anchor per candidate
   (from last-used date and e1RM basis), flare level from dated
   symptom state, flare/continuity constants from thresholds,
@@ -226,7 +226,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -383,7 +383,7 @@ def _spinal_base_cost(
     costs: Mapping[str, float],
     excluded_patterns: Any,
 ) -> float | None:
-    """Per-exposure spinal cost (option B) for one exercise.
+    """Base spinal cost for one exercise (scaled in core).
 
     0.0 when known not to count towards the cap (not high-fatigue-spinal,
     or an excluded pattern — the same gates the Python weekly rule uses);
@@ -396,41 +396,6 @@ def _spinal_base_cost(
         return 0.0
     base = costs.get(exercise_id, entity.get("spinal_cost"))
     return float(base) if base is not None else None
-
-
-def _spinal_spent_per_exposure(
-    rows: Any,
-    *,
-    taxonomy: Mapping[str, Any],
-    costs: Mapping[str, float],
-    excluded_patterns: Any,
-) -> float:
-    """Weekly spinal spent in per-exposure units (option B).
-
-    One base cost per distinct (session, exercise) exposure in `rows`
-    (already filtered to this week, before the session date, working
-    sets only), with no set-count or intensity factor — deliberately
-    simpler than the Python weekly rule's scaled total. An exposure
-    whose base cost is unknown contributes nothing here, matching the
-    Python rule's skip; candidate costs still export that unknown as
-    null so a proposed session cannot assume it away.
-    """
-    seen: set[tuple[str, str]] = set()
-    total = 0.0
-    for row in rows:
-        key = (str(row["session_id"]), str(row["exercise_id"]))
-        if key in seen:
-            continue
-        seen.add(key)
-        cost = _spinal_base_cost(
-            key[1],
-            entity=taxonomy.get(key[1], {}),
-            costs=costs,
-            excluded_patterns=excluded_patterns,
-        )
-        if cost is not None:
-            total += cost
-    return total
 
 
 def _dup_final_reps_low(
@@ -1220,7 +1185,7 @@ def _trim_facts(
             for group, landmark in (volume_cfg.landmarks or {}).items()
         ],
     }
-    params = rules_registry.spinal_params(spinal_rule)
+    rules_registry.spinal_params(spinal_rule)  # fail-fast YAML check
     week = rules_registry.iso_week(for_date)
     prior_week = rules_registry.weekly_spinal_costs(
         spinal_rule, context.prior_to(for_date)
@@ -1237,13 +1202,9 @@ def _trim_facts(
                 (prior_week.get("exercises") or {}).items()
             )
         ],
-        "set_factors": [
-            {"max": float(band["max"]), "factor": float(band["factor"])}
-            for band in params["set_factors"]
-        ],
+        "set_factors": [dict(band) for band in view.features.spinal_set_factors],
         "intensity_factors": [
-            {"max": float(band["max"]), "factor": float(band["factor"])}
-            for band in params["intensity_factors"]
+            dict(band) for band in view.features.spinal_intensity_factors
         ],
     }
     return {"exposure": exposure, "mrv": mrv, "spinal": spinal}
@@ -1729,24 +1690,14 @@ def build_document(
             )
         )
 
-    # Per-exposure spent (option B): distinct (session, exercise)
-    # exposures already performed this week, base cost each. The
-    # Python weekly rule's set/intensity-scaled total is not used.
-    prior_sets = context.prior_to(for_date).sets
-    if prior_sets.empty:
-        spinal_spent = 0.0
-    else:
-        week_sets = prior_sets[
-            (prior_sets["date"] >= week_start)
-            & (prior_sets["date"] < for_date)
-            & (prior_sets["is_working_set"].astype(bool))
-        ]
-        spinal_spent = _spinal_spent_per_exposure(
-            week_sets.to_dict("records"),
-            taxonomy=taxonomy,
-            costs=spinal_costs,
-            excluded_patterns=spinal_excluded_patterns,
-        )
+    # Scaled spent (issue #105): this week's cost from the rule's
+    # own scaled function over performed work before the session.
+    week = rules_registry.iso_week(for_date)
+    spinal_spent = float(
+        rules_registry.weekly_spinal_costs(
+            spinal_rule, context.prior_to(for_date)
+        ).get(week, {}).get("cost", 0.0)
+    )
     panel = volume_budget.week_panel_from_store(
         view, for_date, [], session_type=session_type
     )
@@ -1783,6 +1734,10 @@ def build_document(
             "spinal": {
                 "cap": float(view.features.spinal_cap),
                 "spent": float(spinal_spent),
+                "set_factors": [dict(b) for b in view.features.spinal_set_factors],
+                "intensity_factors": [
+                    dict(b) for b in view.features.spinal_intensity_factors
+                ],
             },
             "volume": {
                 "groups": [

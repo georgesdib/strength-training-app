@@ -919,8 +919,8 @@ def render_markdown(report: dict[str, Any], *, sample_count: int = 4) -> str:
         f"raised-budget multiplier ×{report['raised_budget_multiplier']}",
         "",
         "**Real history-derived data when run on the real database: share "
-        "with the owner, never commit.** Spinal arithmetic is per-exposure "
-        "(option B), deliberately simpler than the Python weekly rule; "
+        "with the owner, never commit.** Spinal arithmetic is the scaled "
+        "PRG-SPINE-001 set/intensity unit (issue #105); "
         "divergences below carry that unit difference. Non-determinism is "
         "acceptable: the primary run pins the dwell seed, entropy repeats "
         "omit it. Loads are solved at reps-low on the Rust side.",

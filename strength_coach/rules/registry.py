@@ -536,8 +536,8 @@ def spinal_exposures(
     costs = dict(params["costs"])
     costs.update(dict(context.spinal_costs or {}))
     excluded = {str(p) for p in params["excluded_patterns"]}
-    set_factors = params["set_factors"]
-    intensity_factors = params["intensity_factors"]
+    set_factors = context.spinal_set_factors or params["set_factors"]
+    intensity_factors = context.spinal_intensity_factors or params["intensity_factors"]
 
     exposures: dict[str, dict[tuple[str, str], float]] = defaultdict(dict)
     group_keys = ("week", "session_id", "exercise_id")

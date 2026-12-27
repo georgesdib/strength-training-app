@@ -1277,13 +1277,7 @@ pub struct TrimResult {
 }
 
 pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
-    let Some(value) = value else { return 1.0 };
-    for band in bands {
-        if value <= band.max {
-            return band.factor;
-        }
-    }
-    1.0
+    crate::evaluator::band_factor(value, bands)
 }
 
 /// Apply the exposure, MRV and spinal trims to the winner, in the

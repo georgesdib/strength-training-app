@@ -426,6 +426,8 @@ class FeatureSettings:
     maximal_hinge_allowed: bool
     spinal_cap: float
     spinal_costs: dict[str, float]
+    spinal_set_factors: list[dict[str, float]]
+    spinal_intensity_factors: list[dict[str, float]]
     deload: deload_feature.DeloadConfig
     volume: volume_feature.VolumeConfig
     thresholds: Thresholds
@@ -640,6 +642,18 @@ def features_from_documents(
         **{str(k): float(v) for k, v in (spinal_base.get("costs") or {}).items()},
         **{str(k): float(v) for k, v in (spinal_override.get("costs") or {}).items()},
     }
+    def _bands(key: str) -> list[dict[str, float]]:
+        raw = spinal_override.get(key, spinal_base.get(key))
+        if not raw:
+            raise ValueError(
+                f"programme rules missing required key: PRG-SPINE-001.params.{key}"
+            )
+        return [
+            {"max": float(band["max"]), "factor": float(band["factor"])}
+            for band in raw
+        ]
+    spinal_set_factors = _bands("set_factors")
+    spinal_intensity_factors = _bands("intensity_factors")
     if budget is None:
         budget = BudgetConfig.from_document(config.volume, config.volume_indirect)
     return FeatureSettings(
@@ -648,6 +662,8 @@ def features_from_documents(
         maximal_hinge_allowed=bool(values["undulation.maximal_hinge_allowed"]),
         spinal_cap=spinal_cap,
         spinal_costs=spinal_costs,
+        spinal_set_factors=spinal_set_factors,
+        spinal_intensity_factors=spinal_intensity_factors,
         deload=deload,
         volume=volume,
         thresholds=thresholds,

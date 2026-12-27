@@ -205,6 +205,25 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     if spinal.cap < 0.0 || spinal.spent < 0.0 {
         return Err(invalid("spinal cap/spent must not be negative".to_string()));
     }
+    if spinal.set_factors.is_empty() || spinal.intensity_factors.is_empty() {
+        return Err(invalid(
+            "spinal set_factors/intensity_factors must be supplied (YAML policy, issue #105)"
+                .to_string(),
+        ));
+    }
+    for band in spinal
+        .set_factors
+        .iter()
+        .chain(spinal.intensity_factors.iter())
+    {
+        check_finite("spinal.band.max", band.max)?;
+        check_finite("spinal.band.factor", band.factor)?;
+        if band.factor < 0.0 {
+            return Err(invalid(
+                "spinal band factor must not be negative".to_string(),
+            ));
+        }
+    }
     let volume = &input.constraints.volume;
     let mut groups: Vec<&str> = Vec::new();
     for group in &volume.groups {
@@ -824,7 +843,7 @@ fn classify_infeasibility(
             (
                 InfeasibleConstraint::SpinalCap,
                 format!(
-                    "no assignment fits the weekly spinal cap {:.3} with {:.3} already spent (per-exposure units; {} partial assignments pruned on spinal)",
+                    "no assignment fits the weekly spinal cap {:.3} with {:.3} already spent (scaled units; {} partial assignments pruned on spinal)",
                     input.constraints.spinal.cap,
                     input.constraints.spinal.spent,
                     stats.pruned_spinal

@@ -200,9 +200,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("undulation.maximal_hinge_allowed", "DUP", "Allow maximal hinge",
            "bool", False, "templates/schemes.v1.yaml", "prescription_policy",
            "Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion."),
-        _d("spinal.override", "Spinal", "Spinal cap and costs", "table", {},
+        _d("spinal.override", "Spinal", "Spinal cap, costs and band factors", "table", {},
            "rules/programme.v1.yaml", "guarded_safety",
-           "Guarded weekly cap and per-exercise costs for PRG-SPINE-001."),
+           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit)."),
         _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", _profile_default("cardio.max_hr_bpm"),
            "settings-defaults.v1.yaml", "display",
            "Athlete maximum used as the denominator for percent-HRmax classification; 200 is the "
@@ -720,7 +720,7 @@ def spinal_defaults_from_document(raw: Mapping[str, Any]) -> dict[str, Any]:
     for rule in raw.get("rules") or []:
         if rule.get("id") == "PRG-SPINE-001":
             params = rule.get("params") or {}
-            for key in ("cap", "costs"):
+            for key in ("cap", "costs", "set_factors", "intensity_factors"):
                 if key not in params or params[key] is None:
                     raise ValueError(
                         f"programme rules missing required key: "
@@ -729,6 +729,10 @@ def spinal_defaults_from_document(raw: Mapping[str, Any]) -> dict[str, Any]:
             return {
                 "cap": float(params["cap"]),
                 "costs": dict(params["costs"]),
+                "set_factors": [dict(band) for band in params["set_factors"]],
+                "intensity_factors": [
+                    dict(band) for band in params["intensity_factors"]
+                ],
             }
     raise ValueError("programme rules missing required rule: PRG-SPINE-001")
 

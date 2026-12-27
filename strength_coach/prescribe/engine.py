@@ -2234,6 +2234,8 @@ def _build_rule_context(
         history=history,
         spinal_cap=features.spinal_cap,
         spinal_costs=features.spinal_costs,
+        spinal_set_factors=features.spinal_set_factors,
+        spinal_intensity_factors=features.spinal_intensity_factors,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
         decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
     )

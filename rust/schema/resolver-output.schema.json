@@ -1723,7 +1723,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 11
+          "const": 12
         },
         "status": {
           "const": "resolved"
@@ -1795,7 +1795,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 11
+          "const": 12
         },
         "status": {
           "const": "infeasible"
@@ -1817,5 +1817,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 11)"
+  "title": "Rust resolver output document (issue #80, schema_version 12)"
 }

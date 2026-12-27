@@ -222,7 +222,7 @@ def test_guarded_settings_require_confirmation_and_reason():
         conn,
         set_values={
             "volume.apply_mrv_cap": False,
-            "spinal.override": {"cap": 5, "costs": {"rdl": 1}},
+            "spinal.override": {"cap": 5, "costs": {"rdl": 1}, "set_factors": [{"max": 1000, "factor": 2.0}]},
         },
         effective_from="2026-10-26",
         guard_confirmed=True,
@@ -236,6 +236,8 @@ def test_guarded_settings_require_confirmation_and_reason():
     assert result["overrides"]["volume.apply_mrv_cap"] is False
     assert resolved.spinal_cap == 5
     assert resolved.spinal_costs["rdl"] == 1
+    assert resolved.spinal_set_factors == [{"max": 1000.0, "factor": 2.0}]
+    assert resolved.spinal_intensity_factors
 
 
 def test_5c_feature_settings_and_guarded_recovery_override():
