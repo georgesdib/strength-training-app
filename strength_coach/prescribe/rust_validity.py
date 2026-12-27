@@ -41,7 +41,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 12
+SUPPORTED_SCHEMA_VERSION = 13
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -346,6 +346,16 @@ def _under_mev_plan(
             ),
             None,
         )
+        if position is None and cfg.get("allow_main_top_up"):
+            position = next(
+                (
+                    index
+                    for index, (slot, candidate, _e) in enumerate(chosen)
+                    if slot.get("essential")
+                    and candidate.get("volume_target_key") == group
+                ),
+                None,
+            )
         if position is None:
             outcome["blocked"].append(
                 {
@@ -365,10 +375,15 @@ def _under_mev_plan(
             continue
         slot, candidate, _entry = chosen[position]
         current = int(slot["scheme"]["sets"]) + added[position]
-        add = min(
-            int(cfg.get("add_sets") or 0),
-            int(cfg.get("max_sets_per_item") or 0) - current,
+        ceiling = int(
+            cfg.get(
+                "max_sets_per_item_main"
+                if slot.get("essential")
+                else "max_sets_per_item_accessory"
+            )
+            or 0
         )
+        add = min(int(cfg.get("add_sets") or 0), ceiling - current)
         if add <= 0:
             outcome["blocked"].append(
                 {"group": group, "reason": "max_sets_per_item", "region": None}

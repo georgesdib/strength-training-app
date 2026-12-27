@@ -142,7 +142,9 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
         .replace("  top_up_enabled: true", "  top_up_enabled: false")
         .replace("  band_min: 1", "  band_min: 2")
         .replace("  min_accessory_sets: 1", "  min_accessory_sets: 2")
-        .replace("  top_up_max_sets_per_item: 8", "  top_up_max_sets_per_item: 6")
+        .replace("  top_up_max_sets_per_item_accessory: 8", "  top_up_max_sets_per_item_accessory: 6")
+        .replace("  top_up_max_sets_per_item_main: 5", "  top_up_max_sets_per_item_main: 4")
+        .replace("  allow_main_top_up: false", "  allow_main_top_up: true", 1)
         .replace("  set_seconds: 30", "  set_seconds: 45")
         .replace("    total: 30", "    total: 24")
         .replace("    per_pattern:\n      squat: 8", "    per_pattern:\n      squat: 7")
@@ -157,7 +159,8 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
     assert config.top_up_enabled is False
     assert config.band_min == 2
     assert config.min_accessory_sets == 2
-    assert config.top_up_max_sets_per_item == 6
+    assert config.top_up_max_sets_per_item_accessory == 6
+    assert config.top_up_max_sets_per_item_main == 4
     assert config.set_seconds == 45
     assert config.session_cap_total == 24
     assert config.session_cap_pattern["squat"] == 7

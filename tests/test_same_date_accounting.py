@@ -205,7 +205,7 @@ def test_under_mev_excludes_the_same_date_session():
             under_mev_enabled=True,
             under_mev_weeks=1,
             under_mev_add_sets=1,
-            under_mev_max_sets=8,
+            under_mev_max_sets_accessory=8,
             apply_mrv_cap=False,
         )
         items, _warnings, note = engine._apply_under_mev(

@@ -1,5 +1,5 @@
 {
-  "schema_version": 12,
+  "schema_version": 13,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -1121,7 +1121,9 @@
   "under_mev": {
     "enabled": true,
     "add_sets": 1,
-    "max_sets_per_item": 8,
+    "allow_main_top_up": false,
+    "max_sets_per_item_accessory": 8,
+    "max_sets_per_item_main": 5,
     "groups": [
       {
         "group": "horizontal_pull",

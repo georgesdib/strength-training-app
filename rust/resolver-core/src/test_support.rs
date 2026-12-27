@@ -440,7 +440,9 @@ pub fn input() -> ResolverInput {
         under_mev: UnderMevInput {
             enabled: false,
             add_sets: 1,
-            max_sets_per_item: 8,
+            allow_main_top_up: false,
+            max_sets_per_item_accessory: 8,
+            max_sets_per_item_main: 5,
             groups: Vec::new(),
         },
         deload: deload_input(),

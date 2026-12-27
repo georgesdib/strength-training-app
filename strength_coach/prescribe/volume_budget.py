@@ -171,7 +171,9 @@ class BudgetConfig:
     top_up_enabled: bool = True
     band_min: float = 1.0
     min_accessory_sets: int = 1
-    top_up_max_sets_per_item: int = 8
+    allow_main_top_up: bool = False
+    top_up_max_sets_per_item_accessory: int = 8
+    top_up_max_sets_per_item_main: int = 5
     set_seconds: float = SET_SECONDS
     session_cap_total: int = 30
     session_cap_pattern: Mapping[str, int] = field(default_factory=lambda: dict(DEFAULT_CAPS))
@@ -182,6 +184,13 @@ class BudgetConfig:
     def total_target(self) -> float:
         # A total is never an input: it is always the sum of the per-group targets.
         return sum(float(value) for value in self.weekly_target.values())
+
+    def top_up_cap(self, row: Mapping[str, Any]) -> int:
+        return (self.top_up_max_sets_per_item_main if row.get("essential")
+                else self.top_up_max_sets_per_item_accessory)
+
+    def top_up_eligible(self, row: Mapping[str, Any]) -> bool:
+        return not row.get("essential") or self.allow_main_top_up
 
     def targets_for(self, accounting: str) -> Mapping[str, float]:
         if accounting == "effective":
@@ -225,7 +234,9 @@ class BudgetConfig:
             "tolerance": self.tolerance,
             "band_min": self.band_min,
             "min_accessory_sets": self.min_accessory_sets,
-            "top_up_max_sets_per_item": self.top_up_max_sets_per_item,
+            "allow_main_top_up": self.allow_main_top_up,
+            "top_up_max_sets_per_item_accessory": self.top_up_max_sets_per_item_accessory,
+            "top_up_max_sets_per_item_main": self.top_up_max_sets_per_item_main,
             "set_seconds": self.set_seconds,
             "warmup_estimate_minutes": self.warmup_estimate_minutes,
             "compensation": {
@@ -385,8 +396,9 @@ class BudgetConfig:
         if band_min < 0:
             raise ValueError("volume budget band_min must be non-negative")
         min_sets = int(body.get("min_accessory_sets", 1))
-        max_sets = int(body.get("top_up_max_sets_per_item", 8))
-        if min_sets < 1 or max_sets < 1 or min_sets > max_sets:
+        max_sets = int(body.get("top_up_max_sets_per_item_accessory", 8))
+        max_main = int(body.get("top_up_max_sets_per_item_main", 5))
+        if min_sets < 1 or max_sets < 1 or max_main < 1 or min_sets > max_sets:
             raise ValueError(
                 "volume budget accessory set bounds must be positive and ordered"
             )
@@ -416,7 +428,7 @@ class BudgetConfig:
         if warmup < 0:
             raise ValueError("volume budget warm-up estimate must be non-negative")
         return (
-            band_min, min_sets, max_sets, set_seconds, per_pattern, total_cap, tolerance,
+            band_min, min_sets, max_sets, max_main, set_seconds, per_pattern, total_cap, tolerance,
             warmup,
         )
 
@@ -454,7 +466,7 @@ class BudgetConfig:
             drop_enabled, drop_days, drop_max, drop_minutes, drop_slots,
         ) = cls._parse_drop(body)
         (
-            band_min, min_sets, max_sets, set_seconds, per_pattern, total_cap, tolerance,
+            band_min, min_sets, max_sets, max_main, set_seconds, per_pattern, total_cap, tolerance,
             warmup,
         ) = cls._parse_limits(body)
         return cls(
@@ -483,7 +495,9 @@ class BudgetConfig:
             top_up_enabled=bool(body.get("top_up_enabled", True)),
             band_min=band_min,
             min_accessory_sets=min_sets,
-            top_up_max_sets_per_item=max_sets,
+            allow_main_top_up=bool(body.get("allow_main_top_up", False)),
+            top_up_max_sets_per_item_accessory=max_sets,
+            top_up_max_sets_per_item_main=max_main,
             set_seconds=set_seconds,
             session_cap_total=total_cap,
             session_cap_pattern=per_pattern,
@@ -854,10 +868,10 @@ def top_up_capacity(
     config: BudgetConfig,
     current: Mapping[str, int] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Non-essential headroom in today's template, per managed group.
+    """Top-up headroom in today's template, per managed group.
 
-    A group with no non-essential item has zero capacity: the budget must not inflate an
-    essential main lift. The per-pattern session cap and the configured per-item maximum bound it.
+    Accessory items are preferred; essential main lifts count only when
+    allow_main_top_up is on. Per-pattern and differentiated per-item caps bound it.
     """
     current_sets = dict(current or pattern_sets(rows))
     out: dict[str, dict[str, Any]] = {
@@ -866,7 +880,7 @@ def top_up_capacity(
     for key in MANAGED_KEYS:
         items = [
             row for row in rows
-            if row.get("key") == key and not row.get("essential")
+            if row.get("key") == key and config.top_up_eligible(row)
         ]
         if not items:
             continue
@@ -874,7 +888,7 @@ def top_up_capacity(
         if headroom <= 0:
             continue
         per_item = sum(
-            max(0, config.top_up_max_sets_per_item - int(row.get("sets") or 0))
+            max(0, config.top_up_cap(row) - int(row.get("sets") or 0))
             for row in items
         )
         out[key] = {
@@ -1141,9 +1155,10 @@ def allocate_items(
         candidates = [
             index for index, row in enumerate(out)
             if row.get("key") == key
-            and not row.get("essential")
-            and row["sets"] < config.top_up_max_sets_per_item
+            and config.top_up_eligible(row)
+            and row["sets"] < config.top_up_cap(row)
         ]
+        candidates.sort(key=lambda i: (bool(out[i].get("essential")), i))
         if not candidates:
             blocked.append(f"{key}: under, no non-essential capacity")
             continue
@@ -1164,7 +1179,7 @@ def allocate_items(
                 break
             progressed = False
             for index in candidates:
-                if out[index]["sets"] >= config.top_up_max_sets_per_item:
+                if out[index]["sets"] >= config.top_up_cap(out[index]):
                     continue
                 out[index]["sets"] += 1
                 if estimate_minutes(out, config) > time_cap_minutes:
@@ -1260,14 +1275,15 @@ def plan_session(
             candidates = [
                 index for index, row in enumerate(out)
                 if row.get("key") in MANAGED_KEYS
-                and not row.get("essential")
-                and int(row["sets"]) < config.top_up_max_sets_per_item
+                and config.top_up_eligible(row)
+                and int(row["sets"]) < config.top_up_cap(row)
                 and effective.get(row["key"], 0.0) - projected.get(row["key"], 0.0) > 0
             ]
             if not candidates:
                 break
             candidates.sort(
                 key=lambda index: (
+                    bool(out[index].get("essential")),
                     -(effective.get(out[index]["key"], 0.0) - projected.get(out[index]["key"], 0.0)),
                     index,
                 )
@@ -1995,7 +2011,9 @@ def report_from_store(
             "trim_enabled": cfg.trim_enabled,
             "top_up_enabled": cfg.top_up_enabled,
             "min_accessory_sets": cfg.min_accessory_sets,
-            "top_up_max_sets_per_item": cfg.top_up_max_sets_per_item,
+            "allow_main_top_up": cfg.allow_main_top_up,
+            "top_up_max_sets_per_item_accessory": cfg.top_up_max_sets_per_item_accessory,
+            "top_up_max_sets_per_item_main": cfg.top_up_max_sets_per_item_main,
             "set_seconds": cfg.set_seconds,
             "warmup_estimate_minutes": cfg.warmup_estimate_minutes,
             "session_time_target_minutes": time_cap,

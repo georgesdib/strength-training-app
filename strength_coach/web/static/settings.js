@@ -304,11 +304,13 @@ function renderVolumeSettings(data) {
         ${budgetField("band_min", "Band minimum", "0.5")}
         ${budgetField("main_lift_floor", "Main-lift floor", "1", "1")}
         ${budgetField("min_accessory_sets", "Accessory floor", "1", "1")}
-        ${budgetField("top_up_max_sets_per_item", "Top-up max", "1", "1")}
+        ${budgetField("top_up_max_sets_per_item_accessory", "Top-up max (accessory)", "1", "1")}
+        ${budgetField("top_up_max_sets_per_item_main", "Top-up max (main)", "1", "1")}
       </div>
       <div class="form-row">
         <label><input type="checkbox" data-volume-budget="trim_enabled" ${budget.trim_enabled ? "checked" : ""}> Trim above target</label>
         <label><input type="checkbox" data-volume-budget="top_up_enabled" ${budget.top_up_enabled ? "checked" : ""}> Top up below target</label>
+        <label><input type="checkbox" data-volume-budget="allow_main_top_up" ${budget.allow_main_top_up ? "checked" : ""}> Allow main-lift top-up (accessory first)</label>
         ${budgetField("set_seconds", "Seconds per set", "1", "1")}
         ${budgetField("warmup_estimate_minutes", "Warm-up allowance min", "1", "0")}
         <span class="muted">Session target comes from the Athlete profile (fallback 90 min); this panel does not set a competing value.</span>
@@ -329,7 +331,9 @@ function renderVolumeSettings(data) {
         ${policyCheck("volume.under_mev.enabled", "Under-MEV progression")}
         ${policyInput("volume.under_mev.weeks", "Under-MEV weeks", "int", "1", "1")}
         ${policyInput("volume.under_mev.add_sets", "Under-MEV add sets", "int", "1", "1")}
-        ${policyInput("volume.under_mev.max_sets_per_item", "Under-MEV per-item max", "int", "1", "1")}
+        ${policyCheck("volume.under_mev.allow_main_top_up", "Allow main-lift top-up (accessory first)")}
+        ${policyInput("volume.under_mev.max_sets_per_item_accessory", "Under-MEV accessory max", "int", "1", "1")}
+        ${policyInput("volume.under_mev.max_sets_per_item_main", "Under-MEV main max", "int", "1", "1")}
       </div>
       <details class="advanced" id="settings-volume-landmarks"><summary>MEV / MAV / MRV landmarks</summary>
         <div class="table-scroll"><table><thead><tr><th>group</th><th>MEV</th><th>MAV low</th>

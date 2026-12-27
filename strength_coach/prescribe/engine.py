@@ -2714,8 +2714,9 @@ def _apply_under_mev(
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict]:
     """Add one accessory set to a pattern that has been below MEV for the configured window.
 
-    Main lifts are intentionally excluded: this is a small accessory progression, not a
-    licence to raise the primary strength dose. The MRV cap runs afterwards and can still
+    Accessory items are preferred; main lifts are eligible only when
+    allow_main_top_up is on and no accessory can take the set, under the lower
+    main ceiling. The MRV cap runs afterwards and can still
     remove a set if the result would exceed the ceiling.
 
     `skip` names items a safety modifier already reduced this session. An earlier set cut is
@@ -2749,7 +2750,7 @@ def _apply_under_mev(
     for key in sorted(under):
         indexes = [
             i for i, item in enumerate(out)
-            if not item.essential
+            if (not item.essential or cfg.under_mev_allow_main_top_up)
             and item.exercise_id
             and item.exercise_id not in skip
             and volume_feature.volume_target_key(
@@ -2761,9 +2762,12 @@ def _apply_under_mev(
         if blocked_volume and key in blocked_volume:
             blocked_injury.append({"key": key, "region": blocked_volume[key]})
             continue
+        indexes.sort(key=lambda i: (bool(out[i].essential), i))
         index = indexes[0]
         item = out[index]
-        add = min(cfg.under_mev_add_sets, cfg.under_mev_max_sets - item.sets)
+        ceiling = (cfg.under_mev_max_sets_main if item.essential
+                   else cfg.under_mev_max_sets_accessory)
+        add = min(cfg.under_mev_add_sets, ceiling - item.sets)
         if add <= 0:
             continue
         out[index] = replace(

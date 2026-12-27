@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 12
+    assert document["schema_version"] == 13
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -154,7 +154,9 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert ssb["load_adjustment"]["lift_components"] == {}
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
-    assert document["under_mev"]["max_sets_per_item"] == 8
+    assert document["under_mev"]["allow_main_top_up"] is False
+    assert document["under_mev"]["max_sets_per_item_accessory"] == 8
+    assert document["under_mev"]["max_sets_per_item_main"] == 5
     assert all("dup" in slot for slot in document["slots"])
     # Blockers are structure-only facts; readiness is retired and
     # deload/flare block via their own facts, not stamped flags.
@@ -657,7 +659,8 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
     assert (row["reps_low"], row["reps_high"]) == (8, 12)
     # No observed landmark history: enabled, but no obligation groups.
     assert document["under_mev"] == {
-        "enabled": True, "add_sets": 1, "max_sets_per_item": 8, "groups": []
+        "enabled": True, "add_sets": 1, "allow_main_top_up": False,
+        "max_sets_per_item_accessory": 8, "max_sets_per_item_main": 5, "groups": []
     }
 
 

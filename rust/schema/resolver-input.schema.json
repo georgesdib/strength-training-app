@@ -1535,7 +1535,14 @@
           "type": "integer",
           "minimum": 0
         },
-        "max_sets_per_item": {
+        "allow_main_top_up": {
+          "type": "boolean"
+        },
+        "max_sets_per_item_accessory": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_sets_per_item_main": {
           "type": "integer",
           "minimum": 0
         },
@@ -1593,7 +1600,9 @@
       "required": [
         "enabled",
         "add_sets",
-        "max_sets_per_item",
+        "allow_main_top_up",
+        "max_sets_per_item_accessory",
+        "max_sets_per_item_main",
         "groups"
       ]
     },
@@ -2368,7 +2377,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 12
+      "const": 13
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2433,6 +2442,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 12)",
+  "title": "Rust resolver input document (issue #80, schema_version 13)",
   "type": "object"
 }

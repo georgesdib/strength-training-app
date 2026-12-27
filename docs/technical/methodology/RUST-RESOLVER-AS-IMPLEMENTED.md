@@ -560,10 +560,10 @@ Consequences, all explicit in prescription notes rather than silent:
   the session date, declared-break
   reset weeks, injury-blocked groups; unobserved groups carry no
   obligation) and exports it as facts. Each under group is a hard
-  obligation in the core: add `min(add_sets, max_sets_per_item −
-  sets)` to the first eligible non-essential assignment in template
-  order whose volume-target key matches — only that item is
-  considered. Injury, no-eligible-accessory,
+  obligation in the core: add sets to the first eligible assignment in template
+  order whose volume-target key matches, accessory first; the main
+  lift takes it only when `allow_main_top_up` is on and no accessory
+  can, under the lower main ceiling. Injury, no-eligible-accessory,
   ceiling and time-target blocks are recorded in
   `diagnostics.under_mev.blocked` with reasons, never silently
   dropped; the time block is judged on the evaluator estimate

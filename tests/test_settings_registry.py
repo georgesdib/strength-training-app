@@ -17,7 +17,7 @@ def test_registry_keys_are_unique_and_classified():
     # load_ceiling x2 + thresholds load_adjustment x11, issue #96
     # PR A keys); the panel renders groups generically, so this
     # count is the guard that a new setting reaches the UI.
-    assert len(keys) == 164
+    assert len(keys) == 166
     load_adjustment = [
         setting for setting in settings_registry.SETTINGS
         if setting.group == "Load adjustment"

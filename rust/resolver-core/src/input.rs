@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 12;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 13;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -354,11 +354,14 @@ pub struct UnderMevGroup {
 pub struct UnderMevInput {
     /// Whether the progression is enabled (and landmarks exist).
     pub enabled: bool,
-    /// Sets to add to the first eligible accessory item per under
-    /// group.
+    /// Sets to add per under group, accessory first.
     pub add_sets: u32,
-    /// Per-item set ceiling the addition may not cross.
-    pub max_sets_per_item: u32,
+    /// Allow the main lift to take the set when no accessory can.
+    pub allow_main_top_up: bool,
+    /// Accessory per-item set ceiling.
+    pub max_sets_per_item_accessory: u32,
+    /// Main-lift per-item set ceiling (lower than accessory).
+    pub max_sets_per_item_main: u32,
     /// Judged landmark groups, adapter order (core acts in sorted
     /// group order).
     pub groups: Vec<UnderMevGroup>,

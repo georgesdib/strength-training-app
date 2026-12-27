@@ -233,10 +233,25 @@ pub fn under_mev_plan(
     let mut plan = UnderMevPlan::none(assignment.len());
     let mut estimate = base_estimate_minutes;
     for group in under {
-        let position = assignment.iter().position(|chosen| {
-            !chosen.slot.essential
-                && chosen.candidate.volume_target_key.as_deref() == Some(group.group.as_str())
-        });
+        // Accessory first; main only when allowed and no accessory
+        // in the group can take the set.
+        let position = assignment
+            .iter()
+            .position(|chosen| {
+                !chosen.slot.essential
+                    && chosen.candidate.volume_target_key.as_deref() == Some(group.group.as_str())
+            })
+            .or_else(|| {
+                if cfg.allow_main_top_up {
+                    assignment.iter().position(|chosen| {
+                        chosen.slot.essential
+                            && chosen.candidate.volume_target_key.as_deref()
+                                == Some(group.group.as_str())
+                    })
+                } else {
+                    None
+                }
+            });
         let Some(position) = position else {
             plan.outcome.blocked.push(UnderMevBlock {
                 group: group.group.clone(),
@@ -261,9 +276,12 @@ pub fn under_mev_plan(
         }
         let chosen = &assignment[position];
         let current = chosen.slot.scheme.sets + plan.added[position];
-        let add = cfg
-            .add_sets
-            .min(cfg.max_sets_per_item.saturating_sub(current));
+        let ceiling = if chosen.slot.essential {
+            cfg.max_sets_per_item_main
+        } else {
+            cfg.max_sets_per_item_accessory
+        };
+        let add = cfg.add_sets.min(ceiling.saturating_sub(current));
         if add == 0 {
             plan.outcome.blocked.push(UnderMevBlock {
                 group: group.group.clone(),
@@ -439,7 +457,7 @@ mod tests {
         let mut doc = input();
         doc.under_mev.enabled = true;
         doc.under_mev.add_sets = 1;
-        doc.under_mev.max_sets_per_item = 8;
+        doc.under_mev.max_sets_per_item_accessory = 8;
         doc.under_mev.groups = vec![
             under_group("horizontal_pull", None),
             under_group("core", None),
@@ -469,6 +487,32 @@ mod tests {
             warnings[0].message,
             "MOD-VOL-002: under-MEV accessory progression: horizontal_pull:row+1"
         );
+    }
+
+    #[test]
+    fn under_mev_main_top_up_only_when_allowed() {
+        let (slots, candidates) = assignment_slots();
+        let assignment: Vec<Chosen<'_>> = slots
+            .iter()
+            .zip(&candidates)
+            .map(|(slot, candidate)| Chosen {
+                slot,
+                candidate,
+                rank: 0,
+            })
+            .collect();
+        // squat group has only the essential main: flag off blocks,
+        // flag on adds under the lower main ceiling.
+        let mut doc = input();
+        doc.under_mev.enabled = true;
+        doc.under_mev.groups = vec![under_group("squat", None)];
+        assert_eq!(under_mev_plan(&doc, &assignment, 30.0).added, vec![0, 0]);
+        doc.under_mev.allow_main_top_up = true;
+        assert_eq!(under_mev_plan(&doc, &assignment, 30.0).added, vec![1, 0]);
+        doc.under_mev.max_sets_per_item_main = 3;
+        let plan = under_mev_plan(&doc, &assignment, 30.0);
+        assert_eq!(plan.added, vec![0, 0]);
+        assert_eq!(plan.outcome.blocked[0].reason, "max_sets_per_item");
     }
 
     #[test]
@@ -509,7 +553,7 @@ mod tests {
         // Per-item ceiling: accessory already at max sets.
         let mut doc = input();
         doc.under_mev.enabled = true;
-        doc.under_mev.max_sets_per_item = 3;
+        doc.under_mev.max_sets_per_item_accessory = 3;
         doc.under_mev.groups = vec![under_group("horizontal_pull", None)];
         let plan = under_mev_plan(&doc, &assignment, 30.0);
         assert_eq!(plan.outcome.blocked[0].reason, "max_sets_per_item");

@@ -539,7 +539,9 @@ def features_from_documents(
         under_mev_enabled=bool(values["volume.under_mev.enabled"]),
         under_mev_weeks=int(values["volume.under_mev.weeks"]),
         under_mev_add_sets=int(values["volume.under_mev.add_sets"]),
-        under_mev_max_sets=int(values["volume.under_mev.max_sets_per_item"]),
+        under_mev_allow_main_top_up=bool(values["volume.under_mev.allow_main_top_up"]),
+        under_mev_max_sets_accessory=int(values["volume.under_mev.max_sets_per_item_accessory"]),
+        under_mev_max_sets_main=int(values["volume.under_mev.max_sets_per_item_main"]),
     )
 
     # --- e1RM estimation and plausibility ---

@@ -34,7 +34,9 @@ class VolumeConfig:
     under_mev_enabled: bool = True
     under_mev_weeks: int = 3
     under_mev_add_sets: int = 1
-    under_mev_max_sets: int = 8
+    under_mev_allow_main_top_up: bool = False
+    under_mev_max_sets_accessory: int = 8
+    under_mev_max_sets_main: int = 5
     source_path: Path = Path()
 
     @classmethod
@@ -99,7 +101,9 @@ class VolumeConfig:
             under_mev_enabled=bool(under.get("enabled", True)),
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),
-            under_mev_max_sets=max(1, int(under.get("max_sets_per_item", 8))),
+            under_mev_allow_main_top_up=bool(under.get("allow_main_top_up", False)),
+            under_mev_max_sets_accessory=max(1, int(under["max_sets_per_item_accessory"])),
+            under_mev_max_sets_main=max(1, int(under["max_sets_per_item_main"])),
             source_path=source or Path(),
         )
 
