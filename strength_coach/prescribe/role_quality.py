@@ -47,29 +47,38 @@ class ClassScale:
     """
 
     classes: Mapping[str, int]
-    neutral: int = 2
-    tolerance: float = 0.0
+    neutral: int
+    tolerance: float
 
     def value(self, name: str) -> int:
         return int(self.classes.get(name, self.neutral))
 
 
-def _scale(raw: Mapping[str, Any], key: str, *, tolerance: float = 0.0) -> ClassScale:
-    block = raw.get(key) or {}
-    classes = block.get("classes") or {}
-    neutral = block.get("missing", block.get("neutral", 2))
-    try:
-        neutral_value = int(neutral)
-    except (TypeError, ValueError):
-        neutral_value = 2
-    try:
-        configured_tolerance = float(block.get("tolerance", tolerance))
-    except (TypeError, ValueError):
-        configured_tolerance = tolerance
+def _require(raw: Mapping[str, Any], key: str, path: str) -> Any:
+    """YAML is authoritative: a missing key is a config error, never a default."""
+    if key not in raw or raw[key] is None:
+        raise ValueError(f"role-quality config missing required key: {path}")
+    return raw[key]
+
+
+def _block(raw: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    value = _require(raw, key, key)
+    if not isinstance(value, Mapping):
+        raise ValueError(f"role-quality config key must be a mapping: {key}")
+    return value
+
+
+def _scale(raw: Mapping[str, Any], key: str, *, tolerance_required: bool = False) -> ClassScale:
+    block = _block(raw, key)
+    classes = _require(block, "classes", f"{key}.classes")
+    if tolerance_required:
+        tolerance = float(_require(block, "tolerance", f"{key}.tolerance"))
+    else:
+        tolerance = float(block.get("tolerance", 0.0))
     return ClassScale(
         classes={str(name): int(value) for name, value in classes.items()},
-        neutral=neutral_value,
-        tolerance=configured_tolerance,
+        neutral=int(_require(block, "missing", f"{key}.missing")),
+        tolerance=tolerance,
     )
 
 
@@ -80,9 +89,7 @@ class RoleQualityConfig:
     role_priority: tuple[str, ...]
     criteria: Mapping[str, tuple[str, ...]]
     specificity: Mapping[str, int]
-    #: Neutral specificity class for an unknown previous choice/pattern
-    #: (`specificity.missing` in YAML; old documents without it read the
-    #: YAML suitability-unrated class, which is what it duplicated).
+    #: Neutral specificity class (`specificity.missing` in YAML, required).
     specificity_missing: int
     heavy_band: float
     e1rm_full_days: int
@@ -104,78 +111,74 @@ class RoleQualityConfig:
 
     @classmethod
     def from_document(cls, raw: Mapping[str, Any] | None) -> RoleQualityConfig:
-        """Build from an already-parsed document, falling back to class defaults.
+        """Build from parsed YAML; missing keys fail fast (no code defaults).
 
-        Every field is read defensively so a missing section keeps the documented default
-        rather than changing how roles are compared. The core-boundary path uses this: the
-        document is part of the input, so the engine never reads a file. `load` delegates here
-        so the two paths cannot validate differently.
+        YAML is the sole authority for class values and thresholds, so a
+        missing section/key raises naming the path rather than silently
+        substituting a compiled-in value.
         """
-        raw = raw or {}
-        specificity = raw.get("specificity") or {}
-        classes = specificity.get("classes") or {}
-        exposure = raw.get("exposure") or {}
-        age = exposure.get("e1rm_age_days") or {}
-        suitability = raw.get("suitability") or {}
-        tax_axes = (raw.get("tax") or {}).get("mandatory_axes") or {}
-        stimulus_rubric = (raw.get("stimulus") or {}).get("rubric") or {}
-        suitability_unrated = int(suitability.get("unrated") or 2)
-        specificity_missing = specificity.get("missing")
-        exposure_classes = exposure.get("classes") or {}
+        if not raw:
+            raise ValueError("role-quality config missing required key: role_priority")
+        specificity = _block(raw, "specificity")
+        exposure = _block(raw, "exposure")
+        age = _block(exposure, "e1rm_age_days")
+        suitability = _block(raw, "suitability")
+        tax = _block(raw, "tax")
+        tax_axes = _require(tax, "mandatory_axes", "tax.mandatory_axes")
+        stimulus_rubric = _require(_block(raw, "stimulus"), "rubric", "stimulus.rubric")
+        criteria = _require(raw, "criteria", "criteria")
         return cls(
-            role_priority=tuple(raw.get("role_priority") or ("main", "secondary", "accessory")),
+            role_priority=tuple(_require(raw, "role_priority", "role_priority")),
             criteria={
-                role: tuple(values or ())
-                for role, values in (raw.get("criteria") or {}).items()
+                role: tuple(_require(criteria, role, f"criteria.{role}"))
+                for role in ("main", "secondary", "accessory")
             },
             specificity={
-                str(key): int(value) for key, value in classes.items()
+                str(k): int(v)
+                for k, v in _require(specificity, "classes", "specificity.classes").items()
             },
-            specificity_missing=(
-                suitability_unrated
-                if specificity_missing is None
-                else int(specificity_missing)
+            specificity_missing=int(
+                _require(specificity, "missing", "specificity.missing")
             ),
-            heavy_band=float(exposure.get("heavy_band") or 0.80),
-            e1rm_full_days=int(age.get("full") or 14),
-            e1rm_partial_days=int(age.get("partial") or 45),
+            heavy_band=float(_require(exposure, "heavy_band", "exposure.heavy_band")),
+            e1rm_full_days=int(_require(age, "full", "exposure.e1rm_age_days.full")),
+            e1rm_partial_days=int(
+                _require(age, "partial", "exposure.e1rm_age_days.partial")
+            ),
             exposure_classes={
-                # Config-layer defaults for documents predating
-                # exposure.classes, like heavy_band above; the shipped
-                # YAML carries the values and wins when present.
-                "full": 2,
-                "partial": 1,
-                "below_band": 0,
-                "missing": 1,
-                **{
-                    str(key): int(value)
-                    for key, value in exposure_classes.items()
-                },
+                str(k): int(v)
+                for k, v in _require(exposure, "classes", "exposure.classes").items()
             },
-            suitability_positive=int(suitability.get("explicit_positive") or 3),
-            suitability_unrated=suitability_unrated,
-            suitability_caution=int(suitability.get("eligible_with_caution") or 1),
+            suitability_positive=int(
+                _require(suitability, "explicit_positive", "suitability.explicit_positive")
+            ),
+            suitability_unrated=int(_require(suitability, "unrated", "suitability.unrated")),
+            suitability_caution=int(
+                _require(
+                    suitability, "eligible_with_caution",
+                    "suitability.eligible_with_caution",
+                )
+            ),
             complementarity=_scale(raw, "complementarity"),
-            volume_usefulness=_scale(raw, "volume_usefulness"),
+            volume_usefulness=_scale(raw, "volume_usefulness", tolerance_required=True),
             redundancy=_scale(raw, "redundancy"),
             coverage=_scale(raw, "coverage"),
-            productive_volume=_scale(raw, "productive_volume"),
+            productive_volume=_scale(raw, "productive_volume", tolerance_required=True),
             tax=_scale(raw, "tax"),
             tax_mandatory_axes={
-                str(role): tuple(str(axis) for axis in (axes or ()))
+                str(role): tuple(str(axis) for axis in axes)
                 for role, axes in tax_axes.items()
             },
             stimulus_rubric={
-                str(key): int(value)
-                for key, value in stimulus_rubric.items()
-                if isinstance(value, int)
+                str(k): int(v) for k, v in stimulus_rubric.items()
+                if isinstance(v, int)
             },
             stimulus_to_fatigue=_scale(raw, "stimulus_to_fatigue"),
         )
 
     @classmethod
     def load(cls) -> RoleQualityConfig:
-        """Load the role-quality configuration from YAML, falling back to class defaults."""
+        """Load role-quality configuration from YAML; missing keys fail fast."""
         raw, _source = config_io.load_yaml("role_quality")
         return cls.from_document(raw)
 

@@ -78,25 +78,16 @@ def test_local_relationship_overlay_is_effective_and_provenanced(tmp_path, monke
     assert rows["relationships.count"]["source_kind"] == "local_override"
 
 
-def test_prescription_defaults_match_thresholds_loader(tmp_path, monkeypatch):
+def test_incomplete_thresholds_yaml_fails_fast(tmp_path, monkeypatch):
+    import pytest
+
     from strength_coach.prescribe.config import Thresholds
 
     path = tmp_path / "thresholds.yaml"
     path.write_text("load: {}\n", encoding="utf-8")
     monkeypatch.setattr(config_inventory.paths, "thresholds_yaml", lambda: path)
-    expected = Thresholds.load()
-    payload = config_inventory.build_inventory(today="2026-10-30")
-    rows = {
-        row["key"]: row
-        for group in payload["groups"]
-        if group["key"] == "prescription"
-        for row in group["parameters"]
-    }
-    assert rows["prescription.load.increment_kg"]["value"] == expected.increment_kg == 2.5
-    assert rows["prescription.load.e1rm_source"]["value"] == expected.e1rm_source == "best_usable"
-    for key in ("prescription.load.increment_kg", "prescription.load.e1rm_source"):
-        assert rows[key]["configured"] is False
-        assert rows[key]["source_kind"] == "python_default"
+    with pytest.raises(ValueError, match="missing required key"):
+        Thresholds.load()
 
 
 def test_phase_boundaries_distinguish_before_active_and_post_review():
