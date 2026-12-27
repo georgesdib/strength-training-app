@@ -80,9 +80,15 @@ class RoleQualityConfig:
     role_priority: tuple[str, ...]
     criteria: Mapping[str, tuple[str, ...]]
     specificity: Mapping[str, int]
+    #: Neutral specificity class for an unknown previous choice/pattern
+    #: (`specificity.missing` in YAML; old documents without it read the
+    #: YAML suitability-unrated class, which is what it duplicated).
+    specificity_missing: int
     heavy_band: float
     e1rm_full_days: int
     e1rm_partial_days: int
+    #: Ordinal exposure classes (`exposure.classes` in YAML).
+    exposure_classes: Mapping[str, int]
     suitability_positive: int
     suitability_unrated: int
     suitability_caution: int
@@ -113,6 +119,9 @@ class RoleQualityConfig:
         suitability = raw.get("suitability") or {}
         tax_axes = (raw.get("tax") or {}).get("mandatory_axes") or {}
         stimulus_rubric = (raw.get("stimulus") or {}).get("rubric") or {}
+        suitability_unrated = int(suitability.get("unrated") or 2)
+        specificity_missing = specificity.get("missing")
+        exposure_classes = exposure.get("classes") or {}
         return cls(
             role_priority=tuple(raw.get("role_priority") or ("main", "secondary", "accessory")),
             criteria={
@@ -122,11 +131,29 @@ class RoleQualityConfig:
             specificity={
                 str(key): int(value) for key, value in classes.items()
             },
+            specificity_missing=(
+                suitability_unrated
+                if specificity_missing is None
+                else int(specificity_missing)
+            ),
             heavy_band=float(exposure.get("heavy_band") or 0.80),
             e1rm_full_days=int(age.get("full") or 14),
             e1rm_partial_days=int(age.get("partial") or 45),
+            exposure_classes={
+                # Config-layer defaults for documents predating
+                # exposure.classes, like heavy_band above; the shipped
+                # YAML carries the values and wins when present.
+                "full": 2,
+                "partial": 1,
+                "below_band": 0,
+                "missing": 1,
+                **{
+                    str(key): int(value)
+                    for key, value in exposure_classes.items()
+                },
+            },
             suitability_positive=int(suitability.get("explicit_positive") or 3),
-            suitability_unrated=int(suitability.get("unrated") or 2),
+            suitability_unrated=suitability_unrated,
             suitability_caution=int(suitability.get("eligible_with_caution") or 1),
             complementarity=_scale(raw, "complementarity"),
             volume_usefulness=_scale(raw, "volume_usefulness"),
@@ -327,7 +354,7 @@ def _specificity_class(
     config: RoleQualityConfig,
 ) -> int:
     if previous is None:
-        return config.suitability_unrated
+        return config.specificity_missing
     if exercise_id == previous:
         return config.specificity.get("same_lift", 3)
     if _family(exercise_id) is not None and _family(exercise_id) == _family(previous):
@@ -341,15 +368,16 @@ def _exposure_class(item: Any, config: RoleQualityConfig) -> int:
     intensity = getattr(item, "intensity", None)
     quality = getattr(item, "e1rm_quality", None)
     age = getattr(item, "e1rm_age_days", None)
+    classes = config.exposure_classes
     if intensity is None or quality is None:
-        return 1
+        return int(classes["missing"])
     if float(intensity) < config.heavy_band:
-        return 0
+        return int(classes["below_band"])
     if quality == "ok" and age is not None and int(age) <= config.e1rm_full_days:
-        return 2
+        return int(classes["full"])
     if age is not None and int(age) <= config.e1rm_partial_days:
-        return 1
-    return 0
+        return int(classes["partial"])
+    return int(classes["below_band"])
 
 
 def _suitability_class(exercise_id: str, suitability: Mapping[str, Mapping[str, Any]], config: RoleQualityConfig) -> int:

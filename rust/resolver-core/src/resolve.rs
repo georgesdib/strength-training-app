@@ -221,6 +221,19 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     for value in input.settings.injury_preference.level_values.values() {
         check_finite("injury level value", *value)?;
     }
+    // The neutral injury value is supplied policy (YAML
+    // injury-preference levels.unknown via the exporter), never a
+    // compiled fallback: an active preference must carry it.
+    let injury = &input.settings.injury_preference;
+    if injury.enabled
+        && !injury.active_regions.is_empty()
+        && !injury.level_values.contains_key("unknown")
+    {
+        return Err(invalid(
+            "injury_preference.level_values must carry the supplied unknown value"
+                .to_string(),
+        ));
+    }
     check_finite("time.set_seconds", input.settings.time.set_seconds)?;
     check_finite(
         "time.warmup_estimate_minutes",
@@ -958,6 +971,12 @@ mod tests {
             id: "core".into(),
             slot_ids: vec!["missing".into()],
         }];
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // Active injury preference without the supplied neutral value:
+        // invalid, never a compiled-in substitute.
+        let mut doc = input();
+        doc.settings.injury_preference.enabled = true;
+        doc.settings.injury_preference.active_regions = vec!["low_back".into()];
         assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
     }
 }

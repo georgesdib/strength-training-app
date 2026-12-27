@@ -984,6 +984,47 @@ def test_flag_off_unsupported_shapes_unchanged(synthetic):
     assert power.load_kg == 0.0
 
 
+def test_forced_item_builder_quality_stop_is_yaml_supplied():
+    """The defensive power branch reads the supplied YAML wording.
+
+    Scheme quality_stop normally arrives from the exporter (registry
+    YAML); when it is absent the builder falls back to the caller-
+    supplied registry wording, never a compiled-in string.
+    """
+    slot = {
+        "id": "swap-1",
+        "essential": False,
+        "scheme": {
+            "sets": 3,
+            "reps_low": 3,
+            "reps_high": 5,
+            "rir_low": None,
+            "rest_seconds": 120,
+            "load_source": "bodyweight",
+            "power": True,
+            "quality_stop": None,
+        },
+        "candidates": [
+            {
+                "exercise_id": "box_jump",
+                "e1rm_basis": None,
+                "load_increment_kg": 2.5,
+                "time_based": False,
+            }
+        ],
+    }
+    build = rust_prescriber._forced_item_builder(
+        {"bodyweight_type": True},
+        order_index=1,
+        flare_policy="none",
+        quality_stop_default="Mutated YAML stop wording",
+    )
+    item, warnings = build(slot, "box_jump", 1)
+    assert item.effort_model == "quality"
+    assert item.quality_stop == "Mutated YAML stop wording"
+    assert any("Mutated YAML stop wording" in w for w in warnings)
+
+
 def test_forced_prevalidation_unit_reasons():
     slot = {
         "id": "swap-1",

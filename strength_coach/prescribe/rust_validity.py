@@ -31,9 +31,16 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+# Mechanism, not policy: the wire-format version this checker is
+# written for. An unknown version is a violation, never guessed.
 SUPPORTED_SCHEMA_VERSION = 5
+# Float-comparison tolerance for re-derived arithmetic. Mechanism:
+# it absorbs representation error only; it is far below any policy
+# quantity (a set, a kilogram increment, a spinal-cost unit).
 EPS = 1e-6
 
+# Infeasibility vocabulary of the output document. Mechanism: these
+# names are the contract with the Rust core, not tunable policy.
 INFEASIBLE_CONSTRAINTS = {
     "no_eligible_candidate",
     "choose_one_unsatisfiable",
@@ -76,6 +83,10 @@ def _round_down(value: float, increment: float) -> float:
 
 
 def _epley_load(e1rm_kg: float, reps: int, rir: int) -> float:
+    # Epley inversion. The /30 is the methodology's defining constant
+    # (the same identity the Python load solver and the Rust core
+    # use), restated here so the checker stays independent; it is
+    # not a tunable threshold and does not belong in YAML.
     return e1rm_kg / (1.0 + (reps + rir) / 30.0)
 
 

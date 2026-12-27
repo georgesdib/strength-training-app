@@ -4,6 +4,11 @@
 # eligible anywhere; enablement is a runtime filter and never requires
 # regenerating variants.v1.yaml. Every taxonomy pattern must appear exactly once.
 schema_version: "1.0.0"
+# Stop rule for power-family work rebuilt outside a template slot (which
+# carries its own per-slot quality_stop wording): maximal intent, full
+# recovery, stop on quality drop instead of chasing an RIR target
+# (DEC-POWER-02). YAML is the only source; code compiles in no wording.
+quality_stop_default: "Maximal intent; full recovery; stop when jump height or quality drops"
 patterns:
   carry: {family: core, enabled: true}
   core: {family: core, enabled: true}

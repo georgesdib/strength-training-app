@@ -149,7 +149,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert settings["dwell"]["target"] >= 1
     # Seed is optional: absent unless the caller pins it.
     assert settings["dwell"]["seed"] is None
-    assert settings["node_budget"] == exporter.DEFAULT_NODE_BUDGET
+    assert settings["node_budget"] == 250_000
     assert settings["role_quality"]["criteria"]["main"][0] == "specificity"
     assert settings["role_quality"]["exposure"]["heavy_band"] == 0.80
     assert settings["eligibility"]["unrated_mode"] in ("confirm", "exclude")
@@ -335,8 +335,14 @@ def test_injury_known_on_export_date_still_excludes() -> None:
     assert all(c["injury_excluded"] for c in bench["candidates"])
 
 
-def test_node_budget_default_is_corpus_value() -> None:
-    assert exporter.DEFAULT_NODE_BUDGET == 250_000
+def test_node_budget_default_comes_from_settings_yaml() -> None:
+    # The default is YAML policy (settings-defaults), profile-overridable;
+    # the exporter compiles in no budget of its own.
+    from strength_coach.utils import config_io
+
+    assert not hasattr(exporter, "DEFAULT_NODE_BUDGET")
+    defaults, _source = config_io.load_yaml("settings_defaults")
+    assert defaults["defaults"]["rust_resolver.node_budget"] == 250_000
     store = _synthetic_store()
     try:
         document = exporter.build_document(
@@ -552,6 +558,9 @@ def test_role_quality_config_change_reaches_document() -> None:
     mutated["exposure"]["e1rm_age_days"]["full"] = 7
     mutated["volume_usefulness"]["tolerance"] = 0.50
     mutated["specificity"]["classes"]["same_lift"] = 9
+    mutated["specificity"]["missing"] = 7
+    mutated["exposure"]["classes"]["full"] = 5
+    mutated["exposure"]["classes"]["missing"] = 4
     changed = rust_export._role_quality_settings(
         role_quality.RoleQualityConfig.from_document(mutated)
     )
@@ -559,6 +568,14 @@ def test_role_quality_config_change_reaches_document() -> None:
     assert changed["exposure"]["e1rm_full_days"] == 7
     assert changed["volume_usefulness"]["tolerance"] == 0.50
     assert changed["specificity"]["classes"]["same_lift"] == 9
+    # Specificity neutral and exposure classes are YAML too, not
+    # exporter literals (they used to be restated as 2 / 2-1-0-1).
+    assert baseline["specificity"]["missing"] == 2
+    assert changed["specificity"]["missing"] == 7
+    assert baseline["exposure"]["full"] == 2
+    assert baseline["exposure"]["missing"] == 1
+    assert changed["exposure"]["full"] == 5
+    assert changed["exposure"]["missing"] == 4
 
 
 def test_yaml_owned_constants_mutation() -> None:
@@ -594,3 +611,74 @@ def test_yaml_owned_constants_mutation() -> None:
     settings = ResolverSettings.from_values(values)
     assert settings.dwell_exploration_floor == 0.25
     assert settings.dwell_probability == 0.1
+
+
+def test_forced_slot_power_policy_is_yaml_mutable() -> None:
+    """Power family + quality-stop wording come from patterns YAML.
+
+    Mutating the gathered patterns document (wording, then moving
+    power_jump out of the power family) must move the exported forced
+    slot exactly; no compiled pattern set or wording may intervene.
+    """
+    import copy
+    from dataclasses import replace
+
+    from strength_coach.prescribe import gather, rust_export
+    from strength_coach.prescribe.store_view import StoreView
+    from strength_coach.utils import config_io
+
+    assert not hasattr(rust_export, "POWER_PATTERNS")
+    assert not hasattr(rust_export, "QUALITY_STOP_DEFAULT")
+    forced = rust_export.ForcedSlot(
+        exercise_id="jump_squats",
+        order_index=3,
+        sets=3,
+        reps_low=3,
+        reps_high=5,
+        rir_target=2,
+        rest_s=120,
+        essential=False,
+    )
+
+    def exported(mutate) -> dict:
+        bundle = gather.load_config_bundle()
+        document = copy.deepcopy(config_io.load_yaml("patterns")[0])
+        mutate(document)
+        bundle = replace(bundle, patterns=document)
+        store = _synthetic_store()
+        try:
+            view = StoreView.from_connection(
+                store.connection, FOR_DATE, config=bundle
+            )
+            doc = rust_export.build_document(
+                store.connection,
+                for_date=FOR_DATE,
+                session_type="squat",
+                store=view,
+                forced_slot=forced,
+            )
+        finally:
+            store.close()
+        return next(s for s in doc["slots"] if s["id"] == "swap-3")
+
+    baseline = exported(lambda doc: None)
+    assert baseline["scheme"]["power"] is True
+    assert baseline["scheme"]["rir_low"] is None
+    assert baseline["scheme"]["quality_stop"] == (
+        "Maximal intent; full recovery; stop when jump height or quality drops"
+    )
+
+    def reword(doc: dict) -> None:
+        doc["quality_stop_default"] = "Mutated stop wording"
+
+    reworded = exported(reword)
+    assert reworded["scheme"]["power"] is True
+    assert reworded["scheme"]["quality_stop"] == "Mutated stop wording"
+
+    def move_family(doc: dict) -> None:
+        doc["patterns"]["power_jump"]["family"] = "jump"
+
+    moved = exported(move_family)
+    assert moved["scheme"]["power"] is False
+    assert moved["scheme"]["quality_stop"] is None
+    assert moved["scheme"]["rir_low"] == 2

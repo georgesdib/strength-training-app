@@ -6,9 +6,17 @@ coverage / grouping layer) and an ``enabled`` flag. A disabled pattern is not
 eligible anywhere; enablement is a runtime filter, so toggling it never
 requires regenerating the candidate catalogue.
 
+The document also owns the power-work policy that used to be compiled into
+the prescriber/exporter: a pattern is power work exactly when its YAML
+``family`` is ``power`` (``is_power_pattern``), and ``quality_stop_default``
+is the stop-rule wording for power work rebuilt outside a template slot
+(template slots carry their own per-slot wording). Code compiles in no
+pattern set and no fallback wording.
+
 Validation fails loudly: every taxonomy pattern must have exactly one entry,
-unknown patterns are rejected, and every family must be non-empty. Silently
-dropping a pattern would make exercises unreachable without anyone noticing.
+unknown patterns are rejected, every family must be non-empty, and
+``quality_stop_default`` must be a non-empty string. Silently dropping a
+pattern would make exercises unreachable without anyone noticing.
 """
 
 from __future__ import annotations
@@ -44,6 +52,9 @@ class PatternRegistry:
     """Validated family/enablement view over every taxonomy pattern."""
 
     entries: Mapping[str, PatternEntry]
+    #: Stop-rule wording for power-family work with no template slot of
+    #: its own (``quality_stop_default`` in the YAML document).
+    quality_stop_default: str
 
     @classmethod
     def from_document(
@@ -57,7 +68,9 @@ class PatternRegistry:
             raise PatternRegistryError("patterns: document is missing")
         if not isinstance(document, Mapping):
             raise PatternRegistryError("patterns: top level must be a mapping")
-        unknown = sorted(set(document) - {"schema_version", "patterns"})
+        unknown = sorted(
+            set(document) - {"schema_version", "patterns", "quality_stop_default"}
+        )
         if unknown:
             raise PatternRegistryError(f"patterns: unknown keys {unknown}")
         version = str(document.get("schema_version", "unversioned"))
@@ -65,6 +78,14 @@ class PatternRegistry:
             raise PatternRegistryError(
                 f"patterns: unsupported schema {version!r}; "
                 f"supported: {SUPPORTED_SCHEMA_VERSIONS}"
+            )
+        quality_stop_default = document.get("quality_stop_default")
+        if (
+            not isinstance(quality_stop_default, str)
+            or not quality_stop_default.strip()
+        ):
+            raise PatternRegistryError(
+                "patterns: quality_stop_default must be a non-empty string"
             )
         body = document.get("patterns")
         if not isinstance(body, Mapping):
@@ -98,7 +119,10 @@ class PatternRegistry:
             raise PatternRegistryError(
                 f"patterns: missing registry entries for taxonomy patterns {missing}"
             )
-        return cls(entries=MappingProxyType(entries))
+        return cls(
+            entries=MappingProxyType(entries),
+            quality_stop_default=quality_stop_default.strip(),
+        )
 
     @classmethod
     def load(
@@ -114,6 +138,15 @@ class PatternRegistry:
     def family_of(self, pattern: str) -> str | None:
         entry = self.entries.get(pattern)
         return entry.family if entry is not None else None
+
+    def is_power_pattern(self, pattern: str | None) -> bool:
+        """Power work is the YAML ``power`` family, nothing compiled in.
+
+        Moving a pattern into or out of that family in
+        ``config/patterns.v1.yaml`` is the whole policy change; an
+        unknown/absent pattern is not power work.
+        """
+        return pattern is not None and self.family_of(str(pattern)) == "power"
 
     def is_enabled(self, pattern: str | None) -> bool:
         """Unknown/absent patterns are not enabled: fail closed, never silently pass."""

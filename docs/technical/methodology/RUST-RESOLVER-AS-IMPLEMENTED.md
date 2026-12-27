@@ -64,6 +64,38 @@ flag-off ones. This covers, among others:
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
 | Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml`, `schemes.v1.yaml` | not exported — Python reducer reads YAML directly (§6) |
 | Deload parameters | `config/deload.v1.yaml` | not exported — Python reducer (§6) |
+| Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`family: power`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; Python rebuilds read the registry directly |
+| Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
+| Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
+| Specificity neutral + exposure ordinal classes | `config/resolver-role-quality.v1.yaml` (`specificity.missing`, `exposure.classes`) | `settings.role_quality.specificity/exposure` |
+
+Power membership is the registry family, not a compiled pattern set:
+moving a pattern into or out of `family: power` in
+`config/patterns.v1.yaml` is the whole policy change, for the forced
+slot, the prescriber's defensive item builder and the Python engine's
+generic-slot rebuild alike. Template power slots keep their own
+per-slot `quality_stop` wording; `quality_stop_default` is only for
+power work rebuilt outside a template slot. There is no compiled
+fallback wording or pattern set — a patterns document without a
+non-empty `quality_stop_default` is a config error. Likewise the
+injury neutral is supplied: an active injury preference whose
+`level_values` lacks `unknown` is invalid input to the core, never a
+compiled-in 0.5, and the exporter compiles in no node budget (the
+profile setting, defaulted in settings-defaults YAML, is the source).
+
+**Mechanism, not policy** — constants that stay in code because they
+name the machinery, not a coaching choice:
+
+| Constant | Where | Why it is mechanism |
+|---|---|---|
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 5) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
+| Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
+| `EPS` / `EPSILON` float tolerances | validity checker, core evaluator | Representation-error absorption, far below any policy quantity |
+| `NEUTRAL` (2) for unknown criteria | core `role_quality.rs` | Guard for criterion names filtered out before scoring; every real neutral arrives in the supplied class scales |
+| Epley `/30` | exporter exposure estimate, validity checker, core `loads.rs` | The methodology's defining identity — changing it changes what e1RM means, so it is not a tunable |
+| Forced-slot spinal/volume `1_000_000` caps | prescriber prune step | Finite stand-in for "unconstrained" so session-selection constraints cannot bind a single load solve (§6.1) |
+| Specificity `tolerance: 0.0` | exporter role-quality document | Tolerance is only meaningful for volume scales; the generic class-scale shape carries the field |
 
 Two values that look alike are deliberately distinct knobs:
 
@@ -158,7 +190,8 @@ best-so-far. Sound pruning only (never removes the winner): spinal
 per-exposure cap (unknown cost prunes — unknown is never zero),
 required-pattern bipartite matching, and lexicographic bounding
 against the best-so-far prefix. A node budget
-(`rust_resolver.node_budget`, default 250,000, web-UI configurable) is
+(`rust_resolver.node_budget`, committed default in
+`config/settings-defaults.v1.yaml`, web-UI configurable) is
 the safety valve: when it binds, the best-so-far returns with
 `budget_bound=true` and a warning, or typed
 `search_budget_exhausted` infeasibility if no complete assignment was
@@ -183,7 +216,8 @@ supplied from YAML (§2):
    productive volume, stimulus-to-fatigue).
 4. **Volume closeness** — symmetric per-group error vs target.
 5. **Recovery/practicality** — time over target, then active-region
-   injury load (missing level value reads neutral, never 0.0), then
+   injury load (missing level value reads the supplied neutral
+   `unknown` value, never 0.0 and never a compiled substitute), then
    assignment warning count.
 6. **Rank cost** (sum of dwell ranks), then stable order.
 
@@ -260,9 +294,12 @@ pick:
    is bodyweight for bodyweight-type work, e1RM for any other loadable
    exercise (essential or not — a requested substitution gets main-lift
    load solving), double-progression only for non-loadable
-   non-bodyweight work. Power patterns (`power_jump`, `power_throw`)
-   carry no RIR in the scheme whatever shape was carried across
-   (DEC-POWER-02/05). The exported facts are what pre-validation
+   non-bodyweight work. Power-family patterns (family from
+   `config/patterns.v1.yaml` via the registry — currently
+   `power_jump`/`power_throw`) carry no RIR in the scheme whatever
+   shape was carried across (DEC-POWER-02/05), and the scheme's
+   quality-stop wording is that document's `quality_stop_default`.
+   The exported facts are what pre-validation
    judges; most of those shapes then refuse (next step).
 2. **Pre-validate hard facts, fail before the CLI.** Pattern
    disabled/not permitted, constraint veto (cannot-do is exported as
@@ -289,9 +326,10 @@ pick:
 3. **Prune and neutralise session constraints.** The document sent
    to the CLI holds only the forced slot: choose-one groups and
    required patterns empty, volume groups empty with a wide band,
-   spinal spent 0 under a wide cap, top-set intent off (an amended
-   item keeps its given shape; set-group shaping stays with the
-   caller). Those are session-selection constraints and the rest of
+   spinal spent 0 under a wide cap (both `1_000_000`: a finite
+   "unconstrained" mechanism value, not a policy cap — §2), top-set
+   intent off (an amended item keeps its given shape; set-group
+   shaping stays with the caller). Those are session-selection constraints and the rest of
    the session is already fixed. Modifier facts are *not*
    neutralised: flare level, continuity anchor and the YAML modifier
    constants reach core load solving exactly as in generation.

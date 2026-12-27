@@ -794,6 +794,9 @@ def _build_with_rust(
         policy_result = evaluate(rule_document, context)
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
     resolved_thresholds = thresholds or features.thresholds
+    registry = pattern_registry.registry_from_config(
+        getattr(config, "patterns", None), entities=context.entities
+    )
 
     def item_builder(slot_doc, exercise_id, order_index):
         scheme = slot_doc.get("scheme") or {}
@@ -816,6 +819,7 @@ def _build_with_rust(
         item, item_warnings = build_item_from_store(
             derived, context, slot, order_index, resolved_thresholds,
             for_date, decisions, template, exercise_id=exercise_id,
+            registry=registry,
         )
         # Ramp for the loads Python supplies (null Rust loads); a Rust
         # ramp overwrites it in conversion.
@@ -1310,6 +1314,7 @@ def _build_items_from_template(
             derived, context, slot, len(items), thresholds, for_date, decisions,
             template,
             exercise_id=selected_exercise,
+            registry=registry,
         )
         if selected_exercise is not None:
             assert selected_row is not None
@@ -2963,11 +2968,6 @@ def _build_on_store(
 # target like every other calibrated lift. The hook stays so a future exclusion is one edit here
 # instead of a change to _attach_vbt_targets, and the plan note still reports anything withheld.
 VBT_UNRELIABLE: set[str] = set()
-QUALITY_STOP_DEFAULT = (
-    "Maximal intent; full recovery; stop when jump height or quality drops"
-)
-
-
 
 
 def _constraint_report(
@@ -4115,6 +4115,13 @@ def _apply_undulation(
         else schemes_mod.Schemes.load()
     )
     cycle_week = ((week - 1) % undulation.cycle_weeks) + 1
+    registry = (
+        pattern_registry.registry_from_config(
+            getattr(config, "patterns", None), entities=context.entities
+        )
+        if config is not None
+        else None
+    )
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).
     power_ids = {
@@ -4169,6 +4176,7 @@ def _apply_undulation(
         )
         rebuilt, _ = build_item_from_store(
             derived, context, slot, item.order_index, thresholds, for_date, decisions, template,
+            registry=registry,
         )
         out.append(rebuilt)
 
@@ -4350,9 +4358,13 @@ def _apply_compensation(
         load_source=str(selected["load_source"]),
         exercise=exercise_id,
     )
+    registry = pattern_registry.registry_from_config(
+        getattr(config, "patterns", None), entities=context.entities
+    )
     item, slot_warnings = build_item_from_store(
         derived, context, slot, len(items), thresholds, for_date, decisions, template,
         exercise_id=exercise_id,
+        registry=registry,
     )
     if item.load_kg is None or item.unknown_load_reason is not None:
         # Retry with the e1RM basis so a manual e1RM can satisfy 9b.
@@ -4362,6 +4374,7 @@ def _apply_compensation(
                 derived, context, retry_slot, len(items), thresholds, for_date, decisions,
                 template,
                 exercise_id=exercise_id,
+                registry=registry,
             )
             if retry.load_kg is not None and retry.unknown_load_reason is None:
                 item = retry
@@ -4594,6 +4607,9 @@ def build_item(
         gather.derived_inputs(view, window_days=thresholds.e1rm_window_days),
         context, slot, index, thresholds, for_date, decisions, template,
         exercise_id=exercise_id,
+        registry=pattern_registry.registry_from_config(
+            getattr(view.config, "patterns", None), entities=context.entities
+        ),
     )
 
 
@@ -4608,8 +4624,16 @@ def build_item_from_store(
     template: templates.SessionTemplate,
     *,
     exercise_id: str | None = None,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
-    """`build_item`, reading through the store view."""
+    """`build_item`, reading through the store view.
+
+    `registry` is the gathered pattern registry (power family +
+    quality-stop wording from `config/patterns.v1.yaml`); callers that
+    already hold the build's config snapshot pass it so a snapshot
+    replay reads its own document. Without one, the shipped YAML is
+    loaded — code compiles in no pattern set or wording either way.
+    """
     warnings: list[str] = []
     if exercise_id is None:
         exercise_id, chosen_variant = _choose_exercise(slot, context)
@@ -4622,12 +4646,21 @@ def build_item_from_store(
     increment = thresholds.increment_for(exercise_id)
     props = context.entity(exercise_id)
     bodyweight = bool(props.get("bodyweight_type", False))
-    # A power jump is never load-progressed, even when an item is rebuilt through a
-    # generic slot. The pattern check is the backstop; the template also uses bodyweight.
-    power_exercise = bool(slot.power) or str(props.get("pattern")) == "power_jump"
+    if registry is None:
+        registry = pattern_registry.PatternRegistry.load(
+            entities=context.entities
+        )
+    # Power-family work is never load-progressed, even when an item is
+    # rebuilt through a generic slot. The family check (YAML registry)
+    # is the backstop; the template slot also flags its own power work.
+    power_exercise = bool(slot.power) or registry.is_power_pattern(
+        str(props.get("pattern")) if props.get("pattern") else None
+    )
     effort_model = "quality" if power_exercise else "rir"
     quality_stop = (
-        str(slot.quality_stop or QUALITY_STOP_DEFAULT) if power_exercise else None
+        str(slot.quality_stop or registry.quality_stop_default)
+        if power_exercise
+        else None
     )
     flare = _resolve_flare_policy(slot, props, power_exercise, context)
     # Back-flare effort is applied after the per-lift adjustment so its RIR bump cannot make the
@@ -4721,13 +4754,21 @@ def _resolve_replacement_rust(
     with a trustworthy calibration keeps its target and a stale one
     is never carried across.
     """
-    from strength_coach.prescribe import rust_export, rust_prescriber
+    from strength_coach.prescribe import rust_prescriber
 
     store = StoreView.from_connection(conn, for_date)
     entity = props
     if store.taxonomy is not None:
         entity = store.taxonomy.entities.get(exercise_id, props)
-    power = str(entity.get("pattern")) in rust_export.POWER_PATTERNS
+    registry = pattern_registry.registry_from_config(
+        getattr(store.config, "patterns", None),
+        entities=(
+            store.taxonomy.entities if store.taxonomy is not None else None
+        ),
+    )
+    power = registry.is_power_pattern(
+        str(entity.get("pattern")) if entity.get("pattern") else None
+    )
     slot = templates.Slot(
         id=f"swap-{order_index}",
         sets=int(sets),

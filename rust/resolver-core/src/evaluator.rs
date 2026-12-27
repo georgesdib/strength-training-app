@@ -40,7 +40,9 @@ use crate::output::{
 };
 use crate::role_quality::{self, Chosen};
 
-/// Tolerance for float hard-constraint comparisons.
+/// Tolerance for float hard-constraint comparisons. Mechanism: it
+/// absorbs representation error only and is far below any policy
+/// quantity (a set, an increment, a spinal-cost unit).
 pub const EPSILON: f64 = 1e-9;
 
 /// Band gate: outside ranks below inside, unconditionally.
@@ -394,7 +396,9 @@ pub fn time_estimate_minutes(input: &ResolverInput, assignment: &[Chosen<'_>]) -
 /// linked to that region. Soft penalty only — never feasibility, never
 /// a filter. `None` when the preference is off, no region is active,
 /// or no active region has usable weights; unknown demand reads the
-/// neutral level value (default 0.5), never zero-risk.
+/// supplied neutral (`unknown`) level value, never zero-risk and
+/// never a compiled-in substitute — a document with the preference
+/// active but no `unknown` value is invalid input (see `resolve`).
 #[must_use]
 pub fn injury_load(input: &ResolverInput, assignment: &[Chosen<'_>]) -> (Option<f64>, Vec<String>) {
     injury_load_inner(input, assignment, true)
@@ -425,8 +429,18 @@ fn injury_load_inner(
         return (None, Vec::new());
     }
     // A missing level value is an unknown fact, not zero risk: it
-    // reads the neutral (unknown) level value, never 0.0 optimistic.
-    let neutral = settings.level_values.get("unknown").copied().unwrap_or(0.5);
+    // reads the supplied neutral (unknown) level value, never 0.0
+    // optimistic and never a compiled-in 0.5. Validation rejects an
+    // active preference without `unknown`; a direct caller that
+    // bypasses it gets no signal plus a named limitation.
+    let Some(neutral) = settings.level_values.get("unknown").copied() else {
+        let limitations = if collect_limitations {
+            vec!["injury_level_value_missing:unknown".to_string()]
+        } else {
+            Vec::new()
+        };
+        return (None, limitations);
+    };
     let level_name = |level: DemandLevel| match level {
         DemandLevel::Unknown => "unknown",
         DemandLevel::Low => "low",
@@ -1070,12 +1084,13 @@ mod tests {
     #[test]
     fn injury_load_missing_level_value_is_neutral_not_zero() {
         // level_values carries only high/unknown; a moderate demand
-        // must read the neutral unknown value (0.5), not 0.0.
+        // must read the supplied neutral unknown value (0.25 here, so
+        // a compiled-in 0.5 would fail), not 0.0.
         let mut doc = input();
         doc.settings.injury_preference.enabled = true;
         doc.settings.injury_preference.active_regions = vec!["low_back".into()];
         doc.settings.injury_preference.level_values =
-            BTreeMap::from([("high".to_string(), 1.0), ("unknown".to_string(), 0.5)]);
+            BTreeMap::from([("high".to_string(), 1.0), ("unknown".to_string(), 0.25)]);
         doc.settings.injury_preference.region_weights = BTreeMap::from([(
             "low_back".to_string(),
             BTreeMap::from([("axial_spinal".to_string(), 1.0)]),
@@ -1085,11 +1100,33 @@ mod tests {
         linked.injury_regions = vec!["low_back".into()];
         linked.demands = BTreeMap::from([("axial_spinal".to_string(), DemandLevel::Moderate)]);
         let eval = evaluate(&doc, &assignment(&slots, &[linked])).unwrap();
-        assert_eq!(eval.breakdown.injury_load, Some(0.5));
+        assert_eq!(eval.breakdown.injury_load, Some(0.25));
         assert!(eval
             .breakdown
             .limitations
             .iter()
             .any(|l| l == "injury_level_value_missing:moderate"));
+    }
+
+    #[test]
+    fn injury_load_without_supplied_unknown_is_no_signal() {
+        // No compiled neutral: without a supplied `unknown` value the
+        // load is unknown (None) with a named limitation.
+        let mut doc = input();
+        doc.settings.injury_preference.enabled = true;
+        doc.settings.injury_preference.active_regions = vec!["low_back".into()];
+        doc.settings.injury_preference.level_values =
+            BTreeMap::from([("high".to_string(), 1.0)]);
+        doc.settings.injury_preference.region_weights = BTreeMap::from([(
+            "low_back".to_string(),
+            BTreeMap::from([("axial_spinal".to_string(), 1.0)]),
+        )]);
+        let slots = vec![slot("main", Role::Main, true, vec![])];
+        let linked = candidate("a", "squat");
+        let (load, limitations) = injury_load(&doc, &assignment(&slots, &[linked]));
+        assert_eq!(load, None);
+        assert!(limitations
+            .iter()
+            .any(|l| l == "injury_level_value_missing:unknown"));
     }
 }

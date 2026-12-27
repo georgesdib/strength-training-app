@@ -78,9 +78,11 @@ from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.prescribe.top_set import BACK_OFF, TOP_SET
 
 #: Seeds stay inside the JSON-safe integer range every consumer (Python,
-#: Swift, the web UI) round-trips exactly.
+#: Swift, the web UI) round-trips exactly. Mechanism, not policy.
 SEED_MAX = 2**53 - 1
 
+#: Names the input-hash recipe, so a recipe change cannot silently
+#: reuse an old fingerprint. Mechanism, not policy.
 FINGERPRINT_VERSION = "rust-resolver-input-v1"
 
 # The item builder the engine supplies: (slot document, exercise id,
@@ -395,6 +397,9 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
 # diagnostic (`generator._omission_diagnostic`): Rust reason -> the
 # code the athlete-facing note counts. `dwell_cap` is not an omission
 # cause (rotated out, still eligible) and `eligible` never appears.
+# Mechanism, not policy: these maps translate between two reason
+# vocabularies; the eligibility policy itself arrives in the exported
+# document, and no threshold lives in the translation.
 _OMISSION_CODE = {
     "pattern_disabled": "pattern_disabled",
     "pattern_not_permitted": "pattern_not_permitted",
@@ -1178,6 +1183,10 @@ def _prune_to_forced_slot(
     document["choose_one_groups"] = []
     constraints = document.setdefault("constraints", {})
     constraints["required_patterns"] = []
+    # 1_000_000 is mechanism, not a cap anyone chose: a finite stand-in
+    # for "unconstrained" that no single forced slot can reach, so the
+    # session-selection constraints cannot bind a load solve. The real
+    # spinal/volume policy was already applied to the amended plan.
     constraints["spinal"] = {"cap": 1_000_000.0, "spent": 0.0}
     volume = constraints.setdefault("volume", {})
     volume["groups"] = []
@@ -1194,6 +1203,7 @@ def _forced_item_builder(
     *,
     order_index: int,
     flare_policy: str,
+    quality_stop_default: str,
 ) -> ItemBuilder:
     """Base item for a forced pick, from candidate/taxonomy facts only.
 
@@ -1203,7 +1213,9 @@ def _forced_item_builder(
     load/RIR/warm-ups. Unsupported shapes never reach this builder
     (pre-validation refuses them); the null-load branches below are
     defensive only, so a core null can still never become an invented
-    load.
+    load. `quality_stop_default` is the registry YAML wording
+    (`config/patterns.v1.yaml`), supplied by the caller; the exported
+    scheme normally already carries it, and no wording is compiled in.
     """
     bodyweight = bool(entity.get("bodyweight_type"))
 
@@ -1218,7 +1230,7 @@ def _forced_item_builder(
         )
         power = bool(scheme.get("power"))
         quality_stop = (
-            str(scheme.get("quality_stop") or rust_export.QUALITY_STOP_DEFAULT)
+            str(scheme.get("quality_stop") or quality_stop_default)
             if power
             else None
         )
@@ -1371,11 +1383,23 @@ def resolve_forced_exercise(
     output = run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document
     )
+    # Quality-stop wording from the same gathered patterns document the
+    # exporter read, so a YAML edit moves both together.
+    from strength_coach.utils import pattern_registry
+
+    taxonomy = getattr(store, "taxonomy", None)
+    registry = pattern_registry.registry_from_config(
+        getattr(getattr(store, "config", None), "patterns", None),
+        entities=taxonomy.entities if taxonomy is not None else None,
+    )
     converted = convert(
         document,
         output,
         item_builder=_forced_item_builder(
-            entity, order_index=int(order_index), flare_policy=flare_policy
+            entity,
+            order_index=int(order_index),
+            flare_policy=flare_policy,
+            quality_stop_default=registry.quality_stop_default,
         ),
         require_can_do=bool(settings.require_can_do),
     )
