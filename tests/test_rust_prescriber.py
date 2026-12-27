@@ -1874,7 +1874,7 @@ def test_flag_on_accessory_only_rescue_when_main_pool_empty():
         assert note is not None
         assert note["fallback"] == "accessory_only"
         assert note["requested_session_type"] == "squat"
-        assert note["target_minutes"] == 30
+        assert note["target_minutes"] == 45
         omitted = {row["slot"] for row in note["omitted_slots"]}
         assert "squat_main" in omitted
         diagnostics = notes["resolver"]["rust"]["diagnostics"]
@@ -1891,30 +1891,23 @@ def test_flag_on_accessory_only_rescue_when_main_pool_empty():
         store.close()
 
 
-def test_accessory_fallback_target_is_yaml_and_web_ui_editable(synthetic):
-    """New policy: YAML default, registry help, profile override."""
+def test_accessory_fallback_reuses_minimum_session_target(synthetic):
+    """No separate fallback length: minimum default, capped by time fit."""
     from strength_coach.prescribe import minimum_session, rust_export
 
     config = minimum_session.MinimumSessionConfig.load()
-    assert config.accessory_fallback_target_minutes == 30
-    definition = settings_registry.BY_KEY[
+    assert not hasattr(config, "accessory_fallback_target_minutes")
+    assert (
         "minimum_session.accessory_fallback_target_minutes"
-    ]
-    assert definition.default == 30
-    assert definition.source == "minimum-session.v1.yaml"
-    assert definition.classification == "prescription_policy"
-    assert "no eligible main lift" in definition.description
-    conn = synthetic.connection
-    _save(conn, {"minimum_session.accessory_fallback_target_minutes": 25})
-    try:
-        document = rust_export.build_document(
-            conn, for_date=FOR_DATE, session_type="squat", seed=42
-        )
-        fit = document["session_fit"]
-        assert fit["accessory_fallback_enabled"] is True
-        assert fit["config"]["accessory_fallback_target_minutes"] == 25
-    finally:
-        _save(conn, {"minimum_session.accessory_fallback_target_minutes": 30})
+        not in settings_registry.BY_KEY
+    )
+    document = rust_export.build_document(
+        synthetic.connection, for_date=FOR_DATE, session_type="squat", seed=42
+    )
+    fit = document["session_fit"]
+    assert fit["accessory_fallback_enabled"] is True
+    assert "accessory_fallback_target_minutes" not in fit["config"]
+    assert fit["config"]["default_target_minutes"] == config.default_target_minutes
 
 
 def test_checker_rederives_load_fact_and_accessory_fill():

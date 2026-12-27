@@ -100,7 +100,7 @@ flag-off path. This covers, among others:
 | MRV landmarks + cap switch | `config/volume.v1.yaml` | `trims.mrv` |
 | Spinal cap/costs/band factors | `PRG-SPINE-001` params + profile overrides | `trims.spinal` + candidate `spinal_cost` |
 | Technique multiplier/RIR floor/cap | `config/technique-throttle.v1.yaml` | `session_fit.technique` (§6); missing key fails fast both paths, requested or not flag-on |
-| Minimum targets/floors/set+warm-up seconds/history/accessory max/accessory-only fallback target | `config/minimum-session.v1.yaml` (`accessory_fallback_target_minutes`, web-UI editable as `minimum_session.accessory_fallback_target_minutes` with help) | `session_fit.config` (§6); missing key fails fast both paths; `settings.time.warmup_set_seconds` reads the same YAML value |
+| Minimum targets/default/floors/set+warm-up seconds/history/accessory max | `config/minimum-session.v1.yaml` | `session_fit.config` (§6); missing key fails fast both paths; `settings.time.warmup_set_seconds` reads the same YAML value |
 
 Power membership is the registry family, not a compiled pattern set:
 moving a pattern into or out of `family: power` in
@@ -616,11 +616,12 @@ explicit everywhere it matters:
   session fit, the core caps every winning non-essential slot at YAML
   `accessory_max_sets`, then fills only accessory-role, non-essential,
   non-power slots in deterministic round-robin slot order. Power/
-  quality work is not padded to fill the clock. The effective target is
-  the minimum of YAML/profile `accessory_fallback_target_minutes`
-  (web-UI editable, fail-fast if missing), the time-fit target when
-  time fit is enabled, and the minimum target when minimum is
-  requested. Fill minutes use session-fit `set_seconds + rest_seconds`
+  quality work is not padded to fill the clock. There is no
+  separate fallback length: the effective target is the requested
+  minimum target when minimum is requested, else the YAML
+  `default_target_minutes`, capped by the time-fit target when
+  time fit is enabled. The flag-off fallback uses the same
+  minimum default/requested target capped by the profile maximum. Fill minutes use session-fit `set_seconds + rest_seconds`
   per set, rounded to one decimal; warm-ups are not counted in the
   fill estimate because ramps are not yet known, and final time fit
   still judges the fitted session.

@@ -2405,8 +2405,7 @@
         "set_seconds",
         "warmup_set_seconds",
         "pattern_history_days",
-        "accessory_max_sets",
-        "accessory_fallback_target_minutes"
+        "accessory_max_sets"
       ],
       "properties": {
         "targets_minutes": {
@@ -2443,10 +2442,6 @@
         "accessory_max_sets": {
           "type": "integer",
           "minimum": 0
-        },
-        "accessory_fallback_target_minutes": {
-          "type": "integer",
-          "minimum": 1
         }
       }
     },

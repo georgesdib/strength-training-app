@@ -738,7 +738,10 @@ def _cmd_run(args) -> int:
             session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
             accessory_fallback = True
             args.minimum_session = True
-            args.target_minutes = 30
+            args.target_minutes = (
+                minimum_session_mod.MinimumSessionConfig.load()
+                .default_target_minutes
+            )
         # Resolve deload before building: the engine must apply it before minimum session and
         # final validation, not after validation.
         resolved = settings_profile.feature_settings(conn, args.date)
@@ -795,7 +798,7 @@ def _cmd_run(args) -> int:
                         "omitted_slots": [],
                         "omitted_required_patterns": [],
                         "active_regions": active,
-                        "target_minutes": 30,
+                        "target_minutes": args.target_minutes,
                         "reason": "no full session type is available",
                     },
                 },

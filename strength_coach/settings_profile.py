@@ -660,13 +660,10 @@ def features_from_documents(
             windows=windows,
         )
 
-    minimum_session = replace(
+    minimum_session = (
         minimum_session_feature.MinimumSessionConfig.from_document(
             config.minimum_session
-        ),
-        accessory_fallback_target_minutes=int(
-            values["minimum_session.accessory_fallback_target_minutes"]
-        ),
+        )
     )
 
     spinal_base = settings_registry.spinal_defaults_from_document(config.programme_rules)

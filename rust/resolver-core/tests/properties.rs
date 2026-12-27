@@ -278,7 +278,6 @@ fn session_fit_facts() -> SessionFitFacts {
             warmup_set_seconds: 30,
             pattern_history_days: 84,
             accessory_max_sets: 4,
-            accessory_fallback_target_minutes: 30,
         },
         protect_top_set: true,
         e1rm_window_days: 90,

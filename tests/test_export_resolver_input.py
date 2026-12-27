@@ -154,16 +154,14 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert ssb["load_adjustment"]["lift_components"] == {}
     # Typed load facts (schema v15): no history/basis is an
     # explicit unknown; power work states its quality-stop shape;
-    # the accessory rescue target is YAML policy in the document.
+    # no separate accessory-fallback length exists in the document.
     assert ssb["load_fact"]["kind"] == "unknown"
     assert ssb["load_fact"]["unknown_reason"] == "no_e1rm_basis"
     power = _slot(document, "power")
     assert power["candidates"][0]["load_fact"]["kind"] == "power_quality"
     assert document["session_fit"]["accessory_fallback_enabled"] is True
-    assert (
-        document["session_fit"]["config"]["accessory_fallback_target_minutes"]
-        == 30
-    )
+    assert "accessory_fallback_target_minutes" not in document["session_fit"]["config"]
+    assert document["session_fit"]["config"]["default_target_minutes"] == 45
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["allow_main_top_up"] is True

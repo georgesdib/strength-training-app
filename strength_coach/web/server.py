@@ -6309,10 +6309,6 @@ class Handler(BaseHTTPRequestHandler):
             "accounting": accounting,
             "budget": cfg.as_config_dict(),
             "policy": policy,
-            "policy_help": {
-                key: settings_registry.BY_KEY[key].description
-                for key in policy if key in settings_registry.BY_KEY
-            },
             "policy_overrides": policy_overrides,
             "athlete": {
                 "volume_budget_enabled": bool(athlete.get("volume_budget_enabled", 0)),
@@ -8260,7 +8256,10 @@ class Handler(BaseHTTPRequestHandler):
         if accessory_fallback:
             minimum_session = True
             minimum_accessories_only = True
-            target_minutes = 30
+            target_minutes = (
+                minimum_session_mod.MinimumSessionConfig.load()
+                .default_target_minutes
+            )
         top_set_raw = body.get("top_set_intent")
         if top_set_raw in (None, ""):
             top_set_intent = None
@@ -8365,7 +8364,7 @@ class Handler(BaseHTTPRequestHandler):
                         "omitted_slots": [],
                         "omitted_required_patterns": [],
                         "active_regions": active,
-                        "target_minutes": 30,
+                        "target_minutes": target_minutes,
                         "reason": "no full session type is available",
                     },
                 },

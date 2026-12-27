@@ -420,7 +420,7 @@ core to re-derive meaning from raw config.
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
 | `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`severity`/`on` plus YAML erector dose (`erector_sets`, typed `erector_dose` ceiling, schema v10). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
 | `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
-| `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values including profile-resolved `accessory_fallback_target_minutes`), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
+| `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values; no separate accessory-fallback length — rescue target is requested minimum/YAML default capped by time fit), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, load adjustment, warm-up, time. |
 
 ### `session`
@@ -645,7 +645,7 @@ Infeasibility is not an error and never uses this shape.
 
 - One integer `schema_version` for input and output; currently `15`.
   Schema v15: accessory-only rescue (`session_fit.accessory_fallback_enabled`,
-  `session_fit.config.accessory_fallback_target_minutes`, assignment
+  assignment
   `accessory_fill_sets`/`accessory_capped_sets`, diagnostics
   `accessory_only`) and typed candidate `load_fact` replacing the
   supplied-load sign class (clean-slate, no shim).

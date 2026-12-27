@@ -133,9 +133,10 @@ let search evade the programme.
 - **Accessory-only rescue and broader forced shapes:** ported
   (schema v15, issue #105 item 3c). When generation has no eligible
   main lift, the Rust core omits essential slots, warns explicitly,
-  fills accessory sets toward the YAML/profile
-  `accessory_fallback_target_minutes` target (bounded by time-fit/
-  minimum targets and per-slot, volume-band, MRV and spinal caps),
+  fills accessory sets toward the minimum-session target
+  (requested minimum, else YAML default, capped by time fit;
+  no separate fallback length) within per-slot, volume-band,
+  MRV and spinal caps,
   and records the outcome in diagnostics, snapshot and preview. If
   even the accessory session is infeasible, it fails clearly rather
   than falling back. An explicitly requested accessory-only/minimum

@@ -2383,8 +2383,8 @@ def _accessory_plan(
 
     Triggered when the rescue is enabled and a main-role unit
     (slot or choose-one group, template order) has no eligible
-    candidate. The effective target is the YAML rescue target
-    shortened by a requested minimum or the required time target.
+    candidate. The effective target is the requested minimum target, else the
+    minimum-session YAML default, capped by the required time target.
     """
     fit = document.get("session_fit") or {}
     if not fit.get("accessory_fallback_enabled"):
@@ -2425,10 +2425,12 @@ def _accessory_plan(
     if main_unit is None:
         return None
     cfg = fit.get("config") or {}
-    target = int(cfg.get("accessory_fallback_target_minutes") or 0)
+    # No separate fallback length: minimum-session default (or the
+    # requested minimum target), capped by time fit below.
+    target = int(cfg.get("default_target_minutes") or 0)
     minimum = fit.get("minimum") or {}
     if minimum.get("requested") and minimum.get("target_minutes") is not None:
-        target = min(target, int(minimum["target_minutes"]))
+        target = int(minimum["target_minutes"])
     time_fit = fit.get("time_fit") or {}
     if time_fit.get("enabled"):
         target = min(target, int(time_fit.get("target_minutes") or target))

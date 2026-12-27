@@ -33,7 +33,6 @@ class MinimumSessionConfig:
     warmup_set_seconds: int
     pattern_history_days: int
     accessory_max_sets: int
-    accessory_fallback_target_minutes: int
 
     @classmethod
     def from_document(cls, raw: Mapping[str, Any] | None) -> MinimumSessionConfig:
@@ -53,7 +52,6 @@ class MinimumSessionConfig:
             "targets_minutes", "default_target_minutes", "accessory_floor_sets",
             "main_lift_floor_sets", "set_seconds", "warmup_set_seconds",
             "pattern_history_days", "accessory_max_sets",
-            "accessory_fallback_target_minutes",
         ):
             if key not in raw or raw[key] is None:
                 raise ValueError(f"minimum-session config missing required key: {key}")
@@ -68,7 +66,6 @@ class MinimumSessionConfig:
             for key in (
                 "accessory_floor_sets", "main_lift_floor_sets", "set_seconds",
                 "warmup_set_seconds", "pattern_history_days", "accessory_max_sets",
-                "accessory_fallback_target_minutes",
             )
         }
         for key, value in values.items():

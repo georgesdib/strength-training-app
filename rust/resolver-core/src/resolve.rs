@@ -731,7 +731,6 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         || fit_cfg.warmup_set_seconds == 0
         || fit_cfg.pattern_history_days == 0
         || fit_cfg.accessory_max_sets == 0
-        || fit_cfg.accessory_fallback_target_minutes == 0
     {
         return Err(invalid("session_fit.config is malformed".to_string()));
     }
@@ -880,11 +879,13 @@ impl AccessoryPlan {
 }
 
 fn accessory_target_minutes(input: &ResolverInput) -> u32 {
+    // No separate fallback length: requested minimum target, else
+    // the minimum-session YAML default, capped by time fit.
     let fit = &input.session_fit;
-    let mut target = fit.config.accessory_fallback_target_minutes;
+    let mut target = fit.config.default_target_minutes;
     if fit.minimum.requested {
         if let Some(minimum) = fit.minimum.target_minutes {
-            target = target.min(minimum);
+            target = minimum;
         }
     }
     if fit.time_fit.enabled {
@@ -2224,7 +2225,7 @@ mod tests {
             outcome.omitted_essential_slot_ids,
             vec!["main".to_string(), "support".to_string()]
         );
-        assert_eq!(outcome.target_minutes, 30);
+        assert_eq!(outcome.target_minutes, 45);
         // 2 slots x 2 sets x 90s = 6.0; filled to the per-slot
         // cap of 4 each = 12.0, short of target: partial.
         assert_eq!(outcome.before_minutes, 6.0);
@@ -2247,7 +2248,9 @@ mod tests {
     #[test]
     fn accessory_only_fill_reaches_target_and_caps_template_sets() {
         let mut doc = accessory_doc();
-        doc.session_fit.config.accessory_fallback_target_minutes = 12;
+        doc.session_fit.minimum.requested = true;
+        doc.session_fit.minimum.target_minutes = Some(30);
+        doc.session_fit.time_fit.target_minutes = 12;
         doc.slots[2].scheme.sets = 6; // row: capped to 4, no fill
         let output = resolve_document(&doc).unwrap();
         let (_, diagnostics, _) = resolved(output.clone());

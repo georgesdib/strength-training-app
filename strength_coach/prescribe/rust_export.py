@@ -1620,12 +1620,6 @@ def _session_fit_facts(
     minimum_cfg = minimum_session_mod.MinimumSessionConfig.from_document(
         view.config.minimum_session
     )
-    # Profile-resolved rescue target (web-UI editable, YAML
-    # default): the feature resolution already applied any
-    # override, exactly as the flag-off fallback reads it.
-    fallback_target = int(
-        view.features.minimum_session.accessory_fallback_target_minutes
-    )
     return {
         "technique": {
             "requested": False,
@@ -1659,7 +1653,6 @@ def _session_fit_facts(
             "warmup_set_seconds": int(minimum_cfg.warmup_set_seconds),
             "pattern_history_days": int(minimum_cfg.pattern_history_days),
             "accessory_max_sets": int(minimum_cfg.accessory_max_sets),
-            "accessory_fallback_target_minutes": fallback_target,
         },
         "protect_top_set": bool(settings.top_set_protect_top_set),
         "e1rm_window_days": int(thresholds.e1rm_window_days),

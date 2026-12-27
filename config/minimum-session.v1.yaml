@@ -17,8 +17,3 @@ pattern_history_days: 84
 # Soft cap for any accessory slot selected by an accessory-only shape. The shape adds patterns
 # before raising sets, and never raises a slot above this value just to fill the clock.
 accessory_max_sets: 4
-# Target length for the accessory-only rescue when no eligible main lift
-# exists (issue #105): essential slots are omitted and accessory sets fill
-# toward this estimate, never past the per-slot cap above, the weekly
-# volume band, the spinal cap or a shorter user time target.
-accessory_fallback_target_minutes: 30

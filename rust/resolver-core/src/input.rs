@@ -720,7 +720,8 @@ pub struct SessionFitFacts {
     pub time_fit: TimeFitFacts,
     /// Accessory-only rescue (schema v15, issue #105): when no
     /// eligible main lift exists, essential slots are omitted and
-    /// accessory sets fill toward the YAML target in `config`
+    /// accessory sets fill toward the minimum-session target
+    /// (requested minimum, else YAML default, capped by time fit)
     /// within the per-slot/volume/spinal/time caps, instead of the
     /// session failing. False only for a forced
     /// substitution/addition document, whose single chosen slot
@@ -790,8 +791,9 @@ pub struct TimeFitFacts {
 #[serde(deny_unknown_fields)]
 /// Minimum-session YAML constants (`minimum-session.v1.yaml`),
 /// supplied in full: targets/default, set floors, the estimate
-/// seconds both fit stages judge from, and the accessory-only
-/// rescue constants (per-slot cap and fill target).
+/// seconds both fit stages judge from, and the accessory
+/// per-slot cap. There is no separate accessory-fallback length:
+/// the rescue fills toward the minimum target/default.
 pub struct SessionFitConfig {
     pub targets_minutes: Vec<u32>,
     pub default_target_minutes: u32,
@@ -801,9 +803,6 @@ pub struct SessionFitConfig {
     pub warmup_set_seconds: u32,
     pub pattern_history_days: u32,
     pub accessory_max_sets: u32,
-    /// Fill target for the accessory-only rescue, minutes
-    /// (`accessory_fallback_target_minutes`, web-UI editable).
-    pub accessory_fallback_target_minutes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
