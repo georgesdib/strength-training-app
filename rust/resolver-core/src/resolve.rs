@@ -35,12 +35,6 @@ use crate::search;
 use crate::ResolveError;
 use crate::{dwell, loads, modifiers, programme, session_fit, time, top_set, volume, warmup};
 
-/// Highest RIR that still denotes a working set: RIR 6 is the
-/// warm-up sentinel (DEC-RIR-01/DEC-RIR-05), so working targets
-/// live in 0..=5. Mechanism, not policy — the throttle's actual
-/// cap is YAML-supplied in `session_fit.technique.rir_cap`.
-const MAX_WORKING_RIR: u32 = 5;
-
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
 }
@@ -496,14 +490,15 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             "session_fit.technique.load_multiplier must be within (0, 1]".to_string(),
         ));
     }
-    // rir_cap is the YAML-supplied policy value
-    // (technique-throttle.v1.yaml). The ceiling check is not
-    // policy: a supplied cap above the working range would let
-    // the throttle target the warm-up sentinel, so it is
-    // malformed input whatever YAML says (DEC-RIR-01).
-    if fit.technique.rir_floor == 0
+    // rir_floor/rir_cap are the YAML-supplied policy values
+    // (technique-throttle.v1.yaml). No ceiling check belongs
+    // here: both are `WorkingRir`, so a cap above the working
+    // range — one that would let the throttle target a warm-up
+    // (DEC-RIR-01) — cannot be stated in the document at all
+    // and was rejected at deserialization. What remains is the
+    // policy shape: a floor of at least 1, not above the cap.
+    if fit.technique.rir_floor == crate::rir::WorkingRir::ZERO
         || fit.technique.rir_floor > fit.technique.rir_cap
-        || fit.technique.rir_cap > MAX_WORKING_RIR
     {
         return Err(invalid(
             "session_fit.technique rir_floor/rir_cap are malformed".to_string(),

@@ -1297,7 +1297,7 @@ pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]
 /// trimmed session actually prescribed.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-#[allow(clippy::if_not_else)] // disabled-first mirrors documented note shapes
+#[allow(clippy::if_not_else)] // disabled-first follows the documented note shapes
 pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     let mut sets: Vec<u32> = items.iter().map(|item| item.sets).collect();
     let mut removed = vec![false; items.len()];
