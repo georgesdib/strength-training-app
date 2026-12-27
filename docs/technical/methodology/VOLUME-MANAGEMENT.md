@@ -64,7 +64,7 @@ defaults and are `ASSUMPTION-31`.
 | pattern | MEV | MAV | MRV |
 |---|---:|---:|---:|
 | squat | 6 | 8–12 | 14 |
-| hinge | 6 | 6–9 | 10 |
+| hinge | 4 | 6–9 | 10 |
 | hinge unilateral | 0 | 0–6 | 8 |
 | knee flexion | 3 | 4–8 | 10 |
 | horizontal push | 8 | 10–16 | 18 |
@@ -114,6 +114,11 @@ deadlift and bench support, and both bench-session bench mains. The canonical ha
 67.5 and the effective target 77.625. Reps, RIR, rest, caps and landmarks are unchanged; the
 3-set exposures now fall in `PRG-SPINE-001`'s ≤3-set band (factor 0.85), so their weighted
 spinal exposure is lower while the cap stays 6.
+
+**Hinge landmark alignment (2026-12-27, issue #105 item 4):** the configured hinge MEV was
+lowered from 6 to 4 so the deliberate hinge weekly target (4.5) sits above its minimum effective
+volume. The MAV/MRV range is unchanged; under-MEV progression no longer works against the
+intended hinge dose.
 
 ## 3. Implemented behaviour
 

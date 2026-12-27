@@ -63,6 +63,16 @@ def test_weekly_target_matches_the_six_session_template_sum():
     assert config.total_target() == 67.5
 
 
+def test_default_hinge_target_is_above_the_landmark():
+    """Issue #105 item 4: the deliberate hinge target must not sit below its MEV."""
+    from strength_coach.features.volume import VolumeConfig
+
+    landmarks = VolumeConfig.load().landmarks
+    target = volume_budget.BudgetConfig.load().weekly_target
+    assert landmarks["hinge"][0] == 4.0
+    assert target["hinge"] >= landmarks["hinge"][0]
+
+
 def test_explicit_totals_are_ignored_and_always_derived(tmp_path):
     source = volume_budget.BudgetConfig.load().source_path
     text = source.read_text(encoding="utf-8")

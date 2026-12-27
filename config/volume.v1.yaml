@@ -25,7 +25,7 @@ under_mev:
 landmarks:
   # pattern: {mev, mav: [low, high], mrv}
   squat: {mev: 6, mav: [8, 12], mrv: 14}
-  hinge: {mev: 6, mav: [6, 9], mrv: 10}
+  hinge: {mev: 4, mav: [6, 9], mrv: 10}
   hinge_unilateral: {mev: 0, mav: [0, 6], mrv: 8}
   # DEC-PROGRAMME-12: loaded glute accessory; 3 sets on the hinge day. Coaching estimates,
   # not measurements.
