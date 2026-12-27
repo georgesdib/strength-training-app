@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 6
+    assert document["schema_version"] == 7
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -128,22 +128,30 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["spinal"] == {"cap": 6.0, "spent": 0.0}
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
-    # Schema v6 (#96): session top_rir is nullable in general (null =
+    # Schema v7 (#96): session top_rir is nullable in general (null =
     # configured RIR above the ceiling); this synthetic off value is int.
     assert isinstance(constraints["top_set"]["top_rir"], int)
     assert constraints["top_set"]["top_rir"] >= 0
-    # Programme facts are always present in v6, even with no anchor /
+    # Programme facts are always present in v7, even with no anchor /
     # no observed landmark history.
     assert "undulation" in document
+    # Load-reduction facts (schema v7, #96 PR A): deload decision
+    # facts are adapter-stamped, so the exporter emits nulls plus the
+    # profile-resolved YAML config; candidate ceiling/component
+    # facts and the YAML bands/weights travel in the document.
+    assert document["deload"]["applied"] is None
+    assert document["deload"]["suggestion"] is None
+    assert document["deload"]["config"]["load_multiplier"] == 0.9
+    assert document["deload"]["config"]["primary_rir_cap"] == 4
+    assert ssb["load_adjustment"]["injury_ceiling"] == 1.0
+    assert ssb["load_adjustment"]["lift_components"] == {}
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["max_sets_per_item"] == 8
     assert all("dup" in slot for slot in document["slots"])
-    # Blockers are structure-only facts; readiness is
-    # retired and deload/taper/adjustment have no core modifier field.
-    assert constraints["top_set"]["blockers"] == {
-        "deload": False, "taper": False, "flare": False
-    }
+    # Blockers are structure-only facts; readiness is retired and
+    # an applied deload blocks via its decision fact, not a flag.
+    assert constraints["top_set"]["blockers"] == {"taper": False, "flare": False}
     # Core-owned modifier input only; unknown flare stays null, never
     # assumed favourable.
     assert document["modifiers"] == {"flare_level": None}
@@ -163,11 +171,17 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert settings["role_quality"]["criteria"]["main"][0] == "specificity"
     assert settings["role_quality"]["exposure"]["heavy_band"] == 0.80
     assert settings["eligibility"]["unrated_mode"] in ("confirm", "exclude")
-    # No invented deload/taper/readiness constants reach the core.
+    # No invented taper/readiness constants reach the core; deload
+    # arithmetic constants are the YAML config block above, and the
+    # injury/per-lift bands/weights are thresholds YAML.
     assert not {
         "readiness_step_fraction", "readiness_max_steps",
         "deload_load_multiplier", "deload_rir_add", "taper_load_multiplier",
     } & set(settings["modifiers"])
+    assert settings["load_adjustment"]["factor_bands"][1] == {
+        "min_score": 0.6, "factor": 0.95, "rir_bump": 1,
+    }
+    assert settings["load_adjustment"]["lift_corroborating"] == ["e1rm", "vbt"]
     assert settings["modifiers"]["max_factor"] == 1.0
     assert settings["modifiers"]["min_factor"] == 0.75
     assert settings["modifiers"]["continuity_anchor_max_excess"] == 0.0

@@ -5,10 +5,11 @@
 use std::collections::BTreeMap;
 
 use crate::input::{
-    Candidate, ClassScale, Constraints, DemandLevel, DwellSettings, EligibilitySettings,
-    ExposureSettings, InjuryPreferenceSettings, LoadSource, ModifierInputs, ModifierSettings, Role,
-    RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings, SlotInput,
-    SpinalConstraint, Suitability, SuitabilityClasses, TaxMandatoryAxes, TimeSettings,
+    Candidate, CandidateLoadAdjustment, ClassScale, Constraints, DeloadConfigFacts, DeloadInput,
+    DemandLevel, DwellSettings, EligibilitySettings, ExposureSettings, FactorBand,
+    InjuryPreferenceSettings, LoadAdjustmentSettings, LoadSource, ModifierInputs, ModifierSettings,
+    Role, RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings,
+    SlotInput, SpinalConstraint, Suitability, SuitabilityClasses, TaxMandatoryAxes, TimeSettings,
     TopSetBlockers, TopSetConstraint, TopSetIntent, UnderMevInput, UnratedMode, VolumeConstraint,
     VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
@@ -166,7 +167,63 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         injury_regions: Vec::new(),
         continuity: None,
         top_set_safety_override: false,
+        load_adjustment: CandidateLoadAdjustment::default(),
         equipment: None,
+    }
+}
+
+/// Load-adjustment settings mirroring `thresholds.v1.yaml`
+/// `load_adjustment` (the exporter supplies these in production).
+#[must_use]
+pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
+    LoadAdjustmentSettings {
+        factor_bands: vec![
+            FactorBand {
+                min_score: 0.80,
+                factor: 1.00,
+                rir_bump: 0,
+            },
+            FactorBand {
+                min_score: 0.60,
+                factor: 0.95,
+                rir_bump: 1,
+            },
+            FactorBand {
+                min_score: 0.40,
+                factor: 0.90,
+                rir_bump: 1,
+            },
+            FactorBand {
+                min_score: 0.00,
+                factor: 0.85,
+                rir_bump: 2,
+            },
+        ],
+        rir_cap: 4,
+        lift_weights: BTreeMap::from([
+            ("e1rm".to_string(), 0.20),
+            ("rir".to_string(), 0.15),
+            ("vbt".to_string(), 0.15),
+        ]),
+        lift_trigger_threshold: -0.15,
+        lift_corroborating: vec!["e1rm".to_string(), "vbt".to_string()],
+    }
+}
+
+/// Neutral deload facts mirroring `deload.v1.yaml` `prescription`.
+#[must_use]
+pub fn deload_input() -> DeloadInput {
+    DeloadInput {
+        applied: None,
+        suggestion: None,
+        config: DeloadConfigFacts {
+            set_reduction: 1,
+            minimum_sets: 2,
+            include_essential: true,
+            load_multiplier: 0.90,
+            rir_add: 1,
+            primary_rir_cap: 4,
+        },
     }
 }
 
@@ -245,7 +302,6 @@ pub fn input() -> ResolverInput {
                 fallback_above_rir: 2,
                 top_rir: Some(1),
                 blockers: TopSetBlockers {
-                    deload: false,
                     taper: false,
                     flare: false,
                 },
@@ -261,6 +317,7 @@ pub fn input() -> ResolverInput {
             max_sets_per_item: 8,
             groups: Vec::new(),
         },
+        deload: deload_input(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,
@@ -309,6 +366,7 @@ pub fn input() -> ResolverInput {
                 min_factor: 0.75,
                 max_factor: 1.0,
             },
+            load_adjustment: load_adjustment_settings(),
         },
     }
 }

@@ -13,7 +13,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from strength_coach.domain.load_adjustment import FactorBand, LoadAdjustmentConfig
 from strength_coach.utils import config_io
+
+__all__ = ["FactorBand", "LoadAdjustmentConfig", "Thresholds", "as_dict"]
 
 # The three ways an e1RM can be selected from a window of set-level estimates. The names are
 # config values, so they are defined once here and compared by identity in the engine rather
@@ -55,6 +58,7 @@ class Thresholds:
     plausibility_reference_days: int
     plausibility_min_sets: int
     plausibility_max_above_reference: float
+    load_adjustment: LoadAdjustmentConfig
     source_path: Path = Path()
 
     def increment_for(self, exercise_id: str) -> float:
@@ -152,6 +156,7 @@ class Thresholds:
             automatic_load_stack_floor=float(
                 req(modifiers, "automatic_load_stack_floor", "modifiers.automatic_load_stack_floor")
             ),
+            load_adjustment=LoadAdjustmentConfig.from_document(raw),
             source_path=source or Path(),
         )
 
@@ -189,4 +194,5 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "core_min_factor": thresholds.core_min_factor,
         "core_max_factor": thresholds.core_max_factor,
         "automatic_load_stack_floor": thresholds.automatic_load_stack_floor,
+        "load_adjustment": thresholds.load_adjustment.as_document(),
     }

@@ -2,7 +2,7 @@
 
 The decision itself lives in `features.deload`. This layer owns the item arithmetic. The
 reducer is one-way: it never raises a set count, never removes an exercise and never pushes a
-primary-compound RIR outside 1-4.
+primary-compound RIR outside the configured cap.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def apply_items(
             else item.rir_target + cfg.rir_add
         )
         if item.exercise_id in primary and new_rir is not None:
-            capped = min(4, new_rir)
+            capped = min(cfg.primary_rir_cap, new_rir)
             if capped != new_rir:
                 capped_rir += 1
             new_rir = capped

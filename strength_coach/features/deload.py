@@ -96,6 +96,7 @@ class DeloadConfig:
     include_essential: bool = True
     load_multiplier: float = 0.90
     rir_add: int = 1
+    primary_rir_cap: int = 4
     source_path: Path = Path()
 
     @classmethod
@@ -111,6 +112,20 @@ class DeloadConfig:
         scheduled = raw.get("scheduled") or {}
         reactive = raw.get("reactive") or {}
         prescription = raw.get("prescription") or {}
+        local_scope = _local_scope(reactive)
+        # YAML is authoritative for the prescription arithmetic (issue
+        # #96 PR A): a supplied document missing a prescription key
+        # fails fast instead of silently defaulting the deload depth.
+        # The dataclass defaults remain for direct construction in tests.
+        if raw:
+            for key in (
+                "set_reduction", "minimum_sets_per_item", "include_essential",
+                "load_multiplier", "rir_add", "primary_rir_cap",
+            ):
+                if key not in prescription or prescription[key] is None:
+                    raise ValueError(
+                        f"deload config missing required key: prescription.{key}"
+                    )
         return cls(
             enabled=bool(raw.get("enabled", True)),
             scheduled_enabled=bool(scheduled.get("enabled", True)),
@@ -123,12 +138,13 @@ class DeloadConfig:
             local_lookback_days=max(
                 1, int((reactive.get("local") or {}).get("lookback_days", 21))
             ),
-            local_scope=_local_scope(reactive),
+            local_scope=local_scope,
             set_reduction=max(0, int(prescription.get("set_reduction", 1))),
             minimum_sets=max(1, int(prescription.get("minimum_sets_per_item", 2))),
             include_essential=bool(prescription.get("include_essential", True)),
             load_multiplier=float(prescription.get("load_multiplier", 0.90)),
             rir_add=max(0, int(prescription.get("rir_add", 1))),
+            primary_rir_cap=max(0, int(prescription.get("primary_rir_cap", 4))),
             source_path=source or Path(),
         )
 

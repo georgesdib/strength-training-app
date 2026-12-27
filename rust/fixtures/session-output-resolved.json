@@ -1,6 +1,6 @@
 {
     "status": "resolved",
-    "schema_version": 6,
+    "schema_version": 7,
     "assignment": [
         {
             "slot_id": "power",
@@ -18,6 +18,17 @@
             "modifier_reasons": [],
             "dup_scheme_name": null,
             "under_mev_added_sets": 0,
+            "load_reduction": {
+                "injury_ceiling": 1.0,
+                "factor": 1.0,
+                "rir_bump": 0,
+                "lift_adjustment": 0.0,
+                "lift_triggered": false,
+                "deload_applied": false,
+                "deload_load_ratio": 1.0,
+                "supplied_load_ratio": 1.0,
+                "rationale_refs": []
+            },
             "warmups": [],
             "top_set": null
         },
@@ -29,29 +40,43 @@
             "reps_high": 3,
             "rir_low": 2,
             "rir_high": 3,
-            "load_kg": 127.0,
+            "load_kg": 111.0,
             "load_unknown_reason": null,
             "needs_load_basis": false,
-            "adjusted_e1rm_kg": 140.0,
-            "effective_rir": 2,
+            "adjusted_e1rm_kg": 126.0,
+            "effective_rir": 3,
             "modifier_reasons": [],
             "dup_scheme_name": "maximal",
             "under_mev_added_sets": 0,
+            "load_reduction": {
+                "injury_ceiling": 0.6,
+                "factor": 0.9,
+                "rir_bump": 1,
+                "lift_adjustment": -0.4000000000000001,
+                "lift_triggered": true,
+                "deload_applied": false,
+                "deload_load_ratio": 1.0,
+                "supplied_load_ratio": 0.873529411764706,
+                "rationale_refs": [
+                    "injury_ceiling:0.60",
+                    "per_lift_adjustment:-0.400"
+                ]
+            },
             "warmups": [
                 {
                     "load_kg": 20.0,
                     "reps": 10
                 },
                 {
-                    "load_kg": 65.5,
+                    "load_kg": 57.0,
                     "reps": 5
                 },
                 {
-                    "load_kg": 91.5,
+                    "load_kg": 80.0,
                     "reps": 3
                 },
                 {
-                    "load_kg": 111.0,
+                    "load_kg": 97.0,
                     "reps": 2
                 }
             ],
@@ -62,16 +87,16 @@
                     "sets": 1,
                     "reps_low": 1,
                     "reps_high": 3,
-                    "rir": 1,
-                    "load_kg": 131.0
+                    "rir": 2,
+                    "load_kg": 114.5
                 },
                 "back_offs": [
                     {
                         "sets": 2,
                         "reps_low": 1,
                         "reps_high": 3,
-                        "rir": 2,
-                        "load_kg": 111.0
+                        "rir": 3,
+                        "load_kg": 97.0
                     }
                 ]
             }
@@ -92,6 +117,17 @@
             "modifier_reasons": [],
             "dup_scheme_name": "maximal",
             "under_mev_added_sets": 0,
+            "load_reduction": {
+                "injury_ceiling": 1.0,
+                "factor": 1.0,
+                "rir_bump": 0,
+                "lift_adjustment": 0.0,
+                "lift_triggered": false,
+                "deload_applied": false,
+                "deload_load_ratio": 1.0,
+                "supplied_load_ratio": 1.0,
+                "rationale_refs": []
+            },
             "warmups": [
                 {
                     "load_kg": 20.0,
@@ -124,10 +160,23 @@
             "load_unknown_reason": "load_source_not_e1rm",
             "needs_load_basis": false,
             "adjusted_e1rm_kg": null,
-            "effective_rir": 2,
+            "effective_rir": 3,
             "modifier_reasons": [],
             "dup_scheme_name": "accessory",
             "under_mev_added_sets": 1,
+            "load_reduction": {
+                "injury_ceiling": 0.5,
+                "factor": 0.9,
+                "rir_bump": 1,
+                "lift_adjustment": 0.0,
+                "lift_triggered": false,
+                "deload_applied": false,
+                "deload_load_ratio": 1.0,
+                "supplied_load_ratio": 0.8780487804878049,
+                "rationale_refs": [
+                    "injury_ceiling:0.50"
+                ]
+            },
             "warmups": [],
             "top_set": null
         },
@@ -147,6 +196,17 @@
             "modifier_reasons": [],
             "dup_scheme_name": "accessory",
             "under_mev_added_sets": 0,
+            "load_reduction": {
+                "injury_ceiling": 1.0,
+                "factor": 1.0,
+                "rir_bump": 0,
+                "lift_adjustment": 0.0,
+                "lift_triggered": false,
+                "deload_applied": false,
+                "deload_load_ratio": 1.0,
+                "supplied_load_ratio": 1.0,
+                "rationale_refs": []
+            },
             "warmups": [],
             "top_set": null
         }
@@ -533,6 +593,65 @@
             "injury_blocked": [],
             "blocked": []
         },
+        "deload": null,
+        "deload_suggestion": {
+            "trigger": "scheduled",
+            "reason": "scheduled deload week 6",
+            "block_week": 6,
+            "applied": false
+        },
+        "load_adjustment": {
+            "applied": true,
+            "injury_ceiling_applied": true,
+            "lift_reduced": [
+                "synthetic_ssb_squat"
+            ],
+            "per_lift": {
+                "synthetic_ab_wheel": {
+                    "exercise_id": "synthetic_ab_wheel",
+                    "adjustment": 0.0,
+                    "triggered": false,
+                    "components": {},
+                    "n_sets": 0,
+                    "last_date": null
+                },
+                "synthetic_box_jump": {
+                    "exercise_id": "synthetic_box_jump",
+                    "adjustment": 0.0,
+                    "triggered": false,
+                    "components": {},
+                    "n_sets": 0,
+                    "last_date": null
+                },
+                "synthetic_dumbbell_row": {
+                    "exercise_id": "synthetic_dumbbell_row",
+                    "adjustment": 0.0,
+                    "triggered": false,
+                    "components": {},
+                    "n_sets": 0,
+                    "last_date": null
+                },
+                "synthetic_narrow_bench": {
+                    "exercise_id": "synthetic_narrow_bench",
+                    "adjustment": 0.0,
+                    "triggered": false,
+                    "components": {},
+                    "n_sets": 0,
+                    "last_date": null
+                },
+                "synthetic_ssb_squat": {
+                    "exercise_id": "synthetic_ssb_squat",
+                    "adjustment": -0.4,
+                    "triggered": true,
+                    "components": {
+                        "e1rm": 0.1,
+                        "rir": 0.1
+                    },
+                    "n_sets": 3,
+                    "last_date": "2026-12-28"
+                }
+            }
+        },
         "limitations": [
             "stimulus_to_fatigue_missing_rating:core_anti_extension"
         ]
@@ -546,6 +665,16 @@
         {
             "code": "under_mev_applied",
             "message": "MOD-VOL-002: under-MEV accessory progression: horizontal_pull:synthetic_dumbbell_row+1",
+            "slot_id": null
+        },
+        {
+            "code": "load_adjustment",
+            "message": "automatic load adjustment: injury ceiling applied; per-lift adjustment applied: synthetic_ssb_squat",
+            "slot_id": null
+        },
+        {
+            "code": "deload_suggestion",
+            "message": "deload suggested: scheduled deload week 6; train as planned unless confirmed",
             "slot_id": null
         }
     ]

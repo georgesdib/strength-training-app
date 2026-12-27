@@ -85,6 +85,22 @@ def _primary_rir(items, primary_exercise: str | None) -> int | None:
     )
 
 
+def _apply_deload_suggestion(prescription: Prescription, suggestion: Any) -> Prescription:
+    """Record an unconfirmed scheduled deload suggestion-only (flag-off).
+
+    Accepts a decision or a `(decision, reason)` pair, matching the
+    fact the Rust path stamps into its document, so callers pass the
+    same value whichever path builds.
+    """
+    if suggestion is None:
+        return prescription
+    if isinstance(suggestion, tuple):
+        decision, reason = suggestion
+    else:
+        decision, reason = suggestion, None
+    return deload_mod.suggest(prescription, decision, reason=reason)
+
+
 def _top_set_rir_bumps(
     base: int | None,
     after_adjustment: int | None,
@@ -588,12 +604,13 @@ def _build_with_rust(
     technique_throttle: bool,
     technique_throttle_pattern: str | Sequence[str] | None,
     deload_decision,
-    deload_diagnostics: Mapping[str, Any] | None,
-    drop_confirmed: bool,
-    top_set_intent: str | None,
-    projected_items: tuple[Mapping[str, Any], ...],
-    projected_sessions: int,
-    policy_result: Any | None,
+    deload_suggestion=None,
+    deload_diagnostics: Mapping[str, Any] | None = None,
+    drop_confirmed: bool = False,
+    top_set_intent: str | None = None,
+    projected_items: tuple[Mapping[str, Any], ...] = (),
+    projected_sessions: int = 0,
+    policy_result: Any | None = None,
     rust_seed: int | None,
     config: ConfigBundle,
     features,
@@ -606,13 +623,15 @@ def _build_with_rust(
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
     Export -> Rust CLI -> independent validity check -> conversion, then
-    the Python-owned load reducers (per-lift adjustment/injury ceiling,
-    technique throttle, minimum session, deload, time fit) and
-    finalisation, so the result is an ordinary prescription. Modifier
-    ownership (issue #88): the core owns flare/continuity; readiness
-    is retired; taper only blocks top-set structure (exporter-resolved
-    competition window); deload and per-lift/injury run here, exactly
-    once, with their Python scope rules. Any Rust failure raises
+    the remaining Python-owned reducers (back-flare review, load-stack
+    cap, volume trims, technique throttle, minimum session, time fit)
+    and finalisation, so the result is an ordinary prescription.
+    Modifier ownership: the core owns flare/continuity and, since
+    schema v7 (issue #96 PR A), the injury-ceiling/per-lift/deload
+    arithmetic from exported facts; readiness is retired; taper only
+    blocks top-set structure (exporter-resolved competition window).
+    No Python injury/per-lift/deload reducer runs here, so nothing
+    can double-apply. Any Rust failure raises
     `ResolverBuildError`: there is deliberately no Python fallback and
     no accessory-only rescue. Selection and e1RM loads are Rust's; the
     reducers can only trim sets/loads, never change an exercise or
@@ -662,7 +681,8 @@ def _build_with_rust(
         session_type=session_type,
         seed=seed,
         top_set_intent=top_set_intent,
-        deload_active=deload_decision is not None,
+        deload_decision=deload_decision,
+        deload_suggestion=deload_suggestion,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
@@ -799,25 +819,41 @@ def _build_with_rust(
             ]
         return reconciled
 
-    before_injury = items
+    # Adapter-supplied loads the core reduction scaled in conversion
+    # lost their builder ramp (it was for the unscaled load); rebuild
+    # from the final load, as the Python deload wrapper refreshed.
+    scaled_supplied = {
+        str(detail.get("exercise_id"))
+        for detail in converted.assignment_details
+        if detail.get("load_kg") is None
+        and float(
+            (detail.get("load_reduction") or {}).get("supplied_load_ratio") or 1.0
+        ) < 1.0
+    }
+    if scaled_supplied:
+        items = [
+            replace(item, warmup=warmup.for_item(item, config=features.warmup))
+            if item.exercise_id in scaled_supplied and not item.warmup
+            else item
+            for item in items
+        ]
 
-    # Per-lift adjustment + injury ceiling (issue #88): Python-owned,
-    # absent from the core by design, and previously absent from this
-    # path entirely — a triggered lift or an active injury ceiling
-    # prescribed the unreduced Rust load. Run the same stage the
-    # Python pipeline runs, immediately after conversion and before
-    # VBT targets are conditioned on the final load, then reconcile
-    # any Rust top-set groups with the reduced load/RIR.
-    (
-        items, injury, _blocked_volume, vbt_cal, fallback_level,
-        _reduction_factors, lift_adjustment, _post_adjustment_rir,
-        injury_warnings,
-    ) = _apply_injury_and_lift_stage(
-        derived, context, items, template, for_date, features, vbt,
-        fallback_level, injury_config=injury_config,
-    )
-    warnings.extend(injury_warnings)
-    items = reconcile(before_injury, items)
+    # Injury/per-lift reporting only (schema v7, issue #96 PR A): the
+    # core applied the ceiling, per-lift step and deload arithmetic
+    # from exported facts, and conversion already scaled any
+    # adapter-supplied load by the core-decided ratio. What remains
+    # Python-side is the injury signal note, the blocked-volume keys
+    # the trims read, the VBT calibration and the warning/fallback
+    # the core outcome carries — no reducer runs here.
+    injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
+    _blocked_volume = _active_injury_volume_keys(injury)
+    vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
+    lift_adjustment = converted.per_lift_note or {}
+    _post_adjustment_rir = _primary_rir(items, template.primary_exercise)
+    if converted.load_adjustment_warning:
+        warnings.append(converted.load_adjustment_warning)
+    if converted.load_adjustment_applied:
+        fallback_level = "fatigue_reduced"
 
     # Back-flare stage (issue #88): the core flare modifier already
     # floors main/spinal RIR and scales those loads, so the Python
@@ -902,10 +938,14 @@ def _build_with_rust(
         config=config,
     )
     warnings.extend(minimum_warnings)
-    items, deload_note, fallback_level, deload_warnings = _apply_deload_stage(
-        context, items, deload_decision, features, fallback_level,
-    )
-    warnings.extend(deload_warnings)
+    # Deload outcome from the core (schema v7): the warning is
+    # inserted where the Python deload stage sat; the arithmetic
+    # already happened in the core, before the trims above.
+    deload_note = converted.deload_note
+    if converted.deload_warning:
+        warnings.append(converted.deload_warning)
+    if deload_note is not None:
+        fallback_level = "fatigue_reduced"
     items, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
         items, required_minutes, constraint_report, config=config,
     )
@@ -979,7 +1019,7 @@ def _build_with_rust(
 
     notes: dict[str, Any] = {
         "vbt": vbt_note,
-        "per_lift_adjustment": lift_adjustment_feature.as_dict(lift_adjustment),
+        "per_lift_adjustment": lift_adjustment,
         "recent_stress": recent_stress_feature.as_dict(stress),
         "gap_days": context.gap_days,
         "gap_band": _gap_band(context.gap_days, resolved_thresholds),
@@ -1023,6 +1063,8 @@ def _build_with_rust(
     }
     if deload_note is not None:
         notes["deload"] = deload_note
+    if converted.deload_suggestion_note is not None:
+        notes["deload_suggestion"] = converted.deload_suggestion_note
     if deload_diagnostics is not None:
         notes["deload_evaluation"] = dict(deload_diagnostics)
     if converted.omitted_slots:
@@ -1049,6 +1091,10 @@ def _build_with_rust(
         )
         prefix = "injury-modified" if injury_omitted else "modified"
         warnings.append(f"{prefix} session: omitted {omitted_names}")
+    # Suggestion-only deload warning last, as the post-build Python
+    # suggest appended it.
+    if converted.deload_suggestion_warning:
+        warnings.append(converted.deload_suggestion_warning)
 
     prescription = Prescription(
         for_date=for_date,
@@ -1268,6 +1314,7 @@ def _apply_injury_and_lift_stage(
      lift_adjustment) = _apply_injury_and_lift(
         derived, context, tuple(items), for_date, injury, calibration=vbt_cal,
         injury_config=injury_config,
+        load_adjustment_config=resolved.thresholds.load_adjustment,
     )
     items = list(adjusted_items)
     if reduction_level == "fatigue_reduced":
@@ -2066,6 +2113,7 @@ def build_prescription(
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
     deload_decision: Any | None = None,
+    deload_suggestion: Any | None = None,
     deload_diagnostics: Mapping[str, Any] | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
@@ -2147,6 +2195,7 @@ def build_prescription(
         technique_throttle=technique_throttle,
         technique_throttle_pattern=technique_throttle_pattern,
         deload_decision=deload_decision,
+        deload_suggestion=deload_suggestion,
         deload_diagnostics=deload_diagnostics,
         drop_confirmed=drop_confirmed,
         top_set_intent=top_set_intent,
@@ -2313,6 +2362,7 @@ def build_from_inputs(
         technique_throttle=inputs.technique_throttle,
         technique_throttle_pattern=inputs.technique_throttle_pattern,
         deload_decision=inputs.deload_decision,
+        deload_suggestion=inputs.deload_suggestion,
         deload_diagnostics=inputs.deload_diagnostics,
         drop_confirmed=inputs.drop_confirmed,
         top_set_intent=inputs.top_set_intent,
@@ -2427,6 +2477,7 @@ def _build_on_store(
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
     deload_decision: Any | None = None,
+    deload_suggestion: Any | None = None,
     deload_diagnostics: Mapping[str, Any] | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
@@ -2479,6 +2530,7 @@ def _build_on_store(
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_throttle_pattern,
             deload_decision=deload_decision,
+            deload_suggestion=deload_suggestion,
             deload_diagnostics=deload_diagnostics,
             drop_confirmed=drop_confirmed,
             top_set_intent=top_set_intent,
@@ -2514,7 +2566,7 @@ def _build_on_store(
         budget=budget,
     )
     if resolver_enabled:
-        return _build_with_resolver(
+        return _apply_deload_suggestion(_build_with_resolver(
             store,
             derived,
             for_date=for_date,
@@ -2541,7 +2593,7 @@ def _build_on_store(
             features=features,
             budget=budget,
             pending=pending,
-        )
+        ), deload_suggestion)
     if minimum_accessories_only:
         raise ValueError(
             "accessories-only minimum session requires the resolver; "
@@ -2805,7 +2857,7 @@ def _build_on_store(
         # happens only after the build succeeded.
         for target in pending:
             persist_calibration(store.conn, target, for_date)
-    return prescription
+    return _apply_deload_suggestion(prescription, deload_suggestion)
 
 
 # Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/technical/features/VBT-EVIDENCE.md).
@@ -3243,6 +3295,7 @@ def _apply_injury_and_lift(
     *,
     calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
     injury_config=None,
+    load_adjustment_config=None,
 ) -> tuple[tuple[PrescriptionItem, ...], str, tuple[str, ...], dict[str, float],
            dict[str, lift_adjustment_feature.LiftAdjustment]]:
     """Apply the injury ceiling and the per-lift adjustment.
@@ -3250,12 +3303,19 @@ def _apply_injury_and_lift(
     The ceiling is the only remaining load cap. The removed readiness factor, the sleep/energy
     floor and the set valve are gone; the per-lift prior can take one step down.
     """
+    # YAML-authoritative policy (issue #96 PR A): bands/weights/threshold
+    # come from thresholds.v1.yaml via the resolved feature settings;
+    # the flag-on Rust core receives the same numbers in its document.
+    from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
+
+    adjustment_cfg = load_adjustment_config or LoadAdjustmentConfig.load()
     lift_scores = lift_adjustment_feature.compute(
         context.sets,
         [item.exercise_id for item in items],
         for_date,
         calibration=calibration,
         entities=context.entities,
+        config=adjustment_cfg,
     )
     prepared: dict[str, tuple[float, float, int, float]] = {}
     for item in items:
@@ -3264,7 +3324,7 @@ def _apply_injury_and_lift(
             item.exercise_id, entity, signal=injury, config=injury_config,
         )
         score = min(1.0, ceiling)
-        factor, rir_bump = load_guard.factor_for(score)
+        factor, rir_bump = load_guard.factor_for(score, adjustment_cfg)
         prepared[item.exercise_id] = (score, factor, rir_bump, ceiling)
 
     out: list[PrescriptionItem] = []
@@ -3280,7 +3340,7 @@ def _apply_injury_and_lift(
         lift = lift_scores.get(item.exercise_id)
         if lift is not None and lift.triggered:
             previous = factor
-            factor, rir_bump = load_guard.step_down(factor, rir_bump)
+            factor, rir_bump = load_guard.step_down(factor, rir_bump, adjustment_cfg)
             if factor < previous:
                 lift_reduced.append(item.exercise_id)
                 lift_ref = f"per_lift_adjustment:{lift.adjustment:+.3f}"
@@ -3297,7 +3357,7 @@ def _apply_injury_and_lift(
         new_rir = (
             item.rir_target
             if item.effort_model == "quality" or item.rir_target is None
-            else min(4, item.rir_target + rir_bump)
+            else min(adjustment_cfg.rir_cap, item.rir_target + rir_bump)
         )
         new_load = item.load_kg
         if new_load is not None:

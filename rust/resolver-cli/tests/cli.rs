@@ -29,7 +29,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 6);
+    assert_eq!(document["schema_version"], 7);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -46,10 +46,18 @@ fn valid_fixture_input_yields_resolved_selection() {
             "synthetic_ab_wheel"
         ]
     );
-    // DUP week 3 (issue #96): SSB squat e1RM 140 at maximal reps-low
-    // 1 @ RIR 2 -> 127.0 kg; top set @ maximal RIR 1 -> 131.0,
-    // back-offs 111.0. Under-MEV adds a set to the accessory row.
-    assert_eq!(document["assignment"][1]["load_kg"], 127.0);
+    // DUP week 3 (issue #96) + load reduction (PR A): SSB squat
+    // e1RM 140, ceiling 0.60 band 0.95 stepped to 0.90 by the
+    // triggered per-lift adjustment, at maximal reps-low 1 @
+    // effective RIR 3 -> 111.0 kg; top set @ RIR 2 -> 114.5,
+    // back-offs 97.0. Under-MEV adds a set to the accessory row;
+    // the scheduled deload is suggestion-only.
+    assert_eq!(document["assignment"][1]["load_kg"], 111.0);
+    assert_eq!(document["assignment"][1]["load_reduction"]["factor"], 0.9);
+    assert_eq!(
+        document["diagnostics"]["deload_suggestion"]["applied"],
+        false
+    );
     assert_eq!(document["assignment"][1]["dup_scheme_name"], "maximal");
     assert_eq!(document["assignment"][3]["sets"], 4);
     assert_eq!(document["assignment"][3]["under_mev_added_sets"], 1);
@@ -57,11 +65,11 @@ fn valid_fixture_input_yields_resolved_selection() {
     assert_eq!(document["assignment"][1]["top_set"]["status"], "applied");
     assert_eq!(
         document["assignment"][1]["top_set"]["top_set"]["load_kg"],
-        131.0
+        114.5
     );
     assert_eq!(
         document["assignment"][1]["top_set"]["back_offs"][0]["load_kg"],
-        111.0
+        97.0
     );
     assert!(!document["assignment"][1]["warmups"]
         .as_array()
@@ -88,7 +96,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([6]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([7]));
 }
 
 #[test]

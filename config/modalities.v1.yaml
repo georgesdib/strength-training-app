@@ -44,6 +44,7 @@ modules:
       - deload.prescription.include_essential
       - deload.prescription.load_multiplier
       - deload.prescription.rir_add
+      - deload.prescription.primary_rir_cap
     doc: docs/archive/NEXT-PHASE-FATIGUE-PLAN.md
 
   - id: mrv_cap

@@ -71,6 +71,7 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.prescribe import generated as generated_snapshot
+from strength_coach.prescribe import loads as loads_mod
 from strength_coach.prescribe import rust_export, rust_validity
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
@@ -279,6 +280,62 @@ def _cli_error_detail(stdout: str) -> str | None:
     return None
 
 
+def _json_rows(rows: Any) -> list[dict[str, Any]]:
+    """Decision evidence/attribution rows as plain JSON values.
+
+    The core carries them through to the note verbatim; normalising
+    here (tuples to lists, nested values plain) keeps the input
+    document, the core outcome and the validity checker's
+    recomputation byte-comparable.
+    """
+    return json.loads(json.dumps([dict(row) for row in rows or ()]))
+
+
+def _deload_decision_fact(decision: Any) -> dict[str, Any]:
+    """One applied deload decision as the schema-v7 core fact.
+
+    The adapter computed scheduled/reactive/scope/acceptance; the
+    core owns the arithmetic (issue #96 PR A; derivation in core is
+    #98). Scope travels explicit so the core never applies a full
+    deload and undoes it.
+    """
+    return {
+        "trigger": str(decision.trigger),
+        "reason": str(decision.reason),
+        "block_week": decision.block_week,
+        "scope": str(decision.scope),
+        "scope_source": str(decision.scope_source),
+        "attribution": _json_rows(decision.attribution),
+        "regions": [str(value) for value in decision.regions],
+        "patterns": [str(value) for value in decision.patterns],
+        "evidence": _json_rows(decision.evidence),
+        "policy": str(decision.policy),
+        "exercise_ids": [str(value) for value in decision.exercise_ids],
+    }
+
+
+def _deload_suggestion_fact(suggestion: Any) -> dict[str, Any] | None:
+    """An unconfirmed scheduled deload as the suggestion-only fact.
+
+    Accepts a decision or a `(decision, reason)` pair; `reason` is
+    the composed suggestion copy only the caller has (the core never
+    invents policy wording).
+    """
+    if suggestion is None:
+        return None
+    if isinstance(suggestion, tuple):
+        decision, reason = suggestion
+    else:
+        decision, reason = suggestion, None
+    if decision is None:
+        return None
+    return {
+        "trigger": str(decision.trigger),
+        "reason": str(reason or decision.reason),
+        "block_week": decision.block_week,
+    }
+
+
 def export_document(
     conn: Any,
     *,
@@ -287,18 +344,19 @@ def export_document(
     session_type: str,
     seed: int,
     top_set_intent: str | None,
-    deload_active: bool,
+    deload_decision: Any | None = None,
+    deload_suggestion: Any | None = None,
     forced_slot: rust_export.ForcedSlot | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
-    The exporter resolves template/pools/history facts; two request facts
-    it cannot see are stamped here: the top-set intent override and an
-    active deload decision (as a top-set blocker only — schema v4/v5 has
-    no core deload modifier, so nothing can double-apply; the deload
-    load/set reduction itself is applied by the existing Python
-    reducer after conversion, so its scope rules are preserved
-    exactly). Competition taper/peak are exporter-resolved.
+    The exporter resolves template/pools/history facts; the request
+    facts it cannot see are stamped here: the top-set intent override
+    and the deload decision/suggestion (schema v7, issue #96 PR A:
+    the decision is supplied as a fact and the core owns the
+    sets/load/RIR arithmetic, so no Python deload reducer runs
+    flag-on and nothing can double-apply). Competition taper/peak
+    are exporter-resolved.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -324,8 +382,11 @@ def export_document(
         ) from exc
     if top_set_intent is not None:
         document["constraints"]["top_set"]["intent"] = str(top_set_intent)
-    if deload_active:
-        document["constraints"]["top_set"]["blockers"]["deload"] = True
+    if deload_decision is not None:
+        document["deload"]["applied"] = _deload_decision_fact(deload_decision)
+    suggestion = _deload_suggestion_fact(deload_suggestion)
+    if suggestion is not None:
+        document["deload"]["suggestion"] = suggestion
     return document
 
 
@@ -351,6 +412,17 @@ class ConvertedSession:
     undulation_note: dict[str, Any]
     undulation_week: int | None
     under_mev_note: dict[str, Any]
+    #: Load-reduction outcomes (schema v7, #96 PR A): notes in the
+    #: Python shapes, and the three warnings separated from the
+    #: general warning stream so the engine can re-insert each at
+    #: the pipeline position its Python stage occupied.
+    deload_note: dict[str, Any] | None = None
+    deload_suggestion_note: dict[str, Any] | None = None
+    per_lift_note: dict[str, Any] | None = None
+    load_adjustment_applied: bool = False
+    load_adjustment_warning: str | None = None
+    deload_warning: str | None = None
+    deload_suggestion_warning: str | None = None
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -391,6 +463,16 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
         reason_code, text = "no_usable_load", "no usable main-lift load"
     elif reason == "safety_override":
         reason_code, text = "blocked_by_design", "safety override: straight sets"
+    elif isinstance(reason, str) and reason.startswith("adjustment_rir_bump_"):
+        # Core withheld structure because the injury/per-lift bump
+        # moved the effort target two or more steps (schema v7);
+        # prose matches the Python reconcile note.
+        steps = reason.removeprefix("adjustment_rir_bump_")
+        reason_code = "blocked_by_design"
+        text = (
+            "per-lift adjustment/injury ceiling lowered the working "
+            f"RIR by {steps} steps; straight sets"
+        )
     else:
         reason_code = "blocked_by_design"
         text = str(reason or "top set not applied")
@@ -634,9 +716,17 @@ def convert(
         dict(warning) for warning in output.get("warnings") or []
         if isinstance(warning, Mapping)
     )
+    # Load-reduction warnings travel separately: the engine inserts
+    # each where its Python stage sat (injury/per-lift after
+    # conversion, deload after minimum session, suggestion last),
+    # preserving warning order parity.
+    reduction_warnings: dict[str, str] = {}
     for warning in rust_warnings:
         code = str(warning.get("code") or "")
         message = str(warning.get("message") or code)
+        if code in ("load_adjustment", "deload_applied", "deload_suggestion"):
+            reduction_warnings[code] = message
+            continue
         if code == "unknown_load_basis":
             # The Python item builder already warned for the null load it
             # handled; a second copy would only duplicate it.
@@ -684,6 +774,8 @@ def convert(
             "reps_high": entry.get("reps_high"),
             "dup_scheme_name": entry.get("dup_scheme_name"),
             "under_mev_added_sets": entry.get("under_mev_added_sets"),
+            "load_reduction": dict(entry.get("load_reduction") or {}),
+            "load_kg": entry.get("load_kg"),
         }
         for entry in output.get("assignment") or []
         if isinstance(entry, Mapping)
@@ -721,6 +813,9 @@ def convert(
             ]
     else:
         under_mev_note = {"applied": False}
+    deload_outcome = diagnostics.get("deload")
+    suggestion_outcome = diagnostics.get("deload_suggestion")
+    load_adjustment_outcome = diagnostics.get("load_adjustment") or {}
     return ConvertedSession(
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
@@ -746,6 +841,15 @@ def convert(
             else None
         ),
         under_mev_note=under_mev_note,
+        deload_note=dict(deload_outcome) if isinstance(deload_outcome, Mapping) else None,
+        deload_suggestion_note=(
+            dict(suggestion_outcome) if isinstance(suggestion_outcome, Mapping) else None
+        ),
+        per_lift_note=dict(load_adjustment_outcome.get("per_lift") or {}),
+        load_adjustment_applied=bool(load_adjustment_outcome.get("applied")),
+        load_adjustment_warning=reduction_warnings.get("load_adjustment"),
+        deload_warning=reduction_warnings.get("deload_applied"),
+        deload_suggestion_warning=reduction_warnings.get("deload_suggestion"),
     )
 
 
@@ -758,9 +862,14 @@ def _apply_rust_entry(
     """Overlay the Rust-solved facts on the Python-built item.
 
     Rust owns selection, the e1RM-solved load, the effective RIR, the
-    top-set/back-off groups and the warm-up ramp. Python owns the item
-    provenance (load basis, increment, reps unit, effort model, e1RM
-    reference) and every load Rust left null.
+    top-set/back-off groups, the warm-up ramp and (schema v7) the
+    injury/per-lift/deload reduction. Python owns the item provenance
+    (load basis, increment, reps unit, effort model, e1RM reference)
+    and supplies the loads Rust left null (double progression,
+    bodyweight, unknown-basis reuse); those are scaled here by the
+    core-decided `supplied_load_ratio` — a format conversion of the
+    core's arithmetic to a load only the adapter knows, rounded down
+    to the item increment exactly as the Python reducers rounded.
     """
     scheme = slot.get("scheme") or {}
     rust_load = entry.get("load_kg")
@@ -806,9 +915,21 @@ def _apply_rust_entry(
     adjusted_e1rm = entry.get("adjusted_e1rm_kg")
     basis = candidate.get("e1rm_basis") or {}
     basis_kg = basis.get("kg")
-    load_factor = item.load_factor
-    if adjusted_e1rm is not None and basis_kg:
+    reduction = entry.get("load_reduction") or {}
+    supplied_ratio = float(reduction.get("supplied_load_ratio") or 1.0)
+    if rust_load is not None and adjusted_e1rm is not None and basis_kg:
+        # Core-solved: adjusted/basis already carries flare/
+        # continuity, the injury/per-lift factor and the deload
+        # ratio (most-restrictive, never squared).
         load_factor = float(adjusted_e1rm) / float(basis_kg)
+    else:
+        # Adapter-supplied load: only the injury/per-lift factor and
+        # the deload ratio scaled it, as the Python stages recorded.
+        load_factor = (
+            item.load_factor
+            * float(reduction.get("factor") or 1.0)
+            * float(reduction.get("deload_load_ratio") or 1.0)
+        )
 
     updates: dict[str, Any] = {
         "sets": int(entry["sets"]),
@@ -841,18 +962,50 @@ def _apply_rust_entry(
             )
         updates["unknown_load_reason"] = None
         updates["load_basis"] = "external"
-    elif entry.get("needs_load_basis"):
-        # Unknown e1RM basis: Python's handling stands (last working
-        # load reuse with its warning, or its explicit unknown reason).
-        # The effective RIR Rust computed still describes the effort.
+    else:
+        # Adapter-supplied load (double progression, bodyweight,
+        # unknown-basis reuse, not-loadable): the core reduction
+        # still applies. Scale by the core-decided ratio, rounded
+        # down to the increment, and take the final effective RIR.
+        # Power/quality work keeps its shape: no RIR target exists
+        # to bump, and a zero/bodyweight load does not scale.
+        if (
+            supplied_ratio < 1.0
+            and item.load_kg not in (None, 0.0)
+            and item.effort_model == "rir"
+        ):
+            increment = float(item.rounding_increment_kg or 0.0)
+            updates["load_kg"] = loads_mod.round_down(
+                float(item.load_kg) * supplied_ratio,
+                increment if increment > 0 else 0.01,
+            )
+            if item.set_groups:
+                updates["set_groups"] = tuple(
+                    replace(
+                        group,
+                        load_kg=loads_mod.round_down(
+                            float(group.load_kg) * supplied_ratio,
+                            increment if increment > 0 else 0.01,
+                        ),
+                    )
+                    if group.load_kg not in (None, 0.0)
+                    else group
+                    for group in item.set_groups
+                )
+            # The builder's ramp was for the unscaled load; the
+            # engine rebuilds it from the final load.
+            if not warmups:
+                updates["warmup"] = ()
         if entry.get("effective_rir") is not None and item.effort_model == "rir":
             updates["rir_target"] = int(entry["effective_rir"])
-    # Remaining nulls (power, bodyweight, double progression,
-    # not-loadable) keep the Python item exactly as built.
-    if int(entry.get("under_mev_added_sets") or 0) > 0 and (
-        "MOD-VOL-002" not in item.rationale_refs
-    ):
-        updates["rationale_refs"] = item.rationale_refs + ("MOD-VOL-002",)
+    refs = item.rationale_refs
+    if int(entry.get("under_mev_added_sets") or 0) > 0 and "MOD-VOL-002" not in refs:
+        refs = refs + ("MOD-VOL-002",)
+    for ref in reduction.get("rationale_refs") or []:
+        if str(ref) not in refs:
+            refs = refs + (str(ref),)
+    if refs != item.rationale_refs:
+        updates["rationale_refs"] = refs
     item = replace(item, **updates)
     intensity = None
     if item.load_kg not in (None, 0) and item.e1rm_kg not in (None, 0):
@@ -954,6 +1107,9 @@ def snapshot_and_metadata(
             "quality_key": converted.diagnostics.get("quality_key"),
             "undulation": converted.diagnostics.get("undulation"),
             "under_mev": converted.diagnostics.get("under_mev"),
+            "deload": converted.diagnostics.get("deload"),
+            "deload_suggestion": converted.diagnostics.get("deload_suggestion"),
+            "load_adjustment": converted.diagnostics.get("load_adjustment"),
         },
         "assignment_details": [dict(row) for row in converted.assignment_details],
         "omitted_slots": [dict(row) for row in converted.omitted_slots],
@@ -1268,7 +1424,7 @@ def _prune_to_forced_slot(
     volume["band_high_total_sets"] = 1_000_000.0
     top_set = constraints.setdefault("top_set", {})
     top_set["intent"] = "off"
-    top_set["blockers"] = {"deload": False, "taper": False, "flare": False}
+    top_set["blockers"] = {"taper": False, "flare": False}
     # Programme shaping never applies to a forced amend shape (#96):
     # clear the slot's DUP facts (the exporter already emits dup: null
     # for a forced slot; clearing here keeps the prune neutral on any
@@ -1279,6 +1435,20 @@ def _prune_to_forced_slot(
     under_mev = document.setdefault("under_mev", {})
     under_mev["enabled"] = False
     under_mev["groups"] = []
+    # Load reduction never applies to a forced amend shape either
+    # (schema v7): the amended item keeps the shape/load basis it was
+    # given, so the decision facts and the candidate ceiling/
+    # components are neutralised exactly like DUP/under-MEV.
+    deload = document.setdefault("deload", {})
+    deload["applied"] = None
+    deload["suggestion"] = None
+    for candidate in forced[0].get("candidates") or []:
+        candidate["load_adjustment"] = {
+            "injury_ceiling": 1.0,
+            "lift_components": {},
+            "lift_n_sets": 0,
+            "lift_last_date": None,
+        }
     return document
 
 
@@ -1416,7 +1586,9 @@ def resolve_forced_exercise(
     snapshot is not touched — the amendment carries it over unchanged.
 
     Back-flare effort/load and continuity are core modifiers here,
-    exactly as in generation; the Python-owned erector dose ceiling
+    exactly as in generation; injury/per-lift/deload reduction is
+    neutralised for the amend shape (see `_prune_to_forced_slot`).
+    The Python-owned erector dose ceiling
     and effort-hold review run in the caller (`engine`), mirroring
     the generation stage, so nothing applies twice. No VBT target is
     attached here; the caller attaches one to the final load exactly
@@ -1443,7 +1615,6 @@ def resolve_forced_exercise(
         session_type=session_type,
         seed=seed,
         top_set_intent=None,
-        deload_active=False,
         forced_slot=forced,
     )
     slot = next(

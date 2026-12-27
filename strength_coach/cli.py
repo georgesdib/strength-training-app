@@ -70,7 +70,6 @@ from strength_coach.prescribe import (
     templates,
 )
 from strength_coach.prescribe import config as prescribe_config
-from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
@@ -778,6 +777,7 @@ def _cmd_run(args) -> int:
             technique_throttle=args.technique_throttle,
             technique_throttle_pattern=args.throttle_pattern,
             deload_decision=deload_decision,
+            deload_suggestion=scheduled_suggestion,
             drop_confirmed=args.drop_confirm,
         )
         if accessory_fallback:
@@ -803,9 +803,6 @@ def _cmd_run(args) -> int:
                     "accessory-only session: no full session type is available",
                 ),
             )
-        if scheduled_suggestion is not None:
-            prescription = deload_mod.suggest(prescription, scheduled_suggestion)
-
         with RunTrace.start(conn, input_hash=f"{session_id}:{args.date}",
                             window_end=args.date) as trace:
             approved_by = "deterministic"

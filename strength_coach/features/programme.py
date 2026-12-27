@@ -20,7 +20,6 @@ from strength_coach import settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import build_prescription, schedule, templates
-from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.models import Prescription
 from strength_coach.rules import History, load_document
@@ -128,6 +127,21 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
             scheduled = deload_feature.scheduled_decision(
                 conn, date.isoformat(), config=resolved.deload,
             )
+        # A deferral is not presentable here: this forecast is not a prescription request, so
+        # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
+        # A reactive local deload no longer suppresses the annotation: it is narrower, not
+        # stricter, than the scheduled decision, so the forecast must not imply the week is
+        # already reduced everywhere (DEC-PROGRAMME-14). The suggestion
+        # travels into the build (issue #96 PR A): flag-on the core
+        # records it, flag-off the engine applies suggest — either
+        # way it is recorded exactly once.
+        scheduled_suggestion = None
+        suggestion_fact = None
+        if scheduled is not None and scheduled.owner_decision is None:
+            scheduled_suggestion = deload_feature.suggestion_copy(
+                scheduled, reactive, config=resolved.deload
+            )
+            suggestion_fact = (scheduled, scheduled_suggestion)
         prescription = build_prescription(
             conn,
             for_date=date.isoformat(),
@@ -141,23 +155,11 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
             deload_decision=reactive,
+            deload_suggestion=suggestion_fact,
             use_resolver=False,
             projected_items=tuple(prior_items),
             projected_sessions=prior_sessions,
         )
-        # A deferral is not presentable here: this forecast is not a prescription request, so
-        # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
-        # A reactive local deload no longer suppresses the annotation: it is narrower, not
-        # stricter, than the scheduled decision, so the forecast must not imply the week is
-        # already reduced everywhere (DEC-PROGRAMME-14).
-        scheduled_suggestion = None
-        if scheduled is not None and scheduled.owner_decision is None:
-            scheduled_suggestion = deload_feature.suggestion_copy(
-                scheduled, reactive, config=resolved.deload
-            )
-            prescription = deload_mod.suggest(
-                prescription, scheduled, reason=scheduled_suggestion
-            )
         out.append(ProgrammeEntry(
             date.isoformat(), prescription, prescription.session_type,
             reactive.reason if reactive else None,

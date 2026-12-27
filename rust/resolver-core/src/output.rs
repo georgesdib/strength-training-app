@@ -88,9 +88,13 @@ pub struct SlotAssignment {
     /// above are that scheme's reps; loads were solved at them.
     pub dup_scheme_name: Option<String>,
     /// Sets added by the under-MEV obligation (0 = none). `sets`
-    /// above includes them; the volume ledger and time estimate do
-    /// too.
+    /// above is the final prescribed count: template + under-MEV
+    /// addition, then the deload set reduction when in scope. The
+    /// volume ledger and time estimate use the final count.
     pub under_mev_added_sets: u32,
+    /// Injury-ceiling / per-lift / deload load reduction applied to
+    /// this slot (schema v7, issue #96 PR A).
+    pub load_reduction: LoadReduction,
     /// Warm-up ramp.
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
@@ -296,6 +300,124 @@ pub struct UnderMevBlock {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Load reduction applied to one emitted slot (schema v7): the
+/// injury-ceiling/per-lift factor and RIR bump, then the deload
+/// ratio. `sets`/`effective_rir`/`load_kg` on the assignment already
+/// include all of it; this block is the provenance conversion needs
+/// for rationale refs, the cumulative load factor, and scaling a
+/// load only the adapter can supply (double-progression/bodyweight/
+/// unknown-basis reuse) by the core-decided `supplied_load_ratio`.
+pub struct LoadReduction {
+    /// Ceiling fact the band was read from (1.0 = none).
+    pub injury_ceiling: f64,
+    /// Band/step factor applied (1.0 = no reduction).
+    pub factor: f64,
+    /// RIR bump from the band/step (before the RIR cap).
+    pub rir_bump: u32,
+    /// Signed per-lift adjustment derived from the components.
+    pub lift_adjustment: f64,
+    /// The per-lift adjustment triggered its one step down.
+    pub lift_triggered: bool,
+    /// The applied deload decision covers this item (scope +
+    /// essential gate), whether or not sets/load actually moved.
+    pub deload_applied: bool,
+    /// Load ratio the deload applied on top of prior reductions
+    /// (1.0 when a prior factor was already at/below the deload
+    /// multiplier — most restrictive wins, never multiplied).
+    pub deload_load_ratio: f64,
+    /// Combined ratio for an adapter-supplied load: adjustment
+    /// factor, the Epley re-solve ratio for the RIR bump, and the
+    /// deload ratio. Core-solved e1RM loads already include it and
+    /// must not be scaled again.
+    pub supplied_load_ratio: f64,
+    /// Rationale refs conversion stamps on the item, in apply order
+    /// (`injury_ceiling:0.60`, `per_lift_adjustment:-0.200`,
+    /// `MOD-DELOAD-001`).
+    pub rationale_refs: Vec<String>,
+}
+
+impl Default for LoadReduction {
+    fn default() -> Self {
+        Self {
+            injury_ceiling: 1.0,
+            factor: 1.0,
+            rir_bump: 0,
+            lift_adjustment: 0.0,
+            lift_triggered: false,
+            deload_applied: false,
+            deload_load_ratio: 1.0,
+            supplied_load_ratio: 1.0,
+            rationale_refs: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Deload outcome: the Python `deload` note shape exactly, so note
+/// parity needs no second derivation adapter-side.
+pub struct DeloadOutcome {
+    pub trigger: String,
+    pub reason: String,
+    pub block_week: Option<u32>,
+    pub scope: String,
+    pub scope_source: String,
+    pub attribution: Vec<serde_json::Value>,
+    pub regions: Vec<String>,
+    pub patterns: Vec<String>,
+    pub evidence: Vec<serde_json::Value>,
+    pub policy: String,
+    pub set_reduction: u32,
+    pub minimum_sets: u32,
+    pub load_multiplier: f64,
+    pub rir_add: u32,
+    pub items_changed_sets: u32,
+    pub items_changed_loads: u32,
+    pub rir_capped: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Suggestion-only deload outcome: the Python `deload_suggestion`
+/// note shape. No set, load or RIR changed.
+pub struct DeloadSuggestionOutcome {
+    pub trigger: String,
+    pub reason: String,
+    pub block_week: Option<u32>,
+    /// Always false: recorded, not applied.
+    pub applied: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Injury-ceiling / per-lift outcome for the winning assignment.
+pub struct LoadAdjustmentOutcome {
+    /// At least one item was reduced (factor < 1 or RIR bump > 0).
+    pub applied: bool,
+    /// At least one chosen item carried a ceiling below 1.0.
+    pub injury_ceiling_applied: bool,
+    /// Exercises the per-lift step actually lowered, template order.
+    pub lift_reduced: Vec<String>,
+    /// Per-lift note rows for the chosen items (Python
+    /// `per_lift_adjustment` note shape), keyed by exercise id.
+    pub per_lift: std::collections::BTreeMap<String, PerLiftOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One lift's adjustment row (note parity; values rounded as the
+/// Python note rounds them).
+pub struct PerLiftOutcome {
+    pub exercise_id: String,
+    pub adjustment: f64,
+    pub triggered: bool,
+    pub components: std::collections::BTreeMap<String, f64>,
+    pub n_sets: u32,
+    pub last_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 /// First-class diagnostics: exclusions, dwell ordering, search
 /// statistics and quality-key breakdown.
 pub struct Diagnostics {
@@ -321,6 +443,15 @@ pub struct Diagnostics {
     /// and every other documented block, so note parity is
     /// reconstructible from output alone.
     pub under_mev: UnderMevOutcome,
+    /// Deload outcome (schema v7): the applied decision's note shape,
+    /// or `None` when no deload was applied (or infeasible).
+    pub deload: Option<DeloadOutcome>,
+    /// Unconfirmed scheduled deload recorded suggestion-only
+    /// (schema v7), or `None`.
+    pub deload_suggestion: Option<DeloadSuggestionOutcome>,
+    /// Injury-ceiling / per-lift outcome (schema v7): warning pieces
+    /// and the per-lift note rows for the chosen items.
+    pub load_adjustment: LoadAdjustmentOutcome,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -348,6 +479,9 @@ impl Diagnostics {
             search_order: Vec::new(),
             undulation: None,
             under_mev: UnderMevOutcome::default(),
+            deload: None,
+            deload_suggestion: None,
+            load_adjustment: LoadAdjustmentOutcome::default(),
             limitations: Vec::new(),
         }
     }

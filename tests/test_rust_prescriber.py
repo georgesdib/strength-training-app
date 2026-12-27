@@ -97,7 +97,7 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         "    doc = json.loads(out.stdout)\n"
         "    if MODE == 'infeasible':\n"
         "        doc = {'schema_version': doc['schema_version'], 'status': 'infeasible',\n"
-        "               'assignment': [], 'diagnostics': doc.get('diagnostics') or {},\n"
+        "               'assignment': [], 'diagnostics': {},\n"
         "               'infeasibility': {'constraint': 'no_eligible_candidate',\n"
         "                                 'slot_id': 'squat_main',\n"
         "                                 'detail': 'stub infeasible'}}\n"
@@ -396,16 +396,26 @@ def test_env_is_clean():
 
 
 def _triggered_lift_and_ceiling(monkeypatch, ceiling):
-    from strength_coach.features.lift_adjustment import LiftAdjustment
-    from strength_coach.prescribe import engine
+    """Inject facts at the exporter seam (schema v7, #96 PR A).
+
+    The core derives adjustment/trigger/factor from the exported
+    component scores and ceiling; the test supplies a corroborated
+    -0.2 adjustment for bench_press and the given ceiling.
+    """
+    from strength_coach.features.lift_adjustment import LiftComponents
+    from strength_coach.prescribe import engine, rust_export
 
     monkeypatch.setattr(
-        engine.lift_adjustment_feature,
-        "compute",
-        lambda sets, ids, date, calibration=None, entities=None: {
-            "bench_press": LiftAdjustment(
-                "bench_press", -0.2, True, {"e1rm": 0.1}, 9, "2026-09-01"
+        rust_export.lift_adjustment,
+        "components_for",
+        lambda sets, ids, date, calibration=None, entities=None, config=None: {
+            exercise_id: LiftComponents(
+                exercise_id,
+                {"e1rm": 0.3, "rir": 0.3} if exercise_id == "bench_press" else {},
+                9 if exercise_id == "bench_press" else 0,
+                "2026-09-01" if exercise_id == "bench_press" else None,
             )
+            for exercise_id in ids
         },
     )
     monkeypatch.setattr(
@@ -435,16 +445,18 @@ def test_per_lift_step_down_and_injury_ceiling_reduce_rust_load(
     note = prescription.notes["top_set"]
     assert note["status"] == "applied"
     # Ceiling ladder 0.6 -> 0.95/RIR+1, lift step-down -> 0.90/RIR+1:
-    # top RIR capped at the fallback ceiling, back-off RIR raised.
-    assert [group.rir_target for group in main.set_groups] == [2, 3]
+    # top RIR capped at the fallback ceiling, back-offs at the
+    # raised effective RIR (scheme + continuity + bump).
+    assert [group.rir_target for group in main.set_groups] == [2, 4]
     assert main.load_kg == main.set_groups[-1].load_kg < note["top_set_load_kg"]
     assert main.load_factor == pytest.approx(0.81)
     assert "injury_ceiling:0.60" in main.rationale_refs
     assert "per_lift_adjustment:-0.200" in main.rationale_refs
     assert prescription.notes["per_lift_adjustment"]["bench_press"]["triggered"]
     assert any("injury ceiling applied" in w for w in prescription.warnings)
-    # Warm-up ramp rebuilt from the reduced load.
-    assert main.warmup[-1].load_kg == main.load_kg
+    # Warm-up ramp ascends towards the top-set load.
+    assert main.warmup
+    assert main.warmup[-1].load_kg < note["top_set_load_kg"]
     _save(conn, {"resolver.top_set.mode": "off"})
 
 
@@ -510,9 +522,51 @@ def test_deload_blocks_top_set_and_reduces_once(synthetic):
     assert "deload" in prescription.notes["top_set"]["reason"]
     assert main.set_groups == ()
     assert prescription.notes["deload"]["load_multiplier"] == pytest.approx(0.9)
-    # Core continuity factor 0.9 stands; the Python deload reducer is
-    # the only deload cut (no core deload modifier to square it).
+    # Core continuity factor 0.9 stands and the core deload is
+    # most-restrictive, never squared on top of it (schema v7).
     assert main.load_factor == pytest.approx(0.9)
+    assert "MOD-DELOAD-001" in main.rationale_refs
+    _save(conn, {"resolver.top_set.mode": "off"})
+
+
+@requires_cli
+def test_deload_suggestion_is_recorded_without_arithmetic(synthetic):
+    """Unconfirmed scheduled deload: core note/warning, items unchanged."""
+    from strength_coach.features.deload import DeloadDecision
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    engine.clear_prescription_cache()
+    baseline = build_prescription(
+        conn, for_date=FOR_DATE, session_type="bench_hinge"
+    )
+    engine.clear_prescription_cache()
+    prescription = build_prescription(
+        conn,
+        for_date=FOR_DATE,
+        session_type="bench_hinge",
+        deload_suggestion=(
+            DeloadDecision(
+                reason="scheduled deload", trigger="scheduled", block_week=6
+            ),
+            "scheduled deload week 6",
+        ),
+    )
+    assert prescription.notes["deload_suggestion"] == {
+        "trigger": "scheduled",
+        "reason": "scheduled deload week 6",
+        "block_week": 6,
+        "applied": False,
+    }
+    assert prescription.warnings[-1] == (
+        "deload suggested: scheduled deload week 6; "
+        "train as planned unless confirmed"
+    )
+    assert "deload" not in prescription.notes
+    assert [(i.exercise_id, i.sets, i.load_kg) for i in prescription.items] == [
+        (i.exercise_id, i.sets, i.load_kg) for i in baseline.items
+    ]
     _save(conn, {"resolver.top_set.mode": "off"})
 
 

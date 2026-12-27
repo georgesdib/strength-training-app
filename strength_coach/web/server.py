@@ -7969,6 +7969,19 @@ class Handler(BaseHTTPRequestHandler):
                     technique_throttle=technique_throttle,
                     technique_throttle_pattern=technique_patterns,
                     deload_decision=deload_decision,
+                    # Suggestion-only deload travels into the build
+                    # (issue #96 PR A) so the Rust preview records
+                    # the same note/warning generation will.
+                    deload_suggestion=(
+                        (
+                            scheduled_suggestion,
+                            deload_feature.suggestion_copy(
+                                scheduled_suggestion, reactive,
+                                config=resolved_settings.deload,
+                            ),
+                        )
+                        if scheduled_suggestion is not None else None
+                    ),
                     deload_diagnostics=deload_diagnostics,
                     drop_confirmed=_truth(body.get("drop_confirmed")),
                     top_set_intent=top_set_intent,
@@ -8303,6 +8316,12 @@ class Handler(BaseHTTPRequestHandler):
             )
         ):
             scheduled_suggestion = scheduled
+        suggestion_reason = (
+            deload_feature.suggestion_copy(
+                scheduled_suggestion, reactive, config=resolved.deload
+            )
+            if scheduled_suggestion is not None else None
+        )
         # --- single deterministic build ---
         prescription = build_prescription(
             conn, for_date=for_date, session_type=session_type,
@@ -8313,6 +8332,14 @@ class Handler(BaseHTTPRequestHandler):
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
             deload_decision=deload_decision,
+            # Suggestion-only deload travels into the build (issue
+            # #96 PR A): core records it flag-on, engine suggest
+            # flag-off, exactly once either way.
+            deload_suggestion=(
+                (scheduled_suggestion, suggestion_reason)
+                if scheduled_suggestion is not None and suggestion_reason is not None
+                else None
+            ),
             deload_diagnostics=deload_diagnostics,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
@@ -8358,16 +8385,6 @@ class Handler(BaseHTTPRequestHandler):
                         "started_on": illness_state["started_on"],
                     },
                 },
-            )
-        suggestion_reason = (
-            deload_feature.suggestion_copy(
-                scheduled_suggestion, reactive, config=resolved.deload
-            )
-            if scheduled_suggestion is not None else None
-        )
-        if scheduled_suggestion is not None and suggestion_reason is not None:
-            prescription = deload_mod.suggest(
-                prescription, scheduled_suggestion, reason=suggestion_reason
             )
         if pending_decision_write is not None and scheduled is not None:
             issue_id, request = pending_decision_write

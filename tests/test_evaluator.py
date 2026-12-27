@@ -332,6 +332,7 @@ def test_shared_input_contract_covers_every_build_input() -> None:
         "technique_throttle",
         "technique_throttle_pattern",
         "deload_decision",
+        "deload_suggestion",
         "deload_diagnostics",
         "drop_confirmed",
         "top_set_intent",
