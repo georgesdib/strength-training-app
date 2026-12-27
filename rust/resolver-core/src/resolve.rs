@@ -22,7 +22,10 @@
 
 use crate::eligibility;
 use crate::evaluator;
-use crate::input::{ResolverInput, Role, SUPPORTED_SCHEMA_VERSION};
+use crate::input::{
+    DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput, Role, MAX_FLARE_LEVEL,
+    SUPPORTED_SCHEMA_VERSION,
+};
 use crate::output::{
     Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
     SearchStats, SlotAssignment, Warning,
@@ -308,9 +311,47 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             "modifiers.min_factor exceeds max_factor".to_string(),
         ));
     }
-    if let Some(level) = input.modifiers.flare_level {
-        if level > 3 {
-            return Err(invalid("modifiers.flare_level must be 0..=3".to_string()));
+    if let Some(reading) = input.modifiers.flare {
+        if reading.level > MAX_FLARE_LEVEL {
+            return Err(invalid(
+                "modifiers.flare.level is off the symptom scale".to_string(),
+            ));
+        }
+        // Consistency only: settled means level zero, a flare
+        // severity means a positive level. Where mild becomes
+        // full is the adapter's judgement, not re-derived here.
+        if (reading.severity == FlareSeverity::None) != (reading.level == 0) {
+            return Err(invalid(
+                "modifiers.flare severity disagrees with its level".to_string(),
+            ));
+        }
+    }
+    // Volume scales must carry their tolerance; other scales must
+    // not invent one (schema v10 Option, no filler).
+    for (name, scale) in [
+        (
+            "volume_usefulness",
+            &input.settings.role_quality.volume_usefulness,
+        ),
+        (
+            "productive_volume",
+            &input.settings.role_quality.productive_volume,
+        ),
+    ] {
+        match scale.tolerance {
+            Some(tolerance) => {
+                check_finite(&format!("role_quality.{name}.tolerance"), tolerance)?;
+                if tolerance < 0.0 {
+                    return Err(invalid(format!(
+                        "role_quality.{name}.tolerance must not be negative"
+                    )));
+                }
+            }
+            None => {
+                return Err(invalid(format!(
+                    "role_quality.{name}.tolerance is required"
+                )));
+            }
         }
     }
     if let Some(facts) = &input.undulation {
@@ -340,27 +381,28 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         ));
     }
     if let Some(flare) = &input.back_flare {
-        if flare.level == 0 || flare.level > 3 {
-            return Err(invalid("back_flare.level must be 1..=3".to_string()));
-        }
-        check_finite("back_flare.erector_added_kg", flare.erector_added_kg)?;
-        if flare.erector_added_kg < 0.0 {
+        if flare.level == 0 || flare.level > MAX_FLARE_LEVEL {
             return Err(invalid(
-                "back_flare.erector_added_kg must not be negative".to_string(),
+                "back_flare.level must be a positive symptom level".to_string(),
             ));
+        }
+        if flare.severity == FlareSeverity::None {
+            return Err(invalid(
+                "back_flare.severity must be mild or full".to_string(),
+            ));
+        }
+        if let DoseCeiling::AddedKg { kg } = flare.erector_dose {
+            check_finite("back_flare.erector_dose.kg", kg)?;
+            if kg <= 0.0 {
+                return Err(invalid(
+                    "back_flare.erector_dose added kg must be positive;                      bodyweight is its own ceiling kind"
+                        .to_string(),
+                ));
+            }
         }
     }
     let exposure = &input.trims.exposure;
-    if !matches!(
-        exposure.signal.as_str(),
-        "high" | "normal" | "low" | "unknown"
-    ) {
-        return Err(invalid(format!(
-            "trims.exposure.signal {:?} is not a known signal",
-            exposure.signal
-        )));
-    }
-    if exposure.signal == "high" && exposure.ratio.is_none() {
+    if exposure.signal == ExposureSignal::High && exposure.ratio.is_none() {
         return Err(invalid(
             "trims.exposure.ratio is required when signal is high".to_string(),
         ));
@@ -377,12 +419,6 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             )));
         }
         exposure_groups.push(&group.group);
-        if !matches!(group.signal.as_str(), "high" | "normal" | "low" | "unknown") {
-            return Err(invalid(format!(
-                "trims.exposure group {} signal {:?} is not a known signal",
-                group.group, group.signal
-            )));
-        }
         check_finite("trims.exposure.baseline", group.baseline)?;
         if group.baseline < 0.0 {
             return Err(invalid(
@@ -838,11 +874,10 @@ fn classify_fit_load(
     use crate::input::{LoadSource, SuppliedLoad};
     use session_fit::FitLoad;
     let exercise_id = &candidate.exercise_id;
-    if let Some(dose) = reduced.dose_load_kg {
-        return if dose > 0.0 {
-            (FitLoad::Positive(Some(dose)), Some(dose))
-        } else {
-            (FitLoad::BodyweightTotalZero, Some(0.0))
+    if let Some(dose) = reduced.dose {
+        return match dose {
+            DoseCeiling::AddedKg { kg } => (FitLoad::Positive(Some(kg)), Some(kg)),
+            DoseCeiling::Bodyweight => (FitLoad::BodyweightTotalZero, Some(0.0)),
         };
     }
     if slot.scheme.power || slot.scheme.rir_low.is_none() {
@@ -1220,11 +1255,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 reduced.adjusted.clone(),
                 reduced.effective_rir,
             );
-            if let Some(dose_load) = reduced.dose_load_kg {
+            if let Some(dose) = reduced.dose {
                 // The erector-dose ceiling is the load, whatever
-                // the basis solved: bodyweight at 0, added kg
-                // above, never an unknown (DEC-SPINE-07).
-                solved.load_kg = Some(dose_load);
+                // the basis solved: bodyweight or added kg,
+                // never an unknown (DEC-SPINE-07).
+                solved.load_kg = Some(dose.load_kg());
                 solved.unknown_reason = None;
                 solved.needs_load_basis = false;
             }
@@ -1262,7 +1297,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 direct_erector: candidate.direct_erector,
                 primary_compound: candidate.primary_compound,
                 rir_window: candidate.rir_window,
-                dose_load_kg: reduced.dose_load_kg,
+                dose: reduced.dose,
                 technique_ratio: 1.0,
                 technique_factor: None,
                 rationale_refs: Vec::new(),
@@ -1352,8 +1387,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             // The assignment load is the core-known load after
             // technique (dose ceiling included); adapter-supplied
             // loads stay null for conversion to supply and scale.
-            let load_kg = if item.dose_load_kg.is_some() {
-                item.dose_load_kg
+            let load_kg = if item.dose.is_some() {
+                item.dose.map(|dose| dose.load_kg())
             } else if winner.solved.load_kg.is_some() {
                 item.load_kg
             } else {
@@ -1373,8 +1408,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     .copied()
                     .unwrap_or(0),
                 load_reduction,
-                flare_state: reduced.flare_state.clone(),
-                dose_load_kg: item.dose_load_kg,
+                flare_state: reduced.flare_state,
+                dose: item.dose,
                 load_stack_capped: reduced.stack_capped,
                 rir_low: slot.scheme.rir_low,
                 rir_high: slot.scheme.rir_high,
@@ -1740,6 +1775,45 @@ mod tests {
         let mut doc = input();
         doc.settings.injury_preference.enabled = true;
         doc.settings.injury_preference.active_regions = vec!["low_back".into()];
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+    }
+
+    #[test]
+    fn typed_policy_facts_reject_inconsistent_documents() {
+        use crate::input::{BackFlareFacts, DoseCeiling, FlareReading, FlareSeverity};
+        // Severity/level disagreement: settled severity on a
+        // positive level (and vice versa) is malformed, never
+        // re-judged in the core.
+        let mut doc = input();
+        doc.modifiers.flare = Some(FlareReading {
+            level: 2,
+            severity: FlareSeverity::None,
+        });
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // A present back-flare block cannot carry settled severity.
+        let mut doc = input();
+        doc.back_flare = Some(BackFlareFacts {
+            level: 2,
+            severity: FlareSeverity::None,
+            on: None,
+            erector_sets: 3,
+            erector_dose: DoseCeiling::Bodyweight,
+        });
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // Zero added kg is the old bodyweight sentinel wearing the
+        // typed form: rejected, bodyweight is its own kind.
+        let mut doc = input();
+        doc.back_flare = Some(BackFlareFacts {
+            level: 2,
+            severity: FlareSeverity::Full,
+            on: None,
+            erector_sets: 3,
+            erector_dose: DoseCeiling::AddedKg { kg: 0.0 },
+        });
+        assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
+        // Volume scales must carry tolerance; no filler default.
+        let mut doc = input();
+        doc.settings.role_quality.volume_usefulness.tolerance = None;
         assert_eq!(resolve_document(&doc).unwrap_err().code(), "invalid_input");
     }
 }

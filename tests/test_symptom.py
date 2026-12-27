@@ -14,6 +14,7 @@ import pytest
 from conftest import make_training
 
 from strength_coach import cli
+from strength_coach.domain.symptoms import flare_severity
 from strength_coach.prescribe import build_prescription, validate_references
 from strength_coach.rules import RuleContext, evaluate, load_document
 from strength_coach.rules.context import block_week, flare_from
@@ -81,6 +82,22 @@ def log(conn, date, level, settled=None):
 )
 def test_flare_definition(level, expected):
     assert flare_from(level) is expected
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [
+        (None, None),  # unknown, never assumed settled
+        (0, "none"),
+        (1, "mild"),  # effort-only (DEC-SYMPTOM-07/08)
+        (2, "full"),
+        (3, "full"),
+    ],
+)
+def test_flare_severity_is_the_one_boundary(level, expected):
+    # The typed fact every consumer matches on; nobody else
+    # compares the raw level to decide mild vs full.
+    assert flare_severity(level) == expected
 
 
 def test_block_week_is_measured_from_the_declaration():

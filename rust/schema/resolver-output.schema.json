@@ -606,12 +606,53 @@
           "$ref": "#/$defs/loadReduction"
         },
         "flare_state": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "none",
+            "hold",
+            "reviewed",
+            "dose"
+          ]
         },
-        "dose_load_kg": {
-          "type": [
-            "number",
-            "null"
+        "dose": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "bodyweight"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "added_kg"
+                    },
+                    "kg": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "kg"
+                  ]
+                }
+              ],
+              "description": "Typed erector-dose ceiling (schema v10): bodyweight is its own kind, never added_kg 0."
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "load_stack_capped": {
@@ -638,7 +679,7 @@
         "under_mev_added_sets",
         "load_reduction",
         "flare_state",
-        "dose_load_kg",
+        "dose",
         "load_stack_capped"
       ],
       "type": "object"
@@ -966,10 +1007,20 @@
           "minimum": 0
         },
         "scope": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "full",
+            "local",
+            "spinal_cost"
+          ]
         },
         "scope_source": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "mapped",
+            "attributed",
+            "mixed"
+          ]
         },
         "attribution": {
           "type": "array",
@@ -1196,7 +1247,13 @@
           ]
         },
         "signal": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "high",
+            "normal",
+            "low",
+            "unknown"
+          ]
         }
       },
       "required": [
@@ -1931,5 +1988,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 9)"
+  "title": "Rust resolver output document (issue #80, schema_version 10)"
 }

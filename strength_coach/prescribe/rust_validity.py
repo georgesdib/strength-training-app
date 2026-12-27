@@ -41,11 +41,18 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 9
+SUPPORTED_SCHEMA_VERSION = 10
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
 EPS = 1e-6
+# Precision when the equipment increment is unknown (10 g),
+# restated from the README: mechanism, not policy, and the same
+# value the core names UNKNOWN_INCREMENT_KG.
+UNKNOWN_INCREMENT_KG = 0.01
+# Largest injury/per-lift RIR bump a top set absorbs
+# (DEC-RESOLVER-14 structural rule, restated from the README).
+MAX_ABSORBED_RIR_BUMP = 1
 
 # Infeasibility vocabulary of the output document. Mechanism: these
 # names are the contract with the Rust core, not tunable policy.
@@ -77,6 +84,46 @@ def _num(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
+
+
+def _flare_severity(modifiers: dict[str, Any]) -> str | None:
+    """Judged severity from the typed flare reading (schema v10).
+
+    The level is provenance; this checker matches on severity
+    exactly as the core does and never re-derives the mild/full
+    boundary from the level.
+    """
+    reading = modifiers.get("flare")
+    if not isinstance(reading, dict):
+        return None
+    severity = reading.get("severity")
+    return severity if isinstance(severity, str) else None
+
+
+def _dose_load_kg(dose: Any) -> float | None:
+    """Load a typed dose ceiling prescribes, or None if no dose.
+
+    Bodyweight is its own kind (schema v10), never a 0.0 float
+    sentinel; an added-kg ceiling carries its kg.
+    """
+    if not isinstance(dose, dict):
+        return None
+    if dose.get("kind") == "bodyweight":
+        return 0.0
+    if dose.get("kind") == "added_kg":
+        return _num(dose.get("kg"))
+    return None
+
+
+def _dose_matches(got: Any, want: Any) -> bool:
+    """Typed dose-ceiling equality (kind exact, kg within EPS)."""
+    if want is None or got is None:
+        return want is None and got is None
+    if not isinstance(got, dict) or got.get("kind") != want.get("kind"):
+        return False
+    if want.get("kind") == "bodyweight":
+        return True
+    return _close(got.get("kg"), float(want.get("kg") or 0.0), tol=1e-9)
 
 
 def _close(a: Any, b: float, tol: float = 1e-6) -> bool:
@@ -159,13 +206,13 @@ def _adjusted_e1rm(
     rir_add = 0
     rir_floor: int | None = None
 
-    flare = modifiers.get("flare_level")
+    severity = _flare_severity(modifiers)
     spinal_loading = (candidate.get("spinal_cost") or 0) > 0
-    if flare is not None and int(flare) >= 2:
+    if severity == "full":
         if slot.get("role") == "main" or spinal_loading:
             factor *= float(settings["flare_load_multiplier"])
             rir_floor = int(settings["flare_rir_floor"])
-    elif flare is not None and int(flare) == 1 and slot.get("role") == "main":
+    elif severity == "mild" and slot.get("role") == "main":
         rir_floor = int(settings["mild_flare_rir_floor"])
 
     anchor_cap: float | None = None
@@ -479,19 +526,21 @@ def _reduction(
     # it; dose caps sets/load on a full flare only, reviewed when
     # the dose would not change a bodyweight item within the cap.
     flare_state = "none"
-    dose_load_kg: float | None = None
+    dose: dict[str, Any] | None = None
     hold_raised = False
     hold_resolve_ratio = 1.0
     flare_facts = document.get("back_flare")
     modifier_settings = (document.get("settings") or {}).get("modifiers") or {}
     if flare_facts:
         policy = candidate.get("back_flare_policy") or "none"
-        level = int(flare_facts.get("level") or 0)
+        severity = flare_facts.get("severity")
         if policy == "hold":
             if effective_rir is not None:
                 floor = int(
                     modifier_settings[
-                        "mild_flare_rir_floor" if level == 1 else "flare_rir_floor"
+                        "mild_flare_rir_floor"
+                        if severity == "mild"
+                        else "flare_rir_floor"
                     ]
                 )
                 if int(effective_rir) < floor:
@@ -509,15 +558,16 @@ def _reduction(
             else:
                 flare_state = "hold"
         elif policy == "dose":
-            if level >= 2:
+            if severity == "full":
                 capped_sets = min(sets, int(flare_facts["erector_sets"]))
+                ceiling = flare_facts.get("erector_dose") or {}
                 differs = (
                     capped_sets != sets
                     or not candidate.get("bodyweight")
-                    or float(flare_facts["erector_added_kg"]) != 0.0
+                    or ceiling.get("kind") == "added_kg"
                 )
                 sets = capped_sets
-                dose_load_kg = float(flare_facts["erector_added_kg"])
+                dose = dict(ceiling)
                 if differs:
                     flare_state = "dose"
                     refs.append("MOD-BACK-001")
@@ -542,7 +592,7 @@ def _reduction(
         )
         cumulative = builder_factor * factor * deload_ratio
     stack_capped = bool(
-        dose_load_kg is None
+        dose is None
         and not scheme.get("power")
         and 0.0 < cumulative < stack_floor - 1e-9
     )
@@ -599,7 +649,7 @@ def _reduction(
         "deload_rir_capped": rir_capped,
         "flare_state": flare_state,
         "cumulative_factor": stack_floor if stack_capped else cumulative,
-        "dose_load_kg": dose_load_kg,
+        "dose": dose,
         "hold_raised": hold_raised,
         "stack_capped": stack_capped,
         "core_solved": core_solved,
@@ -688,9 +738,9 @@ def _expected_load(
         "effective_rir": reduction["effective_rir"],
         "reduction": reduction,
     }
-    if reduction["dose_load_kg"] is not None:
+    if reduction["dose"] is not None:
         # The erector-dose ceiling is the load, never an unknown.
-        expected["load_kg"] = reduction["dose_load_kg"]
+        expected["load_kg"] = _dose_load_kg(reduction["dose"])
         return expected
     if scheme.get("power") or scheme.get("rir_low") is None:
         expected["load_unknown_reason"] = "power_quality_stop_no_load_target"
@@ -744,7 +794,6 @@ def _expected_top_set(
     safety = bool(candidate.get("top_set_safety_override"))
     blocked_status = "fallback" if (safety or intent != "required") else "unsatisfied"
     blockers = constraint.get("blockers") or {}
-    flare = modifiers.get("flare_level")
     # Blockers before the set-count check (schema v7): an applied
     # deload that also cut the main lift to one set reports the
     # deload. The deload blocker derives from the decision fact.
@@ -753,7 +802,7 @@ def _expected_top_set(
         blocker = "deload"
     elif blockers.get("taper"):
         blocker = "taper"
-    elif blockers.get("flare") or (flare is not None and int(flare) >= 2):
+    elif _flare_severity(modifiers) == "full":
         blocker = "flare"
     elif (reduction or {}).get("hold_raised"):
         blocker = "back_flare_hold"
@@ -787,7 +836,7 @@ def _expected_top_set(
     if resolved_top_rir is None:
         return block(blocked_status, "safety_override" if safety else "outside_policy")
     rir_bump = int((reduction or {}).get("load_reduction", {}).get("rir_bump") or 0)
-    if rir_bump >= 2:
+    if rir_bump > MAX_ABSORBED_RIR_BUMP:
         return block(
             blocked_status,
             "safety_override" if safety else f"adjustment_rir_bump_{rir_bump}",
@@ -796,7 +845,7 @@ def _expected_top_set(
         int(resolved_top_rir) + rir_bump, int(constraint["fallback_above_rir"])
     )
     increment = _num(candidate.get("load_increment_kg"))
-    inc = increment if increment is not None and increment > 0 else 0.01
+    inc = increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
     top_load = _round_down(_epley_load(adjusted, reps_low, top_rir), inc)
     backoff_load = _round_down(top_load * float(constraint["backoff_percent"]), inc)
     return {
@@ -840,7 +889,7 @@ def _expected_warmups(
     if heaviest_load_kg is None or heaviest_load_kg <= 0:
         return []
     increment = _num(candidate.get("load_increment_kg"))
-    inc = increment if increment is not None and increment > 0 else 0.01
+    inc = increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
     rungs: list[dict[str, Any]] = []
     for percent, reps in zip(settings.get("percents") or [], settings.get("reps") or [], strict=False):
         load = _round_down(heaviest_load_kg * float(percent), inc)
@@ -1154,9 +1203,11 @@ def _classify_fit_load(
     ``bodyweight_total_zero``, ``zero``, ``unknown``.
     """
     exercise_id = candidate.get("exercise_id")
-    dose = reduction["dose_load_kg"]
+    dose = reduction["dose"]
     if dose is not None:
-        return ("positive", dose, None) if dose > 0 else ("bodyweight_total_zero", 0.0, None)
+        if dose.get("kind") == "added_kg":
+            return "positive", _dose_load_kg(dose), None
+        return "bodyweight_total_zero", 0.0, None
     scheme = slot["scheme"]
     if scheme.get("power") or scheme.get("rir_low") is None:
         if candidate.get("bodyweight"):
@@ -1287,7 +1338,7 @@ def _session_fit(
                 "direct_erector": bool(candidate.get("direct_erector")),
                 "primary_compound": bool(candidate.get("primary_compound")),
                 "rir_window": candidate.get("rir_window"),
-                "dose_load_kg": reduction["dose_load_kg"],
+                "dose": reduction["dose"],
                 "technique_ratio": 1.0,
                 "technique_factor": None,
                 "refs": [],
@@ -1444,11 +1495,15 @@ def _session_fit(
                 item["technique_ratio"] = applied
                 if target_factor is not None:
                     item["technique_factor"] = target_factor
-                    dose = item["dose_load_kg"]
-                    if dose is not None and dose > 0:
-                        item["dose_load_kg"] = _round_down(
-                            dose * applied, item["rounding_increment_kg"]
-                        )
+                    dose = item["dose"]
+                    if dose is not None and dose.get("kind") == "added_kg":
+                        item["dose"] = {
+                            "kind": "added_kg",
+                            "kg": _round_down(
+                                float(dose["kg"]) * applied,
+                                item["rounding_increment_kg"],
+                            ),
+                        }
                 item["refs"].append("MOD-TECH-001")
             if changed:
                 pieces = []
@@ -1535,8 +1590,8 @@ def _session_fit(
                         f"is not a multiple of {increment}"
                     )
             if item["direct_erector"] and (document.get("session") or {}).get(
-                "session_type"
-            ) in {"hinge", "bench_hinge"}:
+                "hinge_day"
+            ):
                 issues.append(f"ERECTOR_ON_HINGE_DAY:{item['exercise_id']}")
             window = item["rir_window"]
             if (
@@ -2019,11 +2074,16 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             entry.get("flare_state"), str
         ):
             fail(f"assignment[{index}].flare_state is not a string")
-        if entry.get("dose_load_kg") is not None and (
-            isinstance(entry.get("dose_load_kg"), bool)
-            or not isinstance(entry.get("dose_load_kg"), (int, float))
+        dose_entry = entry.get("dose")
+        if dose_entry is not None and (
+            not isinstance(dose_entry, dict)
+            or dose_entry.get("kind") not in ("bodyweight", "added_kg")
+            or (
+                dose_entry.get("kind") == "added_kg"
+                and _num(dose_entry.get("kg")) is None
+            )
         ):
-            fail(f"assignment[{index}].dose_load_kg is not a number")
+            fail(f"assignment[{index}].dose is not a typed dose ceiling")
         if entry.get("load_stack_capped") is not None and not isinstance(
             entry.get("load_stack_capped"), bool
         ):
@@ -2455,8 +2515,8 @@ def validate_output(
                 )
 
         want_load = (
-            fit["dose_load_kg"]
-            if fit["dose_load_kg"] is not None
+            _dose_load_kg(fit["dose"])
+            if fit["dose"] is not None
             else fit["load_kg"]
             if expected["load_kg"] is not None
             else None
@@ -2508,14 +2568,12 @@ def validate_output(
                 f"recomputed {reduction['flare_state']!r}",
                 slot_id,
             )
-        want_dose = fit["dose_load_kg"]
-        got_dose = entry.get("dose_load_kg")
-        if (want_dose is None) != (got_dose is None) or (
-            want_dose is not None and not _close(got_dose, want_dose, tol=1e-9)
-        ):
+        want_dose = fit["dose"]
+        got_dose = entry.get("dose")
+        if not _dose_matches(got_dose, want_dose):
             fail(
                 "back_flare_mismatch",
-                f"{slot_id} dose_load_kg {got_dose!r} != recomputed {want_dose!r}",
+                f"{slot_id} dose {got_dose!r} != recomputed {want_dose!r}",
                 slot_id,
             )
         if bool(entry.get("load_stack_capped")) != reduction["stack_capped"]:
@@ -3025,7 +3083,7 @@ def validate_output(
                 for (_slot, candidate, _entry), row in zip(
                     pretrim_chosen, reductions, strict=True
                 )
-                if row["flare_state"] == "dose" and row["dose_load_kg"] is not None
+                if row["flare_state"] == "dose" and row["dose"] is not None
             ],
         }
         parts = []
@@ -3041,7 +3099,7 @@ def validate_output(
         level = int(flare_facts.get("level") or 0)
         want_back_flare: tuple[str, str] | None = (
             "back_flare",
-            f"MOD-BACK-001: {'mild ' if level == 1 else ''}back flare "
+            f"MOD-BACK-001: {'mild ' if flare_facts.get('severity') == 'mild' else ''}back flare "
             f"(level {level}, {flare_facts.get('on') or ''}); "
             + ("; ".join(parts) if parts else "no item needed a change"),
         )

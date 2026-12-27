@@ -296,8 +296,8 @@ mod tests {
                 dup_scheme_name: None,
                 under_mev_added_sets: 0,
                 load_reduction: LoadReduction::default(),
-                flare_state: "none".to_string(),
-                dose_load_kg: None,
+                flare_state: crate::output::FlareState::None,
+                dose: None,
                 load_stack_capped: false,
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
@@ -508,6 +508,7 @@ mod tests {
                 "schema_version",
                 "session",
                 "slots",
+                "choose_one_groups",
                 "constraints",
                 "modifiers",
                 "undulation",

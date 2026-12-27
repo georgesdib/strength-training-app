@@ -20,6 +20,12 @@ from strength_coach.utils import config_io
 SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
+#: Session types that are hinge days for PRG-SCHED-001 (direct
+#: erector work refused). One definition: the flag-off gate and
+#: the Rust exporter (which stamps `session.hinge_day` as a
+#: judged fact) read it here, so session-type vocabulary lives
+#: in exactly one place and never in the Rust core.
+HINGE_SESSION_TYPES = frozenset({"hinge", "bench_hinge"})
 
 
 class TemplateError(ValueError):

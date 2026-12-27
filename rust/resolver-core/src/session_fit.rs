@@ -21,8 +21,9 @@
 //! wording (RESOLVER-ALGORITHM.md); conversion re-inserts each
 //! warning at its documented pipeline position.
 
-use crate::input::{ResolverInput, RirWindow};
-use crate::loads::round_down;
+use crate::evaluator::EPSILON;
+use crate::input::{DoseCeiling, ResolverInput, RirWindow};
+use crate::loads::{epley_fraction, round_down};
 use crate::output::{
     MinimumOutcome, RemovedSlot, TechniqueOutcome, TimeFitOutcome, TopSetBlock, TopSetStatus,
     Warning,
@@ -79,8 +80,9 @@ pub struct FitItem {
     pub primary_compound: bool,
     pub rir_window: Option<RirWindow>,
     /// Erector-dose load ceiling when the dose branch ran;
-    /// technique scales it like any external load.
-    pub dose_load_kg: Option<f64>,
+    /// technique scales an added-load ceiling like any external
+    /// load and leaves a bodyweight ceiling alone.
+    pub dose: Option<DoseCeiling>,
     pub technique_ratio: f64,
     pub technique_factor: Option<f64>,
     pub rationale_refs: Vec<String>,
@@ -225,7 +227,7 @@ pub fn apply_technique(
                 } else {
                     1.0
                 };
-                if applied < 1.0 - 1e-9 {
+                if applied < 1.0 - EPSILON {
                     target_factor = Some(target);
                     if let Some(load) = prior_load {
                         new_load = Some(round_down(load * applied, item.rounding_increment_kg));
@@ -252,10 +254,10 @@ pub fn apply_technique(
                     if let Some(load) = group.load_kg {
                         if load > 0.0
                             && !matches!(item.load, FitLoad::BodyweightTotalZero)
-                            && applied < 1.0 - 1e-9
+                            && applied < 1.0 - EPSILON
                         {
                             let candidate = round_down(load * applied, item.rounding_increment_kg);
-                            if (candidate - load).abs() > 1e-9 {
+                            if (candidate - load).abs() > EPSILON {
                                 group.load_kg = Some(candidate);
                                 group_load_changed = true;
                             }
@@ -283,11 +285,12 @@ pub fn apply_technique(
         // a ratio below one is a cap, even if conversion's
         // rounding later absorbs it (documented deviation; the
         // value only the adapter knows cannot be judged here).
-        let supplied_capped = matches!(item.load, FitLoad::Positive(None)) && applied < 1.0 - 1e-9;
+        let supplied_capped =
+            matches!(item.load, FitLoad::Positive(None)) && applied < 1.0 - EPSILON;
         let load_changed = group_load_changed
             || supplied_capped
             || match (new_load, prior_load) {
-                (Some(new), Some(prior)) => (new - prior).abs() > 1e-9,
+                (Some(new), Some(prior)) => (new - prior).abs() > EPSILON,
                 _ => false,
             };
         if load_changed {
@@ -305,11 +308,10 @@ pub fn apply_technique(
         item.technique_ratio = applied;
         if target_factor.is_some() {
             item.technique_factor = target_factor;
-            if let Some(dose) = item.dose_load_kg {
-                if dose > 0.0 {
-                    item.dose_load_kg =
-                        Some(round_down(dose * applied, item.rounding_increment_kg));
-                }
+            if let Some(DoseCeiling::AddedKg { kg }) = item.dose {
+                item.dose = Some(DoseCeiling::AddedKg {
+                    kg: round_down(kg * applied, item.rounding_increment_kg),
+                });
             }
         }
         item.rationale_refs.push("MOD-TECH-001".to_string());
@@ -401,7 +403,7 @@ fn is_multiple(load: f64, increment: f64) -> bool {
         return true;
     }
     let remainder = load % increment;
-    remainder <= 1e-9 || (increment - remainder) <= 1e-9
+    remainder <= EPSILON || (increment - remainder) <= EPSILON
 }
 
 /// Executability issues for the minimum gate, in the
@@ -437,9 +439,9 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
                 ));
             }
         }
-        if item.direct_erector
-            && matches!(input.session.session_type.as_str(), "hinge" | "bench_hinge")
-        {
+        // Hinge-day is a supplied judged fact (schema v10); the
+        // core never parses session-type vocabulary.
+        if item.direct_erector && input.session.hinge_day {
             issues.push(format!("ERECTOR_ON_HINGE_DAY:{}", item.exercise_id));
         }
         if item.primary_compound && !item.power {
@@ -468,7 +470,7 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
             Some(base) => {
                 let intensity = item
                     .effective_rir
-                    .map(|rir| 1.0 / (1.0 + f64::from(item.reps_low + rir) / 30.0));
+                    .map(|rir| epley_fraction(item.reps_low, rir));
                 base * band_factor(Some(f64::from(item.sets)), &spinal.set_factors)
                     * band_factor(intensity, &spinal.intensity_factors)
             }
@@ -968,7 +970,7 @@ mod tests {
             direct_erector: false,
             primary_compound: false,
             rir_window: None,
-            dose_load_kg: None,
+            dose: None,
             technique_ratio: 1.0,
             technique_factor: None,
             rationale_refs: Vec::new(),

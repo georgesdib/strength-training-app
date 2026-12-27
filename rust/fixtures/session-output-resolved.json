@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 9,
+  "schema_version": 10,
   "assignment": [
     {
       "slot_id": "power",
@@ -32,7 +32,7 @@
         "rationale_refs": []
       },
       "flare_state": "none",
-      "dose_load_kg": null,
+      "dose": null,
       "load_stack_capped": false,
       "warmups": [],
       "top_set": null
@@ -70,7 +70,7 @@
         ]
       },
       "flare_state": "none",
-      "dose_load_kg": null,
+      "dose": null,
       "load_stack_capped": false,
       "warmups": [
         {
@@ -141,7 +141,7 @@
         "rationale_refs": []
       },
       "flare_state": "none",
-      "dose_load_kg": null,
+      "dose": null,
       "load_stack_capped": false,
       "warmups": [
         {
@@ -195,7 +195,7 @@
         ]
       },
       "flare_state": "none",
-      "dose_load_kg": null,
+      "dose": null,
       "load_stack_capped": false,
       "warmups": [],
       "top_set": null
@@ -230,7 +230,7 @@
         "rationale_refs": []
       },
       "flare_state": "none",
-      "dose_load_kg": null,
+      "dose": null,
       "load_stack_capped": false,
       "warmups": [],
       "top_set": null

@@ -5,8 +5,10 @@ and #88, stacked PRs #89–#93, part B forced substitution, issue #96
 first PR: DUP + under-MEV in the core, issue #96 PR A: deload +
 injury ceiling/per-lift in the core, issue #96 PR B:
 back-flare, exposure/MRV/spinal trims and load-stack cap in the
-core, and issue #96 PR C: technique throttle, minimum session
-and time fit in the core, schema v9). It is the "what actually runs" companion
+core, issue #96 PR C: technique throttle, minimum session
+and time fit in the core, and the typed-policy-facts follow-up:
+judged facts as enums, no magic literals/sentinels in the core,
+schema v10). It is the "what actually runs" companion
 to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
 resolver, still the production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
@@ -25,7 +27,7 @@ is explicitly not required (owner decision, 2026-12-26).
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v9)
+export (Python) → input document (JSON, schema v10)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
@@ -303,8 +305,9 @@ One owner per stage; nothing runs twice. The full table is in
   YAML link table/`load_ceiling`, low back excluded) and per-lift
   component scores per candidate; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
-  corroborated trigger, and shapes top-set groups (bump 1 raises
-  top/back-off RIR; bump ≥2 withholds structure). Adapter-supplied
+  corroborated trigger, and shapes top-set groups (a bump up to
+  the DEC-RESOLVER-14 absorbed limit raises top/back-off RIR;
+  a larger bump withholds structure). Adapter-supplied
   loads (double progression, bodyweight, unknown-basis reuse) scale
   in conversion by the core-decided `supplied_load_ratio`. The
   exporter's bounded history frame means a lift last performed
@@ -316,8 +319,12 @@ One owner per stage; nothing runs twice. The full table is in
   neither Python reducer runs flag-on. Notes/warnings keep Python
   parity from core diagnostics.
 - **Back-flare, load-stack and trims are core-owned** (issue #96
-  PR B, schema v8): the exporter supplies dated-state flare
-  level/date, YAML erector dose, per-candidate hold/dose policy,
+  PR B, schema v8; typed facts schema v10): the exporter
+  supplies dated-state flare level/severity/date (severity
+  judged in `domain.symptoms`, the one mild/full boundary; the
+  core never compares the level), YAML erector dose as a typed
+  ceiling (bodyweight is its own kind, never 0.0),
+  per-candidate hold/dose policy,
   the YAML stack floor, and trim facts (exposure signal/groups +
   guardrails, MRV landmarks + prior-7-day sets, spinal week/cap/
   prior scaled cost + band factors — history judged adapter-side,
@@ -355,6 +362,22 @@ One owner per stage; nothing runs twice. The full table is in
   outcome. No Python technique/minimum/time reducer runs
   flag-on. Accessory-only minimum shaping remains unsupported
   flag-on and fails clearly.
+- **Typed policy facts** (schema v10, stacked on PR C): policy
+  numbers arrive from YAML fail-fast; judgements arrive typed
+  (flare severity, exposure signal, deload scope/source, e1RM
+  quality, flare state, hinge-day bool) and are matched, never
+  re-derived from raw levels/strings/session-type names in the
+  core. Absence is typed (`Option` tolerance, required
+  `choose_one_groups`), never a serde default or 0.0 filler,
+  and derived blockers (deload, full flare) are not restamped
+  as flags. Remaining compiled constants are mechanism or
+  decision structure, named with rationale: one float
+  `EPSILON`, the Epley divisor, unknown-increment precision,
+  the component-scale neutral point, and the DEC-RESOLVER-14
+  absorbed-bump limit (full audit in `rust/README.md`,
+  "Typed facts and named constants"). No behaviour change is
+  intended; the fixture output is identical modulo the typed
+  `dose` field rename.
   Deliberate deviations from Python, by principle (sanity, not
   equivalence): an unknown/power load no longer disables time
   fit — the estimate needs sets/rest/warm-ups only and trimming

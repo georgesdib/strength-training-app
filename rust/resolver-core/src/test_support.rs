@@ -28,12 +28,12 @@ pub fn role_quality_settings() -> RoleQualitySettings {
                 .map(|(name, value)| ((*name).to_string(), *value))
                 .collect(),
             missing,
-            tolerance: 0.0,
+            tolerance: None,
         }
     }
     fn volume_scale() -> ClassScale {
         ClassScale {
-            tolerance: 0.15,
+            tolerance: Some(0.15),
             ..scale(
                 &[("fills_deficit", 3), ("within_target", 2), ("redundant", 1)],
                 2,
@@ -227,7 +227,7 @@ pub fn trim_facts() -> TrimFacts {
     TrimFacts {
         exposure: ExposureTrimFacts {
             enabled: false,
-            signal: "unknown".to_string(),
+            signal: crate::input::ExposureSignal::Unknown,
             ratio: None,
             abstain: Vec::new(),
             groups: Vec::new(),
@@ -374,6 +374,7 @@ pub fn input() -> ResolverInput {
         session: Session {
             date: "2027-01-04".to_string(),
             session_type: "squat".to_string(),
+            hinge_day: false,
         },
         slots: vec![slot(
             "main",
@@ -405,14 +406,14 @@ pub fn input() -> ResolverInput {
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
                 top_rir: Some(1),
-                blockers: TopSetBlockers {
-                    taper: false,
-                    flare: false,
-                },
+                blockers: TopSetBlockers { taper: false },
             },
         },
         modifiers: ModifierInputs {
-            flare_level: Some(0),
+            flare: Some(crate::input::FlareReading {
+                level: 0,
+                severity: crate::input::FlareSeverity::None,
+            }),
         },
         undulation: None,
         under_mev: UnderMevInput {

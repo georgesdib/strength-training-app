@@ -65,8 +65,12 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 9
-    assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
+    assert document["schema_version"] == 10
+    assert document["session"] == {
+        "date": FOR_DATE,
+        "session_type": "squat",
+        "hinge_day": False,
+    }
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
 
@@ -150,11 +154,11 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["under_mev"]["max_sets_per_item"] == 8
     assert all("dup" in slot for slot in document["slots"])
     # Blockers are structure-only facts; readiness is retired and
-    # an applied deload blocks via its decision fact, not a flag.
-    assert constraints["top_set"]["blockers"] == {"taper": False, "flare": False}
+    # deload/flare block via their own facts, not stamped flags.
+    assert constraints["top_set"]["blockers"] == {"taper": False}
     # Core-owned modifier input only; unknown flare stays null, never
     # assumed favourable.
-    assert document["modifiers"] == {"flare_level": None}
+    assert document["modifiers"] == {"flare": None}
     volume_groups = {row["group"]: row for row in constraints["volume"]["groups"]}
     assert volume_groups["squat"]["done_sets"] == 0.0
     assert volume_groups["squat"]["target_sets"] > 0
@@ -919,9 +923,13 @@ def test_back_flare_facts_export_from_dated_state() -> None:
     finally:
         store.close()
     assert document["back_flare"]["level"] == 2
+    # Judged severity travels as a typed fact; the core never
+    # compares the level. The YAML 0 dose is a bodyweight
+    # ceiling, stated as its own kind, not a float sentinel.
+    assert document["back_flare"]["severity"] == "full"
     assert document["back_flare"]["on"] == "2026-11-01"
     assert document["back_flare"]["erector_sets"] == 3
-    assert document["back_flare"]["erector_added_kg"] == 0
+    assert document["back_flare"]["erector_dose"] == {"kind": "bodyweight"}
     main = _slot(document, "squat_main")
     assert all(
         c["back_flare_policy"] in ("hold", "dose", "none")

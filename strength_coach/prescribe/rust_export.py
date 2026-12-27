@@ -140,6 +140,12 @@ Known stubs (also in rust/README.md):
   time-fit reducer runs flag-on. Accessory-only minimum shaping
   remains unsupported flag-on (the shaping constants travel in
   the document, the shape does not).
+* Typed policy facts (schema v10): judged facts are stamped typed
+  (flare severity from `domain.symptoms`, the one mild/full
+  boundary; dose ceiling kind; hinge-day bool; signal/scope/
+  quality enums; class-scale tolerance `None` where a scale has
+  none) so the core matches judgements instead of decoding raw
+  levels, strings or 0.0 sentinels with its own literals.
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -164,6 +170,7 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import (
     e1rm_decay,
@@ -210,7 +217,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 @dataclass(frozen=True)
@@ -251,7 +258,10 @@ def _scale_document(scale: Any) -> dict[str, Any]:
     return {
         "classes": {str(k): int(v) for k, v in scale.classes.items()},
         "missing": int(scale.neutral),
-        "tolerance": float(scale.tolerance),
+        # Typed absence (schema v10): tolerance exists only on the
+        # volume scales; other scales stamp null, never a 0.0
+        # filler the core would have to decode as not-applicable.
+        "tolerance": None if scale.tolerance is None else float(scale.tolerance),
     }
 
 
@@ -262,10 +272,9 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
     `resolver-role-quality.v1.yaml` via `RoleQualityConfig` — including
     the specificity neutral (`specificity.missing`) and the exposure
     ordinal classes (`exposure.classes`), which this exporter used to
-    restate as literals. The one literal left is specificity
-    `tolerance: 0.0`: tolerance is only meaningful for the volume
-    scales, and the generic class-scale shape carries the field, so
-    zero is mechanism filler, not a policy value.
+    restate as literals. Specificity stamps `tolerance: null`
+    (schema v10): tolerance is only meaningful for the volume
+    scales, and absence is typed, never a 0.0 filler.
     """
     return {
         "role_priority": [str(role) for role in config.role_priority],
@@ -278,7 +287,7 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
                 str(k): int(v) for k, v in config.specificity.items()
             },
             "missing": int(config.specificity_missing),
-            "tolerance": 0.0,
+            "tolerance": None,
         },
         "exposure": {
             "heavy_band": float(config.heavy_band),
@@ -1066,6 +1075,23 @@ def _under_mev_facts(
     return document
 
 
+def _dose_ceiling(added_kg: float) -> dict[str, Any]:
+    """Typed erector-dose ceiling from the thresholds YAML value.
+
+    Zero is the YAML spelling of a bodyweight ceiling; positive
+    is an added-load ceiling. Negative fails the export: config
+    that cannot mean anything must not silently become
+    bodyweight.
+    """
+    if added_kg < 0:
+        raise ValueError(
+            "thresholds modifiers.back_flare_erector_added_kg must not be negative"
+        )
+    if added_kg == 0:
+        return {"kind": "bodyweight"}
+    return {"kind": "added_kg", "kg": added_kg}
+
+
 def _back_flare_facts(
     context: RuleContext, thresholds: Thresholds
 ) -> dict[str, Any] | None:
@@ -1078,11 +1104,20 @@ def _back_flare_facts(
     """
     if context.symptom_flare is not True:
         return None
+    level = int(context.symptom_level or 0)
+    added_kg = float(thresholds.back_flare_erector_added_kg)
     return {
-        "level": int(context.symptom_level or 0),
+        "level": level,
+        # Judged severity (schema v10): the mild/full boundary is
+        # domain.symptoms' one definition; the core matches on
+        # this fact and never compares the level.
+        "severity": flare_severity(level),
         "on": context.symptom_on,
         "erector_sets": int(thresholds.back_flare_erector_sets),
-        "erector_added_kg": float(thresholds.back_flare_erector_added_kg),
+        # Typed dose ceiling: the YAML 0 means bodyweight, and
+        # the document says so instead of stamping a float
+        # sentinel.
+        "erector_dose": _dose_ceiling(added_kg),
     }
 
 
@@ -1682,7 +1717,13 @@ def build_document(
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "session": {"date": for_date, "session_type": session_type},
+        "session": {
+            "date": for_date,
+            "session_type": session_type,
+            # Judged hinge-day fact (schema v10, PRG-SCHED-001):
+            # session-type vocabulary stays adapter-side.
+            "hinge_day": session_type in templates.HINGE_SESSION_TYPES,
+        },
         "slots": slots,
         "choose_one_groups": [
             {"id": group, "slot_ids": list(alternatives)}
@@ -1723,19 +1764,28 @@ def build_document(
                     scheme=None, window=competition, settings=settings
                 )[0],
                 "blockers": {
-                    # An applied deload blocks top-set structure too;
-                    # the core derives that from the stamped decision
-                    # fact (schema v7), so there is no second flag
-                    # here that could disagree with it.
+                    # Deload/flare block top-set structure too; the
+                    # core derives those from their own facts
+                    # (deload decision schema v7, flare severity
+                    # schema v10), so there is no second flag here
+                    # that could disagree with them.
                     "taper": competition == "taper",
-                    "flare": bool(flare_level is not None and flare_level >= 2),
                 },
             },
         },
         "modifiers": {
-            # Core-owned modifier input only (schema v4+). Unknown
-            # flare stays null, never assumed favourable.
-            "flare_level": flare_level,
+            # Core-owned modifier input only (schema v4+; typed
+            # reading in v10). Unknown flare stays null, never
+            # assumed favourable; the level is provenance, the
+            # severity is the judged fact the core acts on.
+            "flare": (
+                None
+                if flare_level is None
+                else {
+                    "level": flare_level,
+                    "severity": flare_severity(flare_level),
+                }
+            ),
         },
         "undulation": undulation_doc,
         "under_mev": under_mev_doc,

@@ -20,6 +20,14 @@ from strength_coach.prescribe.resolver_settings import ResolverSettings
 TOP_SET = "top_set"
 BACK_OFF = "back_off"
 
+#: Largest per-lift RIR bump a top set absorbs (back-offs take
+#: the raised RIR); a larger bump keeps straight sets. The
+#: DEC-RESOLVER-14 structural rule, named here and in the Rust
+#: core (`MAX_ABSORBED_RIR_BUMP`) rather than supplied through
+#: YAML, where a config value could silently contradict the
+#: decision record.
+MAX_ABSORBED_RIR_BUMP = 1
+
 
 @dataclass(frozen=True)
 class TopSetPlan:
@@ -149,7 +157,7 @@ def plan_top_set(
         )
     if blocked_reason is not None:
         return _blocked(intent, "by_design", "blocked_by_design", blocked_reason)
-    if adjustment_bump > 1:
+    if adjustment_bump > MAX_ABSORBED_RIR_BUMP:
         return _blocked(
             intent,
             "by_design",

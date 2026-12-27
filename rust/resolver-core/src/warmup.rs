@@ -5,7 +5,7 @@
 //! carry load/reps only.
 
 use crate::input::{Candidate, SlotInput, WarmupSettings};
-use crate::loads::round_down;
+use crate::loads::{round_down, UNKNOWN_INCREMENT_KG};
 use crate::output::WarmupSet;
 
 /// Build the ramp for one winning slot. Empty when disabled, when
@@ -26,7 +26,7 @@ pub fn ramp(
     let inc = candidate
         .load_increment_kg
         .filter(|i| *i > 0.0)
-        .unwrap_or(0.01);
+        .unwrap_or(UNKNOWN_INCREMENT_KG);
     let mut rungs: Vec<WarmupSet> = settings
         .percents
         .iter()

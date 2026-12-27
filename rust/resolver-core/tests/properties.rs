@@ -28,12 +28,12 @@ fn role_quality_settings() -> RoleQualitySettings {
                 .map(|(name, value)| ((*name).to_string(), *value))
                 .collect(),
             missing,
-            tolerance: 0.0,
+            tolerance: None,
         }
     }
     fn volume_scale() -> ClassScale {
         ClassScale {
-            tolerance: 0.15,
+            tolerance: Some(0.15),
             ..scale(
                 &[("fills_deficit", 3), ("within_target", 2), ("redundant", 1)],
                 2,
@@ -193,7 +193,7 @@ fn trim_facts() -> TrimFacts {
     TrimFacts {
         exposure: ExposureTrimFacts {
             enabled: false,
-            signal: "unknown".to_string(),
+            signal: resolver_core::input::ExposureSignal::Unknown,
             ratio: None,
             abstain: Vec::new(),
             groups: Vec::new(),
@@ -279,7 +279,10 @@ fn session_fit_facts() -> SessionFitFacts {
 
 fn modifier_inputs() -> ModifierInputs {
     ModifierInputs {
-        flare_level: Some(0),
+        flare: Some(resolver_core::input::FlareReading {
+            level: 0,
+            severity: resolver_core::input::FlareSeverity::None,
+        }),
     }
 }
 fn modifier_settings() -> ModifierSettings {
@@ -488,6 +491,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     session: Session {
                         date: "2027-01-04".to_string(),
                         session_type: "squat".to_string(),
+                        hinge_day: false,
                     },
                     slots,
                     choose_one_groups,
@@ -520,10 +524,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             backoff_percent: 0.85,
                             fallback_above_rir: 2,
                             top_rir: Some(1),
-                            blockers: TopSetBlockers {
-                                taper: false,
-                                flare: false,
-                            },
+                            blockers: TopSetBlockers { taper: false },
                         },
                     },
                     modifiers: modifier_inputs(),
@@ -736,7 +737,7 @@ proptest! {
         candidate.selection_tax = Some(SelectionTax { axial: tax, systemic: tax, skill: tax, rom: tax });
         candidate.exposure = Some(ExposureInputs {
             intensity: Some(intensity),
-            e1rm_quality: Some("ok".to_string()),
+            e1rm_quality: Some(resolver_core::input::E1rmQuality::Ok),
             e1rm_age_days: Some(3),
         });
         candidate.suitability = None;
@@ -774,6 +775,7 @@ fn document_single_slot() -> ResolverInput {
         session: Session {
             date: "2027-01-04".to_string(),
             session_type: "squat".to_string(),
+            hinge_day: false,
         },
         slots: vec![SlotInput {
             id: "main".to_string(),
@@ -826,10 +828,7 @@ fn document_single_slot() -> ResolverInput {
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
                 top_rir: Some(1),
-                blockers: TopSetBlockers {
-                    taper: false,
-                    flare: false,
-                },
+                blockers: TopSetBlockers { taper: false },
             },
         },
         modifiers: modifier_inputs(),

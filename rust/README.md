@@ -400,7 +400,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 7 (`schema_version: 7`). Unknown versions are rejected with
+Schema version 10 (`schema_version: 10`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -413,16 +413,16 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `9`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `10`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
-| `choose_one_groups` | array (default `[]`) | Alternative slot groups; exactly one per group emitted. |
+| `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
-| `modifiers` | object | Core-owned modifier inputs: `flare_level` only. Readiness is retired; taper is structure-only. |
+| `modifiers` | object | Core-owned modifier inputs: the typed `flare` reading only (schema v10). Readiness is retired; taper is structure-only. |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object \| null | Resolved DUP session facts (issue #96): `cycle_week` and the ordered `plan` of `{layer, scheme_name}` rows, in configured layer order so the `DUP week …` warning matches the Python path exactly. `null` = no anchor / cycle disabled; template schemes stand. The YAML cycle and block anchor resolve adapter-side; the core never reads them. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `max_sets_per_item`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
-| `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`on` plus YAML erector dose (`erector_sets`, `erector_added_kg`). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
+| `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`severity`/`on` plus YAML erector dose (`erector_sets`, typed `erector_dose` ceiling, schema v10). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
 | `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
 | `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `config` (all `minimum-session.v1.yaml` values), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, load adjustment, warm-up, time. |
@@ -432,7 +432,8 @@ core to re-derive meaning from raw config.
 | Field | Type | Semantics |
 |---|---|---|
 | `date` | string `YYYY-MM-DD` | Session date; a document label, core does not read the clock. |
-| `session_type` | string | E.g. `squat`, `hinge`, `bench_squat`, `bench_hinge`. Opaque beyond diagnostics. |
+| `session_type` | string | E.g. `squat`, `hinge`, `bench_squat`, `bench_hinge`. A label; the core never parses session-type vocabulary. |
+| `hinge_day` | bool | Judged hinge-day fact (schema v10, PRG-SCHED-001): the minimum gate refuses direct-erector work on a hinge day. Judged adapter-side from the session type. |
 
 ### `slots[]`
 
@@ -519,8 +520,8 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `top_set.backoff_percent` | Back-off load fraction of top set, e.g. 0.85. |
 | `top_set.fallback_above_rir` | Ceiling for top-set RIR. |
 | `top_set.top_rir` | Session-level top-set RIR, resolved with no DUP scheme (off/peak; exporter pins 1 in a competition peak week), or `null` when the configured RIR is above `fallback_above_rir` (structure withholds as outside policy). With DUP, the slot's per-final-scheme `dup.top_rir` / `dup.fallback_top_rir` wins, so the top set sees the scheme it will actually be performed at. No readiness raise. |
-| `top_set.blockers` | Structure-only blocker facts: `taper` (exporter-resolved competition window; blocks structure only, no load multiplier), `flare`. An applied deload also blocks; the core derives that from `deload.applied`, so no second flag can disagree with the decision. |
-| `modifiers.flare_level` | Back-flare level 0–2 or `null` unknown (neutral). The only core modifier input. |
+| `top_set.blockers` | Structure-only blocker facts: `taper` only (exporter-resolved competition window; blocks structure only, no load multiplier). An applied deload and a full flare also block; the core derives those from `deload.applied` and the supplied flare severity (schema v10), so no second flag can disagree with the facts. |
+| `modifiers.flare` | Typed symptom reading `{level, severity}` or `null` unknown (neutral). `severity` (`none`\|`mild`\|`full`, judged adapter-side, DEC-SYMPTOM-08) is the fact the core acts on; `level` is provenance and is never compared in the core. The only core modifier input. |
 
 ### `settings`
 
@@ -530,7 +531,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `dwell.tau` / `dwell.probability` / `dwell.exploration_floor` | Bounded-factor scale / last-choice fold probability / draw weight floor (`resolver.dwell.exploration_floor` YAML, distinct from probability). |
 | `dwell.seed` | Optional seed pinning draw for tests; absent = free draw, seed used reported in diagnostics. Reproducibility not required. |
 | `node_budget` | Search safety valve (DFS visits, root included); reports `budget_bound`. Exporter default 250,000 from the profile setting `rust_resolver.node_budget` (web UI Settings → Resolver → Rust resolver; see P3 corpus result below). |
-| `role_quality.*` | Role priority, criterion order per role, exposure heavy band + e1RM age thresholds, suitability classes, per-criterion class scales (specificity/complementarity/volume/redundancy/coverage/productive-volume/stimulus-to-fatigue, each with neutral missing value; volume scales carry tolerance), mandatory tax axes. Exported from `resolver-role-quality.v1.yaml`; core compiles in no class value. |
+| `role_quality.*` | Role priority, criterion order per role, exposure heavy band + e1RM age thresholds, suitability classes, per-criterion class scales (specificity/complementarity/volume/redundancy/coverage/productive-volume/stimulus-to-fatigue, each with neutral missing value; volume scales carry tolerance, other scales stamp `tolerance: null` — typed absence, no 0.0 filler, schema v10), mandatory tax axes. Exported from `resolver-role-quality.v1.yaml`; core compiles in no class value. |
 | `eligibility.require_can_do` | Governs unrated only: on = unrated not assignable, off = unrated assignable. Rated `can_do=false` always excludes. |
 | `eligibility.unrated_mode` | `confirm` (suggestion-only) or `exclude`. |
 | `eligibility.will_do_blocks` / `feels_bad_blocks` | Whether those ratings are suggestion-only (true) or hidden (false) in Python; neither is assignable here. |
@@ -549,8 +550,8 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `9`. |
-| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads (technique ratio folded in), `technique_ratio`/`technique_factor`, rationale refs incl. `MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, `dose_load_kg`, `load_stack_capped`. |
+| `schema_version` | Output version, currently `10`. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads (technique ratio folded in), `technique_ratio`/`technique_factor`, rationale refs incl. `MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV − deload/dose − trims, spinal removals absent); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
@@ -600,7 +601,7 @@ assignment details
 (`modifier_reasons`, `load_unknown_reason`, `adjusted_e1rm_kg`,
 `effective_rir`, final `sets`/`reps_low`/`reps_high`,
 `dup_scheme_name`, `under_mev_added_sets`, `load_reduction`,
-`flare_state`, `dose_load_kg`, `load_stack_capped`),
+`flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`),
 alongside seed/source,
 schema version, CLI name,
 volume ledger, time estimate and warnings. Snapshot slot specs carry
@@ -631,7 +632,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[9]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[10]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -653,7 +654,7 @@ Infeasibility is not an error and never uses this shape.
   Issue #96 PR B bumped 7 → 8: `back_flare`/`trims` facts,
   candidate `back_flare_policy`/`bodyweight`/`decay_factor`,
   `settings.modifiers.automatic_load_stack_floor`, assignment
-  `flare_state`/`dose_load_kg`/`load_stack_capped`, diagnostics
+  `flare_state`/`dose`/`load_stack_capped`, diagnostics
   back-flare/load-stack/trim outcomes (clean-slate, no shim).
   Issue #96 PR A bumped 6 → 7: candidate `load_adjustment` facts,
   `deload` decision/suggestion/config, `settings.load_adjustment`,
@@ -990,7 +991,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Selection, eligibility, dwell, choose-one | (a) Rust core | Vetoed/ineligible candidates are hard-excluded in core. |
 | Required-pattern coverage | (a) Rust core + checker | One `covers` semantics everywhere (search, relaxation, validity excuse): volume-target key or raw pattern, so mapped patterns (`squat_unilateral`→`squat`, `hamstring_eccentric`→`knee_flexion`, `power_throw`→`power_jump`) cover their key. |
 | Volume band/ledger, spinal cap (per-exposure) | (a) Rust core | Weekly volume decided in selection; ledger/time describe the final trimmed session. |
-| Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare_level` is the only core modifier input. |
+| Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare` (typed severity) is the only core modifier input. |
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier, as in Python); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
 | Continuity (gap scaling, anchor cap) | (a) Rust core, partial | Core: per-exercise gap, medium/long multiplier + RIR + anchor cap. Gaps vs Python: no short-gap (14d) RIR-only band, no calibrated factor replacing/relaxing the fixed multiplier, no bodyweight set loss, session-gap vs per-exercise-gap trigger differs. `continuity_calibration` note says not-applied. |
@@ -1276,8 +1277,73 @@ and the owner judged "it works" (2026-12-26).
   session and time fit in core, Python reducers deleted flag-on,
   checker re-derives session fit. No Python policy reducer
   remains flag-on (VBT/finalise only).
+- **Typed policy facts (stacked on PR C):** schema v10; no
+  behaviour change intended. Judged facts replace magic
+  literals/sentinels the core used to decode: flare severity
+  enum (level is provenance, never compared), typed dose
+  ceiling (bodyweight is not `0.0`), hinge-day bool, exposure
+  signal / deload scope / e1RM quality / flare state enums,
+  class-scale tolerance as `Option` (no serde default, no 0.0
+  filler), `choose_one_groups` required, top-set flare blocker
+  derived from severity instead of a restamped flag. One
+  `EPSILON` for every float comparison; Epley denominator,
+  unknown-increment precision, component neutral point and the
+  DEC-RESOLVER-14 absorbed-bump limit are named constants with
+  rationale, not YAML (see "Typed facts and named constants").
 
 Each phase a PR to `development`.
+
+## Typed facts and named constants (schema v10 audit)
+
+The rule: **policy is supplied, mechanism is named, judgement is
+typed.** A number that can move a prescription arrives in the
+document from YAML (fail-fast, no code default, both paths). A
+judgement the adapter already made (severity, signal, scope,
+hinge day) arrives as an enum/bool fact, never as a raw level or
+string the core re-judges with its own literals. What remains
+compiled in is mechanism or decision-record structure, each a
+named constant with its rationale at the definition:
+
+- `evaluator::EPSILON` (1e-9) is the core's one float-comparison
+  tolerance. It absorbs representation error only and is far
+  below any policy quantity, so no outcome a supplied constant
+  could move is decided by it. Deliberately not YAML: a
+  configurable tolerance would let config change arithmetic
+  identity (when two supplied factors count as equal) without
+  changing any policy value. Exact-zero checks survive only
+  where exactness is the point (number formatting), annotated.
+- Epley divisor 30 (`loads::EPLEY_DIVISOR`): the methodology's
+  defining constant; changing it changes what e1RM means. All
+  re-solve ratios are quotients of `epley_denominator`, never
+  restated formulas.
+- `UNKNOWN_INCREMENT_KG` (0.01): rounding precision when the
+  equipment increment is unknown; conservative (down only),
+  one definition across main solve, top set, warm-ups and
+  Python conversion.
+- Per-lift component neutral 0.5: the midpoint of the 0..=1
+  component scale, neutral by construction; the trigger
+  threshold that moves behaviour is supplied YAML.
+- `MAX_ABSORBED_RIR_BUMP` (1): the DEC-RESOLVER-14 structural
+  rule (one step absorbed, more withholds top-set structure).
+  Named in core, Python planner and checker; not YAML, because
+  a config value could silently contradict the decision record.
+- Structural counts (top set + back-offs needs at least 2 sets,
+  1-based cycle week, zero-set validation) and unit conversions
+  (seconds to minutes, percent) are definitions, not policy.
+- Bounded scores are not sentinels: injury ceiling 1.0 is the
+  top of its scale and the factor bands read it as such;
+  decay factor 1.0 is "no decay" on a (0, 1] factor. Neither
+  encodes a distinct state a typed form would separate.
+- `rest_seconds: null` estimates as 0 rest, as the Python
+  estimate did; changing that is an estimate-policy change,
+  not a typing fix, and is left for its own decision.
+
+Deviations from the Python shapes, deliberate: the output
+`dose` ceiling is typed where Python items carry a float load
+plus basis (conversion maps bodyweight to `bodyweight_total`);
+severity/signal/scope/quality wire strings are unchanged, only
+their Rust types are enums. No Python equivalence is claimed
+for these shapes; the checker restates the typed rules.
 
 ## Known P2 stubs / open modelling questions
 
