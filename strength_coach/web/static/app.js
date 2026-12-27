@@ -3459,8 +3459,9 @@ function renderStateForms(data) {
     : "<p class='empty'>no declared breaks; untrained weeks are already skipped</p>";
   // Each panel declares the Athlete sub-page it belongs to, so the split stays explicit as
   // panels are added rather than depending on their order in this template.
-  const budgetScope = data.rust_resolver_enabled
-    ? " (Python resolver only — ignored while Rust resolver is on)" : "";
+  // Volume-budget profile keys only shape the Python resolver; label them
+  // unconditionally so the scope is clear whichever resolver is enabled.
+  const budgetScope = " (Python resolver only)";
   const formsHost = document.createElement("div");
   formsHost.innerHTML = `
     <div class="panel" data-state-section="profile"><div class="panel-head"><h2>Edit profile</h2><span class="muted">appends a new version</span></div>
