@@ -407,7 +407,7 @@ impl Default for LoadReduction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Deload outcome: the documented `deload` note shape, so note
-/// documented note needs no second derivation adapter-side.
+/// parity needs no second derivation adapter-side.
 pub struct DeloadOutcome {
     pub trigger: String,
     pub reason: String,

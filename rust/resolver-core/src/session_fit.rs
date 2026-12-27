@@ -738,7 +738,7 @@ pub fn apply_time_fit(
         main_lift_sets_reduced: trimmed_essential > 0,
     };
     // Deliberate design choice (owner principle: sanity and
-    // safety first): an unknown load does not disable
+    // safety over equivalence): an unknown load does not disable
     // the time ceiling. The estimate needs sets/rest/warm-ups
     // only, and trimming sets cannot make an unknown load less
     // executable; power/bodyweight work therefore no longer
