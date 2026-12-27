@@ -157,11 +157,12 @@ class InjuryConfig:
 
     regions: Mapping[str, RegionRule]
     # Active-flare load ceiling by link weight (issue #96 PR A), from
-    # `load_ceiling` in injuries.v1.yaml. YAML is authoritative; the
-    # dataclass defaults only cover the missing-file empty config, where
-    # no region exists and the ceiling can never bind.
-    ceiling_direct: float = 1.0
-    ceiling_indirect: float = 1.0
+    # `load_ceiling` in injuries.v1.yaml. YAML is authoritative and
+    # there is no code default: `None` only marks the missing-file
+    # empty config (no region exists, signal unknown), and asking it
+    # for an active ceiling fails fast in the load guard.
+    ceiling_direct: float | None
+    ceiling_indirect: float | None
     source_path: Path = Path()
 
     @classmethod
@@ -170,7 +171,10 @@ class InjuryConfig:
         if not source.exists():
             # A missing file means no region is configured; the signal then says `unknown`
             # rather than pretending the athlete is fine.
-            return cls(regions=MappingProxyType({}), source_path=source)
+            return cls(
+                regions=MappingProxyType({}), ceiling_direct=None,
+                ceiling_indirect=None, source_path=source,
+            )
         body, _source = config_io.read_text("injuries", source)
         # The signal is rebuilt for every projected session; parsing and validating the same
         # file each time is pure waste. The digest keeps an edited file from being cached.

@@ -6,8 +6,13 @@ documented empty-pool skip rules), per-exposure spinal cap, required-pattern
 coverage by distinct slots, scheme fidelity, load consistency (modifier
 arithmetic, Epley at reps-low, rounding down to the increment), top-set
 structure, warm-up ramp, volume ledger, time estimate, DUP final
-scheme, under-MEV obligation and the injury-ceiling/per-lift/deload
-load reduction (issue #96).
+scheme, under-MEV obligation, the injury-ceiling/per-lift/deload
+load reduction and the back-flare hold/dose, automatic load-stack
+cap and exposure/MRV/spinal trims (issue #96). Selection-time facts
+(required coverage, spinal selection total, stable order, programme
+outcomes) are judged on the pre-trim assignment reconstructed from
+the spinal trim's `removed_slots`; ledger/time/loads/top-set are
+judged on the final trimmed assignment actually prescribed.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -35,7 +40,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 7
+SUPPORTED_SCHEMA_VERSION = 8
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -365,7 +370,8 @@ def _reduction(
         )
     else:
         lift_adj, triggered = 0.0, False
-    ceiling = float(facts.get("injury_ceiling") if facts.get("injury_ceiling") is not None else 1.0)
+    raw_ceiling = facts.get("injury_ceiling")
+    ceiling = float(raw_ceiling) if isinstance(raw_ceiling, (int, float)) else 1.0
     score = min(1.0, ceiling)
     bands = settings.get("factor_bands") or []
     band_factor, band_bump = 1.0, 0
@@ -467,6 +473,81 @@ def _reduction(
             else:
                 effective_rir = raised
         refs.append("MOD-DELOAD-001")
+    # Back-flare hold/dose (schema v8), restated: hold floors RIR
+    # at the supplied mild/full floor and reviews unchanged at/above
+    # it; dose caps sets/load on a full flare only, reviewed when
+    # the dose would not change a bodyweight item within the cap.
+    flare_state = "none"
+    dose_load_kg: float | None = None
+    hold_raised = False
+    hold_resolve_ratio = 1.0
+    flare_facts = document.get("back_flare")
+    modifier_settings = (document.get("settings") or {}).get("modifiers") or {}
+    if flare_facts:
+        policy = candidate.get("back_flare_policy") or "none"
+        level = int(flare_facts.get("level") or 0)
+        if policy == "hold":
+            if effective_rir is not None:
+                floor = int(
+                    modifier_settings[
+                        "mild_flare_rir_floor" if level == 1 else "flare_rir_floor"
+                    ]
+                )
+                if int(effective_rir) < floor:
+                    hold_resolve_ratio = (
+                        1.0 + (reps_low + int(effective_rir)) / 30.0
+                    ) / (1.0 + (reps_low + floor) / 30.0)
+                    effective_rir = floor
+                    hold_raised = True
+                    flare_state = "hold"
+                    refs.append("MOD-BACK-001")
+                    if flare_facts.get("on"):
+                        refs.append(f"symptom:{flare_facts['on']}")
+                else:
+                    flare_state = "reviewed"
+            else:
+                flare_state = "hold"
+        elif policy == "dose":
+            if level >= 2:
+                capped_sets = min(sets, int(flare_facts["erector_sets"]))
+                differs = (
+                    capped_sets != sets
+                    or not candidate.get("bodyweight")
+                    or float(flare_facts["erector_added_kg"]) != 0.0
+                )
+                sets = capped_sets
+                dose_load_kg = float(flare_facts["erector_added_kg"])
+                if differs:
+                    flare_state = "dose"
+                    refs.append("MOD-BACK-001")
+                    if flare_facts.get("on"):
+                        refs.append(f"symptom:{flare_facts['on']}")
+                else:
+                    flare_state = "reviewed"
+            else:
+                flare_state = "dose"
+    # Automatic load-stack cap (schema v8): cumulative factor from
+    # the same components the item recorded; dose/power exempt.
+    stack_floor = float(modifier_settings["automatic_load_stack_floor"])
+    if core_solved and flare_adjusted is not None and basis and float(basis["kg"]) > 0:
+        cumulative = flare_adjusted * factor * deload_ratio / float(basis["kg"])
+    elif core_solved:
+        cumulative = factor * deload_ratio
+    else:
+        builder_factor = (
+            float(candidate.get("decay_factor") or 1.0)
+            if scheme.get("load_source") == "e1rm" and basis is not None
+            else 1.0
+        )
+        cumulative = builder_factor * factor * deload_ratio
+    stack_capped = bool(
+        dose_load_kg is None
+        and not scheme.get("power")
+        and 0.0 < cumulative < stack_floor - 1e-9
+    )
+    stack_raise = stack_floor / cumulative if stack_capped else 1.0
+    if stack_capped:
+        refs.append("automatic_load_cap")
     resolve_ratio = 1.0
     if (
         base_rir is not None
@@ -482,6 +563,7 @@ def _reduction(
         "effective_rir": effective_rir,
         "adjusted_e1rm_kg": (
             flare_adjusted * factor * deload_ratio
+            * (stack_raise if core_solved else 1.0)
             if flare_adjusted is not None
             else None
         ),
@@ -493,7 +575,10 @@ def _reduction(
             "lift_triggered": triggered,
             "deload_applied": in_scope,
             "deload_load_ratio": deload_ratio,
-            "supplied_load_ratio": factor * resolve_ratio * deload_ratio,
+            "supplied_load_ratio": (
+                factor * resolve_ratio * deload_ratio
+                * hold_resolve_ratio * stack_raise
+            ),
             "rationale_refs": refs,
         },
         "per_lift": {
@@ -511,6 +596,11 @@ def _reduction(
         "deload_changed_sets": changed_sets,
         "deload_changed_load": changed_load,
         "deload_rir_capped": rir_capped,
+        "flare_state": flare_state,
+        "dose_load_kg": dose_load_kg,
+        "hold_raised": hold_raised,
+        "stack_capped": stack_capped,
+        "core_solved": core_solved,
     }
 
 
@@ -596,6 +686,10 @@ def _expected_load(
         "effective_rir": reduction["effective_rir"],
         "reduction": reduction,
     }
+    if reduction["dose_load_kg"] is not None:
+        # The erector-dose ceiling is the load, never an unknown.
+        expected["load_kg"] = reduction["dose_load_kg"]
+        return expected
     if scheme.get("power") or scheme.get("rir_low") is None:
         expected["load_unknown_reason"] = "power_quality_stop_no_load_target"
         expected["effective_rir"] = None
@@ -659,6 +753,8 @@ def _expected_top_set(
         blocker = "taper"
     elif blockers.get("flare") or (flare is not None and int(flare) >= 2):
         blocker = "flare"
+    elif (reduction or {}).get("hold_raised"):
+        blocker = "back_flare_hold"
     if blocker is not None:
         return block(blocked_status, "safety_override" if safety else blocker)
     if sets < 2:
@@ -758,6 +854,289 @@ def _expected_warmups(
     if bar > 0 and bar < heaviest_load_kg and (not deduped or bar < deduped[0]["load_kg"]):
         deduped.insert(0, {"load_kg": bar, "reps": int(settings["bar_reps"])})
     return deduped
+
+
+def _deep_close(got: Any, want: Any, tol: float = 1e-9) -> bool:
+    """Structural equality with float tolerance (trim outcomes)."""
+    if isinstance(want, float):
+        return _close(got, want, tol=tol)
+    if isinstance(want, dict):
+        return (
+            isinstance(got, dict)
+            and set(got) == set(want)
+            and all(_deep_close(got[key], want[key], tol) for key in want)
+        )
+    if isinstance(want, list):
+        return (
+            isinstance(got, list)
+            and len(got) == len(want)
+            and all(_deep_close(g, w, tol) for g, w in zip(got, want, strict=True))
+        )
+    return got == want
+
+
+def _band_factor(value: float | None, bands: list[dict[str, Any]]) -> float:
+    if value is None:
+        return 1.0
+    for band in bands:
+        if value <= float(band["max"]):
+            return float(band["factor"])
+    return 1.0
+
+
+def _trims(
+    document: dict[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+    reductions: list[dict[str, Any]],
+    under_outcome: dict[str, Any],
+) -> tuple[list[int], list[bool], list[list[str]], dict[str, Any], list[tuple[str, str]]]:
+    """Re-derive exposure/MRV/spinal trims over the pre-trim winner.
+
+    Restated from rust/README.md (schema v8): exposure first
+    eligible accessory per high group within the supplied
+    guardrails (under-MEV-touched skipped), MRV per landmark group
+    in first-appearance order never below one set, spinal scaled
+    weekly cost with cheapest-exposure removal while removal
+    actually reduces the cost. Returns final sets, removed flags,
+    rationale refs, the outcome document and warning pairs.
+    """
+    facts = document.get("trims") or {}
+    sets = [int(row["sets"]) for row in reductions]
+    removed = [False] * len(chosen)
+    refs: list[list[str]] = [[] for _ in chosen]
+    warnings: list[tuple[str, str]] = []
+
+    exposure_facts = facts.get("exposure") or {}
+    if not exposure_facts.get("enabled"):
+        exposure: dict[str, Any] = {
+            "enabled": False, "applied": False, "signal": None,
+            "ratio": None, "abstain": [], "reason": None,
+            "trimmed": [], "groups": [],
+        }
+    elif exposure_facts.get("signal") != "high":
+        exposure = {
+            "enabled": True, "applied": False,
+            "signal": exposure_facts.get("signal"),
+            "ratio": exposure_facts.get("ratio"),
+            "abstain": list(exposure_facts.get("abstain") or []),
+            "reason": None, "trimmed": [], "groups": [],
+        }
+    else:
+        trimmed: list[str] = []
+        trimmed_rows: list[tuple[str, int]] = []
+        budget = int(exposure_facts["max_sets_per_session"])
+        touched = set(under_outcome.get("exercise_ids") or [])
+        for group in exposure_facts.get("groups") or []:
+            if group.get("signal") != "high" or budget <= 0:
+                continue
+            for position, (slot, candidate, _entry) in enumerate(chosen):
+                if budget <= 0:
+                    break
+                exercise_id = candidate.get("exercise_id")
+                if (
+                    slot.get("essential")
+                    or exercise_id in touched
+                    or exercise_id in trimmed
+                    or candidate.get("volume_target_key") != group.get("group")
+                    or sets[position] <= int(exposure_facts["floor_sets"])
+                ):
+                    continue
+                take = min(
+                    int(exposure_facts["max_sets_per_item"]),
+                    sets[position] - int(exposure_facts["floor_sets"]),
+                    budget,
+                )
+                if take <= 0:
+                    continue
+                sets[position] -= take
+                refs[position].append("MOD-EXP-001")
+                trimmed.append(str(exercise_id))
+                trimmed_rows.append((str(exercise_id), take))
+                budget -= take
+                break
+        if not trimmed:
+            exposure = {
+                "enabled": True, "applied": False, "signal": "high",
+                "ratio": exposure_facts.get("ratio"), "abstain": [],
+                "reason": "no_eligible_accessory", "trimmed": [],
+                "groups": exposure_facts.get("groups") or [],
+            }
+        else:
+            warnings.append((
+                "exposure_trim",
+                f"MOD-EXP-001: exposure ratio "
+                f"{float(exposure_facts.get('ratio') or 0.0):.2f} is high; trimmed "
+                + ", ".join(f"{eid} -{take}" for eid, take in trimmed_rows),
+            ))
+            exposure = {
+                "enabled": True, "applied": True, "signal": "high",
+                "ratio": exposure_facts.get("ratio"), "abstain": [],
+                "reason": None, "trimmed": trimmed,
+                "groups": exposure_facts.get("groups") or [],
+            }
+
+    mrv_facts = facts.get("mrv") or {}
+    if not mrv_facts.get("enabled"):
+        mrv: dict[str, Any] = {
+            "applied": False, "reason": "cap_disabled",
+            "reductions": [], "warning_count": 0,
+        }
+    else:
+        group_facts = {
+            str(row.get("group")): row for row in mrv_facts.get("groups") or []
+        }
+        group_order: list[str] = []
+        for _slot, candidate, _entry in chosen:
+            key = candidate.get("volume_target_key")
+            if key in group_facts and key not in group_order:
+                group_order.append(str(key))
+        reductions_rows: list[dict[str, Any]] = []
+        changed = False
+        cap_warnings: list[tuple[str, str]] = []
+        for key in group_order:
+            fact = group_facts[key]
+            indexes = [
+                position
+                for position, (_slot, candidate, _entry) in enumerate(chosen)
+                if candidate.get("volume_target_key") == key
+            ]
+            total = int(fact.get("prior_sets") or 0) + sum(
+                sets[position] for position in indexes
+            )
+            cap = int(fact["mrv"])
+            if total <= cap:
+                continue
+            for position in indexes:
+                slot, candidate, _entry = chosen[position]
+                if slot.get("essential") or total <= cap:
+                    continue
+                cut = min(sets[position] - 1, total - cap)
+                if cut > 0:
+                    sets[position] -= cut
+                    refs[position].append("MOD-VOL-001")
+                    reductions_rows.append({
+                        "exercise_id": candidate.get("exercise_id"),
+                        "sets_removed": cut,
+                    })
+                    changed = True
+                    total -= cut
+            if total > cap:
+                cap_warnings.append((
+                    "volume_cap_over_mrv",
+                    f"volume: {key} would reach {total} hard sets in 7 days, "
+                    f"above MRV {cap}; no non-essential sets left to trim",
+                ))
+        if changed:
+            cap_warnings.append((
+                "volume_cap",
+                "MOD-VOL-001: trimmed non-essential sets to stay at or "
+                "below the configured MRV",
+            ))
+        warnings.extend(cap_warnings)
+        mrv = {
+            "applied": changed, "reason": None,
+            "reductions": reductions_rows,
+            "warning_count": len(cap_warnings),
+        }
+
+    spinal_facts = facts.get("spinal") or {}
+
+    def contribution(position: int) -> float:
+        slot, candidate, _entry = chosen[position]
+        base = candidate.get("spinal_cost")
+        if base is None or float(base) <= 0:
+            return 0.0
+        reps_low = _final_scheme(slot, candidate)[1]
+        rir = reductions[position]["effective_rir"]
+        intensity = (
+            1.0 / (1.0 + (reps_low + int(rir)) / 30.0) if rir is not None else None
+        )
+        return (
+            float(base)
+            * _band_factor(float(sets[position]), spinal_facts.get("set_factors") or [])
+            * _band_factor(intensity, spinal_facts.get("intensity_factors") or [])
+        )
+
+    def week_cost(kept: list[bool]) -> float:
+        by_exercise: dict[str, float] = {}
+        for position, (_slot, candidate, _entry) in enumerate(chosen):
+            if kept[position]:
+                by_exercise[str(candidate.get("exercise_id"))] = contribution(position)
+        return float(spinal_facts.get("prior_cost") or 0.0) + sum(
+            by_exercise[key] for key in sorted(by_exercise)
+        )
+
+    cap = float(spinal_facts.get("cap") or 0.0)
+    cost = week_cost([True] * len(chosen))
+    base_outcome: dict[str, Any] = {
+        "applied": False,
+        "week": spinal_facts.get("week"),
+        "cost": cost,
+        "cap": cap,
+        "reason": None,
+        "removed": [],
+        "removed_slots": [],
+        "cost_before": None,
+        "cost_after": None,
+    }
+    if cost <= cap:
+        spinal = base_outcome
+    else:
+        candidates = sorted(
+            (
+                (float(candidate["spinal_cost"]), -sets[position], position)
+                for position, (slot, candidate, _entry) in enumerate(chosen)
+                if not slot.get("essential")
+                and candidate.get("spinal_cost") is not None
+                and float(candidate["spinal_cost"]) > 0
+            ),
+            key=lambda row: (row[0], row[1], row[2]),
+        )
+        if not candidates:
+            spinal = {**base_outcome, "reason": "no_non_essential_spinal_work"}
+        else:
+            kept = [True] * len(chosen)
+            removed_ids: list[str] = []
+            removed_slots: list[dict[str, Any]] = []
+            current = cost
+            for _cost, _neg_sets, position in candidates:
+                if current <= cap:
+                    break
+                trial = list(kept)
+                trial[position] = False
+                trial_cost = week_cost(trial)
+                if trial_cost < current:
+                    kept = trial
+                    removed[position] = True
+                    slot, candidate, _entry = chosen[position]
+                    removed_ids.append(str(candidate.get("exercise_id")))
+                    removed_slots.append({
+                        "slot_id": slot["id"],
+                        "exercise_id": candidate.get("exercise_id"),
+                    })
+                    current = trial_cost
+            if not removed_ids:
+                spinal = {**base_outcome, "reason": "essential_overage"}
+            else:
+                warnings.append((
+                    "spinal_trim",
+                    f"MOD-SPINE-001: removed {', '.join(removed_ids)} to keep "
+                    f"the week within the spinal cap (cost {cost:g} -> "
+                    f"{current:g}, cap {cap:g})",
+                ))
+                spinal = {
+                    "applied": True,
+                    "week": spinal_facts.get("week"),
+                    "cost": None,
+                    "cap": cap,
+                    "reason": None,
+                    "removed": removed_ids,
+                    "removed_slots": removed_slots,
+                    "cost_before": cost,
+                    "cost_after": current,
+                }
+    outcome = {"exposure": exposure, "mrv": mrv, "spinal": spinal}
+    return sets, removed, refs, outcome, warnings
 
 
 def _covers(candidate: dict[str, Any], required: str) -> bool:
@@ -865,6 +1244,13 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("load_adjustment"), dict
         ):
             fail("diagnostics.load_adjustment is not a JSON object")
+        for field in ("back_flare", "trims"):
+            if not is_dict_or_none(diagnostics.get(field)):
+                fail(f"diagnostics.{field} is not a JSON object or null")
+        if diagnostics.get("load_stack") is not None and not isinstance(
+            diagnostics.get("load_stack"), dict
+        ):
+            fail("diagnostics.load_stack is not a JSON object")
     if output.get("warnings") is not None and not is_list_of_dicts(
         output.get("warnings")
     ):
@@ -898,6 +1284,19 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             fail(f"assignment[{index}].modifier_reasons is not a list")
         if not is_dict_or_none(entry.get("load_reduction")):
             fail(f"assignment[{index}].load_reduction is not a JSON object")
+        if entry.get("flare_state") is not None and not isinstance(
+            entry.get("flare_state"), str
+        ):
+            fail(f"assignment[{index}].flare_state is not a string")
+        if entry.get("dose_load_kg") is not None and (
+            isinstance(entry.get("dose_load_kg"), bool)
+            or not isinstance(entry.get("dose_load_kg"), (int, float))
+        ):
+            fail(f"assignment[{index}].dose_load_kg is not a number")
+        if entry.get("load_stack_capped") is not None and not isinstance(
+            entry.get("load_stack_capped"), bool
+        ):
+            fail(f"assignment[{index}].load_stack_capped is not a boolean")
         if entry.get("dup_scheme_name") is not None and not isinstance(
             entry.get("dup_scheme_name"), str
         ):
@@ -1038,6 +1437,29 @@ def validate_output(
                 "malformed_infeasible",
                 "infeasible output carries a non-default load-adjustment outcome",
             )
+        if diagnostics.get("back_flare") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a back-flare outcome",
+            )
+        if diagnostics.get("trims") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a trim outcome",
+            )
+        stack_floor = (
+            ((document.get("settings") or {}).get("modifiers") or {}).get(
+                "automatic_load_stack_floor"
+            )
+        )
+        load_stack = diagnostics.get("load_stack")
+        if load_stack is not None and not _deep_close(
+            load_stack, {"floor": float(stack_floor or 0.0), "capped": []}
+        ):
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a non-default load-stack outcome",
+            )
         return violations
     if status != "resolved":
         fail("malformed_output", f"unknown output status {status!r}")
@@ -1082,12 +1504,60 @@ def validate_output(
     if seen_slots != [s for s in template_order if s in set(seen_slots)]:
         fail("assignment_order", "assignment is not in template order")
 
+    # Pre-trim reconstruction (schema v8): selection chose the
+    # assignment before the trims; the spinal trim's removed_slots
+    # name what it took out whole. Selection-time checks below
+    # (choose-one, essential/voluntary, under-MEV, reductions,
+    # spinal selection total, required coverage, stable order,
+    # programme outcomes) judge this list; final-entry, ledger and
+    # time checks judge `chosen` (the trimmed session).
+    removed_claimed = (
+        ((diagnostics.get("trims") or {}).get("spinal") or {}).get("removed_slots")
+        or []
+    )
+    pretrim_chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = list(chosen)
+    removed_slot_ids: list[str] = []
+    for row in removed_claimed:
+        if not isinstance(row, dict):
+            fail("trim_mismatch", "diagnostics.trims.spinal.removed_slots row is not an object")
+            continue
+        slot_id = row.get("slot_id")
+        slot = slot_by_id.get(slot_id)
+        if slot is None or slot_id in seen_slots or slot_id in removed_slot_ids:
+            fail(
+                "trim_mismatch",
+                f"spinal removed_slots names {slot_id!r}, not a distinct "
+                "unassigned slot",
+                slot_id if isinstance(slot_id, str) else None,
+            )
+            continue
+        candidate = next(
+            (
+                c
+                for c in slot.get("candidates") or []
+                if c.get("exercise_id") == row.get("exercise_id")
+            ),
+            None,
+        )
+        if candidate is None:
+            fail(
+                "trim_mismatch",
+                f"spinal removed_slots exercise {row.get('exercise_id')!r} "
+                f"is not in slot {slot_id}'s pool",
+                slot_id,
+            )
+            continue
+        removed_slot_ids.append(str(slot_id))
+        pretrim_chosen.append((slot, candidate, {}))
+    pretrim_chosen.sort(key=lambda row: template_order.index(row[0]["id"]))
+    pretrim_seen = [slot["id"] for slot, _c, _e in pretrim_chosen]
+
     grouped: dict[str, str] = {}
     for group in document.get("choose_one_groups") or []:
         for slot_id in group.get("slot_ids") or []:
             grouped[slot_id] = group["id"]
     for group in document.get("choose_one_groups") or []:
-        emitted = [s for s in group.get("slot_ids") or [] if s in seen_slots]
+        emitted = [s for s in group.get("slot_ids") or [] if s in pretrim_seen]
         alternatives = [slot_by_id[s] for s in group.get("slot_ids") or [] if s in slot_by_id]
         any_eligible = any(_eligible(slot, eligibility) for slot in alternatives)
         has_main = any(slot.get("role") == "main" for slot in alternatives)
@@ -1109,7 +1579,7 @@ def validate_output(
                 "that is typed infeasibility, not a skip",
             )
     for slot in slots:
-        if slot["id"] in seen_slots or slot["id"] in grouped:
+        if slot["id"] in pretrim_seen or slot["id"] in grouped:
             continue
         if slot.get("role") == "main" or (
             slot.get("essential") and _eligible(slot, eligibility)
@@ -1129,9 +1599,20 @@ def validate_output(
                 slot["id"],
             )
 
-    under_added, under_outcome = _under_mev_plan(document, chosen)
+    under_added, under_outcome = _under_mev_plan(document, pretrim_chosen)
+    # Reduction pre-pass over the pre-trim winner, then trims, so
+    # final-entry checks can judge trimmed sets/refs.
     reductions: list[dict[str, Any]] = []
-    for position, (slot, candidate, entry) in enumerate(chosen):
+    expected_loads: list[dict[str, Any]] = []
+    for position, (slot, candidate, _entry) in enumerate(pretrim_chosen):
+        pre_sets = int(slot["scheme"]["sets"]) + under_added[position]
+        expected = _expected_load(slot, candidate, document, pre_sets=pre_sets)
+        expected_loads.append(expected)
+        reductions.append(expected["reduction"])
+    trim_sets, trim_removed, trim_refs, trim_outcome, trim_warnings = _trims(
+        document, pretrim_chosen, reductions, under_outcome
+    )
+    for position, (slot, candidate, entry) in enumerate(pretrim_chosen):
         slot_id = slot["id"]
         reason = hard_exclusion_reason(slot, candidate, eligibility)
         if reason is not None:
@@ -1160,12 +1641,12 @@ def validate_output(
                 )
         scheme = slot["scheme"]
         dup_name, final_low, final_high, _fallback = _final_scheme(slot, candidate)
-        pre_sets = int(scheme["sets"]) + under_added[position]
-        expected = _expected_load(slot, candidate, document, pre_sets=pre_sets)
-        reduction = expected["reduction"]
-        reductions.append(reduction)
+        expected = expected_loads[position]
+        reduction = reductions[position]
+        if trim_removed[position]:
+            continue
         expected_scheme = {
-            "sets": reduction["sets"],
+            "sets": trim_sets[position],
             "reps_low": final_low,
             "reps_high": final_high,
             "rir_low": scheme.get("rir_low"),
@@ -1182,7 +1663,13 @@ def validate_output(
                     slot_id,
                 )
         got_reduction = entry.get("load_reduction") or {}
-        for field, want in reduction["load_reduction"].items():
+        want_reduction = dict(reduction["load_reduction"])
+        want_refs = list(want_reduction["rationale_refs"])
+        for ref in trim_refs[position]:
+            if ref not in want_refs:
+                want_refs.append(ref)
+        want_reduction["rationale_refs"] = want_refs
+        for field, want in want_reduction.items():
             got = got_reduction.get(field)
             matches = (
                 _close(got, want, tol=1e-9) if isinstance(want, float) else got == want
@@ -1235,7 +1722,50 @@ def validate_output(
                 f"{expected['effective_rir']!r}",
                 slot_id,
             )
+        if entry.get("flare_state") != reduction["flare_state"]:
+            fail(
+                "back_flare_mismatch",
+                f"{slot_id} flare_state {entry.get('flare_state')!r} != "
+                f"recomputed {reduction['flare_state']!r}",
+                slot_id,
+            )
+        want_dose = reduction["dose_load_kg"]
+        got_dose = entry.get("dose_load_kg")
+        if (want_dose is None) != (got_dose is None) or (
+            want_dose is not None and not _close(got_dose, want_dose, tol=1e-9)
+        ):
+            fail(
+                "back_flare_mismatch",
+                f"{slot_id} dose_load_kg {got_dose!r} != recomputed {want_dose!r}",
+                slot_id,
+            )
+        if bool(entry.get("load_stack_capped")) != reduction["stack_capped"]:
+            fail(
+                "load_stack_mismatch",
+                f"{slot_id} load_stack_capped "
+                f"{entry.get('load_stack_capped')!r} != recomputed "
+                f"{reduction['stack_capped']!r}",
+                slot_id,
+            )
         reasons = entry.get("modifier_reasons") or []
+        stack_reason = (
+            f"load_stack_cap:floor"
+            f"{float(((document.get('settings') or {}).get('modifiers') or {})['automatic_load_stack_floor']):.3f}"
+        )
+        if reduction["stack_capped"] and reduction["core_solved"]:
+            if stack_reason not in reasons:
+                fail(
+                    "load_stack_mismatch",
+                    f"{slot_id} modifier_reasons {reasons} lacks {stack_reason}",
+                    slot_id,
+                )
+        elif stack_reason in reasons:
+            fail(
+                "load_stack_mismatch",
+                f"{slot_id} modifier_reasons {reasons} carries {stack_reason} "
+                "although the cap did not bind core-solved",
+                slot_id,
+            )
         if candidate.get("e1rm_basis") is None and reasons:
             fail(
                 "load_inconsistent",
@@ -1261,7 +1791,7 @@ def validate_output(
             candidate,
             document,
             expected["adjusted_e1rm_kg"],
-            effective_sets=reduction["sets"],
+            effective_sets=trim_sets[position],
             reduction=reduction,
         )
         got_top = entry.get("top_set")
@@ -1353,7 +1883,7 @@ def validate_output(
     charged: set[str] = set()
     session_spinal = 0.0
     spinal_known = True
-    for slot, candidate, _entry in chosen:
+    for slot, candidate, _entry in pretrim_chosen:
         exercise_id = candidate["exercise_id"]
         if exercise_id in charged:
             continue
@@ -1390,7 +1920,7 @@ def validate_output(
             )
 
     required = constraints.get("required_patterns") or []
-    uncovered = _uncovered_required(required, [c for _s, c, _e in chosen])
+    uncovered = _uncovered_required(required, [c for _s, c, _e in pretrim_chosen])
     # Relaxation is structural (omitted_required_patterns), never
     # parsed from the warning message. A relaxed pattern is excused
     # only when no eligible candidate in any slot could cover it;
@@ -1499,7 +2029,10 @@ def validate_output(
         )
 
     quality = diagnostics.get("quality_key") or {}
-    stable = [f"{entry.get('slot_id')}={entry.get('exercise_id')}" for entry in assignment]
+    stable = [
+        f"{slot['id']}={candidate.get('exercise_id')}"
+        for slot, candidate, _e in pretrim_chosen
+    ]
     if quality.get("stable_order") is not None and quality["stable_order"] != stable:
         fail(
             "diagnostics_inconsistent",
@@ -1516,7 +2049,7 @@ def validate_output(
             fail("undulation_mismatch", "undulation outcome present without a plan")
     else:
         expected_applied = []
-        for slot, candidate, _entry in chosen:
+        for slot, candidate, _entry in pretrim_chosen:
             name, low, high, fallback_used = _final_scheme(slot, candidate)
             if name is None:
                 continue
@@ -1588,12 +2121,12 @@ def validate_output(
         ),
         "lift_reduced": [
             candidate.get("exercise_id")
-            for (_slot, candidate, _entry), row in zip(chosen, reductions, strict=True)
+            for (_slot, candidate, _entry), row in zip(pretrim_chosen, reductions, strict=True)
             if row["lift_stepped"]
         ],
         "per_lift": {
             candidate.get("exercise_id"): row["per_lift"]
-            for (_slot, candidate, _entry), row in zip(chosen, reductions, strict=True)
+            for (_slot, candidate, _entry), row in zip(pretrim_chosen, reductions, strict=True)
         },
     }
     if diagnostics.get("load_adjustment") != expected_load_adjustment:
@@ -1699,6 +2232,117 @@ def validate_output(
             fail(
                 "deload_mismatch",
                 "deload suggestion warning present without a suggestion",
+            )
+
+    # Back-flare / load-stack / trim diagnostics (schema v8):
+    # outcomes and warnings must match recomputation exactly.
+    flare_facts = document.get("back_flare")
+    if flare_facts:
+        expected_back_flare: dict[str, Any] | None = {
+            "held": [
+                candidate.get("exercise_id")
+                for (_slot, candidate, _entry), row in zip(
+                    pretrim_chosen, reductions, strict=True
+                )
+                if row["hold_raised"]
+            ],
+            "reviewed_unchanged": [
+                candidate.get("exercise_id")
+                for (_slot, candidate, _entry), row in zip(
+                    pretrim_chosen, reductions, strict=True
+                )
+                if row["flare_state"] == "reviewed"
+            ],
+            "dose": [
+                candidate.get("exercise_id")
+                for (_slot, candidate, _entry), row in zip(
+                    pretrim_chosen, reductions, strict=True
+                )
+                if row["flare_state"] == "dose" and row["dose_load_kg"] is not None
+            ],
+        }
+        parts = []
+        if expected_back_flare["held"]:
+            parts.append("held " + ", ".join(expected_back_flare["held"]))
+        if expected_back_flare["dose"]:
+            parts.append("erector dose " + ", ".join(expected_back_flare["dose"]))
+        if expected_back_flare["reviewed_unchanged"]:
+            parts.append(
+                "reviewed unchanged "
+                + ", ".join(expected_back_flare["reviewed_unchanged"])
+            )
+        level = int(flare_facts.get("level") or 0)
+        want_back_flare: tuple[str, str] | None = (
+            "back_flare",
+            f"MOD-BACK-001: {'mild ' if level == 1 else ''}back flare "
+            f"(level {level}, {flare_facts.get('on') or ''}); "
+            + ("; ".join(parts) if parts else "no item needed a change"),
+        )
+    else:
+        expected_back_flare = None
+        want_back_flare = None
+    if diagnostics.get("back_flare") != expected_back_flare:
+        fail(
+            "back_flare_mismatch",
+            f"diagnostics.back_flare {diagnostics.get('back_flare')!r} != "
+            f"recomputed {expected_back_flare!r}",
+        )
+    stack_floor = float(
+        ((document.get("settings") or {}).get("modifiers") or {})[
+            "automatic_load_stack_floor"
+        ]
+    )
+    expected_stack = {
+        "floor": stack_floor,
+        "capped": [
+            candidate.get("exercise_id")
+            for (_slot, candidate, _entry), row in zip(
+                pretrim_chosen, reductions, strict=True
+            )
+            if row["stack_capped"]
+        ],
+    }
+    if not _deep_close(diagnostics.get("load_stack"), expected_stack):
+        fail(
+            "load_stack_mismatch",
+            f"diagnostics.load_stack {diagnostics.get('load_stack')!r} != "
+            f"recomputed {expected_stack!r}",
+        )
+    if not _deep_close(diagnostics.get("trims"), trim_outcome):
+        fail(
+            "trim_mismatch",
+            f"diagnostics.trims {diagnostics.get('trims')!r} != "
+            f"recomputed {trim_outcome!r}",
+        )
+    want_pairs: list[tuple[str, str]] = []
+    if want_back_flare is not None:
+        want_pairs.append(want_back_flare)
+    if expected_stack["capped"]:
+        want_pairs.append((
+            "load_stack_cap",
+            f"automatic load stack capped at "
+            f"{(1.0 - stack_floor) * 100:.0f}% reduction: "
+            + ", ".join(expected_stack["capped"]),
+        ))
+    want_pairs.extend(trim_warnings)
+    for pair in want_pairs:
+        if pair not in warning_pairs:
+            fail(
+                "trim_mismatch" if pair[0].endswith("trim") or "volume" in pair[0]
+                else "back_flare_mismatch" if pair[0] == "back_flare"
+                else "load_stack_mismatch",
+                f"warning missing: {pair}",
+            )
+    for code in (
+        "back_flare", "load_stack_cap", "exposure_trim",
+        "volume_cap_over_mrv", "volume_cap", "spinal_trim",
+    ):
+        got_count = sum(1 for got_code, _msg in warning_pairs if got_code == code)
+        want_count = sum(1 for want_code, _msg in want_pairs if want_code == code)
+        if got_count != want_count:
+            fail(
+                "trim_mismatch",
+                f"{code} warning count {got_count} != recomputed {want_count}",
             )
     warning_codes = [w.get("code") for w in output.get("warnings") or []]
     if bool(search.get("budget_bound")) != ("search_budget_bound" in warning_codes):

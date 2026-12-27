@@ -2,8 +2,10 @@
 
 **Status:** describes the flagged Rust prescriber as built (issues #80
 and #88, stacked PRs #89–#93, part B forced substitution, issue #96
-first PR: DUP + under-MEV in the core, and issue #96 PR A: deload +
-injury ceiling/per-lift in the core, schema v7). It is the "what actually runs" companion
+first PR: DUP + under-MEV in the core, issue #96 PR A: deload +
+injury ceiling/per-lift in the core, and issue #96 PR B:
+back-flare, exposure/MRV/spinal trims and load-stack cap in the
+core, schema v8). It is the "what actually runs" companion
 to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
 resolver, still the production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
@@ -22,10 +24,11 @@ is explicitly not required (owner decision, 2026-12-26).
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v7)
+export (Python) → input document (JSON, schema v8)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
+                  → back-flare hold/dose → load-stack cap → trims
                   → loads/modifiers/top-set/warm-ups for the winner)
   → independent validity check (Python, rust_validity)
   → conversion to the existing prescription/snapshot format
@@ -75,6 +78,10 @@ flag-off ones. This covers, among others:
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
 | Specificity neutral + exposure ordinal classes | `config/resolver-role-quality.v1.yaml` (`specificity.missing`, `exposure.classes`) | `settings.role_quality.specificity/exposure` |
+| Back-flare dose + stack floor | `config/thresholds.v1.yaml` `modifiers:` | `back_flare` facts + `settings.modifiers.automatic_load_stack_floor` |
+| Exposure trim guardrails | `config/exposure.v1.yaml` `trim:` | `trims.exposure` |
+| MRV landmarks + cap switch | `config/volume.v1.yaml` | `trims.mrv` |
+| Spinal cap/costs/band factors | `PRG-SPINE-001` params + profile overrides | `trims.spinal` + candidate `spinal_cost` |
 
 Power membership is the registry family, not a compiled pattern set:
 moving a pattern into or out of `family: power` in
@@ -95,7 +102,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 7) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 8) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
 | `EPS` / `EPSILON` float tolerances | validity checker, core evaluator | Representation-error absorption, far below any policy quantity |
@@ -112,11 +119,16 @@ Two values that look alike are deliberately distinct knobs:
   coincidence; tuning one must not move the other.
 - `modifiers.core_min_factor` (0.75) bounds the combined **core**
   modifier factor (flare × continuity) inside Rust load solving.
-  `modifiers.automatic_load_stack_floor` (0.80) is the Python
-  automatic load-stack guard over the cumulative factor including
-  injury/lift/deload reduction; it runs as a post-conversion reducer
-  flag-on (moving to the core in issue #96 PR B) and in the Python
-  pipeline flag-off, so one YAML value governs both paths. The stack
+  `modifiers.automatic_load_stack_floor` is the automatic
+  load-stack guard over the cumulative factor including
+  injury/lift/deload reduction; the core applies it flag-on
+  (issue #96 PR B) and the Python pipeline flag-off, so one YAML
+  value governs both paths. No code default remains for the #96
+  policy keys (`primary_rir_cap`, load-adjustment weights/
+  corroborating, `load_ceiling`, exposure trim guardrails, MRV
+  landmarks, spinal params): a missing YAML key fails fast on
+  both paths, and registry defaults for those keys derive from
+  YAML. The stack
   floor is stricter because it sees more of the stack; the technique
   throttle runs after it and may still go below.
 
@@ -291,23 +303,35 @@ One owner per stage; nothing runs twice. The full table is in
   the under-MEV added set are decided in the core, before loads;
   neither Python reducer runs flag-on. Notes/warnings keep Python
   parity from core diagnostics.
-- **Python post-conversion reducers**: back-flare effort
-  hold/erector dose (core already floored covered items; the hold
-  reviews, never cuts twice), automatic load-stack cap (§2), VBT
-  targets, exposure/MRV/spinal trims, technique throttle, minimum
-  session, time fit, finalise. Reducers only trim or reduce; they
-  never re-select. Warm-ups rebuild when a reducer moves a load;
-  top-set groups reconcile. Remaining moves: back-flare + trims +
-  stack cap (issue #96 PR B), technique throttle + minimum session
-  + time fit (PR C). Core deload/injury arithmetic now precedes
-  those stages — a deliberate order deviation from the Python
-  pipeline; most-restrictive load factors prevent double cuts, and
-  RIR floors/caps compose in core order (technique throttle compares
-  against the cumulative load factor, so it cannot cut load twice,
-  but its RIR floor now applies after the deload add).
+- **Back-flare, load-stack and trims are core-owned** (issue #96
+  PR B, schema v8): the exporter supplies dated-state flare
+  level/date, YAML erector dose, per-candidate hold/dose policy,
+  the YAML stack floor, and trim facts (exposure signal/groups +
+  guardrails, MRV landmarks + prior-7-day sets, spinal week/cap/
+  prior scaled cost + band factors — history judged adapter-side,
+  arithmetic in the core). Hold is a max-RIR floor (reviewed when
+  already there, never a second cut); a full-flare erector dose
+  caps sets/load and is exempt from the stack raise; the stack
+  cap raises cumulative factors below the floor back to it;
+  exposure/MRV/spinal trims then remove non-essential work only,
+  in Python stage order. Selection, quality key and pre-trim
+  notes judge the pre-trim winner; ledger/time describe the
+  final trimmed session; top-set structure is decided after
+  trims at final sets/load/RIR, and a raised main hold blocks it.
+  No Python back-flare/stack/trim reducer or top-set reconcile
+  runs flag-on; notes/warnings keep Python parity from core
+  diagnostics (exposure warning names the configured take).
+- **Python post-conversion reducers**: VBT targets, technique
+  throttle, minimum session, time fit, finalise. Reducers only
+  trim or reduce; they never re-select. Remaining move:
+  technique throttle + minimum session + time fit (PR C). Core
+  deload/injury/back-flare/stack/trim arithmetic precedes those
+  stages — a deliberate order deviation from the Python pipeline;
+  most-restrictive load factors prevent double cuts, and RIR
+  floors/caps compose in core order.
 - **Top-set structure** is core-owned, gated on blockers plus supplied
   `top_set_would_apply` not false, and sees the final DUP scheme:
-  groups use final reps/effective sets and the per-final-scheme top
+  groups use final reps/trimmed sets and the per-final-scheme top
   RIR (fallback RIR for a fallback candidate; null resolved RIR
   withholds as outside policy). Blocked required intent is
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
@@ -385,17 +409,16 @@ pick:
    overlay the base. Provenance refs carry `rust_forced_substitution`
    plus `PRG-RIR-001`; Rust warnings surface in the amendment
    warnings.
-5. **Python-owned reducers mirror generation.** Back-flare effort
-   and continuity are core modifiers. The generation back-flare stage
-   then runs on the single item: the effort hold is a max-RIR floor,
-   so a core-floored item reviews unchanged (no second cut) while a
-   hold case the core does not cover (mild flare on a spinal
-   accessory; high-fatigue-spinal with no spinal cost) is still held;
-   the direct-erector dose ceiling applies on a full flare only, as
-   in generation — with the current injury links a direct-erector
-   pick under an active flare refuses earlier as injury-excluded, so
+5. **Back-flare/stack core-owned, trims neutralised.** The forced
+   candidate carries its hold/dose policy and the session
+   back-flare facts, so the core holds/doses and stack-caps the
+   single item exactly as in generation; no Python back-flare
+   stage runs. Exposure/MRV/spinal trims are neutralised on
+   prune (session-selection shaping; the rest of the session is
+   fixed). With the current injury links a direct-erector pick
+   under an active flare refuses earlier as injury-excluded, so
    the dose binds only if those links or the taxonomy change.
-   Warm-ups rebuild only if that stage moved load/sets. VBT attaches
+   VBT attaches
    to the final load through the same code as the Python substitution
    path: a substituted lift with a trustworthy calibration gets its
    target, a stale target is never carried across, and no target is
@@ -440,7 +463,7 @@ per-group target/done sets and the weekly band from
 component and volume closeness the fourth, so among fixed-set slot
 options the search prefers assignments landing the week in band and
 near target. The output carries a volume ledger (deficit/surplus vs
-target, band position) as the core's pre-trim record.
+target, band position) over the final trimmed sets.
 
 Consequences, all explicit in prescription notes rather than silent:
 
@@ -469,8 +492,11 @@ Consequences, all explicit in prescription notes rather than silent:
   `blocked` when enabled-but-unmet), warnings are `MOD-VOL-002` /
   `MOD-INJURY-001`, the touched item carries the `MOD-VOL-002`
   rationale ref, and exposure trim skips touched exercises.
-- **One-directional trims still run** as Python reducers: exposure
-  trim, MRV volume cap, spinal trim remove non-essential work only.
+- **One-directional trims are core-owned** (issue #96 PR B):
+  exposure trim, MRV volume cap and spinal trim remove
+  non-essential work only, from exported facts; the spinal trim
+  judges planned intensity by the Epley ratio at final reps/RIR
+  rather than Python's load/e1RM ratio.
 - All 15 Python notes keys are present flag-on (parity-tested), so web
   preview and coaching consumers never read a missing key; dropped
   stages say so in their note.

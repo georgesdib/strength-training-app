@@ -25,6 +25,7 @@ INTENSITY_FACTORS = [
 
 def rule(excluded=()):
     return SimpleNamespace(params={
+        "cap": 6,
         "costs": {"trap_bar_deadlift": 2, "back_extension": 1},
         "set_factors": SET_FACTORS,
         "intensity_factors": INTENSITY_FACTORS,

@@ -16,7 +16,7 @@ from strength_coach.domain.symptoms import flare_from
 from strength_coach.features import attendance as attendance_feature
 from strength_coach.features import cardio_metrics, strength_trend, training_day, volume
 from strength_coach.features import measurements as measurements_feature
-from strength_coach.rules import RuleContext, evaluate, load_document
+from strength_coach.rules import RuleContext, evaluate, load_document, registry
 from strength_coach.store import queries
 from strength_coach.utils import exercises
 
@@ -229,7 +229,7 @@ def _spinal(conn, start: dt.date, end: dt.date) -> dict:
     verdict = evaluate(document, context).verdict("PRG-SPINE-001")
     details = verdict.details or {}
     costs = details.get("weighted_costs", {}) or {}
-    cap = float(details.get("cap", 3))
+    cap = float(details.get("cap") or registry.spinal_params(document.rule("PRG-SPINE-001"))["cap"])
     weeks = {}
     for week, cost in costs.items():
         try:

@@ -198,7 +198,7 @@ def build_facts(
         sessions=sessions,
         week=week,
         week_cost=week_cost,
-        spine_cap=float(spine_rule.params.get("cap", 3)),
+        spine_cap=float(registry.spinal_params(spine_rule)["cap"]),
         essential_slots=tuple(essential),
         rep_ranges=rep_ranges,
         accessory_ranges=accessories,

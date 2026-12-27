@@ -44,7 +44,10 @@ fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
 /// final sets/reps; `adjusted` is post-reduction; `rir_bump` and
 /// `effective_rir` come from `programme::reduce_slot`;
 /// `deload_applied` is the decision-fact blocker (any applied scope
-/// blocks, as the Python planner did).
+/// blocks, as the Python planner did) and `hold_raised` the
+/// back-flare effort hold actually raising the main RIR (schema
+/// v8): a safety hold keeps straight sets rather than flattening
+/// into a near-normal top set, as the Python planner ruled.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn decide(
@@ -54,6 +57,7 @@ pub fn decide(
     modifiers: &ModifierInputs,
     adjusted: Option<&Adjusted>,
     deload_applied: bool,
+    hold_raised: bool,
     rir_bump: u32,
     effective_rir: Option<u32>,
 ) -> Option<TopSetBlock> {
@@ -73,6 +77,8 @@ pub fn decide(
         Some("taper")
     } else if b.flare || modifiers.flare_level.is_some_and(|l| l >= 2) {
         Some("flare")
+    } else if hold_raised {
+        Some("back_flare_hold")
     } else {
         None
     };
@@ -208,6 +214,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             false,
+            false,
             0,
             Some(2),
         )
@@ -229,6 +236,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             true,
+            false,
             0,
             Some(2),
         )
@@ -245,6 +253,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             true,
+            false,
             0,
             Some(2),
         )
@@ -258,6 +267,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             true,
+            false,
             0,
             Some(2),
         )
@@ -284,6 +294,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             false,
+            false,
             0,
             Some(2),
         )
@@ -299,6 +310,7 @@ mod tests {
             &doc.constraints.top_set,
             &doc.modifiers,
             Some(&adj),
+            false,
             false,
             0,
             Some(2),
@@ -316,6 +328,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             false,
+            false,
             0,
             Some(2),
         )
@@ -329,6 +342,7 @@ mod tests {
             &doc.constraints.top_set,
             &doc.modifiers,
             Some(&adj),
+            false,
             false,
             0,
             Some(2),
@@ -345,6 +359,7 @@ mod tests {
             &doc.constraints.top_set,
             &doc.modifiers,
             Some(&adj),
+            false,
             false,
             0,
             Some(2),
@@ -368,6 +383,7 @@ mod tests {
             &doc.modifiers,
             Some(&adj),
             false,
+            false,
             0,
             Some(2),
         )
@@ -388,6 +404,7 @@ mod tests {
             &doc.modifiers,
             None,
             false,
+            false,
             0,
             None,
         )
@@ -401,9 +418,32 @@ mod tests {
             &doc.modifiers,
             None,
             false,
+            false,
             0,
             None
         )
         .is_none());
+    }
+
+    #[test]
+    fn back_flare_hold_raised_blocks_structure() {
+        let (doc, s, c) = setup(TopSetIntent::Preferred);
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            true,
+            0,
+            Some(3),
+        )
+        .unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("back_flare_hold"))
+        );
     }
 }

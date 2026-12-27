@@ -189,6 +189,58 @@ fn deload_neutral() -> DeloadInput {
     }
 }
 
+fn trim_facts() -> TrimFacts {
+    TrimFacts {
+        exposure: ExposureTrimFacts {
+            enabled: false,
+            signal: "unknown".to_string(),
+            ratio: None,
+            abstain: Vec::new(),
+            groups: Vec::new(),
+            max_sets_per_session: 2,
+            max_sets_per_item: 1,
+            floor_sets: 1,
+        },
+        mrv: MrvTrimFacts {
+            enabled: true,
+            groups: Vec::new(),
+        },
+        spinal: SpinalTrimFacts {
+            week: "2027-W01".to_string(),
+            cap: 6.0,
+            prior_cost: 0.0,
+            set_factors: vec![
+                BandFactor {
+                    max: 3.0,
+                    factor: 0.85,
+                },
+                BandFactor {
+                    max: 5.0,
+                    factor: 1.0,
+                },
+                BandFactor {
+                    max: 1000.0,
+                    factor: 1.15,
+                },
+            ],
+            intensity_factors: vec![
+                BandFactor {
+                    max: 0.75,
+                    factor: 0.85,
+                },
+                BandFactor {
+                    max: 0.85,
+                    factor: 1.0,
+                },
+                BandFactor {
+                    max: 10.0,
+                    factor: 1.15,
+                },
+            ],
+        },
+    }
+}
+
 fn modifier_inputs() -> ModifierInputs {
     ModifierInputs {
         flare_level: Some(0),
@@ -207,6 +259,7 @@ fn modifier_settings() -> ModifierSettings {
         continuity_anchor_max_excess: 0.0,
         min_factor: 0.75,
         max_factor: 1.0,
+        automatic_load_stack_floor: 0.8,
     }
 }
 
@@ -283,6 +336,9 @@ fn candidate(
         continuity: None,
         top_set_safety_override: false,
         load_adjustment: CandidateLoadAdjustment::default(),
+        back_flare_policy: BackFlarePolicy::None,
+        bodyweight: false,
+        decay_factor: 1.0,
         equipment: None,
     }
 }
@@ -434,6 +490,8 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     undulation: None,
                     under_mev: under_mev_disabled(),
                     deload: deload_neutral(),
+                    back_flare: None,
+                    trims: trim_facts(),
                     settings: Settings {
                         dwell: DwellSettings {
                             target: 7,
@@ -737,6 +795,8 @@ fn document_single_slot() -> ResolverInput {
         undulation: None,
         under_mev: under_mev_disabled(),
         deload: deload_neutral(),
+        back_flare: None,
+        trims: trim_facts(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,

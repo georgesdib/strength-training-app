@@ -1,7 +1,9 @@
 //! Programme shaping owned by the core (issue #96): DUP (weekly
 //! undulation) final-scheme resolution, the under-MEV accessory-set
-//! obligation, and (schema v7, PR A) the injury-ceiling / per-lift /
-//! deload load-reduction arithmetic.
+//! obligation, (schema v7, PR A) the injury-ceiling / per-lift /
+//! deload load-reduction arithmetic, and (schema v8, PR B) the
+//! back-flare effort hold / erector-dose ceiling, the automatic
+//! load-stack cap, and the exposure/MRV/spinal trims.
 //!
 //! DUP: the adapter resolves the YAML cycle + block anchor into a
 //! per-slot scheme/fallback/exclusion fact (`input::DupSlot`); the
@@ -34,9 +36,11 @@
 //! likewise sit outside the key: the ceiling, per-lift step and
 //! deload are applied to the winner only, never selection criteria.
 
-use crate::input::{Candidate, LandmarkStatus, ResolverInput, SlotInput};
+use crate::input::{BackFlarePolicy, Candidate, LandmarkStatus, ResolverInput, SlotInput};
 use crate::output::{
-    DupApplied, UnderMevBlock, UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
+    BackFlareOutcome, DupApplied, ExposureTrimOutcome, LoadStackOutcome, MrvReduction,
+    MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
+    UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
 use crate::role_quality::Chosen;
 
@@ -577,6 +581,14 @@ pub struct ReducedSlot {
     pub deload_changed_sets: bool,
     pub deload_changed_load: bool,
     pub deload_rir_capped: bool,
+    /// Final back-flare state: `none`/`hold`/`reviewed`/`dose`.
+    pub flare_state: String,
+    /// Erector-dose load ceiling when the dose branch ran.
+    pub dose_load_kg: Option<f64>,
+    /// The effort hold actually raised the RIR (top-set blocker).
+    pub hold_raised: bool,
+    /// The load-stack cap raised this item to the supplied floor.
+    pub stack_capped: bool,
 }
 
 fn round3(value: f64) -> f64 {
@@ -780,11 +792,119 @@ pub fn reduce_slot(
         rationale_refs.push("MOD-DELOAD-001".to_string());
     }
 
+    // Back-flare stage (schema v8, PR B; DEC-BACK-03/DEC-SPINE-07):
+    // after the injury/per-lift/deload reduction, as the flag-on
+    // Python stage ran. The effort hold floors RIR at the supplied
+    // flare floor — the core flare modifier already floored
+    // main/spinal items, so this binds exactly the items it did
+    // not cover (essential support, high-fatigue work with no
+    // spinal cost, mild-flare spinal accessories) and reviews the
+    // rest unchanged, never a second cut. The dose ceiling caps
+    // direct-erector sets/load on a full flare; a mild flare holds
+    // effort only and leaves the dose alone.
+    let mut flare_state = "none".to_string();
+    let mut dose_load_kg: Option<f64> = None;
+    let mut hold_raised = false;
+    let mut hold_resolve_ratio = 1.0;
+    if let Some(flare) = &input.back_flare {
+        match candidate.back_flare_policy {
+            BackFlarePolicy::Hold => {
+                if let Some(rir) = effective_rir {
+                    let floor = if flare.level == 1 {
+                        input.settings.modifiers.mild_flare_rir_floor
+                    } else {
+                        input.settings.modifiers.flare_rir_floor
+                    };
+                    if rir < floor {
+                        hold_resolve_ratio = (1.0 + f64::from(slot.scheme.reps_low + rir) / 30.0)
+                            / (1.0 + f64::from(slot.scheme.reps_low + floor) / 30.0);
+                        effective_rir = Some(floor);
+                        hold_raised = true;
+                        flare_state = "hold".to_string();
+                        rationale_refs.push("MOD-BACK-001".to_string());
+                        if let Some(on) = &flare.on {
+                            rationale_refs.push(format!("symptom:{on}"));
+                        }
+                    } else {
+                        flare_state = "reviewed".to_string();
+                    }
+                } else {
+                    // Quality/power work carries no RIR to hold; the
+                    // policy state stands, unreviewed, as Python left it.
+                    flare_state = "hold".to_string();
+                }
+            }
+            BackFlarePolicy::Dose => {
+                if flare.level >= 2 {
+                    let capped_sets = sets.min(flare.erector_sets);
+                    let differs = capped_sets != sets
+                        || !candidate.bodyweight
+                        || flare.erector_added_kg != 0.0;
+                    sets = capped_sets;
+                    dose_load_kg = Some(flare.erector_added_kg);
+                    if differs {
+                        flare_state = "dose".to_string();
+                        rationale_refs.push("MOD-BACK-001".to_string());
+                        if let Some(on) = &flare.on {
+                            rationale_refs.push(format!("symptom:{on}"));
+                        }
+                    } else {
+                        flare_state = "reviewed".to_string();
+                    }
+                } else {
+                    flare_state = "dose".to_string();
+                }
+            }
+            BackFlarePolicy::None => {}
+        }
+    }
+
+    // Automatic load-stack cap (schema v8, PR B): independent
+    // safety cuts may not compound past the supplied floor. The
+    // cumulative factor is what the Python item recorded — for a
+    // core-solved load, adjusted/basis (flare/continuity, injury
+    // factor, deload ratio; decay is already in the basis); for an
+    // adapter-supplied load, the builder's decay factor (e1RM
+    // slots with a basis only) times factor and deload ratio. The
+    // effort hold does not move the factor (it re-solves at an
+    // easier RIR), and a dose-capped item is exempt: the dose is
+    // a ceiling, and raising it back to the floor would undo the
+    // safety cut the cap exists to bound.
+    let stack_floor = input.settings.modifiers.automatic_load_stack_floor;
+    let cumulative = if core_solved {
+        match (&adjusted, &candidate.e1rm_basis) {
+            (Some(adj), Some(basis)) if basis.kg > 0.0 => {
+                adj.e1rm_kg * factor * deload_ratio / basis.kg
+            }
+            _ => factor * deload_ratio,
+        }
+    } else {
+        let builder_factor = if slot.scheme.load_source == crate::input::LoadSource::E1rm
+            && candidate.e1rm_basis.is_some()
+        {
+            candidate.decay_factor
+        } else {
+            1.0
+        };
+        builder_factor * factor * deload_ratio
+    };
+    let stack_capped = dose_load_kg.is_none()
+        && !slot.scheme.power
+        && cumulative < stack_floor - 1e-9
+        && cumulative > 0.0;
+    let stack_raise = if stack_capped {
+        rationale_refs.push("automatic_load_cap".to_string());
+        stack_floor / cumulative
+    } else {
+        1.0
+    };
+
     // Combined ratio for an adapter-supplied load: the factor, the
     // Epley re-solve ratio for the RIR bump at final reps-low (the
-    // load that keeps the same e1RM at the easier RIR), and the
-    // deload ratio. Core-solved loads already include all three via
-    // the scaled adjusted e1RM and final RIR.
+    // load that keeps the same e1RM at the easier RIR), the deload
+    // ratio, the back-flare hold re-solve ratio and the load-stack
+    // raise. Core-solved loads already include all of it via the
+    // scaled adjusted e1RM and final RIR.
     let resolve_ratio = match (base_rir, bumped_rir) {
         (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
             (1.0 + f64::from(slot.scheme.reps_low + base) / 30.0)
@@ -792,11 +912,17 @@ pub fn reduce_slot(
         }
         _ => 1.0,
     };
-    let supplied_load_ratio = factor * resolve_ratio * deload_ratio;
+    let supplied_load_ratio =
+        factor * resolve_ratio * deload_ratio * hold_resolve_ratio * stack_raise;
 
     let adjusted = adjusted.map(|mut adj| {
-        adj.e1rm_kg *= factor * deload_ratio;
-        adj.factor *= factor * deload_ratio;
+        let scale = factor * deload_ratio * if core_solved { stack_raise } else { 1.0 };
+        adj.e1rm_kg *= scale;
+        adj.factor *= scale;
+        if stack_capped && core_solved {
+            adj.reasons
+                .push(format!("load_stack_cap:floor{stack_floor:.3}"));
+        }
         adj
     });
 
@@ -832,6 +958,10 @@ pub fn reduce_slot(
         deload_changed_sets,
         deload_changed_load,
         deload_rir_capped,
+        flare_state,
+        dose_load_kg,
+        hold_raised,
+        stack_capped,
     }
 }
 
@@ -989,6 +1119,518 @@ pub fn deload_suggestion_outcome(
             slot_id: None,
         }),
     )
+}
+
+/// Back-flare outcome + warning for the winning assignment, or
+/// `(None, None)` when no flare was recorded. Warning copy is the
+/// Python stage's exact wording (MOD-BACK-001): held, erector
+/// dose and reviewed-unchanged parts in that order.
+#[must_use]
+pub fn back_flare_outcome(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    reduced: &[ReducedSlot],
+) -> (Option<BackFlareOutcome>, Option<Warning>) {
+    let Some(flare) = &input.back_flare else {
+        return (None, None);
+    };
+    let mut outcome = BackFlareOutcome::default();
+    for (chosen, slot) in assignment.iter().zip(reduced) {
+        let id = chosen.candidate.exercise_id.clone();
+        if slot.hold_raised {
+            outcome.held.push(id.clone());
+        }
+        if slot.flare_state == "dose" && slot.dose_load_kg.is_some() {
+            outcome.dose.push(id.clone());
+        }
+        if slot.flare_state == "reviewed" {
+            outcome.reviewed_unchanged.push(id);
+        }
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !outcome.held.is_empty() {
+        parts.push(format!("held {}", outcome.held.join(", ")));
+    }
+    if !outcome.dose.is_empty() {
+        parts.push(format!("erector dose {}", outcome.dose.join(", ")));
+    }
+    if !outcome.reviewed_unchanged.is_empty() {
+        parts.push(format!(
+            "reviewed unchanged {}",
+            outcome.reviewed_unchanged.join(", ")
+        ));
+    }
+    let mild = flare.level == 1;
+    let message = format!(
+        "MOD-BACK-001: {}back flare (level {}, {}); {}",
+        if mild { "mild " } else { "" },
+        flare.level,
+        flare.on.as_deref().unwrap_or(""),
+        if parts.is_empty() {
+            "no item needed a change".to_string()
+        } else {
+            parts.join("; ")
+        }
+    );
+    (
+        Some(outcome),
+        Some(Warning {
+            code: "back_flare".to_string(),
+            message,
+            slot_id: None,
+        }),
+    )
+}
+
+/// Load-stack cap outcome + warning. Warning copy is the Python
+/// reducer's exact wording, percent from the supplied floor.
+#[must_use]
+pub fn load_stack_outcome(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    reduced: &[ReducedSlot],
+) -> (LoadStackOutcome, Option<Warning>) {
+    let floor = input.settings.modifiers.automatic_load_stack_floor;
+    let capped: Vec<String> = assignment
+        .iter()
+        .zip(reduced)
+        .filter(|(_, slot)| slot.stack_capped)
+        .map(|(chosen, _)| chosen.candidate.exercise_id.clone())
+        .collect();
+    let warning = (!capped.is_empty()).then(|| Warning {
+        code: "load_stack_cap".to_string(),
+        message: format!(
+            "automatic load stack capped at {:.0}% reduction: {}",
+            (1.0 - floor) * 100.0,
+            capped.join(", ")
+        ),
+        slot_id: None,
+    });
+    (LoadStackOutcome { floor, capped }, warning)
+}
+
+/// One winning item as the trims see it: final sets after
+/// DUP/under-MEV/deload/back-flare, before exposure/MRV/spinal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimItem {
+    pub slot_id: String,
+    pub exercise_id: String,
+    pub essential: bool,
+    pub volume_target_key: Option<String>,
+    pub sets: u32,
+    /// Per-exposure spinal base cost (0 = does not count).
+    pub spinal_cost: Option<f64>,
+    pub reps_low: u32,
+    pub effective_rir: Option<u32>,
+    /// Under-MEV added a set here: exposure trim skips it.
+    pub under_mev_touched: bool,
+}
+
+/// Trim result: final sets per position, removed positions,
+/// rationale refs to stamp per position, outcome and warnings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimResult {
+    pub sets: Vec<u32>,
+    pub removed: Vec<bool>,
+    pub rationale_refs: Vec<Vec<String>>,
+    pub outcome: TrimOutcome,
+    pub warnings: Vec<Warning>,
+}
+
+fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
+    let Some(value) = value else { return 1.0 };
+    for band in bands {
+        if value <= band.max {
+            return band.factor;
+        }
+    }
+    1.0
+}
+
+/// Apply the exposure, MRV and spinal trims to the winner, in the
+/// Python pipeline order. One-directional: only non-essential
+/// sets/exposures are removed, never an essential lift, and the
+/// spinal trim removes an exposure only while removal actually
+/// reduces the week's scaled cost — if essential work carries the
+/// overage, the veto stands and is named, not papered over by
+/// deleting unrelated work (MOD-SPINE-001). Selection never saw
+/// any of this; the ledger/time the caller emits describe the
+/// trimmed session actually prescribed.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+#[allow(clippy::if_not_else)] // disabled-first mirrors Python note shapes
+pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
+    let mut sets: Vec<u32> = items.iter().map(|item| item.sets).collect();
+    let mut removed = vec![false; items.len()];
+    let mut refs: Vec<Vec<String>> = vec![Vec::new(); items.len()];
+    let mut warnings: Vec<Warning> = Vec::new();
+
+    // Exposure trim (MOD-EXP-001, opt-in): first eligible accessory
+    // per high group, session budget, per-item cap and floor from
+    // the supplied YAML guardrails. Under-MEV-touched and already
+    // trimmed items are skipped, as Python skipped them.
+    let exposure_facts = &input.trims.exposure;
+    let exposure = if !exposure_facts.enabled {
+        ExposureTrimOutcome {
+            enabled: false,
+            applied: false,
+            signal: None,
+            ratio: None,
+            abstain: Vec::new(),
+            reason: None,
+            trimmed: Vec::new(),
+            groups: Vec::new(),
+        }
+    } else if exposure_facts.signal != "high" {
+        ExposureTrimOutcome {
+            enabled: true,
+            applied: false,
+            signal: Some(exposure_facts.signal.clone()),
+            ratio: exposure_facts.ratio,
+            abstain: exposure_facts.abstain.clone(),
+            reason: None,
+            trimmed: Vec::new(),
+            groups: Vec::new(),
+        }
+    } else {
+        let mut trimmed: Vec<String> = Vec::new();
+        let mut trimmed_rows: Vec<(String, u32)> = Vec::new();
+        let mut budget = exposure_facts.max_sets_per_session;
+        for group in &exposure_facts.groups {
+            if group.signal != "high" || budget == 0 {
+                continue;
+            }
+            for (position, item) in items.iter().enumerate() {
+                if budget == 0 {
+                    break;
+                }
+                if item.essential
+                    || item.under_mev_touched
+                    || trimmed.contains(&item.exercise_id)
+                    || item.volume_target_key.as_deref() != Some(group.group.as_str())
+                    || sets[position] <= exposure_facts.floor_sets
+                {
+                    continue;
+                }
+                let take = exposure_facts
+                    .max_sets_per_item
+                    .min(sets[position] - exposure_facts.floor_sets)
+                    .min(budget);
+                if take == 0 {
+                    continue;
+                }
+                sets[position] -= take;
+                refs[position].push("MOD-EXP-001".to_string());
+                trimmed.push(item.exercise_id.clone());
+                trimmed_rows.push((item.exercise_id.clone(), take));
+                budget -= take;
+                break;
+            }
+        }
+        if trimmed.is_empty() {
+            ExposureTrimOutcome {
+                enabled: true,
+                applied: false,
+                signal: Some("high".to_string()),
+                ratio: exposure_facts.ratio,
+                abstain: Vec::new(),
+                reason: Some("no_eligible_accessory".to_string()),
+                trimmed,
+                groups: exposure_facts.groups.clone(),
+            }
+        } else {
+            warnings.push(Warning {
+                code: "exposure_trim".to_string(),
+                message: format!(
+                    "MOD-EXP-001: exposure ratio {:.2} is high; trimmed {}",
+                    exposure_facts.ratio.unwrap_or(0.0),
+                    trimmed_rows
+                        .iter()
+                        .map(|(id, take)| format!("{id} -{take}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                slot_id: None,
+            });
+            ExposureTrimOutcome {
+                enabled: true,
+                applied: true,
+                signal: Some("high".to_string()),
+                ratio: exposure_facts.ratio,
+                abstain: Vec::new(),
+                reason: None,
+                trimmed,
+                groups: exposure_facts.groups.clone(),
+            }
+        }
+    };
+
+    // MRV volume cap (MOD-VOL-001): per landmark group, prior
+    // window sets plus this session, trim non-essential sets in
+    // template order down to the MRV, never below one set. Group
+    // order is first appearance in the session, as Python's
+    // proposed-groups dict ordered it.
+    let mrv_facts = &input.trims.mrv;
+    let mrv = if !mrv_facts.enabled {
+        MrvTrimOutcome {
+            applied: false,
+            reason: Some("cap_disabled".to_string()),
+            reductions: Vec::new(),
+            warning_count: 0,
+        }
+    } else {
+        let mut group_order: Vec<&str> = Vec::new();
+        for item in items {
+            if let Some(key) = item.volume_target_key.as_deref() {
+                if mrv_facts.groups.iter().any(|g| g.group == key) && !group_order.contains(&key) {
+                    group_order.push(key);
+                }
+            }
+        }
+        let mut reductions: Vec<MrvReduction> = Vec::new();
+        let mut changed_any = false;
+        let mut cap_warnings: Vec<Warning> = Vec::new();
+        for key in group_order {
+            let Some(fact) = mrv_facts.groups.iter().find(|g| g.group == key) else {
+                continue;
+            };
+            let indexes: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.volume_target_key.as_deref() == Some(key))
+                .map(|(position, _)| position)
+                .collect();
+            let mut total: i64 = i64::from(fact.prior_sets)
+                + indexes.iter().map(|&i| i64::from(sets[i])).sum::<i64>();
+            let cap = i64::from(fact.mrv);
+            if total <= cap {
+                continue;
+            }
+            for &position in &indexes {
+                if items[position].essential || total <= cap {
+                    continue;
+                }
+                let cut = (i64::from(sets[position]) - 1).min(total - cap);
+                if cut > 0 {
+                    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+                    let cut = cut as u32;
+                    sets[position] -= cut;
+                    refs[position].push("MOD-VOL-001".to_string());
+                    reductions.push(MrvReduction {
+                        exercise_id: items[position].exercise_id.clone(),
+                        sets_removed: cut,
+                    });
+                    changed_any = true;
+                    total -= i64::from(cut);
+                }
+            }
+            if total > cap {
+                cap_warnings.push(Warning {
+                    code: "volume_cap_over_mrv".to_string(),
+                    message: format!(
+                        "volume: {key} would reach {total} hard sets in 7 days, \
+                         above MRV {}; no non-essential sets left to trim",
+                        fact.mrv
+                    ),
+                    slot_id: None,
+                });
+            }
+        }
+        if changed_any {
+            cap_warnings.push(Warning {
+                code: "volume_cap".to_string(),
+                message: "MOD-VOL-001: trimmed non-essential sets to stay at or \
+                          below the configured MRV"
+                    .to_string(),
+                slot_id: None,
+            });
+        }
+        let warning_count = u32::try_from(cap_warnings.len()).unwrap_or(u32::MAX);
+        warnings.extend(cap_warnings);
+        MrvTrimOutcome {
+            applied: changed_any,
+            reason: None,
+            reductions,
+            warning_count,
+        }
+    };
+
+    // Spinal trim (MOD-SPINE-001): scaled weekly cost — prior cost
+    // plus this session's exposures (base cost per distinct
+    // exercise, set/intensity band factors from the rule params;
+    // planned intensity is the Epley ratio at final reps/RIR).
+    // Cheapest exposure first, then most sets: most work saved per
+    // unit of spinal cost removed.
+    let spinal_facts = &input.trims.spinal;
+    let contribution = |position: usize, sets_now: &[u32]| -> f64 {
+        let item = &items[position];
+        let Some(base) = item.spinal_cost.filter(|cost| *cost > 0.0) else {
+            return 0.0;
+        };
+        let intensity = item
+            .effective_rir
+            .map(|rir| 1.0 / (1.0 + f64::from(item.reps_low + rir) / 30.0));
+        base * band_factor(
+            Some(f64::from(sets_now[position])),
+            &spinal_facts.set_factors,
+        ) * band_factor(intensity, &spinal_facts.intensity_factors)
+    };
+    let week_cost = |kept: &[bool], sets_now: &[u32]| -> f64 {
+        // One exposure per distinct exercise in the proposed
+        // session; a later slot with the same exercise overwrites
+        // the earlier, as the rule's exposure map did.
+        let mut by_exercise: std::collections::BTreeMap<&str, f64> =
+            std::collections::BTreeMap::new();
+        for (position, item) in items.iter().enumerate() {
+            if kept[position] {
+                by_exercise.insert(item.exercise_id.as_str(), contribution(position, sets_now));
+            }
+        }
+        spinal_facts.prior_cost + by_exercise.values().sum::<f64>()
+    };
+    let kept_all = vec![true; items.len()];
+    let cost = week_cost(&kept_all, &sets);
+    let spinal = if cost <= spinal_facts.cap {
+        SpinalTrimOutcome {
+            applied: false,
+            week: spinal_facts.week.clone(),
+            cost: Some(cost),
+            cap: spinal_facts.cap,
+            reason: None,
+            removed: Vec::new(),
+            removed_slots: Vec::new(),
+            cost_before: None,
+            cost_after: None,
+        }
+    } else {
+        let mut candidates: Vec<(f64, std::cmp::Reverse<u32>, usize)> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| !item.essential)
+            .filter_map(|(position, item)| {
+                item.spinal_cost
+                    .filter(|cost| *cost > 0.0)
+                    .map(|cost| (cost, std::cmp::Reverse(sets[position]), position))
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        if candidates.is_empty() {
+            SpinalTrimOutcome {
+                applied: false,
+                week: spinal_facts.week.clone(),
+                cost: Some(cost),
+                cap: spinal_facts.cap,
+                reason: Some("no_non_essential_spinal_work".to_string()),
+                removed: Vec::new(),
+                removed_slots: Vec::new(),
+                cost_before: None,
+                cost_after: None,
+            }
+        } else {
+            let mut kept = kept_all.clone();
+            let mut removed_ids: Vec<String> = Vec::new();
+            let mut removed_slots: Vec<RemovedSlot> = Vec::new();
+            let mut current = cost;
+            for (_, _, position) in candidates {
+                if current <= spinal_facts.cap {
+                    break;
+                }
+                let mut trial = kept.clone();
+                trial[position] = false;
+                let trial_cost = week_cost(&trial, &sets);
+                if trial_cost < current {
+                    kept = trial;
+                    removed[position] = true;
+                    removed_ids.push(items[position].exercise_id.clone());
+                    removed_slots.push(RemovedSlot {
+                        slot_id: items[position].slot_id.clone(),
+                        exercise_id: items[position].exercise_id.clone(),
+                    });
+                    current = trial_cost;
+                }
+            }
+            if removed_ids.is_empty() {
+                SpinalTrimOutcome {
+                    applied: false,
+                    week: spinal_facts.week.clone(),
+                    cost: Some(cost),
+                    cap: spinal_facts.cap,
+                    reason: Some("essential_overage".to_string()),
+                    removed: Vec::new(),
+                    removed_slots: Vec::new(),
+                    cost_before: None,
+                    cost_after: None,
+                }
+            } else {
+                warnings.push(Warning {
+                    code: "spinal_trim".to_string(),
+                    message: format!(
+                        "MOD-SPINE-001: removed {} to keep the week within the \
+                         spinal cap (cost {} -> {}, cap {})",
+                        removed_ids.join(", "),
+                        trim_num(cost),
+                        trim_num(current),
+                        trim_num(spinal_facts.cap)
+                    ),
+                    slot_id: None,
+                });
+                SpinalTrimOutcome {
+                    applied: true,
+                    week: spinal_facts.week.clone(),
+                    cost: None,
+                    cap: spinal_facts.cap,
+                    reason: None,
+                    removed: removed_ids,
+                    removed_slots,
+                    cost_before: Some(cost),
+                    cost_after: Some(current),
+                }
+            }
+        }
+    };
+
+    TrimResult {
+        sets,
+        removed,
+        rationale_refs: refs,
+        outcome: TrimOutcome {
+            exposure,
+            mrv,
+            spinal,
+        },
+        warnings,
+    }
+}
+
+/// Python `%g` formatting for warning copy: six significant
+/// figures, trailing zeros dropped.
+fn trim_num(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    // Six significant figures: format in scientific notation to
+    // learn the decimal exponent, then render fixed or scientific
+    // exactly as Python's `%g` chooses between them.
+    let scientific = format!("{value:.5e}");
+    let exponent: i32 = scientific
+        .split('e')
+        .nth(1)
+        .and_then(|part| part.parse().ok())
+        .unwrap_or(0);
+    if (-4..6).contains(&exponent) {
+        let decimals = usize::try_from(5 - exponent).unwrap_or(0);
+        let text = format!("{value:.decimals$}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        let (mantissa, _) = scientific.split_once('e').unwrap_or((&scientific, ""));
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        format!("{mantissa}e{exponent:+03}")
+    }
 }
 
 #[cfg(test)]
@@ -1166,5 +1808,216 @@ mod reduction_tests {
         let expected = 0.90 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
         assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
         assert_eq!(reduced.effective_rir, Some(4)); // 2 + 1 bump + 1 deload
+    }
+
+    fn flare(level: u8) -> crate::input::BackFlareFacts {
+        crate::input::BackFlareFacts {
+            level,
+            on: Some("2027-01-03".to_string()),
+            erector_sets: 3,
+            erector_added_kg: 0.0,
+        }
+    }
+
+    #[test]
+    fn back_flare_hold_raises_reviews_and_mild_dose_untouched() {
+        // Mild flare, essential support at RIR 1: hold raises to 2.
+        let mut doc = input();
+        doc.back_flare = Some(flare(1));
+        let mut acc = slot("acc", Role::Accessory, true, vec![]);
+        acc.scheme.rir_low = Some(1);
+        let mut cand = candidate("press", "horizontal_push");
+        cand.back_flare_policy = BackFlarePolicy::Hold;
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert!(reduced.hold_raised);
+        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.flare_state, "hold");
+        assert!(reduced
+            .load_reduction
+            .rationale_refs
+            .contains(&"MOD-BACK-001".to_string()));
+        // Already at the floor: reviewed unchanged, no refs.
+        acc.scheme.rir_low = Some(2);
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert!(!reduced.hold_raised);
+        assert_eq!(reduced.flare_state, "reviewed");
+        assert!(reduced.load_reduction.rationale_refs.is_empty());
+        // Mild flare leaves the erector dose alone.
+        let mut dose = candidate("extension", "erector_extension");
+        dose.back_flare_policy = BackFlarePolicy::Dose;
+        let reduced = reduce_slot(&doc, &acc, &dose, None);
+        assert_eq!(reduced.flare_state, "dose");
+        assert_eq!(reduced.dose_load_kg, None);
+        assert_eq!(reduced.sets, 3);
+    }
+
+    #[test]
+    fn back_flare_full_dose_caps_and_bodyweight_reviews() {
+        let mut doc = input();
+        doc.back_flare = Some(flare(2));
+        let mut acc = slot("acc", Role::Accessory, false, vec![]);
+        acc.scheme.sets = 5;
+        let mut cand = candidate("extension", "erector_extension");
+        cand.back_flare_policy = BackFlarePolicy::Dose;
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert_eq!(reduced.dose_load_kg, Some(0.0));
+        assert_eq!(reduced.flare_state, "dose");
+        // Bodyweight within the cap at added 0: reviewed.
+        acc.scheme.sets = 3;
+        cand.bodyweight = true;
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.flare_state, "reviewed");
+        assert_eq!(reduced.dose_load_kg, Some(0.0));
+    }
+
+    #[test]
+    fn load_stack_cap_raises_core_solved_and_supplied_dose_exempt() {
+        // Ceiling 0.30 -> factor 0.85; deload most-restrictive does
+        // not cut further; cumulative 0.85 stays above floor 0.80.
+        // Continuity-style adjusted 0.90 x factor 0.85 = 0.765 < 0.80
+        // binds: adjusted raised back to 0.80 x basis.
+        let doc = input();
+        let main = slot("main", Role::Main, true, vec![]);
+        let mut cand = candidate("squat", "squat");
+        cand.load_adjustment.injury_ceiling = 0.30;
+        basis(&mut cand, 200.0);
+        let mut adj =
+            crate::modifiers::adjust(200.0, &main, &cand, &doc.modifiers, &doc.settings.modifiers);
+        adj.e1rm_kg = 180.0;
+        adj.factor = 0.90;
+        let reduced = reduce_slot(&doc, &main, &cand, Some(adj));
+        assert!(reduced.stack_capped);
+        assert!((reduced.adjusted.unwrap().e1rm_kg - 160.0).abs() < 1e-9);
+        assert!(reduced
+            .load_reduction
+            .rationale_refs
+            .contains(&"automatic_load_cap".to_string()));
+        // Supplied load: decay 0.90 x factor 0.85 = 0.765 binds via
+        // the supplied ratio raise.
+        let mut acc = slot("acc", Role::Accessory, false, vec![]);
+        acc.scheme.load_source = crate::input::LoadSource::DoubleProgression;
+        let mut supplied = candidate("row", "horizontal_pull");
+        supplied.load_adjustment.injury_ceiling = 0.30;
+        supplied.decay_factor = 0.90;
+        basis(&mut supplied, 100.0);
+        // Double-progression builder factor is 1.0 (decay only on
+        // e1RM slots), so cumulative is the factor alone: no cap.
+        let reduced = reduce_slot(&doc, &acc, &supplied, None);
+        assert!(!reduced.stack_capped);
+        acc.scheme.load_source = crate::input::LoadSource::E1rm;
+        // Not loadable: adapter-supplied load, builder decay counts.
+        supplied.loadable = false;
+        let reduced = reduce_slot(&doc, &acc, &supplied, None);
+        assert!(reduced.stack_capped);
+        // Dose-capped item exempt even when cumulative is deep.
+        let mut doc = input();
+        doc.back_flare = Some(flare(2));
+        let mut dose = candidate("extension", "erector_extension");
+        dose.back_flare_policy = BackFlarePolicy::Dose;
+        dose.load_adjustment.injury_ceiling = 0.30;
+        dose.decay_factor = 0.90;
+        basis(&mut dose, 100.0);
+        let reduced = reduce_slot(&doc, &acc, &dose, None);
+        assert!(!reduced.stack_capped);
+    }
+
+    fn trim_item(
+        slot_id: &str,
+        exercise_id: &str,
+        essential: bool,
+        group: &str,
+        sets: u32,
+        spinal_cost: Option<f64>,
+    ) -> TrimItem {
+        TrimItem {
+            slot_id: slot_id.to_string(),
+            exercise_id: exercise_id.to_string(),
+            essential,
+            volume_target_key: Some(group.to_string()),
+            sets,
+            spinal_cost,
+            reps_low: 5,
+            effective_rir: Some(2),
+            under_mev_touched: false,
+        }
+    }
+
+    #[test]
+    fn exposure_trim_budget_floor_and_under_mev_skip() {
+        let mut doc = input();
+        doc.trims.exposure.enabled = true;
+        doc.trims.exposure.signal = "high".to_string();
+        doc.trims.exposure.ratio = Some(1.42);
+        doc.trims.exposure.groups = vec![crate::input::ExposureGroupFact {
+            group: "horizontal_pull".to_string(),
+            acute_hard_sets: 12,
+            chronic_hard_sets: 24,
+            baseline: 6.0,
+            ratio: Some(2.0),
+            signal: "high".to_string(),
+        }];
+        let mut touched = trim_item("a", "row_a", false, "horizontal_pull", 3, Some(0.0));
+        touched.under_mev_touched = true;
+        let items = vec![
+            touched,
+            trim_item("b", "row_b", false, "horizontal_pull", 3, Some(0.0)),
+            trim_item("c", "row_c", false, "horizontal_pull", 3, Some(0.0)),
+        ];
+        let result = apply_trims(&doc, &items);
+        assert_eq!(result.sets, vec![3, 2, 3]);
+        assert!(result.outcome.exposure.applied);
+        assert_eq!(result.outcome.exposure.trimmed, vec!["row_b".to_string()]);
+        assert_eq!(
+            result.warnings[0].message,
+            "MOD-EXP-001: exposure ratio 1.42 is high; trimmed row_b -1"
+        );
+    }
+
+    #[test]
+    fn mrv_trim_prior_plus_proposed_essential_preserved() {
+        let mut doc = input();
+        doc.trims.mrv.groups = vec![crate::input::MrvGroupFact {
+            group: "squat".to_string(),
+            mrv: 10,
+            prior_sets: 8,
+        }];
+        let items = vec![
+            trim_item("main", "squat_main", true, "squat", 3, Some(0.0)),
+            trim_item("acc", "squat_acc", false, "squat", 3, Some(0.0)),
+        ];
+        let result = apply_trims(&doc, &items);
+        // 8 + 6 = 14 > 10: accessory cut by 2 (never below 1).
+        assert_eq!(result.sets, vec![3, 1]);
+        assert!(result.outcome.mrv.applied);
+        assert_eq!(result.outcome.mrv.reductions[0].sets_removed, 2);
+        // Still over: over-MRV warning plus the trim warning.
+        assert_eq!(result.outcome.mrv.warning_count, 2);
+    }
+
+    #[test]
+    fn spinal_trim_removes_cheapest_and_names_essential_overage() {
+        let mut doc = input();
+        doc.trims.spinal.cap = 6.0;
+        doc.trims.spinal.prior_cost = 4.0;
+        let items = vec![
+            trim_item("main", "squat_main", true, "squat", 3, Some(2.0)),
+            trim_item("acc", "hinge_acc", false, "hinge", 3, Some(1.0)),
+        ];
+        let result = apply_trims(&doc, &items);
+        // Scaled: prior 4 + main 2x0.85x0.85 + acc 1x0.85x0.85 > 6;
+        // removing the accessory brings it under.
+        assert!(result.outcome.spinal.applied);
+        assert_eq!(result.outcome.spinal.removed, vec!["hinge_acc".to_string()]);
+        assert_eq!(result.removed, vec![false, true]);
+        // Essential-only overage: nothing removable, reason named.
+        let items = vec![trim_item("main", "squat_main", true, "squat", 5, Some(3.0))];
+        doc.trims.spinal.prior_cost = 5.0;
+        let result = apply_trims(&doc, &items);
+        assert!(!result.outcome.spinal.applied);
+        assert_eq!(
+            result.outcome.spinal.reason.as_deref(),
+            Some("no_non_essential_spinal_work")
+        );
     }
 }

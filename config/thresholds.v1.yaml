@@ -86,8 +86,9 @@ modifiers:
   core_max_factor: 1.0
   # Automatic load-stack floor: decay/adjustment/continuity/deload
   # reductions together may not exceed 20% before the technique
-  # throttle. Governs both Python and Rust flag-on paths
-  # (post-conversion reducer until issue #96 PR B), hence stricter
+  # throttle. Governs both paths from this one key: the flag-off
+  # Python reducer and the Rust core (issue #96 PR B, supplied as
+  # settings.modifiers.automatic_load_stack_floor), hence stricter
   # than core_min_factor.
   automatic_load_stack_floor: 0.80
 

@@ -423,6 +423,18 @@ class ConvertedSession:
     load_adjustment_warning: str | None = None
     deload_warning: str | None = None
     deload_suggestion_warning: str | None = None
+    #: Back-flare/stack/trim outcomes (schema v8, #96 PR B): notes in
+    #: the Python shapes, warnings separated so the engine inserts
+    #: each at the pipeline position its Python stage occupied.
+    back_flare_note: dict[str, Any] | None = None
+    back_flare_warning: str | None = None
+    load_stack_warning: str | None = None
+    exposure_note: dict[str, Any] | None = None
+    exposure_warnings: tuple[str, ...] = ()
+    volume_note: dict[str, Any] | None = None
+    volume_warnings: tuple[str, ...] = ()
+    spinal_note: dict[str, Any] | None = None
+    spinal_warning: str | None = None
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -449,7 +461,7 @@ def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
     # Rust blocker codes map onto the Python reason-code contract:
     # design blocks are not_applicable/fallback by intent in Rust already;
     # the code names the class, the prose names the blocker.
-    design_blockers = {"deload", "taper", "flare"}
+    design_blockers = {"deload", "taper", "flare", "back_flare_hold"}
     if reason in design_blockers:
         reason_code = "blocked_by_design"
         text = f"{str(reason).replace('_', ' ')}: straight sets"
@@ -618,6 +630,102 @@ def _omitted_slot_rows(
     return rows
 
 
+def _load_stack_warning(
+    outcome: Mapping[str, Any], items: list[PrescriptionItem]
+) -> str | None:
+    """Stack-cap warning for items actually stamped in conversion.
+
+    The core judges the cap from exported facts; an adapter-supplied
+    load that turns out null/zero cannot be raised or stamped, so
+    the warning names only items carrying the cap ref (the Python
+    reducer likewise only warned for loads it actually raised).
+    """
+    capped = [str(exercise_id) for exercise_id in outcome.get("capped") or []]
+    stamped = {
+        item.exercise_id
+        for item in items
+        if "automatic_load_cap" in item.rationale_refs
+    }
+    named = [exercise_id for exercise_id in capped if exercise_id in stamped]
+    if not named:
+        return None
+    floor = float(outcome.get("floor") or 0.0)
+    return (
+        f"automatic load stack capped at {(1.0 - floor) * 100:.0f}% reduction: "
+        + ", ".join(named)
+    )
+
+
+def _back_flare_note(outcome: Any) -> dict[str, Any]:
+    """Python `back_flare_review` note shape from the core outcome."""
+    if not isinstance(outcome, Mapping):
+        return {}
+    return {
+        "held": list(outcome.get("held") or []),
+        "reviewed_unchanged": list(outcome.get("reviewed_unchanged") or []),
+        "dose": list(outcome.get("dose") or []),
+    }
+
+
+def _exposure_note(outcome: Mapping[str, Any]) -> dict[str, Any]:
+    """Python `exposure_trim` note shape, absent fields omitted."""
+    if not outcome.get("enabled"):
+        return {"enabled": False, "applied": False}
+    note: dict[str, Any] = {
+        "enabled": True,
+        "applied": bool(outcome.get("applied")),
+        "signal": outcome.get("signal"),
+        "ratio": outcome.get("ratio"),
+    }
+    if outcome.get("signal") != "high":
+        note["abstain"] = list(outcome.get("abstain") or [])
+        return note
+    if outcome.get("applied"):
+        note["trimmed"] = list(outcome.get("trimmed") or [])
+    else:
+        note["reason"] = "no eligible accessory set"
+    note["groups"] = [dict(row) for row in outcome.get("groups") or []]
+    return note
+
+
+def _volume_note(outcome: Mapping[str, Any]) -> dict[str, Any]:
+    """Python `volume_management` note shape (reductions in trim order)."""
+    if outcome.get("reason") == "cap_disabled":
+        return {"applied": False, "reason": "cap disabled"}
+    return {
+        "applied": bool(outcome.get("applied")),
+        "reductions": {
+            str(row.get("exercise_id")): int(row.get("sets_removed") or 0)
+            for row in outcome.get("reductions") or []
+            if isinstance(row, Mapping)
+        },
+        "warning_count": int(outcome.get("warning_count") or 0),
+    }
+
+
+def _spinal_note(outcome: Mapping[str, Any]) -> dict[str, Any]:
+    """Python `spinal_trim` note shape (`removed_slots` stays core-side)."""
+    if outcome.get("applied"):
+        return {
+            "applied": True,
+            "week": outcome.get("week"),
+            "cap": outcome.get("cap"),
+            "removed": list(outcome.get("removed") or []),
+            "cost_before": outcome.get("cost_before"),
+            "cost_after": outcome.get("cost_after"),
+        }
+    note: dict[str, Any] = {"applied": False}
+    reason = outcome.get("reason")
+    if reason == "no_non_essential_spinal_work":
+        note["reason"] = "no non-essential spinal work"
+    elif reason == "essential_overage":
+        note["reason"] = "overage comes from essential lifts"
+    note["week"] = outcome.get("week")
+    note["cost"] = outcome.get("cost")
+    note["cap"] = outcome.get("cap")
+    return note
+
+
 def convert(
     document: Mapping[str, Any],
     output: Mapping[str, Any],
@@ -707,7 +815,15 @@ def convert(
         }
         item, item_warnings = item_builder(effective_slot, exercise_id, order_index)
         warnings.extend(item_warnings)
-        item = _apply_rust_entry(item, slot, candidate, entry)
+        item = _apply_rust_entry(
+            item, slot, candidate, entry,
+            stack_floor=float(
+                ((output.get("diagnostics") or {}).get("load_stack") or {}).get(
+                    "floor"
+                )
+                or 0.0
+            ),
+        )
         items.append(item)
         if slot.get("role") == "main":
             top_set_note = _top_set_note(entry.get("top_set"))
@@ -721,11 +837,17 @@ def convert(
     # conversion, deload after minimum session, suggestion last),
     # preserving warning order parity.
     reduction_warnings: dict[str, str] = {}
+    trim_warnings: dict[str, list[str]] = {}
     for warning in rust_warnings:
         code = str(warning.get("code") or "")
         message = str(warning.get("message") or code)
-        if code in ("load_adjustment", "deload_applied", "deload_suggestion"):
-            reduction_warnings[code] = message
+        if code in (
+            "load_adjustment", "deload_applied", "deload_suggestion",
+            "back_flare", "load_stack_cap", "exposure_trim",
+            "volume_cap_over_mrv", "volume_cap", "spinal_trim",
+        ):
+            reduction_warnings.setdefault(code, message)
+            trim_warnings.setdefault(code, []).append(message)
             continue
         if code == "unknown_load_basis":
             # The Python item builder already warned for the null load it
@@ -775,6 +897,9 @@ def convert(
             "dup_scheme_name": entry.get("dup_scheme_name"),
             "under_mev_added_sets": entry.get("under_mev_added_sets"),
             "load_reduction": dict(entry.get("load_reduction") or {}),
+            "flare_state": entry.get("flare_state"),
+            "dose_load_kg": entry.get("dose_load_kg"),
+            "load_stack_capped": bool(entry.get("load_stack_capped")),
             "load_kg": entry.get("load_kg"),
         }
         for entry in output.get("assignment") or []
@@ -850,6 +975,24 @@ def convert(
         load_adjustment_warning=reduction_warnings.get("load_adjustment"),
         deload_warning=reduction_warnings.get("deload_applied"),
         deload_suggestion_warning=reduction_warnings.get("deload_suggestion"),
+        back_flare_note=_back_flare_note(diagnostics.get("back_flare")),
+        back_flare_warning=reduction_warnings.get("back_flare"),
+        load_stack_warning=_load_stack_warning(
+            diagnostics.get("load_stack") or {}, items
+        ),
+        exposure_note=_exposure_note(
+            (diagnostics.get("trims") or {}).get("exposure") or {}
+        ),
+        exposure_warnings=tuple(trim_warnings.get("exposure_trim") or ()),
+        volume_note=_volume_note((diagnostics.get("trims") or {}).get("mrv") or {}),
+        volume_warnings=tuple(
+            (trim_warnings.get("volume_cap_over_mrv") or [])
+            + (trim_warnings.get("volume_cap") or [])
+        ),
+        spinal_note=_spinal_note(
+            (diagnostics.get("trims") or {}).get("spinal") or {}
+        ),
+        spinal_warning=reduction_warnings.get("spinal_trim"),
     )
 
 
@@ -858,12 +1001,16 @@ def _apply_rust_entry(
     slot: Mapping[str, Any],
     candidate: Mapping[str, Any],
     entry: Mapping[str, Any],
+    *,
+    stack_floor: float = 0.0,
 ) -> PrescriptionItem:
     """Overlay the Rust-solved facts on the Python-built item.
 
     Rust owns selection, the e1RM-solved load, the effective RIR, the
     top-set/back-off groups, the warm-up ramp and (schema v7) the
-    injury/per-lift/deload reduction. Python owns the item provenance
+    injury/per-lift/deload reduction, the back-flare hold/dose, the
+    automatic load-stack cap and the exposure/MRV/spinal trims
+    (schema v8). Python owns the item provenance
     (load basis, increment, reps unit, effort model, e1RM reference)
     and supplies the loads Rust left null (double progression,
     bodyweight, unknown-basis reuse); those are scaled here by the
@@ -912,6 +1059,8 @@ def _apply_rust_entry(
         )
         for warmup in entry.get("warmups") or []
     )
+    dose_load = entry.get("dose_load_kg")
+    stack_capped = bool(entry.get("load_stack_capped"))
     adjusted_e1rm = entry.get("adjusted_e1rm_kg")
     basis = candidate.get("e1rm_basis") or {}
     basis_kg = basis.get("kg")
@@ -941,9 +1090,13 @@ def _apply_rust_entry(
         # The ramp Rust computed from the heaviest group; downstream it
         # is logged at the RIR 6 warm-up sentinel like any Python ramp.
         # An empty Rust ramp on a null-load item keeps the Python ramp
-        # for the load Python supplied (double progression / bodyweight).
-        "warmup": warmups if warmups else item.warmup,
+        # for the load Python supplied (double progression / bodyweight)
+        # — except a dose item, whose core ramp (possibly empty at a
+        # bodyweight dose) is exact and must not resurrect the
+        # builder's ramp for the pre-dose load.
+        "warmup": warmups if (warmups or dose_load is not None) else item.warmup,
         "load_factor": load_factor,
+        "flare": str(entry.get("flare_state") or "none"),
     }
     if adjusted_e1rm is not None:
         updates["e1rm_kg"] = float(adjusted_e1rm)
@@ -961,7 +1114,13 @@ def _apply_rust_entry(
                 else item.rir_target
             )
         updates["unknown_load_reason"] = None
-        updates["load_basis"] = "external"
+        # Dose basis follows the Python dose reducer: bodyweight at
+        # an added load of 0, external above it.
+        updates["load_basis"] = (
+            "bodyweight_total"
+            if dose_load is not None and float(dose_load) == 0.0
+            else "external"
+        )
     else:
         # Adapter-supplied load (double progression, bodyweight,
         # unknown-basis reuse, not-loadable): the core reduction
@@ -970,7 +1129,7 @@ def _apply_rust_entry(
         # Power/quality work keeps its shape: no RIR target exists
         # to bump, and a zero/bodyweight load does not scale.
         if (
-            supplied_ratio < 1.0
+            supplied_ratio != 1.0
             and item.load_kg not in (None, 0.0)
             and item.effort_model == "rir"
         ):
@@ -998,10 +1157,23 @@ def _apply_rust_entry(
                 updates["warmup"] = ()
         if entry.get("effective_rir") is not None and item.effort_model == "rir":
             updates["rir_target"] = int(entry["effective_rir"])
+    # Automatic load-stack cap stamp (schema v8): the core raised
+    # the cumulative factor to the YAML floor. Only an item with an
+    # actual positive load is stamped (factor + ref); a null/zero
+    # adapter-supplied load cannot be raised, matching the Python
+    # reducer, and the warning is filtered the same way.
+    final_load = updates.get("load_kg", item.load_kg)
+    stack_stamped = bool(
+        stack_capped and final_load not in (None, 0, 0.0) and stack_floor > 0
+    )
+    if stack_stamped:
+        updates["load_factor"] = float(stack_floor)
     refs = item.rationale_refs
     if int(entry.get("under_mev_added_sets") or 0) > 0 and "MOD-VOL-002" not in refs:
         refs = refs + ("MOD-VOL-002",)
     for ref in reduction.get("rationale_refs") or []:
+        if str(ref) == "automatic_load_cap" and not stack_stamped:
+            continue
         if str(ref) not in refs:
             refs = refs + (str(ref),)
     if refs != item.rationale_refs:
@@ -1110,6 +1282,9 @@ def snapshot_and_metadata(
             "deload": converted.diagnostics.get("deload"),
             "deload_suggestion": converted.diagnostics.get("deload_suggestion"),
             "load_adjustment": converted.diagnostics.get("load_adjustment"),
+            "back_flare": converted.diagnostics.get("back_flare"),
+            "load_stack": converted.diagnostics.get("load_stack"),
+            "trims": converted.diagnostics.get("trims"),
         },
         "assignment_details": [dict(row) for row in converted.assignment_details],
         "omitted_slots": [dict(row) for row in converted.omitted_slots],
@@ -1449,6 +1624,23 @@ def _prune_to_forced_slot(
             "lift_n_sets": 0,
             "lift_last_date": None,
         }
+    # Trims never apply to a forced amend shape (schema v8): the
+    # amendment fixed the rest of the session, so exposure/MRV/
+    # spinal trimming is neutralised like the other session facts.
+    # Back-flare facts/policy and the load-stack floor are *not*
+    # neutralised: the core owns the hold/dose and cap for the
+    # forced pick exactly as in generation, and conversion stamps
+    # the final flare state (the separated back-flare warning is
+    # discarded by the caller, as the Python stage's was).
+    trims = document.setdefault("trims", {})
+    exposure = trims.setdefault("exposure", {})
+    exposure["enabled"] = False
+    mrv = trims.setdefault("mrv", {})
+    mrv["enabled"] = False
+    mrv["groups"] = []
+    spinal = trims.setdefault("spinal", {})
+    spinal["prior_cost"] = 0.0
+    spinal["cap"] = 1_000_000.0
     return document
 
 
@@ -1585,12 +1777,11 @@ def resolve_forced_exercise(
     precedence (override > stored plan seed > entropy) and the stored
     snapshot is not touched — the amendment carries it over unchanged.
 
-    Back-flare effort/load and continuity are core modifiers here,
-    exactly as in generation; injury/per-lift/deload reduction is
-    neutralised for the amend shape (see `_prune_to_forced_slot`).
-    The Python-owned erector dose ceiling
-    and effort-hold review run in the caller (`engine`), mirroring
-    the generation stage, so nothing applies twice. No VBT target is
+    Back-flare effort hold/erector dose, the load-stack cap and
+    continuity are core-owned here (schema v8), exactly as in
+    generation; injury/per-lift/deload reduction and the trims are
+    neutralised for the amend shape (see `_prune_to_forced_slot`),
+    so nothing applies twice and no Python reducer runs. No VBT target is
     attached here; the caller attaches one to the final load exactly
     as the Python substitution path does.
     """

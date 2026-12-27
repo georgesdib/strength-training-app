@@ -1318,16 +1318,15 @@ def test_flag_on_back_flare_core_floor_no_double_apply():
         )
         conn.commit()
         flared, _w, _v = _replacement(conn, "bench_press")
-        # Core modifier floors RIR and scales the load; the Python
-        # effort-hold review must not raise RIR or cut the load again.
+        # Core modifier + core back-flare hold floor RIR and scale
+        # the load once; no Python effort-hold stage runs flag-on.
         assert flared.rir_target == max(calm.rir_target, 3)
         assert flared.load_kg is not None and calm.load_kg is not None
         assert flared.load_kg < calm.load_kg
         # Direct-erector work under an active flare is injury-excluded
         # in the candidate facts, so a forced pick refuses explicitly
-        # rather than dose-capping its way in (the Python-owned dose
-        # stage still runs for any hold/dose case that reaches it,
-        # mirroring generation).
+        # rather than dose-capping its way in (the core dose binds
+        # only for a loadable pick that is not injury-excluded).
         with pytest.raises(ResolverBuildError) as excinfo:
             _replacement(
                 conn,
@@ -1528,6 +1527,17 @@ def test_convert_programme_notes_final_shape_and_snapshot() -> None:
         warning.startswith("MOD-VOL-002: under-MEV accessory progression:")
         for warning in converted.warnings
     )
+    # #96 PR B: back-flare/stack/trim notes from core diagnostics.
+    assert converted.back_flare_note == {}
+    assert converted.back_flare_warning is None
+    assert converted.load_stack_warning is None
+    assert converted.exposure_note == {"enabled": False, "applied": False}
+    assert converted.volume_note == {
+        "applied": False, "reductions": {}, "warning_count": 0
+    }
+    assert converted.spinal_note["applied"] is False
+    assert converted.spinal_note["week"] == "2027-W01"
+    assert "removed_slots" not in converted.spinal_note
     # Builder saw final shapes: maximal mains, under-MEV row at 4 sets.
     assert seen["squat_main"] == (3, 1, 3)
     assert seen["accessory_row"] == (4, 8, 12)
@@ -1557,6 +1567,13 @@ def test_convert_programme_notes_final_shape_and_snapshot() -> None:
     assert slots["accessory_row"]["sets"] == 4
     assert snapshot["rust"]["diagnostics"]["undulation"]["cycle_week"] == 3
     assert snapshot["rust"]["diagnostics"]["under_mev"]["applied"] is True
+    assert snapshot["rust"]["diagnostics"]["back_flare"] is None
+    assert snapshot["rust"]["diagnostics"]["load_stack"] == {
+        "floor": 0.8, "capped": []
+    }
+    assert snapshot["rust"]["diagnostics"]["trims"]["spinal"]["week"] == (
+        "2027-W01"
+    )
 
 
 def test_forced_prune_neutralises_programme_facts() -> None:
@@ -1572,3 +1589,9 @@ def test_forced_prune_neutralises_programme_facts() -> None:
     assert pruned["undulation"] is None
     assert pruned["under_mev"]["enabled"] is False
     assert pruned["under_mev"]["groups"] == []
+    # #96 PR B: trims neutralised, back-flare/stack facts kept.
+    assert pruned["trims"]["exposure"]["enabled"] is False
+    assert pruned["trims"]["mrv"]["enabled"] is False
+    assert pruned["trims"]["spinal"]["prior_cost"] == 0.0
+    assert pruned["trims"]["spinal"]["cap"] == 1_000_000
+    assert pruned["back_flare"] is None

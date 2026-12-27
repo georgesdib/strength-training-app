@@ -122,7 +122,14 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     The order is the UI order. This is a data table, deliberately not split: a reader can
     scan every key and its default in one place, and the guard class is what prevents an
     unsafe category from being edited freely.
+
+    Deload-prescription, MRV-cap and landmark defaults derive from
+    their YAML documents (issue #96 owner audit): no literal default
+    remains for those keys, and a missing YAML key fails fast while
+    the definitions are built.
     """
+    deload = DeloadConfig.load()
+    volume = VolumeConfig.load()
     items = [
         _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
            "templates/undulation.v1.yaml", "prescription_policy",
@@ -164,25 +171,25 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "deload.v1.yaml", "prescription_policy",
            "Consecutive flares needed for a reactive deload.",
            minimum=1, maximum=8),
-        _d("deload.prescription.set_reduction", "Deload", "Set reduction", "int", 1,
+        _d("deload.prescription.set_reduction", "Deload", "Set reduction", "int", int(deload.set_reduction),
            "deload.v1.yaml", "prescription_policy", "Sets removed per item on deload.",
            minimum=0, maximum=4),
-        _d("deload.prescription.minimum_sets_per_item", "Deload", "Minimum sets", "int", 2,
+        _d("deload.prescription.minimum_sets_per_item", "Deload", "Minimum sets", "int", int(deload.minimum_sets),
            "deload.v1.yaml", "prescription_policy", "Deload set floor.",
            minimum=1, maximum=8),
-        _d("deload.prescription.include_essential", "Deload", "Include essential", "bool", True,
+        _d("deload.prescription.include_essential", "Deload", "Include essential", "bool", bool(deload.include_essential),
            "deload.v1.yaml", "prescription_policy", "Apply deload sets to main lifts."),
-        _d("deload.prescription.load_multiplier", "Deload", "Load multiplier", "float", 0.90,
+        _d("deload.prescription.load_multiplier", "Deload", "Load multiplier", "float", float(deload.load_multiplier),
            "deload.v1.yaml", "prescription_policy", "Deload load factor.",
            minimum=0.5, maximum=1.0),
-        _d("deload.prescription.rir_add", "Deload", "RIR add", "int", 1,
+        _d("deload.prescription.rir_add", "Deload", "RIR add", "int", int(deload.rir_add),
            "deload.v1.yaml", "prescription_policy", "RIR added on deload.",
            minimum=0, maximum=5),
-        _d("deload.prescription.primary_rir_cap", "Deload", "Primary RIR cap", "int", 4,
+        _d("deload.prescription.primary_rir_cap", "Deload", "Primary RIR cap", "int", int(deload.primary_rir_cap),
            "deload.v1.yaml", "prescription_policy",
            "Primary-compound RIR ceiling after the deload add.",
            minimum=0, maximum=10),
-        _d("volume.apply_mrv_cap", "Volume", "Apply MRV cap", "bool", True,
+        _d("volume.apply_mrv_cap", "Volume", "Apply MRV cap", "bool", bool(volume.apply_mrv_cap),
            "volume.v1.yaml", "guarded_safety", "Trim accessories above MRV."),
         _d("volume.ledger.coverage", "Volume", "Ledger coverage", "str", "unknown",
            "volume.v1.yaml", "prescription_policy",
@@ -525,10 +532,11 @@ def _definitions() -> tuple[SettingDefinition, ...]:
 
     ]
     for group in LANDMARK_GROUPS:
-        for _index, name in ((0, "mev"), (1, "mav_low"), (2, "mav_high"), (3, "mrv")):
+        landmark = (volume.landmarks or {})[group]
+        for index, name in ((0, "mev"), (1, "mav_low"), (2, "mav_high"), (3, "mrv")):
             items.append(_d(
                 f"volume.landmarks.{group}.{name}", "Volume",
-                f"{group} {name}", "float", 0.0, "volume.v1.yaml",
+                f"{group} {name}", "float", float(landmark[index]), "volume.v1.yaml",
                 "prescription_policy", f"Configured {name} for {group}.",
                 minimum=0.0, maximum=100.0,
             ))
@@ -561,11 +569,17 @@ def spinal_defaults_from_document(raw: Mapping[str, Any]) -> dict[str, Any]:
     for rule in raw.get("rules") or []:
         if rule.get("id") == "PRG-SPINE-001":
             params = rule.get("params") or {}
+            for key in ("cap", "costs"):
+                if key not in params or params[key] is None:
+                    raise ValueError(
+                        f"programme rules missing required key: "
+                        f"PRG-SPINE-001.params.{key}"
+                    )
             return {
-                "cap": float(params.get("cap", 6)),
-                "costs": dict(params.get("costs") or {}),
+                "cap": float(params["cap"]),
+                "costs": dict(params["costs"]),
             }
-    return {}
+    raise ValueError("programme rules missing required rule: PRG-SPINE-001")
 
 
 def _spinal_defaults() -> dict[str, Any]:

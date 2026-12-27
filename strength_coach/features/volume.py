@@ -9,7 +9,7 @@ no poor-readiness set cut exists.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,8 +27,10 @@ class VolumeConfig:
     set_accounting: str = "hard"
     indirect_by_group: Mapping[str, Mapping[str, float]] | None = None
     targets: dict[str, tuple[float, float]] | None = None
-    landmarks: dict[str, tuple[float, float, float, float]] | None = None
-    apply_mrv_cap: bool = True
+    #: YAML `landmarks`/`apply_mrv_cap` (issue #96 PR B): required,
+    #: no code default; missing keys fail fast on both paths.
+    landmarks: dict[str, tuple[float, float, float, float]] = field(kw_only=True)
+    apply_mrv_cap: bool = field(kw_only=True)
     under_mev_enabled: bool = True
     under_mev_weeks: int = 3
     under_mev_add_sets: int = 1
@@ -49,6 +51,9 @@ class VolumeConfig:
         never reads a file. `load` delegates here so the two paths cannot validate differently.
         """
         raw = raw or {}
+        for key in ("apply_mrv_cap", "landmarks"):
+            if key not in raw or raw[key] is None:
+                raise ValueError(f"volume config missing required key: {key}")
         targets = {
             str(key): (float(value[0]), float(value[1]))
             for key, value in (raw.get("targets") or {}).items()
@@ -56,12 +61,22 @@ class VolumeConfig:
         under = raw.get("under_mev") or {}
         landmarks = {}
         for key, value in (raw.get("landmarks") or {}).items():
-            mav = value.get("mav") or [value.get("mev", 0), value.get("mrv", 0)]
+            for landmark_key in ("mev", "mav", "mrv"):
+                if landmark_key not in value or value[landmark_key] is None:
+                    raise ValueError(
+                        f"volume config missing required key: "
+                        f"landmarks.{key}.{landmark_key}"
+                    )
+            mav = value["mav"]
+            if len(mav) != 2:
+                raise ValueError(
+                    f"volume config landmarks.{key}.mav must be a pair"
+                )
             landmarks[str(key)] = (
-                float(value.get("mev", 0)),
+                float(value["mev"]),
                 float(mav[0]),
                 float(mav[1]),
-                float(value.get("mrv", mav[1])),
+                float(value["mrv"]),
             )
         coverage = str((raw.get("ledger") or {}).get("coverage", "unknown"))
         if coverage not in ("unknown", "complete"):
@@ -80,7 +95,7 @@ class VolumeConfig:
             indirect_by_group=indirect,
             targets=targets,
             landmarks=landmarks,
-            apply_mrv_cap=bool(raw.get("apply_mrv_cap", True)),
+            apply_mrv_cap=bool(raw["apply_mrv_cap"]),
             under_mev_enabled=bool(under.get("enabled", True)),
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),

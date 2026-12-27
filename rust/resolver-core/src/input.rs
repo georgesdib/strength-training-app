@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 7;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +55,19 @@ pub struct ResolverInput {
     /// and the suggestion-only outcome when unconfirmed. Decision
     /// derivation moving into the core is a later issue (#98).
     pub deload: DeloadInput,
+    /// Back-flare facts (schema v8, issue #96 PR B): the live symptom
+    /// reading and the erector-dose ceiling constants, or `None`
+    /// when no flare is recorded (unknown and settled are both
+    /// neutral here — neither holds effort nor caps dose; the
+    /// distinction lives in `modifiers.flare_level`). The per-item
+    /// treatment is the candidate `back_flare_policy` fact; the core
+    /// owns the effort hold and the dose ceiling arithmetic.
+    pub back_flare: Option<BackFlareFacts>,
+    /// One-directional volume/safety trim facts (schema v8, issue
+    /// #96 PR B): exposure, MRV and spinal trims, judged
+    /// adapter-side from history/config; the core owns removing the
+    /// sets/exposures from the winning assignment.
+    pub trims: TrimFacts,
     /// Algorithm settings, all supplied: criterion order, role-quality
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
@@ -428,6 +441,132 @@ pub struct DeloadConfigFacts {
     pub primary_rir_cap: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Back-flare treatment resolved per candidate/slot (DEC-SPINE-07).
+pub enum BackFlarePolicy {
+    /// Untouched by the back-flare stage.
+    None,
+    /// Effort hold: RIR floored at the supplied flare floor.
+    Hold,
+    /// Direct-erector dose ceiling: sets/load capped (full flare).
+    Dose,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Live back-flare facts (schema v8). Present only when a flare is
+/// recorded; the RIR floors themselves travel in
+/// `settings.modifiers` (`flare_rir_floor`/`mild_flare_rir_floor`,
+/// YAML thresholds), the dose constants here from the same YAML
+/// block — no number is compiled in.
+pub struct BackFlareFacts {
+    /// Symptom level 1..=3 (1 = mild: effort hold only, no dose).
+    pub level: u8,
+    /// Date the reading was logged, for the note/warning/refs.
+    pub on: Option<String>,
+    /// Erector dose set ceiling (full flare).
+    pub erector_sets: u32,
+    /// Erector dose added load ceiling in kg (0 = bodyweight).
+    pub erector_added_kg: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Trim facts (schema v8): everything the exposure/MRV/spinal
+/// trims judge from, resolved adapter-side. The core removes only
+/// non-essential sets/exposures from the winner, in this order —
+/// exposure, MRV, spinal — as the Python pipeline did.
+pub struct TrimFacts {
+    pub exposure: ExposureTrimFacts,
+    pub mrv: MrvTrimFacts,
+    pub spinal: SpinalTrimFacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Exposure (acute:chronic) trim facts. The report is judged
+/// adapter-side (history windows, abstentions); the core owns the
+/// trim arithmetic and the note outcome. Trim guardrails are YAML
+/// `exposure.trim`, supplied — a missing key fails the export.
+pub struct ExposureTrimFacts {
+    /// Athlete opt-in (profile `exposure_trim_enabled`).
+    pub enabled: bool,
+    /// Report signal: `high` | `normal` | `low` | `unknown`.
+    pub signal: String,
+    /// Acute:chronic ratio, if computable.
+    pub ratio: Option<f64>,
+    /// Abstention reasons when the report cannot judge.
+    pub abstain: Vec<String>,
+    /// Per-group report rows, report order; `baseline`/`ratio` are
+    /// the note-rounded values the outcome carries back verbatim.
+    pub groups: Vec<ExposureGroupFact>,
+    pub max_sets_per_session: u32,
+    pub max_sets_per_item: u32,
+    pub floor_sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One exposure report group row (note shape).
+pub struct ExposureGroupFact {
+    pub group: String,
+    pub acute_hard_sets: u32,
+    pub chronic_hard_sets: u32,
+    pub baseline: f64,
+    pub ratio: Option<f64>,
+    pub signal: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// MRV volume-cap facts: landmark MRV per group (YAML
+/// `volume.landmarks`) and hard sets already done in the rolling
+/// window the Python cap judged (prior 7 days, same-date session
+/// excluded as the work being revised).
+pub struct MrvTrimFacts {
+    /// `volume.apply_mrv_cap` and landmarks configured.
+    pub enabled: bool,
+    pub groups: Vec<MrvGroupFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One landmark group's MRV and prior-window set count.
+pub struct MrvGroupFact {
+    pub group: String,
+    pub mrv: u32,
+    pub prior_sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Spinal trim facts: the weekly cap veto (PRG-SPINE-001) judged
+/// on the scaled cost the rule itself uses — base cost per
+/// exposure times the supplied set-count and intensity band
+/// factors (rule-document YAML params) — not the per-exposure
+/// selection units. `prior_cost` is this week's scaled cost
+/// before the proposed session, adapter-computed with the rule's
+/// own function over performed work; the core adds the proposed
+/// session's exposures and removes non-essential spinal work
+/// while removal actually reduces the week.
+pub struct SpinalTrimFacts {
+    /// ISO week label, e.g. `2027-W01` (note parity).
+    pub week: String,
+    pub cap: f64,
+    pub prior_cost: f64,
+    pub set_factors: Vec<BandFactor>,
+    pub intensity_factors: Vec<BandFactor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One band factor: first band whose `max` the value reaches.
+pub struct BandFactor {
+    pub max: f64,
+    pub factor: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Injury-ceiling bands + per-lift policy (YAML
@@ -612,6 +751,24 @@ pub struct Candidate {
     /// compiled in, and neither fact steers selection: both are load
     /// reducers applied to the winner, as the Python stage did.
     pub load_adjustment: CandidateLoadAdjustment,
+    /// Back-flare treatment for this candidate in this slot
+    /// (schema v8, issue #96 PR B), resolved adapter-side from the
+    /// slot override, direct-erector/high-fatigue taxonomy flags,
+    /// essentiality, power work and whether a flare is live
+    /// (DEC-SPINE-07). `None` policy = untouched. Neither the hold
+    /// nor the dose steers selection; both reduce the winner.
+    pub back_flare_policy: BackFlarePolicy,
+    /// Whether the taxonomy marks this exercise bodyweight work
+    /// (schema v8): the erector-dose ceiling reads it to tell an
+    /// already-bodyweight dose from a load that must come down.
+    pub bodyweight: bool,
+    /// e1RM decay factor already applied to `e1rm_basis.kg`
+    /// (schema v8; 1.0 = no decay or no basis). The load-stack cap
+    /// needs it for adapter-supplied loads, whose cumulative factor
+    /// includes decay exactly as the Python item recorded it;
+    /// core-solved loads exclude it, as they always have (the basis
+    /// itself is post-decay).
+    pub decay_factor: f64,
     /// Equipment label, if the exporter knows it. Currently always `None`:
     /// the taxonomy carries no equipment field (documented stub).
     pub equipment: Option<String>,
@@ -789,6 +946,13 @@ pub struct ModifierSettings {
     /// Hard bounds on the combined modifier factor, whatever stacks.
     pub min_factor: f64,
     pub max_factor: f64,
+    /// Automatic load-stack floor (schema v8, issue #96 PR B): the
+    /// cumulative automatic reduction (flare/continuity, injury
+    /// ceiling/per-lift, deload) may not pass this factor; the core
+    /// raises the load back to the floor instead of letting
+    /// independent safety cuts compound past it. YAML
+    /// `thresholds.modifiers.automatic_load_stack_floor`, supplied.
+    pub automatic_load_stack_floor: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

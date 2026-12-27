@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 7
+    assert document["schema_version"] == 8
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -187,6 +187,25 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert settings["modifiers"]["continuity_anchor_max_excess"] == 0.0
     assert settings["dwell"]["exploration_floor"] == 0.10
     assert settings["modifiers"]["continuity_long_gap_days"] == 56
+    # Back-flare/stack/trim facts (schema v8, #96 PR B): no flare in
+    # the synthetic store, candidate policy/bodyweight/decay facts,
+    # YAML stack floor and trim facts from config/history.
+    assert document["back_flare"] is None
+    assert ssb["back_flare_policy"] == "none"
+    assert ssb["bodyweight"] is False
+    assert ssb["decay_factor"] == 1.0
+    assert settings["modifiers"]["automatic_load_stack_floor"] == 0.80
+    trims = document["trims"]
+    assert trims["exposure"]["enabled"] is False
+    assert trims["exposure"]["max_sets_per_session"] == 2
+    assert trims["exposure"]["floor_sets"] == 1
+    assert trims["mrv"]["enabled"] is True
+    assert any(row["group"] == "squat" and row["mrv"] > 0
+               for row in trims["mrv"]["groups"])
+    assert trims["spinal"]["cap"] == 6.0
+    assert trims["spinal"]["prior_cost"] == 0.0
+    assert trims["spinal"]["set_factors"]
+    assert trims["spinal"]["intensity_factors"]
     assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
     assert settings["time"]["set_seconds"] > 0
@@ -862,3 +881,31 @@ def test_forced_slot_power_policy_is_yaml_mutable() -> None:
     assert moved["scheme"]["power"] is False
     assert moved["scheme"]["quality_stop"] is None
     assert moved["scheme"]["rir_low"] == 2
+
+
+def test_back_flare_facts_export_from_dated_state() -> None:
+    """A live low-back flare exports level/date/dose + candidate policies."""
+    store = _synthetic_store()
+    try:
+        repositories.append_symptom(
+            store.connection,
+            logged_on="2026-11-01",
+            timing="pre_session",
+            region="low_back",
+            level=2,
+        )
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    assert document["back_flare"]["level"] == 2
+    assert document["back_flare"]["on"] == "2026-11-01"
+    assert document["back_flare"]["erector_sets"] == 3
+    assert document["back_flare"]["erector_added_kg"] == 0
+    main = _slot(document, "squat_main")
+    assert all(
+        c["back_flare_policy"] in ("hold", "dose", "none")
+        for c in main["candidates"]
+    )
+    assert any(c["back_flare_policy"] == "hold" for c in main["candidates"])

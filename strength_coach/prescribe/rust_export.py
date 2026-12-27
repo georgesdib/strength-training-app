@@ -120,6 +120,16 @@ Known stubs (also in rust/README.md):
   configured multi-week window (declared-break reset weeks and
   injury-blocked groups included, same helpers the Python reducer
   uses); the core owns the obligation to add the set.
+* Back-flare, load-stack cap and trims (schema v8, issue #96 PR B):
+  the per-candidate back-flare policy (shared resolver with the
+  flag-off engine), bodyweight flag and e1RM decay factor, the
+  dated-state flare level/date with the thresholds erector dose, the
+  automatic load-stack floor, and the exposure/MRV/spinal trim facts
+  (profile opt-in + exposure report, landmark MRVs + prior-7-day
+  counts, PRG-SPINE-001 band factors + prior week cost) are resolved
+  here from YAML/history; the core owns the hold/dose, the cap and
+  the trim arithmetic, so no Python back-flare/stack/trim reducer
+  runs flag-on. Missing YAML keys fail the export (fail-fast).
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -153,6 +163,12 @@ from strength_coach.features import (
     vbt_calibration,
     volume,
 )
+from strength_coach.features import (
+    exposure as exposure_feature,
+)
+from strength_coach.prescribe import (
+    flare as flare_mod,
+)
 from strength_coach.prescribe import (
     generator,
     load_guard,
@@ -170,13 +186,14 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.inputs import override_in_force
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
+from strength_coach.rules import registry as rules_registry
 from strength_coach.utils import exercises
 
 #: Input-document schema version this exporter writes. Mechanism, not
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 @dataclass(frozen=True)
@@ -450,6 +467,8 @@ def _candidate(
     spinal_excluded_patterns: Any,
     for_date: str,
     load_adjustment: Mapping[str, Any],
+    back_flare_policy: str,
+    decay_factor: float,
     dup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
@@ -526,6 +545,13 @@ def _candidate(
         # core derives factor/bump/trigger from the supplied YAML
         # bands and weights; neither fact steers selection.
         "load_adjustment": dict(load_adjustment),
+        # Back-flare policy + dose/stack facts (schema v8): policy
+        # from the shared resolver, bodyweight from the taxonomy,
+        # decay from the load-base estimate. The core owns the
+        # hold/dose and the automatic load-stack cap.
+        "back_flare_policy": back_flare_policy,
+        "bodyweight": bool(entity.get("bodyweight_type")),
+        "decay_factor": float(decay_factor),
         # Stub: the taxonomy has no equipment field to resolve this from.
         "equipment": None,
     }
@@ -536,8 +562,14 @@ def _e1rm_bases(
     thresholds: Thresholds,
     exercise_ids: list[str],
     for_date: str,
-) -> dict[str, dict[str, Any] | None]:
+) -> tuple[dict[str, dict[str, Any] | None], dict[str, float]]:
     """Production load-base selection per candidate; unknown stays null.
+
+    Also returns the per-candidate decay factor the estimate applied
+    (1.0 when undecayed or no basis): the core's load-stack cap
+    judges the cumulative factor, and decay is part of it only for
+    an e1RM-sourced slot with a basis, exactly as the builder's
+    `load_factor` recorded it flag-off.
 
     Only the override/withdrawal rows are read here. Gathering every
     derived input (the previous implementation) also loaded the full
@@ -586,6 +618,7 @@ def _e1rm_bases(
         return e1rm_decay.factor(age_days, context.decay)
 
     bases: dict[str, dict[str, Any] | None] = {}
+    decays: dict[str, float] = {}
     for exercise_id in exercise_ids:
         equivalents = (exercise_id, *equivalents_of.get(exercise_id, ()))
         if positions_by_exercise:
@@ -623,7 +656,12 @@ def _e1rm_bases(
                 "selector": str(estimate.selector),
             }
         )
-    return bases
+        decays[exercise_id] = (
+            float(estimate.decay)
+            if estimate is not None and estimate.decayed
+            else 1.0
+        )
+    return bases, decays
 
 
 def _dwell_counts_as_of(
@@ -715,6 +753,8 @@ def _forced_slot_document(
     spinal_excluded_patterns: Any,
     for_date: str,
     load_adjustment: Mapping[str, Any],
+    symptom_flare: bool | None,
+    decay_factor: float,
 ) -> dict[str, Any]:
     """The appended amendment slot: one forced candidate, amend shape.
 
@@ -813,6 +853,14 @@ def _forced_slot_document(
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 for_date=for_date,
                 load_adjustment=load_adjustment,
+                back_flare_policy=flare_mod.resolve_flare_policy(
+                    slot_flare=None,
+                    essential=bool(forced.essential),
+                    entity=entity,
+                    power_exercise=power,
+                    symptom_flare=symptom_flare,
+                ),
+                decay_factor=decay_factor,
             )
         ],
     }
@@ -982,6 +1030,114 @@ def _under_mev_facts(
     return document
 
 
+def _back_flare_facts(
+    context: RuleContext, thresholds: Thresholds
+) -> dict[str, Any] | None:
+    """Dated-state back-flare facts (schema v8), or None when no flare.
+
+    The Python stage judged the dated state (latest low-back
+    reading), so the core facts carry that same level/date — not
+    the known-as-of modifier level, which stays a separate fact.
+    Dose constants are thresholds YAML, fail-fast in parsing.
+    """
+    if context.symptom_flare is not True:
+        return None
+    return {
+        "level": int(context.symptom_level or 0),
+        "on": context.symptom_on,
+        "erector_sets": int(thresholds.back_flare_erector_sets),
+        "erector_added_kg": float(thresholds.back_flare_erector_added_kg),
+    }
+
+
+def _trim_facts(
+    view: StoreView,
+    context: RuleContext,
+    *,
+    for_date: str,
+    profile: Mapping[str, Any],
+    taxonomy: Mapping[str, Any],
+    spinal_rule: Any,
+) -> dict[str, Any]:
+    """Exposure/MRV/spinal trim facts (schema v8, issue #96 PR B).
+
+    History/config judgement stays adapter-side, arithmetic moves
+    to the core: exposure opt-in + report, landmark MRVs + prior
+    7-day working-set counts, PRG-SPINE-001 band factors + the
+    prior week cost in the rule's own scaled units. Every YAML key
+    relied on is required — a missing trim guardrail, landmark MRV
+    or spinal param fails the export instead of defaulting.
+    """
+    exposure_cfg = exposure_feature.ExposureConfig.from_document(
+        view.config.exposure_ratio
+    )
+    report = view.exposure_report()
+    exposure = {
+        "enabled": bool(profile.get("exposure_trim_enabled")),
+        "signal": str(report.signal),
+        "ratio": None if report.ratio is None else float(report.ratio),
+        "abstain": [str(reason) for reason in report.abstain],
+        "groups": [group.as_dict() for group in report.groups],
+        "max_sets_per_session": int(exposure_cfg.trim_max_sets_per_session),
+        "max_sets_per_item": int(exposure_cfg.trim_max_sets_per_item),
+        "floor_sets": int(exposure_cfg.trim_floor_sets),
+    }
+    volume_cfg = volume.VolumeConfig.from_document(
+        view.config.volume, view.config.volume_indirect
+    )
+    # Prior counts exactly as the Python cap judged them: working
+    # sets in the 7 days before the session date (same-date work is
+    # what the plan replaces), by volume-target key.
+    prior = context.prior_to(for_date).sets
+    prior_counts: dict[str, int] = {}
+    if not prior.empty:
+        start = (
+            dt.date.fromisoformat(for_date) - dt.timedelta(days=7)
+        ).isoformat()
+        rows = prior[
+            (prior["date"] > start)
+            & (prior["date"] < for_date)
+            & (prior["is_working_set"].astype(bool))
+        ]
+        for exercise_id in rows["exercise_id"]:
+            pattern = taxonomy.get(str(exercise_id), {}).get("pattern")
+            if pattern:
+                key = volume.volume_target_key(str(pattern))
+                prior_counts[key] = prior_counts.get(key, 0) + 1
+    mrv = {
+        "enabled": bool(volume_cfg.apply_mrv_cap),
+        "groups": [
+            {
+                "group": str(group),
+                "mrv": int(landmark[3]),
+                "prior_sets": int(prior_counts.get(str(group), 0)),
+            }
+            for group, landmark in (volume_cfg.landmarks or {}).items()
+        ],
+    }
+    params = rules_registry.spinal_params(spinal_rule)
+    week = rules_registry.iso_week(for_date)
+    prior_cost = float(
+        rules_registry.weekly_spinal_costs(
+            spinal_rule, context.prior_to(for_date)
+        ).get(week, {}).get("cost", 0.0)
+    )
+    spinal = {
+        "week": week,
+        "cap": float(view.features.spinal_cap),
+        "prior_cost": prior_cost,
+        "set_factors": [
+            {"max": float(band["max"]), "factor": float(band["factor"])}
+            for band in params["set_factors"]
+        ],
+        "intensity_factors": [
+            {"max": float(band["max"]), "factor": float(band["factor"])}
+            for band in params["intensity_factors"]
+        ],
+    }
+    return {"exposure": exposure, "mrv": mrv, "spinal": spinal}
+
+
 def build_document(
     conn: sqlite3.Connection,
     *,
@@ -1071,6 +1227,11 @@ def build_document(
     # the e1RM window, so no landmark average is judged on a
     # truncated frame.
     volume_cfg = view.features.volume
+    # MRV trim facts judge the prior 7 days (issue #96 PR B).
+    window_start = min(
+        window_start,
+        (dt.date.fromisoformat(for_date) - dt.timedelta(days=7)).isoformat(),
+    )
     if volume_cfg.under_mev_enabled and volume_cfg.landmarks:
         monday = dt.date.fromisoformat(week_start)
         under_start = (
@@ -1087,7 +1248,9 @@ def build_document(
         entities=taxonomy,
         decay=e1rm_decay.DecayConfig.from_document(view.config.decay),
     )
-    e1rm_bases = _e1rm_bases(view, context, thresholds, all_candidates, for_date)
+    e1rm_bases, decay_factors = _e1rm_bases(
+        view, context, thresholds, all_candidates, for_date
+    )
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
     # table (low back excluded inside load_guard, MOD-BACK-001 owns
@@ -1166,12 +1329,14 @@ def build_document(
         )
 
     spinal_rule = generator._spinal_rule()
-    spinal_params = spinal_rule.params if spinal_rule is not None else {}
+    # YAML authoritative, fail-fast (issue #96 PR B): a missing
+    # PRG-SPINE-001 param fails the export, never defaults.
+    spinal_params = rules_registry.spinal_params(spinal_rule)
     spinal_costs = {
-        **{str(k): float(v) for k, v in (spinal_params.get("costs") or {}).items()},
+        **{str(k): float(v) for k, v in spinal_params["costs"].items()},
         **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
     }
-    spinal_excluded_patterns = frozenset(spinal_params.get("excluded_patterns") or ())
+    spinal_excluded_patterns = frozenset(spinal_params["excluded_patterns"])
     eligible_lifts = set(policy.top_set.eligible_lifts)
     injury_regions = {
         exercise_id: injury_regions_for(exercise_id)
@@ -1251,6 +1416,19 @@ def build_document(
                         spinal_excluded_patterns=spinal_excluded_patterns,
                         for_date=for_date,
                         load_adjustment=load_adjustment_facts[exercise_id],
+                        back_flare_policy=flare_mod.resolve_flare_policy(
+                            slot_flare=slot.flare,
+                            essential=bool(slot.essential),
+                            entity=taxonomy.get(exercise_id, {}),
+                            power_exercise=bool(slot.power)
+                            or registry.is_power_pattern(
+                                str(taxonomy.get(exercise_id, {}).get("pattern"))
+                                if taxonomy.get(exercise_id, {}).get("pattern")
+                                else None
+                            ),
+                            symptom_flare=context.symptom_flare,
+                        ),
+                        decay_factor=decay_factors.get(exercise_id, 1.0),
                         dup=dup_by_slot.get(slot.id),
                     )
                     for exercise_id in raw_pools[slot.id]
@@ -1283,6 +1461,8 @@ def build_document(
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 for_date=for_date,
                 load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
+                symptom_flare=context.symptom_flare,
+                decay_factor=decay_factors.get(forced_slot.exercise_id, 1.0),
             )
         )
 
@@ -1371,6 +1551,15 @@ def build_document(
         },
         "undulation": undulation_doc,
         "under_mev": under_mev_doc,
+        "back_flare": _back_flare_facts(context, thresholds),
+        "trims": _trim_facts(
+            view,
+            context,
+            for_date=for_date,
+            profile=profile,
+            taxonomy=taxonomy,
+            spinal_rule=spinal_rule,
+        ),
         "deload": {
             # Decision facts are request state the adapter stamps
             # (rust_prescriber.export_document); the exporter alone
@@ -1468,6 +1657,9 @@ def build_document(
                 ),
                 "min_factor": float(thresholds.core_min_factor),
                 "max_factor": float(thresholds.core_max_factor),
+                "automatic_load_stack_floor": float(
+                    thresholds.automatic_load_stack_floor
+                ),
             },
             # Injury-ceiling bands + per-lift policy from
             # thresholds.v1.yaml (fail-fast in Thresholds parsing);

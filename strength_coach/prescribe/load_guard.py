@@ -63,7 +63,16 @@ def _ceiling(cfg: injury_signal.InjuryConfig, status: str, weight: int) -> float
     if status == injury_signal.STATUS_ACTIVE:
         # Values are YAML (`injuries.v1.yaml` `load_ceiling`), supplied
         # through the injury config; no ceiling is compiled in here.
-        return cfg.ceiling_direct if weight >= injury_signal.WEIGHT_DIRECT else cfg.ceiling_indirect
+        ceiling = (
+            cfg.ceiling_direct
+            if weight >= injury_signal.WEIGHT_DIRECT
+            else cfg.ceiling_indirect
+        )
+        if ceiling is None:
+            raise injury_signal.InjuryConfigError(
+                "injuries config missing required key: load_ceiling"
+            )
+        return ceiling
     return 1.0
 
 

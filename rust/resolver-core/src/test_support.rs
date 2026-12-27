@@ -5,13 +5,14 @@
 use std::collections::BTreeMap;
 
 use crate::input::{
-    Candidate, CandidateLoadAdjustment, ClassScale, Constraints, DeloadConfigFacts, DeloadInput,
-    DemandLevel, DwellSettings, EligibilitySettings, ExposureSettings, FactorBand,
-    InjuryPreferenceSettings, LoadAdjustmentSettings, LoadSource, ModifierInputs, ModifierSettings,
-    Role, RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings,
-    SlotInput, SpinalConstraint, Suitability, SuitabilityClasses, TaxMandatoryAxes, TimeSettings,
-    TopSetBlockers, TopSetConstraint, TopSetIntent, UnderMevInput, UnratedMode, VolumeConstraint,
-    VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
+    BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
+    DeloadConfigFacts, DeloadInput, DemandLevel, DwellSettings, EligibilitySettings,
+    ExposureSettings, ExposureTrimFacts, FactorBand, InjuryPreferenceSettings,
+    LoadAdjustmentSettings, LoadSource, ModifierInputs, ModifierSettings, MrvTrimFacts, Role,
+    RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings, SlotInput,
+    SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, TaxMandatoryAxes,
+    TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
+    UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::ResolverInput;
 
@@ -168,6 +169,9 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         continuity: None,
         top_set_safety_override: false,
         load_adjustment: CandidateLoadAdjustment::default(),
+        back_flare_policy: BackFlarePolicy::None,
+        bodyweight: false,
+        decay_factor: 1.0,
         equipment: None,
     }
 }
@@ -207,6 +211,62 @@ pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
         ]),
         lift_trigger_threshold: -0.15,
         lift_corroborating: vec!["e1rm".to_string(), "vbt".to_string()],
+    }
+}
+
+/// Neutral trim facts: exposure opt-in off, MRV cap on with no
+/// landmark groups, spinal week empty under a cap nothing reaches
+/// (band factors mirror PRG-SPINE-001 params).
+#[must_use]
+pub fn trim_facts() -> TrimFacts {
+    TrimFacts {
+        exposure: ExposureTrimFacts {
+            enabled: false,
+            signal: "unknown".to_string(),
+            ratio: None,
+            abstain: Vec::new(),
+            groups: Vec::new(),
+            max_sets_per_session: 2,
+            max_sets_per_item: 1,
+            floor_sets: 1,
+        },
+        mrv: MrvTrimFacts {
+            enabled: true,
+            groups: Vec::new(),
+        },
+        spinal: SpinalTrimFacts {
+            week: "2027-W01".to_string(),
+            cap: 6.0,
+            prior_cost: 0.0,
+            set_factors: vec![
+                BandFactor {
+                    max: 3.0,
+                    factor: 0.85,
+                },
+                BandFactor {
+                    max: 5.0,
+                    factor: 1.0,
+                },
+                BandFactor {
+                    max: 1000.0,
+                    factor: 1.15,
+                },
+            ],
+            intensity_factors: vec![
+                BandFactor {
+                    max: 0.75,
+                    factor: 0.85,
+                },
+                BandFactor {
+                    max: 0.85,
+                    factor: 1.0,
+                },
+                BandFactor {
+                    max: 10.0,
+                    factor: 1.15,
+                },
+            ],
+        },
     }
 }
 
@@ -318,6 +378,8 @@ pub fn input() -> ResolverInput {
             groups: Vec::new(),
         },
         deload: deload_input(),
+        back_flare: None,
+        trims: trim_facts(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,
@@ -365,6 +427,7 @@ pub fn input() -> ResolverInput {
                 continuity_anchor_max_excess: 0.0,
                 min_factor: 0.75,
                 max_factor: 1.0,
+                automatic_load_stack_floor: 0.80,
             },
             load_adjustment: load_adjustment_settings(),
         },
