@@ -98,16 +98,18 @@ pub struct SlotAssignment {
     /// Injury-ceiling / per-lift / deload load reduction applied to
     /// this slot (schema v7, issue #96 PR A).
     pub load_reduction: LoadReduction,
-    /// Final back-flare state for this item (schema v8):
-    /// `none` | `hold` | `reviewed` | `dose`. Conversion stamps it
-    /// on the item exactly as decided here.
-    pub flare_state: String,
+    /// Final back-flare state for this item (schema v8; typed in
+    /// v10, wire strings unchanged). Conversion stamps it on the
+    /// item exactly as decided here.
+    pub flare_state: FlareState,
     /// Erector-dose load ceiling applied to this item, when the
     /// dose branch ran (full flare): `load_kg` above already is
-    /// this value; conversion reads it to set the load basis
-    /// (bodyweight at 0, external above) and clear any
+    /// the ceiling's load; conversion reads the typed ceiling to
+    /// set the load basis (bodyweight vs external) and clear any
     /// unknown-load reason, per MOD-BACK-001.
-    pub dose_load_kg: Option<f64>,
+    /// `None` = the dose branch did not run; a bodyweight dose is
+    /// `Some(DoseCeiling::Bodyweight)`, never `Some(0.0)`.
+    pub dose: Option<DoseCeiling>,
     /// The automatic load-stack cap raised this item back to the
     /// supplied floor (schema v8).
     pub load_stack_capped: bool,
